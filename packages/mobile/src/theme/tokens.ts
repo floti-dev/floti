@@ -1,8 +1,10 @@
 import { formatColor, parseColor, withAlpha } from '../../../core/src/theme/color'
 import {
   BUILTIN_THEMES,
+  deriveAccent,
   fitMark,
   fitWords,
+  type ThemeDefinition,
   type ThemeKind,
   type ThemeToken,
   type ThemeTokens
@@ -18,8 +20,6 @@ export interface Tints {
   /** Behind a diff's added and removed lines. */
   readonly added: string
   readonly removed: string
-  /** Around the tick of a to-do that is done. */
-  readonly done: string
 }
 
 /**
@@ -57,6 +57,7 @@ export type Tone = keyof Tones
 
 export interface Theme {
   readonly id: string
+  readonly name: string
   readonly kind: ThemeKind
   /** The roles by the names a plugin's page knows them by. */
   readonly roles: ThemeTokens
@@ -68,7 +69,7 @@ export interface Theme {
   readonly marks: ReadonlyMap<string, string>
 }
 
-/** What the phone is drawn in, whether it is in its own light or dark. */
+/** What the phone is drawn in until the user chooses, whether it is in its own light or dark. */
 export const PHONE_THEME = 'floti-black'
 
 /** The programs' own colours, before a theme moves them to where they can be seen on it. */
@@ -79,17 +80,28 @@ const MARKS = [
 
 /** Floti's built-in themes by their ids, as the phone draws them. */
 export const THEMES: ReadonlyMap<string, Theme> = new Map(
-  BUILTIN_THEMES.map(({ id, kind, tokens }) => [id, themeOf(id, kind, tokens)])
+  BUILTIN_THEMES.map((theme) => [theme.id, drawn(theme)])
 )
 
-/** The theme of that id, or the phone's own where there is none. */
-export function themeBy(id: string): Theme {
-  const theme = THEMES.get(id) ?? THEMES.get(PHONE_THEME)
-  if (!theme) throw new Error(`Floti ships no theme ${PHONE_THEME}`)
+/** Those with an accent the user chose, each made once: styles are kept by the theme they were made from. */
+const accented = new Map<string, Theme>()
+
+/** The theme of that id, or Black where there is none, in its own accent or in another. */
+export function themeBy(id: string, accent: string | null = null): Theme {
+  const builtin = BUILTIN_THEMES.find((each) => each.id === id) ?? BUILTIN_THEMES.find((each) => each.id === PHONE_THEME)
+  const plain = builtin && THEMES.get(builtin.id)
+  if (!plain) throw new Error(`Floti ships no theme ${PHONE_THEME}`)
+  if (accent === null) return plain
+  const key = `${builtin.id} ${accent}`
+  const known = accented.get(key)
+  if (known) return known
+  const { kind, tokens } = builtin
+  const theme = drawn({ ...builtin, tokens: { ...tokens, ...deriveAccent(tokens, kind, accent) } })
+  accented.set(key, theme)
   return theme
 }
 
-function themeOf(id: string, kind: ThemeKind, tokens: ThemeTokens): Theme {
+function drawn({ id, name, kind, tokens }: Pick<ThemeDefinition, 'id' | 'name' | 'kind' | 'tokens'>): Theme {
   // Words stand on the page itself here, and not only on an island.
   const roles = fitWords(tokens)
   const colors = Object.fromEntries(
@@ -101,11 +113,12 @@ function themeOf(id: string, kind: ThemeKind, tokens: ThemeTokens): Theme {
   const { fg, success, danger } = colors
   return {
     id,
+    name,
     kind,
     roles,
     colors,
     tones: { ...colors, soft: tint(fg, 0.82), off: tint(fg, 0.38) },
-    tints: { added: tint(success, 0.11), removed: tint(danger, 0.11), done: tint(success, 0.7) },
+    tints: { added: tint(success, 0.11), removed: tint(danger, 0.11) },
     fills: {
       faint: tint(fg, 0.055),
       plain: tint(fg, 0.085),
@@ -129,7 +142,7 @@ function tint(color: string, strength: number): string {
 
 const SANS = { fontFamily: 'Geist' }
 
-/** The phone's type (DESIGN.md, "The phone"). Only a title is heavier than 500. */
+/** The phone's type (DESIGN.md, "The phone"). Only a title, and a name over an answer, is heavier than 500. */
 export const type = {
   /** The name on the first run's page. */
   hero: { ...SANS, fontSize: 28, lineHeight: 34, fontWeight: 600, letterSpacing: -0.67 },
@@ -140,9 +153,13 @@ export const type = {
   /** A pushed page's title. */
   heading: { ...SANS, fontSize: 16, lineHeight: 20, fontWeight: 600, letterSpacing: -0.19 },
   body: { ...SANS, fontSize: 16, lineHeight: 21, fontWeight: 400, letterSpacing: -0.13 },
+  /** What is said in a session's chat. */
+  chat: { ...SANS, fontSize: 16, lineHeight: 24, fontWeight: 400, letterSpacing: -0.1 },
   /** A name. */
   strong: { ...SANS, fontSize: 16, lineHeight: 22, fontWeight: 500, letterSpacing: -0.16 },
   button: { ...SANS, fontSize: 15.5, lineHeight: 20, fontWeight: 500, letterSpacing: -0.09 },
+  /** What a row's setting is now, at its right. */
+  value: { ...SANS, fontSize: 15, lineHeight: 20, fontWeight: 400, letterSpacing: -0.06 },
   secondary: { ...SANS, fontSize: 14.5, lineHeight: 20, fontWeight: 400, letterSpacing: -0.06 },
   small: { ...SANS, fontSize: 13.5, lineHeight: 18, fontWeight: 400, letterSpacing: -0.04 },
   meta: { ...SANS, fontSize: 12.5, lineHeight: 16, fontWeight: 400 },
@@ -164,12 +181,16 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const
 export const radius = {
   /** The fill of a segment, and of a glyph to press. */
   segment: 10,
+  /** A key, and the press on a line of the chat. */
+  key: 11,
   /** A small button, and what a page sets apart. */
   island: 12,
   /** A button, and a chosen tab. */
   well: 13,
   /** A field, and a block of text to copy. */
   field: 16,
+  /** The user's own message. */
+  bubble: 18,
   /** The top of a sheet, and of the tab bar. */
   sheet: 22,
   pill: 999
@@ -189,6 +210,12 @@ export const control = {
   field: 52,
   row: 52,
   header: 52,
+  /** A row of a form: a name, and what is chosen for it. */
+  formRow: 50,
+  /** A round to choose a colour by, and the ring around the chosen one. */
+  swatch: { size: 26, ring: 36 },
+  /** What shows a theme before its name. */
+  sample: { width: 44, height: 30 },
   /** A row of two lines. */
   tallRow: 58,
   tab: { width: 70, height: TOUCH },

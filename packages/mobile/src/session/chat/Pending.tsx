@@ -5,7 +5,7 @@ import { Text } from '../../components/Text'
 import { Going } from '../../pictures/Attached'
 import { makeStyles, space } from '../../theme'
 import { type Outbox, type Outgoing, troubleOf } from './outbox'
-import { Bubble } from './RowView'
+import { Bubble, SAID_LINE } from './RowView'
 
 interface PendingProps {
   items: readonly Outgoing[]
@@ -21,7 +21,7 @@ export function Pending({ items, outbox, live }: PendingProps) {
     <View key={item.key} style={styles.item}>
       {item.text !== '' && (
         <Bubble>
-          <Text selectable numberOfLines={8} style={styles.text}>
+          <Text size="chat" selectable numberOfLines={8} style={styles.text}>
             {item.text}
           </Text>
         </Bubble>
@@ -49,13 +49,13 @@ function Stands({ item, outbox, live }: { item: Outgoing } & Omit<PendingProps, 
       standing === 'sent' ? 'Sent' : standing === 'uploading' ? 'Sending' : behindTyping ? 'Queued behind typing in the terminal' : 'Queued'
     return (
       <View style={styles.line}>
-        <Icon name={standing === 'sent' ? 'check' : 'clock'} size={13} tone="fgSubtle" />
-        <Text size="meta" tone="fgSubtle" accessibilityLiveRegion="polite">
+        <Icon name={standing === 'sent' ? 'check' : 'clock'} size={14} tone="fgSubtle" />
+        <Text size="small" tone="fgSubtle" accessibilityLiveRegion="polite">
           {says}
         </Text>
         {(standing === 'uploading' || (standing === 'queued' && live && !cancelling)) && (
           <Pressable accessibilityRole="button" hitSlop={{ top: 14, bottom: 14, left: 8, right: 16 }} onPress={() => outbox.cancel(key)}>
-            <Text size="meta" tone="fgMuted" style={styles.link}>
+            <Text size="label" tone="fgMuted">
               Cancel
             </Text>
           </Pressable>
@@ -78,10 +78,9 @@ function Stands({ item, outbox, live }: { item: Outgoing } & Omit<PendingProps, 
 }
 
 const useStyles = makeStyles(() => ({
-  item: { alignItems: 'flex-end', gap: 5, paddingTop: space.lg },
-  text: { lineHeight: 22 },
-  line: { minHeight: 18, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  link: { textDecorationLine: 'underline' },
+  item: { alignItems: 'flex-end', gap: 6, paddingTop: 14 },
+  text: { lineHeight: SAID_LINE },
+  line: { minHeight: 18, flexDirection: 'row', alignItems: 'center', gap: 6 },
   says: { textAlign: 'right' },
   choices: { flexDirection: 'row', gap: space.sm, paddingTop: 3 }
 }))

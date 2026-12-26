@@ -1,4 +1,5 @@
-import { Pressable } from 'react-native'
+import type { ReactNode } from 'react'
+import { Pressable, View } from 'react-native'
 import { control, makeStyles, radius, space, type Tone, TOUCH } from '../theme'
 import { Icon, type IconName } from './Icon'
 import { Text } from './Text'
@@ -58,7 +59,13 @@ export function Button({ label, onPress, icon, kind = 'plain', small = false, wi
   )
 }
 
+/** The buttons a page or a sheet ends with, one over the other. They stand nearer its edges than its text. */
+export function Buttons({ children }: { children: ReactNode }) {
+  return <View style={useStyles().buttons}>{children}</View>
+}
+
 const useStyles = makeStyles(({ fills }) => ({
+  buttons: { gap: 6, marginHorizontal: space.lg - space.xl },
   button: {
     minHeight: control.button,
     flexDirection: 'row',

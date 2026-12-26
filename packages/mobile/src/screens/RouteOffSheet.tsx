@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { Button } from '../components/Button'
+import { Button, Buttons } from '../components/Button'
 import { Details } from '../components/Details'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
@@ -37,10 +37,10 @@ export function RouteOffSheet({ navigation, route }: PageProps<'RouteOff'>) {
           <Details>{failure}</Details>
         </View>
       )}
-      <View style={{ gap: 10 }}>
+      <Buttons>
         <Button kind="danger" label="Turn off" disabled={asking} onPress={off} />
-        <Button label="Cancel" onPress={() => navigation.goBack()} />
-      </View>
+        <Button kind="quiet" label="Cancel" onPress={() => navigation.goBack()} />
+      </Buttons>
     </Sheet>
   )
 }

@@ -2,7 +2,7 @@ import { buttonClass } from '../components/Button'
 import { iconButtonClass } from '../components/IconButton'
 
 /**
- * A page on the pane it is in (DESIGN.md 3, "One island per pane").
+ * A page on the pane it is in (DESIGN.md 3).
  *
  * A pane already has its place on the plane and its tab strip, so a page inside
  * it draws no box of its own. What a page has in sections it says

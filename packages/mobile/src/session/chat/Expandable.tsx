@@ -4,7 +4,8 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 import { scheduleOnRN } from 'react-native-worklets'
 import { Icon } from '../../components/Icon'
 import { useStore } from '../../hosts'
-import { makeStyles, motion, space, useReducedMotion } from '../../theme'
+import { control, makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
+import { Glyph, type GlyphName } from '../Glyph'
 import { Opening } from './opening'
 
 /** Which rows the user opened or closed, kept while a row is scrolled away. */
@@ -22,6 +23,9 @@ export function afterLayout(then: () => void): void {
   requestAnimationFrame(() => requestAnimationFrame(then))
 }
 
+/** How far a press reaches past the text at each side. */
+const REACH = 10
+
 const TIMING = { duration: motion.quick, easing: Easing.bezier(...motion.curve) }
 
 interface ExpandableProps {
@@ -31,14 +35,14 @@ interface ExpandableProps {
   label: string
   /** Whether it stands open until the user says. */
   initially?: boolean
+  glyph: GlyphName
   head: ReactNode
-  headStyle?: object
   /** Made when it is first opened. */
   children: () => ReactNode
 }
 
 /** A line that opens onto what is under it. */
-export function Expandable({ id, label, initially = false, head, headStyle, children }: ExpandableProps) {
+export function Expandable({ id, label, initially = false, glyph, head, children }: ExpandableProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { rows, changing, changed } = use(OpenRowsContext)
@@ -85,13 +89,20 @@ export function Expandable({ id, label, initially = false, head, headStyle, chil
         accessibilityLabel={label}
         accessibilityState={{ expanded: open }}
         onPress={toggle}
-        hitSlop={{ top: 3, bottom: 3 }}
-        style={({ pressed }) => [styles.head, headStyle, pressed && styles.pressed]}
+        style={styles.line}
       >
-        {head}
-        <Animated.View style={turned}>
-          <Icon name="chevron" size={14} tone="fgSubtle" />
-        </Animated.View>
+        {({ pressed }) => (
+          <>
+            <View style={[styles.ground, pressed && styles.pressed]} />
+            <View style={styles.lead}>
+              <Glyph name={glyph} />
+            </View>
+            <View style={styles.head}>{head}</View>
+            <Animated.View style={[styles.chevron, turned]}>
+              <Icon name="chevron" size={16} tone={pressed ? 'fgMuted' : 'fgSubtle'} />
+            </Animated.View>
+          </>
+        )}
       </Pressable>
       {there && (
         <Animated.View key={body} onLayout={grown} style={[styles.body, bodyStyle]}>
@@ -104,9 +115,25 @@ export function Expandable({ id, label, initially = false, head, headStyle, chil
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  head: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 11, paddingRight: 10 },
-  pressed: { backgroundColor: colors.hover },
-  body: { overflow: 'hidden' },
+const useStyles = makeStyles(({ fills }) => ({
+  line: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: control.leadGap },
+  // Always there: Android drops the corners of a ground given only at the press.
+  ground: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: -REACH,
+    right: -REACH,
+    borderRadius: radius.key,
+    backgroundColor: fills.plain,
+    opacity: 0
+  },
+  pressed: { opacity: 1 },
+  lead: { width: control.lead, alignItems: 'center' },
+  head: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  // Its point ends where the text does.
+  chevron: { marginRight: -3 },
+  // As wide as a press on a line in it.
+  body: { overflow: 'hidden', marginHorizontal: -REACH, paddingHorizontal: REACH },
   inner: { flexShrink: 0, paddingBottom: space.xs / 4 }
 }))

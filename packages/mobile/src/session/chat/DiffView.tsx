@@ -15,8 +15,8 @@ export function Counts({ added, removed }: LineCounts) {
   const styles = useStyles()
   return (
     <View accessible accessibilityLabel={countsSpoken({ added, removed })} style={styles.counts}>
-      <Text mono size="meta" tone="success">{`+${added}`}</Text>
-      <Text mono size="meta" tone="danger">{`−${removed}`}</Text>
+      <Text size="small" tone="success">{`+${added}`}</Text>
+      <Text size="small" tone="danger">{`−${removed}`}</Text>
     </View>
   )
 }
@@ -58,7 +58,7 @@ export function Diff({ edit }: { edit: FileEdit }) {
         <More label={`Show ${left} more ${left === 1 ? 'line' : 'lines'}`} onPress={() => setWhole(true)} style={styles.end} />
       )}
       {left === 0 && edit.truncated && (
-        <Text size="meta" tone="fgSubtle" style={styles.end}>
+        <Text size="small" tone="fgMuted" style={styles.end}>
           Diff cut. The whole change is on the computer.
         </Text>
       )}
@@ -76,7 +76,7 @@ function Line({ line: { kind, number, text }, numbers, sign }: { line: DiffLine;
   const styles = useStyles()
   if (kind === 'place') {
     return (
-      <Text mono size="meta" tone="fgSubtle" style={styles.place}>
+      <Text mono size="meta" tone="fgMuted" style={styles.place}>
         {text}
       </Text>
     )
@@ -88,7 +88,7 @@ function Line({ line: { kind, number, text }, numbers, sign }: { line: DiffLine;
       style={[styles.line, numbers === 0 && styles.bare, kind === 'added' && styles.added, kind === 'removed' && styles.removed]}
     >
       {numbers > 0 && (
-        <Text mono tone="fgSubtle" style={[styles.code, styles.number, { width: numbers }]}>
+        <Text mono tone="fgMuted" style={[styles.code, styles.number, { width: numbers }]}>
           {number}
         </Text>
       )}
@@ -103,7 +103,7 @@ function Line({ line: { kind, number, text }, numbers, sign }: { line: DiffLine;
 }
 
 const useStyles = makeStyles(({ tints }) => ({
-  counts: { flexDirection: 'row', gap: 6, flexShrink: 0 },
+  counts: { flexDirection: 'row', gap: 3, flexShrink: 0 },
   file: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -119,7 +119,7 @@ const useStyles = makeStyles(({ tints }) => ({
   bare: { paddingLeft: 6 },
   added: { backgroundColor: tints.added },
   removed: { backgroundColor: tints.removed },
-  code: { fontSize: 12, lineHeight: 18.5 },
+  code: { fontSize: 12, lineHeight: 18 },
   number: { textAlign: 'right', paddingRight: space.xs },
   sign: { textAlign: 'center' },
   text: { flex: 1, minWidth: 0 },

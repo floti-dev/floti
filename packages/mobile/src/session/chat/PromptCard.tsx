@@ -8,8 +8,9 @@ import type {
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
+import { StateDot } from '../../components/Marks'
 import { Text } from '../../components/Text'
-import { makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
+import { control, makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
 import { headingOf } from '../prompt'
 import type { PromptState } from './answering'
 import { Counts, Diff, Files } from './DiffView'
@@ -46,24 +47,26 @@ export function PromptCard({ prompt, agent, state: { standing, reason }, live, o
       style={styles.card}
     >
       <View style={styles.head} accessibilityLiveRegion="polite">
-        <Icon name="ask" size={17} tone="warn" />
-        <Text size="secondary" accessibilityRole="header" style={styles.heading}>
+        <View style={styles.lead}>
+          <StateDot session={{ state: 'waiting' }} />
+        </View>
+        <Text size="button" accessibilityRole="header" style={styles.heading}>
           {headingOf(prompt, agent)}
         </Text>
       </View>
       <Asked prompt={prompt} folded={folded} />
       {!folded && prompt.description !== undefined && prompt.description !== '' && (
-        <Text size="small" tone="fgMuted" numberOfLines={4}>
+        <Text size="small" tone="fgMuted" numberOfLines={4} style={styles.under}>
           {prompt.description}
         </Text>
       )}
       {!folded && inTerminal && (
-        <Text size="small" tone="fgMuted">
+        <Text size="small" tone="fgMuted" style={styles.under}>
           Answer this one in the terminal.
         </Text>
       )}
       {reason !== null && (
-        <Text size="small" tone={standing === 'refused' ? 'danger' : 'warn'} accessibilityLiveRegion="polite">
+        <Text size="small" tone={standing === 'refused' ? 'danger' : 'warn'} accessibilityLiveRegion="polite" style={styles.under}>
           {reason}
         </Text>
       )}
@@ -77,7 +80,7 @@ export function PromptCard({ prompt, agent, state: { standing, reason }, live, o
               <Button wide kind="primary" label="Allow once" disabled={rests} onPress={() => onAnswer('allowOnce')} />
             )}
             {prompt.answers.includes('deny') && (
-              <Button wide kind="danger" label="Deny" disabled={rests} onPress={() => onAnswer('deny')} />
+              <Button wide label="Deny" disabled={rests} onPress={() => onAnswer('deny')} />
             )}
           </>
         )}
@@ -104,16 +107,16 @@ function Asked({ prompt: { action, text, edits = [], answers }, folded }: { prom
           {edits.length > 0 && <Counts added={total.added} removed={total.removed} />}
         </View>
         {!folded && edits.length > 0 && (
-          <Well highest={Math.min(height * 0.26, 180)}>{one ? <Diff edit={one} /> : <Files edits={edits} />}</Well>
+          <Well highest={Math.min(height * 0.26, 180)} style={styles.change}>{one ? <Diff edit={one} /> : <Files edits={edits} />}</Well>
         )}
       </>
     )
   }
   if (text === '') return null
-  if (action === 'other' && answers.length === 0) return <Text numberOfLines={6}>{text}</Text>
+  if (action === 'other' && answers.length === 0) return <Text size="secondary" numberOfLines={6} style={styles.under}>{text}</Text>
   return (
-    <Well highest={96} style={styles.command}>
-      <Text mono selectable style={styles.machine}>
+    <Well highest={100} style={styles.under}>
+      <Text mono tone="fgMuted" selectable style={styles.machine}>
         {text}
       </Text>
     </Well>
@@ -123,9 +126,12 @@ function Asked({ prompt: { action, text, edits = [], answers }, folded }: { prom
 interface WellProps {
   /** How high it gets before what is in it scrolls. */
   highest: number
-  style?: ViewStyle
+  style: ViewStyle
   children: ReactNode
 }
+
+/** Where the heading's words begin, from the edge of the buttons. */
+const UNDER = space.xs + control.lead + control.leadGap
 
 /** What is allowed or denied. While its end is out of sight it says so, so that nobody allows the start alone. */
 function Well({ highest, style, children }: WellProps) {
@@ -135,12 +141,11 @@ function Well({ highest, style, children }: WellProps) {
   const [offset, setOffset] = useState(0)
   const more = height > 0 && content - height - offset > space.sm + 1
   return (
-    <View style={styles.well}>
+    <View style={style}>
       <ScrollView
         nestedScrollEnabled
         persistentScrollbar
         style={{ maxHeight: highest }}
-        contentContainerStyle={style}
         onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
         onContentSizeChange={(_width, high) => setContent(high)}
         onScroll={({ nativeEvent }) => setOffset(nativeEvent.contentOffset.y)}
@@ -157,28 +162,20 @@ function Well({ highest, style, children }: WellProps) {
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   card: {
-    gap: 9,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceRaised
+    gap: 7,
+    paddingTop: space.xs
   },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading: { flex: 1, minWidth: 0, fontWeight: 500 },
-  file: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm },
+  head: { flexDirection: 'row', alignItems: 'center', gap: control.leadGap, paddingHorizontal: space.xs },
+  lead: { width: control.lead, alignItems: 'center' },
+  heading: { flex: 1, minWidth: 0 },
+  // Under the heading's words, and as far from the sheet's edge as text is.
+  under: { marginLeft: UNDER, marginRight: space.xs },
+  file: { marginLeft: UNDER, marginRight: space.xs, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm },
   path: { flexShrink: 1, minWidth: 0 },
-  machine: { fontSize: 12.5, lineHeight: 19 },
-  well: {
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    backgroundColor: colors.surfaceSunken
-  },
-  command: { paddingVertical: space.sm, paddingHorizontal: 10 },
+  machine: { fontSize: 13, lineHeight: 20, letterSpacing: -0.26 },
+  change: { overflow: 'hidden', borderRadius: radius.island, backgroundColor: fills.sunken },
   more: {
     position: 'absolute',
     right: space.sm,
@@ -188,10 +185,10 @@ const useStyles = makeStyles(({ colors }) => ({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
     borderRadius: 12,
     backgroundColor: colors.surfaceRaised
   },
-  buttons: { flexDirection: 'row', gap: space.sm },
+  buttons: { flexDirection: 'row', gap: space.sm, paddingTop: 7 },
   stacked: { flexDirection: 'column' }
 }))

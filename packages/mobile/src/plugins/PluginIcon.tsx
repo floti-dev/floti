@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Image, PixelRatio, View } from 'react-native'
 import { pluginPages } from '../../modules/plugin-page/src'
 import { Icon } from '../components/Icon'
-import { makeStyles, radius, useTheme } from '../theme'
+import { control, type Tone, useTheme } from '../theme'
 
 /** Each icon as it was drawn, by its address and size. */
 const drawn = new Map<string, Promise<string | null>>()
@@ -14,10 +14,9 @@ function draw(icon: string, side: number): Promise<string | null> {
   return drawing
 }
 
-/** A plugin's icon in the theme's colour, on the square a row begins with. A plug stands for one that cannot be drawn. */
-export function PluginIcon({ icon }: { icon: string | null }) {
-  const styles = useStyles()
-  const { colors } = useTheme()
+/** A plugin's icon in the theme's colour, as wide as the mark a row begins with. A plug stands for one that cannot be drawn. */
+export function PluginIcon({ icon, tone = 'fgMuted' }: { icon: string | null; tone?: Tone }) {
+  const { tones } = useTheme()
   const [shape, setShape] = useState<{ of: string; uri: string | null } | null>(null)
   useEffect(() => {
     if (icon === null) return
@@ -32,25 +31,15 @@ export function PluginIcon({ icon }: { icon: string | null }) {
   const known = icon === null || shape?.of === icon
   const uri = icon !== null && shape?.of === icon ? shape.uri : null
   return (
-    <View style={styles.lead}>
+    <View style={SQUARE}>
       {uri !== null ? (
-        <Image source={{ uri }} style={{ width: SIDE, height: SIDE, tintColor: colors.fgMuted }} />
+        <Image source={{ uri }} style={{ width: SIDE, height: SIDE, tintColor: tones[tone] }} />
       ) : (
-        known && <Icon name="plug" size={SIDE} tone="fgMuted" />
+        known && <Icon name="plug" size={SIDE} tone={tone} />
       )}
     </View>
   )
 }
 
-const SIDE = 18
-
-const useStyles = makeStyles(({ colors }) => ({
-  lead: {
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.island,
-    backgroundColor: colors.surfaceRaised
-  }
-}))
+const SIDE = control.lead
+const SQUARE = { width: SIDE, height: SIDE }

@@ -42,8 +42,8 @@ export function AddPicturesSheet({ navigation, route }: PageProps<'AddPictures'>
     <Sheet title="Add pictures">
       <View>
         <MenuItem icon="picture" label="Photos" onPress={() => add((most) => pictures.choose(most))} />
-        <MenuItem icon="camera" label="Camera" onPress={take} />
         {pastes && <MenuItem icon="paste" label="Paste" onPress={() => add(() => pictures.pasted())} />}
+        <MenuItem icon="camera" label="Camera" onPress={take} />
       </View>
     </Sheet>
   )

@@ -9,7 +9,10 @@ import type {
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../../core/src/attention/waits'
 import { Button } from '../../components/Button'
+import { OnSheet } from '../../components/ground'
 import { Icon } from '../../components/Icon'
+import { IconButton } from '../../components/IconButton'
+import { StateDot } from '../../components/Marks'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
 import { useAppNavigation } from '../../navigation/types'
@@ -17,7 +20,7 @@ import { MOST_PICTURES } from '../../pictures/attachment'
 import { Attached } from '../../pictures/Attached'
 import { calledOf } from '../../hosts/home'
 import type { HostRuntime, HostSession } from '../../runtime/types'
-import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
+import { control, makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
 import { Answering, stateOf } from './answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from './commands'
@@ -62,6 +65,9 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
   const waiting = session?.state === 'waiting' ? session : null
   const prompt = waiting?.prompt
   const asked = prompt && stateOf(lastAnswered, prompt.id)
+  // Each prompt its own card, which goes once it is answered.
+  const card = !onClose && prompt && asked && asked.standing !== 'answered' ? { prompt, state: asked } : null
+  const [writing, setWriting] = useState(false)
   const promptId = prompt?.id
   useLayoutEffect(() => {
     if (promptId !== undefined) answering.came()
@@ -84,115 +90,113 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
     onClose?.()
   }
   return (
-    <View style={styles.composer}>
-      <View style={styles.column}>
-        {!onClose && live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
-        {!onClose && prompt && asked && asked.standing !== 'answered' && (
-          // Each its own: a finger on one is not on the next.
-          <PromptCard
-            key={prompt.id}
-            prompt={prompt}
-            agent={agent}
-            state={asked}
-            live={live}
-            onAnswer={(answer) => answering.give(prompt, answer)}
-            onTerminal={onTerminal}
-          />
-        )}
-        {found.length > 0 && <Commands commands={found} onChoose={choose} />}
-        {trouble !== null && (
-          <Text size="small" tone="danger" accessibilityLiveRegion="polite">
-            {trouble}
-          </Text>
-        )}
-        {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
-        <View style={styles.bar}>
-          {onClose && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back to the keys"
-              hitSlop={ROUND_SLOP}
-              onPress={onClose}
-              style={({ pressed }) => [styles.round, pressed && styles.pressed]}
-            >
-              <Icon name="close" size={18} tone="fgMuted" />
-            </Pressable>
+    <OnSheet value={true}>
+      {/* What stands over the message box for the whole session goes in the sheet before the column. */}
+      <View style={styles.sheet}>
+        <View style={styles.column}>
+          {!onClose && live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
+          {card && (
+            // Each its own: a finger on one is not on the next.
+            <PromptCard
+              key={card.prompt.id}
+              prompt={card.prompt}
+              agent={agent}
+              state={card.state}
+              live={live}
+              onAnswer={(answer) => answering.give(card.prompt, answer)}
+              onTerminal={onTerminal}
+            />
           )}
-          {draft === '' && (
-            // A command only starts a message, and the text needs the room.
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Commands and skills"
-              disabled={!live}
-              hitSlop={ROUND_SLOP}
-              onPress={() => {
-                outbox.write('/')
-                startTyping()
-              }}
-              style={({ pressed }) => [styles.round, pressed && styles.pressed, !live && styles.off]}
-            >
-              <Text mono tone="fgMuted" style={styles.slash}>
-                /
-              </Text>
-            </Pressable>
+          {found.length > 0 && <Commands commands={found} onChoose={choose} />}
+          {trouble !== null && (
+            <Text size="small" tone="danger" accessibilityLiveRegion="polite" style={styles.trouble}>
+              {trouble}
+            </Text>
           )}
-          {takesPictures && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add pictures"
-              hitSlop={ROUND_SLOP}
-              onPress={() => {
-                if (pictures.length >= MOST_PICTURES) return outbox.full()
-                Keyboard.dismiss()
-                navigation.navigate('AddPictures', { hostId: host.id, sessionId })
-              }}
-              style={({ pressed }) => [styles.round, pressed && styles.pressed]}
-            >
-              <Icon name="picture" size={18} tone="fgMuted" />
-            </Pressable>
-          )}
-          <TextInput
-            ref={input}
-            multiline
-            autoFocus={onClose !== undefined}
-            value={draft}
-            onChangeText={(text) => outbox.write(text)}
-            accessibilityLabel={session ? `Message ${calledOf(session)}` : 'Message'}
-            placeholder="Message"
-            placeholderTextColor={styles.placeholder.color}
-            cursorColor={styles.caret.color}
-            selectionHandleColor={styles.caret.color}
-            style={styles.input}
-          />
-          {stops && (
-            // Beside Send, whose place never changes under a finger.
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Stop"
-              accessibilityState={{ disabled: standing === 'held' }}
-              disabled={standing === 'held'}
-              hitSlop={ROUND_SLOP}
-              onPress={() => stop.press()}
-              style={({ pressed }) => [styles.round, pressed && styles.pressed, standing === 'held' && styles.off]}
-            >
-              <Icon name="stop" size={18} tone="danger" />
-            </Pressable>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            accessibilityState={{ disabled: !canSend }}
-            disabled={!canSend}
-            hitSlop={ROUND_SLOP}
-            onPress={send}
-            style={({ pressed }) => [styles.round, canSend && styles.ready, pressed && styles.pressed]}
-          >
-            <Icon name="send" size={18} tone={canSend ? 'accentText' : 'fgSubtle'} />
-          </Pressable>
+          {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
+          <View style={[styles.box, writing && styles.writing]}>
+            <View style={styles.glyphs}>
+              {onClose && <IconButton icon="close" label="Back to the keys" onPress={onClose} />}
+              {draft === '' && (
+                // A command only starts a message, and the text needs the room.
+                <IconButton
+                  icon="slash"
+                  label="Commands and skills"
+                  disabled={!live}
+                  onPress={() => {
+                    outbox.write('/')
+                    startTyping()
+                  }}
+                />
+              )}
+              {takesPictures && (
+                <IconButton
+                  icon="picture"
+                  label="Add pictures"
+                  onPress={() => {
+                    if (pictures.length >= MOST_PICTURES) return outbox.full()
+                    Keyboard.dismiss()
+                    navigation.navigate('AddPictures', { hostId: host.id, sessionId })
+                  }}
+                />
+              )}
+            </View>
+            <TextInput
+              ref={input}
+              multiline
+              autoFocus={onClose !== undefined}
+              value={draft}
+              onChangeText={(text) => outbox.write(text)}
+              onFocus={() => setWriting(true)}
+              onBlur={() => setWriting(false)}
+              accessibilityLabel={session ? `Message ${calledOf(session)}` : 'Message'}
+              placeholder="Message"
+              placeholderTextColor={styles.placeholder.color}
+              cursorColor={styles.caret.color}
+              selectionHandleColor={styles.caret.color}
+              selectionColor={styles.selected.color}
+              style={[styles.input, !onClose && draft !== '' && !takesPictures && styles.first]}
+            />
+            {stops && (
+              // Beside Send, whose place never changes under a finger.
+              <View style={styles.glyphs}>
+                <IconButton
+                  icon="stop"
+                  label="Stop"
+                  tone="danger"
+                  disabled={standing === 'held'}
+                  onPress={() => stop.press()}
+                />
+              </View>
+            )}
+            {/* While the agent asks, the answer is the one main action. */}
+            <Send ready={canSend} main={card === null} onPress={send} />
+          </View>
         </View>
+        <OverKeyboard />
       </View>
-      <OverKeyboard />
-    </View>
+    </OnSheet>
+  )
+}
+
+function Send({ ready, main, onPress }: { ready: boolean; main: boolean; onPress: () => void }) {
+  const styles = useStyles()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Send"
+      accessibilityState={{ disabled: !ready }}
+      disabled={!ready}
+      hitSlop={(control.touch - SEND) / 2}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.send,
+        ready && (main ? styles.main : styles.plain),
+        pressed && (main ? styles.mainPressed : styles.plainPressed)
+      ]}
+    >
+      <Icon name="send" tone={!ready ? 'off' : main ? 'bg' : 'fg'} />
+    </Pressable>
   )
 }
 
@@ -236,7 +240,9 @@ function Asks({ waitsOn, onTerminal }: { waitsOn: string | null; onTerminal: () 
       accessibilityLiveRegion="polite"
       style={styles.asks}
     >
-      <Icon name="ask" size={17} tone="warn" />
+      <View style={styles.lead}>
+        <StateDot session={{ state: 'waiting' }} />
+      </View>
       <Text size="secondary" numberOfLines={3} style={styles.asksText}>
         {waitsOn === null ? 'Waiting for you' : waitsOnLine(waitsOn)}
       </Text>
@@ -249,18 +255,18 @@ function Commands({ commands, onChoose }: { commands: readonly Command[]; onChoo
   const styles = useStyles()
   return (
     <ScrollView keyboardShouldPersistTaps="handled" style={styles.commands} accessibilityLabel="Commands and skills">
-      {commands.map(({ name, description }, index) => (
+      {commands.map(({ name, description }) => (
         <Pressable
           key={name}
           accessibilityRole="button"
           onPress={() => onChoose(name)}
-          style={({ pressed }) => [styles.command, index > 0 && styles.next, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.command, pressed && styles.plain]}
         >
-          <Text mono size="small" numberOfLines={1}>
+          <Text mono size="secondary" numberOfLines={1}>
             {`/${name}`}
           </Text>
           {description !== null && (
-            <Text size="meta" tone="fgMuted" numberOfLines={1}>
+            <Text size="small" tone="fgMuted" numberOfLines={1}>
               {description}
             </Text>
           )}
@@ -291,72 +297,71 @@ function useCommands(host: HostRuntime, session: HostSession | null, wanted: boo
   return commands
 }
 
-/** Drawn at 40, touched at 48. */
-const ROUND_SLOP = (TOUCH - 40) / 2
+/** How large Send is drawn. */
+const SEND = 40
+/** Under what stands in the box as high as `height`, so that it is in the middle of a box of one line. */
+const under = (height: number) => (control.field - height) / 2 - control.line
 
-const useStyles = makeStyles(({ colors }) => ({
-  composer: { backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border },
+const useStyles = makeStyles(({ colors, fills }) => ({
+  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
   column: {
     width: '100%',
     maxWidth: 640,
     alignSelf: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.sm
   },
-  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
-  round: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 20
+  trouble: { marginHorizontal: space.xs },
+  box: {
+    minHeight: control.field,
+    flexDirection: 'row',
+    // The text grows upward from the line its buttons stand on.
+    alignItems: 'flex-end',
+    // Always there, so that nothing moves when it is seen.
+    borderWidth: control.line,
+    borderColor: 'transparent',
+    borderRadius: radius.field,
+    backgroundColor: fills.sunken
   },
-  ready: { borderColor: colors.accent },
-  off: { opacity: 0.4 },
-  pressed: { backgroundColor: colors.hover },
-  slash: { fontSize: 16 },
+  writing: { borderColor: colors.accent },
+  glyphs: { flexDirection: 'row', marginBottom: under(control.touch) },
   input: {
     flex: 1,
-    minHeight: 40,
-    maxHeight: 128,
-    paddingHorizontal: 15,
-    paddingTop: 8,
-    paddingBottom: 8,
+    minHeight: control.field - 2 * control.line,
+    maxHeight: 134,
+    paddingHorizontal: space.xs,
+    paddingVertical: 13,
     includeFontPadding: false,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 20,
-    backgroundColor: colors.surfaceSunken,
     color: colors.fg,
     fontFamily: type.body.fontFamily,
-    fontSize: 16,
+    fontSize: type.body.fontSize,
     textAlignVertical: 'center'
   },
+  // Nothing stands before the text.
+  first: { paddingLeft: space.lg - control.line },
   placeholder: { color: colors.fgSubtle },
   caret: { color: colors.accent },
-  asks: {
-    flexDirection: 'row',
+  selected: { color: colors.accentSoftHover },
+  send: {
+    width: SEND,
+    height: SEND,
     alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingLeft: space.md,
-    paddingRight: space.sm,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceRaised
+    justifyContent: 'center',
+    marginBottom: under(SEND),
+    marginRight: under(SEND),
+    borderRadius: radius.segment,
+    backgroundColor: 'transparent'
   },
+  main: { backgroundColor: fills.main },
+  mainPressed: { backgroundColor: fills.mainPressed },
+  plain: { backgroundColor: fills.plain },
+  plainPressed: { backgroundColor: fills.pressed },
+  asks: { flexDirection: 'row', alignItems: 'center', gap: control.leadGap, paddingLeft: space.xs },
+  lead: { width: control.lead, alignItems: 'center' },
   asksText: { flex: 1, minWidth: 0 },
-  commands: {
-    maxHeight: 220,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    backgroundColor: colors.surface
-  },
-  command: { minHeight: TOUCH, justifyContent: 'center', gap: 2, paddingHorizontal: 14, paddingVertical: space.sm },
-  next: { borderTopWidth: 1, borderTopColor: colors.border }
+  // Its rows run from edge to edge of the sheet.
+  commands: { maxHeight: 220, marginHorizontal: -space.lg },
+  command: { minHeight: TOUCH, justifyContent: 'center', gap: 2, paddingHorizontal: space.xl, paddingVertical: space.sm }
 }))
