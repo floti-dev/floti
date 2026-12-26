@@ -124,14 +124,16 @@
    * tree's lines and each pane's tab strip. Text size and every control's own
    * padding are untouched by it. */
   --floti-row-y: 6px;
-  --floti-line: 26px;
-  --floti-strip: 36px;
+  --floti-line: 30px;
+  --floti-session: 52px;
+  --floti-strip: 44px;
 }
 
 :root[data-density='compact'] {
   --floti-row-y: 3px;
-  --floti-line: 22px;
-  --floti-strip: 32px;
+  --floti-line: 26px;
+  --floti-session: 44px;
+  --floti-strip: 36px;
 }
 
 /* `inline` resolves the var at utility-generation time, so `bg-surface`
@@ -232,10 +234,12 @@
 
   /* `gap-gutter`, `px-gutter`, `w-gutter`: the canvas between islands.
    * `py-row`: a list row's vertical padding. `h-line`: one line of the
-   * sidebar tree. `h-strip`: a pane's tab strip. */
+   * sidebar tree. `h-session`: a session's row of two lines. `h-strip`: a
+   * pane's header, with its tabs in it. */
   --spacing-gutter: var(--floti-gap);
   --spacing-row: var(--floti-row-y);
   --spacing-line: var(--floti-line);
+  --spacing-session: var(--floti-session);
   --spacing-strip: var(--floti-strip);
 
   /* Type (DESIGN.md "Type"): size, line, weight and spacing together. */
@@ -657,7 +661,7 @@ select option[data-agent-bad]::after {
  * tabs invisible and unreachable.
  *
  * So it stays - but not at the `thin` every other scroll container uses. On
- * Windows `thin` still paints arrow buttons and takes 10px of a 36px strip,
+ * Windows `thin` still paints arrow buttons and takes 10px of the strip,
  * which lifted every tab off the strip's centre and ran the arrows into the
  * first and last tab (seen in the overhaul's last visual pass). Here the
  * standard properties are put back to `auto`, which is what hands the bar to
@@ -668,7 +672,7 @@ select option[data-agent-bad]::after {
  * there are more tabs than fit, and the wheel handler in `TabBar.tsx` does the
  * scrolling. It only appears when the tabs actually overflow.
  *
- * The next person to find a bar in a 36px strip inconvenient should find this
+ * The next person to find a bar in the strip inconvenient should find this
  * note before they hide it again.
  */
 .tab-scroll {
