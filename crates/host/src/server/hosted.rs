@@ -59,6 +59,7 @@ use crate::agent_tools::{Grant, GrantScope, KeptGrant};
 use crate::keeper::{HeldKind, Keeper};
 use crate::platform::launcher::{self, ProgramLauncher as _};
 use crate::platform::process_tree::{self, ProcessTree};
+use crate::session::env::unless_set;
 use crate::session::{
     ClientId, HostedView, LAUNCH_DIR_ENV, ReportedStatus, SESSION_ENV, Session, SessionHost,
     SessionId, SessionOrigin, StartSession, TermSize, Terminals,
@@ -89,6 +90,9 @@ pub(crate) use children::{BackendState, EventKind, Facts, Hold, News};
 /// How long a stop waits for each session to be reported ended after its
 /// tree was ended.
 const STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// The variables [`Hosted::use_session_env`] was given.
+type SessionEnv = Box<dyn Fn() -> Vec<(OsString, OsString)> + Send + Sync>;
 
 /// One launch, before its name is made unique and its backend composes it.
 struct Plan {
@@ -133,6 +137,11 @@ pub(crate) struct Hosted {
     /// built it: what a send reads afresh, so it never types into a prompt
     /// the last pass had not yet seen.
     activity: OnceLock<ActivityHandle>,
+    /// Variables of the host's own that sessions start with, as they are at
+    /// each launch, once the feature that has them is built.
+    session_env: OnceLock<SessionEnv>,
+    /// The names of the variables every session inherits.
+    inherited_names: Vec<OsString>,
     /// What starting children for the sessions that ask needs: agents, where
     /// the `floti` executable is, and the one lock that takes starts in turn.
     children: Children,
@@ -238,6 +247,7 @@ impl Hosted {
             ));
         }
         let children = Children::new(&inherited_env);
+        let inherited_names = inherited_env.iter().map(|(name, _)| name.clone()).collect();
         let ledger = Arc::new(HostLedger::new(store));
         let session_ledger = Arc::clone(&ledger) as Arc<dyn crate::session::SessionLedger>;
         let (sessions, terminals) = match &keeper {
@@ -296,6 +306,8 @@ impl Hosted {
             stopped: AtomicBool::new(false),
             agent_tools: OnceLock::new(),
             activity: OnceLock::new(),
+            session_env: OnceLock::new(),
+            inherited_names,
             children,
             devices: Mutex::new(devices),
             held_distros: AtomicUsize::new(0),
@@ -340,6 +352,16 @@ impl Hosted {
     pub fn hold_distros(&self, count: usize) {
         self.held_distros.store(count, Ordering::SeqCst);
         self.settle();
+    }
+
+    /// Every session starts with what `env` answers at its launch, from now
+    /// on, but for a variable the user has set themselves. Only the first
+    /// given is kept.
+    pub fn use_session_env(
+        &self,
+        env: impl Fn() -> Vec<(OsString, OsString)> + Send + Sync + 'static,
+    ) {
+        let _ = self.session_env.set(Box::new(env));
     }
 
     /// Whether the host is to be reached from anywhere, which keeps it
@@ -683,6 +705,18 @@ impl Hosted {
         let mut record = records::read_record(&self.ledger.store(), id)?;
         record.last_report = self.last_report_of(id).map(ChildReport::from);
         Ok(record)
+    }
+
+    /// The family of the session of row `id`, itself first: the one at its top
+    /// and every session under that one, as far as they are running or kept.
+    pub fn family_of(&self, id: u64) -> Vec<u64> {
+        let parents: Vec<(u64, Option<u64>)> = self
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|record| (record.id, record.parent_id))
+            .collect();
+        family_in(&parents, id)
     }
 
     /// The rows of the sessions running now, oldest first, then the stopped
@@ -1396,6 +1430,12 @@ impl Hosted {
             .and_then(|given| {
                 let mut launch = compose(&launch_folder)?;
                 launch.spec.env.push((SESSION_ENV.into(), "1".into()));
+                if let Some(env) = self.session_env.get() {
+                    // One the user has set themselves stays as they set it.
+                    let set = launch.spec.env.iter().map(|(name, _)| name);
+                    let own = unless_set(env(), set.chain(&self.inherited_names));
+                    launch.spec.env.extend(own);
+                }
                 if let Some(given) = given {
                     launch.spec.args.extend(given.args);
                     launch.spec.env.extend(given.env);
@@ -2100,6 +2140,28 @@ impl Drop for Hosted {
     }
 }
 
+/// The family `id` is of, where `parents` gives each session with the one that
+/// started it: a parent that is not among them is none.
+fn family_in(parents: &[(u64, Option<u64>)], id: u64) -> Vec<u64> {
+    let parent_of = |id: u64| {
+        parents
+            .iter()
+            .find(|(each, _)| *each == id)
+            .and_then(|(_, parent)| *parent)
+            .filter(|parent| parents.iter().any(|(each, _)| each == parent))
+    };
+    // A chain is no longer than the list, whatever the rows say.
+    let top = |id: u64| (0..parents.len()).fold(id, |at, _| parent_of(at).unwrap_or(at));
+    let family = top(id);
+    let mut members: Vec<u64> = parents
+        .iter()
+        .map(|(each, _)| *each)
+        .filter(|each| top(*each) == family)
+        .collect();
+    members.sort_by_key(|each| *each != id);
+    members
+}
+
 /// What a host took back from the keeper the last one left.
 #[derive(Default)]
 struct TakenBack {
@@ -2413,5 +2475,29 @@ mod tests {
         assert_eq!(devices.others_of(ClientId(3)), [ClientId(1)]);
         assert_eq!(devices.others_of(ClientId(2)), []);
         assert_eq!(devices.others_of(ClientId(4)), []);
+    }
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::family_in;
+
+    #[test]
+    fn a_family_is_everyone_under_the_session_that_started_it_all_and_nobody_else() {
+        let parents = [
+            (1, None),
+            (2, Some(1)),
+            (3, Some(2)),
+            (4, None),
+            (5, Some(4)),
+            // Its parent has ended and is not listed.
+            (6, Some(99)),
+        ];
+        assert_eq!(family_in(&parents, 1), [1, 2, 3]);
+        assert_eq!(family_in(&parents, 2), [2, 1, 3]);
+        assert_eq!(family_in(&parents, 3), [3, 1, 2]);
+        assert_eq!(family_in(&parents, 5), [5, 4]);
+        assert_eq!(family_in(&parents, 6), [6]);
+        assert!(family_in(&parents, 7).is_empty());
     }
 }

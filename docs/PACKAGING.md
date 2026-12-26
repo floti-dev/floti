@@ -1767,7 +1767,7 @@ and the push service see that a message was sent and when, and only the
 phone can read it.**
 
 There is no telemetry, no crash reporting, no fonts and no CDN. With
-`updateCheck` and `reachAnywhere` off and no phone's notifications on, nothing
+`updateCheck`, `reachAnywhere` and `sharePages` off and no phone's notifications on, nothing
 asks anything by itself; the one remaining route is a person pressing Check now or Update, or running `floti update` or
 `floti add desktop`, so nothing leaves the machine unasked for.
 
@@ -1781,7 +1781,10 @@ ends. With Reach this computer from anywhere on, the host also has a UDP port
 other computers can send to, so that your phone can connect directly: it leads
 to this computer's own SSH server, only for a phone that has the address the
 host gave it, and to the host itself, only for a phone you added with a code
-the host showed.
+the host showed. With Share web pages on, which it is not until you turn it on,
+the Tailscale on that computer opens the web pages your sessions serve there,
+and any other server of theirs that you or an agent shares, to everyone on your
+tailnet, and the computer's name becomes public in certificate records.
 
 The tools are the browser pane's (`floti-browser`), the session-awareness tools
 (`floti-sessions`), the child-session tools (`floti-agents`) and each

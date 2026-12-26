@@ -351,6 +351,8 @@ export interface SettingsPaneProps {
   localHost?: HostsSettingsProps['localHost']
   /** How this PC is reached from anywhere (`HostsSettings`). */
   localReach?: HostsSettingsProps['localReach']
+  /** Whether This PC shares its sessions' web pages (`HostsSettings`). */
+  localSharing?: HostsSettingsProps['localSharing']
   /** Settings > Devices: the devices attached to each connected host, and Disconnect. */
   devices: DevicesSettingsProps
 }
@@ -522,6 +524,7 @@ export function SettingsPane({
   onReconnectHost,
   localHost = null,
   localReach,
+  localSharing,
   devices
 }: SettingsPaneProps): JSX.Element {
   const meta = SETTINGS_SECTIONS.find((entry) => entry.id === section) ?? SETTINGS_SECTIONS[0]!
@@ -695,6 +698,7 @@ export function SettingsPane({
           onReconnect={onReconnectHost}
           localHost={localHost}
           localReach={localReach}
+          localSharing={localSharing}
         />
       )}
 

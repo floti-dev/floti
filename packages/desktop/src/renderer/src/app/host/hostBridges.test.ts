@@ -37,6 +37,7 @@ const HOST_SETTINGS: P.HostSettings = {
   defaultBackend: 'claude-code',
   updateCheck: true,
   reachAnywhere: false,
+  sharePages: false,
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

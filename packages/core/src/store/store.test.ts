@@ -284,6 +284,7 @@ describe('settings', () => {
       transcriptArchiveMaxBytes: 256 * 1024 * 1024,
       updateCheck: false,
       reachAnywhere: true,
+      sharePages: true,
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1090,6 +1091,11 @@ describe('settings validation', () => {
       bad: ['true', 1, null, {}]
     },
     {
+      key: 'sharePages',
+      good: [true, false],
+      bad: ['true', 1, null, {}]
+    },
+    {
       key: 'reachSshPort',
       good: [1, 22, 65_535],
       bad: [0, 65_536, 22.5, '22', null, {}]
@@ -1410,6 +1416,7 @@ describe('settings validation', () => {
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       updateCheck: true,
       reachAnywhere: true,
+      sharePages: true,
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1475,6 +1482,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   transcriptArchiveMaxBytes: 512 * 1024 * 1024,
   updateCheck: true,
   reachAnywhere: true,
+  sharePages: true,
   reachSshPort: 2222,
   reachRelay: 'https://relay.example',
   pushRelay: 'https://push.example',

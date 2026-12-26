@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { NotifyLevel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { ScrollView, useWindowDimensions, View } from 'react-native'
+import { Linking, ScrollView, useWindowDimensions, View } from 'react-native'
 import { Button, Buttons } from '../components/Button'
 import { Field } from '../components/Field'
 import { BackendMark, Icon } from '../components/Icon'
@@ -9,6 +9,7 @@ import { glyphTone, STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { MenuItem } from '../components/MenuItem'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
+import { useCopy } from '../components/useCopy'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
 import { calledOf } from '../hosts/home'
 import { type Ending, endingOf, listed } from '../launch/ending'
@@ -18,10 +19,12 @@ import { pagesOfEnded } from '../navigation/ended'
 import type { PageProps } from '../navigation/types'
 import { LEVEL_NAMES, levelsOf } from '../notify/levels'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
+import { type ServerShare, serversOf, SHARE_WORDS } from '../session/shares'
+import { useShares } from '../session/useShares'
 import { control, makeStyles, space } from '../theme'
 
 /** What the menu goes on to ask. */
-type Asking = 'end' | 'rename' | 'notify'
+type Asking = 'end' | 'rename' | 'notify' | { readonly server: ServerShare }
 
 /** What can be done with a session, from its page or its row in the list. */
 export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>) {
@@ -85,6 +88,18 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
       />
     )
   }
+  if (asking !== null) {
+    return (
+      <ServerLink
+        runtime={runtime}
+        host={host}
+        session={now ?? session}
+        gone={now === null}
+        server={asking.server}
+        onBack={() => setAsking(null)}
+      />
+    )
+  }
   return (
     <Menu
       runtime={runtime}
@@ -111,6 +126,7 @@ function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
   const off = gone || away !== null
+  const servers = serversOf(useShares(runtime), useStore(runtime.sessions).list, session.id)
   return (
     <Sheet title={calledOf(session)}>
       <Island>
@@ -129,6 +145,16 @@ function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
             onPress={() => onAsk('notify')}
           />
         )}
+        {servers.map((server) => (
+          <MenuItem
+            key={`${server.session}:${server.port}`}
+            icon="link"
+            label={`Port ${server.port}`}
+            value={SHARE_WORDS[server.phase]}
+            off={off}
+            onPress={() => onAsk({ server })}
+          />
+        ))}
         <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted">
@@ -136,6 +162,62 @@ function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
           </Text>
         )}
       </View>
+    </Sheet>
+  )
+}
+
+interface ServerLinkProps extends MenuProps {
+  /** As it was when it was chosen. */
+  server: ServerShare
+  onBack: () => void
+}
+
+/** A server's link, to open, copy and stop, or the button that shares it. */
+function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: ServerLinkProps) {
+  const state = useHostState(runtime)
+  const shares = useShares(runtime)
+  const { list } = useStore(runtime.sessions)
+  const [asking, setAsking] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const { port } = chosen
+  const now = serversOf(shares, list, session.id).find((each) => each.port === port && each.session === chosen.session)
+  const { address, phase } = now ?? chosen
+  const { copied, copy } = useCopy(address ?? '')
+  const away = state && whyAway(state, host)
+  const ended = gone || (shares !== null && !now)
+  const off = asking || ended || away !== null
+  const problem = ended ? 'This server has ended.' : (away ?? refusal)
+  const share = (on: boolean) => {
+    setAsking(true)
+    setRefusal(null)
+    runtime
+      .request('shares:ask', { session: chosen.session, port, share: on })
+      .catch((error: unknown) => setRefusal(whyFailed(error, host)))
+      .finally(() => setAsking(false))
+  }
+  return (
+    <Sheet title={`Port ${port}`} detail={address === null ? SHARE_WORDS[phase] : 'Shared on your tailnet'} onBack={onBack}>
+      {address !== null && (
+        <Text mono size="secondary" selectable>
+          {address}
+        </Text>
+      )}
+      {problem !== null && (
+        <Text size="secondary" tone={ended || away ? 'warn' : 'danger'} accessibilityLiveRegion="polite" selectable>
+          {problem}
+        </Text>
+      )}
+      <Buttons>
+        {address === null ? (
+          <Button kind="primary" label={asking || phase === 'starting' ? 'Sharing…' : 'Share'} disabled={off || phase === 'starting'} onPress={() => share(true)} />
+        ) : (
+          <>
+            <Button kind="primary" label="Open link" disabled={ended} onPress={() => void Linking.openURL(address).catch(() => {})} />
+            <Button label={copied ? 'Copied' : 'Copy link'} disabled={ended} onPress={copy} />
+            <Button kind="quiet" label="Stop sharing" disabled={off} onPress={() => share(false)} />
+          </>
+        )}
+      </Buttons>
     </Sheet>
   )
 }

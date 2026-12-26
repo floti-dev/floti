@@ -97,6 +97,7 @@ impl Wire {
                 wsl: None,
                 config_read_only: false,
                 updates: None,
+                tailscale: Default::default(),
             },
         });
         let mut client = TestClient::connect(&endpoint, CAPABILITIES).await;

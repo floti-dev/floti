@@ -502,6 +502,41 @@ publishing, port mapping or metrics. `crates/host/src/route` is the host's:
   nothing starts a host at sign-in, so after a restart the computer is reached
   again once Floti was opened there.
 
+## Sharing web pages
+
+`crates/host/src/server/features/shares` gives the servers sessions run an
+address on the user's tailnet, `https://<computer>.<tailnet>.ts.net:<port>`,
+while the host's `sharePages` setting is on. The rules are in
+[SECURITY.md](SECURITY.md#sharing-web-pages).
+
+- Every 4 s, and at a session's end and each ask, it takes one
+  processes-and-ports pass, asks each server it has not asked what it is
+  (`page.rs`), ends the shares of servers that are gone and shares what is to be
+  shared (`book.rs`). A server is asked once; one that did not answer yet, three
+  times. What waits, a server's answer or a command of the sharer's, runs beside
+  the looks. With the setting off none of this runs.
+- It talks to a `Sharer`. Tailscale is the one there is (`tailscale.rs`), found on
+  `PATH` or where its installers put it, or named by `FLOTI_TAILSCALE`. A share is
+  one `tailscale serve --https=<port> http://<loopback>:<port>`
+  (`https+insecure://` for a server that speaks TLS) in the foreground, tied to
+  the host, and counts once `serve status --json` lists it: the command can exit
+  well having shared nothing.
+- A server on loopback keeps its port in its address. One that listens past
+  loopback gets its port plus 10000, or the next one nothing listens on by the
+  same pass: `serve` on its own
+  port would take that port from whoever opens it over the tailnet now.
+- `shares:state` is what is shared and what could be, whole on every change, and
+  why nothing can be. `shares:ask` shares a port or stops. A stop holds for that
+  port while its session runs, through a restart of the server or the host
+  (`shares.stopped.json` in the host's data folder). What was asked for lasts as
+  long as the server and the host. A share names its source
+  and its scope, each one kind of several to come.
+- Servers check the name they are asked by. Vite answers under the computer's
+  name with hot reload, by the variable sessions start with, unless the user has
+  set that variable. webpack-dev-server
+  needs the name in `allowedHosts`, and Next.js serves the page but needs it in
+  `allowedDevOrigins` for hot reload. One that refuses is said to, not shared.
+
 ## A phone added by a code
 
 `crates/host/src/phones` keeps the phones that come by the host's own door, and

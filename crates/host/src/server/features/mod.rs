@@ -49,6 +49,8 @@
 //! - [`phones`]: the phones added by a code (`phones:*`).
 //! - [`push`]: the phones told of their sessions while they are not connected
 //!   (`push:register`, `push:unregister`).
+//! - [`shares`]: the web pages sessions serve, shared on the user's tailnet
+//!   (`shares:state`, `shares:ask`).
 
 mod agent_browser;
 mod agent_desktop;
@@ -73,6 +75,7 @@ mod push;
 mod resources;
 mod route;
 mod sessions;
+mod shares;
 mod templates;
 mod terminals;
 mod update;
@@ -107,6 +110,8 @@ pub(crate) use agent_desktop::{DesktopCaller, DesktopRelay};
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
+pub(crate) use shares::{ShareLink, Shares};
+pub use shares::{TailscaleAt, TailscaleProgram};
 pub(crate) use update::Updates;
 pub(crate) use workspace::WorkspaceContext;
 
@@ -303,6 +308,7 @@ pub(crate) struct Features {
     updates: Updates,
     route: Route,
     phones: Phones,
+    shares: Shares,
     /// The plugin registry the plugins feature keeps: the host waits on its
     /// shutdown before it lets go of the store.
     plugins: crate::plugins::Registry,
@@ -317,6 +323,7 @@ impl Features {
     /// a backend runs.
     pub fn new(hosted: Arc<Hosted>, folders: Folders, run: HostRun) -> crate::Result<Self> {
         let wsl_program = run.wsl.clone();
+        let tailscale = run.tailscale.clone();
         let data = folders.data.clone();
         let events = Arc::new(Events::new());
         let updates = Updates::new(
@@ -393,6 +400,8 @@ impl Features {
         let phones = added.phones().clone();
         features.push(Box::new(added));
         features.push(Box::new(push));
+        let shares = Shares::serve(&context, handle.clone(), tailscale, &data)?;
+        features.push(Box::new(shares.clone()));
         Ok(Self {
             features,
             events: context.events,
@@ -407,6 +416,7 @@ impl Features {
             updates,
             route,
             phones,
+            shares,
             plugins: plugin_registry,
         })
     }
@@ -473,6 +483,12 @@ impl Features {
     /// The phones added by a code, for the host's own door.
     pub fn phones(&self) -> &Phones {
         &self.phones
+    }
+
+    /// What the host shares of its sessions' servers, for the tool that says
+    /// an address and for it to be ended as the host stops.
+    pub fn shares(&self) -> &Shares {
+        &self.shares
     }
 
     /// The processes-and-ports pass, for what inside the host asks for it.

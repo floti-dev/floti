@@ -73,7 +73,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 # Parses the sanitiser's output back into a tree, so the Files view's own
 # transforms run after it. The version ammonia uses.
 html5ever = "0.40"
-hyper = { version = "1", features = ["server", "http1"] }
+hyper = { version = "1", features = ["client", "server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 # Local midnight in the host's own timezone. Default features: Windows bundles
 # the tz database, Unix reads the system zoneinfo.
@@ -195,6 +195,9 @@ tokio = { version = "1", features = [
     "sync",
     "time",
 ] }
+# What asks a development server that speaks TLS for its page: the one hyper
+# and reqwest already bring.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
 # The phone core's bindings for React Native. The version
 # uniffi-bindgen-react-native in packages/mobile is built on; they move

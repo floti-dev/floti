@@ -61,6 +61,7 @@ impl HostWorld {
                 wsl: None,
                 config_read_only: false,
                 updates: None,
+                tailscale: Default::default(),
             },
         });
         let client = TestClient::connect(&endpoint, &[]).await;

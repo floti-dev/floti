@@ -228,6 +228,7 @@ fn settings() -> HostSettings {
         push_relay: "https://push.example".into(),
         notify_default: NotifyLevel::NeedsMe,
         notify_from_computer: true,
+        share_pages: true,
     }
 }
 
