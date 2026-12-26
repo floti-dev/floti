@@ -165,6 +165,19 @@ impl Strip {
         if let Some(slot) = self.slot_mut(self.at + index(row)) {
             slot.sure = true;
         }
+        self.forget(heading);
+    }
+
+    /// The text has none of the rows above (-1) or below (1) those the program
+    /// shows any more. They stay to be seen until the text is back from there.
+    pub fn forget(&mut self, heading: i64) {
+        let from = self.at + index(self.region.start);
+        let to = self.at + index(self.region.end);
+        for (number, slot) in (self.first..).zip(&mut self.slots) {
+            if (heading < 0 && number < from) || (heading > 0 && number >= to) {
+                slot.sure = false;
+            }
+        }
     }
 
     /// The cells of the screen's `row` that lie over the text.

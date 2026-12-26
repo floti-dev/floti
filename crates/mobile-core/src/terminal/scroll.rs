@@ -373,11 +373,22 @@ impl Scroll {
             return 0.0;
         };
         let (up, down) = strip.reach();
+        let (top, bottom) = self.ends();
+        let (up, down) = (up.max(top.unwrap_or(up)), down.min(bottom.unwrap_or(down)));
         // Where the text is there are rows, whatever is known of those.
         let to = (self.text + by).clamp(to_f64(up).min(self.text), to_f64(down).max(self.text));
         let went = to - self.text;
         self.text = to;
         went
+    }
+
+    /// Where the text begins and ends, as far as that is known and not to be
+    /// tried anew.
+    fn ends(&self) -> (Option<i64>, Option<i64>) {
+        if self.doubts && self.hand == Hand::Moves {
+            return (None, None);
+        }
+        (self.top, self.bottom)
     }
 
     /// What is owed past an end of the text.
@@ -453,10 +464,14 @@ impl Scroll {
                 return;
             }
         }
+        let (at, is_last) = (strip.at(), strip.reach().1 <= strip.at());
         match strip.join(&screen, self.hand != Hand::Off, surely) {
             Joined::By(by) => {
                 self.odd = None;
                 if by != 0 {
+                    if self.goes_by_itself(by, now) {
+                        self.shortens(by, at, is_last);
+                    }
                     self.went(by, now);
                 }
             }
@@ -467,6 +482,36 @@ impl Scroll {
                 };
                 self.odd = Some((screen, since, odd));
             }
+        }
+    }
+
+    /// Whether no steps are what has the program go by `by` rows.
+    fn goes_by_itself(&self, by: i64, now: Instant) -> bool {
+        self.sent.front().map_or_else(
+            || {
+                let is_late = self.before.is_some_and(|(steps, ..)| steps * by > 0);
+                !is_late || self.is_quiet(now)
+            },
+            |batch| batch.steps * by < 0,
+        )
+    }
+
+    /// The program went `by` rows from `at` by itself. Where that was an end of
+    /// its text (`is_last`: nothing is known below), the rows there are gone.
+    fn shortens(&mut self, by: i64, at: i64, is_last: bool) {
+        let Some(strip) = &mut self.strip else {
+            return;
+        };
+        if by < 0 && (is_last || self.bottom == Some(at)) {
+            strip.forget(1);
+            if self.bottom.is_some() {
+                self.bottom = Some(at + by);
+                self.doubts = false;
+            }
+        } else if by > 0 && self.top == Some(at) {
+            strip.forget(-1);
+            self.top = Some(at + by);
+            self.doubts = false;
         }
     }
 
@@ -659,6 +704,16 @@ impl Scroll {
         }
         if self.hand == Hand::Rests {
             self.come_to_rest(part, now);
+        } else if self.owes == 0.0 {
+            // It is past an end that was just found.
+            let (top, bottom) = self.ends();
+            let to = self.text.max(top.map_or(f64::MIN, to_f64));
+            let left = to.min(bottom.map_or(f64::MAX, to_f64)) - self.text;
+            self.shift(if left.abs() < NOTHING {
+                left
+            } else {
+                left * part
+            });
         }
         self.hand != Hand::Off
     }
@@ -711,12 +766,9 @@ impl Scroll {
                 (to + self.pace * millis(ahead) + LEAD.copysign(self.pace)).round()
             }
         };
-        let (top, bottom) = (self.top.map(to_f64), self.bottom.map(to_f64));
-        if self.doubts && self.hand == Hand::Moves {
-            return goal;
-        }
-        goal.max(top.unwrap_or(f64::MIN))
-            .min(bottom.unwrap_or(f64::MAX))
+        let (top, bottom) = self.ends();
+        goal.max(top.map_or(f64::MIN, to_f64))
+            .min(bottom.map_or(f64::MAX, to_f64))
     }
 
     /// The steps to send the program now: up when they are less than 0.

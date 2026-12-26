@@ -30,6 +30,8 @@ struct Claude {
     laid: bool,
     last: f64,
     does: Does,
+    /// When its last lines go, if they do.
+    folds: Option<f64>,
     /// Counts the screens, which its footer says.
     screens: u64,
 }
@@ -72,6 +74,7 @@ impl Claude {
             laid: true,
             last: -1_000.0,
             does,
+            folds: None,
             screens: 0,
         }
     }
@@ -99,8 +102,21 @@ impl Claude {
         self.draws.push_back((began + 32.0, to, true));
     }
 
+    /// The last `count` lines go, as when what a tool says is folded.
+    fn fold(&mut self, count: usize) -> String {
+        self.lines.truncate(self.lines.len() - count);
+        self.at = self.at.min(self.most());
+        for (_, to, _) in &mut self.draws {
+            *to = (*to).min(i64::try_from(self.lines.len()).unwrap() - TEXT);
+        }
+        self.screen()
+    }
+
     /// The screen it draws now, if any.
     fn draw(&mut self, now: f64) -> Option<String> {
+        if self.folds.take_if(|at| *at <= now).is_some() {
+            return Some(self.fold(4));
+        }
         if let Some(every) = self.does.writes
             && now / every > to_f64(index(self.lines.len()) - 900)
         {
@@ -613,6 +629,74 @@ fn a_program_that_goes_another_way_or_writes_meanwhile_is_scrolled_too() {
         }
     }
     assert_eq!(odd, [""; 0]);
+}
+
+#[test]
+fn a_text_that_gets_shorter_at_rest_ends_where_it_ends_now() {
+    let mut replay = Replay::new(Claude::new(900, 866, CLAUDE), 80.0);
+    for gesture in [slow as Hand, fling_down] {
+        assert!(!replay.go(gesture).has_faults());
+    }
+    for end in [862, 858] {
+        let screen = replay.claude.fold(4);
+        replay
+            .terminal
+            .feed_at(STREAM, screen.as_bytes(), replay.at());
+        replay.now += 500.0;
+        for gesture in [fling_down as Hand, pull] {
+            let seen = replay.go(gesture);
+            println!("ends at {end}: {seen:.1?}");
+            assert!(!seen.has_faults(), "{seen:?}");
+            assert_eq!(replay.claude.at, end);
+        }
+    }
+    // What is below a text that stands further up is still known.
+    replay.go(fast);
+    replay.go(fling);
+    let at = replay.claude.at;
+    let reach = |replay: &Replay| {
+        let screens = replay.terminal.screens.lock();
+        let strip = screens.program.scroll.strip().unwrap();
+        strip.reach().1 - strip.at()
+    };
+    let below = reach(&replay);
+    assert!(below > 40, "{below}");
+    replay.claude.at = at - 2;
+    let screen = replay.claude.screen();
+    replay
+        .terminal
+        .feed_at(STREAM, screen.as_bytes(), replay.at());
+    assert_eq!(reach(&replay), below + 2);
+}
+
+#[test]
+fn a_text_that_gets_shorter_in_mid_scroll_ends_where_it_ends_now() {
+    let mut odd = Vec::new();
+    for trip in [30.0, 80.0, 150.0] {
+        for (name, before, gesture, after) in [
+            ("further up", &[slow as Hand][..], slow as Hand, 500.0),
+            ("on its way", &[slow], fling_down, 60.0),
+            ("pushed", &[slow, fling_down], pull, 100.0),
+            ("pulled", &[slow, fling_down], pull, 600.0),
+        ] {
+            let mut replay = Replay::new(Claude::new(900, 866, CLAUDE), trip);
+            for gesture in before {
+                replay.go(*gesture);
+            }
+            replay.claude.folds = Some(replay.now + after);
+            // What the phone knows is seen until it hears that it is gone.
+            for (gesture, knows) in [(gesture, false), (fling_down, false), (pull, true)] {
+                let seen = replay.go(gesture);
+                println!("{trip:>4} {name:<10} {seen:.1?}");
+                let is_odd = (seen.bare, seen.own, seen.over) != (0, 0, 0);
+                if is_odd || (knows && seen.has_faults()) {
+                    odd.push((trip, name));
+                }
+            }
+            assert_eq!(replay.claude.at, 862, "{trip} {name}");
+        }
+    }
+    assert_eq!(odd, []);
 }
 
 #[test]
