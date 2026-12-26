@@ -357,6 +357,7 @@ import {
   indicatorOf,
   sessionNote,
   statusCounts as countSessionStates,
+  waitedFor,
   statusHint,
   useNow,
 } from "./sessionView";
@@ -4108,6 +4109,7 @@ export function App(): JSX.Element {
         note: sessionNote(state, live?.statusSinceMs ?? null, now, {
           stopped: session.stopped,
         }),
+        waited: waitedFor(state, live?.statusSinceMs ?? null, now),
         hint: status === null ? session.cwd : `${session.cwd}\n${status}`,
         outside: false,
         shown:

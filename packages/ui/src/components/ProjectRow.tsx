@@ -268,6 +268,8 @@ export interface SessionRowProps {
   state: SessionState | null
   /** The short word at the right: "needs you", "4m", "idle". */
   note: string
+  /** How long it has waited on work of its own, "10m": after `note` where the name leaves room, and always in the row's label. */
+  waited?: string | undefined
   /** Hover text - where it is running, and the CLI's own sentence if it is waiting. */
   hint: string
   /**
@@ -368,6 +370,7 @@ export function SessionRow({
   label,
   state,
   note,
+  waited,
   hint,
   outside,
   shown,
@@ -404,7 +407,7 @@ Runs on ${runsOn}`} className="relative">
         aria-current={shown === 'focused' ? 'true' : undefined}
         aria-haspopup={peekable ? 'dialog' : undefined}
         aria-expanded={peekable ? peeking : undefined}
-        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} role`}${outside ? `, ${note === '' ? 'outside Floti' : note}` : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions ${needs === 1 ? 'needs' : 'need'} you`}`}
+        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${waited === undefined ? '' : ` ${waited}`}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} role`}${outside ? `, ${note === '' ? 'outside Floti' : note}` : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions ${needs === 1 ? 'needs' : 'need'} you`}`}
         onClick={() => onOpen(id)}
         style={{ paddingLeft: indent }}
         className={cn(
@@ -473,11 +476,23 @@ Runs on ${runsOn}`} className="relative">
         {note !== '' && (
           <span
             className={cn(
-              'ml-auto shrink-0 text-meta tabular-nums',
+              'ml-auto text-meta tabular-nums',
+              // One line that gives way before the name does, down to its word:
+              // the time then wraps to a second line, which is not seen.
+              waited === undefined
+                ? 'shrink-0'
+                : 'flex h-[1lh] min-w-min shrink-[9999] flex-wrap justify-end gap-x-[3px] overflow-hidden whitespace-nowrap',
               waiting ? 'text-warn' : state === 'failed' ? 'text-danger' : shown === 'focused' ? 'text-fg-muted' : 'text-fg-subtle'
             )}
           >
-            {note}
+            {waited === undefined ? (
+              note
+            ) : (
+              <>
+                <span>{note}</span>
+                <span data-session-waited>{waited}</span>
+              </>
+            )}
           </span>
         )}
       </button>

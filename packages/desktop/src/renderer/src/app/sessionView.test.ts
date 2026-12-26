@@ -10,6 +10,7 @@ import {
   sessionNote,
   startedAsAgent,
   statusCounts,
+  waitedFor,
   statusHint
 } from './sessionView'
 
@@ -58,11 +59,13 @@ describe('the crumb of a session that handed control back', () => {
   })
 
   it('says in its row how long one has waited, once that is a minute, and only idle of one that is done', () => {
-    expect(sessionNote('pending', now - 10 * MINUTE, now)).toBe('waiting 10m')
-    expect(sessionNote('pending', now - MINUTE, now)).toBe('waiting 1m')
-    expect(sessionNote('pending', now - MINUTE + 1, now)).toBe('waiting')
-    expect(sessionNote('pending', null, now)).toBe('waiting')
+    expect(sessionNote('pending', now - 10 * MINUTE, now)).toBe('waiting')
+    expect(waitedFor('pending', now - 10 * MINUTE, now)).toBe('10m')
+    expect(waitedFor('pending', now - MINUTE, now)).toBe('1m')
+    expect(waitedFor('pending', now - MINUTE + 1, now)).toBeUndefined()
+    expect(waitedFor('pending', null, now)).toBeUndefined()
     expect(sessionNote('idle', now - 10 * MINUTE, now)).toBe('idle')
+    expect(waitedFor('idle', now - 10 * MINUTE, now)).toBeUndefined()
   })
 })
 

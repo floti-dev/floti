@@ -1528,7 +1528,8 @@ screen. What agents read is written for them and is not held to this.
   session's name in `text-body`, and one short word at the right in
   `text-meta`: "needs you" in `warn`, how long it has been working ("4m"),
   how long it has waited on work of its own ("waiting 10m", and "waiting" under a
-  minute), "idle", "ended". The name is in `text-soft`, and in `fg` on hover, for the session in
+  minute), "idle", "ended". Where "waiting 10m" would cut the name the time goes,
+  and the word always stays; the row's label for a screen reader keeps the time. The name is in `text-soft`, and in `fg` on hover, for the session in
   front of the focused pane and for one that needs you; the word is in
   `fg-subtle` unless it is "needs you" or a failure in `danger`. The session in
   front of the focused pane has the chosen fill, the ones in front of the other

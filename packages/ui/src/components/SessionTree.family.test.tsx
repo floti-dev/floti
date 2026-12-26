@@ -558,6 +558,20 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
   })
 })
 
+describe('SessionTree: a session that waits on its own work', () => {
+  it('says for how long after its word, and in its label for a screen reader', () => {
+    renderTree(
+      new Map([
+        [FLOTI.toLowerCase(), [row(1, 'api', 'pending', { note: 'waiting', waited: '10m' }), row(2, 'web', 'pending', { note: 'waiting' })]]
+      ])
+    )
+    expect(rowOf(1).getAttribute('aria-label')).toBe('api, waiting 10m')
+    expect(rowOf(1).querySelector('[data-session-waited]')?.textContent).toBe('10m')
+    expect(rowOf(2).getAttribute('aria-label')).toBe('web, waiting')
+    expect(rowOf(2).querySelector('[data-session-waited]')).toBeNull()
+  })
+})
+
 describe('SessionTree: a child that needs you', () => {
   it('S8: says needs you in warn on its row beside its mark, and its parent’s row counts it', () => {
     renderTree(family())

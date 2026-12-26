@@ -91,7 +91,7 @@ export function sessionNote(
     case 'busy':
       return since === null ? '' : shortAge(now - since)
     case 'pending':
-      return since === null || now - since < 60_000 ? 'waiting' : `waiting ${shortAge(now - since)}`
+      return 'waiting'
     case 'idle':
       return 'idle'
     case 'ended':
@@ -101,6 +101,15 @@ export function sessionNote(
     default:
       return ''
   }
+}
+
+/**
+ * How long a session has waited on work of its own, which its row says after
+ * its word where there is room. Undefined for one that does not, under a
+ * minute, and where nothing says since when.
+ */
+export function waitedFor(state: TabIndicator, since: number | null, now: number): string | undefined {
+  return state !== 'pending' || since === null || now - since < 60_000 ? undefined : shortAge(now - since)
 }
 
 /**

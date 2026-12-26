@@ -27,6 +27,8 @@ export interface TreeSession {
   label: string
   state: SessionState | null
   note: string
+  /** As on the row (`SessionRowProps`). */
+  waited?: string | undefined
   hint: string
   outside: boolean
   shown: 'focused' | 'visible' | null
@@ -1180,6 +1182,7 @@ function HostTree({
           label={session.label}
           state={session.state}
           note={session.note}
+          waited={session.waited}
           hint={session.hint}
           outside={session.outside}
           shown={session.shown}
