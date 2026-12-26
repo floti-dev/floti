@@ -7,6 +7,7 @@ import { showInFileManager } from '../lib/platform'
 import { clock, commandWord, endedWord, historyMoment, marks, paletteName, queryWords } from '../lib/historyPalette'
 import { formatMoment } from '../lib/time'
 import { AgentTag } from './AgentTag'
+import { buttonClass } from './Button'
 import { ICON_BUTTON } from '../lib/page'
 import { agentCliName, FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './icons'
 
@@ -15,8 +16,8 @@ import { agentCliName, FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './
  * opened at the line it was asked for, with Find and its count in the bar
  * beside Rename, Show in Explorer and Resume, and a status line that says it
  * is read only. The tab carries the title, so the bar starts with the facts.
- * Turns run down a centred column, the user's tinted with the accent edge,
- * and a run of tool calls is one mono line between rules. Only an archived
+ * Turns run down a centred column, the user's on a fill of their own, and a
+ * run of tool calls is one mono line. Only an archived
  * conversation is drawn here: a live one is served to clients from the agent's
  * records on `session:conversation`, which this tab does not follow. Where the
  * archive has none, what the user typed is shown instead.
@@ -156,7 +157,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
   }
 
   const facts = (
-    <span className="min-w-0 truncate font-mono text-[10.5px] text-fg-subtle">
+    <span className="min-w-0 truncate font-mono text-[11.5px] text-fg-subtle">
       <span className="text-fg-muted">{props.project}</span>
       {props.facts.map((fact) => ` · ${fact}`).join('')}
     </span>
@@ -164,7 +165,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
 
   return (
     <div data-conversation-tab className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-[36px] shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border py-1 pr-2.5 pl-3">
+      <div className="flex min-h-strip shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border py-1 pr-2.5 pl-4">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {renaming === null ? (
             <h2 className="sr-only">{props.title}</h2>
@@ -187,14 +188,14 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
                 }
               }}
               onBlur={() => setRenaming(null)}
-              className="h-[26px] min-w-0 flex-1 rounded-raised border border-accent bg-surface-sunken px-[7px] text-[12.5px] text-fg outline-none"
+              className="field h-7 min-w-0 flex-1 rounded-well px-2 text-body text-fg outline-none"
             />
           )}
           {props.agent !== undefined && <AgentTag name={props.agent} />}
           {facts}
         </div>
-        <label className="flex h-[26px] w-[230px] items-center gap-1.5 rounded-raised border border-border bg-surface-sunken px-2">
-          <SearchIcon width={12} height={12} className="shrink-0 text-fg-subtle" />
+        <label className="field flex h-7 w-[230px] items-center gap-1.5 rounded-well px-2">
+          <SearchIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
           <input
             aria-label="Find in the conversation"
             data-conversation-find
@@ -208,10 +209,10 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
             }}
             spellCheck={false}
             placeholder="Find"
-            className="min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-fg-subtle"
+            className="field-bare flex-1 text-secondary outline-none"
           />
           {words.length > 0 && (
-            <span data-conversation-count className="shrink-0 font-mono text-[10.5px] text-fg-subtle tabular-nums">
+            <span data-conversation-count className="shrink-0 text-meta text-fg-subtle tabular-nums">
               {hits.length === 0 || opensAt !== undefined ? String(hits.length) : `${String(Math.min(current, hits.length - 1) + 1)} of ${String(hits.length)}`}
             </span>
           )}
@@ -223,7 +224,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
           ›
         </button>
         <button type="button" aria-label="Rename" title="Rename" className={ICON_BUTTON} onClick={() => setRenaming(props.title)}>
-          <PencilIcon width={13} height={13} />
+          <PencilIcon width={15} height={15} />
         </button>
         {props.onReveal !== undefined && (
           <button
@@ -234,7 +235,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
             onClick={props.onReveal}
             className={ICON_BUTTON}
           >
-            <FolderIcon width={13} height={13} />
+            <FolderIcon width={15} height={15} />
           </button>
         )}
         {props.onShow !== undefined ? (
@@ -242,7 +243,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
             type="button"
             data-conversation-show
             onClick={props.onShow}
-            className="flex h-[26px] items-center gap-1.5 rounded-raised border border-border-strong px-2.5 text-[11.5px] text-accent-text hover:bg-hover"
+            className={buttonClass('main', 'sm')}
           >
             Show
           </button>
@@ -253,16 +254,16 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
               data-conversation-resume
               disabled={props.resuming === true}
               onClick={props.onResume}
-              className="flex h-[26px] items-center gap-1.5 rounded-raised border border-border-strong px-2.5 text-[11.5px] text-accent-text hover:bg-hover disabled:text-fg-subtle disabled:hover:bg-transparent"
+              className={buttonClass('main', 'sm')}
             >
-              <ResumeIcon width={12} height={12} />
+              <ResumeIcon width={14} height={14} />
               Resume
             </button>
           )
         )}
       </div>
       {props.resumeError !== null && props.resumeError !== undefined && (
-        <p role="alert" className="border-b border-border px-3 py-1.5 text-[11.5px] text-danger">
+        <p role="alert" className="border-b border-border px-4 py-1.5 text-secondary text-danger">
           {props.resumeError}
         </p>
       )}
@@ -276,7 +277,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
         </div>
       </div>
 
-      <footer className="flex h-[24px] shrink-0 items-center gap-3 border-t border-border bg-surface px-3 text-[11px] text-fg-subtle">
+      <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-border px-4 text-meta text-fg-subtle">
         <span className="text-fg-muted">Read only</span>
         {conversation !== null && conversation !== undefined && (
           <>
@@ -291,8 +292,8 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
   )
 }
 
-const FAMILY_LABEL = 'px-1 pt-1 pb-0.5 text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase'
-const FAMILY_ROW = 'flex h-[30px] min-w-0 items-center gap-2 rounded-raised px-1 text-left text-[12px]'
+const FAMILY_LABEL = 'px-2 pt-1 pb-0.5 text-label text-fg-subtle'
+const FAMILY_ROW = 'flex h-[30px] min-w-0 items-center gap-2 rounded-raised px-2 text-left text-secondary'
 
 /** What a parent started, before its conversation: children by title and agent, then commands in mono. */
 function Family({
@@ -306,7 +307,7 @@ function Family({
 }): JSX.Element | null {
   if ('error' in family) {
     return (
-      <p role="alert" data-conversation-family className="mb-3.5 text-[12px] text-danger">
+      <p role="alert" data-conversation-family className="mb-3.5 text-secondary text-danger">
         Could not load the sessions it started. {family.error}
       </p>
     )
@@ -316,7 +317,7 @@ function Family({
     <section
       data-conversation-family
       aria-label="What it started"
-      className="mb-3.5 flex flex-col rounded-raised border border-border bg-surface px-2 py-1.5"
+      className="-mx-2 mb-5 flex flex-col"
     >
       {family.children.length > 0 && (
         <>
@@ -332,7 +333,7 @@ function Family({
                 {child.agent !== undefined && <AgentTag name={child.agent} />}
                 <span className="flex-1" />
                 {ended !== null && (
-                  <span className={cn('shrink-0 text-[11px]', ended.danger ? 'text-danger' : 'text-fg-subtle')}>{ended.text}</span>
+                  <span className={cn('shrink-0 text-meta', ended.danger ? 'text-danger' : 'text-fg-subtle')}>{ended.text}</span>
                 )}
               </>
             )
@@ -347,7 +348,7 @@ function Family({
                 data-conversation-child={child.sessionId}
                 title="Read its conversation"
                 onClick={() => onReadChild(child)}
-                className={cn(FAMILY_ROW, 'hover:bg-hover')}
+                className={cn(FAMILY_ROW, 'transition-colors hover:bg-fill-faint active:bg-fill')}
               >
                 {inner}
               </button>
@@ -364,12 +365,12 @@ function Family({
             const word = commandWord(command)
             return (
               <div key={`${String(command.startedAt)}-${String(index)}`} data-conversation-command className={FAMILY_ROW}>
-                <span className="min-w-0 truncate font-mono text-[11px] text-fg">{command.command}</span>
+                <span className="min-w-0 truncate font-mono text-[11.5px] text-fg">{command.command}</span>
                 <span className="flex-1" />
                 {word !== null && (
-                  <span className={cn('shrink-0 text-[11px]', word.danger ? 'text-danger' : 'text-fg-subtle')}>{word.text}</span>
+                  <span className={cn('shrink-0 text-meta', word.danger ? 'text-danger' : 'text-fg-subtle')}>{word.text}</span>
                 )}
-                <span className="shrink-0 font-mono text-[10.5px] text-fg-subtle" title={formatMoment(command.startedAt)}>
+                <span className="shrink-0 font-mono text-[11.5px] text-fg-subtle" title={formatMoment(command.startedAt)}>
                   {clock(command.startedAt)}
                 </span>
               </div>
@@ -392,12 +393,12 @@ function Body({
 }: ConversationTabProps & { turns: Turn[]; words: readonly string[]; current: string | undefined }): JSX.Element {
   if (error !== null && error !== undefined) {
     return (
-      <p role="alert" className="text-[12px] text-danger">
+      <p role="alert" className="text-secondary text-danger">
         The conversation could not be read: {error}
       </p>
     )
   }
-  if (conversation === undefined) return <p className="text-[12px] text-fg-subtle">Reading the conversation…</p>
+  if (conversation === undefined) return <p className="text-secondary text-fg-subtle">Reading the conversation…</p>
   if (conversation === null || conversation.state !== 'archived') {
     const why =
       conversation?.state === 'evicted'
@@ -405,7 +406,7 @@ function Body({
         : 'Not archived. Only what you typed is left.'
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-[12px] text-fg-muted">{why}</p>
+        <p className="text-secondary text-fg-muted">{why}</p>
         {(prompts ?? []).map((prompt) => (
           <Turn key={prompt.seq} mine at={prompt.at} text={prompt.text} words={words} current={false} id={String(prompt.seq)} />
         ))}
@@ -413,17 +414,15 @@ function Body({
     )
   }
   return (
-    <div data-transcript={conversation.sessionId} className="flex flex-col gap-[9px]">
+    <div data-transcript={conversation.sessionId} className="flex flex-col gap-4">
       {turns.map((turn) =>
         turn.kind === 'tools' ? (
           <div
             key={turn.key}
             data-transcript-tools={String(turn.names.length)}
-            className="flex items-center gap-2 px-0.5 font-mono text-[10.5px] text-fg-subtle select-text"
+            className="flex items-center gap-2 px-0.5 font-mono text-[11.5px] text-fg-subtle select-text"
           >
-            <span aria-hidden className="flex-1 border-t border-border" />
             <span>{summariseTools(turn.names)}</span>
-            <span aria-hidden className="flex-1 border-t border-border" />
           </div>
         ) : (
           <Turn
@@ -466,17 +465,18 @@ function Turn({
       data-transcript-message={mine ? 'user' : 'assistant'}
       data-current-match={current ? '' : undefined}
       className={cn(
-        'relative rounded-raised pt-[7px] pr-[11px] pb-2',
-        mine ? 'bg-accent-soft pl-[11px]' : 'pl-3',
+        'rounded-[15px]',
+        mine && 'bg-fill-faint px-3.5 py-2.5',
+        // The line it stands at reads as one thing: the ring needs room round it.
+        !mine && current && words.length === 0 && 'px-3.5 py-2.5',
         // With nothing to find, the line it was opened at is the turn itself.
         current && words.length === 0 && 'ring-1 ring-accent ring-inset'
       )}
     >
-      {mine && <span aria-hidden className="absolute top-0 bottom-0 left-0 w-[2px] rounded-l-raised bg-accent" />}
-      <div className="mb-px text-[10.5px] text-fg-subtle" title={formatMoment(at)}>
+      <div className="mb-0.5 text-meta text-fg-subtle" title={formatMoment(at)}>
         {mine ? 'You' : (speaker ?? 'Agent')} · {clock(at)}
       </div>
-      <div className="text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-fg select-text">
+      <div className="text-body leading-[1.55] break-words whitespace-pre-wrap text-fg select-text">
         {words.length === 0
           ? text
           : marks(text, words.join(' ')).map((part, index) =>

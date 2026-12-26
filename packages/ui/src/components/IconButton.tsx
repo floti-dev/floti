@@ -26,12 +26,14 @@ export function iconButtonClass(size: IconButtonSize = 'md'): string {
   )
 }
 
-export interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'aria-label'> {
+export interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'aria-label' | 'title'> {
   /** What it does: its name, and what it says under the pointer unless `title` says more. */
   label: string
   size?: IconButtonSize | undefined
   /** Whether what it opens is open: the fill while it is, and `aria-expanded`. */
   open?: boolean | undefined
+  /** What it says under the pointer in place of its name; null says nothing. */
+  title?: string | null | undefined
 }
 
 /**
@@ -40,7 +42,7 @@ export interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, '
  */
 export function IconButton({ label, size = 'md', type = 'button', title = label, open, className, children, ...rest }: IconButtonProps): JSX.Element {
   return (
-    <button type={type} aria-label={label} aria-expanded={open} title={title} className={cn(iconButtonClass(size), className)} {...rest}>
+    <button type={type} aria-label={label} aria-expanded={open} title={title ?? undefined} className={cn(iconButtonClass(size), className)} {...rest}>
       {children}
     </button>
   )

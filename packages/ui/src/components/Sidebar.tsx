@@ -12,7 +12,7 @@ export interface SidebarProps {
   scope?: ReactNode | undefined
   /** Small icon buttons on the right of the header. */
   actions?: ReactNode | undefined
-  /** One line along the bottom edge, under a hairline. */
+  /** One line along the bottom edge. */
   footer?: ReactNode | undefined
   children: ReactNode
 }
@@ -42,7 +42,7 @@ export function Sidebar({ title, scope, actions, footer, children }: SidebarProp
       </header>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       {footer !== undefined && footer !== null && (
-        <div className="shrink-0 border-t border-border px-1.5 py-1">{footer}</div>
+        <div className="shrink-0 px-1.5 py-1">{footer}</div>
       )}
     </aside>
   )

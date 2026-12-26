@@ -114,13 +114,13 @@ export function crumbStatus(
     case 'error':
       return { text: message === null ? 'Error' : `Error · ${message}`, tone: 'danger' }
     case 'busy':
-      return { text: `Working${age}`, tone: 'accent' }
+      return { text: `Working${age}`, tone: 'success' }
     // A session handing control back says how long it has been idle, as its
     // card's header does; a background task still running is the dot's
     // hover text, not the crumb's.
     case 'idle':
     case 'shell':
-      return { text: `Idle${age}`, tone: 'success' }
+      return { text: `Idle${age}`, tone: 'subtle' }
     case 'failed':
       return { text: `Exited ${String(session.exitCode ?? '')}`.trim(), tone: 'danger' }
     case 'ended':

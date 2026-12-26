@@ -34,12 +34,12 @@ describe('TabBar backend marks', () => {
     expect(markOf('later, ready, on other-agent')?.getAttribute('data-backend-mark')).toBe('generic')
     // A tab whose host did not say draws the generic icon and names no CLI.
     expect(markOf('older, ready')?.getAttribute('data-backend-mark')).toBe('generic')
-    // The status signal stays: the dot follows the mark, in its state's tone.
+    // The status signal stays: the state's mark follows the backend's.
     const mark = markOf('api, working, on Claude Code')!
-    expect(mark.nextElementSibling?.className).toContain('rounded-full')
+    expect(mark.nextElementSibling?.querySelector('[data-state-mark="busy"]')).not.toBeNull()
     // In the theme's colours: a text token, never a colour of its own.
     expect(mark.getAttribute('fill')).toBe('currentColor')
-    expect(mark.getAttribute('class')).toMatch(/\btext-fg(-subtle)?\b/)
+    expect(mark.getAttribute('class')).toMatch(/\btext-fg(-muted)?\b/)
   })
 
   it('names the backend in the tab’s hover text, after its own', () => {

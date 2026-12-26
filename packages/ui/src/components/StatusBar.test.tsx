@@ -17,10 +17,8 @@ function renderBar(overrides: Partial<StatusBarProps> = {}) {
 
 /** What the bar says, segment by segment, dividers as `|`. */
 function segments(): string[] {
-  return [...screen.getByRole("contentinfo").children].map((child) =>
-    child.getAttribute("aria-hidden") === "true"
-      ? "|"
-      : (child.textContent ?? ""),
+  return [...screen.getByRole("contentinfo").children].map(
+    (child) => child.textContent ?? "",
   );
 }
 
@@ -30,11 +28,10 @@ describe("StatusBar: which Floti", () => {
       mode: "dev",
       update: { latest: "0.5.0" },
     });
-    expect(segments().slice(0, 5)).toEqual([
+    expect(segments().slice(0, 4)).toEqual([
       "Floti 0.4.2",
       "dev",
       "0.5.0 available",
-      "|",
       "No sessions running",
     ]);
   });
@@ -61,51 +58,30 @@ describe("StatusBar: which Floti", () => {
     expect(text).not.toMatch(/usage|%|Est\./i);
   });
 
-  it("draws no rule before the sessions until the version, the build or a release is known", () => {
+  it("begins with the sessions while no version, build or release is known", () => {
     renderBar({ version: null });
     expect(segments()[0]).toBe("No sessions running");
   });
 
-  it("puts a rule only between groups that are there, never first, last or twice", () => {
-    const full = (): void => {
-      const all = segments();
-      expect(all[0]).not.toBe("|");
-      expect(all[all.length - 1]).not.toBe("|");
-      all.forEach((segment, at) => {
-        if (segment === "|") expect(all[at + 1]).not.toBe("|");
-      });
-    };
-    const hosts = [
-      { id: "local", name: "This PC", quitEnds: true, onOpen: vi.fn() },
-    ];
-    const plugins = [
-      {
-        id: "sample",
-        name: "Sample",
-        text: "2 unread",
-        tone: "neutral" as const,
-        tooltip: null,
-        onSelect: vi.fn(),
-      },
-    ];
-
-    const withVersion = renderBar({ hosts, plugins });
-    full();
+  it("reads the version, the sessions, the hosts and the plugins in that order", () => {
+    renderBar({
+      hosts: [
+        { id: "local", name: "This PC", quitEnds: true, onOpen: vi.fn() },
+      ],
+      plugins: [
+        {
+          id: "sample",
+          name: "Sample",
+          text: "2 unread",
+          tone: "neutral",
+          tooltip: null,
+          onSelect: vi.fn(),
+        },
+      ],
+    });
     expect(segments().filter((segment) => segment !== "")).toEqual([
       "Floti 0.4.2",
-      "|",
       "No sessions running",
-      "|",
-      "This PC · quit ends sessions",
-      "2 unread",
-    ]);
-    withVersion.unmount();
-
-    renderBar({ version: null, hosts, plugins });
-    full();
-    expect(segments().filter((segment) => segment !== "")).toEqual([
-      "No sessions running",
-      "|",
       "This PC · quit ends sessions",
       "2 unread",
     ]);
@@ -149,14 +125,13 @@ describe("StatusBar: plugin items", () => {
     expect(all.indexOf("2 unread")).toBeGreaterThan(
       all.indexOf("No sessions running"),
     );
-    // The last thing on the bar, with no rule after it.
+    // The last thing on the bar.
     expect(all[all.length - 1]).toBe("Offline");
   });
 
   it("draws no rule for plugins when none has an item", () => {
     renderBar({ plugins: [] });
     expect(document.querySelectorAll("[data-status-plugin]")).toHaveLength(0);
-    expect(segments().filter((segment) => segment === "|")).toHaveLength(1);
   });
 });
 
@@ -171,13 +146,13 @@ describe("StatusBar: the hosts sessions run in", () => {
     });
     expect(item.getAttribute("data-status-host")).toBe("ends");
     const all = segments();
-    // After the sessions, behind a rule of its own.
+    // After the sessions.
     expect(
       all.slice(
         all.indexOf("No sessions running") + 1,
-        all.indexOf("No sessions running") + 3,
+        all.indexOf("No sessions running") + 2,
       ),
-    ).toEqual(["|", "This PC · quit ends sessions"]);
+    ).toEqual(["This PC · quit ends sessions"]);
     item.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
@@ -306,11 +281,9 @@ describe("StatusBar: the hosts sessions run in", () => {
     });
     const all = segments();
     const first = all.indexOf("This PC · quit ends sessions");
-    expect(all.slice(first, first + 5)).toEqual([
+    expect(all.slice(first, first + 3)).toEqual([
       "This PC · quit ends sessions",
-      "|",
       "build-box · quit keeps sessions",
-      "|",
       "lab · quit ends sessions",
     ]);
     screen
@@ -444,40 +417,32 @@ describe("StatusBar: the hosts sessions run in", () => {
   it("shows no host item while sessions run in Floti itself", () => {
     renderBar({ hosts: [] });
     expect(document.querySelectorAll("[data-status-host]")).toHaveLength(0);
-    expect(segments().filter((segment) => segment === "|")).toHaveLength(1);
   });
 });
 
 describe("StatusBar: sessions", () => {
-  it("says how many sessions report an error, in the danger tone, apart from the idle ones", () => {
+  it("says how many sessions report an error, apart from the idle ones", () => {
     renderBar({ sessions: { working: 1, waiting: 0, error: 1, idle: 2 } });
-    expect(segments().slice(1, 5)).toEqual([
-      "|",
+    expect(segments().slice(1, 4)).toEqual([
       "1 working",
       "1 in error",
       "2 idle",
     ]);
     const error = document.querySelector('[data-status-sessions="error"]');
-    expect(error?.className).toContain("text-danger");
-    expect(error?.querySelector("[aria-hidden]")?.className).toContain(
-      "bg-danger",
-    );
+    expect(error?.querySelector('[data-state-mark="error"]')).not.toBeNull();
   });
 
-  it("counts the commands sessions run apart from the idle ones, with a filled success dot, as the design's status bar does", () => {
+  it("counts the commands sessions run apart from the idle ones, with a command's glyph", () => {
     renderBar({
       sessions: { working: 1, waiting: 0, error: 0, running: 1, idle: 2 },
     });
-    expect(segments().slice(1, 5)).toEqual([
-      "|",
+    expect(segments().slice(1, 4)).toEqual([
       "1 working",
       "1 running",
       "2 idle",
     ]);
     const running = document.querySelector('[data-status-sessions="running"]');
-    expect(running?.querySelector("[aria-hidden]")?.className).toContain(
-      "bg-success",
-    );
+    expect(running?.querySelector("svg")).not.toBeNull();
   });
 
   it("counts a lone running command as a session running, not as none", () => {

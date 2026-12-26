@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { cn } from '../lib/cn'
+import { Button } from './Button'
 import { WarnIcon } from './icons'
 
 export interface HostLostBannerProps {
@@ -36,33 +36,29 @@ export function HostLostBanner({
     <div
       role="status"
       data-host-lost={hostName}
-      className="shrink-0 border-b border-border bg-surface-raised px-3 py-1.5 text-[11.5px] leading-[1.45] text-fg-muted"
+      className="shrink-0 border-b border-border bg-surface px-3 py-1.5 text-secondary text-fg-muted"
     >
       <div className="flex items-center gap-2.5">
-        <WarnIcon width={13} height={13} className="shrink-0 text-warn" />
+        <WarnIcon width={14} height={14} className="shrink-0 text-warn" />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium text-fg">{`Lost the connection to ${hostName}.`}</span>
         </span>
-        <button
-          type="button"
+        <Button
+          size="xs"
           data-host-reconnect={hostName}
           onClick={onReconnect}
-          className={cn(
-            'shrink-0 rounded-well border border-border-strong px-2 py-0.5 text-[11.5px] text-fg',
-            'transition-colors hover:bg-hover'
-          )}
         >
           Reconnect now
-        </button>
+        </Button>
       </div>
       {lastLine !== null && (
-        <div data-host-lost-failed className="mt-1 pl-[23px]">
-          <p data-host-lost-line className="font-mono text-[11px] break-all text-fg select-text">
+        <div data-host-lost-failed className="mt-1 pl-6">
+          <p data-host-lost-line className="font-mono text-[11.5px] break-all text-fg select-text">
             {lastLine}
           </p>
           <p className="mt-0.5">
             Try it by hand in a terminal:{' '}
-            <span data-host-lost-try className="font-mono text-[11px] text-fg select-text">
+            <span data-host-lost-try className="font-mono text-[11.5px] text-fg select-text">
               {tryLine}
             </span>
           </p>

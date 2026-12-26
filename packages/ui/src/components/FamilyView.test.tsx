@@ -138,16 +138,15 @@ describe('ReportNote', () => {
     'Two bugs in ledger.rs: a record with no start time passes the reuse guard (line 212), and a cleared conversation drops its pin (line 340).'
 
   it.each([['Reported done'], ['Reported stuck'], ['Note']])(
-    'says %s and the report on one line, in accent-text on accent-soft',
+    'says %s and the report on one line, on a fill over an opaque ground',
     (label) => {
       const { container } = render(<ReportNote label={label} text={REPORT} />)
       const note = container.querySelector<HTMLElement>('[data-family-note]')!
       // The note is the one button, as the frame's `.b-rep` is.
       expect(note.tagName).toBe('BUTTON')
-      // Laid directly on the card's ground, as the frame's `.b-rep` is on `.fc`.
-      expect(note.className).toContain('bg-accent-soft')
-      expect(note.className).not.toContain('bg-surface')
-      expect(note.className).toContain('text-accent-text')
+      // Behind it is the terminal's ground, dark in every theme: the fill is laid over the theme's own.
+      expect(note.className).toContain('bg-surface')
+      expect(note.className).toContain('from-fill-faint')
       expect(container.querySelector('[data-family-note-label]')?.textContent).toBe(label)
       const text = container.querySelector('[data-family-note-text]')!
       expect(text.textContent).toBe(REPORT)
@@ -176,15 +175,11 @@ describe('ReportNote', () => {
     expect(text.className).toContain('whitespace-nowrap')
   })
 
-  it('is one button that carries its fill, its line below, its hover tint and its 2px edge, with no transition', () => {
+  it('is one button that carries its fill and its line below', () => {
     const { container } = render(<ReportNote label="Reported stuck" text={'Which table?\nA or B.\nI suggest A.'} />)
     const note = container.querySelector<HTMLElement>('[data-family-note]')!
     expect(note.className).toContain('border-b border-border')
-    expect(note.className).toContain('hover:bg-accent-soft-hover')
-    expect(note.className).toContain('shadow-[inset_2px_0_0_var(--color-accent)]')
-    expect(note.className).not.toContain('transition')
-    // Nothing else draws the edge, and nothing wraps the button.
-    expect(note.querySelector('span[aria-hidden]')).toBeNull()
+    // Nothing wraps the button.
     expect(note.parentElement).toBe(container)
     const classes = [note, ...note.querySelectorAll('*')].map((element) => element.getAttribute('class') ?? '').join(' ')
     expect(classes).not.toMatch(/font-(semibold|bold|extrabold|black)/)
@@ -282,19 +277,12 @@ describe('ChildHeader on a card', () => {
     const { container } = render(<ChildHeader {...props} />)
     const row = container.querySelector<HTMLElement>('[data-family-header="card"]')!
     expect(row.style.height).toBe(`${String(FAMILY_HEADER_PX)}px`)
-    expect(container.querySelector('[data-family-dot="busy"]')?.className).toContain('border-success')
+    expect(container.querySelector('[data-family-dot="busy"] [data-state-mark="busy"]')).not.toBeNull()
     const press = within(row).getByRole('button', { name: 'Shrink reviewer, Working · 4m' })
     expect(press.getAttribute('aria-expanded')).toBe('true')
     expect(press.textContent).toBe('reviewerreviewerWorking · 4m')
     expect(container.querySelector('[data-family-agent]')?.textContent).toBe('reviewer')
     expect(container.querySelector('[data-family-status]')?.textContent).toBe('Working · 4m')
-
-    // The small buttons take the font's own line height, so they stand about 17px tall in the 26px header.
-    for (const name of ['Open reviewer as a tab', 'Stop reviewer']) {
-      const button = within(row).getByRole('button', { name })
-      expect(button.className).toContain('leading-[normal]')
-      expect(button.className).not.toContain('leading-[1.55]')
-    }
 
     await userEvent.click(within(row).getByRole('button', { name: 'Open reviewer as a tab' }))
     expect(props.onOpenAsTab).toHaveBeenCalledTimes(1)
@@ -306,39 +294,18 @@ describe('ChildHeader on a card', () => {
     expect(props.onPress).toHaveBeenCalledTimes(1)
   })
 
-  it('is 26px on the island ground with the frame’s padding and gaps, the name at medium and the state in the muted 10.5px', () => {
+  it('stands on an opaque ground over the terminal, with a line below it', () => {
     const { container } = render(<ChildHeader {...header()} />)
     const row = container.querySelector<HTMLElement>('[data-family-header="card"]')!
-    for (const token of ['bg-surface', 'pr-[3px]', 'gap-0.5', 'border-b', 'border-border']) {
-      expect(row.className).toContain(token)
-    }
-    const press = screen.getByRole('button', { name: 'Shrink reviewer, Working · 4m' })
-    expect(press.className).toContain('text-[11.5px]')
-    expect(press.className).toContain('pl-[7px]')
-    expect(press.className).toContain('gap-1')
-    const name = [...press.querySelectorAll('span')].find((span) => span.textContent === 'reviewer' && !span.hasAttribute('data-family-agent'))
-    expect(name?.className).toContain('font-medium')
-    const tag = container.querySelector('[data-family-agent]')
-    expect(tag?.className).toContain('bg-accent-soft')
-    expect(tag?.className).toContain('text-accent-text')
-    expect(tag?.className).toContain('text-[10px]')
-    const status = container.querySelector('[data-family-status]')
-    expect(status?.className).toContain('text-fg-muted')
-    expect(status?.className).toContain('text-[10.5px]')
-    expect(status?.className).toContain('ml-auto')
+    for (const token of ['bg-surface', 'border-b', 'border-border']) expect(row.className).toContain(token)
   })
 
-  it('draws Open as tab in the strong border and Stop in danger with its edge at 45%, both at the frame’s padding and radius', () => {
+  it('draws its buttons as only their words, Stop in danger', () => {
     render(<ChildHeader {...header()} />)
-    const open = screen.getByRole('button', { name: 'Open reviewer as a tab' })
-    for (const token of ['border-border-strong', 'text-fg', 'px-[5px]', 'py-px', 'rounded-well', 'font-medium', 'hover:bg-hover']) {
-      expect(open.className).toContain(token)
+    for (const name of ['Open reviewer as a tab', 'Stop reviewer']) {
+      expect(screen.getByRole('button', { name }).className).not.toMatch(/(^| )(border|bg-)/)
     }
-    const stop = screen.getByRole('button', { name: 'Stop reviewer' })
-    for (const token of ['border-danger/45', 'text-danger', 'px-[5px]', 'py-px', 'rounded-well', 'hover:bg-danger/10']) {
-      expect(stop.className).toContain(token)
-    }
-    expect(stop.className).not.toContain('border-border-strong')
+    expect(screen.getByRole('button', { name: 'Stop reviewer' }).className).toMatch(/(^| )text-danger/)
   })
 
   it('draws no tag for a child started with no agent', () => {
@@ -346,11 +313,10 @@ describe('ChildHeader on a card', () => {
     expect(container.querySelector('[data-family-agent]')).toBeNull()
   })
 
-  it('keeps every weight at medium or lighter and the buttons to the header’s own size', () => {
+  it('keeps every weight at medium or lighter', () => {
     const { container } = render(<ChildHeader {...header()} />)
     const classes = [...container.querySelectorAll('*')].map((element) => element.getAttribute('class') ?? '').join(' ')
     expect(classes).not.toMatch(/font-(semibold|bold|extrabold|black)/)
-    expect(screen.getByRole('button', { name: 'Stop reviewer' }).className).toContain('text-[10.5px]')
   })
 })
 
@@ -368,13 +334,11 @@ describe('ChildHeader shrunk', () => {
     await userEvent.click(press)
     expect(props.onPress).toHaveBeenCalledTimes(1)
   })
-  it('keeps the state in the muted 10.5px and stands under the cards on a hairline', () => {
+  it('stands under the cards on a hairline', () => {
     const { container } = render(<ChildHeader {...header({ shape: 'header', onOpenAsTab: undefined, onStop: undefined })} />)
     const row = container.querySelector<HTMLElement>('[data-family-header="header"]')!
     expect(row.className).toContain('border-border')
     expect(row.style.height).toBe(`${String(FAMILY_HEADER_PX)}px`)
-    expect(container.querySelector('[data-family-status]')?.className).toContain('text-fg-muted')
-    expect(container.querySelector('[data-family-dot="busy"]')?.className).toContain('size-2')
   })
 })
 
@@ -390,7 +354,7 @@ describe('ChildHeader ended', () => {
     })
     const { container } = render(<ChildHeader {...props} />)
     const row = container.querySelector<HTMLElement>('[data-family-header="ended"]')!
-    expect(container.querySelector('[data-family-dot="ended"]')?.className).toContain('border-off')
+    expect(container.querySelector('[data-family-dot="ended"] [data-state-mark="ended"]')).not.toBeNull()
     expect(container.querySelector('[data-family-status]')?.textContent).toBe('Stopped · 14:52')
     expect(within(row).queryByRole('button', { name: /Stop reviewer/ })).toBeNull()
 
@@ -401,7 +365,7 @@ describe('ChildHeader ended', () => {
     expect(props.onPress).toHaveBeenCalledTimes(1)
   })
 
-  it('reads Stopped by you and the time for a child the user stopped, with Close drawn as the card’s small buttons are', async () => {
+  it('reads Stopped by you and the time for a child the user stopped, with Close', async () => {
     const props = header({
       shape: 'ended',
       state: 'ended',
@@ -417,9 +381,6 @@ describe('ChildHeader ended', () => {
     expect(container.querySelector('[data-family-agent]')).toBeNull()
     expect(row.className).toContain('border-t')
     const close = within(row).getByRole('button', { name: 'Close reviewer' })
-    for (const token of ['border-border-strong', 'text-fg', 'text-[10.5px]', 'px-[5px]', 'leading-[normal]', 'hover:bg-hover']) {
-      expect(close.className).toContain(token)
-    }
     await userEvent.click(close)
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
@@ -455,12 +416,12 @@ describe('a child that needs you', () => {
     expect(container.querySelector('[data-family-edge]')).toBeNull()
   })
 
-  it('S8: a shrunk header and a card’s header show the warn dot', () => {
+  it('S8: a shrunk header and a card’s header show the waiting mark', () => {
     const shrunk = render(<ChildHeader {...header({ shape: 'header', state: 'waiting', status: 'Needs you · 2m' })} />)
-    expect(shrunk.container.querySelector('[data-family-dot="waiting"]')?.className).toContain('bg-warn')
+    expect(shrunk.container.querySelector('[data-family-dot="waiting"] [data-state-mark="waiting"]')).not.toBeNull()
     shrunk.unmount()
     const card = render(<ChildHeader {...header({ state: 'waiting', status: 'Needs you · 2m' })} />)
-    expect(card.container.querySelector('[data-family-dot="waiting"]')?.className).toContain('bg-warn')
+    expect(card.container.querySelector('[data-family-dot="waiting"] [data-state-mark="waiting"]')).not.toBeNull()
   })
 })
 
@@ -504,13 +465,10 @@ describe('ChildHeader of a command child', () => {
     expect(titleOf({ shape: 'ended', state: 'failed', word: 'exited 1', onStop: undefined })).toBe('exited 1')
   })
 
-  it('S26: reads command in the tag on a card where an agent child names its agent, in the muted ring and not the accent fill', () => {
+  it('S26: reads command in the tag on a card where an agent child names its agent', () => {
     const { container } = render(<ChildHeader {...command({ agent: 'worker' })} />)
     const tag = container.querySelector('[data-family-agent]')!
     expect(tag.textContent).toBe('command')
-    expect(tag.className).toContain('text-fg-muted')
-    expect(tag.className).toContain('border-border-strong')
-    expect(tag.className).not.toContain('bg-accent-soft')
   })
 
   it('S26: draws no tag on a shrunk or ended header', () => {

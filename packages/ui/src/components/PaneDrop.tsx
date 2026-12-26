@@ -122,7 +122,7 @@ export function PaneDrop({ active, allows, onDrop }: PaneDropProps): JSX.Element
           aria-hidden
           data-pane-drop-preview={shown}
           className={cn(
-            'pointer-events-none absolute z-30 rounded-island border border-accent bg-accent-soft transition-[top,right,bottom,left] duration-100 ease-out',
+            'pointer-events-none absolute z-30 rounded-field border border-accent bg-chosen transition-[top,right,bottom,left] duration-100 ease-out',
             PREVIEW[shown]
           )}
         />

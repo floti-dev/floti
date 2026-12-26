@@ -4,6 +4,7 @@ import { cn } from '../lib/cn'
 import { folderName } from '../lib/launcher'
 import { formatMoment } from '../lib/time'
 import { AgentTag } from './AgentTag'
+import { Button } from './Button'
 import { Checkbox } from './Checkbox'
 import { HistoryIcon } from './icons'
 
@@ -148,8 +149,8 @@ export function RestorePane({
     >
       <div className="mx-auto w-full max-w-[560px] pt-24 pb-10">
         <div className="mb-[18px] flex items-center gap-2.5">
-          <HistoryIcon width={20} height={20} className="shrink-0 text-accent-text" />
-          <h1 id={headingId} className="m-0 text-[18px] font-medium tracking-[-0.01em] text-fg">
+          <HistoryIcon width={20} height={20} className="shrink-0 text-fg-muted" />
+          <h1 id={headingId} className="m-0 text-page text-fg">
             {count === 1
               ? `1 session was running when ${stopped}`
               : `${String(count)} sessions were running when ${stopped}`}
@@ -157,7 +158,7 @@ export function RestorePane({
         </div>
         <ul
           aria-label="Sessions to resume"
-          className="m-0 list-none overflow-hidden rounded-raised border border-border bg-surface-raised p-0"
+          className="-mx-3 list-none p-0"
         >
           {offer.sessions.map((session) => (
             <Row
@@ -170,13 +171,13 @@ export function RestorePane({
           ))}
         </ul>
 
-        <p className="mt-3 mb-[18px] text-[11.5px] leading-normal text-fg-subtle">
+        <p className="mt-3 mb-[18px] text-secondary text-fg-subtle">
           Not now keeps them at the top of History (Ctrl+H).
           {elsewhere !== null && <> {elsewhere}</>}
         </p>
 
         <div className="flex items-center gap-2">
-          <label className="flex cursor-pointer items-center gap-2 text-[12px] text-fg-muted">
+          <label className="flex cursor-pointer items-center gap-2 text-secondary text-fg-muted">
             <Checkbox
               checked={withoutAsking}
               onChange={() => onWithoutAskingChange(!withoutAsking)}
@@ -186,27 +187,20 @@ export function RestorePane({
             Always resume without asking
           </label>
           <span className="flex-1" />
-          <button
-            type="button"
+          <Button
             onClick={onNotNow}
             disabled={busy}
-            className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12.5px] text-fg transition-colors hover:bg-hover disabled:cursor-default disabled:opacity-50"
           >
             Not now
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            kind="main"
             data-restore-resume
             onClick={() => onResume(chosen)}
             disabled={busy || chosen.length === 0}
-            className={cn(
-              'rounded-well border border-accent px-4 py-1.5 text-[12.5px] font-medium text-accent-text',
-              'transition-colors hover:bg-accent-soft active:bg-active',
-              'disabled:cursor-default disabled:border-border-strong disabled:text-fg-subtle disabled:hover:bg-transparent'
-            )}
           >
             {busy ? 'Resuming…' : `Resume ${plural(chosen.length, 'session', 'sessions')}`}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -248,8 +242,8 @@ export function RestoreUnreadPane({
     >
       <div className="mx-auto w-full max-w-[560px] pt-24 pb-10">
         <div className="mb-1.5 flex items-center gap-2.5">
-          <HistoryIcon width={20} height={20} className="shrink-0 text-accent-text" />
-          <h1 id={headingId} className="m-0 text-[18px] font-medium tracking-[-0.01em] text-fg">
+          <HistoryIcon width={20} height={20} className="shrink-0 text-fg-muted" />
+          <h1 id={headingId} className="m-0 text-page text-fg">
             Could not read what was running when {stopped}
           </h1>
         </div>
@@ -258,26 +252,19 @@ export function RestoreUnreadPane({
           Not now keeps this at the top of History (Ctrl+H).
         </p>
         <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
+          <Button
             onClick={onNotNow}
-            className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12.5px] text-fg transition-colors hover:bg-hover"
           >
             Not now
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            kind="main"
             data-restore-retry
             onClick={onTryAgain}
             disabled={retrying}
-            className={cn(
-              'rounded-well border border-accent px-4 py-1.5 text-[12.5px] font-medium text-accent-text',
-              'transition-colors hover:bg-accent-soft active:bg-active',
-              'disabled:cursor-default disabled:border-border-strong disabled:text-fg-subtle disabled:hover:bg-transparent'
-            )}
           >
             {retrying ? 'Reading…' : 'Try again'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -309,7 +296,7 @@ export function RestoreWaitingPane({ hostName, onNotNow }: RestoreWaitingPanePro
       <div className="mx-auto w-full max-w-[560px] pt-24 pb-10">
         <div className="mb-1.5 flex items-center gap-2.5">
           <HistoryIcon width={20} height={20} className="shrink-0 text-fg-subtle" />
-          <h1 id={headingId} className="m-0 text-[18px] font-medium tracking-[-0.01em] text-fg">
+          <h1 id={headingId} className="m-0 text-page text-fg">
             Waiting for {hostName}
           </h1>
         </div>
@@ -317,13 +304,11 @@ export function RestoreWaitingPane({ hostName, onNotNow }: RestoreWaitingPanePro
           Not now leaves them in History (Ctrl+H).
         </p>
         <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
+          <Button
             onClick={onNotNow}
-            className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12.5px] text-fg transition-colors hover:bg-hover"
           >
             Not now
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -351,13 +336,12 @@ function Row({
       {...(blocked ? { 'data-restore-blocked': '' } : {})}
       {...(session.agentProblem === undefined ? {} : { 'data-restore-agent-problem': '' })}
       {...(session.profileProblem === undefined ? {} : { 'data-restore-profile-problem': '' })}
-      className="border-b border-border last:border-b-0"
     >
       <label
         title={session.cwd}
         className={cn(
-          'flex h-[46px] items-center gap-3 px-3.5',
-          blocked ? 'cursor-default' : 'cursor-pointer hover:bg-hover'
+          'flex h-[46px] items-center gap-3 rounded-field px-3 transition-colors',
+          blocked ? 'cursor-default' : 'cursor-pointer hover:bg-fill-faint active:bg-fill'
         )}
       >
         <Checkbox checked={on} onChange={onToggle} label={session.title ?? session.name} disabled={blocked} />
@@ -370,7 +354,7 @@ function Row({
               <span
                 data-restore-title-unreadable
                 title="History’s name for this session could not be read."
-                className="shrink-0 text-[11px] text-fg-subtle"
+                className="shrink-0 text-meta text-fg-subtle"
               >
                 name unreadable
               </span>
@@ -378,28 +362,28 @@ function Row({
             {agent !== undefined && <AgentTag name={agent} gone={session.agentProblem !== undefined} />}
           </span>
           {blocked ? (
-            <span className="truncate text-[11px] text-fg-subtle">{session.blocked}</span>
+            <span className="truncate text-meta text-fg-subtle">{session.blocked}</span>
           ) : problems !== null ? (
             // The host's sentence naming what is wrong with its agent or its
             // profile, and what ticking it does about that.
-            <span title={problems} className="truncate text-[11px] text-warn">
+            <span title={problems} className="truncate text-meta text-warn">
               {problems}
             </span>
           ) : (
-            <span className="truncate font-mono text-[11px] text-fg-subtle">{where}</span>
+            <span className="truncate font-mono text-[11.5px] text-fg-subtle">{where}</span>
           )}
         </span>
         {session.profileProblem !== undefined ? (
-          <span className="shrink-0 text-[11.5px] text-warn">Profile unreadable</span>
+          <span className="shrink-0 text-secondary text-warn">Profile unreadable</span>
         ) : session.profileGone ? (
-          <span className="shrink-0 text-[11.5px] text-warn">Profile deleted</span>
+          <span className="shrink-0 text-secondary text-warn">Profile deleted</span>
         ) : (
           session.profile !== null && (
-            <span className="shrink-0 text-[11.5px] text-fg-subtle">{session.profile}</span>
+            <span className="shrink-0 text-secondary text-fg-subtle">{session.profile}</span>
           )
         )}
         <span
-          className="w-16 shrink-0 text-right text-[11.5px] text-fg-subtle tabular-nums"
+          className="w-16 shrink-0 text-right text-secondary text-fg-subtle tabular-nums"
           title={session.lastAt === null ? undefined : formatMoment(session.lastAt)}
         >
           {session.lastAt === null ? '' : lastSaid(session.lastAt, now)}
