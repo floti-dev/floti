@@ -1708,8 +1708,8 @@ control is written; a component gets them through `makeStyles`.
   meta 12.5. Only a title and the name over an answer are heavier than 500, and
   nothing is in capitals. Text follows the phone's own text size.
 - **Shape** is fixed: a segment and a glyph's fill 10, a key 11, a small button 12, a button
-  and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing
-  on the phone sets it.
+  13, a field and a tab 16, and the top of a sheet, the tab bar and the + beside it 22.
+  Nothing on the phone sets it.
 - **Touch.** A control that stands alone is 48 to the touch, whatever size it is
   drawn at; a glyph in a header, a key and a row of a list are never under 44. A
   button is 46 high, a small one 40 and a segment 34, with their touch area
@@ -1728,9 +1728,15 @@ control is written; a component gets them through `makeStyles`.
   the plain fill, and `quiet` is only its label. One that cannot be taken back
   is an ordinary one lettered in danger. A glyph to press is `fg-muted` with no
   fill until it is pressed.
-- **The tab bar** is a sheet of `surface` at the foot. The current tab has the
+- **The tab bar** floats at the foot of every tab with New session beside it, a +
+  that only a screen reader has in words. Both are `surface-raised` with one line in `border`,
+  corners of 22 and a shadow, 60 high, 10 apart, 16 from the edges of the screen
+  and 4 over the space the phone keeps for its own bar, 16 where it keeps none.
+  The + is 60 wide and the bar takes the rest, no further than a page's content.
+  Its three tabs are equal, 48 high and 6 inside it. The current one has the
   chosen fill under its glyph and name; a warn disc on Sessions says that one
-  needs the user. On Sessions, New session stands at its right.
+  needs the user. A list runs on behind and fades into `bg` over 32, from 16 above
+  the bar, and its last row scrolls clear of the fade. The keyboard goes over it.
 - **A sheet** asks before something that cannot be taken back, starts a session,
   or holds a page's menu. It is the surface with its top corners round, and Cancel
   is its last button, a quiet one. A choice from a list takes the sheet's place,
