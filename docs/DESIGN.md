@@ -1,27 +1,30 @@
-# Floti design system - "Nocturne Islands" (v2)
+# Floti design system - "Quiet"
 
-Every surface in Floti follows this system. It was chosen from three explored
-directions (direction 1a, "Nocturne Islands") and specified in the design
-package the redesign was built from; this file is the in-repo authority. If a
-change cannot be expressed in these tokens and rules, the change is wrong or
-this file needs a deliberate amendment - not a one-off exception.
+Every surface in Floti follows this system, and this file is the authority on
+it. If a change cannot be expressed in these tokens and rules, the change is
+wrong or this file needs a deliberate amendment - not a one-off exception.
 
-**v2** made the palette a theme and the shape a setting. What did not change
-is every rule about how the tokens are *used*: islands on a canvas, the accent
-never floods, no shadows outside modals, no text past 500, mono for machine
-data.
+What a surface looks like comes down to five rules:
 
-The shell around them was rebuilt in the same overhaul: a rail of
-destinations, a sidebar that is projects with their sessions nested, and
-panes split any way across the rest, each an island with its own strip of
-one-line tabs (§5b).
+- **One plane.** The panes, the sidebar and the bars stand on the canvas,
+  parted by one line. Nothing has a box round it.
+- **At rest a control is only its label or its icon.** A fill says main,
+  chosen, held or under the pointer. No button has an outline.
+- **One main action in view**, filled in the text colour.
+- **What floats is drawn apart**: a menu, a tooltip, a toast and a dialog have
+  one line, round corners and the shadow, and nothing else has a shadow.
+- **The accent marks and never floods.** Colour is left to status.
 
-Components only ever use the semantic utilities (`bg-surface`,
-`text-fg-muted`, `rounded-island`, `gap-gutter`, ...), exposed to Tailwind via
-`@theme inline` in `packages/ui/src/styles/theme.css`. No raw hex values in
-components, with one deliberate exception noted under "Foreign-ground islands".
-A theme's colour drawn *as data* - the Appearance pane's swatches - is not a
-raw hex: it is a value core parsed and re-spelled, set as an inline style.
+The shell is a rail of destinations, a sidebar that is projects with their
+sessions nested, and panes split any way across the rest, each with its own
+strip of one-line tabs (§5b).
+
+Components only ever use the semantic utilities (`bg-surface`, `bg-fill`,
+`text-fg-muted`, `rounded-well`, ...), exposed to Tailwind via `@theme inline`
+in `packages/ui/src/styles/theme.css`, and the shared controls of §4. No raw hex
+values in components, with one deliberate exception noted under "Foreign-ground
+islands". A theme's colour drawn *as data* - the Appearance pane's swatches - is
+not a raw hex: it is a value core parsed and re-spelled, set as an inline style.
 
 ## 1. Themes
 
@@ -37,7 +40,7 @@ copy that drifts.
 | Role            | Token / utility     | Nocturne (dark)        | Graphite (dark)        | Black (dark)           | Daylight (light)       |
 | --------------- | ------------------- | ---------------------- | ---------------------- | ---------------------- | ---------------------- |
 | canvas          | `bg`                | `#12131F`              | `#25282E`              | `#0B0B0B`              | `#E6E8EE`              |
-| island          | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#181818`              | `#FFFFFF`              |
+| sheet           | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#181818`              | `#FFFFFF`              |
 | raised          | `surface-raised`    | `#202233`              | `#2A2E35`              | `#222222`              | `#F4F5F8`              |
 | sunken          | `surface-sunken`    | `#0D0E17`              | `#16181C`              | `#101010`              | `#EEF0F4`              |
 | hover           | `hover`             | `#242639`              | `#272A30`              | `#242424`              | `#ECEEF3`              |
@@ -65,35 +68,58 @@ copy that drifts.
 The values are the source's; this table is for reading, and
 `core/theme/theme.test.ts` is what holds every built-in to its floors - body and
 muted text at 4.5:1 on every ground they sit on, the accent at 3:1 as a mark
-and 4.5:1 as `accent-text`, each palette hue at 4.5:1 on the island, the raised
+and 4.5:1 as `accent-text`, each palette hue at 4.5:1 on the surface, the raised
 ground and its own tag tint, and every two hues of a theme at least
 `PALETTE_MIN_DISTANCE` apart in OKLab.
 
-- **Nocturne** is v1's dark ramp exactly, so the default look did not move.
-- **Graphite** inverts the elevation: the canvas is *lighter* than the
-  islands, so a pane reads as a recess in a frame. A component that assumes
-  "islands are lighter than the canvas" is wrong in Graphite and nowhere else,
-  which is why a UI change is looked at in Graphite too.
-- **Black** is neutral: every ground is an equal grey and the accent is nearly
-  white, so colour is left to status and the palette. It is the phone's default
-  (§5d), and one to choose on a computer. Its id is `floti-black`: a built-in
-  added to the first three starts with `floti-`, so that it takes no person's own
-  theme file, whose id is its name.
-- **Daylight** has a lighter canvas and well than v1's light ramp, because 6px
-  of canvas between white islands reads as a seam where 8px read as a gutter.
+- **Black** is the default, on a computer and on the phone. Every ground is an
+  equal grey and the accent is nearly white, so colour is left to status and the
+  palette. Its id is `floti-black`: a built-in added to the first three starts
+  with `floti-`, so that it takes no person's own theme file, whose id is its
+  name.
+- **Nocturne** is a blue-violet dark, and the base of a dark theme file that
+  extends nothing.
+- **Graphite** inverts the elevation: the canvas is *lighter* than `surface`. A
+  component that assumes a sheet is lighter than the plane is wrong in Graphite
+  and nowhere else, which is why a UI change is looked at in Graphite too.
+- **Daylight** is the light one: a grey canvas with white sheets over it.
 
-Those floors are for text on an island. Where words stand on the canvas itself,
-as the phone's do, `fitWords` moves each word role toward `fg` until it holds
-4.5:1 on the canvas, the island and the raised ground. `fitMark` does the same at
-3:1 for a colour that is not the theme's, such as an agent's mark. `terminalLook`
-says what a terminal is drawn with on a dark theme's own ground: `bg`, or
-`surface-sunken` where the terminal's dimmest colour does not hold 2.9:1 on it.
-Nothing calls it yet, and every terminal keeps the ground of §6.
+Words stand on the canvas, which a theme file is not checked for, so
+`resolveTheme` passes every theme through `fitWords`: each word role moves toward
+`fg` until it holds 4.5:1 on the canvas, the surface and the raised ground.
+`fitMark` does the same at 3:1 for a colour that is not the theme's, such as an
+agent's mark. `terminalLook` says what a terminal is drawn with (§6).
 
-Accent usage is the defining rule: **the accent never floods.** It appears as
-2px marks, outlines, checkbox fills and text (`accent-text`); area fills come
-only from `accent-soft`. `accent-fg` is the colour of a glyph punched out of a
-solid accent fill and is only for checkboxes.
+### Fills
+
+A fill is a share of the theme's own colours, so it is seen on every ground of
+every theme. The shares are written in `theme.css` and nowhere else.
+
+| Utility | Is | For |
+|---|---|---|
+| `bg-fill-faint` | 5.5% `fg` | what is under the pointer and has no fill at rest; a disabled button |
+| `bg-fill` | 8.5% `fg` | an ordinary button; a press on what has no fill; the row the keys are on |
+| `bg-fill-strong` | 15% `fg` | an ordinary button under the pointer; the track of a switch that is off |
+| `bg-fill-pressed` | 22% `fg` | a press on an ordinary button |
+| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, tab or segment, and it under the pointer |
+| `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
+| `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the plane, the sheet or the popup |
+| `bg-surface-sunken` | a field on that ground | 5.5% `fg` on the plane, `surface-sunken` on a sheet and a popup |
+| `bg-success/11`, `bg-danger/11` | 11% of the status | the lines of a diff, a refusal |
+
+`bg-hover` and `bg-active` are `fill-faint` and `fill`. The theme's own `hover`,
+`active` and `border-strong` are what a plugin's page is given.
+
+Letters are `text-fg`; `text-fg-muted` for what is secondary; `text-fg-subtle`
+for a time, a count or a hint, and never on a fill, where it is `text-fg-muted`;
+`text-soft` (82% `fg`) for code; `text-off` (38% `fg`) for what is disabled.
+A link, and the letters a search matched, are `text-accent-text`.
+
+**The accent marks and never floods.** It is the track of a switch that is on, a
+ticked checkbox, the tick in a menu, the line round a field being written in, the
+focus ring, the text cursor and a drop preview's edge. Area fills come only from
+`accent-soft`. `accent-fg` is what stands on a solid accent, the knob and the
+check, and nothing else.
 
 **Two slots and a switch.** The setting is not one theme. `themeDark` and
 `themeLight` each name a theme, and `theme` (`system` / `dark` / `light`) says
@@ -111,7 +137,8 @@ Nocturne and on Daylight, by design.
 **User themes** are `*.json` in `~/.config/floti/themes` (beside the exe for a
 portable build), watched while the app runs - a save repaints the window. A
 file names its `kind` (or `extends` a built-in) and only the colours it
-changes; the rest come from the built-in it extends. Grounds and text must be
+changes; the rest come from the built-in it extends, Nocturne or Daylight
+unless it says another. Grounds and text must be
 opaque - `bg` and `fg-muted` are also the colours Windows paints the title-bar
 buttons with, which takes no alpha - and only the two borders and two accent
 tints may be translucent; the palette hues are opaque like the text. A wrong
@@ -152,51 +179,65 @@ from the same resolved theme on every change (`main/chrome.ts`).
 
 ## 2. Type
 
-Inter for the interface; for machine data, Cascadia Mono where it is
-installed, then SF Mono and Menlo on a Mac, which has none - the one stack
-`'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace` in
-`--font-mono`, the terminal and plugin pages alike. Base size 13px. Numerals are tabular wherever a number can change.
+Geist for the interface and Geist Mono for machine data, both bundled
+(`packages/ui/src/fonts`) and served to plugin pages. Behind them stand the
+system's own. The terminal keeps `'Cascadia Mono', 'SF Mono', Menlo, Consolas,
+ui-monospace, monospace`, or the font the user chose. Numerals are tabular
+wherever a number can change.
 
-- **title** 20-21 / 500 / tracking -1%
-- **heading** 15-17 / 500
-- **body** 13 / 400 / lh 1.5
-- **meta** 11 / 400 / muted
-- **label** 10 / 600 / uppercase / tracking .07em / subtle
-- **mono** 11-11.5 for paths, branches, hashes, costs, sizes
-- **stat** 21-22 / 500 / tabular
+One utility sets size, line, weight and spacing together:
 
-No text heavier than 500 except the ≤11px caps labels (600). Hierarchy is
-size and space, not boldness.
+| Utility | Is | For |
+|---|---|---|
+| `text-page` | 17 / 600 | the title of a page |
+| `text-title` | 15 / 600 | the title of a dialog |
+| `text-heading` | 13.5 / 600 | a section of a page, the sidebar's header |
+| `text-strong` | 13.5 / 500 | the name of a thing: a session, a toast, an empty state |
+| `text-body` | 13 / 400 | body text, a row, a menu item |
+| `text-control` | 13 / 500 | a button, a segment |
+| `text-secondary` | 12.5 / 400 | a row's second line, a hint, a tooltip |
+| `text-label` | 12.5 / 500 | the label over a field, a group's name in a list |
+| `text-meta` | 12 / 400 | a time, a count, the smallest text |
+| `text-code` | 12.5 / 400, line 20 | code, a diff, a path in a field; with `font-mono` |
+
+Only a title or a heading is heavier than 500, and nothing is in capitals.
+Hierarchy is size, tone and space.
 
 Mono is not decoration: if a value is machine data (a path, a branch, a hash,
 a size, a duration, a command), it is mono. If it is a name or a sentence, it
-is Inter.
+is Geist.
 
-## 3. Island anatomy
+## 3. The plane
 
-Everything floats. The window paints the sunken canvas; the sidebar and every
-pane are islands - a surface with a 1px hairline edge - separated by gutters of
-canvas (`gap-gutter` / `pr-gutter` in the shell). Nothing sits bare on the
-canvas except the rail down the left edge and the status bar along the bottom,
-and both are deliberately chrome rather than content: icons and a caption line.
+The window paints the canvas, and the title bar, the rail, the sidebar, the panes
+and the status bar stand on it. One line in `border` parts each from the next:
+the sidebar has one on its right, a divider between panes is one, and a header
+has one under it. A line is never drawn twice, and nothing has one on all four
+sides unless it floats.
 
-**One island per pane, and a pane with sections is still one island.** A header,
-a body and a footer that belong to the same subject are separated by
-`.island-rule`s inside a single surface, not floated as three islands with
-gutters between them: the gutters buy nothing, cost two of them out of the
-reading width, and make the header read as a summary card sitting above some
-other pane's contents.
+**A page draws no box.** The pane it sits in has its place already, so every page
+(a conversation, settings, a project, the browser) is drawn on the plane, edge to
+edge. Its bar is a row under the tab strip with a line below it; a list beside
+its detail is split by the list's right edge; a long page such as Settings is
+sections, each with its heading, set apart by space or by an `.island-rule`. A
+filled block stays for what is a thing in itself - a theme to pick, a notice -
+never as the way a page groups its parts. `lib/page.ts` holds the bar and the
+list edge.
 
-**A page draws no island at all.** The pane it sits in is already one - its
-hairline, its surface, its tab strip - so every page (a conversation,
-settings, a project, the browser) is drawn on the pane's own surface, edge to
-edge. Its bar is a row under the tab strip with a hairline below it; a list
-beside its detail is split by a hairline on the list's right edge; a long page
-such as Settings or a project is sections under `.island-rule`s, each with its
-caps label, not a card per section. Cards stay for what is a thing in itself - a
-theme to pick, a stat - never as the way a page groups its own parts.
-`lib/page.ts` holds the bar and the list edge. The one page that is still an
-island is the welcome page, because it stands in for a pane when there is none.
+**The panes may stand apart.** With `Space between panes` above 0 the sidebar and
+each pane take a line round them and corners, with canvas between. `<html>` says
+which in `data-panes`, and a component draws the difference with the `joined:` and
+`apart:` variants. Everything inside a pane is the same in both.
+
+**What floats** is a sheet or a popup, and each is one utility:
+
+- `sheet` - a dialog or a palette: `surface`, one line, corners of 18, the shadow,
+  over a scrim of 60% black.
+- `popup` - a menu, a tooltip, a toast, a select's open list: `surface-raised`, one
+  line, corners of 14, the shadow.
+
+Both set the ground for whatever is in them, so `bg-surface` and a field are right
+there without being told.
 
 ### Shape
 
@@ -204,29 +245,32 @@ Three settings, all custom properties on `<html>` that `applyShape` writes, so
 every gutter, corner and dense row in the app moves with them and nothing has
 to be told:
 
-- **Gap** (`paneGap`, 2-12px, default **6**) - `--floti-gap`, the
-  `gutter` spacing token. A divider handle *is* the gutter it sits in (its row
-  is `h-gutter` / `w-gutter`) and keeps an 8px hit target through a `::before`
+- **Gap** (`paneGap`, 0-12px, default **0**) - `--floti-gap`, the
+  `gutter` spacing token. A divider keeps an 8px hit target through a `::before`
   whatever the gap is.
-- **Corner radius** (`cornerRadius`, 0-8px, default **3**) - `--floti-radius`.
-  It is one knob, not five, because the relation is fixed:
+- **Corner radius** (`cornerRadius`, 0-8px, default **8**) - `--floti-radius`.
+  It is one knob, and every corner is a share of it, so that at 0 all are square:
 
-  - `rounded-island` = radius - panes on the canvas
-  - `rounded-raised` = radius - cards, code wells, list rows, segments and tabs
-    *inside* an island (`bg-surface-raised` for cards)
-  - `rounded-well` = radius + 1 - inputs, filter fields, buttons and popups,
-    so a control reads as a separate thing from the panel it sits in
-  - Tailwind's own `rounded`, `rounded-sm` to `rounded-xl` are folded onto
-    radius + 1, and `rounded-xs` onto radius - 1, so a `rounded-md` written
-    tomorrow follows the setting instead of escaping it
-  - `rounded-full` - pills, tags and swatches
+  | Utility | Share | At 8 | For |
+  |---|---|---|---|
+  | `rounded-mark` | 0.5 | 4 | a checkbox |
+  | `rounded-small` | 0.75 | 6 | the smallest button, inside a row |
+  | `rounded-raised` | 1 | 8 | a small button, a line of a tree, a menu item |
+  | `rounded-well` | 1.125 | 9 | a button, a segment, an icon button |
+  | `rounded-field` | 1.25 | 10 | a field, a session's row, a notice in a page |
+  | `rounded-popup` | 1.75 | 14 | `popup` |
+  | `rounded-sheet` | 2.25 | 18 | `sheet` |
+  | `rounded-island` | 1.25, and 0 with no gap | 0 | a pane and the sidebar |
+
+  Tailwind's own `rounded` and `rounded-xs` to `rounded-xl` are folded onto the
+  same shares. `rounded-full` is for a mark, a swatch and a switch.
 
   A literal radius (`rounded-[5px]`) is a corner the setting cannot reach and
   is not used.
 
   The window's own corner is Windows 11's to draw, and DWM offers square, 4px
-  and 8px and nothing between. Floti asks for 4px (`main/corners.ts`), which is
-  the default `rounded-well`, and it does not follow the setting. The window's
+  and 8px and nothing between. Floti asks for 4px (`main/corners.ts`), and it does
+  not follow the setting. The window's
   1px edge is the theme's `border` composited over `bg` (`main/chrome.ts`), so
   it is a hairline like every other rather than the OS accent colour.
 - **Density** (`comfortable` / `compact`) - `--floti-row-y` (a list row's
@@ -235,15 +279,12 @@ to be told:
   `h-strip`: 36px / 32px). Text size and controls' own padding never change
   with it; density is how tightly the repeated things pack, not a zoom.
 
-**No stacked shadows.** Elevation is an edge plus the canvas behind it - which
-in Graphite is a lighter frame rather than a darker one, and the rule holds
-either way. The one exception is modals: `rounded-xl border-border-strong
-shadow-panel` over a dimmed backdrop.
+**One shadow**, `--floti-shadow`, on what floats. Nothing on the plane has one.
 
 **`Overlay` is the one owner of that treatment.** The scrim, the centring, the
-z-index, the island and its shadow, and Escape-to-dismiss all live in
+z-index, the sheet, and Escape-to-dismiss all live in
 `packages/ui/src/components/Overlay.tsx`, and every dialog routes through it -
-a call site says how wide its island is, and a palette says `align="top"`,
+a call site says how wide its sheet is, and a palette says `align="top"`,
 and nothing else. This is the only
 place in `packages/ui` or the renderer allowed to write `fixed inset-0`;
 **`no-raw-overlay`** in `eslint.config.js` refuses it everywhere else, and
@@ -268,18 +309,14 @@ the question but the user owns the answer, main pushes the question to the
 renderer and waits (`session:confirm`). The native box stays as the fallback
 for when there is no window to ask, because a Floti that cannot be quit is worse
 than an unbranded dialog. A destructive confirmation focuses **Cancel**, and
-its accepting button carries `border-danger/50 text-danger` with a
-`bg-danger/10` hover - never a solid fill, same rule the accent follows. A
+its accepting button is the danger button. A
 confirmation whose answer ends nothing (a host restart that hands every
 session over) still focuses **Cancel**, and its accepting button is the
-primary button. The
+main button. The
 **Cancel** button takes its focus ring on plain `:focus` rather than the global
 `:focus-visible`: focus is placed there by script when the dialog opens,
 Chromium does not count that as visible focus, and a default action nothing
 marks is a default action nobody can see.
-
-Dividers inside an island fade to transparent at their ends - use the
-`.island-rule` class, not `border-b`.
 
 ## 4. Controls
 
@@ -292,49 +329,60 @@ call site's to remember:
   rule in `theme.css` keyed on what a thing *is*: a button, a link, a select, a
   summary, a checkbox and its label. Disabled ones keep the arrow. This reverses
   the older rule, which was that nothing had a pointer at all.
-- It **changes appearance under the pointer**. Which property is the recipe's
-  business - a fill for a row or a button, a border for a field, a text tone for
-  a ghost - but *something* must move, and something visible: `bg-hover` on top
-  of `surface-raised` is a measurable change nobody can see, which is why the
-  chosen segment below hovers to `active` instead.
+- It **changes appearance under the pointer**: it takes a fill, or the next one
+  up if it has one. A field takes a line.
 
 Tailwind v4 gates `hover:` behind `@media (hover: hover)`, and on a machine
 reporting no fine pointer that killed **every** hover state in the app at once,
 silently, with the tokens resolving and the classes present. `theme.css`
 overrides the gate; keep it.
 
-- **Primary button**: outlined in the accent, never solid-filled.
-  `rounded-well border border-accent text-accent-text hover:bg-accent-soft`.
-  Disabled keeps the outline at reduced opacity; it never swaps to a grey fill.
-- **Secondary button**: `rounded-well border border-border-strong text-fg hover:bg-hover`.
-- **Ghost button**: no border, `text-fg-muted hover:bg-hover hover:text-fg`.
-- **Danger button**: outlined `border-danger/45 text-danger`.
-- **Input / filter**: sunken well - `rounded-well border-border bg-surface-sunken`,
-  hover strengthens the hairline to `border-border-strong`, focus swaps it to
-  the accent. That border *is* the focus indicator, so a field takes **no**
-  offset ring - the two together read as two rings around one input. Set
-  globally in `theme.css`, not per component. Focus ring everywhere else is 2px
-  accent at 2px offset (global `:focus-visible`); checkboxes and radios keep it,
-  having no border to move.
+**Which component.** All are exported from `@floti/ui`. A view draws one of these
+rather than its own; where it must draw its own element, the class in brackets is
+the same look.
 
-  The hover is on the **border and never the fill**, and that is not a
-  preference. A select's dropped-open list is an OS window that reads the
-  control's own `background-color`; a fill that changes under the pointer is a
-  fill the platform can catch mid-change and paint the listbox with.
-- **Segmented control**: a sunken well (`rounded-well border-border
-  bg-surface-sunken p-0.5`) whose chosen segment lifts to
-  `bg-surface-raised ring-1 ring-border-strong` at `rounded-raised`. For a
-  choice of two to four; past that it is a select.
+| Control | Component | When |
+|---|---|---|
+| Main button | `Button kind="main"` | the one thing to do here; at most one in view |
+| Ordinary button | `Button` (`buttonClass`) | any other action that stands on its own |
+| Quiet button | `Button kind="quiet"` | an action in a bar or beside others; only its label at rest |
+| Danger button | `Button kind="danger"` | what cannot be taken back, and only in the dialog or place that does it |
+| Small button | `size="sm"` | in a list, a toast or a bar |
+| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a bar or a list, `xs` inside a row; `aria-pressed` for a toggle, `aria-expanded` while its menu is open |
+| Choice of two to four | `Segmented` (`SEGMENT_ON`, `SEGMENT_OFF`) | all the answers fit side by side |
+| Choice of more | `Select` in Settings, `Picker` elsewhere, `Menu` where the list leaves its pane | one of a list |
+| On or off, at once | `Switch` | a setting that takes effect as it is pressed |
+| On or off, with others | `Checkbox`, `CheckRow` | a set of ticks, or an answer sent with a form |
+| A line of text | `TextInput` in a `Field` (`FIELD`, `FIELD_LABEL`) | with its label over it, and its hint or error under it |
+| Find or filter | `Search` | the glass, the words, a count, the cross that empties it |
+| A small number | `Stepper`; `NumberField` for a large one | |
+| A row that opens or chooses | `ListRow` (`rowClass`) | `list` for a session or a result, `line` in a tree, `menu` in a popup |
+| A session's state | `StateMark` | wherever a session is named (§5, "The session's state") |
+| A host's connection | `HostMark` | beside the host's name |
+| A menu | `Menu` | commands, or a choice, from a control or a right-click |
+| A few words about a control | `title`; `Tooltip` | `Tooltip` where there is a shortcut or a second line to draw |
+| A dialog | `Overlay` with `DialogHeader`, `DialogFooter`, `DialogProblem` | a question, a form |
+| Nothing to show | `EmptyState` | a page or a list with nothing in it |
 
-  The chosen segment hovers to `bg-active`, not to `bg-hover` like everything
-  else, and this is the one place the ramp is skipped deliberately: the segment
-  rests on `surface-raised`, and `hover` sits six points from it across the
-  whole channel in Nocturne. `active` is one clear step above where the segment
-  actually is. The class lives in `ui/src/lib/segmented.ts` as `SEGMENT_ON`,
-  because the string was copy-pasted at nine call sites and the tone is the part
-  that must not drift; the *unchosen* tone stays per-site, since icons sit at
-  `fg-subtle` and words at `fg-muted`.
-- **Select**: a native `<select>` in the input's sunken-well shape, with
+- **Button**: 30 high, 13 / 500, corners `rounded-well`; small, 28 and
+  `rounded-raised`. A fill and no outline: main has `main`, ordinary and danger
+  `fill`, quiet none. Danger is lettered in `danger`. Disabled is `fill-faint`
+  with `text-off`, whichever it was.
+- **Icon button**: 32, 26 or 20 square, its icon 16, or 12 in the smallest,
+  `fg-muted` and `fg` under the pointer.
+- **Icons** are one set (`icons.tsx`), a line of 1.5px with round ends at every
+  size they are drawn from 14 up.
+- **Field**: a fill and no outline, 34 high, 30 in a row of settings, corners
+  `rounded-field`. Under the pointer it takes a line in `border`, written in a line
+  of 1.5 in the accent, and refused one in `danger`. That line *is* the focus
+  indicator, so a field takes **no** offset ring. Everywhere else the ring is 2px
+  accent at 2px offset (global `:focus-visible`).
+
+  Its fill never changes under the pointer: a select's dropped-open list may be
+  the platform's, which reads the control's own `background-color`.
+- **Segmented control**: 32 high, a segment 28. Only the chosen one has a fill, and
+  nothing goes round the set. One stop for Tab, and the arrows choose.
+- **Select**: a native `<select>` in the field's shape, with
   `appearance-none` and the app's own `CaretIcon` rotated 90°. Native and not
   a listbox of our own so that a driver can set it through
   `HTMLSelectElement.prototype.value`, which a div cannot be. **The platform
@@ -349,9 +397,9 @@ overrides the gate; keep it.
   list was an OS window that only the control's own fill reached: Chromium
   painted it white with the page's light text on the rows, and the highlighted
   row in the Windows selection colour. Now it is `surface-raised` behind a
-  `border-strong` edge, rows `hover` under the pointer and `accent-soft` for the
-  chosen one, no tick. An option may be two lines, its name over a 10.5px
-  `fg-subtle` line saying what it is (the Role picker's roles): the closed
+  `border` edge, rows `fill` under the pointer and `accent-soft` for the
+  chosen one, no tick. An option may be two lines, its name over a 12px
+  `fg-muted` line saying what it is (the Role picker's roles): the closed
   control shows the name alone, from the option's `label`. A disabled option
   says why on that second line, and an `<hr>` sets apart a group, such as the
   role files that cannot be loaded, whose second line is `danger`. The list is DOM in the top layer, so it no longer paints
@@ -360,10 +408,8 @@ overrides the gate; keep it.
   whose list crosses the sidebar's edge, is a `Menu` instead (below).
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
   pointer - the Files view's project picker, the rail's right-click, a pane's
-  `+`. The popup recipe: `surface-raised`, a `border-strong` edge,
-  `rounded-well`, no shadow,
-  4px of padding; rows 28px, 12px text, `hover` under the pointer or the keys,
-  a tick column only where something is ticked. Arrows, Home and End,
+  `+`. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
+  pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,
   type-ahead, Enter, Escape; focus moves in once it is placed and goes back to
   the control that opened it. **It is an overlay while open** (`lib/overlay.ts`),
   so a browser tab's native view stands down for it as it does for a dialog -
@@ -373,28 +419,24 @@ overrides the gate; keep it.
   menus (More, Share) are the exception: drawn in the browser's menu layer,
   over the live page, with the same recipe and placement and no still
   ([ARCHITECTURE.md](ARCHITECTURE.md#browser-pane)).
-- **Stepper**: a segmented-control shell holding − and + buttons either side of
+- **Stepper**: − and + buttons either side of
   a tabular mono readout. For a small bounded integer someone nudges while
   watching the result - a terminal's point size, not a scrollback of 25,000.
   It cannot produce a value out of range, so the control and the validator
   never have to disagree.
 - **Checkbox**: solid accent with an `accent-fg` check; unchecked is a 1.5px
   `fg-subtle` outline.
-- **Tags / badges**: pills - hairline `border-strong` outline for neutral
-  ones, `bg-accent-soft text-accent-text` for scope/kind badges. No borders on
-  chips at row density; tone carries them (see `Chip`).
-- **Palette tag**: the accent tag's shape in a palette hue - the hue's tint
+- **Switch**: 34 by 20. On, the track is the accent and the knob `accent-fg`; off,
+  `fill-strong` and `fg-muted`.
+- **Tags and counts** are text in `fg-subtle` with no pill; a tone carries what
+  they say (see `Chip`).
+- **Palette tag**: a pill in a palette hue - the hue's tint
   behind the hue's text, no border (`paletteTagClass` in `ui/lib/hues.ts`:
   10% on a light theme, 14% on a dark one, the weights the floors are measured
   at). A note's frontmatter tags are palette tags, each in the hue of its text.
-- **State chip**: one pill saying what something *is* rather than what it has.
-  A hairline outline in a semantic tone at 40% alpha with the tone's own text
-  colour, never a fill. This is the one pill that is allowed a coloured border,
-  because it is the only place a single word carries the whole status of the
-  thing on screen; everything else at that density stays borderless. It is
-  never a solid badge, for the reason the accent never floods: a filled badge is
-  the loudest object on the pane and a state is not the loudest fact about the
-  thing it describes.
+- **State chip**: one word saying what something *is* rather than what it has, in
+  the tone of its state, with its mark before it where it has one. Never a solid
+  badge: a state is not the loudest fact about the thing it describes.
 
 ## 4b. Words
 
@@ -432,9 +474,8 @@ screen. What agents read is written for them and is not held to this.
 ## 5. Patterns
 
 - **List rows**: two lines - name above, machine data below, counts pinned
-  right. Selection is `bg-accent-soft` plus a 2px accent bar down the left
-  edge (absolutely positioned, `rounded-full`), never a solid fill. Hover is
-  `bg-hover`. Row radius is `rounded-well`.
+  right. The chosen one has the chosen fill and no other mark; under the pointer
+  a row has `fill-faint`. `ListRow` draws it.
 
   **A row has no third line.** Everything that wanted one has been a fact
   *about* the row, which belongs on the pane it opens.
@@ -545,8 +586,8 @@ screen. What agents read is written for them and is not held to this.
   parent shown alone, with no room for its family view, also carries its
   children as chips here (below, "A parent shown alone has its children in its
   crumb").
-- **The session tab's state dot.** A session tab carries a 6px dot in place of
-  a kind icon, and it says two different kinds of thing: what Floti knows about
+- **The session's state.** A session tab carries a 12px mark (`StateMark`) in
+  place of a kind icon, and it says two different kinds of thing: what Floti knows about
   the process, and what the session says about itself. Claude Code publishes its
   own status for every live session, and putting it on the tab is the difference
   between a strip of six tabs and a strip that says which one is waiting on you.
@@ -555,16 +596,20 @@ screen. What agents read is written for them and is not held to this.
   `idle`, blocked is `waiting` (its hint naming a permission prompt, a question
   or a sign-in), and error is `error`.
 
-  | state | tone | what it is |
-  | --- | --- | --- |
-  | `busy` | `accent`, filled | the model is working |
-  | `waiting` | `warn`, filled | blocked on you - a permission prompt, a dialog |
-  | `shell` | `success`, **ring** | handed back, a background task still running |
-  | `idle` | `success`, filled | handed back, nothing running |
-  | `running` | `success`, filled | alive, and not saying anything |
-  | `ended` | `fg-subtle` | exited cleanly |
-  | `failed` | `danger` | exited with a code |
-  | `error` | `danger`, filled | running, and its program reports an error |
+  | state | mark | tone | what it is |
+  | --- | --- | --- | --- |
+  | `busy` | open ring | `success` | the model is working |
+  | `waiting` | filled disc | `warn` | blocked on you - a permission prompt, a dialog |
+  | `shell` | open ring | `fg-subtle` | handed back, a background task still running |
+  | `idle` | thin ring | `fg-subtle` | handed back, nothing running |
+  | `running` | thin ring | `fg-subtle` | alive, and not saying anything |
+  | `ended` | thin ring | `off` | exited cleanly |
+  | `failed` | cross | `danger` | exited with a code |
+  | `error` | cross | `danger` | running, and its program reports an error |
+
+  The marks differ in shape as well as in colour, so that colour is never all
+  that says it, and they do not move. `SESSION_STATE_DOT` is as much of a mark as
+  one element's own box can draw.
 
   `error` and `failed` share `danger` because both are something gone wrong, and
   differ in what the session still is: `failed` has exited with a code and is
@@ -573,41 +618,29 @@ screen. What agents read is written for them and is not held to this.
   "Exited <code>". Only a program's own report says `error`; Claude Code's
   records never do.
 
-  Four decisions in that table are deliberate and each would be easy to undo by
-  accident.
+  Four decisions in that table are deliberate.
 
-  **`waiting` takes `warn`, and it is the reason the whole thing exists.**
-  Nothing else on a tab was using the system's attention tone, and this is the
-  one state a person needs to be pulled back to. It outranks nothing and is
+  **`waiting` is the only filled mark.** It takes `warn`, the attention tone, and
+  is the one state a person needs to be pulled back to. It outranks nothing and is
   outranked by nothing - a session either is blocked on you or is not.
 
-  **`busy` takes the accent, and a 6px dot is a mark rather than a flood.** It
-  is the tone for the thing the app is currently about. §1's rule bounds the
-  accent to "2px marks, outlines, checkbox fills and text", and a dot the size
-  of a checkbox's tick is on the near side of that line - it is also exactly the
-  area every other state on this tab already fills solid.
-
-  **`shell` is a ring, not a fifth colour.** "Done" and "done but something is
-  still running" are two answers to one question - can I close this tab - so
-  they read as one tone in two weights rather than as two unrelated states.
-  Outline-versus-fill is already this system's way of saying "not the whole
-  thing" (§4, the unchecked checkbox). What it must never do is read as more
-  urgent than `waiting`, which is what a third colour would have done.
+  **An open ring says something runs**: the session itself in `success`, or in
+  `fg-subtle` only what it left running. "Done" and "done but something is still
+  running" are two answers to one question - can I close this tab - so `shell`
+  has the tone of rest and must never read as more urgent than `waiting`.
 
   **`running` and `idle` paint identically, on purpose.** `running` is the state
   for a session that is alive and is saying nothing - the first second of every
   session, a status this build does not recognise, a registry that could not be
-  read. All three are "Floti has nothing to add", and the honest paint for that
-  is what the tab painted before any of this existed. A renamed status in a
-  future CLI therefore degrades to the old behaviour rather than to a guess -
-  the rule every figure Floti shows follows: paint nothing rather than a
-  wrong answer.
+  read. All three are "Floti has nothing to add", so a renamed status in a future
+  CLI degrades to a session at rest rather than to a guess - the rule every figure
+  Floti shows follows: paint nothing rather than a wrong answer.
 
   The session's own sentence for *why* it is waiting goes in the tab's hover
   hint and never on the tab. It is the CLI's string, carried verbatim, and a
   pill is already spoken for by a title.
 
-  **The dot is painted in three places** - the tab, the sidebar tree's session
+  **The mark is painted in three places** - the tab, the sidebar tree's session
   rows and the sessions pane's rows - so the tones live in
   `ui/src/lib/sessionstate.ts` rather than in any one of them. Same rule
   `ROW_SELECTED` and `SEGMENT_ON` follow: the surfaces legitimately differ in
@@ -768,8 +801,8 @@ screen. What agents read is written for them and is not held to this.
   runs, and its version, are in Settings, and a missing CLI is the banner's to
   say. The scan time is in Settings too: it is a fact about Floti nobody acts
   on.
-- **Section labels**: the 10px/600 caps label style, everywhere a section
-  needs a name.
+- **Section labels**: `text-heading` over a section of a page, `text-label` in
+  `fg-muted` over a group in a list or a menu.
 - **Launch disclosure**: a control that starts a process gets a sentence
   beside it naming what will run, in 11px `fg-subtle` with the machine parts
   in mono - the program, the working directory, and the argv Floti supplies
@@ -1068,7 +1101,7 @@ screen. What agents read is written for them and is not held to this.
   whose pane has room, takes 55% of it beside its children's cards, each on the
   same ground under a themed header (below, "A session's tab holds its
   children"). A page is drawn on the pane's own surface (§3, "A page draws no
-  island at all").
+  box").
 
   A strip with more tabs than fit scrolls sideways under the wheel, and its
   only sign of that is a 4px thumb along its foot with no arrow buttons -
@@ -1600,7 +1633,7 @@ page never reloads for it. The classes are Floti's controls by another name:
 
 | class | is |
 |---|---|
-| `.floti-button` | the 28px secondary button; `data-variant="primary"` is the accent outline with `accent-text`, never a fill; `ghost`, `danger` |
+| `.floti-button` | the 28px button in outline; `data-variant="primary"` is the accent outline with `accent-text`, never a fill; `ghost`, `danger` |
 | `.floti-icon-button` | a 24px icon button; `aria-pressed="true"` for a toggle that is on |
 | `.floti-input`, `.floti-select`, `.floti-textarea` | the field well; `aria-invalid="true"` for a field in error |
 | `.floti-list`, `.floti-row` | a list and its rows at the density's height; `aria-selected` or `aria-current` is the selected row's `accent-soft` and 2px bar |
@@ -1613,9 +1646,10 @@ page never reloads for it. The classes are Floti's controls by another name:
 They live in the CSS layer `floti`, ordered `theme, base, floti, components,
 utilities`, so a plugin's own unlayered CSS beats them and a Tailwind page's
 utilities do too. A plugin may style itself however it likes; the primitives
-are how it looks like Floti without trying, and every rule in this file -
-no solid accent fills, no shadows, no weight past 500, mono for machine data -
-is already in them.
+are how it looks like Floti without trying, and the rules of §1 and
+§2 - the accent never floods, mono for machine data - are already in them. The
+desktop serves its typefaces after them (`plugin-runtime/faces.css`), so a page
+that names no font of its own is set in Geist.
 
 **On a phone** the page's `<html>` has `data-touch`, and the same classes take
 a finger's sizes, through variables: controls, rows and a select's options are
@@ -1822,21 +1856,22 @@ or a corner of a shared control is written; a component gets them through
 ## 6. Foreign-ground islands
 
 Two islands host content Floti does not own: the terminal and the embedded
-document/artifact viewer. A QR code's ground is fixed for the same reason. The rule: **the island's chrome is themed; the
-content's ground is its own, fixed in every theme.** A plugin page is not
+document/artifact viewer. A QR code's ground is fixed for the same reason. The rule:
+**the chrome is themed; the content's colours are its own.** A plugin page is not
 foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
 
-- The terminal keeps `#11121A` (`bg-terminal`) in every theme - load-bearing
-  for Spike C's color checks. It fills a pane's body edge to edge under the
-  themed strip and crumb, so the seam between the two is the pane's own
-  hairline rather than a tab lifting into the terminal.
-- The **palette** is fixed too, and that is a decision rather than an omission:
-  the 24-bit `THEME` in `renderer/terminal.ts` is asserted pixel-for-pixel by
-  the fidelity checks, so terminal colours are deliberately not a setting.
-  What *is* settable is everything that is not colour - font, size,
-  text smoothing, cursor, scrollback - and the settings pane's preview well paints those on
-  this same fixed ground, in every theme, so the preview is the pane. A
-  theme cannot carry terminal colours for the same reason.
+- The terminal's **ground, text, cursor and selection** follow a dark theme
+  (`terminalLook`): the ground is `bg`, so it meets the pane without a seam, or
+  `surface-sunken` where the terminal's dimmest colour does not hold 2.9:1 on it.
+  Where neither does, and on a light theme, it keeps `#11121A`, which every
+  terminal's colours are made for. `bg-terminal` is whichever is drawn, and it
+  fills a pane's body edge to edge under the strip and crumb.
+- Its **sixteen colours** are fixed in every theme: `THEME` in
+  `renderer/terminal.ts` is asserted by the fidelity checks, so terminal colours
+  are deliberately not a setting and no theme can carry them. What *is* settable
+  is font, size, text smoothing, cursor and scrollback, and the settings pane's
+  preview well paints those on the terminal's own ground, so the preview is the
+  pane.
 - A **shell pane's header** is themed chrome on that fixed ground: the caps
   label, the running executable in mono at `#9397ab`, and a select in the
   standard shape. Foreign ground governs the content, not the furniture
@@ -1853,30 +1888,32 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
 
 Do:
 
-- One island per pane; nothing bare on the canvas but the rail and the status bar
-- Accent as 2px marks, outlines and text - selection tint is accent-soft
+- One plane, and one line between two things that stand on it
+- One main button in view; every other action ordinary or quiet
+- The shared component of §4 before an element of your own
+- A mark's shape as well as its colour for a state
 - Mono for machine data: paths, branches, hashes, costs, sizes
-- Two-line rows in a pane's list: name above, chips below, counts pinned right
+- Two-line rows in a pane's list: name above, facts below, counts pinned right
 - One line per project and per session in the sidebar tree, so a session sits
   right under the project it runs in
 - One line per tab; what told tabs apart on a second line is on the crumb row
-- Fade long dividers to transparent at their ends (`.island-rule`)
 - Tabular numerals everywhere a number can change
 
 Don't:
 
-- No solid accent fills - not on buttons, not on selections (checkboxes are
-  the one exception)
-- No stacked shadows; elevation is edge + ambient darkness (modals excepted)
+- No outline on a button, a tag or a segmented control
+- No fill on a control at rest that is not main, ordinary, chosen or held
+- No box round a page, a section or a group of settings
+- No accent fill but a switch that is on and a ticked checkbox
+- No shadow on anything but what floats
+- No share of a colour written in a component (`bg-fg/10`): name it in `theme.css`
 - No hand-written backdrop - a modal is `Overlay`, and `no-raw-overlay` says so
-- No pure black or white; every value from the ramps
-- No text weight past 500 (600 only on ≤11px caps labels)
-- No borders on chips at row density - tone carries them
-- No solid status badges - a state chip is a hairline outline in its tone, not
-  a filled badge
-- No theming foreign grounds - terminal and embedded documents keep their own
+- No capitals as a style, and no weight past 500 but a title's and a heading's 600
+- No solid status badges
+- No theming what is inside a foreign ground - a program's sixteen colours and an
+  embedded document keep their own
 - No raw hex in components; tokens only
 - No palette hue for a status, a selection or emphasis, and no stored colour
   value for a thing - store the hue's name
-- No literal radius or gutter (`rounded-[5px]`, `gap-2` between islands) -
+- No literal radius or gutter (`rounded-[5px]`, `gap-2` between panes) -
   the shape settings cannot reach a number written at the call site

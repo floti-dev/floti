@@ -116,12 +116,15 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 
 ## UI
 
-- Follow DESIGN.md: semantic tokens only (no raw hex in components outside its
-  foreign-ground islands), islands with hairline edges on a sunken canvas, the
-  accent solid-fills nothing but a checked checkbox, no shadows outside
-  modals, no text weight past 500 but 600 on caps labels of 11px or less, mono
-  for machine data. Anything the tokens cannot express is a DESIGN.md
-  amendment.
+- Follow DESIGN.md: draw with the shared controls its §4 lists, and semantic
+  tokens only (no raw hex and no share of a colour in components outside its
+  foreign-ground islands). Panes and pages stand on one plane parted by one line
+  in `border`, with no box round them; a button has a fill or nothing, never an
+  outline, and one main button is in view; the accent fills only a switch that
+  is on and a ticked checkbox; only what floats (menu, tooltip, toast, dialog)
+  has a shadow; no capitals as a style, no weight past 500 but a title's and a
+  heading's 600; mono for machine data. Anything the tokens cannot express is a
+  DESIGN.md amendment.
 - Look at a UI change before calling it done: `pnpm dev --drive`, then
   `node packages/desktop/scripts/drive-dev.mjs shot <file>.png`. A `--drive`
   window starts only the fake agents. The `dev` skill has the rest.
