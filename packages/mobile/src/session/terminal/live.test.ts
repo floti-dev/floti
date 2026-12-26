@@ -75,7 +75,7 @@ function open() {
       }
     }
   } as unknown as Pick<HostRuntime, 'request' | 'openTerminal' | 'state'>
-  const terminal = new LiveTerminal(host, 7, clock, core)
+  const terminal = new LiveTerminal(host, { kind: 'session', id: 7 }, clock, core)
   const stream = () => {
     const last = streams.at(-1)
     if (!last) throw new Error('no stream was opened')

@@ -187,7 +187,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
             <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={styles.views}>
               <Terminal
                 host={runtime}
-                sessionId={sessionId}
+                terminal={{ kind: 'session', id: sessionId }}
                 live={live && now !== null}
                 showing={view === 'terminal' && focused}
                 agents={agents}

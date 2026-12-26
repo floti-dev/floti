@@ -10,7 +10,7 @@ import { OnSheet } from '../../components/ground'
 import { useStore } from '../../hosts'
 import { terminalTextSize } from '../../native/storage'
 import { coreTerminal } from '../../native/terminals'
-import type { HostRuntime } from '../../runtime/types'
+import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { control, makeStyles, radius, useTheme } from '../../theme'
 import type { Agents } from '../agents'
 import { AgentsLine } from '../AgentsLine'
@@ -49,7 +49,8 @@ const Sliding = Animated.createAnimatedComponent(TerminalView)
 
 interface TerminalProps {
   host: HostRuntime
-  sessionId: number
+  /** Whose it is, a session's or a plain one. Another page is made for another. */
+  terminal: TerminalId
   /** Whether the session can be typed into now. */
   live: boolean
   /** Whether the user is looking at it, with no page over it. The session has the phone's size only then. */
@@ -69,12 +70,12 @@ interface TerminalProps {
  * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
-export function Terminal({ host, sessionId, live, showing, agents, messageBox, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal: { kind, id }, live, showing, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
   const { bottom } = useSafeAreaInsets()
-  const shown = useMemo(() => ({ host: host.id, kind: 'session', id: sessionId }) as const, [host, sessionId])
-  const terminal = terminalOf(host, sessionId, clock, coreTerminal(host.id, shown))
+  const shown = useMemo(() => ({ host: host.id, kind, id }), [host, kind, id])
+  const terminal = terminalOf(host, shown, clock, coreTerminal(host.id, shown))
   const ended = useStore(terminal.ended)
   const held = useStore(terminal.held)
   const fits = useStore(terminal.fits)
