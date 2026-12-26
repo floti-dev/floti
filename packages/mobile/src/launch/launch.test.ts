@@ -9,7 +9,7 @@ import type {
 import { HOST } from '../runtime/testkit'
 import { type HostRuntime, type HostSession, type HostState, RequestFailed } from '../runtime/types'
 import { type Choices, lookForFolders, readChoices, placeOf, searchFolders, shortPath } from './choices'
-import { choose, chooseOfProgram, type Draft, gridFor, hostToStartOn, planOf, requestOf } from './draft'
+import { choose, chooseOfProgram, type Draft, gridFor, hostToStartOn, planOf, requestOf, shellOf, terminalRequestOf } from './draft'
 import { endingOf, listed } from './ending'
 import { whyAway, whyFailed, whyNotStarted } from './reasons'
 
@@ -52,6 +52,8 @@ const CHOICES: Choices = {
   profiles: [],
   programs: [CLAUDE, CODEX],
   startsOn: 'claude-code',
+  shells: [],
+  shell: null,
   home: '/home/dev'
 }
 
@@ -280,6 +282,37 @@ test('a host that is away says why, and one that refused is quoted', () => {
   expect(whyAway({ state: 'connecting', step: 'reaching', after: { kind: 'hostClosed' } }, HOST)).toBe('Reconnecting to studio…')
   expect(whyFailed(new RequestFailed('refused', 'failed', 'There is no folder /srv.'), HOST)).toBe('There is no folder /srv.')
   expect(whyFailed(new RequestFailed('offline', null, 'closed'), HOST)).toBe('Lost the connection to studio.')
+})
+
+test('a terminal runs its host’s default shell until another is chosen, and one that is gone gives way to it', async () => {
+  const [pwsh, bash] = [{ path: '/bin/pwsh', label: 'PowerShell' }, { path: '/bin/bash', label: 'Bash' }]
+  const read = (terminalShell: string | null) =>
+    readChoices(
+      answering({
+        'agents:list': LISTING,
+        'profile:list': [],
+        'discovery:cached': [],
+        'pterm:shells': [pwsh, bash],
+        'settings:read': { terminalShell }
+      }),
+      welcome([])
+    )
+  expect(shellOf({}, await read(null))).toBe(pwsh)
+  expect(shellOf({}, await read('/BIN/bash'))).toBe(bash)
+  expect(shellOf({}, await read('C:\\tools\\nu.exe'))).toEqual({ path: 'C:\\tools\\nu.exe', label: 'nu' })
+  const choices = await read(null)
+  expect(shellOf({ shell: '/bin/bash' }, choices)).toBe(bash)
+  expect(shellOf({ shell: '/bin/fish' }, choices)).toBe(pwsh)
+  // One of its own, and not the one a computer may be typing in.
+  expect(terminalRequestOf(folder('/work/api'), bash, { cols: 50, rows: 40 })).toEqual({
+    path: '/work/api',
+    shell: '/bin/bash',
+    separate: true,
+    cols: 50,
+    rows: 40
+  })
+  // Where the host says nothing of shells, it chooses.
+  expect(shellOf({}, CHOICES)).toBeNull()
 })
 
 test('a start whose answer was lost says that it may have started', () => {

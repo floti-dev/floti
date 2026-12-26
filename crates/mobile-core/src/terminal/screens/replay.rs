@@ -824,3 +824,54 @@ fn a_program_that_asks_for_the_mouse_after_it_drew_is_sent_the_wheel() {
     terminal.go(1.0, 0.0);
     assert!(sent.lock().unwrap().starts_with(b"\x1b[<64;"));
 }
+
+#[test]
+fn a_selection_holds_the_text_and_grows_by_what_the_finger_scrolls_to() {
+    for trip in [20.0, 120.0] {
+        let writes = Does {
+            writes: Some(40.0),
+            ..CLAUDE
+        };
+        // It writes under the text from the beginning on, at its end.
+        let mut replay = Replay::new(Claude::new(900, 900 - TEXT, writes), trip);
+        let mut seen = Seen::default();
+        let says = |replay: &Replay| {
+            let bytes = drawn(replay);
+            let frame = Frame::of(&bytes);
+            (0..20).map(|row| frame.text(row)).collect::<Vec<_>>()
+        };
+        // Numbers are said once in its lines.
+        let row = replay.claude.lines[900 - 20..]
+            .iter()
+            .position(|line| line.contains("made up"))
+            .unwrap();
+        let row = f64::from(u32::try_from(row).unwrap() + 14);
+        assert!(replay.terminal.select(row, 3));
+        replay.terminal.grab(false);
+        replay.terminal.drag(row, 50);
+        let last = replay.terminal.selected().unwrap();
+        let before = says(&replay);
+        for _ in 0..60 {
+            replay.wait(&mut seen);
+        }
+        assert_eq!(says(&replay), before, "{trip}");
+        assert_eq!(seen.reports, 0);
+        // Its first end is held at the top, and the text goes by under it.
+        replay.terminal.grab(true);
+        replay.terminal.hold(1, 1);
+        for _ in 0..600 {
+            replay.wait(&mut seen);
+            replay.terminal.go_at(0.2, 0.0, replay.at());
+            drawn(&replay);
+            replay.terminal.drag(0.0, 0);
+        }
+        let text = replay.terminal.selected().unwrap();
+        let text: Vec<&str> = text.split('\n').collect();
+        let lines = &replay.claude.lines;
+        let end = lines.iter().position(|line| line.ends_with(&last)).unwrap() + 1;
+        assert!(text.len() > 100, "{} at {trip}", text.len());
+        assert_eq!(text, lines[end - text.len()..end], "{trip}");
+        replay.terminal.unselect();
+        assert_eq!(replay.terminal.selected(), None);
+    }
+}

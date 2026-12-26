@@ -1,6 +1,14 @@
 import type { Clock } from '../../runtime/ports'
 import { Cell } from '../../runtime/store'
-import { type HostRuntime, RequestFailed, type Store, type Stream, type StreamListener } from '../../runtime/types'
+import {
+  type HostRuntime,
+  RequestFailed,
+  type Store,
+  type Stream,
+  type StreamListener,
+  type TerminalId
+} from '../../runtime/types'
+import { giveSize, listen, takeSize } from './calls'
 import type { ToPage } from './messages'
 import { type Grid, type Held, RESIZED_MS, same, UNSAID } from './size'
 
@@ -21,7 +29,7 @@ interface Asked {
  */
 export class Screen {
   readonly #host: Pick<HostRuntime, 'request' | 'openStream' | 'state'>
-  readonly #session: number
+  readonly #id: TerminalId
   readonly #clock: Clock
   readonly #post: (message: ToPage) => void
   readonly #ended = new Cell(false)
@@ -46,12 +54,12 @@ export class Screen {
 
   constructor(
     host: Pick<HostRuntime, 'request' | 'openStream' | 'state'>,
-    session: number,
+    id: TerminalId,
     clock: Clock,
     post: (message: ToPage) => void
   ) {
     this.#host = host
-    this.#session = session
+    this.#id = id
     this.#clock = clock
     this.#post = post
   }
@@ -159,7 +167,7 @@ export class Screen {
     if (before && before.on === on && before.standing !== 'asking' && same(grid, before.grid)) return null
     const asked: Asked = { grid, on, standing: 'asking' }
     this.#asked = asked
-    return this.#host.request('session:takeSize', { hostSessionId: this.#session, ...grid }).then(
+    return takeSize(this.#host, this.#id, grid).then(
       () => {
         asked.standing = 'taken'
       },
@@ -179,7 +187,7 @@ export class Screen {
     this.#asked = null
     // The host took it back with the connection.
     if (!asked || asked.on !== this.#connection()) return null
-    return this.#host.request('session:giveSize', { hostSessionId: this.#session }).then(
+    return giveSize(this.#host, this.#id).then(
       () => {},
       () => {}
     )
@@ -188,8 +196,7 @@ export class Screen {
   #listen(): void {
     const listener = this.#listener()
     this.#current = listener
-    const params = this.#typing ? { id: this.#session } : { id: this.#session, watch: true }
-    const stream = this.#host.openStream('session:data', params, listener)
+    const stream = listen(this.#host, this.#id, !this.#typing, listener)
     this.#stream = stream
     // Those that cannot go now are not kept for a prompt they were not meant for.
     const keys = this.#keys.splice(0)
@@ -304,8 +311,11 @@ export class Screen {
     return true
   }
 
-  #askGrid(): Promise<Grid | null> {
-    return this.#host.request('session:size', { id: this.#session }).catch(() => null)
+  /** The size it has. The host says a session's alone, so a plain one is taken to have the size it was given here. */
+  async #askGrid(): Promise<Grid | null> {
+    const { kind, id } = this.#id
+    if (kind === 'plain') return this.#asked?.standing === 'taken' ? this.#asked.grid : null
+    return this.#host.request('session:size', { id }).catch(() => null)
   }
 }
 

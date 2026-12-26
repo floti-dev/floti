@@ -139,6 +139,14 @@ impl Strip {
         self.slot(number).map(|slot| &slot.row)
     }
 
+    /// The rows nothing lay over, by their numbers.
+    pub fn sure_rows(&self) -> impl Iterator<Item = (i64, &Arc<Row>)> {
+        (self.first..)
+            .zip(&self.slots)
+            .filter(|(_, slot)| slot.sure)
+            .map(|(number, slot)| (number, &slot.row))
+    }
+
     /// Where the screen's top row may stand with text in all of the region.
     pub fn reach(&self) -> (i64, i64) {
         let (from, to) = (

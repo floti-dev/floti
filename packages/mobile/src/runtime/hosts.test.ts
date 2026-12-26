@@ -733,3 +733,24 @@ test('a host says where it is from anywhere, and that is kept for the next conne
   expect(kept()).toBeNull()
   expect(world.logged).toEqual([])
 })
+
+test('a host’s terminals are as it lists them, stay while it is away, and one is closed once it says so', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const terminal = (id: number) => ({ id, folder: '/work', shell: '/bin/zsh', title: null, running: [], startedAtMs: id, openedBy: null })
+  const shown = () => [host.terminals.get().current, ...host.terminals.get().list.map(({ id }) => id)]
+  expect(shown()).toEqual([false])
+  world.link.subscriber('pterm:list').snapshot([terminal(1), terminal(2)])
+  expect(shown()).toEqual([true, 1, 2])
+  const closing = host.closeTerminal(terminal(1))
+  const asked = world.link.asked.find(({ channel }) => channel === 'pterm:close')
+  expect(asked?.payload).toEqual({ id: 1 })
+  expect(shown()).toEqual([true, 1, 2])
+  asked?.answer(null)
+  await closing
+  expect(shown()).toEqual([true, 2])
+  await world.link.lose()
+  expect(shown()).toEqual([false, 2])
+})

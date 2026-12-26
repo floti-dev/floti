@@ -1,12 +1,13 @@
 import type {
   BackendDescriptor,
   LaunchSessionRequest,
+  PtermOpenRequest,
   PermissionMode,
   Profile
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { HostNow } from '../hosts/home'
 import type { HostId } from '../runtime/types'
-import { type Choices, type Folder, type Role, sameCase } from './choices'
+import { type Choices, type Folder, type Role, sameCase, type Shell } from './choices'
 
 /**
  * What the user chose for a new session. A choice that is absent was not made:
@@ -23,6 +24,8 @@ export interface Draft {
   readonly model?: string | null
   readonly effort?: string | null
   readonly mode?: PermissionMode | null
+  /** The path of a plain terminal's shell. */
+  readonly shell?: string
 }
 
 /** What was started last on a host. */
@@ -139,7 +142,7 @@ function profileFor(path: string, profiles: readonly Profile[]): Profile | null 
   return about[0]?.profile ?? null
 }
 
-type Choosable = 'folder' | 'role' | 'profile' | 'program' | 'mode'
+type Choosable = 'folder' | 'role' | 'profile' | 'program' | 'mode' | 'shell'
 
 const OF_PROGRAM = ['on', 'model', 'effort', 'mode'] as const
 
@@ -152,7 +155,8 @@ const BRINGS: Readonly<Record<Choosable, readonly (keyof Draft)[]>> = {
   role: ['profile', 'program', ...OF_PROGRAM],
   profile: ['program', ...OF_PROGRAM],
   program: OF_PROGRAM,
-  mode: []
+  mode: [],
+  shell: []
 }
 
 export function choose<K extends Choosable>(draft: Draft, what: K, choice: NonNullable<Draft[K]> | null): Draft {
@@ -182,6 +186,17 @@ export function requestOf(plan: Plan, folder: Folder, grid: { cols: number; rows
     chosen: { model: plan.model, effort: plan.effort },
     ...grid
   }
+}
+
+/** The shell a plain terminal would run: the one chosen, while the host has it, or its default. Null leaves it to the host. */
+export function shellOf({ shell }: Draft, { shells, shell: usual }: Choices): Shell | null {
+  const at = (path: string | null | undefined) => shells.find((each) => each.path === path)
+  return at(shell) ?? at(usual) ?? null
+}
+
+/** Asks for a terminal of its own, and not for the one a computer may have open in the folder. */
+export function terminalRequestOf(folder: Folder, shell: Shell | null, grid: { cols: number; rows: number }): PtermOpenRequest {
+  return { path: folder.path, shell: shell?.path ?? null, separate: true, ...grid }
 }
 
 /** The terminal's grid that fills a phone's screen of this size, in dp, at the size it is easiest read. */

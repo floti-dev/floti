@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AppState, StyleSheet, View } from 'react-native'
 import { Text } from '../../components/Text'
 import { fitToPhone } from '../../native/storage'
+import type { TerminalId } from '../../runtime/types'
 import { makeStyles, radius, space } from '../../theme'
 
 let fit: Promise<boolean> | null = null
@@ -27,8 +28,8 @@ export function useInFront(): boolean {
   return inFront
 }
 
-/** Says over a terminal that its session ended: in its place where there is no screen of it, and at its foot otherwise. */
-export function Ended({ hasScreen }: { hasScreen: boolean }) {
+/** Says over a terminal that its session ended, or its shell: in its place where there is no screen of it, and at its foot otherwise. */
+export function Ended({ kind, hasScreen }: { kind: TerminalId['kind']; hasScreen: boolean }) {
   const styles = useStyles()
   if (hasScreen) {
     return (
@@ -42,7 +43,7 @@ export function Ended({ hasScreen }: { hasScreen: boolean }) {
   return (
     <View style={styles.none}>
       <Text size="strong" style={styles.centered}>
-        This session has ended
+        {kind === 'session' ? 'This session has ended' : 'This terminal has closed'}
       </Text>
     </View>
   )

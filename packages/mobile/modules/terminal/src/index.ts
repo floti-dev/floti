@@ -27,6 +27,8 @@ export interface TerminalViewRef {
    * line for it. Answers the text it was still composing, to be typed first.
    */
   forget(): Promise<string>
+  /** Lets go of what is selected. */
+  unselect(): Promise<void>
 }
 
 export interface TerminalViewProps extends ViewProps {
@@ -57,23 +59,31 @@ export interface TerminalViewProps extends ViewProps {
   onPaste(): void
   /** A drag scrolls a full-screen program whose wheel the host takes for keys. Any other is sent its steps by the core. */
   onWheel(event: NativeSyntheticEvent<WheelSteps>): void
+  /** Something is selected, or nothing any more. */
+  onSelects(event: NativeSyntheticEvent<{ readonly on: boolean }>): void
+  /** A web address in the text was tapped. */
+  onLink(event: NativeSyntheticEvent<{ readonly url: string }>): void
 }
 
 /**
  * A terminal as the core has it, drawn without JavaScript. It is dragged,
- * pinched and double tapped by itself, a tap opens the keyboard, and one that
- * is made again for the same terminal is where the last one was.
+ * pinched and double tapped by itself, a tap opens the keyboard or a link, and
+ * holding it selects text, with the phone's own bar to copy it. The app turns
+ * with the phone while this is shown. One that is made again for the same terminal is where the last one was.
  */
 export const TerminalView: ComponentType<TerminalViewProps> = requireNativeView<TerminalViewProps>('FlotiTerminal')
 
 interface TerminalModule {
   tick(): void
-  wear(ground: number, text: number, cursor: number): void
+  wear(ground: number, text: number, cursor: number, selection: number): void
 }
 const terminals = requireNativeModule<TerminalModule>('FlotiTerminal')
 
 /** The light tap of one step. */
 export const tick: () => void = terminals.tick
 
-/** What nobody coloured, in every terminal: its ground, its text and its cursor, as Android's ints. Said before a view is there. */
-export const wear: (ground: number, text: number, cursor: number) => void = terminals.wear
+/**
+ * What nobody coloured, in every terminal: its ground, its text, its cursor and
+ * what lies under selected text, as Android's ints. Said before a view is there.
+ */
+export const wear: (ground: number, text: number, cursor: number, selection: number) => void = terminals.wear

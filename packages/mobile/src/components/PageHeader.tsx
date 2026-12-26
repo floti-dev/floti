@@ -18,9 +18,10 @@ interface PageHeaderProps {
 export function PageHeader({ title, detail, children }: PageHeaderProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const { top } = useSafeAreaInsets()
+  // It has something at its sides only on a phone that lies on its own.
+  const { top, left, right } = useSafeAreaInsets()
   return (
-    <View style={{ paddingTop: top }}>
+    <View style={{ paddingTop: top, paddingLeft: left, paddingRight: right }}>
       <View style={styles.bar}>
         <IconButton icon="back" label="Back" onPress={() => navigation.goBack()} />
         <View style={styles.titles}>

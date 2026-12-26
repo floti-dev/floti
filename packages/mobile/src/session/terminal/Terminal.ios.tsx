@@ -6,7 +6,7 @@ import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { useStore } from '../../hosts'
-import type { HostRuntime } from '../../runtime/types'
+import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { OnSheet } from '../../components/ground'
 import { makeStyles, radius, useReducedMotion, useTheme } from '../../theme'
 import type { Agents } from '../agents'
@@ -42,11 +42,14 @@ function readFont(): Promise<string> {
 
 interface TerminalProps {
   host: HostRuntime
-  sessionId: number
+  /** Whose it is, a session's or a plain one. Another page is made for another. */
+  terminal: TerminalId
   /** Whether the session can be typed into now. */
   live: boolean
   /** Whether the user is looking at it, with no page over it. The session is followed, and has the phone's size, only then. */
   showing: boolean
+  /** The host has it no more, which its stream may never have said. It is as one that ended. */
+  gone?: boolean
   /** Who runs beside the session. */
   agents: Agents | null
   /** Told what screen there is to see, and with null when this goes away. */
@@ -58,7 +61,7 @@ interface TerminalProps {
  * double tap for its whole width, or laid out for the phone, over the keys a
  * prompt takes. The last screen stays while nobody looks at it.
  */
-export function Terminal({ host, sessionId, live, showing, agents, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal, live, showing, gone = false, agents, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
@@ -71,8 +74,9 @@ export function Terminal({ host, sessionId, live, showing, agents, onHeld }: Ter
   /** Counts the pages: Android ends one that is short of memory, and another takes its place. */
   const [page, setPage] = useState(0)
   const [post] = useState(() => (message: ToPage) => web.current?.postMessage(JSON.stringify(message)))
-  const [screen] = useState(() => new Screen(host, sessionId, clock, post))
-  const ended = useStore(screen.ended)
+  const [screen] = useState(() => new Screen(host, terminal, clock, post))
+  const over = useStore(screen.ended)
+  const ended = over || gone
   const held = useStore(screen.held)
   const fits = useStore(screen.fits)
   const canFit = useStore(screen.canFit)
@@ -146,7 +150,7 @@ export function Terminal({ host, sessionId, live, showing, agents, onHeld }: Ter
           style={{ flex: 1, backgroundColor: colors.ground }}
           accessibilityLabel="Terminal"
         />
-        {ended && <Ended hasScreen={held !== null} />}
+        {ended && <Ended kind={terminal.kind} hasScreen={held !== null} />}
       </View>
       <OnSheet value={true}>
         <View style={[styles.sheet, { paddingBottom: bottom }]}>

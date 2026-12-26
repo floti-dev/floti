@@ -27,6 +27,7 @@ import { lastOf, type Outbox, outboxOf, pending } from './chat/outbox'
 import { Pending } from './chat/Pending'
 import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
+import { screenSince, useAwaySince, useLatest } from './since'
 import { SessionMenuButton } from './SessionMenuButton'
 import type { Held } from './terminal/size'
 import { Terminal } from './terminal/Terminal'
@@ -187,7 +188,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
             <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={styles.views}>
               <Terminal
                 host={runtime}
-                sessionId={sessionId}
+                terminal={{ kind: 'session', id: sessionId }}
                 live={live && now !== null}
                 showing={view === 'terminal' && focused}
                 agents={agents}
@@ -214,8 +215,10 @@ interface NoConversationProps {
 
 /** In place of a chat there is none of, saying which of the reasons it is. */
 function NoConversation({ phase, online, live, ended, session, onTerminal }: NoConversationProps) {
+  const styles = useStyles()
   if (ended) return <Empty title="This session has ended" />
-  if (phase === 'loading') return online ? <Loading /> : null
+  // Its room stays, as the message box stands under it.
+  if (phase === 'loading') return online ? <Loading /> : <View style={styles.views} />
   if (phase === 'none') {
     return (
       <Empty title="Nothing said yet" detail={session?.folder} action={live && session && <StatusLine session={session} />} />
@@ -278,28 +281,6 @@ function useOutbox(host: HostRuntime, sessionId: number, conversation: Conversat
   const outbox = outboxOf(host, sessionId)
   useEffect(() => outbox.follow(() => lastOf(conversation.view.get().rows)), [outbox, conversation])
   return outbox
-}
-
-/** What was last known of a session, which its host stops listing when it ends. */
-function useLatest(now: HostSession | null): HostSession | null {
-  const [latest, setLatest] = useState(now)
-  if (now !== null && now !== latest) setLatest(now)
-  return now ?? latest
-}
-
-/** When the host went away, epoch ms, or null while it is here. */
-function useAwaySince(state: HostState): number | null {
-  const online = state.state === 'online'
-  const [since, setSince] = useState<number | null>(null)
-  if (online && since !== null) setSince(null)
-  if (!online && since === null) setSince(clock.now())
-  return since
-}
-
-/** From when the terminal's screen is while its host is away: it may have been left before that. */
-function screenSince(screen: Held | null, awaySince: number | null): number | null {
-  if (screen === null || awaySince === null) return null
-  return Math.min(screen.until ?? awaySince, awaySince)
 }
 
 /** What the session's program is called, as its host last said. */

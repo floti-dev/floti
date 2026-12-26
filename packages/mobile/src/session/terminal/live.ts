@@ -4,9 +4,11 @@ import {
   type HostRuntime,
   RequestFailed,
   type Store,
+  type TerminalId,
   type TerminalListener,
   type TerminalStream
 } from '../../runtime/types'
+import { follow, giveSize, takeSize } from './calls'
 import { type Grid, type Held, same } from './size'
 import { pastedAs, type Stroke, typedBy } from './strokes'
 import { type Modes, type Wheel, wheeledBy } from './wheel'
@@ -64,17 +66,17 @@ export function returnToTerminals(): void {
 }
 
 /**
- * One session's terminal in the core: when it is followed, and at what size.
- * What the session writes goes to the core by itself.
+ * One terminal in the core, a session's or a plain one: when it is followed, and at what size.
+ * What its program writes goes to the core by itself.
  *
  * It is followed from the first look on, until the app goes to the background,
- * so that it is there at once when it is come back to. The session has the
+ * so that it is there at once when it is come back to. It has the
  * phone's size while the user looks at it. Someone who types at another
  * computer takes that back, until the user types here or looks again.
  */
 export class LiveTerminal {
   readonly #host: TerminalHost
-  readonly #session: number
+  readonly #id: TerminalId
   readonly #clock: Clock
   readonly #core: CoreTerminal
   readonly #ended = new Cell(false)
@@ -106,9 +108,9 @@ export class LiveTerminal {
   /** Left with the app in the background. */
   #away = false
 
-  constructor(host: TerminalHost, session: number, clock: Clock, core: CoreTerminal) {
+  constructor(host: TerminalHost, id: TerminalId, clock: Clock, core: CoreTerminal) {
     this.#host = host
-    this.#session = session
+    this.#id = id
     this.#clock = clock
     this.#core = core
     // By then whatever connection there is has begun its streams.
@@ -247,7 +249,7 @@ export class LiveTerminal {
     const asked: Asked = { grid, on, standing: 'asking', seen: same(grid, this.#grid), covered: false }
     this.#asked = asked
     // Without a stream it waits for the answer: it would begin with a screen of the size before.
-    void this.#host.request('session:takeSize', { hostSessionId: this.#session, ...grid }).then(
+    void takeSize(this.#host, this.#id, grid).then(
       () => {
         asked.standing = 'taken'
         if (this.#asked === asked) this.#laid()
@@ -334,7 +336,7 @@ export class LiveTerminal {
     const now = this.#connection()
     // The host took it back with the connection. One that is not sure of itself may still be the same.
     if (!asked || (now && asked.on !== now)) return
-    await this.#host.request('session:giveSize', { hostSessionId: this.#session }).catch(() => {})
+    await giveSize(this.#host, this.#id).catch(() => {})
   }
 
   /** Follows the session. The screen there is stays until the next is whole. */
@@ -344,12 +346,7 @@ export class LiveTerminal {
     const listener = this.#newListener()
     this.#listener = listener
     // Not to watch only: the first key then goes by this stream.
-    const stream = this.#host.openTerminal(
-      { kind: 'session', id: this.#session },
-      'session:data',
-      { id: this.#session },
-      listener
-    )
+    const stream = follow(this.#host, this.#id, listener)
     if (this.#listener !== listener) {
       stream.close()
       return
@@ -448,13 +445,21 @@ export class LiveTerminal {
   }
 }
 
-const terminals = new WeakMap<object, Map<number, LiveTerminal>>()
+const terminals = new WeakMap<object, Record<TerminalId['kind'], Map<number, LiveTerminal>>>()
 
-/** The one terminal of a session, which outlives its page. */
-export function terminalOf(host: HostRuntime, session: number, clock: Clock, core: CoreTerminal): LiveTerminal {
+/** The one there is of `id`, which outlives its page. */
+export function terminalOf(host: HostRuntime, id: TerminalId, clock: Clock, core: CoreTerminal): LiveTerminal {
   let ofHost = terminals.get(host)
-  if (!ofHost) terminals.set(host, (ofHost = new Map()))
-  let terminal = ofHost.get(session)
-  if (!terminal) ofHost.set(session, (terminal = new LiveTerminal(host, session, clock, core)))
+  if (!ofHost) terminals.set(host, (ofHost = { session: new Map(), plain: new Map() }))
+  const ofKind = ofHost[id.kind]
+  let terminal = ofKind.get(id.id)
+  if (!terminal) ofKind.set(id.id, (terminal = new LiveTerminal(host, id, clock, core)))
   return terminal
+}
+
+/** Lets go of the one there is of `id`, whose number the host gave to another. */
+export function forgetTerminal(host: HostRuntime, id: TerminalId): void {
+  const ofKind = terminals.get(host)?.[id.kind]
+  ofKind?.get(id.id)?.leave()
+  ofKind?.delete(id.id)
 }

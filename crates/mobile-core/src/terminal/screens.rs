@@ -23,7 +23,8 @@ use super::engine::{Engine, STEP, Size};
 use super::frame;
 use super::held::{TerminalModes, TerminalWheel};
 use super::place::Spot;
-use super::scroll::Scroll;
+use super::scroll::{Scroll, Shown};
+use super::select::{self, Page, Place, Rows, Selection};
 
 /// Tells a view there is something new to read. Called on any thread. It may
 /// read at once, and opens and closes no view.
@@ -69,6 +70,7 @@ struct Screens {
     feeder: u64,
     outlet: Option<Outlet>,
     program: Program,
+    selection: Option<Selection>,
 }
 
 /// A full-screen program, as it is scrolled.
@@ -201,6 +203,7 @@ impl Terminal {
             let read = screens.read(&rest[..rest.len().min(STEP)], &mut fed, now);
             rest = &rest[read..];
             changed |= screens.filling.is_none() && screens.behind.is_none();
+            screens.check_selection();
         }
         self.drive(now);
         if changed || fed.shows {
@@ -360,7 +363,105 @@ impl Terminal {
         let screens = self.screens.lock();
         let change = self.changes.load(Ordering::Acquire);
         let stood = screens.stood();
-        frame::write(screens.shown.as_ref(), change, top, rows, stood, into);
+        let selection = screens.selection.as_ref();
+        let selection = selection.filter(|selection| selection.page.is_none());
+        let shown = screens.shown.as_ref();
+        frame::write(shown, change, top, rows, stood, selection, into);
+    }
+
+    /// Selects the word at `row` and `col`, both from 0. The row is a line's
+    /// number on the main screen, and one of the screen's for a full-screen
+    /// program, whose text stands still from here on. Answers whether there is
+    /// anything.
+    pub fn select(&self, row: f64, col: u32) -> bool {
+        let mut screens = self.screens.lock();
+        let is_selected = screens.select(row, col, Instant::now());
+        drop(screens);
+        self.changed();
+        is_selected
+    }
+
+    /// A finger takes the first end of what is selected, or the last one.
+    pub fn grab(&self, first: bool) {
+        if let Some(selection) = &mut self.screens.lock().selection {
+            selection.grab(first);
+        }
+    }
+
+    /// Has the end a finger moves at `row` and `col`, as [`select`](Self::select)
+    /// takes them.
+    pub fn drag(&self, row: f64, col: u32) {
+        let mut screens = self.screens.lock();
+        let Some(place) = screens.selected_at(row, col) else {
+            return;
+        };
+        if let Some(selection) = &mut screens.selection {
+            selection.drag(place);
+        }
+        drop(screens);
+        self.changed();
+    }
+
+    /// Selects all the text there is here, once something is selected.
+    pub fn select_all(&self) {
+        let mut screens = self.screens.lock();
+        let main = screens.shown.as_ref().map(Engine::written);
+        if let Some(selection) = &mut screens.selection {
+            match main {
+                Some((first, last, cols)) if selection.page.is_none() => selection.set(
+                    Place {
+                        line: first,
+                        col: 0,
+                    },
+                    Place {
+                        line: last,
+                        col: cols.saturating_sub(1),
+                    },
+                ),
+                _ => selection.take_page(),
+            }
+        }
+        drop(screens);
+        self.changed();
+    }
+
+    /// What is selected, or `None` when that says nothing.
+    pub fn selected(&self) -> Option<String> {
+        let screens = self.screens.lock();
+        let selection = screens.selection.as_ref()?;
+        match &selection.page {
+            Some(page) => selection.text(page),
+            None => selection.text(screens.shown.as_ref()?),
+        }
+    }
+
+    pub fn unselect(&self) {
+        let was = self.screens.lock().unselect();
+        if was {
+            self.changed();
+        }
+    }
+
+    /// Where the link leads at `row` and `col`, as [`select`](Self::select)
+    /// takes them.
+    pub fn link(&self, row: f64, col: u32) -> Option<String> {
+        let screens = self.screens.lock();
+        let shown = screens.shown.as_ref()?;
+        let col = usize::try_from(col).ok()?;
+        let whole = |row: f64| Place {
+            line: line_of(row),
+            col,
+        };
+        if !shown.alternate() {
+            return select::link(shown, whole(row));
+        }
+        let scroll = &screens.program.scroll;
+        if let (Some(at), Some(strip)) = (scroll.shown(), scroll.strip())
+            && at.region.contains(&usize::try_from(line_of(row)).ok()?)
+        {
+            return select::link(strip, whole(to_f64(at.top) + at.part + row));
+        }
+        select::link(&frame::screen(shown), whole(row))
     }
 
     /// A finger is on a full-screen program, over the cell at `col` and `row`,
@@ -381,6 +482,18 @@ impl Terminal {
     fn go_at(&self, by: f64, rest: f64, now: Instant) -> f64 {
         let mut screens = self.screens.lock();
         screens.renew(now);
+        let is_kept = screens.program.scroll.kept().is_some();
+        if let Some(Selection {
+            page: Some(page), ..
+        }) = &mut screens.selection
+            && !is_kept
+        {
+            // Nothing more comes to what is held.
+            let left = by + page.shift(-by);
+            drop(screens);
+            self.changed();
+            return left;
+        }
         if !screens.scrolls() {
             return by;
         }
@@ -425,12 +538,8 @@ impl Terminal {
             .shown
             .as_ref()
             .map_or(0, |shown| shown.term().columns());
-        let scroll = &screens.program.scroll;
-        let scrolled = frame::Scrolled {
-            shown: scroll.shown().zip(scroll.strip()),
-            moves,
-            steps,
-        };
+        screens.turn_page();
+        let scrolled = screens.scrolled(moves, steps);
         frame::write_scrolled(&scrolled, cols, into);
     }
 
@@ -537,6 +646,20 @@ fn wheel(mode: TermMode) -> TerminalWheel {
     }
 }
 
+/// The number of the line that `row` is in.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "it ends at the last there is"
+)]
+fn line_of(row: f64) -> i64 {
+    row.floor() as i64
+}
+
+#[expect(clippy::cast_precision_loss, reason = "no row is that far")]
+fn to_f64(row: i64) -> f64 {
+    row as f64
+}
+
 /// How many of `bytes` come before the program begins to draw another screen,
 /// so that none is missed where several come at once.
 fn first_drawn(bytes: &[u8]) -> usize {
@@ -592,6 +715,146 @@ impl Screens {
                 .shown
                 .as_ref()
                 .is_some_and(|shown| wheel(*shown.term().mode()) != TerminalWheel::Ignored)
+    }
+
+    /// Selects the word there. A full-screen program's text is held for it, all
+    /// that is known of it where it scrolls, and its screen elsewhere.
+    fn select(&mut self, row: f64, col: u32, now: Instant) -> bool {
+        self.unselect();
+        self.renew(now);
+        let (Some(shown), Ok(col)) = (&self.shown, usize::try_from(col)) else {
+            return false;
+        };
+        let epoch = shown.epoch();
+        let place = |row: f64| Place {
+            line: line_of(row),
+            col,
+        };
+        if !shown.alternate() {
+            self.selection = Selection::of_word(epoch, shown, place(row));
+            return self.selection.is_some();
+        }
+        let screen = frame::screen(shown);
+        let scrolls = self.scrolls();
+        let scroll = &mut self.program.scroll;
+        let kept = if scrolls { scroll.keep(now) } else { None };
+        let (page, row) = match (kept, scroll.strip()) {
+            (Some(text), Some(strip))
+                if usize::try_from(line_of(row)).is_ok_and(|row| strip.region().contains(&row)) =>
+            {
+                (Page::of_strip(strip, &screen, text), text + row)
+            }
+            (Some(_), None) => (Page::of_screen(screen), row),
+            _ => {
+                scroll.keep_no_more();
+                (Page::of_screen(screen), row)
+            }
+        };
+        let selection = Selection::of_word(epoch, &page, place(row));
+        if selection.is_none() {
+            scroll.keep_no_more();
+        }
+        self.selection = selection.map(|selection| selection.with_page(page));
+        self.selection.is_some()
+    }
+
+    /// The cell at `row` and `col` of the text that is selected from.
+    fn selected_at(&self, row: f64, col: u32) -> Option<Place> {
+        let shown = self.shown.as_ref()?;
+        let col = usize::try_from(col)
+            .ok()?
+            .min(shown.term().columns().saturating_sub(1));
+        let Some(page) = &self.selection.as_ref()?.page else {
+            let (first, last, _) = shown.written();
+            let line = line_of(row).clamp(first, last);
+            return Some(Place { line, col });
+        };
+        let (from, to) = (
+            to_f64(page.region.start.try_into().unwrap_or(0)),
+            to_f64(page.region.end.try_into().unwrap_or(0)),
+        );
+        // One past the text is at its edge.
+        let row = row.clamp(from, to - 0.01);
+        Some(Place {
+            line: line_of(page.top + row),
+            col,
+        })
+    }
+
+    /// Answers whether anything was selected.
+    fn unselect(&mut self) -> bool {
+        self.program.scroll.keep_no_more();
+        self.selection.take().is_some()
+    }
+
+    /// Lets go of a selection whose lines are no more: another screen is there,
+    /// or another size.
+    fn check_selection(&mut self) {
+        let is_there = |selection: &Selection| {
+            self.shown.as_ref().is_some_and(|shown| {
+                shown.epoch() == selection.epoch && shown.alternate() == selection.page.is_some()
+            })
+        };
+        if self.selection.as_ref().is_some_and(|it| !is_there(it)) {
+            self.unselect();
+        }
+    }
+
+    /// Has what is held stand where the finger has the text, with the rows
+    /// that came to it.
+    fn turn_page(&mut self) {
+        self.check_selection();
+        let scroll = &self.program.scroll;
+        let Some(selection) = &mut self.selection else {
+            return;
+        };
+        if let (Some(page), Some(top)) = (&mut selection.page, scroll.kept()) {
+            page.top = top;
+            let lines = scroll.strip().and_then(|strip| page.grow(strip));
+            if let Some(lines) = lines {
+                selection.bring_into(&lines);
+            }
+        }
+    }
+
+    /// What is seen in place of the program's own rows.
+    fn scrolled(&self, moves: bool, steps: i32) -> frame::Scrolled<'_> {
+        let selection = self.selection.as_ref();
+        let scroll = &self.program.scroll;
+        let held = selection.and_then(|selection| selection.page.as_ref());
+        let shown = match held {
+            Some(page) => Some(Shown::at(page.top, page.region.clone(), |number| {
+                page.row(number).is_some()
+            })),
+            None => scroll.shown(),
+        };
+        let rows: Option<&dyn Rows> = match held {
+            Some(page) => Some(page),
+            None => scroll.strip().map(|strip| strip as &dyn Rows),
+        };
+        let over = |row: usize| {
+            let strip = scroll.strip().filter(|_| held.is_none());
+            strip.and_then(|strip| strip.over(row)).unwrap_or(0..0)
+        };
+        let (at, over) = shown.as_ref().zip(rows).map_or_else(
+            || (Vec::new(), [0..0, 0..0]),
+            |(shown, rows)| {
+                let first = shown.top + i64::try_from(shown.region.start).unwrap_or(0);
+                let there = (first..)
+                    .take(shown.region.len() + 1)
+                    .map(|number| rows.row(number));
+                let over = [over(shown.region.start), over(shown.region.end - 1)];
+                (there.collect(), over)
+            },
+        );
+        frame::Scrolled {
+            shown,
+            rows: at,
+            over,
+            moves,
+            steps,
+            selection: held.and(selection),
+        }
     }
 
     /// Another size or another screen may be here before the program drew it.
@@ -742,9 +1005,36 @@ impl Screens {
 
     fn show(&mut self, engine: Engine) {
         let spot = self.spot();
+        let selected = self.selected_spots();
         self.behind = None;
         self.shown = Some(engine);
         self.stand_at(spot);
+        self.select_at(selected);
+    }
+
+    /// What there is to find the selected lines of the main screen by.
+    fn selected_spots(&self) -> Option<[(Spot, usize); 2]> {
+        let shown = self.shown.as_ref().filter(|shown| !shown.alternate())?;
+        let selection = self.selection.as_ref()?;
+        let (from, to) = selection.ends();
+        let spot = |place: Place| Some((Spot::of(shown, place.line)?, place.col));
+        (selection.epoch == shown.epoch()).then_some([spot(from)?, spot(to)?])
+    }
+
+    /// Has the same text selected on a screen that was sent anew.
+    fn select_at(&mut self, spots: Option<[(Spot, usize); 2]>) {
+        if let (Some(spots), Some(shown), Some(selection)) =
+            (spots, &self.shown, &mut self.selection)
+            && !shown.alternate()
+        {
+            let [from, to] = spots.map(|(spot, col)| Place {
+                line: spot.find(shown),
+                col: col.min(shown.term().columns() - 1),
+            });
+            selection.epoch = shown.epoch();
+            selection.set(from.min(to), from.max(to));
+        }
+        self.check_selection();
     }
 
     fn resize_shown(&mut self, size: Size) {
@@ -753,6 +1043,7 @@ impl Screens {
             shown.resize(size);
         }
         self.stand_at(spot);
+        self.check_selection();
     }
 
     /// The line the view stands at, as the shown screen numbers it. A
@@ -1101,5 +1392,56 @@ mod tests {
         assert_eq!(stood(&terminal).as_deref(), Some("line 12"));
         terminal.stand(0, 0);
         assert_eq!(stood(&terminal), None);
+    }
+
+    #[test]
+    fn a_selection_stays_on_its_text_while_more_comes_and_when_it_is_sent_anew() {
+        let terminal = drawn(&lines(0..40));
+        assert!(terminal.select(12.0, 6));
+        assert_eq!(terminal.selected().as_deref(), Some("12"));
+        terminal.drag(14.5, 3);
+        let text = "12\nline 13\nline";
+        terminal.feed(STREAM, lines(40..60).as_bytes());
+        assert_eq!(terminal.selected().as_deref(), Some(text));
+        terminal.drawn_by(2, &lines(5..90));
+        assert_eq!(terminal.selected().as_deref(), Some(text));
+        // A full-screen program takes the screen.
+        terminal.feed(2, b"\x1b[?1049h");
+        assert_eq!(terminal.selected(), None);
+    }
+
+    #[test]
+    fn all_of_it_is_selected_and_drawn_so_and_nothing_once_it_is_let_go() {
+        let terminal = drawn(&lines(0..40));
+        terminal.select_all();
+        assert_eq!(terminal.selected(), None);
+        terminal.select(39.0, 0);
+        terminal.select_all();
+        assert_eq!(
+            terminal.selected().as_deref(),
+            Some(lines(0..40).replace('\r', "").trim_end())
+        );
+        let mut bytes = Vec::new();
+        terminal.read(38, 1, &mut bytes);
+        assert_eq!(Frame::of(&bytes).selected(), Some(((0, 0), (39, 19))));
+        let marked = Frame::of(&bytes).ground(0, 3);
+        terminal.unselect();
+        terminal.read(38, 1, &mut bytes);
+        assert_eq!(Frame::of(&bytes).selected(), None);
+        assert_ne!(Frame::of(&bytes).ground(0, 3), marked);
+    }
+
+    #[test]
+    fn a_program_that_takes_no_mouse_is_selected_from_as_it_was() {
+        let terminal = drawn("\x1b[?1049hfirst\r\nsecond");
+        assert!(terminal.select(1.0, 0));
+        terminal.feed(STREAM, b"\x1b[2J\x1b[Hother");
+        assert_eq!(terminal.selected().as_deref(), Some("second"));
+        let mut bytes = Vec::new();
+        terminal.scrolled(&mut bytes);
+        assert_eq!(Frame::of(&bytes).text(0), "first");
+        terminal.unselect();
+        terminal.scrolled(&mut bytes);
+        assert_eq!(Frame::of(&bytes).region(), None);
     }
 }

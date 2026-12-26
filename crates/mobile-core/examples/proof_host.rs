@@ -25,6 +25,9 @@
 //! - `say <session> <text>`, said to a session by its number, as a person at
 //!   the computer would, for what a phone in a pocket is to notice.
 //! - `key <session> <keys>`, pressed in its terminal, as `y` to a prompt.
+//! - `terminal <folder> <line>`: a plain terminal in that folder, which has no
+//!   space in its name, with the line typed into it. It prints its number.
+//! - `close <terminal>`: that plain terminal is closed.
 //! - `host stop` and `host start`: the host ends, and its computer still
 //!   answers; and it runs again.
 //! - `relay <url>`: the host sends what is for a phone's notifications to
@@ -180,6 +183,20 @@ async fn main() {
             match session.parse() {
                 Ok(session) => world.say_to(session, text).await,
                 Err(_) => println!("{session} is not a session's number"),
+            }
+            continue;
+        }
+        if let Some((folder, typed)) = line
+            .strip_prefix("terminal ")
+            .and_then(|asked| asked.split_once(' '))
+        {
+            println!("terminal {}", world.open_terminal(folder, typed).await);
+            continue;
+        }
+        if let Some(terminal) = line.strip_prefix("close ") {
+            match terminal.parse() {
+                Ok(terminal) => world.close_terminal(terminal).await,
+                Err(_) => println!("{terminal} is not a terminal's number"),
             }
             continue;
         }

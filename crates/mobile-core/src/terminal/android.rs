@@ -8,7 +8,7 @@ use std::sync::Arc;
 use jni::errors::{Result as JniResult, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteBuffer, JClass, JObject, JString};
 use jni::refs::Global;
-use jni::sys::{jdouble, jint, jlong};
+use jni::sys::{jboolean, jdouble, jint, jlong};
 use jni::{Env, EnvUnowned, JavaVM, jni_mangle, jni_sig, jni_str};
 
 use super::frame::Look;
@@ -174,6 +174,124 @@ pub fn leave<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, view: 
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
+/// Selects the word at a row, which is a line's number on the main screen and
+/// one of the screen's in a full-screen program, and a column, both from 0.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn select<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    row: jdouble,
+    col: jint,
+) -> jboolean {
+    env.with_env(|_env| -> JniResult<jboolean> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        let view = unsafe { (view as *const View).as_ref() };
+        let col = u32::try_from(col).unwrap_or(0);
+        Ok(view.is_some_and(|view| view.terminal().select(row, col)))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Takes the first end of what is selected, or the last one.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn grab<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    first: jboolean,
+) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.terminal().grab(first);
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Has the end that is moved at a row and a column, as [`select`] takes them.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn drag<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    row: jdouble,
+    col: jint,
+) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.terminal().drag(row, u32::try_from(col).unwrap_or(0));
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Selects all the text there is, once something is selected.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn select_all<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, view: jlong) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.terminal().select_all();
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Nothing is selected any more.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn unselect<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, view: jlong) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.terminal().unselect();
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// What is selected, or an empty text when that says nothing.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn selected<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+) -> JString<'local> {
+    env.with_env(|env| -> JniResult<JString<'local>> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        let view = unsafe { (view as *const View).as_ref() };
+        let text = view.and_then(|view| view.terminal().selected());
+        env.new_string(text.unwrap_or_default())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Where the link at a row and a column leads, as [`select`] takes them, or an
+/// empty text where there is none.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn link<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    row: jdouble,
+    col: jint,
+) -> JString<'local> {
+    env.with_env(|env| -> JniResult<JString<'local>> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        let view = unsafe { (view as *const View).as_ref() };
+        let col = u32::try_from(col).unwrap_or(0);
+        let link = view.and_then(|view| view.terminal().link(row, col));
+        env.new_string(link.unwrap_or_default())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 /// Says what nobody coloured looks like, as `floti_terminal_look` does.
 #[jni_mangle("dev.floti.terminal.Core")]
 pub fn look<'local>(
@@ -182,12 +300,14 @@ pub fn look<'local>(
     ground: jint,
     text: jint,
     cursor: jint,
+    selection: jint,
 ) {
     env.with_env(|_env| -> JniResult<()> {
         HELD.wear(Look {
             ground: ground.cast_unsigned(),
             text: text.cast_unsigned(),
             cursor: cursor.cast_unsigned(),
+            selection: selection.cast_unsigned(),
         });
         Ok(())
     })

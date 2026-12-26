@@ -16,7 +16,11 @@ export type RootParams = {
   Tabs: NavigatorScreenParams<TabParams> | undefined
   /** One session: `sessionId` is its host's id for it, and `view` where it opens, the chat by itself. */
   Session: { hostId: HostId; sessionId: number; view?: 'terminal' }
-  /** Starts a session, in a sheet. */
+  /** One plain terminal: its host's number for it and when it started, which is not known yet of one just opened. */
+  Terminal: { hostId: HostId; terminalId: number; startedAtMs?: number | null }
+  /** What can be done with a plain terminal, in a sheet over its page or the list. */
+  TerminalMenu: { hostId: HostId; terminalId: number; startedAtMs: number | null }
+  /** Starts a session or a plain terminal, in a sheet. */
   NewSession: undefined
   /** What can be done with a session, in a sheet over its page or the list. */
   SessionMenu: { hostId: HostId; sessionId: number }

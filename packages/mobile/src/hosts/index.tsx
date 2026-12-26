@@ -61,7 +61,7 @@ export function useHostSession(host: HostRuntime | null, sessionId: number): Hos
   return sessions?.list.find(({ id }) => id === sessionId) ?? null
 }
 
-/** Every host with its state and its sessions, drawn again when any of them changes. */
+/** Every host with its state, its sessions and its terminals, drawn again when any of them changes. */
 export function useHostsNow(): readonly HostNow[] {
   const hosts = useHosts()
   const [store] = useState(() => allOf(hosts))
@@ -73,9 +73,13 @@ function allOf({ hosts }: HostsRuntime): Store<readonly HostNow[]> {
   return {
     get() {
       const now = hosts.get().map((runtime, index) => {
-        const next = { host: runtime.host.get(), state: runtime.state.get(), sessions: runtime.sessions.get() }
+        const next = { host: runtime.host.get(), state: runtime.state.get(), sessions: runtime.sessions.get(), terminals: runtime.terminals.get() }
         const held = last[index]
-        const same = held?.host === next.host && held.state === next.state && held.sessions === next.sessions
+        const same =
+          held?.host === next.host &&
+          held.state === next.state &&
+          held.sessions === next.sessions &&
+          held.terminals === next.terminals
         return same ? held : next
       })
       if (now.length !== last.length || now.some((each, index) => each !== last[index])) last = now
@@ -85,10 +89,11 @@ function allOf({ hosts }: HostsRuntime): Store<readonly HostNow[]> {
       let each: (() => void)[] = []
       const follow = () => {
         for (const stop of each) stop()
-        each = hosts.get().flatMap(({ host, state, sessions }) => [
+        each = hosts.get().flatMap(({ host, state, sessions, terminals }) => [
           host.subscribe(listener),
           state.subscribe(listener),
-          sessions.subscribe(listener)
+          sessions.subscribe(listener),
+          terminals.subscribe(listener)
         ])
       }
       follow()

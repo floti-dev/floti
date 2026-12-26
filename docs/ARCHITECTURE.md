@@ -438,6 +438,12 @@ again. A host's sessions are live only once the connection there is has given
 their list; until then, and while the host is away, they are dimmed, as they last
 were, with the time.
 
+A host's plain terminals are followed the same way (`pterm:list`), whichever
+device opened them, and one started on the phone runs until it is closed or its
+shell exits. A host that starts anew uses their numbers again, so the phone knows
+one by its number and its start together, and neither shows nor types into a
+number until the connection there is has listed it.
+
 Hosts, their pinned keys and the phone's device key are in the OS's secure
 storage, and the SSH key is in its keystore. Each host's last session list is a
 file only the app can read, without what a session was waiting on, and what the

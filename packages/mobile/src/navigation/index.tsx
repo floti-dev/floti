@@ -27,6 +27,8 @@ import { SettingsScreen } from '../screens/SettingsScreen'
 import { TerminalKeysSheet } from '../screens/TerminalKeysSheet'
 import { WelcomeScreen } from '../screens/WelcomeScreen'
 import { SessionScreen } from '../session/SessionScreen'
+import { TerminalMenuSheet } from '../terminals/TerminalMenuSheet'
+import { TerminalScreen } from '../terminals/TerminalScreen'
 import { motion, radius, type Theme, useReducedMotion, useTheme } from '../theme'
 import { TabBar } from './TabBar'
 import type { RootParams, TabParams } from './types'
@@ -87,6 +89,7 @@ export function Navigation() {
       >
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen name="Session" component={SessionScreen} />
+        <Stack.Screen name="Terminal" component={TerminalScreen} />
         <Stack.Screen name="Plugin" component={PluginScreen} getId={({ params }) => pageKey(params)} />
         <Stack.Screen name="PluginMenu" component={PluginMenuSheet} options={sheet} />
         <Stack.Screen name="PluginAsk" component={PluginAskSheet} options={sheet} />
@@ -102,6 +105,7 @@ export function Navigation() {
         <Stack.Screen name="RouteOff" component={RouteOffSheet} options={sheet} />
         <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet} />
         <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
+        <Stack.Screen name="TerminalMenu" component={TerminalMenuSheet} options={sheet} />
         <Stack.Screen name="TerminalKeys" component={TerminalKeysSheet} options={sheet} />
         <Stack.Screen name="AddPictures" component={AddPicturesSheet} options={sheet} />
         <Stack.Screen name="Pictures" component={PicturesScreen} options={{ animation: reducedMotion ? 'none' : 'fade' }} />
