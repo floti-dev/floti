@@ -232,8 +232,9 @@ async fn a_cut_off_download_stops_floti_update_and_leaves_floti_as_it_was() {
 // through its session keeper.
 // ---------------------------------------------------------------------------
 
-/// Patience for what waits on the host downloading and checking a whole
-/// floti build, which an unoptimised test build hashes slowly.
+/// Patience for what waits on the host downloading, checking and putting in
+/// place a whole floti build: hundreds of megabytes on Linux, whose test
+/// builds carry their debug info inside the program.
 const UPDATE_PATIENCE: Duration = Duration::from_secs(PATIENCE.as_secs() * 3);
 
 /// A host running floti installed on its own, a release of the same build

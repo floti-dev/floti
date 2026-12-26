@@ -91,6 +91,7 @@ notify.workspace = true
 portable-pty.workspace = true
 qrcode.workspace = true
 reqwest.workspace = true
+ring.workspace = true
 rmcp.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true
