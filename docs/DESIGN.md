@@ -105,7 +105,7 @@ every theme. The shares are written in `theme.css` and nowhere else.
 | `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
 | `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the plane, the sheet or the popup |
 | `bg-surface-sunken` | a field on that ground | 5.5% `fg` on the plane, `surface-sunken` on a sheet and a popup |
-| `bg-success/11`, `bg-danger/11` | 11% of the status | the lines of a diff, a refusal |
+| `bg-diff-added`, `bg-diff-removed` | 11% `success`, 11% `danger` | the lines of a diff |
 
 `bg-hover` and `bg-active` are `fill-faint` and `fill`. The theme's own `hover`,
 `active` and `border-strong` are what a plugin's page is given.
@@ -217,7 +217,7 @@ sides unless it floats.
 
 **A page draws no box.** The pane it sits in has its place already, so every page
 (a conversation, settings, a project, the browser) is drawn on the plane, edge to
-edge. Its bar is a row under the tab strip with a line below it; a list beside
+edge. Its bar is a row under the tab strip with no line of its own; a list beside
 its detail is split by the list's right edge; a long page such as Settings is
 sections, each with its heading, set apart by space or by an `.island-rule`. A
 filled block stays for what is a thing in itself - a theme to pick, a notice -
@@ -234,7 +234,8 @@ which in `data-panes`, and a component draws the difference with the `joined:` a
 - `sheet` - a dialog or a palette: `surface`, one line, corners of 18, the shadow,
   over a scrim of 60% black.
 - `popup` - a menu, a tooltip, a toast, a select's open list: `surface-raised`, one
-  line, corners of 14, the shadow.
+  line, corners of 14, the shadow. In the browser's menu layer, which is no larger
+  than the menu, it has no shadow (`LAYER_FRAME`).
 
 Both set the ground for whatever is in them, so `bg-surface` and a field are right
 there without being told.
@@ -368,7 +369,7 @@ the same look.
   `rounded-raised`. A fill and no outline: main has `main`, ordinary and danger
   `fill`, quiet none. Danger is lettered in `danger`. Disabled is `fill-faint`
   with `text-off`, whichever it was.
-- **Icon button**: 32, 26 or 20 square, its icon 16, or 12 in the smallest,
+- **Icon button**: 32, 28 or 20 square, its icon 16, or 12 in the smallest,
   `fg-muted` and `fg` under the pointer.
 - **Icons** are one set (`icons.tsx`), a line of 1.5px with round ends at every
   size they are drawn from 14 up.
@@ -743,8 +744,8 @@ screen. What agents read is written for them and is not held to this.
   switcher names the scope the path spells out. Nothing that is *only* here is
   ever dropped.
 - **Browser pane**: while the page in front loads, a **loading line** runs
-  along the address bar's bottom hairline: 2px of `accent`, a third of the
-  bar's width, crossing it every 1.2s (`animate-load`), drawn over the hairline
+  along the address bar's bottom edge: 2px of `accent`, a third of the
+  bar's width, crossing it every 1.2s (`animate-load`), drawn over the bar
   so it takes no height and the page never moves. It is indeterminate, because
   Electron says a page is loading and not how far it has got. A 2px line is the
   accent's mark, as the selection bar is, and not a fill: a third of the bar's
@@ -1909,7 +1910,9 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
   `surface-sunken` where the terminal's dimmest colour does not hold 2.9:1 on it.
   Where neither does, and on a light theme, it keeps `#11121A`, which every
   terminal's colours are made for. `bg-terminal` is whichever is drawn, and it
-  fills a pane's body edge to edge under the strip and crumb.
+  fills a pane's body edge to edge under the strip and crumb. What Floti draws on
+  that ground itself is `text-terminal-fg`, `text-terminal-muted`,
+  `bg-terminal-field` and `border-terminal-line`, which hold in every theme.
 - Its **sixteen colours** are fixed in every theme: `THEME` in
   `renderer/terminal.ts` is asserted by the fidelity checks, so terminal colours
   are deliberately not a setting and no theme can carry them. What *is* settable

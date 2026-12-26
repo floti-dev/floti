@@ -85,6 +85,7 @@ export { TemplateManager, type TemplateManagerProps } from './components/Templat
 export { Overlay, type OverlayProps } from './components/Overlay'
 export {
   Menu,
+  LAYER_FRAME,
   MENU_FRAME,
   MenuList,
   layerEntries,

@@ -334,7 +334,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  background: color-mix(in srgb, var(--floti-success) 11%, transparent);
+  background: var(--color-diff-added);
 }
 
 /* Something removed between two lines: a short tick across the boundary, at

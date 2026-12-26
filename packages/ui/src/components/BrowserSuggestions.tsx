@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import type { BrowserSuggestion } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { GlobeIcon, SearchIcon } from './icons'
+import { LAYER_FRAME } from './Menu'
 
 export interface BrowserSuggestionsProps {
   /** What to offer, best first: `suggestBrowserAddresses`' rows. */
@@ -28,9 +29,8 @@ export interface BrowserSuggestionsProps {
  * outside itself, so it can be drawn away from the bar - in a layer of its
  * own over the page - as well as under it.
  *
- * The `popup` of `theme.css`, with a menu's rows. Without its shadow: over a
- * page the layer it is drawn in is exactly as large as the list, and the
- * shadow would be cut off at its edges.
+ * The frame of a menu in the browser's layer (`LAYER_FRAME`), with a menu's
+ * rows.
  */
 export function BrowserSuggestions({ rows, highlighted, onPick, onHover, id }: BrowserSuggestionsProps): JSX.Element | null {
   if (rows.length === 0) return null
@@ -40,7 +40,7 @@ export function BrowserSuggestions({ rows, highlighted, onPick, onHover, id }: B
       role="listbox"
       aria-label="Suggestions"
       data-browser-suggestions
-      className="popup w-full p-1.5 text-fg shadow-none"
+      className={cn('w-full', LAYER_FRAME)}
     >
       {rows.map((row, index) => {
         const on = index === highlighted

@@ -181,7 +181,7 @@ export function ProjectShellPane({
           title={current ?? 'Starting…'}
           // The terminal's own foreground, as everything on its ground is
           // (DESIGN.md 6).
-          className="min-w-0 flex-1 truncate font-mono text-meta text-terminal-fg/60"
+          className="min-w-0 flex-1 truncate font-mono text-meta text-terminal-muted"
         >
           {current === null ? 'Starting…' : fileName(current)}
         </span>
@@ -207,8 +207,8 @@ export function ProjectShellPane({
             value={override}
             onChange={(e) => swap(e.target.value)}
             className={cn(
-              'h-[26px] appearance-none rounded-raised bg-transparent pr-6 pl-2.5 text-secondary text-terminal-fg/70',
-              'transition-colors hover:bg-terminal-fg/10 hover:text-terminal-fg',
+              'h-[26px] appearance-none rounded-raised bg-transparent pr-6 pl-2.5 text-secondary text-terminal-muted',
+              'transition-colors hover:bg-terminal-field hover:text-terminal-fg',
               'disabled:cursor-default disabled:opacity-50'
             )}
           >
@@ -222,7 +222,7 @@ export function ProjectShellPane({
           <CaretIcon
             width={10}
             height={10}
-            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rotate-90 text-terminal-fg/60"
+            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rotate-90 text-terminal-muted"
           />
         </span>
       </div>

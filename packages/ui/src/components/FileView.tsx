@@ -308,7 +308,6 @@ export function FileActions({
         onClick={onOpenInEditor ?? undefined}
         disabled={onOpenInEditor === null}
         title={onOpenInEditor === null ? 'VS Code is not installed on this PC' : 'Open in VS Code at the current line'}
-        className="h-[26px]"
       >
         Open in VS Code
       </Button>

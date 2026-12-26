@@ -48,7 +48,7 @@ export function Sidebar({ title, scope, actions, footer, children }: SidebarProp
   )
 }
 
-/** A 26px icon button for the sidebar's header. */
+/** A 28px icon button for the sidebar's header. */
 export function SidebarAction({
   label,
   onClick,

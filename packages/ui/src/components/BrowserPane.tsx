@@ -781,7 +781,7 @@ export function BrowserPane({
               // On while the page is shared, held while its menu is open.
               className={cn(
                 buttonClass('quiet', 'sm'),
-                'mr-0.5 h-[26px]',
+                'mr-0.5',
                 shared === null ? 'aria-expanded:bg-fill aria-expanded:text-fg' : SEGMENT_ON
               )}
             >
@@ -832,7 +832,7 @@ export function BrowserPane({
         </div>
       </div>
 
-      {/* The loading line: 2px of accent over the bar's bottom edge, a mark
+      {/* The loading line: 2px of accent along the bar's bottom edge, a mark
           and not a fill (DESIGN.md "Browser pane"). Indeterminate, because
           Electron says a page is loading and not how far it has got. It takes
           no height, so the page below never moves when a load starts or ends. */}

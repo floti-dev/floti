@@ -178,7 +178,7 @@ export function FilesRootPicker({
             show()
           }
         }}
-        className={cn(buttonClass('quiet', 'sm'), 'h-[26px] max-w-full min-w-0 shrink text-fg aria-expanded:bg-fill')}
+        className={cn(buttonClass('quiet', 'sm'), 'max-w-full min-w-0 shrink text-fg aria-expanded:bg-fill')}
       >
         <span className="min-w-0 truncate">{current?.label ?? 'Choose a project'}</span>
         <CaretIcon width={10} height={10} className="shrink-0 rotate-90 text-fg-subtle" />
