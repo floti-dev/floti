@@ -1,5 +1,5 @@
 import type { SessionResources } from '@floti/core'
-import type { RemoteHostConnection } from '@floti/core/types'
+import { agentState, pendingSessions, type RemoteHostConnection, type UrgentState } from '@floti/core/types'
 import type { HostConnection, HostSubscription } from '../../../../shared/host/client'
 import type * as P from '../../../../shared/host/protocol'
 import { RECONNECT_FIRST_MS, nextReconnectWait } from '../../../../shared/host/reconnect'
@@ -52,7 +52,7 @@ export interface RemoteSessionRow {
   /** The backend running it, by the host's id. */
   backend: string
   cwd: string
-  state: P.SessionActivity | 'running'
+  state: UrgentState
 }
 
 export interface RemoteHostView {
@@ -192,6 +192,8 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
     const next: Record<string, RemoteHostView> = {}
     for (const id of new Set([...Object.keys(states), ...hosts.keys()])) {
       const host = hosts.get(id)
+      const activityOf = (session: number) => host?.activity.get(session)
+      const pending = pendingSessions(host?.rows ?? [], activityOf)
       next[id] = {
         connection: states[id] ?? null,
         sessions: (host?.rows ?? [])
@@ -203,7 +205,7 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
             ...agentOfRow(row),
             backend: row.backend,
             cwd: row.cwd,
-            state: host?.activity.get(row.id) ?? 'running'
+            state: agentState(activityOf(row.id), pending.has(row.id))
           })),
         roundTripMs: host?.roundTripMs ?? null,
         resources: host?.resources ?? NO_RESOURCES

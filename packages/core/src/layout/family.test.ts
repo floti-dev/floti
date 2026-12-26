@@ -202,7 +202,7 @@ describe('commandState', () => {
 
 describe('mostPressingState', () => {
   it('is the state that most wants you, in the order waiting, error, working, failed, then the rest', () => {
-    const order: UrgentState[] = ['waiting', 'error', 'busy', 'failed', 'running', 'shell', 'idle', 'ended']
+    const order: UrgentState[] = ['waiting', 'error', 'busy', 'failed', 'running', 'pending', 'idle', 'ended']
     expect([...SESSION_URGENCY]).toEqual(order)
     for (let i = 0; i < order.length; i++) {
       expect(mostPressingState([...order.slice(i)].reverse())).toBe(order[i])

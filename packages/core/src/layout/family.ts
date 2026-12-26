@@ -192,13 +192,27 @@ export const SESSION_URGENCY: readonly UrgentState[] = [
   'busy',
   'failed',
   'running',
-  'shell',
+  'pending',
   'idle',
   'ended'
 ]
 
-/** Everything a session's dot can say: what Floti knows of the process, then what the session says of itself. */
-export type UrgentState = 'running' | 'ended' | 'failed' | SessionActivity
+/**
+ * Everything a session's dot can say: what Floti knows of the process, then
+ * what the session says of itself. `waiting` needs the user; `pending` has
+ * handed back and waits on work of its own (`pendingSessions`).
+ */
+export type UrgentState = 'running' | 'ended' | 'failed' | 'pending' | Exclude<SessionActivity, 'shell'>
+
+/**
+ * The state of a running agent session: what it said last, or `running` for
+ * one that says nothing. `pending` is whether `pendingSessions` has it; a
+ * session that says a background task of its own runs is so by itself.
+ */
+export function agentState(activity: SessionActivity | null | undefined, pending = false): UrgentState {
+  if (pending || activity === 'shell') return 'pending'
+  return activity ?? 'running'
+}
 
 /** The most pressing of `states`, or null when none has one. */
 export function mostPressingState<S extends UrgentState>(states: Iterable<S | null>): S | null {
@@ -212,7 +226,7 @@ export function mostPressingState<S extends UrgentState>(states: Iterable<S | nu
 
 /**
  * The state a folded parent shows beside its own: its most pressing
- * descendant's, so a child waiting for you is seen with the family folded.
+ * descendant's, so a child that needs you is seen with the family folded.
  * Null when it has no children or none of them has a state.
  */
 export function foldedState<T extends FamilyMember, S extends UrgentState>(

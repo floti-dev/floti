@@ -9,7 +9,7 @@ import type {
   SessionRecord,
   SessionResources,
 } from "@floti/core";
-import { liveSessionId, sessionGivenName } from "@floti/core/types";
+import { agentState, liveSessionId, sessionGivenName } from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { shortcutLabel, showInFileManager } from "../lib/platform";
 import { ROW_SELECTED } from "../lib/rows";
@@ -93,6 +93,8 @@ export interface SessionsPaneProps {
    * a second thing to keep true.
    */
   records: ReadonlyMap<number, SessionRecord>;
+  /** Those of them that wait on work of their own (`pendingSessions`). */
+  pending?: ReadonlySet<number> | undefined;
   /**
    * This PC's profiles' names by id, for what a session was launched with.
    * Absent, a profile is named by nothing but whether there was one.
@@ -215,8 +217,15 @@ const THIS_PC = "This PC";
  * not recognise, or a record that has not appeared yet, must degrade to "alive"
  * rather than to a guess.
  */
-function stateOf(session: LiveSession): SessionState {
-  return session.activity ?? "running";
+function stateOf(
+  session: LiveSession,
+  pending: ReadonlySet<number> | undefined,
+): SessionState {
+  const { activity, hostSessionId } = session;
+  return agentState(
+    activity,
+    hostSessionId !== null && pending?.has(hostSessionId),
+  );
 }
 
 function nameOf(session: LiveSession): string {
@@ -300,6 +309,7 @@ export function SessionsPane({
   sessions,
   readAtMs,
   records,
+  pending,
   profileNames,
   resources,
   selectedId,
@@ -425,19 +435,22 @@ export function SessionsPane({
         <>
           {notOpenHere.length > 0 && (
             <Section label="Not open here" count={notOpenHere.length}>
-              {notOpenHere.map((record) => (
-                <NotOpenRow
-                  key={record.id}
-                  record={record}
-                  live={
-                    hosted.find(
-                      (session) => session.hostSessionId === record.id,
-                    ) ?? null
-                  }
-                  onOpen={onOpenSession}
-                  onEnd={onEndSession}
-                />
-              ))}
+              {notOpenHere.map((record) => {
+                const live = hosted.find(
+                  (session) => session.hostSessionId === record.id,
+                );
+                return (
+                  <NotOpenRow
+                    key={record.id}
+                    record={record}
+                    state={
+                      live === undefined ? "running" : stateOf(live, pending)
+                    }
+                    onOpen={onOpenSession}
+                    onEnd={onEndSession}
+                  />
+                );
+              })}
             </Section>
           )}
 
@@ -446,6 +459,7 @@ export function SessionsPane({
               <Row
                 key={liveSessionId(session)}
                 session={session}
+                state={stateOf(session, pending)}
                 title={
                   session.hostSessionId === null
                     ? undefined
@@ -493,6 +507,7 @@ export function SessionsPane({
                 <Row
                   key={liveSessionId(session)}
                   session={session}
+                  state={stateOf(session, pending)}
                   selected={liveSessionId(session) === selectedId}
                   crowded={
                     session.cwd !== null &&
@@ -510,6 +525,7 @@ export function SessionsPane({
                 <Row
                   key={liveSessionId(session)}
                   session={session}
+                  state={stateOf(session, pending)}
                   selected={liveSessionId(session) === selectedId}
                   crowded={
                     session.cwd !== null &&
@@ -652,6 +668,7 @@ export function SessionsPane({
                   // still on screen under the next one's heading.
                   key={liveSessionId(selected)}
                   session={selected}
+                  state={stateOf(selected, pending)}
                   profileNames={profileNames}
                   record={
                     selected.hostSessionId === null
@@ -930,6 +947,7 @@ function Section({
  */
 function Row({
   session,
+  state,
   title,
   agent,
   backend,
@@ -939,6 +957,7 @@ function Row({
   onSelect,
 }: {
   session: LiveSession;
+  state: SessionState;
   /** What its agent says it is doing, from the host's record; only a hosted session has one. */
   title?: string | undefined;
   /** The agent it was started as, from the host's record. */
@@ -950,7 +969,6 @@ function Row({
   resources?: SessionResources | undefined;
   onSelect: (session: LiveSession) => void;
 }): JSX.Element {
-  const state = stateOf(session);
   const name = nameOf(session);
   const ports = resources?.ports ?? null;
 
@@ -986,7 +1004,7 @@ function Row({
             tone="warn"
             dense
             truncate
-            title={`Waiting: ${session.waitingFor}`}
+            title={`Needs you: ${session.waitingFor}`}
           >
             {session.waitingFor}
           </Chip>
@@ -1068,17 +1086,16 @@ function Row({
  */
 function NotOpenRow({
   record,
-  live,
+  state,
   onOpen,
   onEnd,
 }: {
   record: SessionRecord;
-  /** Its registry row, when its agent has written one: the state dot. */
-  live: LiveSession | null;
+  /** From its registry row, or `running` until its agent has written one. */
+  state: SessionState;
   onOpen?: ((id: number) => void) | undefined;
   onEnd?: ((id: number) => void) | undefined;
 }): JSX.Element {
-  const state = live === null ? "running" : stateOf(live);
   const name = sessionGivenName(record);
   return (
     <div
@@ -1237,6 +1254,7 @@ function NothingSelected({ count }: { count: number }): JSX.Element {
 
 function Detail({
   session,
+  state,
   record,
   profileNames,
   resources,
@@ -1246,6 +1264,7 @@ function Detail({
   onReveal,
 }: {
   session: LiveSession;
+  state: SessionState;
   record: SessionRecord | null;
   profileNames: ReadonlyMap<number, string> | undefined;
   resources: SessionResources | null;
@@ -1254,7 +1273,6 @@ function Detail({
   onStopBackground?: ((session: LiveSession) => Promise<void>) | undefined;
   onReveal: (path: string) => void;
 }): JSX.Element {
-  const state = stateOf(session);
   const name = record === null ? nameOf(session) : sessionGivenName(record);
   const agent = agentOf(record);
   const hostSessionId = session.hostSessionId;
@@ -1443,7 +1461,7 @@ function StateChip({
   const TONE: Record<SessionState, string> = {
     busy: "text-success",
     waiting: "text-warn",
-    shell: "text-fg-muted",
+    pending: "text-fg-muted",
     idle: "text-fg-muted",
     running: "text-success",
     ended: "text-fg-subtle",
@@ -1458,7 +1476,7 @@ function StateChip({
           ? `Error: ${message}`
           : waitingFor === null
             ? undefined
-            : `Waiting: ${waitingFor}`
+            : `Needs you: ${waitingFor}`
       }
       className={cn(
         "shrink-0 text-meta whitespace-nowrap",

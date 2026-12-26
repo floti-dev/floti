@@ -114,8 +114,8 @@ export interface Store<T> {
   subscribe(listener: () => void): () => void
 }
 
-/** What a session is doing, in the words the app shows. */
-export type SessionState = 'working' | 'waiting' | 'idle' | 'error' | 'unknown'
+/** What a session is doing: `waiting` needs the user, and `pending` has handed back and waits on work of its own. */
+export type SessionState = 'working' | 'waiting' | 'pending' | 'idle' | 'error' | 'unknown'
 
 /** One running session on one host. */
 export interface HostSession {
@@ -140,8 +140,6 @@ export interface HostSession {
   /** The command line it runs, for a command a session started; null for an agent. */
   readonly command: string | null
   readonly state: SessionState
-  /** It is `idle`, and work it left running in the background goes on. */
-  readonly behind?: boolean | undefined
   /** When it came to `state`, epoch ms, or null where its agent does not say. */
   readonly since: number | null
   /** What a `waiting` session waits on, or an `error`'s message, in the agent's words. */

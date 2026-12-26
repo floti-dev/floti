@@ -609,7 +609,7 @@ test('a plugin page starts a session from a click, once the user has seen what i
   await item.locator('[data-sample-session-start]').click()
   await dialog.getByRole('button', { name: 'Start session' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(ui.getByRole('tab', { name: 'Second item, ready' })).toHaveAttribute('aria-selected', 'true')
+  await expect(ui.getByRole('tab', { name: 'Second item, idle' })).toHaveAttribute('aria-selected', 'true')
   await expect(item.locator('[data-sample-session-result]')).toHaveText('Started.')
   // Read by the CLI as its opening prompt, not as one more `--mcp-config` file,
   // and the tools still load beside it.

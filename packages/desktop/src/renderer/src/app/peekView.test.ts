@@ -61,10 +61,10 @@ describe('what the peek says of a child', () => {
     )
     expect(peekFacts(child({ permissionMode: 'manual' }), 'idle', { glyph: 'dot', state: 'idle' }).mode).toBe('ask first')
     expect(peekState('waiting')).toEqual({ label: 'needs you', tone: 'needs' })
-    expect(peekState('shell')).toEqual({ label: 'idle', tone: 'idle' })
+    expect(peekState('pending')).toEqual({ label: 'waiting', tone: 'idle' })
     expect(peekState('running')).toEqual({ label: 'running', tone: 'idle' })
     expect(peekState('error').tone).toBe('danger')
-    expect(markLabel({ glyph: 'dot', state: 'waiting' })).toBe('waiting for you')
+    expect(markLabel({ glyph: 'dot', state: 'waiting' })).toBe('needs you')
     expect(markLabel({ glyph: 'dot', state: null })).toBe('state unknown')
   })
 })
@@ -166,7 +166,7 @@ describe('what the peek says of a command child', () => {
     expect(word({ status: 'exited', exitCode: 0 })).toBe('exited 0')
     expect(word({ status: 'exited', exitCode: 3 })).toBe('exited 3')
     expect(word({ status: 'exited', exitCode: null })).toBe('ended')
-    expect(markLabel({ glyph: 'dot', state: 'waiting' }, child())).toBe('waiting for you')
+    expect(markLabel({ glyph: 'dot', state: 'waiting' }, child())).toBe('needs you')
   })
 
   it('S26: a chip says a code the host wrapped (0xC0000005) as it is', () => {

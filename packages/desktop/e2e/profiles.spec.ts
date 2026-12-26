@@ -50,9 +50,9 @@ test('a profile made in the New profile dialog is saved in the host and starts i
   const listed = await invoke<Array<{ name: string }>>(window, 'profile:list')
   expect(listed.map((profile) => profile.name)).toEqual(['hub dev'])
 
-  await expect(window.getByRole('tab', { name: 'hub dev, ready' })).toBeVisible()
+  await expect(window.getByRole('tab', { name: 'hub dev, idle' })).toBeVisible()
   await expect(window.getByRole('tab', { name: /^hub dev/ })).toHaveCount(1)
-  const id = await sessionIdOf(window, 'hub dev, ready')
+  const id = await sessionIdOf(window, 'hub dev, idle')
   await expect.poll(() => terminalText(window, id)).toContain('Claude Code v2.1.999 (fake)')
 
   // What the fake claude was started with: at the root, the overlay as a plugin

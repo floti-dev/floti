@@ -10,6 +10,7 @@ import {
   sessionNote,
   startedAsAgent,
   statusCounts,
+  waitedFor,
   statusHint
 } from './sessionView'
 
@@ -46,15 +47,25 @@ const MINUTE = 60_000
 describe('the crumb of a session that handed control back', () => {
   const now = Date.parse('2026-10-02T12:00:00.000Z')
 
-  it('says Idle with how long, as the card’s header does, for ready and for background task still running', () => {
+  it('says Idle with how long, as the card’s header does, and Waiting for one that waits on its own work', () => {
     expect(crumbStatus(session(), 'idle', now - MINUTE, now)).toEqual({ text: 'Idle · 1m', tone: 'subtle' })
-    expect(crumbStatus(session(), 'shell', now - MINUTE, now)).toEqual({ text: 'Idle · 1m', tone: 'subtle' })
+    expect(crumbStatus(session(), 'pending', now - MINUTE, now)).toEqual({ text: 'Waiting · 1m', tone: 'subtle' })
     expect(crumbStatus(session(), 'idle', now - 20 * MINUTE, now).text).toBe(childStatus(session(), 'idle', now - 20 * MINUTE, now))
   })
 
-  it('says Idle alone where no time is known', () => {
+  it('says the word alone where no time is known', () => {
     expect(crumbStatus(session(), 'idle', null, now)).toEqual({ text: 'Idle', tone: 'subtle' })
-    expect(crumbStatus(session(), 'shell', null, now).text).toBe('Idle')
+    expect(crumbStatus(session(), 'pending', null, now).text).toBe('Waiting')
+  })
+
+  it('says in its row how long one has waited, once that is a minute, and only idle of one that is done', () => {
+    expect(sessionNote('pending', now - 10 * MINUTE, now)).toBe('waiting')
+    expect(waitedFor('pending', now - 10 * MINUTE, now)).toBe('10m')
+    expect(waitedFor('pending', now - MINUTE, now)).toBe('1m')
+    expect(waitedFor('pending', now - MINUTE + 1, now)).toBeUndefined()
+    expect(waitedFor('pending', null, now)).toBeUndefined()
+    expect(sessionNote('idle', now - 10 * MINUTE, now)).toBe('idle')
+    expect(waitedFor('idle', now - 10 * MINUTE, now)).toBeUndefined()
   })
 })
 
@@ -133,7 +144,8 @@ describe('indicatorOf', () => {
     expect(indicatorOf(session(), said('busy'))).toBe('busy')
     expect(indicatorOf(session(), said('waiting', 'permission prompt'))).toBe('waiting')
     expect(indicatorOf(session(), said('idle'))).toBe('idle')
-    expect(indicatorOf(session(), said('shell'))).toBe('shell')
+    expect(indicatorOf(session(), said('shell'))).toBe('pending')
+    expect(indicatorOf(session(), said('idle'), true)).toBe('pending')
   })
 
   it('paints a plain tab with what its program reports: working, idle, needs you or error', () => {
@@ -208,9 +220,9 @@ describe('what the tree row and the crumb say', () => {
   })
 
   it('names what a reported block waits on, and a reported error, in the hint', () => {
-    expect(statusHint(said('waiting', 'permission prompt'))).toBe('Waiting: permission prompt')
-    expect(statusHint(said('waiting', 'question'))).toBe('Waiting: question')
-    expect(statusHint(said('waiting', 'sign-in'))).toBe('Waiting: sign-in')
+    expect(statusHint(said('waiting', 'permission prompt'))).toBe('Needs you: permission prompt')
+    expect(statusHint(said('waiting', 'question'))).toBe('Needs you: question')
+    expect(statusHint(said('waiting', 'sign-in'))).toBe('Needs you: sign-in')
     expect(statusHint(said('error', null, 'build failed'))).toBe('Error: build failed')
     expect(statusHint(said('error'))).toBeNull()
   })
@@ -234,7 +246,7 @@ describe('what the tree row and the crumb say', () => {
     expect(childStatus(session(), 'busy', now - 4 * MINUTE, now)).toBe('Working · 4m')
     expect(childStatus(session(), 'waiting', now - MINUTE, now)).toBe('Needs you · 1m')
     expect(childStatus(session(), 'idle', now - 20 * MINUTE, now)).toBe('Idle · 20m')
-    expect(childStatus(session(), 'shell', now - MINUTE, now)).toBe('Idle · 1m')
+    expect(childStatus(session(), 'pending', now - MINUTE, now)).toBe('Waiting · 1m')
     expect(childStatus(session(), 'idle', null, now)).toBe('Idle')
     expect(childStatus(session(), 'busy', null, now)).toBe('Working')
     expect(childStatus(session(), 'running', null, now)).toBe('Running')
@@ -327,7 +339,7 @@ describe('statusCounts', () => {
       [3, 'error'],
       [4, 'idle'],
       [5, 'running'],
-      [6, 'shell']
+      [6, 'pending']
     ])
     const running = [...states.keys()].map((id) => session({ id }))
     const ended = session({ id: 7, status: 'exited', exitCode: 0 })
@@ -336,7 +348,8 @@ describe('statusCounts', () => {
       waiting: 1,
       error: 1,
       running: 0,
-      idle: 3
+      pending: 1,
+      idle: 2
     })
   })
 
@@ -352,6 +365,7 @@ describe('statusCounts', () => {
       waiting: 0,
       error: 0,
       running: 2,
+      pending: 0,
       idle: 1
     })
   })

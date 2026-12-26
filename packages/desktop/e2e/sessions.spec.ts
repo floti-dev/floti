@@ -74,7 +74,7 @@ test('a session starts in a project, takes input and the pane’s size, is drawn
 
   // A reload draws the screen as it was, then streams, with nothing repeated.
   await window.reload()
-  await expect(window.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
+  await expect(window.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
   await expect.poll(() => terminalText(window, id)).toContain('You said: hello there')
   expect(count(await terminalText(window, id), 'You said: hello there')).toBe(1)
   await typeLine(pane, 'after the reload')
@@ -157,11 +157,11 @@ test('a session tab closed keeping its session opens again with its screen, is r
   await expect(ask('alpha')).toBeVisible()
   await ask('alpha').getByRole('button', { name: 'Cancel' }).click()
   await expect(ask('alpha')).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
+  await expect(pane.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
   expect(processAlive(run.pid)).toBe(true)
 
   // Close tab, keep running: no question, and the session runs on, not open here.
-  await closeKeepRunning(window, pane.getByRole('tab', { name: 'alpha, ready' }), 'alpha')
+  await closeKeepRunning(window, pane.getByRole('tab', { name: 'alpha, idle' }), 'alpha')
   await expect(window.getByRole('tab', { name: /^alpha/ })).toHaveCount(0)
   await expect(window.getByRole('alertdialog')).toHaveCount(0)
   expect(processAlive(run.pid)).toBe(true)
@@ -171,20 +171,20 @@ test('a session tab closed keeping its session opens again with its screen, is r
 
   // Open: a tab again, drawing its screen as it is, then streaming and taking input.
   await notHere.getByRole('button', { name: 'Open alpha' }).click()
-  await expect(pane.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
-  expect(await sessionIdOf(window, 'alpha, ready')).toBe(id)
+  await expect(pane.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
+  expect(await sessionIdOf(window, 'alpha, idle')).toBe(id)
   await expect.poll(() => terminalText(window, id)).toContain('You said: before')
   expect(count(await terminalText(window, id), 'You said: before')).toBe(1)
 
   // The rename field takes the keyboard while it is open.
-  await pane.getByRole('tab', { name: 'alpha, ready' }).dblclick()
+  await pane.getByRole('tab', { name: 'alpha, idle' }).dblclick()
   const field = pane.getByRole('textbox', { name: 'Rename this tab' })
   await expect(field).toBeFocused()
   await field.pressSequentially('review')
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('review')
   await field.press('Enter')
-  await expect(pane.getByRole('tab', { name: 'review, ready' })).toBeVisible()
+  await expect(pane.getByRole('tab', { name: 'review, idle' })).toBeVisible()
   await expect(field).toHaveCount(0)
 
   // Had any of the rename's keys reached the session, they would be on the
@@ -201,7 +201,7 @@ test('a session tab closed keeping its session opens again with its screen, is r
   // A session not open here is ended from the sessions pane, after the same question.
   const beta = await startSession(window, 'beta')
   const betaRun = await claudeRunIn(world, world.projects.beta)
-  await closeKeepRunning(window, pane.getByRole('tab', { name: 'beta, ready' }), 'beta')
+  await closeKeepRunning(window, pane.getByRole('tab', { name: 'beta, idle' }), 'beta')
   await pane.getByRole('tab', { name: 'Sessions' }).click()
   await notHere.getByRole('button', { name: 'End beta' }).click()
   await ask('beta').getByRole('button', { name: 'Cancel' }).click()

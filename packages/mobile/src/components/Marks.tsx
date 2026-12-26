@@ -10,17 +10,18 @@ export function HostRing({ state, size = 9 }: { state: HostState; size?: number 
   return <View style={{ width: size, height: size, borderRadius: size, borderWidth: 1.6, borderColor }} />
 }
 
-/** A session's state as a colour role, or null for one its program does not tell. */
+/** The word for a session's state as a colour role, or null for one its program does not tell. */
 export const STATE_TONES: Record<SessionState, keyof Colors | null> = {
   working: 'success',
   waiting: 'warn',
+  pending: 'fgSubtle',
   idle: 'fgSubtle',
   error: 'danger',
   unknown: null
 }
 
 interface StateDotProps {
-  session: Pick<HostSession, 'state' | 'behind'>
+  session: Pick<HostSession, 'state'>
   /** In place of the state's own colour. */
   tone?: keyof Colors
   size?: number
@@ -29,14 +30,14 @@ interface StateDotProps {
 /**
  * What a session is doing, as a mark of its own shape, or nothing for one its
  * program does not tell. Open, the ring says that something runs: the session
- * itself, or only work it left running.
+ * itself, or work it waits on, in a colour of its own.
  */
-export function StateDot({ session: { state, behind }, tone, size = 12 }: StateDotProps) {
+export function StateDot({ session: { state }, tone, size = 12 }: StateDotProps) {
   const { colors } = useTheme()
-  const role = tone ?? STATE_TONES[state]
+  const role = tone ?? (state === 'pending' ? 'hueBlue' : STATE_TONES[state])
   if (role === null) return null
   const color = colors[role]
-  const runs = state === 'working' || state === 'unknown' || (state === 'idle' && behind === true)
+  const runs = state === 'working' || state === 'pending' || state === 'unknown'
   return (
     <Svg width={size} height={size} viewBox="0 0 12 12" fill="none" stroke={color} strokeWidth={1.6} strokeLinecap="round">
       {state === 'waiting' ? (
@@ -56,6 +57,7 @@ export function StateDot({ session: { state, behind }, tone, size = 12 }: StateD
 export const STATE_WORDS: Record<SessionState, string> = {
   working: 'Working',
   waiting: 'Needs you',
+  pending: 'Waiting',
   idle: 'Idle',
   error: 'Error',
   unknown: 'Running'

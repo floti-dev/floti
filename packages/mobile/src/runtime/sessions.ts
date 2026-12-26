@@ -5,12 +5,12 @@ import type {
   SessionRecord,
   SessionsOverview
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { pendingSessions } from '../../../core/src/layout/pending'
 import type { HostSession, SessionState } from './types'
 
 const STATES: Record<SessionActivity, SessionState> = {
   busy: 'working',
-  // Its turn is over: `behind` says that work it left running goes on.
-  shell: 'idle',
+  shell: 'pending',
   waiting: 'waiting',
   idle: 'idle',
   error: 'error'
@@ -42,6 +42,7 @@ export function sessionsOf(
   const lives = new Map(live.map((each) => [each.hostSessionId, each]))
   // The host lists the stopped children a parent keeps too, which are its to resume and nobody's to see.
   const running = records.filter(({ kept }) => kept !== true)
+  const pending = pendingSessions(running, (id) => activities.get(id)?.activity)
   const sessions = running.map((record): HostSession => {
     const now = activities.get(record.id)
     const status = lives.get(record.id)
@@ -61,8 +62,7 @@ export function sessionsOf(
       parentName: record.parentName ?? null,
       outlives: record.outlive === true,
       command: record.command ?? null,
-      state: doing ? STATES[doing] : 'unknown',
-      ...(doing === 'shell' && { behind: true }),
+      state: pending.has(record.id) ? 'pending' : doing ? STATES[doing] : 'unknown',
       since: sinceMs === null ? null : sinceMs + ahead,
       detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null,
       prompt: doing === 'waiting' ? now?.prompt : undefined,

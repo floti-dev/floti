@@ -52,13 +52,13 @@ test('two sessions side by side, and the one waiting on an answer is marked', as
   await expect(second.getByRole('tab')).toHaveText(['beta'])
 
   await typeLine(second, '/wait')
-  await expect(second.getByRole('tab', { name: 'beta, waiting for you' })).toBeVisible()
+  await expect(second.getByRole('tab', { name: 'beta, needs you' })).toBeVisible()
   await expect(window.getByRole('contentinfo').getByRole('button', { name: '1 needs you' })).toBeVisible()
   await expect(second).toHaveAttribute('data-pane-attention', 'true')
   await expect(first).not.toHaveAttribute('data-pane-attention')
 
   await second.getByRole('textbox', { name: 'Terminal input' }).press('y')
-  await expect(second.getByRole('tab', { name: 'beta, ready' })).toBeVisible()
+  await expect(second.getByRole('tab', { name: 'beta, idle' })).toBeVisible()
   await expect(second).not.toHaveAttribute('data-pane-attention')
   await expect(window.getByRole('contentinfo')).toContainText('2 idle')
 })
@@ -72,7 +72,7 @@ test('a tab dragged to a pane’s side opens a pane there, and one dropped in it
   await expect(first.getByRole('tab')).toHaveCount(3)
 
   // beta to the first pane's right side: a pane of its own, beside it.
-  await dropOn(first.getByRole('tab', { name: 'beta, ready' }), first, 'right')
+  await dropOn(first.getByRole('tab', { name: 'beta, idle' }), first, 'right')
   const second = pane(window, 'Second pane')
   await expect(second.getByRole('tab')).toHaveText(['beta'])
   await expect(second).toHaveAttribute('data-pane-focused', 'true')
@@ -88,7 +88,7 @@ test('a tab dragged to a pane’s side opens a pane there, and one dropped in it
 
   // alpha into the middle of the Settings pane: it joins it, and the pane it
   // left - empty now - goes, giving its room to the column beside it.
-  await dropOn(first.getByRole('tab', { name: 'alpha, ready' }), third, 'center')
+  await dropOn(first.getByRole('tab', { name: 'alpha, idle' }), third, 'center')
   await expect(window.getByRole('region', { name: /pane$/ })).toHaveCount(2)
   await expect(pane(window, 'First pane').getByRole('tab')).toHaveText(['beta'])
   await expect(pane(window, 'Second pane').getByRole('tab')).toHaveText(['Settings', 'alpha'])
@@ -101,7 +101,7 @@ test('a tab dragged to a pane’s side opens a pane there, and one dropped in it
   await expect(window.locator('[draggable].opacity-40')).toHaveCount(0)
   // The session that moved is still a working terminal.
   await typeLine(moved, '/wait')
-  await expect(moved.getByRole('tab', { name: 'alpha, waiting for you' })).toBeVisible()
+  await expect(moved.getByRole('tab', { name: 'alpha, needs you' })).toBeVisible()
 })
 
 test('a divider is dragged to resize the panes either side, and the arrangement survives a restart', async ({

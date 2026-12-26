@@ -1,10 +1,10 @@
 import { memo } from 'react'
 import { Keyboard, Platform, Pressable, Vibration, View } from 'react-native'
 import { waitsOnLine } from '../../../core/src/attention/waits'
-import { ago, folderName, type HomeRow } from '../hosts/home'
-import type { HostSession } from '../runtime/types'
+import { folderName, type HomeRow } from '../hosts/home'
 import { useHost } from '../hosts'
 import { commandInRow } from '../hosts/asking'
+import { doingOf, rowSays } from '../session/agents'
 import { headingOf, wantsLine } from '../session/prompt'
 import { control, makeStyles, space, type } from '../theme'
 import { BackendMark, Icon } from './Icon'
@@ -39,14 +39,14 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const wants = session.prompt ? wantsLine(session.prompt) : null
   const waitsOn = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
   const detail = wants ?? waitsOn
-  const doing = live ? doingOf(session, now) : 'as it was'
+  const doing = live ? rowSays(session, now) : 'as it was'
   const runtime = useHost(host.id)
   const command = over !== undefined && live ? commandInRow(session.prompt) : null
   const openMenu = () => navigation.navigate('SessionMenu', { hostId: host.id, sessionId: session.id })
   const line = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[session.name, session.title, backend, host.name, spoken(session), doing, detail]
+      accessibilityLabel={[session.name, session.title, backend, host.name, doingOf(session), doing, detail]
         .filter(Boolean)
         .join(', ')}
       accessibilityActions={[{ name: 'longpress', label: 'Open the session’s menu' }]}
@@ -144,19 +144,6 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
     </View>
   )
 })
-
-/** What is at the row's right: the time in a state, or the state where the time says nothing. */
-function doingOf(session: HostSession, now: number): string {
-  if (session.state === 'unknown') return 'running'
-  if (session.state === 'error') return 'error'
-  const time = session.since === null ? null : ago(session.since, now)
-  if (session.state === 'idle') return time === null || time === 'now' ? 'idle' : `idle ${time}`
-  return time ?? (session.state === 'waiting' ? 'waiting' : 'working')
-}
-
-function spoken({ state }: HostSession): string {
-  return state === 'waiting' ? 'needs you' : state === 'unknown' ? 'running' : state
-}
 
 const useStyles = makeStyles(({ fills }) => ({
   row: { flexDirection: 'row', gap: control.leadGap, paddingHorizontal: space.xl, paddingVertical: space.sm },

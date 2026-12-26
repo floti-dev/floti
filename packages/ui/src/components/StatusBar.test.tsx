@@ -445,6 +445,25 @@ describe("StatusBar: sessions", () => {
     expect(running?.querySelector("svg")).not.toBeNull();
   });
 
+  it("counts those that wait on their own work apart from the idle ones and from those that need you", () => {
+    renderBar({
+      sessions: { working: 0, waiting: 1, error: 0, pending: 2, idle: 1 },
+    });
+    expect(segments().slice(1, 4)).toEqual([
+      "1 needs you",
+      "2 waiting",
+      "1 idle",
+    ]);
+  });
+
+  it("counts a lone one waiting on its own work as running, not as none", () => {
+    renderBar({
+      sessions: { working: 0, waiting: 0, error: 0, pending: 1, idle: 0 },
+    });
+    expect(segments()).toContain("1 waiting");
+    expect(segments()).not.toContain("No sessions running");
+  });
+
   it("counts a lone running command as a session running, not as none", () => {
     renderBar({
       sessions: { working: 0, waiting: 0, error: 0, running: 1, idle: 0 },
