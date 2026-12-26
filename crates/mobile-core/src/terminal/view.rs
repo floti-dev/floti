@@ -93,13 +93,22 @@ impl View {
     /// # Safety
     /// As [`read_to`](Self::read_to).
     unsafe fn copy_to(&self, into: *mut u8, room: usize) -> usize {
-        let frame = &self.frame;
-        if !into.is_null() && frame.len() <= room {
-            // SAFETY: there is room, and the frame is this view's own memory.
-            unsafe { std::ptr::copy_nonoverlapping(frame.as_ptr(), into, frame.len()) };
-        }
-        frame.len()
+        // SAFETY: the caller's promise.
+        unsafe { copy(&self.frame, into, room) }
     }
+}
+
+/// Copies `bytes` where there is room for all of them, and answers how many
+/// they are.
+///
+/// # Safety
+/// `into` is null or takes writes of `room` bytes, and is no part of `bytes`.
+unsafe fn copy(bytes: &[u8], into: *mut u8, room: usize) -> usize {
+    if !into.is_null() && bytes.len() <= room {
+        // SAFETY: there is room, by the caller's promise.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), into, bytes.len()) };
+    }
+    bytes.len()
 }
 
 impl Drop for View {
@@ -259,13 +268,109 @@ pub unsafe extern "C" fn floti_terminal_scrolled(
     })
 }
 
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_select(view: *const View, row: f64, col: u32) -> bool {
+    // SAFETY: the caller's promise.
+    guarded(false, || unsafe {
+        view.as_ref()
+            .is_some_and(|view| view.terminal().select(row, col))
+    })
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_grab(view: *const View, first: bool) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.terminal().grab(first);
+        }
+    });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_drag(view: *const View, row: f64, col: u32) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.terminal().drag(row, col);
+        }
+    });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_select_all(view: *const View) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.terminal().select_all();
+        }
+    });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_unselect(view: *const View) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.terminal().unselect();
+        }
+    });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time, and
+/// `into` takes `room` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_selected(
+    view: *const View,
+    into: *mut u8,
+    room: usize,
+) -> usize {
+    // SAFETY: the caller's promise.
+    guarded(0, || unsafe {
+        let text = view.as_ref().and_then(|view| view.terminal().selected());
+        copy(text.unwrap_or_default().as_bytes(), into, room)
+    })
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time, and
+/// `into` takes `room` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_link(
+    view: *const View,
+    row: f64,
+    col: u32,
+    into: *mut u8,
+    room: usize,
+) -> usize {
+    // SAFETY: the caller's promise.
+    guarded(0, || unsafe {
+        let link = view
+            .as_ref()
+            .and_then(|view| view.terminal().link(row, col));
+        copy(link.unwrap_or_default().as_bytes(), into, room)
+    })
+}
+
 /// Colours are ARGB.
 #[unsafe(no_mangle)]
-pub extern "C" fn floti_terminal_look(ground: u32, text: u32, cursor: u32) {
+pub extern "C" fn floti_terminal_look(ground: u32, text: u32, cursor: u32, selection: u32) {
     let look = Look {
         ground,
         text,
         cursor,
+        selection,
     };
     guarded((), || HELD.wear(look));
 }
