@@ -257,8 +257,8 @@ export function PaneGrid({ root, maximized, gap, panes, onResize, onResizing }: 
             data-sash={sash.key}
             onPointerDown={(event) => startDrag(event, sash)}
             onDoubleClick={() => even(sash)}
-            // The divider is the gutter: a 3px grip that goes accent on hover,
-            // with an 8px target whatever the gap is.
+            // The divider is the gutter: a 3px grip, or with no gap the line
+            // that parts the panes. Accent on hover, an 8px target either way.
             className={cn(
               "group absolute z-10 flex items-center justify-center before:absolute before:content-['']",
               upright
@@ -268,8 +268,10 @@ export function PaneGrid({ root, maximized, gap, panes, onResize, onResizing }: 
           >
             <span
               className={cn(
-                'rounded-full bg-border-strong transition-colors group-hover:bg-accent',
-                upright ? 'h-10 w-[min(3px,var(--floti-gap))]' : 'h-[min(3px,var(--floti-gap))] w-10'
+                'shrink-0 transition-colors group-hover:bg-accent joined:bg-border apart:rounded-full apart:bg-border-strong',
+                upright
+                  ? 'joined:h-full joined:w-px apart:h-10 apart:w-[min(3px,var(--floti-gap))]'
+                  : 'joined:h-px joined:w-full apart:h-[min(3px,var(--floti-gap))] apart:w-10'
               )}
             />
           </div>

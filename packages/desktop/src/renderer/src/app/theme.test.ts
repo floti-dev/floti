@@ -31,6 +31,14 @@ describe('applyTheme', () => {
     expect(root.style.colorScheme).toBe('light')
     expect(root.style.getPropertyValue('--floti-bg')).toBe('#e6e8ee')
   })
+
+  it('grounds a terminal on a dark theme, and leaves it the stylesheet’s own ground on a light one', () => {
+    const root = document.documentElement
+    applyTheme(stateOf('floti-black'))
+    expect(root.style.getPropertyValue('--floti-terminal')).toBe('#0b0b0b')
+    applyTheme(stateOf('daylight'))
+    expect(root.style.getPropertyValue('--floti-terminal')).toBe('')
+  })
 })
 
 describe('applyTheme: the categorical palette', () => {
@@ -52,8 +60,11 @@ describe('applyShape', () => {
     expect(root.style.getPropertyValue('--floti-radius')).toBe('5px')
     expect(root.dataset['density']).toBe('compact')
 
-    applyShape({ paneGap: 2, cornerRadius: 0, density: 'comfortable' })
-    expect(root.style.getPropertyValue('--floti-gap')).toBe('2px')
+    expect(root.dataset['panes']).toBe('apart')
+
+    applyShape({ paneGap: 0, cornerRadius: 0, density: 'comfortable' })
+    expect(root.style.getPropertyValue('--floti-gap')).toBe('0px')
+    expect(root.dataset['panes']).toBe('joined')
     expect(root.style.getPropertyValue('--floti-radius')).toBe('0px')
     expect(root.dataset['density']).toBe('comfortable')
   })

@@ -104,8 +104,8 @@ of the theme on screen here. A theme can also say only what it changes:
 - \`kind\` is \`"dark"\` or \`"light"\`, and is needed unless \`extends\` names a
   built-in (\`nocturne\`, \`graphite\`, \`floti-black\` or \`daylight\`). It decides which slot
   the theme can fill when Floti follows Windows.
-- Every colour left out comes from the theme extended, or the built-in of the
-  same kind.
+- Every colour left out comes from the theme extended, or from Nocturne for a
+  dark theme and Daylight for a light one.
 - Colours are \`#rrggbb\`, \`#rrggbbaa\` or \`rgb()\`. Only \`border\`,
   \`border-strong\`, \`accent-soft\` and \`accent-soft-hover\` may be
   translucent; grounds and text must be solid.
@@ -116,8 +116,8 @@ of the theme on screen here. A theme can also say only what it changes:
   island, so keep it readable there.
 - The file name is the theme's id: \`My Theme.json\` is \`my-theme\`.
 
-The terminal's colours are not part of a theme. They are fixed so that Claude
-Code renders the same under every one.
+The terminal stands on a dark theme's \`bg\`, with its text from \`fg\`. Its
+sixteen colours are not part of a theme: a program looks the same under every one.
 
 Floti wrote this file once, when it created the folder, and will not write it
 again. Delete it if you like.

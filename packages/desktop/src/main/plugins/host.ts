@@ -21,6 +21,8 @@ export interface PluginHostOptions {
   /** The bridge script and primitives stylesheet, as served under `/__floti/`. */
   bridge: string
   stylesheet: string
+  /** The typefaces the stylesheet names, by the file name they are served under. */
+  faces: Readonly<Record<string, () => Buffer>>
 }
 
 export interface PluginHost {
@@ -48,6 +50,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     runtime: {
       bridge: () => options.bridge,
       css: () => options.stylesheet,
+      face: (name) => (Object.hasOwn(options.faces, name) ? (options.faces[name]?.() ?? null) : null),
       boot: () => JSON.stringify({ theme: options.theme() })
     }
   }

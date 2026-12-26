@@ -8,6 +8,7 @@ import { CLIPBOARD_NOTICE_MS } from './clipboardNotice'
 import {
   applyPrefs,
   createTerminal,
+  setTerminalLook,
   terminalFontStack,
   TERMINAL_DEFAULTS,
   type TerminalHooks,
@@ -187,7 +188,7 @@ describe('terminalFontStack', () => {
     expect(families.at(-1)).toBe('monospace')
   })
 
-  it('is the same stack the interface and plugin pages draw machine data in', () => {
+  it('is the stack the interface falls back to after its own mono, and the one plugin pages draw machine data in', () => {
     const families = (stack: string): string[] => stack.split(',').map((family) => family.trim().replace(/['"]/g, ''))
     const declared = (path: string, property: string): string => {
       const match = new RegExp(`${property}:\\s*([^;]+);`).exec(readFileSync(join(import.meta.dirname, path), 'utf8'))
@@ -195,7 +196,7 @@ describe('terminalFontStack', () => {
       return match[1]!
     }
     const terminal = families(terminalFontStack(null))
-    expect(families(declared('../../../../ui/src/styles/theme.css', '--font-mono'))).toEqual(terminal)
+    expect(families(declared('../../../../ui/src/styles/theme.css', '--font-mono'))).toEqual(['Geist Mono', ...terminal])
     expect(families(declared('../plugin-runtime/floti.css', '--floti-font-mono'))).toEqual(terminal)
   })
 })
@@ -766,6 +767,31 @@ describe('applyPrefs', () => {
 
     expect(latest().options['cursorBlink']).toBe(false)
     expect(latest().options['fontSize']).toBe(16)
+  })
+})
+
+describe('setTerminalLook', () => {
+  afterEach(() => setTerminalLook(null))
+
+  it('gives every terminal, open or opened next, the theme’s ground and text and keeps its sixteen colours', () => {
+    createTerminal(container(), { cols: 80, rows: 24, fit: false }, hooks())
+    const open = latest()
+    const fixed = open.options['theme'] as Record<string, string>
+    setTerminalLook({ ground: '#0b0b0b', fg: '#ededed', cursor: '#ffffff', selection: 'rgb(255 255 255 / 0.2)' })
+    const themed = {
+      ...fixed,
+      background: '#0b0b0b',
+      foreground: '#ededed',
+      cursor: '#ffffff',
+      cursorAccent: '#0b0b0b',
+      selectionBackground: '#ffffff33'
+    }
+    expect(open.options['theme']).toEqual(themed)
+    createTerminal(container(), { cols: 80, rows: 24, fit: false }, hooks())
+    expect(latest().options['theme']).toEqual(themed)
+
+    setTerminalLook(null)
+    expect(open.options['theme']).toEqual(fixed)
   })
 })
 

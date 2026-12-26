@@ -725,7 +725,7 @@ describe("SessionsPane sessions not open here", () => {
     expect(notHere.textContent).toContain("C:\\work\\docs");
     // Its dot is the registry's word on it, as on every other row.
     expect(notHere.querySelector("[data-session-dot]")?.className).toContain(
-      "bg-accent",
+      "border-success",
     );
 
     const inDesktop = screen.getByRole("region", { name: "In Floti" });

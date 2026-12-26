@@ -140,20 +140,20 @@ describe('TabBar session tabs', () => {
     const dot = (state: SessionState, label: string): string[] =>
       dotOf(screen.getByRole('tab', { name: `${state}, ${label}` }))
 
-    // The table in DESIGN.md, "The session tab's state dot".
-    expect(dot('busy', 'working')).toContain('bg-accent')
+    // The table in DESIGN.md, "The session's state".
+    expect(dot('busy', 'working')).toEqual(expect.arrayContaining(['border-success', 'border-l-transparent']))
     expect(dot('waiting', 'waiting for you')).toContain('bg-warn')
-    expect(dot('idle', 'ready')).toContain('bg-success')
-    expect(dot('running', 'running')).toContain('bg-success')
-    expect(dot('shell', 'finished, background task still running')).toContain('border-success')
-    expect(dot('shell', 'finished, background task still running')).not.toContain('bg-success')
-    expect(dot('ended', 'ended')).toContain('bg-fg-subtle')
+    expect(dot('idle', 'ready')).toContain('border-fg-subtle')
+    expect(dot('running', 'running')).toEqual(dot('idle', 'ready'))
+    expect(dot('shell', 'finished, background task still running')).toContain('border-l-transparent')
+    expect(dot('shell', 'finished, background task still running')).not.toContain('border-success')
+    expect(dot('ended', 'ended')).toContain('border-off')
     expect(dot('failed', 'exited with an error')).toContain('bg-danger')
 
-    const tones = (['busy', 'waiting', 'idle'] as const).map((state) =>
-      dot(state, states.find(([s]) => s === state)?.[1] ?? '').find((c) => c.startsWith('bg-'))
+    const looks = (['busy', 'waiting', 'idle'] as const).map((state) =>
+      dot(state, states.find(([s]) => s === state)?.[1] ?? '').join(' ')
     )
-    expect(new Set(tones).size).toBe(3)
+    expect(new Set(looks).size).toBe(3)
   })
 
   it('paints a tab whose program reports an error in danger, said apart from one that exited', () => {

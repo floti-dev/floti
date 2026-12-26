@@ -1,5 +1,6 @@
 import type { JSX, ReactNode } from 'react'
 import { cn } from '../lib/cn'
+import { IconButton } from './IconButton'
 
 export interface SidebarProps {
   /** What the rail has the sidebar showing - "Sessions", "Profiles". */
@@ -17,7 +18,7 @@ export interface SidebarProps {
 }
 
 /**
- * The sidebar island: a header naming the view the rail chose, that view, and
+ * The sidebar: a header naming the view the rail chose, that view, and
  * an optional footer line.
  *
  * It knows nothing about what it holds. The sessions tree and the profile list
@@ -26,11 +27,11 @@ export interface SidebarProps {
  */
 export function Sidebar({ title, scope, actions, footer, children }: SidebarProps): JSX.Element {
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-island border border-border bg-surface">
+    <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-island border border-border bg-surface joined:border-y-0 joined:border-l-0">
       <header className="flex h-[38px] shrink-0 items-center gap-0.5 pr-1.5 pl-3.5">
         <span
           className={cn(
-            'min-w-0 truncate text-[12.5px] font-medium text-fg',
+            'min-w-0 truncate text-heading text-fg',
             scope === undefined ? 'flex-1' : 'shrink-0'
           )}
         >
@@ -61,19 +62,14 @@ export function SidebarAction({
   children: ReactNode
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <button
-      type="button"
+    <IconButton
+      label={label}
+      size="sm"
       onClick={onClick}
       disabled={disabled}
-      title={label}
-      aria-label={label}
-      className={cn(
-        'grid size-[26px] shrink-0 place-items-center rounded-raised text-fg-muted transition-colors',
-        'hover:bg-hover hover:text-fg disabled:cursor-default disabled:opacity-50'
-      )}
       {...rest}
     >
       {children}
-    </button>
+    </IconButton>
   )
 }

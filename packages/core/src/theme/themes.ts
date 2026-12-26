@@ -8,10 +8,10 @@ import { contrastRatio, formatColor, mix, parseColor, withAlpha, type Rgba } fro
  * hues of the categorical palette.
  * Two things are deliberately **not** in it:
  *
- * - **The terminal.** Its ground and its 24-bit palette are the configuration
- *   Spike C measured and `pnpm fidelity` pins (`renderer/terminal.ts`), so a
- *   session renders the same under every theme. A theme that could move them
- *   would be a theme that could break a TUI.
+ * - **The terminal's palette.** Its sixteen colours are the configuration
+ *   `pnpm fidelity` pins (`renderer/terminal.ts`), the same under every theme:
+ *   one that could move them could break a TUI. Its ground, default text,
+ *   cursor and selection follow the theme through `terminalLook`.
  * - **Shape.** Gaps, corners and density are settings of their own, so a
  *   person's choice of corner survives changing colours.
  *
@@ -211,15 +211,14 @@ const SHADOW: Record<ThemeKind, string> = {
  * The four Floti ships.
  *
  * **Nocturne** is v1's dark ramp exactly, values measured into DESIGN.md over
- * many rounds (the hover step, `accent-soft-hover`, the 4.5:1 floors), so the
- * default look of every existing install does not move.
+ * many rounds (the hover step, `accent-soft-hover`, the 4.5:1 floors).
  *
  * **Graphite** inverts the elevation: the canvas is lighter than the islands
  * on it, so a pane reads as a recess in a frame rather than a card on a table.
  *
  * **Black** is neutral: every ground is an equal grey, and the accent is nearly
- * white, so colour is left to status and the palette. It is made for text that
- * stands on the canvas itself, as the phone's does (DESIGN.md "The phone").
+ * white, so colour is left to status and the palette. It is the default, on a
+ * computer and on the phone.
  *
  * A built-in added to these has an id that starts with `floti-`. A theme file's
  * id is its name, and one that a built-in has is refused, so a plain word would
@@ -361,8 +360,18 @@ function builtin(id: string, name: string, kind: ThemeKind, tokens: ThemeTokens)
   return { id, name, kind, tokens, builtin: true, file: null, problems: [] }
 }
 
-/** Which built-in stands in for each kind: the default, and the fallback. */
+/** Which built-in is shown for each kind when none is chosen, or the one chosen is gone. */
 export const DEFAULT_THEME_ID: Record<ThemeKind, string> = {
+  dark: 'floti-black',
+  light: 'daylight'
+}
+
+/**
+ * Which built-in a theme file of each kind takes the colours it leaves out
+ * from, when it extends none by name. Fixed apart from the default: a file
+ * looks as its author saw it, whatever Floti opens in.
+ */
+const FILE_BASE_ID: Record<ThemeKind, string> = {
   dark: 'nocturne',
   light: 'daylight'
 }
@@ -384,10 +393,10 @@ function builtinById(id: string): ThemeDefinition | undefined {
   return BUILTIN_THEMES.find((t) => t.id === id)
 }
 
-function defaultTheme(kind: ThemeKind): ThemeDefinition {
-  // The table above has both ids, so this is total; the throw is for the day
+function builtinOf(ids: Record<ThemeKind, string>, kind: ThemeKind): ThemeDefinition {
+  // The table above has every id, so this is total; the throw is for the day
   // somebody renames one and not the other.
-  const found = builtinById(DEFAULT_THEME_ID[kind])
+  const found = builtinById(ids[kind])
   if (!found) throw new Error(`no built-in theme for ${kind}`)
   return found
 }
@@ -418,8 +427,8 @@ const KNOWN_KEYS = new Set(['$schema', 'name', 'kind', 'extends', 'colors'])
  *
  * The file needs only what makes it different: `kind` (or `extends`, which
  * implies one) and the colours it changes. Every token it leaves out comes
- * from the theme it extends, which is the built-in of its kind unless it says
- * otherwise. Only built-ins can be extended - a chain through other people's
+ * from the theme it extends, which is Nocturne or Daylight, by its kind, unless
+ * it says otherwise. Only built-ins can be extended - a chain through other people's
  * files is a theme that changes when a file it never mentions does.
  *
  * Two grades of wrong, and the line between them is whether the file still
@@ -476,7 +485,7 @@ export function parseThemeFile(fileName: string, text: string): ParsedTheme {
   } else {
     return { ok: false, message: `"kind" must be "dark" or "light"` }
   }
-  base ??= defaultTheme(kind)
+  base ??= builtinOf(FILE_BASE_ID, kind)
 
   let name = id
   const nameValue = doc['name']
@@ -698,11 +707,13 @@ export function resolveTheme(
     choice.preference === 'system' ? (choice.systemDark ? 'dark' : 'light') : choice.preference
   const wanted = slot === 'dark' ? choice.themeDark : choice.themeLight
   const found = themes.find((t) => t.id === wanted) ?? builtinById(wanted)
-  const theme = found ?? defaultTheme(slot)
-  const tokens: ThemeTokens = { ...theme.tokens }
+  const theme = found ?? builtinOf(DEFAULT_THEME_ID, slot)
+  let tokens: ThemeTokens = { ...theme.tokens }
   if (choice.accentColor !== null) {
     Object.assign(tokens, deriveAccent(tokens, theme.kind, choice.accentColor))
   }
+  // Words stand on the canvas too, which no theme file is checked for.
+  tokens = fitWords(tokens)
   return {
     id: theme.id,
     name: theme.name,

@@ -80,9 +80,12 @@ export function PaneGroup({
       aria-label={paneName(index)}
       onPointerDownCapture={focused ? undefined : onFocus}
       className={cn(
-        'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-island border bg-surface transition-colors',
+        'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-island border bg-surface transition-colors joined:border-0',
         FOCUS_RING_ROOM,
-        attention ? 'border-warn/45' : 'border-border'
+        attention
+          ? // With no edge of its own on the plane, the line is laid over the pane, which keeps its size.
+            "border-warn/45 joined:after:pointer-events-none joined:after:absolute joined:after:inset-0 joined:after:z-10 joined:after:border joined:after:border-warn/45 joined:after:content-['']"
+          : 'border-border'
       )}
     >
       {strip}

@@ -282,7 +282,7 @@ describe('ChildHeader on a card', () => {
     const { container } = render(<ChildHeader {...props} />)
     const row = container.querySelector<HTMLElement>('[data-family-header="card"]')!
     expect(row.style.height).toBe(`${String(FAMILY_HEADER_PX)}px`)
-    expect(container.querySelector('[data-family-dot="busy"]')?.className).toContain('bg-accent')
+    expect(container.querySelector('[data-family-dot="busy"]')?.className).toContain('border-success')
     const press = within(row).getByRole('button', { name: 'Shrink reviewer, Working · 4m' })
     expect(press.getAttribute('aria-expanded')).toBe('true')
     expect(press.textContent).toBe('reviewerreviewerWorking · 4m')
@@ -374,7 +374,7 @@ describe('ChildHeader shrunk', () => {
     expect(row.className).toContain('border-border')
     expect(row.style.height).toBe(`${String(FAMILY_HEADER_PX)}px`)
     expect(container.querySelector('[data-family-status]')?.className).toContain('text-fg-muted')
-    expect(container.querySelector('[data-family-dot="busy"]')?.className).toContain('size-1.5')
+    expect(container.querySelector('[data-family-dot="busy"]')?.className).toContain('size-2')
   })
 })
 
@@ -390,7 +390,7 @@ describe('ChildHeader ended', () => {
     })
     const { container } = render(<ChildHeader {...props} />)
     const row = container.querySelector<HTMLElement>('[data-family-header="ended"]')!
-    expect(container.querySelector('[data-family-dot="ended"]')?.className).toContain('bg-fg-subtle')
+    expect(container.querySelector('[data-family-dot="ended"]')?.className).toContain('border-off')
     expect(container.querySelector('[data-family-status]')?.textContent).toBe('Stopped · 14:52')
     expect(within(row).queryByRole('button', { name: /Stop reviewer/ })).toBeNull()
 

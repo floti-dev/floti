@@ -275,7 +275,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'cornerRadius',
       label: 'Corner radius',
-      description: 'How round panel corners are, in pixels. Buttons, fields and popups are one pixel rounder.',
+      description: 'How round corners are, in pixels. Buttons, fields and dialogs are rounder in proportion.',
       hint: null,
       section: 'appearance',
       values: integer(CORNER_RADIUS)

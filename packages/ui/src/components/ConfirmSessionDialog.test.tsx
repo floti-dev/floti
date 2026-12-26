@@ -185,7 +185,7 @@ describe('ConfirmSessionDialog closing a parent', () => {
       'testscommand · pnpm test'
     ])
     // The dot of a child that needs you is warn; a command wears the terminal glyph.
-    expect(ending.querySelector('[data-confirm-child="2"] [data-child-dot="waiting"]')?.className).toContain('bg-warn')
+    expect(ending.querySelector('[data-confirm-child="2"] [data-child-dot="waiting"] [data-state-mark="waiting"]')).not.toBeNull()
     expect(ending.querySelector('[data-confirm-child="3"] [data-child-dot="busy"]')).not.toBeNull()
     expect(ending.querySelector('[data-confirm-child="4"] [data-child-command="running"]')).not.toBeNull()
 

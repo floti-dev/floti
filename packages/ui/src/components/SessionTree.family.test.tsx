@@ -587,13 +587,13 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     // A ring is an outline with no fill.
     const ring = dotOf(1)
     expect(ring.getAttribute('data-session-dot')).toBe('shell')
-    expect(ring.className).toContain('border-success')
-    expect(ring.className).not.toContain('bg-success')
+    expect(ring.className).toContain('border-fg-subtle')
+    expect(ring.className).toContain('border-l-transparent')
 
     await userEvent.click(screen.getByRole('button', { name: 'Fold the sessions started by api-refactor' }))
     const summary = rowOf(1).querySelector('[data-family-summary]')
     expect(summary?.getAttribute('data-family-summary')).toBe('shell')
-    expect(summary?.className).toContain('border-success')
+    expect(summary?.className).toContain('border-l-transparent')
   })
 })
 
