@@ -5643,7 +5643,10 @@ async fn a_parent_reads_the_screen_and_up_to_200_lines_above_it_of_a_child_as_pl
     for backend in [CLAUDE, OTHER] {
         let (parent, child) = world.family(backend, "worker").await;
         // More than a screen (32 rows) and more than 200 lines of output.
-        parent.send("worker", "/flood 400").await.done();
+        // Typed as a person types it: a command begins no turn, so the host
+        // may press the submit key again for one an agent sent, at any moment
+        // while this reads.
+        world.type_line(&child, "/flood 400").await;
         // The answer and the prompt drawn after it are separate writes, so the
         // screen is taken once the prompt is on it too: every read after that
         // sees the same lines.

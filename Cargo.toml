@@ -13,6 +13,17 @@ resolver = "3"
 [profile.dev.package."*"]
 debug = false
 
+# The signature over a release is taken over the whole file, and the tests of
+# the host's own update sign and check a whole floti: unoptimised, that is most
+# of a minute on a slow machine.
+[profile.dev.package.minisign]
+opt-level = 3
+debug = false
+
+[profile.dev.package.minisign-verify]
+opt-level = 3
+debug = false
+
 # No profile may set `panic = "abort"`: on Android a crate under iroh panics
 # once in reading the network interfaces and catches it, and with abort that
 # would end the phone's app.
@@ -107,6 +118,8 @@ russh = { version = "=0.66.2", default-features = false, features = [
     "key-ecdsa",
     "ring",
 ] }
+# SHA-256, for the host. The version rustls runs on.
+ring = { version = "0.17", default-features = false }
 rustls = { version = "=0.23.46", default-features = false, features = [
     "ring",
     "std",
