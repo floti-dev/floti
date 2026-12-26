@@ -102,7 +102,7 @@ of the theme on screen here. A theme can also say only what it changes:
 \`\`\`
 
 - \`kind\` is \`"dark"\` or \`"light"\`, and is needed unless \`extends\` names a
-  built-in (\`nocturne\`, \`graphite\`, \`black\` or \`daylight\`). It decides which slot
+  built-in (\`nocturne\`, \`graphite\`, \`floti-black\` or \`daylight\`). It decides which slot
   the theme can fill when Floti follows Windows.
 - Every colour left out comes from the theme extended, or the built-in of the
   same kind.

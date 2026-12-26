@@ -143,8 +143,8 @@ describe('built-in themes', () => {
 
   it('leaves the defaults where they were with Black there to choose', () => {
     expect(DEFAULT_THEME_ID).toEqual({ dark: 'nocturne', light: 'daylight' })
-    const choice = { preference: 'dark', systemDark: true, themeDark: 'black', themeLight: 'daylight', accentColor: null } as const
-    expect(resolveTheme(choice, [])).toMatchObject({ id: 'black', kind: 'dark', fallback: false })
+    const choice = { preference: 'dark', systemDark: true, themeDark: 'floti-black', themeLight: 'daylight', accentColor: null } as const
+    expect(resolveTheme(choice, [])).toMatchObject({ id: 'floti-black', kind: 'dark', fallback: false })
   })
 })
 
@@ -152,7 +152,7 @@ const tokensOf = (id: string) => must(BUILTIN_THEMES.find((t) => t.id === id)).t
 
 describe('fitWords', () => {
   it.each([
-    ['black', {}],
+    ['floti-black', {}],
     ['nocturne', { 'fg-subtle': '#868a9b' }],
     ['graphite', { 'fg-subtle': '#9196a0' }],
     ['daylight', { 'fg-subtle': '#636676', success: '#2e7542', warn: '#876016', danger: '#b83a38' }]
@@ -161,14 +161,14 @@ describe('fitWords', () => {
   })
 
   it('goes as far as the text colour for a word that never holds it, and no further', () => {
-    const tokens = { ...tokensOf('black'), 'surface-raised': '#777777', fg: '#999999' }
+    const tokens = { ...tokensOf('floti-black'), 'surface-raised': '#777777', fg: '#999999' }
     expect(fitWords(tokens)['fg-subtle']).toBe('#999999')
   })
 })
 
 describe('fitMark', () => {
   it.each([
-    ['black', '#d97757', '#d97757'],
+    ['floti-black', '#d97757', '#d97757'],
     ['graphite', '#7ea6e8', '#7ea6e8'],
     ['daylight', '#d97757', '#bd6a51'],
     ['daylight', '#7ea6e8', '#6684ba']
@@ -179,7 +179,7 @@ describe('fitMark', () => {
 
 describe('terminalLook', () => {
   it.each([
-    ['black', '#0b0b0b'],
+    ['floti-black', '#0b0b0b'],
     ['nocturne', '#12131f'],
     ['graphite', '#16181c']
   ])('stands on a ground of %s that its dimmest colour can be read on', (id, ground) => {
@@ -436,6 +436,21 @@ describe('user themes on disk', () => {
     expect(read.themes.map((t) => t.id)).toEqual(['bom', 'my-ink'])
     expect(read.errors.map((e) => e.file).sort()).toEqual(['broken.json', 'huge.json', 'my_ink.json'])
     expect(read.errors.find((e) => e.file === 'my_ink.json')?.message).toMatch(/same id as My Ink.json/)
+  })
+
+  it('leaves a person their own black.json, beside the built-in Black', () => {
+    writeFileSync(join(dir, 'black.json'), JSON.stringify({ name: 'Black', kind: 'dark', colors: { bg: '#000000' } }))
+    const { themes, errors } = readUserThemes(dir)
+    expect(errors).toEqual([])
+    expect(themes.map((t) => t.id)).toEqual(['black'])
+    const choice = { preference: 'dark', systemDark: true, themeDark: 'black', themeLight: 'daylight', accentColor: null } as const
+    expect(resolveTheme(choice, themes).tokens.bg).toBe('#000000')
+    expect(resolveTheme({ ...choice, themeDark: 'floti-black' }, themes).tokens.bg).toBe('#0b0b0b')
+  })
+
+  it('has every built-in added since the first three under an id that is plainly Floti’s', () => {
+    const added = BUILTIN_THEMES.map((t) => t.id).filter((id) => !['nocturne', 'graphite', 'daylight'].includes(id))
+    expect(added.filter((id) => !id.startsWith('floti-'))).toEqual([])
   })
 
   it('is no themes, not an error, when the directory is absent', () => {

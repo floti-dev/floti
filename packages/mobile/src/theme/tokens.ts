@@ -69,7 +69,7 @@ export interface Theme {
 }
 
 /** What the phone is drawn in, whether it is in its own light or dark. */
-export const PHONE_THEME = 'black'
+export const PHONE_THEME = 'floti-black'
 
 /** The programs' own colours, before a theme moves them to where they can be seen on it. */
 const MARKS = [

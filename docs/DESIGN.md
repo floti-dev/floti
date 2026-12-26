@@ -76,7 +76,9 @@ ground and its own tag tint, and every two hues of a theme at least
   which is why a UI change is looked at in Graphite too.
 - **Black** is neutral: every ground is an equal grey and the accent is nearly
   white, so colour is left to status and the palette. It is the phone's default
-  (§5d), and one to choose on a computer.
+  (§5d), and one to choose on a computer. Its id is `floti-black`: a built-in
+  added to the first three starts with `floti-`, so that it takes no person's own
+  theme file, whose id is its name.
 - **Daylight** has a lighter canvas and well than v1's light ramp, because 6px
   of canvas between white islands reads as a seam where 8px read as a gutter.
 

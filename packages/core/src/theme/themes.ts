@@ -221,6 +221,10 @@ const SHADOW: Record<ThemeKind, string> = {
  * white, so colour is left to status and the palette. It is made for text that
  * stands on the canvas itself, as the phone's does (DESIGN.md "The phone").
  *
+ * A built-in added to these has an id that starts with `floti-`. A theme file's
+ * id is its name, and one that a built-in has is refused, so a plain word would
+ * take somebody's own file away.
+ *
  * **Daylight** is the light ramp, re-tuned for thin gutters: a lighter canvas
  * and a lighter well, since 6px of canvas between white islands reads as a
  * seam where 8px read as a gutter. `fg-subtle` holds 4.7:1 on white, where the
@@ -293,7 +297,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     'hue-pink': '#e491c0',
     'hue-violet': '#b89beb'
   }),
-  builtin('black', 'Black', 'dark', {
+  builtin('floti-black', 'Black', 'dark', {
     bg: '#0b0b0b',
     surface: '#181818',
     'surface-raised': '#222222',

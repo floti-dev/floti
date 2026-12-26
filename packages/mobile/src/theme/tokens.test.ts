@@ -24,7 +24,7 @@ describe('the phone’s themes', () => {
   it('are the built-in ones, Black where none is named or known', () => {
     expect(themes.map(({ id, kind }) => ({ id, kind }))).toEqual(BUILTIN_THEMES.map(({ id, kind }) => ({ id, kind })))
     expect(themeBy(PHONE_THEME).colors).toMatchObject({ bg: '#0b0b0b', surfaceRaised: '#222222', fgMuted: '#a8a8a8' })
-    expect(themeBy('no-such-theme').id).toBe('black')
+    expect(themeBy('no-such-theme').id).toBe('floti-black')
   })
 
   it.each(themes)('$id draws words that can be read on the page and on a sheet', ({ colors }) => {
@@ -48,7 +48,7 @@ describe('the phone’s themes', () => {
   })
 
   it('draws a program’s mark in its own colour, moved only where the theme hides it', () => {
-    expect([...themeBy('black').marks]).toEqual([
+    expect([...themeBy('floti-black').marks]).toEqual([
       ['claude-code', '#d97757'],
       ['antigravity', '#7ea6e8']
     ])
