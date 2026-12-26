@@ -871,7 +871,7 @@ function RemovePluginDialog({
           ref={cancelRef}
           type="button"
           onClick={onCancel}
-          className={buttonClass('quiet')}
+          className={cn(buttonClass('quiet'), 'focus:outline-2 focus:outline-offset-2 focus:outline-accent')}
         >
           Cancel
         </button>

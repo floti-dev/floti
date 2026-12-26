@@ -222,9 +222,9 @@ describe('AgentPage', () => {
       />
     )
     const marked = (cell: string, id: string): boolean =>
-      document.querySelector(`[data-agent-${cell}="${id}"]`)?.className.includes('border-danger') === true
+      document.querySelector(`[data-agent-${cell}="${id}"]`)?.getAttribute('aria-invalid') === 'true'
     expect([marked('effort', 'codex'), marked('effort', 'claude-code'), marked('model', 'codex')]).toEqual([true, false, false])
-    expect(document.querySelector('[data-agent-backends]')?.className).not.toContain('border-danger')
+    expect(document.querySelector('[data-agent-backends]')?.hasAttribute('data-invalid')).toBe(false)
 
     rerender(
       <AgentPage
@@ -255,7 +255,7 @@ describe('AgentPage', () => {
     expect(offered('claude-code')).toEqual(['', 'low', 'medium', 'high', 'xhigh', 'max'])
     expect(offered('codex')).toEqual(['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
     expect(cell('codex').value).toBe('ultra')
-    expect(cell('codex').className).not.toContain('border-danger')
+    expect(cell('codex').hasAttribute('aria-invalid')).toBe(false)
 
     const model = document.querySelector('[data-agent-model="codex"]') as HTMLInputElement
     fireEvent.change(model, { target: { value: 'gpt-6.3-mini' } })

@@ -1,8 +1,11 @@
 import type { JSX, ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { cn } from '../lib/cn'
+import { ROW_SELECTED } from '../lib/rows'
+import { Button } from './Button'
 import { Chip, type ChipTone } from './Chip'
-import { dialogInput, dialogLabel, primaryButton, secondaryButton } from './DialogParts'
+import { dialogInput, dialogLabel } from './DialogParts'
+import { IconButton } from './IconButton'
 import {
   AgentIcon,
   CopyIcon,
@@ -35,8 +38,6 @@ import {
 
 /** How many steps there are. */
 export const WALKTHROUGH_STEP_COUNT = 5
-
-const ghostButton = 'rounded-well px-2 py-1.5 text-secondary text-fg-muted transition-colors hover:text-fg'
 
 /** The column every step is drawn in, with its step label, progress and foot. */
 function StepFrame({
@@ -71,7 +72,7 @@ function StepFrame({
             <i
               key={index}
               data-walkthrough-progress={index < step ? 'done' : 'todo'}
-              className={cn('h-[2px] w-[22px] rounded-[1px]', index < step ? 'bg-accent' : 'bg-border-strong')}
+              className={cn('h-[2px] w-[22px] rounded-[1px]', index < step ? 'bg-fg' : 'bg-fill-strong')}
             />
           ))}
         </span>
@@ -79,12 +80,13 @@ function StepFrame({
       {hero}
       <h1
         id={`walkthrough-step-${String(step)}`}
-        className="mb-1.5 text-[20px] leading-[1.3] font-medium tracking-[-0.01em] text-fg"
+        className="mb-1.5 text-page text-fg"
       >
         {title}
       </h1>
       {lead !== undefined && <p className="mb-4 text-body text-fg-muted">{lead}</p>}
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      {/* The rows inside reach past the text by their own padding, which this gives them. */}
+      <div className="-mx-2.5 min-h-0 flex-1 overflow-y-auto px-2.5">{children}</div>
       <div className="mt-auto flex items-center gap-2 pt-4">{foot}</div>
     </section>
   )
@@ -116,32 +118,31 @@ function Foot({
   return (
     <>
       {onSkip !== undefined && (
-        <button type="button" data-walkthrough-skip onClick={onSkip} className={ghostButton}>
+        <Button kind="quiet" data-walkthrough-skip onClick={onSkip} className="-ml-2">
           {skip ?? 'Skip'}
-        </button>
+        </Button>
       )}
       <span className="flex-1" />
       {extra}
       {onBack !== undefined && (
-        <button type="button" data-walkthrough-back onClick={onBack} className={secondaryButton}>
+        <Button kind="quiet" data-walkthrough-back onClick={onBack}>
           Back
-        </button>
+        </Button>
       )}
-      <button
+      <Button
+        kind="main"
         ref={primaryRef}
-        type="button"
         data-walkthrough-continue
         disabled={!primaryReady}
         onClick={onPrimary}
-        className={cn(primaryButton(primaryReady), 'flex items-center gap-1.5')}
       >
         {primary}
-      </button>
+      </Button>
     </>
   )
 }
 
-/** A row of the raised list: an icon, a name over a mono line, and what is at its end. */
+/** A row of a list: an icon, a name over a mono line, and what is at its end. */
 function Row({
   icon,
   name,
@@ -157,9 +158,9 @@ function Row({
   children?: ReactNode
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <div {...rest} className="border-b border-border px-3 py-[9px] last:border-b-0">
+    <div {...rest} className="py-[9px]">
       <div className="flex items-center gap-2.5">
-        <span className="shrink-0 text-fg-subtle">{icon}</span>
+        <span className="shrink-0 text-fg-muted">{icon}</span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-control text-fg">{name}</span>
           {detail !== null && <span className="truncate font-mono text-meta text-fg-subtle">{detail}</span>}
@@ -172,10 +173,10 @@ function Row({
 }
 
 function Rows({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="overflow-hidden rounded-raised border border-border bg-surface-raised">{children}</div>
+  return <div>{children}</div>
 }
 
-/** One choice of a set, drawn as the design's option card with its radio. */
+/** One choice of a set, a row whose fill says it is the chosen one. */
 function Option({
   on,
   title,
@@ -198,23 +199,14 @@ function Option({
       aria-checked={on}
       onClick={onPick}
       className={cn(
-        'flex w-full items-start gap-2.5 rounded-raised border px-3 py-[9px] text-left transition-colors',
-        on ? 'border-accent bg-accent-soft' : 'border-border bg-surface-raised hover:bg-hover'
+        'flex w-full items-start rounded-field px-2.5 py-2 text-left transition-colors',
+        on ? ROW_SELECTED : 'hover:bg-fill-faint active:bg-fill'
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          'mt-[2px] grid size-3.5 shrink-0 place-items-center rounded-full border-[1.5px]',
-          on ? 'border-accent' : 'border-fg-subtle'
-        )}
-      >
-        {on && <span className="size-[7px] rounded-full bg-accent" />}
-      </span>
       <span className="flex min-w-0 flex-col">
         <span className="text-control text-fg">
           {title}
-          {marker !== undefined && <span className="ml-1.5 text-meta font-normal text-fg-subtle">{marker}</span>}
+          {marker !== undefined && <span className="ml-1.5 text-meta font-normal text-fg-muted">{marker}</span>}
         </span>
         {detail !== undefined && <span className="text-secondary text-fg-muted">{detail}</span>}
       </span>
@@ -228,7 +220,7 @@ function Problems({ problems }: { problems: readonly string[] }): JSX.Element | 
     <ul
       role="alert"
       data-walkthrough-problems
-      className="rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-secondary text-danger"
+      className="rounded-field bg-danger/11 px-3 py-2 text-secondary text-danger"
     >
       {problems.map((problem) => (
         <li key={problem}>{problem}</li>
@@ -326,20 +318,14 @@ function CommandLine({
     <div className="mt-2 ml-[24px] flex items-center gap-1.5">
       <code
         data-walkthrough-command
-        className="min-w-0 flex-1 truncate rounded-well border border-border bg-surface-sunken px-2.5 py-1.5 font-mono text-meta text-fg select-text"
+        className="min-w-0 flex-1 truncate rounded-raised bg-field px-2.5 py-1.5 font-mono text-meta text-fg select-text"
         title={text}
       >
         {text}
       </code>
-      <button
-        type="button"
-        aria-label={`Copy ${text}`}
-        data-walkthrough-copy
-        onClick={() => onCopy(text)}
-        className="grid size-[28px] shrink-0 place-items-center rounded-well border border-border-strong text-fg-muted transition-colors hover:bg-hover hover:text-fg"
-      >
-        <CopyIcon width={13} height={13} />
-      </button>
+      <IconButton label={`Copy ${text}`} size="sm" data-walkthrough-copy onClick={() => onCopy(text)}>
+        <CopyIcon width={14} height={14} />
+      </IconButton>
       {after}
     </div>
   )
@@ -378,29 +364,27 @@ export function AgentsStep({
   onContinue
 }: AgentsStepProps): JSX.Element {
   const locate = (agent: string): JSX.Element => (
-    <button
-      type="button"
+    <Button
+      size="sm"
       data-walkthrough-locate={agent}
       disabled={checking}
       onClick={() => onLocate(agent)}
-      className={cn(secondaryButton, 'h-[28px] shrink-0 px-2.5 py-0 disabled:opacity-50')}
     >
       Locate…
-    </button>
+    </Button>
   )
   const missing = agents !== null && agents.some(needsAFix)
   const checkAgain =
     missing || (agents === null && error !== null) ? (
-      <button
-        type="button"
+      <Button
+        kind="quiet"
+        icon={<RefreshIcon width={13} height={13} className={cn(checking && 'animate-spin')} />}
         data-walkthrough-check-again
         disabled={checking}
         onClick={onCheckAgain}
-        className={cn(secondaryButton, 'flex items-center gap-1.5 disabled:opacity-50')}
       >
-        <RefreshIcon width={13} height={13} className={cn(checking && 'animate-spin')} />
         Check again
-      </button>
+      </Button>
     ) : undefined
   return (
     <StepFrame
@@ -512,7 +496,7 @@ export function HostStep({
           />
         </Rows>
         <span className={dialogLabel}>When you quit Floti</span>
-        <div role="radiogroup" aria-label="When you quit Floti" className="grid gap-1.5">
+        <div role="radiogroup" aria-label="When you quit Floti" className="-mx-2.5 grid gap-px">
           {HOST_QUIT.map((option) => (
             <Option
               key={option.value}
@@ -543,15 +527,13 @@ export function HostStep({
         )}
         <div className="flex items-center gap-1.5">
           <span className="flex-1 text-meta text-fg-subtle">Run sessions on a server or another PC.</span>
-          <button
-            type="button"
+          <Button
+            icon={<PlusIcon width={13} height={13} />}
             data-walkthrough-add-host
             onClick={onAddHost}
-            className={cn(secondaryButton, 'flex items-center gap-1.5')}
           >
-            <PlusIcon width={13} height={13} />
             Add a host…
-          </button>
+          </Button>
         </div>
       </div>
     </StepFrame>
@@ -630,9 +612,9 @@ function PathField({
           aria-label={label}
           className={cn(dialogInput, 'min-w-0 flex-1 font-mono text-meta text-fg-muted')}
         />
-        <button type="button" onClick={onChoose} className={cn(secondaryButton, 'shrink-0')}>
+        <Button onClick={onChoose} className="h-[34px]">
           Choose…
-        </button>
+        </Button>
       </span>
     </label>
   )
@@ -658,7 +640,7 @@ export function WorkspaceStep(props: WorkspaceStepProps): JSX.Element {
       }
     >
       <div className="grid gap-3">
-        <div role="radiogroup" aria-label="A workspace" className="grid gap-1.5">
+        <div role="radiogroup" aria-label="A workspace" className="-mx-2.5 grid gap-px">
           {WORKSPACE_CHOICES.map((option) => (
             <Option
               key={option.value}
@@ -703,7 +685,7 @@ export function WorkspaceStep(props: WorkspaceStepProps): JSX.Element {
                     key={path}
                     data-walkthrough-scan-folder={path}
                     title={path}
-                    className="flex items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+                    className="flex items-center gap-2 py-1.5"
                   >
                     <FolderIcon width={13} height={13} className="shrink-0 text-fg-subtle" />
                     <span className="min-w-0 truncate font-mono text-meta text-fg-muted">{path}</span>
@@ -712,15 +694,13 @@ export function WorkspaceStep(props: WorkspaceStepProps): JSX.Element {
               </Rows>
             )}
             <span>
-              <button
-                type="button"
+              <Button
+                icon={<PlusIcon width={13} height={13} />}
                 data-walkthrough-add-folders
                 onClick={onAddFolders}
-                className={cn(secondaryButton, 'flex items-center gap-1.5')}
               >
-                <PlusIcon width={13} height={13} />
                 Choose…
-              </button>
+              </Button>
             </span>
           </div>
         )}
@@ -767,7 +747,7 @@ export function TourStep({ onSkip, onBack, onContinue }: TourStepProps): JSX.Ele
       <ul className="grid grid-cols-2 gap-x-3.5 gap-y-0.5">
         {TOUR.map((place) => (
           <li key={place.key} data-walkthrough-tour={place.key} className="flex items-start gap-2.5 py-[7px]">
-            <span className="mt-[2px] shrink-0 text-fg-subtle">{place.icon}</span>
+            <span className="mt-[2px] shrink-0 text-fg-muted">{place.icon}</span>
             <span className="flex min-w-0 flex-col">
               <span className="text-control text-fg">
                 {place.name}

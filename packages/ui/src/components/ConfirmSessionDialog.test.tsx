@@ -50,7 +50,7 @@ describe('ConfirmSessionDialog', () => {
     const folder = dialog.querySelector('[data-confirm-folder]')
     expect(folder?.textContent).toBe('C:\\work\\shop')
     expect(folder?.className).toContain('font-mono')
-    expect(folder?.className).toContain('text-[11.5px]')
+    expect(folder?.className).toContain('text-meta')
     expect(folder?.className).toContain('[overflow-wrap:anywhere]')
     expect(folder?.className).toContain('text-fg')
     expect(folder?.className).not.toContain('text-fg-muted')
@@ -121,7 +121,7 @@ describe('ConfirmSessionDialog', () => {
     expect(props.onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it('S16: a restart that ends no session confirms with the ordinary button, outlined in the accent, Cancel in focus', () => {
+  it('S16: a restart that ends no session confirms with the main button, Cancel in focus', () => {
     renderDialog({
       kind: 'restart-host',
       message: 'Restart this PC’s host on floti 2.4.1? No session ends.',
@@ -132,8 +132,7 @@ describe('ConfirmSessionDialog', () => {
     })
     const dialog = screen.getByRole('alertdialog', { name: 'Restart this PC’s host on floti 2.4.1? No session ends.' })
     const accept = within(dialog).getByRole('button', { name: 'Restart host' })
-    expect(accept.className).toContain('border-accent')
-    expect(accept.className).toContain('text-accent-text')
+    expect(accept.className).toContain('bg-main')
     expect(accept.className).not.toMatch(/danger/)
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
   })
@@ -149,9 +148,8 @@ describe('ConfirmSessionDialog', () => {
     })
     const dialog = screen.getByRole('alertdialog', { name: 'Restart this PC’s host on floti 2.4.1, ending 2 sessions?' })
     const accept = within(dialog).getByRole('button', { name: 'Restart host' })
-    expect(accept.className).toContain('border-danger/50')
-    expect(accept.className).toContain('text-danger')
-    expect(accept.className).not.toContain('border-accent')
+        expect(accept.className).toContain('text-danger')
+    expect(accept.className).not.toContain('bg-main')
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
   })
 
@@ -250,7 +248,7 @@ describe('ConfirmSessionDialog closing a parent', () => {
 })
 
 describe('ConfirmSessionDialog: the design’s layout', () => {
-  it('is one column with 10px between its parts, padded 16px 18px 14px, and has no rule above the buttons', () => {
+  it('is one column with one space between its parts, and has no rule above the buttons', () => {
     renderDialog({
       sessionNames: ['api-refactor', 'tests'],
       confirmLabel: 'End 2 sessions',
@@ -259,37 +257,33 @@ describe('ConfirmSessionDialog: the design’s layout', () => {
     })
     const dialog = screen.getByRole('alertdialog')
     const column = dialog.firstElementChild as HTMLElement
-    for (const cls of ['flex', 'flex-col', 'gap-[10px]', 'px-[18px]', 'pt-4', 'pb-[14px]']) {
+    for (const cls of ['flex', 'flex-col', 'gap-2.5']) {
       expect(column.className.split(/\s+/)).toContain(cls)
     }
     const title = dialog.querySelector('h2')!
-    expect(title.className).toContain('text-[14px]')
-    expect(title.className).toContain('leading-[1.4]')
+    expect(title.className).toContain('text-title')
     // The title is text only: no icon before it.
     expect(title.parentElement).toBe(column)
     expect(title.querySelector('svg')).toBeNull()
     const sentence = dialog.querySelector('p')!
-    expect(sentence.className).toContain('text-[12.5px]')
-    expect(sentence.className).toContain('leading-[1.5]')
-    // The sentence about the children that outlive it is 12px, fg-muted.
+    expect(sentence.className).toContain('text-body')
+    // The sentence about the children that outlive it is smaller, fg-muted.
     const outlivesLine = dialog.querySelector('[data-confirm-outlives]')!
-    expect(outlivesLine.className).toContain('text-[12px]')
+    expect(outlivesLine.className).toContain('text-secondary')
     expect(outlivesLine.className).toContain('text-fg-muted')
     // No margin of its own above the sentence, the list or the outlives line: the column's gap is the only space.
     for (const el of [sentence, dialog.querySelector('[data-confirm-children]')!, dialog.querySelector('[data-confirm-outlives]')!]) {
       expect(el.className).not.toMatch(/(^|\s)m[tb]-/)
     }
     const footer = dialog.querySelector('footer')!
-    expect(footer.className).toContain('mt-1')
     expect(footer.className).not.toContain('border-t')
   })
 
-  it('sets every button at 12px weight 500, and Cancel takes a 2px accent outline offset 2px on plain focus', () => {
+  it('draws every button as the shared control, and Cancel takes a 2px accent outline offset 2px on plain focus', () => {
     renderDialog({ keepLabel: 'Close tab, keep running', onKeep: vi.fn() })
     for (const name of ['Cancel', 'Close tab, keep running', 'End session']) {
       const button = screen.getByRole('button', { name })
-      expect(button.className).toContain('text-[12px]')
-      expect(button.className).toContain('font-medium')
+      expect(button.className).toContain('text-control')
     }
     const cancel = screen.getByRole('button', { name: 'Cancel' }).className.split(/\s+/)
     for (const cls of ['focus:outline-2', 'focus:outline-offset-2', 'focus:outline-accent']) {

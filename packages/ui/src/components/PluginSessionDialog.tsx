@@ -2,7 +2,8 @@ import type { JSX, ReactNode } from 'react'
 import { CLAUDE_CODE_BACKEND } from '@floti/core/types'
 import { useEffect, useRef } from 'react'
 import { cn } from '../lib/cn'
-import { DialogFooter, DialogHeader, DialogProblem, dialogLabel, primaryButton, secondaryButton } from './DialogParts'
+import { buttonClass } from './Button'
+import { DialogFooter, DialogHeader, DialogProblem, dialogLabel, primaryButton } from './DialogParts'
 import { TerminalIcon } from './icons'
 import { Overlay } from './Overlay'
 
@@ -105,7 +106,7 @@ export function PluginSessionDialog({
             <span className="text-body break-words text-fg">{name}</span>
           </Field>
           <Field label="First message" data="prompt">
-            <span className="block max-h-[120px] overflow-y-auto rounded-well border border-border bg-surface-sunken px-2.5 py-[7px] font-mono text-code break-words whitespace-pre-wrap text-fg">
+            <span className="block max-h-[120px] overflow-y-auto rounded-field bg-field px-2.5 py-2 font-mono text-code break-words whitespace-pre-wrap text-fg">
               {prompt}
             </span>
           </Field>
@@ -126,9 +127,7 @@ export function PluginSessionDialog({
           onClick={onCancel}
           // `:focus` rather than the global `:focus-visible`, for the reason
           // `ConfirmSessionDialog` gives: focus placed by script paints no ring.
-          // The hover wash rather than that dialog's accent border: beside an
-          // accent-outlined Start, an accent Cancel would read as a second Start.
-          className={cn(secondaryButton, 'focus:bg-hover focus:outline-none', busy && 'opacity-60')}
+          className={cn(buttonClass('quiet'), 'focus:outline-2 focus:outline-offset-2 focus:outline-accent')}
         >
           {spent ? 'Close' : 'Cancel'}
         </button>

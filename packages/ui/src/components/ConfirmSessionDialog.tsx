@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect, useRef } from 'react'
-import { cn } from '../lib/cn'
+import { Button } from './Button'
 import { ChildMarkIcon, type ChildMarkView } from './ChildMark'
 import { Overlay } from './Overlay'
 
@@ -95,7 +95,7 @@ function ChildList({ kind, items }: { kind: 'ends'; items: readonly ConfirmChild
         <li
           key={id}
           data-confirm-child={id}
-          className="flex h-[26px] items-center gap-2 rounded-raised bg-surface-raised px-2 text-body text-fg"
+          className="flex h-7 items-center gap-2 text-body text-fg"
         >
           <ChildMarkIcon mark={mark} />
           <span className="max-w-[45%] shrink-0 truncate" title={name}>
@@ -114,7 +114,7 @@ function ChildList({ kind, items }: { kind: 'ends'; items: readonly ConfirmChild
         </li>
       ))}
       {rest > 0 && (
-        <li className="px-2 text-meta text-fg-subtle">
+        <li className="text-meta text-fg-subtle">
           and {rest} more session{rest === 1 ? '' : 's'}
         </li>
       )}
@@ -182,8 +182,8 @@ export function ConfirmSessionDialog({
     >
       {/* The design's dialog: one column, 10px between the title, the sentence,
           the list and the buttons, with no rule above the buttons. */}
-      <div className="flex flex-col gap-[10px] px-[18px] pt-4 pb-[14px]">
-        <h2 className="text-[14px] leading-[1.4] font-medium text-fg">{message}</h2>
+      <div className="flex flex-col gap-2.5 px-[22px] pt-5 pb-[18px]">
+        <h2 className="text-title text-fg">{message}</h2>
 
         {detail !== null && (
           <p className="text-body text-fg-muted">
@@ -199,7 +199,7 @@ export function ConfirmSessionDialog({
         )}
 
         {list && (
-          <ul className="space-y-0.5 rounded-raised border border-border bg-surface-raised px-3 py-2">
+          <ul className="space-y-0.5">
             {listed.map((name) => (
               <li key={name} className="truncate font-mono text-meta text-fg-muted" title={name}>
                 {name}
@@ -213,56 +213,33 @@ export function ConfirmSessionDialog({
           </ul>
         )}
 
-        <footer className="mt-1 flex shrink-0 items-center justify-end gap-[6px]">
-          <button
+        <footer className="mt-2 flex shrink-0 items-center justify-end gap-2">
+          <Button
+            kind="quiet"
             ref={cancelRef}
-            type="button"
             data-confirm-cancel
             onClick={onCancel}
-            className={cn(
-              'rounded-well border border-border-strong px-3 py-1 text-label text-fg',
-              'transition-colors hover:bg-hover',
-              // `:focus`, not the global `:focus-visible`. Focus is placed here
-              // by script when the dialog opens, and Chromium does not count
-              // that as visible focus - so the ring the rest of the app gets
-              // for free never paints, and the one button Enter would press
-              // looks no different from the one it would not. The indication is
-              // the design's: a 2px accent outline, 2px off the button, and
-              // the global ring is replaced so tabbing here matches opening.
-              'focus:outline-2 focus:outline-offset-2 focus:outline-accent'
-            )}
+            // `:focus`, not the global `:focus-visible`: focus is placed here by
+            // script when the dialog opens, Chromium does not count that as visible
+            // focus, and the button Enter would press has to look like it.
+            className="focus:outline-2 focus:outline-offset-2 focus:outline-accent"
           >
             Cancel
-          </button>
+          </Button>
           {keepLabel !== undefined && onKeep !== undefined && (
-            // Not destructive: the sessions go on running. A plain bordered
-            // button beside Cancel, and never the default.
-            <button
-              type="button"
+            // Not destructive: the sessions go on running. An ordinary button
+            // beside Cancel, and never the default.
+            <Button
               data-confirm-keep
               onClick={onKeep}
-              className="rounded-well border border-border-strong px-3 py-1 text-label text-fg transition-colors hover:bg-hover"
             >
               {keepLabel}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            data-confirm-accept={confirmTone}
-            onClick={onConfirm}
-            className={cn(
-              'rounded-well border px-3 py-1 text-label transition-colors',
-              // Danger is carried by the text and the hover wash, not by a
-              // solid fill: the accent never solid-fills anything and neither
-              // does this (DESIGN.md). An answer that ends nothing is the
-              // primary button, outlined in the accent.
-              confirmTone === 'danger'
-                ? 'border-danger/50 text-danger hover:bg-danger/10'
-                : 'border-accent text-accent-text hover:bg-accent-soft'
-            )}
-          >
+          {/* An answer that ends nothing is the main button. */}
+          <Button kind={confirmTone === 'danger' ? 'danger' : 'main'} data-confirm-accept={confirmTone} onClick={onConfirm}>
             {confirmLabel}
-          </button>
+          </Button>
         </footer>
       </div>
     </Overlay>

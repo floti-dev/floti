@@ -207,7 +207,7 @@ export function StartupSteps({ step }: StartupStepsProps): JSX.Element {
       className="grid h-full place-items-center rounded-island border border-border bg-surface px-8"
     >
       <div role="status" aria-label="Starting Floti" className="w-full max-w-xs">
-        <p className="mb-3 text-label text-fg-subtle uppercase">Starting Floti</p>
+        <p className="mb-3 text-label text-fg-muted">Starting Floti</p>
         <ol className="flex flex-col gap-2.5">
           {rows.map((row) => (
             <li

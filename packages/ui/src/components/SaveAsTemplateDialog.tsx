@@ -3,8 +3,11 @@ import { useState } from 'react'
 import type { FolderTemplateKind, FolderTemplatePreview } from '@floti/core'
 import { cn } from '../lib/cn'
 import { formatBytes } from '../lib/time'
+import { Button } from './Button'
 import { Checkbox } from './Checkbox'
-import { CloseIcon, SparkIcon } from './icons'
+import { DialogFooter, DialogHeader } from './DialogParts'
+import { FIELD, FIELD_LABEL } from './Field'
+import { SparkIcon } from './icons'
 import { Overlay } from './Overlay'
 
 /**
@@ -113,22 +116,11 @@ export function SaveAsTemplateDialog({
       className="max-w-[560px]"
       onDismiss={onCancel}
     >
-      <header className="flex shrink-0 items-center gap-[9px] px-[22px] pt-[18px]">
-        <SparkIcon width={13} height={13} className="shrink-0 text-accent" />
-        <h2 className="text-[15px] font-medium tracking-tight text-fg">
-          {kind === 'workspace' ? 'Save as template' : 'Import a folder as a template'}
-        </h2>
-        <span className="flex-1" />
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-label="Close"
-          title="Close"
-          className="grid size-6 shrink-0 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CloseIcon width={12} height={12} />
-        </button>
-      </header>
+      <DialogHeader
+        icon={<SparkIcon width={14} height={14} />}
+        title={kind === 'workspace' ? 'Save as template' : 'Import a folder as a template'}
+        onClose={onCancel}
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
         <p className="text-meta leading-[1.5] text-fg-muted">
@@ -151,14 +143,13 @@ export function SaveAsTemplateDialog({
               className={cn(INPUT, 'min-w-0 flex-1 font-mono text-meta text-fg-muted')}
             />
             {onChooseDir !== undefined && (
-              <button
-                type="button"
+              <Button
                 data-save-template-choose
                 onClick={onChooseDir}
-                className="h-[30px] shrink-0 rounded-well border border-border-strong px-2.5 text-secondary text-fg transition-colors hover:bg-hover"
+                className="h-[34px]"
               >
                 Choose…
-              </button>
+              </Button>
             )}
           </span>
         </label>
@@ -210,7 +201,7 @@ export function SaveAsTemplateDialog({
             </p>
           </div>
 
-          <div className="rounded-raised border border-border bg-surface-sunken px-1.5 py-1.5">
+          <div className="-mx-1.5">
             {preview === null ? (
               <p className="px-1.5 py-1 text-meta text-fg-subtle">Reading the folder…</p>
             ) : entries.length === 0 ? (
@@ -227,7 +218,7 @@ export function SaveAsTemplateDialog({
                         data-save-template-entry-on={String(on && !locked)}
                         className={cn(
                           'flex items-center gap-2 rounded-raised px-1.5 py-1 transition-colors',
-                          locked ? 'cursor-default' : 'cursor-pointer hover:bg-hover'
+                          locked ? 'cursor-default' : 'cursor-pointer hover:bg-fill-faint'
                         )}
                       >
                         {locked ? (
@@ -236,7 +227,7 @@ export function SaveAsTemplateDialog({
                           // shown, and nothing is offered that will not happen.
                           <span
                             aria-hidden
-                            className="grid size-4 shrink-0 place-items-center rounded-raised border-[1.5px] border-border-strong"
+                            className="size-4 shrink-0 rounded-mark border-[1.5px] border-off"
                           />
                         ) : (
                           <Checkbox
@@ -290,7 +281,7 @@ export function SaveAsTemplateDialog({
           <ul
             role="alert"
             data-save-template-problems
-            className="mt-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-secondary text-danger"
+            className="mt-4 rounded-field bg-danger/11 px-3 py-2 text-secondary text-danger"
           >
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -299,41 +290,23 @@ export function SaveAsTemplateDialog({
         )}
       </div>
 
-      <footer className="mx-[22px] flex shrink-0 items-center gap-2 border-t border-border py-3.5">
-        <span className="flex-1" />
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-well border border-border-strong px-3.5 py-1.5 text-secondary text-fg transition-colors hover:bg-hover"
-        >
+      <DialogFooter>
+        <Button kind="quiet" onClick={onCancel}>
           Cancel
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          kind="main"
           data-save-template-confirm
           disabled={!ready}
-          onClick={() =>
-            onSave({ name: name.trim(), label, description, include: chosen })
-          }
-          className={cn(
-            'rounded-well border px-3.5 py-1.5 text-label transition-colors',
-            ready
-              ? 'border-accent text-accent-text hover:bg-accent-soft'
-              : 'cursor-default border-border text-fg-subtle opacity-60'
-          )}
+          onClick={() => onSave({ name: name.trim(), label, description, include: chosen })}
         >
           {busy ? 'Copying…' : 'Create template'}
-        </button>
-      </footer>
+        </Button>
+      </DialogFooter>
     </Overlay>
   )
 }
 
-/** The sunken-well field, matching `ProfileEditor`'s `inputClass`. */
-const INPUT = cn(
-  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-body',
-  'text-fg placeholder:text-fg-subtle select-text',
-  'transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
-)
+const INPUT = FIELD
 
-const LABEL = 'block text-label text-fg-subtle uppercase'
+const LABEL = FIELD_LABEL

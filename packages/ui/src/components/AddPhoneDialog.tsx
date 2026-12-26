@@ -1,7 +1,8 @@
 import type { JSX } from 'react'
 import { settingEntry } from '@floti/core/types'
 import { COPY_REFUSED, useCopyFeedback } from '../lib/copyFeedback'
-import { DialogFooter, DialogHeader, DialogProblem, primaryButton, secondaryButton } from './DialogParts'
+import { buttonClass } from './Button'
+import { DialogFooter, DialogHeader, DialogProblem, primaryButton } from './DialogParts'
 import { CheckIcon, PhoneIcon } from './icons'
 import { Overlay } from './Overlay'
 
@@ -73,15 +74,15 @@ export function AddPhoneDialog({
             Done
           </button>
         ) : code !== null ? (
-          <button type="button" data-add-phone-copy onClick={pressCopy} className={secondaryButton}>
+          <button type="button" data-add-phone-copy onClick={pressCopy} className={primaryButton(true)}>
             {copy === 'copied' ? 'Copied' : 'Copy code'}
           </button>
         ) : problem !== null ? (
-          <button type="button" onClick={onRetry} className={secondaryButton}>
+          <button type="button" onClick={onRetry} className={primaryButton(true)}>
             Try again
           </button>
         ) : (
-          <button type="button" onClick={onClose} className={secondaryButton}>
+          <button type="button" onClick={onClose} className={buttonClass('quiet')}>
             Cancel
           </button>
         )}
