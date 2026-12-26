@@ -1685,17 +1685,11 @@ async fn a_terminal_is_listed_with_what_its_program_reports_until_that_program_e
     let shell = run_in(&agent, &folder).await;
 
     // A program of the shell's own name, as a script run in another of it is.
-    desk.type_into(2, b"/child\r").await;
-    let child = || {
-        let runs = agent.records();
-        let run = runs.iter().find(|run| run.pid == shell)?;
-        run.children.first().copied()
-    };
-    until("the shell runs a program", || child().is_some()).await;
+    // Entered together, as a line that starts what reports.
     // ESC ] 7501 ; state=working:progress=40 BEL
     desk.type_into(
         2,
-        b"/print 1b5d373530313b73746174653d776f726b696e673a70726f67726573733d343007\r",
+        b"/child\r/print 1b5d373530313b73746174653d776f726b696e673a70726f67726573733d343007\r",
     )
     .await;
     let working = desk
@@ -1707,8 +1701,10 @@ async fn a_terminal_is_listed_with_what_its_program_reports_until_that_program_e
     assert_eq!(report.activity, SessionActivity::Busy);
     assert_eq!(report.progress, Some(40));
 
+    let runs = agent.records();
+    let run = runs.iter().find(|run| run.pid == shell).unwrap();
     NativeTree
-        .end_tree(child().unwrap(), Ending::Forced)
+        .end_tree(run.children[0], Ending::Forced)
         .unwrap();
     let left = desk
         .event_on::<Vec<PlainTerminal>>(1, "no report", |list| {

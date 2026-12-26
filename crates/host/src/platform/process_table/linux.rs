@@ -35,6 +35,38 @@ impl ProcessTable for Native {
     fn listening(&self) -> Result<Vec<PortRow>> {
         read_listening(Path::new(PROC)).map_err(|err| Error::io("list the listening sockets", err))
     }
+
+    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+        let stat = std::fs::read_to_string(Path::new(PROC).join(pid.to_string()).join("stat"));
+        // SAFETY: sysconf reads a limit.
+        let ticks_per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        let after_boot = parse_start(&stat.ok()?)?
+            .checked_mul(1000)?
+            .checked_div(u64::try_from(ticks_per_second).ok()?)?;
+        let ago = since_boot_ms()?.saturating_sub(after_boot);
+        super::now_ms().checked_sub(ago)
+    }
+}
+
+/// The milliseconds since the machine started, which processes' starts are
+/// counted on.
+fn since_boot_ms() -> Option<u64> {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the call writes one timespec.
+    let read = unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &raw mut now) };
+    let seconds = u64::try_from(now.tv_sec).ok()?;
+    let nanos = u64::try_from(now.tv_nsec).ok()?;
+    (read == 0).then_some(seconds * 1000 + nanos / 1_000_000)
+}
+
+/// When the process in a `stat` line started, in clock ticks since the
+/// machine did: the line's 22nd field, the 20th after the name.
+fn parse_start(line: &str) -> Option<u64> {
+    let close = line.rfind(')')?;
+    line[close + 1..].split_whitespace().nth(19)?.parse().ok()
 }
 
 /// The pids `proc` lists.
@@ -210,6 +242,13 @@ mod tests {
             Some((901, 1, "tmux: server (1)".to_owned()))
         );
         assert_eq!(parse_stat("garbage"), None);
+    }
+
+    #[test]
+    fn a_stat_line_says_when_its_process_started() {
+        let line = "901 (a (1) b) S 1 901 901 0 -1 4194624 1 2 3 4 5 6 7 8 20 0 1 0 77123 9 9";
+        assert_eq!(parse_start(line), Some(77_123));
+        assert_eq!(parse_start(STAT_PLAIN), None);
     }
 
     #[test]

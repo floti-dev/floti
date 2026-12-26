@@ -107,6 +107,14 @@ pub trait ProcessTable: Send + Sync {
         let _ = pid;
         None
     }
+
+    /// When process `pid` started, in milliseconds since the epoch, as near
+    /// as the OS keeps it, or `None` once it has ended or where the OS will
+    /// not say.
+    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+        let _ = pid;
+        None
+    }
 }
 
 /// One pass over `table`: both halves, each Unknown when its query failed,

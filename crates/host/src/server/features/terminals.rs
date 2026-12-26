@@ -12,7 +12,8 @@
 //! What a program reports about itself (OSC 7501) is listed while that program
 //! runs. A shell back at its prompt says nothing, so the program's process is
 //! what tells: a report is listed once a look has found who made it
-//! ([`Reports`]), and let go once they have ended.
+//! ([`Reports`]), and let go once they have ended. A report nobody is found
+//! for is looked for as it comes, while its program is most likely there.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -25,7 +26,7 @@ use tokio::time::MissedTickBehavior;
 use crate::platform::process_table::{ProcessRow, ProcessTable};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
-use crate::session::{ClientId, Described};
+use crate::session::{ClientId, Described, Heard};
 
 /// How often what runs in the terminals is looked at.
 const POLL: Duration = Duration::from_secs(2);
@@ -41,6 +42,14 @@ const APART: Duration = Duration::from_millis(200);
 /// Git's `bash.exe` starts another.
 const SAME_SHELL_DEPTH: usize = 4;
 
+/// How near a program's start is known: Linux counts it in hundredths of a
+/// second.
+const START_WITHIN_MS: u64 = 20;
+
+/// How long a report may take from its program to the host. One read sooner
+/// than this after a program started may be of the program before it.
+const ON_ITS_WAY_MS: u64 = 250;
+
 /// What each terminal's shell runs, by terminal: none where that is not known.
 type Running = HashMap<u64, Programs>;
 
@@ -51,10 +60,32 @@ struct Programs {
     names: Vec<String>,
     /// Their processes. A script run by a shell of the same name is one here,
     /// though it is not among the names.
-    pids: Vec<u32>,
-    /// Processes in the terminal whose parent has gone, so nothing says which
-    /// of them started which, or whether the shell did.
-    strays: Vec<u32>,
+    processes: Vec<Program>,
+}
+
+/// One process in a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Program {
+    pid: u32,
+    /// When it started, in milliseconds since the epoch, where the OS says.
+    started_ms: Option<u64>,
+    /// Whether its parent has gone, so nothing says which of the strays
+    /// started which, or whether the shell did.
+    stray: bool,
+}
+
+impl Program {
+    /// Whether it is one of `programs`, and not a later one under its id. Its
+    /// start may read a little apart from one look to the next.
+    fn is_in(&self, programs: &[Self]) -> bool {
+        programs.iter().any(|other| {
+            other.pid == self.pid
+                && match (self.started_ms, other.started_ms) {
+                    (Some(one), Some(another)) => one.abs_diff(another) <= START_WITHIN_MS,
+                    _ => true,
+                }
+        })
+    }
 }
 
 pub(super) struct TerminalList {
@@ -178,27 +209,115 @@ fn listed(terminals: Vec<Described>, running: &Running, reports: &Reports) -> Ve
         .collect()
 }
 
-/// Whose each terminal's report is: a report names no process, so it is taken
-/// for the program the shell started last, which has the terminal, and not
-/// for one that has run beside it for longer. Where that one is a stray, it is
-/// taken for all of them ([`Programs::strays`]).
+/// Whose each terminal's report is. A report names no process, so it is told
+/// by when each program started and when a line was last entered in the
+/// terminal, as a line is what starts one ([`Holding::made_by`]). Where that
+/// does not tell, the report is nobody's and is let go: a state not shown is
+/// better than a wrong one.
 #[derive(Default)]
 struct Reports {
-    /// How many looks there have been.
-    looks: u64,
     by_terminal: HashMap<u64, Holding>,
 }
 
 #[derive(Default)]
 struct Holding {
-    /// The look each program still running was first seen at, by process.
-    seen: HashMap<u32, u64>,
+    /// What ran at the last look.
+    ran: Vec<Program>,
     /// [`Described::heard`] at the last look.
-    heard: Option<u64>,
+    heard: Option<Heard>,
     /// What was reported then.
     activity: Option<SessionActivity>,
     /// The programs the report stands with. It goes with the last of them.
-    holders: Vec<u32>,
+    holders: Vec<Program>,
+    /// The line after which a report came with nothing running that the line
+    /// can have started, by [`Heard::entered_ms`].
+    alone_since: Option<u64>,
+    /// The last look could not be made, so nothing is shown.
+    unread: bool,
+}
+
+impl Holding {
+    /// The programs of `running` that made the report `heard`, or none where
+    /// that cannot be told.
+    ///
+    /// One that started after the report was read never did. Of the others it
+    /// is, in this order:
+    /// 1. the last started since a line was entered;
+    /// 2. the one that made those before, while it runs;
+    /// 3. the last started, once a report before this one came after the same
+    ///    line with nothing else there. The first such may be of a program
+    ///    that came and went unseen beside it.
+    ///
+    /// Nobody made it where a program that ended since the last look may have.
+    /// Of strays it is all there are to choose from, as the last may be a step
+    /// of another.
+    fn made_by(&self, heard: Heard, running: &[Program]) -> Vec<Program> {
+        let before = |program: &Program| program.started_ms.is_some_and(|at| at <= heard.at_ms);
+        let since_the_line = |program: &Program| {
+            program
+                .started_ms
+                .is_some_and(|at| at + START_WITHIN_MS >= heard.entered_ms)
+        };
+        let there: Vec<Program> = running.iter().copied().filter(before).collect();
+        let held = there.iter().filter(|each| each.is_in(&self.holders));
+        let new: Vec<Program> = there.iter().copied().filter(since_the_line).collect();
+        let among: Vec<Program> = if !new.is_empty() {
+            // A line entered while a script waits for the user is its answer.
+            let answered = self.activity == Some(SessionActivity::Waiting);
+            let asked = held.filter(|each| answered && each.stray && !each.is_in(&new));
+            new.iter().chain(asked).copied().collect()
+        } else if held.clone().next().is_some() {
+            held.copied().collect()
+        } else if self.alone_since == Some(heard.entered_ms) {
+            there
+        } else {
+            return Vec::new();
+        };
+        let Some(last) = among
+            .iter()
+            .max_by_key(|each| (each.started_ms, !each.stray))
+            .copied()
+        else {
+            return Vec::new();
+        };
+        let makers: Vec<Program> = if last.stray {
+            among.into_iter().filter(|each| each.stray).collect()
+        } else {
+            vec![last]
+        };
+        let first_ms = makers.iter().filter_map(|each| each.started_ms).min();
+        let may_have_made_it = |ended: &Program| match (ended.started_ms, first_ms) {
+            (Some(at), _) if at > heard.at_ms => false,
+            // A step of the script that still runs.
+            (Some(at), Some(first)) if at >= first => !(ended.stray && last.stray),
+            (Some(_), Some(first)) => first + ON_ITS_WAY_MS > heard.at_ms,
+            _ => true,
+        };
+        let mut ended = self.ran.iter().filter(|each| !each.is_in(running));
+        if ended.any(may_have_made_it) {
+            return Vec::new();
+        }
+        makers
+    }
+
+    /// Takes in what `running` found with the last report `heard`.
+    fn look(&mut self, heard: Heard, running: &[Program]) {
+        if self.heard == Some(heard) {
+            self.holders.retain(|each| each.is_in(running));
+        } else {
+            self.holders = self.made_by(heard, running);
+            let may_have_started = |each: &Program| {
+                each.started_ms
+                    .is_none_or(|at| at + START_WITHIN_MS >= heard.entered_ms)
+            };
+            if !running.iter().any(may_have_started) {
+                self.alone_since = Some(heard.entered_ms);
+            }
+        }
+        self.heard = Some(heard);
+        self.ran = running.to_vec();
+        self.unread = false;
+    }
 }
 
 impl Reports {
@@ -223,9 +342,7 @@ impl Reports {
 
     /// Takes in what `running` found, and answers the terminals whose report
     /// is over, each with the [`Described::heard`] it is over as of.
-    fn look(&mut self, now: &[Described], running: &Running) -> Vec<(u64, u64)> {
-        self.looks += 1;
-        let look = self.looks;
+    fn look(&mut self, now: &[Described], running: &Running) -> Vec<(u64, Heard)> {
         self.by_terminal
             .retain(|id, _| now.iter().any(|each| each.terminal.id == *id));
         let mut over = Vec::new();
@@ -234,34 +351,12 @@ impl Reports {
         } in now
         {
             let holding = self.by_terminal.entry(terminal.id).or_default();
-            let Some(Programs { pids, strays, .. }) = running.get(&terminal.id) else {
-                // Could not look: nothing is shown, and nothing is over. The
-                // next look finds who made it anew.
-                holding.heard = None;
-                holding.holders.clear();
+            let Some(programs) = running.get(&terminal.id) else {
+                // Nothing is over, and the next look goes on from the last.
+                holding.unread = true;
                 continue;
             };
-            let runs = |pid: &u32| pids.contains(pid) || strays.contains(pid);
-            holding.seen.retain(|pid, _| runs(pid));
-            for pid in pids.iter().chain(strays) {
-                holding.seen.entry(*pid).or_insert(look);
-            }
-            if holding.heard != Some(*heard) {
-                let last = holding.seen.values().max().copied();
-                holding.holders = holding
-                    .seen
-                    .iter()
-                    .filter(|(_, seen)| Some(**seen) == last)
-                    .map(|(pid, _)| *pid)
-                    .collect();
-                // The last may be a step of a script that is a stray too.
-                if holding.holders.iter().all(|pid| strays.contains(pid)) {
-                    holding.holders.clone_from(strays);
-                }
-            } else {
-                holding.holders.retain(runs);
-            }
-            holding.heard = Some(*heard);
+            holding.look(*heard, &programs.processes);
             holding.activity = terminal.report.as_ref().map(|report| report.activity);
             if terminal.report.is_some() && holding.holders.is_empty() {
                 over.push((terminal.id, *heard));
@@ -275,7 +370,7 @@ impl Reports {
     fn held(&self, id: u64) -> bool {
         self.by_terminal
             .get(&id)
-            .is_some_and(|holding| !holding.holders.is_empty())
+            .is_some_and(|holding| !holding.unread && !holding.holders.is_empty())
     }
 }
 
@@ -325,7 +420,11 @@ async fn look_at(terminals: &[Described], table: &Arc<dyn ProcessTable>) -> Runn
                 .into_iter()
                 .filter_map(|(id, pid)| {
                     let mut programs = programs_of(pid, &rows)?;
-                    programs.strays = strays_of(pid, &rows, |pid| table.console(pid));
+                    let strays = strays_of(pid, &rows, |pid| table.console(pid));
+                    programs.processes.extend(strays);
+                    for program in &mut programs.processes {
+                        program.started_ms = table.started_at_ms(program.pid);
+                    }
                     Some((id, programs))
                 })
                 .collect(),
@@ -360,18 +459,22 @@ fn programs_of(shell: u32, rows: &[ProcessRow]) -> Option<Programs> {
                 _ => true,
             }
     };
-    let pids = children_of(innermost(shell, rows, same_run), rows)
-        .map(|row| row.pid)
+    let processes = children_of(innermost(shell, rows, same_run), rows)
+        .map(|row| Program {
+            pid: row.pid,
+            started_ms: None,
+            stray: false,
+        })
         .collect();
-    Some(Programs {
-        names,
-        pids,
-        strays: Vec::new(),
-    })
+    Some(Programs { names, processes })
 }
 
 /// The processes with no parent left that run in the `console` of `shell`.
-fn strays_of(shell: u32, rows: &[ProcessRow], console: impl Fn(u32) -> Option<u32>) -> Vec<u32> {
+fn strays_of(
+    shell: u32,
+    rows: &[ProcessRow],
+    console: impl Fn(u32) -> Option<u32>,
+) -> Vec<Program> {
     let Some(own) = console(shell) else {
         return Vec::new();
     };
@@ -380,6 +483,11 @@ fn strays_of(shell: u32, rows: &[ProcessRow], console: impl Fn(u32) -> Option<u3
         .filter(|row| row.parent_pid == 0 || !there.contains(&row.parent_pid))
         .map(|row| row.pid)
         .filter(|pid| *pid != shell && *pid != own && console(*pid) == Some(own))
+        .map(|pid| Program {
+            pid,
+            started_ms: None,
+            stray: true,
+        })
         .collect()
 }
 
@@ -452,14 +560,24 @@ mod tests {
             },
             pid: 10,
             written,
-            heard: 0,
+            heard: Heard::default(),
         }
     }
 
-    /// Terminal 1 once `heard` reports were read, the last of them `activity`.
-    fn reporting(heard: u64, activity: SessionActivity) -> [Described; 1] {
+    /// Terminal 1 once `count` reports were read, the last of them `activity`,
+    /// at `at_ms`, with a line last entered at `entered_ms`.
+    fn reporting(
+        count: u64,
+        activity: SessionActivity,
+        entered_ms: u64,
+        at_ms: u64,
+    ) -> [Described; 1] {
         let mut described = described(1, 0);
-        described.heard = heard;
+        described.heard = Heard {
+            count,
+            at_ms,
+            entered_ms,
+        };
         described.terminal.report = Some(TerminalReport {
             activity,
             progress: None,
@@ -470,23 +588,38 @@ mod tests {
         [described]
     }
 
-    /// Terminal 1's shell running `pids`.
-    fn runs(pids: &[u32]) -> Running {
+    /// Terminal 1's shell running `started`, each a process and when it
+    /// started, with `strays` in its terminal.
+    fn runs_beside(started: &[(u32, u64)], strays: &[(u32, u64)]) -> Running {
+        let program = |stray| {
+            move |(pid, at): &(u32, u64)| Program {
+                pid: *pid,
+                started_ms: Some(*at),
+                stray,
+            }
+        };
+        let of_the_shell = started.iter().map(program(false));
+        let processes = of_the_shell
+            .chain(strays.iter().map(program(true)))
+            .collect();
         Running::from([(
             1,
             Programs {
                 names: Vec::new(),
-                pids: pids.to_vec(),
-                strays: Vec::new(),
+                processes,
             },
         )])
     }
 
-    /// Terminal 1's shell running `pids`, with `strays` in its terminal.
-    fn runs_beside(pids: &[u32], strays: &[u32]) -> Running {
-        let mut running = runs(pids);
-        running.get_mut(&1).unwrap().strays = strays.to_vec();
-        running
+    fn runs(started: &[(u32, u64)]) -> Running {
+        runs_beside(started, &[])
+    }
+
+    /// What is over once `now` is looked at with `running`.
+    fn over(reports: &mut Reports, now: &[Described], running: &Running) -> bool {
+        let over = reports.look(now, running);
+        assert!(over.iter().all(|each| *each == (1, now[0].heard)));
+        !over.is_empty()
     }
 
     fn names(shell: u32, rows: &[ProcessRow]) -> Option<Vec<String>> {
@@ -538,7 +671,10 @@ mod tests {
             row(11, 10, "bash.exe"),
             r"C:\Program Files\Git\usr\bin\bash.exe",
         );
-        let pids = |rows: &[ProcessRow]| programs_of(10, rows).unwrap().pids;
+        let pids = |rows: &[ProcessRow]| -> Vec<u32> {
+            let programs = programs_of(10, rows).unwrap().processes;
+            programs.iter().map(|program| program.pid).collect()
+        };
         let mut rows = vec![shell, inner];
         assert_eq!(pids(&rows), [0; 0], "one shell, started again");
         rows.push(with_line(row(12, 11, "bash.exe"), "bash build.sh"));
@@ -556,60 +692,165 @@ mod tests {
     fn a_report_is_listed_while_the_program_that_made_it_runs() {
         use SessionActivity::{Busy, Error, Waiting};
         let mut reports = Reports::default();
-        let first = reporting(1, Busy);
+        let build = runs(&[(20, 1_010)]);
+        let first = reporting(1, Busy, 1_000, 2_000);
         assert!(reports.unsettled(&first), "nobody has been found yet");
         assert!(!reports.held(1));
-        assert_eq!(reports.look(&first, &runs(&[20])), []);
+        assert!(!over(&mut reports, &first, &build));
         assert!(reports.held(1));
         // Progress is no reason to read the machine; another state is.
-        assert!(!reports.unsettled(&reporting(2, Busy)));
-        assert!(reports.unsettled(&reporting(2, Waiting)));
+        assert!(!reports.unsettled(&reporting(2, Busy, 1_000, 2_100)));
+        assert!(reports.unsettled(&reporting(2, Waiting, 1_000, 2_100)));
         // It ends, with another started since that has said nothing.
-        assert_eq!(reports.look(&first, &runs(&[21])), [(1, 1)]);
+        let next = runs(&[(21, 3_000)]);
+        assert!(over(&mut reports, &first, &next));
         assert!(!reports.held(1));
         // That one reports too, the very same.
-        assert!(reports.unsettled(&reporting(2, Busy)));
-        assert_eq!(reports.look(&reporting(2, Busy), &runs(&[21])), []);
+        let second = reporting(2, Busy, 1_000, 3_100);
+        assert!(reports.unsettled(&second));
+        assert!(!over(&mut reports, &second, &next));
         assert!(reports.held(1));
         // One written with nothing running is nobody's.
-        assert_eq!(reports.look(&reporting(3, Error), &runs(&[])), [(1, 3)]);
+        let last = reporting(3, Error, 1_000, 5_000);
+        assert!(over(&mut reports, &last, &runs(&[])));
         assert!(!reports.held(1));
     }
 
     #[test]
-    fn a_report_is_not_held_by_a_program_that_ran_before_it() {
+    fn a_last_report_is_not_passed_to_what_started_after_it() {
+        use SessionActivity::{Busy, Error};
+        // `build && server`, the build seen before it ended.
+        let mut reports = Reports::default();
+        let working = reporting(1, Busy, 1_000, 2_000);
+        reports.look(&working, &runs(&[(20, 1_010)]));
+        let failed = reporting(2, Error, 1_000, 4_000);
+        let server = runs(&[(21, 4_020)]);
+        assert!(over(&mut reports, &failed, &server));
+        // Read late, once the server had started.
+        let mut reports = Reports::default();
+        reports.look(&working, &runs(&[(20, 1_010)]));
+        let late = reporting(2, Error, 1_000, 4_050);
+        assert!(over(&mut reports, &late, &server));
+        // What the server reports later is its own.
+        let own = reporting(3, Busy, 1_000, 9_000);
+        assert!(!over(&mut reports, &own, &server));
+        assert!(reports.held(1));
+        // The build came and went unseen.
+        let mut reports = Reports::default();
+        assert!(over(&mut reports, &failed, &server));
+    }
+
+    #[test]
+    fn a_last_report_is_not_passed_to_what_ran_before_it() {
+        use SessionActivity::{Busy, Waiting};
+        // A server in the background, and a script beside it.
+        let server = runs(&[(30, 1_010)]);
+        let both = runs(&[(30, 1_010), (31, 5_010)]);
+        let working = reporting(1, Busy, 5_000, 6_000);
+        let blocked = reporting(2, Waiting, 5_000, 8_000);
+        let mut reports = Reports::default();
+        reports.look(&working, &both);
+        assert!(reports.held(1));
+        assert!(over(&mut reports, &blocked, &server), "as it ended");
+        // The same where the server had reported before.
+        let mut reports = Reports::default();
+        reports.look(&reporting(1, Busy, 1_000, 2_000), &server);
+        assert!(reports.held(1));
+        reports.look(&reporting(1, Busy, 1_000, 2_000), &both);
+        assert!(over(&mut reports, &blocked, &server));
+        // The script came and went unseen.
+        let mut reports = Reports::default();
+        assert!(over(&mut reports, &blocked, &server));
+        // Another with nothing beside it can only be the server's.
+        let own = reporting(3, Busy, 5_000, 9_000);
+        assert!(!over(&mut reports, &own, &server));
+        assert!(reports.held(1));
+    }
+
+    #[test]
+    fn of_two_programs_first_seen_together_the_later_started_holds_the_report() {
+        use SessionActivity::Busy;
+        let working = reporting(1, Busy, 1_000, 2_000);
+        for newer_first in [true, false] {
+            let mut both = [(20, 1_010), (21, 1_500)];
+            if newer_first {
+                both.reverse();
+            }
+            let mut reports = Reports::default();
+            assert!(!over(&mut reports, &working, &runs(&both)));
+            assert!(!over(&mut reports, &working, &runs(&[(21, 1_500)])));
+            assert!(over(&mut reports, &working, &runs(&[(20, 1_010)])));
+        }
+    }
+
+    #[test]
+    fn a_program_the_user_answers_goes_on_holding_its_reports() {
+        use SessionActivity::{Busy, Idle, Waiting};
+        for before in [Waiting, Idle, Busy] {
+            let mut reports = Reports::default();
+            let program = runs(&[(20, 1_010)]);
+            reports.look(&reporting(1, before, 1_000, 2_000), &program);
+            let after = reporting(2, Busy, 7_000, 7_100);
+            assert!(!over(&mut reports, &after, &program), "{before:?}");
+            assert!(reports.held(1));
+        }
+        // A script of Git Bash's, which runs a step once it is answered.
+        let mut reports = Reports::default();
+        let asks = reporting(1, Waiting, 1_000, 2_000);
+        reports.look(&asks, &runs_beside(&[], &[(20, 1_010)]));
+        let answered = reporting(2, Busy, 7_000, 7_100);
+        let step = runs_beside(&[], &[(20, 1_010), (21, 7_010)]);
+        assert!(!over(&mut reports, &answered, &step));
+        let script = runs_beside(&[], &[(20, 1_010)]);
+        assert!(!over(&mut reports, &answered, &script));
+    }
+
+    #[test]
+    fn a_program_is_told_by_its_id_and_its_start_which_may_read_a_little_apart() {
         use SessionActivity::Busy;
         let mut reports = Reports::default();
-        // A server in the background, then a build that reports and ends.
-        reports.look(&[described(1, 0)], &runs(&[30]));
-        reports.look(&reporting(1, Busy), &runs(&[30, 31]));
-        assert!(reports.held(1));
-        assert_eq!(reports.look(&reporting(1, Busy), &runs(&[30])), [(1, 1)]);
-        // With nothing else there, a new one is the server's.
-        assert_eq!(reports.look(&reporting(2, Busy), &runs(&[30])), []);
-        assert!(reports.held(1));
+        let working = reporting(1, Busy, 1_000, 2_000);
+        assert!(!over(&mut reports, &working, &runs(&[(20, 1_010)])));
+        assert!(!over(&mut reports, &working, &runs(&[(20, 1_011)])));
+        let further = reporting(2, Busy, 1_500, 2_100);
+        assert!(!over(&mut reports, &further, &runs(&[(20, 1_009)])));
+        // Its id given to another.
+        assert!(over(&mut reports, &further, &runs(&[(20, 3_000)])));
+    }
+
+    #[test]
+    fn a_program_whose_start_is_not_known_holds_no_report() {
+        let mut running = runs(&[(20, 0)]);
+        running.get_mut(&1).unwrap().processes[0].started_ms = None;
+        let mut reports = Reports::default();
+        for count in 1..=2 {
+            let now = reporting(count, SessionActivity::Busy, 0, 100 * count);
+            assert!(over(&mut reports, &now, &running));
+        }
     }
 
     #[test]
     fn a_script_whose_parent_has_gone_holds_its_report_through_its_steps() {
-        use SessionActivity::Busy;
+        use SessionActivity::{Busy, Waiting};
         let mut reports = Reports::default();
-        // The script (20) is one, and each step it runs.
-        reports.look(&[described(1, 0)], &runs_beside(&[], &[20, 21]));
-        reports.look(&reporting(1, Busy), &runs_beside(&[], &[20, 22]));
-        assert_eq!(
-            reports.look(&reporting(1, Busy), &runs_beside(&[], &[20, 23])),
-            []
-        );
+        // The script (20) is one, and each step it runs, and a server in the
+        // background (10) that an earlier line started is not.
+        let server = (10, 500);
+        let with = |step| runs_beside(&[], &[server, (20, 1_010), step]);
+        reports.look(&[described(1, 0)], &with((21, 1_100)));
+        let working = reporting(1, Busy, 1_000, 2_000);
+        assert!(!over(&mut reports, &working, &with((22, 1_900))));
+        assert!(!over(&mut reports, &working, &with((23, 2_500))));
         assert!(reports.held(1));
-        assert_eq!(reports.look(&reporting(1, Busy), &runs(&[])), [(1, 1)]);
+        let blocked = reporting(2, Waiting, 1_000, 3_000);
+        let left = runs_beside(&[], &[server]);
+        assert!(over(&mut reports, &blocked, &left));
         // A program the shell is known to have started is told from them.
-        reports.look(&[described(1, 1)], &runs_beside(&[], &[20]));
-        reports.look(&reporting(2, Busy), &runs_beside(&[30], &[20]));
-        assert_eq!(
-            reports.look(&reporting(2, Busy), &runs_beside(&[], &[20])),
-            [(1, 2)]
-        );
+        let mut reports = Reports::default();
+        let beside = runs_beside(&[(30, 1_500)], &[(20, 1_010)]);
+        assert!(!over(&mut reports, &working, &beside));
+        let script = runs_beside(&[], &[(20, 1_010)]);
+        assert!(over(&mut reports, &working, &script));
     }
 
     #[test]
@@ -628,22 +869,26 @@ mod tests {
             14 => Some(60),
             _ => None,
         };
-        assert_eq!(strays_of(10, &rows, console), [12, 13]);
-        assert_eq!(strays_of(10, &rows, |_| None), [0; 0], "no such thing here");
+        let strays: Vec<u32> = strays_of(10, &rows, console)
+            .iter()
+            .map(|program| program.pid)
+            .collect();
+        assert_eq!(strays, [12, 13]);
+        assert!(strays_of(10, &rows, |_| None).is_empty(), "no such thing");
     }
 
     #[test]
     fn a_machine_that_cannot_be_read_shows_no_report_and_ends_none() {
         let mut reports = Reports::default();
-        let now = reporting(1, SessionActivity::Waiting);
-        reports.look(&now, &runs(&[20]));
+        let now = reporting(1, SessionActivity::Waiting, 1_000, 2_000);
+        reports.look(&now, &runs(&[(20, 1_010)]));
         assert_eq!(reports.look(&now, &Running::new()), []);
         assert!(!reports.held(1));
         assert_eq!(
             listed(now.to_vec(), &Running::new(), &reports)[0].report,
             None
         );
-        assert_eq!(reports.look(&now, &runs(&[20])), []);
+        assert_eq!(reports.look(&now, &runs(&[(20, 1_010)])), []);
         assert!(reports.held(1), "found again");
     }
 

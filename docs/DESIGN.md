@@ -615,7 +615,8 @@ screen. What agents read is written for them and is not held to this.
   Once a command ended its exit is all it says, and a terminal's report goes
   with the program that made it. Either is counted under the state it reports
   wherever sessions are, and neither raises a toast or a notification. The rule
-  is `commandState` and `reportedWord` in core, which the phone uses too.
+  is `reportedWord` in core on both clients; the desktop reads a command through
+  `commandState` in core, the phone through its own `doingOf`.
 
   **`pending` is a session that goes on by itself.** Its agent says a background
   task runs (`shell`), or a session or command it started, at any depth, runs,

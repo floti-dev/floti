@@ -988,14 +988,20 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`session:activity`, with `progress` from protocol 4.25), and once it exits
   its exit code is its state. A terminal's is in `pterm:list` (`report`, 4.25).
   Its shell says nothing when the program that reported ends, so the host tells
-  by the process (`Reports` in `server/features/terminals.rs`): a report belongs
-  to the program the shell started last when it was made, is listed once a look
-  at the process table has found one, and is let go when that program is gone.
-  So a report made by the shell itself, with nothing running in it, is not
+  by the process (`Reports` in `server/features/terminals.rs`): a report is
+  listed once a look at the process table has found the program that made it,
+  and is let go when that program is gone. A program that started after the
+  report was read never made it (`ProcessTable::started_at_ms`). Of the others
+  it is the last one started since a line was entered in the terminal, else the
+  one that made the reports before it. An older program that has not reported
+  yet holds one only from its second after the same line, as the first may be of
+  a program that came and went unseen. Where a program that ended since the last
+  look may have made it, it is nobody's: no state is shown rather than a wrong
+  one. So a report made by the shell itself, with nothing running in it, is not
   shown. Git Bash's own programs lose their parent on Windows and are found by
   the console they share with the shell (`ProcessTable::console`); nothing says
-  which of them started which, so the last of them to end takes the report with
-  it. A new host lists none that an earlier one heard. A program that needs
+  which of them started which, so the last to end of those one line started
+  takes the report with it. A new host lists none that an earlier one heard. A program that needs
   the user is shown and counted, and no phone is told.
 - A session an agent runs in the background (Claude Code's `claude --bg`)
   has a record that says so: `"kind": "bg"`, a `jobId`, and `"unwatched":

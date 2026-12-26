@@ -78,7 +78,7 @@ export function doingOf({ state, progress }: Pick<HostSession, 'state' | 'progre
     case 'working':
       return reportedWord('busy', progress)
     case 'waiting':
-      return 'needs you'
+      return reportedWord('waiting')
     case 'pending':
       return 'waiting'
     case 'unknown':

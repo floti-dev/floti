@@ -37,7 +37,7 @@ use tokio::sync::watch;
 use super::env::{login_launch_env, session_env};
 use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
 use super::person::{Input, Sent, only_answers};
-use super::report::{BlockedKind, ProgramStatus, ReportState, ReportedStatus};
+use super::report::{BlockedKind, Heard, ProgramStatus, ReportState, ReportedStatus};
 use super::screen::{Screen, TermSize};
 use super::sizes::Sizes;
 use super::track::Track;
@@ -363,7 +363,7 @@ impl SessionHost {
                 size: held.size,
                 sizes: Sizes::started(None, held.size),
                 exit: None,
-                status: ProgramStatus::from_kept(status),
+                status: ProgramStatus::from_kept(status, now_ms()),
                 opening: None,
                 track: Track::new(),
                 attached: 0,
@@ -920,14 +920,14 @@ impl Session {
     }
 
     /// [`Self::reported_status`] with [`ProgramStatus::heard`] as of it.
-    pub fn report_heard(&self) -> (Option<ReportedStatus>, u64) {
+    pub fn report_heard(&self) -> (Option<ReportedStatus>, Heard) {
         let state = lock(&self.state);
         (state.status.current().cloned(), state.status.heard())
     }
 
     /// Lets go what a program in a plain terminal reported, that program
     /// having ended while its shell runs on ([`ProgramStatus::forget`]).
-    pub fn forget_report(&self, heard: u64) {
+    pub fn forget_report(&self, heard: Heard) {
         lock(&self.state).status.forget(heard);
     }
 
@@ -1209,6 +1209,10 @@ impl Session {
             }
             if dropped {
                 return Ok(());
+            }
+            // Before it is written, so that what it starts starts after.
+            if bytes.iter().any(|byte| matches!(byte, b'\r' | b'\n')) {
+                state.status.entered(now_ms());
             }
             // What may yet be a phone's answer takes no size before it is
             // known to be a key.

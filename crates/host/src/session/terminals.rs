@@ -28,6 +28,7 @@ use floti_protocol::channels::sessions::{
 use tokio::sync::{broadcast, watch};
 
 use super::activity::terminal_report;
+use super::report::Heard;
 use super::shells::{detect_shells, shell_args};
 use super::{
     ClientId, NewSessionRow, Session, SessionExit, SessionHost, SessionId, SessionLedger,
@@ -67,7 +68,7 @@ pub struct Described {
     pub written: u64,
     /// Moves whenever a program in it reports
     /// ([`ProgramStatus::heard`](super::ProgramStatus::heard)).
-    pub heard: u64,
+    pub heard: Heard,
 }
 
 /// What the keeper keeps of a terminal opened at `at_ms` by `device`: the

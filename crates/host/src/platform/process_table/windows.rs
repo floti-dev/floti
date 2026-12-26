@@ -89,7 +89,18 @@ impl ProcessTable for Native {
         let host = u32::try_from(host & !CONSOLE_HOST_FLAGS).ok()?;
         (status >= 0 && host != 0).then_some(host)
     }
+
+    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+        let since_1601 = started_at(&Opened::query(pid)?)? / TICKS_PER_MS;
+        since_1601.checked_sub(EPOCH_SINCE_1601_MS)
+    }
 }
+
+/// The 100-nanosecond ticks in a millisecond.
+const TICKS_PER_MS: u64 = 10_000;
+
+/// The milliseconds from 1601, which Windows counts from, to 1970.
+const EPOCH_SINCE_1601_MS: u64 = 11_644_473_600_000;
 
 /// Every process, without command lines.
 fn list_processes() -> io::Result<Vec<ProcessRow>> {
@@ -332,7 +343,10 @@ fn listening_v6() -> io::Result<Vec<PortRow>> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
+    use crate::testkit::PATIENCE;
 
     /// A shell's own console, and one it shares with what it runs.
     #[test]
@@ -355,15 +369,13 @@ mod tests {
         let mut shells = [shell(), shell()];
         let [first, second] = [shells[0].id(), shells[1].id()];
         let mut inner = None;
-        for _ in 0..500 {
+        let deadline = Instant::now() + PATIENCE;
+        while inner.is_none() && Instant::now() < deadline {
             let rows = Native.processes().expect("the process table");
             inner = rows
                 .iter()
                 .find(|row| row.parent_pid == first && row.name.eq_ignore_ascii_case("more.com"))
                 .and_then(|row| Native.console(row.pid));
-            if inner.is_some() {
-                break;
-            }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let consoles = [Native.console(first), Native.console(second)];
