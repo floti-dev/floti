@@ -171,11 +171,11 @@ export function DocumentModeSwitch({
   ]
   return (
     <div
-      {...(readOnly === undefined ? {} : { title: readOnly, 'data-document-read-only': true })}
+      {...(readOnly === undefined ? {} : { 'data-document-read-only': true })}
       data-document-mode={mode}
       className="ml-3"
     >
-      <Segmented label="Show as" options={options} chosen={mode} onChoose={onChange} />
+      <Segmented label="Show as" title={readOnly} options={options} chosen={mode} onChoose={onChange} />
     </div>
   )
 }

@@ -20,6 +20,8 @@ export interface SegmentedProps<T extends string> {
   disabled?: boolean | undefined
   /** The `data-` attribute each segment carries its id under, for a driver. */
   mark?: `data-${string}` | undefined
+  /** A hint for the whole set, such as why an answer is not offered. */
+  title?: string | undefined
   className?: string | undefined
 }
 
@@ -35,6 +37,7 @@ export function Segmented<T extends string>({
   onChoose,
   disabled = false,
   mark,
+  title,
   className
 }: SegmentedProps<T>): JSX.Element {
   const open = options.filter((option) => !disabled && option.disabled !== true)
@@ -51,7 +54,7 @@ export function Segmented<T extends string>({
   }
 
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('flex h-8 min-w-0 items-center gap-0.5', className)}>
+    <div role="radiogroup" aria-label={label} title={title} onKeyDown={onKeyDown} className={cn('flex h-8 min-w-0 items-center gap-0.5', className)}>
       {options.map((option) => {
         const { id, name, icon } = option
         return (

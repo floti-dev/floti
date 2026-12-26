@@ -265,7 +265,7 @@ export function FrontmatterChips({
                 key={`tag-${value}`}
                 data-chip="tags"
                 data-hue={hue}
-                className={cn('rounded-small px-1.5 py-px text-meta', className)}
+                className={cn('rounded-full px-2 py-px text-meta', className)}
               >
                 #{value}
               </span>

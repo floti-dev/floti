@@ -179,9 +179,9 @@ export function ProjectShellPane({
         <span
           data-shell-running={current ?? ''}
           title={current ?? 'Starting…'}
-          // The terminal's own foreground, fixed in both themes for the same
-          // reason a session tab's is (DESIGN.md par. 6).
-          className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#9397ab]"
+          // The terminal's own foreground, as everything on its ground is
+          // (DESIGN.md 6).
+          className="min-w-0 flex-1 truncate font-mono text-meta text-terminal-fg/60"
         >
           {current === null ? 'Starting…' : fileName(current)}
         </span>
@@ -191,28 +191,13 @@ export function ProjectShellPane({
             title={`${running.requested ?? ''} could not be started: ${running.problem}`}
             className="shrink-0 text-warn"
           >
-            <WarnIcon width={11} height={11} />
+            <WarnIcon width={14} height={14} />
           </span>
         )}
-        {/* `appearance-none` plus the app's own caret, the same shape every
-            other picker in Floti takes (DESIGN.md par. 4): the platform arrow is
-            a chunky white chevron that reads as a control from a different
-            program, which is precisely wrong on a foreign-ground island.
-
-            The fill is not decoration and must not go back to `bg-transparent`.
-            A `<select>`'s dropped-open list is an OS window rather than part of
-            the page, and Chromium paints it from the control's own
-            `background-color`: a transparent one leaves the platform's white
-            listbox, which is what this pane shipped with - `color-scheme: dark`
-            is inherited correctly here and does not override it. The text
-            colour *was* being applied, so the options were `#75798c` on white
-            and near unreadable.
-
-            Hard-coded to the dark ramp's sunken value rather than
-            `bg-surface-sunken`, for the same reason the executable beside it is
-            `#9397ab`: this island's ground is fixed in both themes, so a themed
-            token here would drop a light control onto a dark pane in light mode
-            (DESIGN.md par. 6, the foreign-ground hex exception). */}
+        {/* `appearance-none` plus the app's own caret, as every select in Floti
+            (DESIGN.md 4). Only its label at rest, in the terminal's own
+            foreground: a control in the theme's colours would be a light one
+            on a dark ground in a light theme (DESIGN.md 6). */}
         <span className="relative shrink-0">
           <select
             data-shell-picker
@@ -222,9 +207,8 @@ export function ProjectShellPane({
             value={override}
             onChange={(e) => swap(e.target.value)}
             className={cn(
-              'h-[22px] appearance-none rounded-raised border border-border bg-[#0d0e17]',
-              'pr-5 pl-1.5 text-[11px] text-fg-subtle transition-colors',
-              'hover:border-border-strong hover:text-fg focus:border-accent focus:outline-none',
+              'h-[26px] appearance-none rounded-raised bg-transparent pr-6 pl-2.5 text-secondary text-terminal-fg/70',
+              'transition-colors hover:bg-terminal-fg/10 hover:text-terminal-fg',
               'disabled:cursor-default disabled:opacity-50'
             )}
           >
@@ -236,9 +220,9 @@ export function ProjectShellPane({
             ))}
           </select>
           <CaretIcon
-            width={8}
-            height={8}
-            className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 rotate-90 text-fg-subtle"
+            width={10}
+            height={10}
+            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rotate-90 text-terminal-fg/60"
           />
         </span>
       </div>

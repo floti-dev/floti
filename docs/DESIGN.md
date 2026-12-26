@@ -556,8 +556,8 @@ screen. What agents read is written for them and is not held to this.
   One word may follow the title, muted (`badge`): the session that opened a
   browser tab, because a tab Claude opened and one you opened are otherwise
   identical in the strip - or "shared", for a page of yours a session may
-  drive. The page itself says which session can drive it in a 30px
-  `accent-soft` note above it, `accent-text`, with a secondary "Stop sharing"
+  drive. The page itself says which session can drive it in a 32px
+  `fill-faint` note above it, with a small "Stop sharing"
   when the user shared it. A child session's tab (started by another session)
   carries the same word: the name of the session that started it, which also
   ends the tab's accessible name ("reviewer, working, started by
@@ -783,8 +783,8 @@ screen. What agents read is written for them and is not held to this.
     program. Tool, command, flag, channel, field, folder and identifier names
     (`floti-agents`, `floti agent`, `agents:list`, `backend:`) keep their
     names: they are interfaces, not words a person reads.
-- **Stat groups**: raised cards, 21px/500 tabular figure over a 10px subtle
-  label.
+- **Stat groups**: a tabular figure in `text-page` over its label in
+  `text-meta`, `fg-subtle`. No card.
 - **Status bar**: plain 11px subtle text directly on the canvas, 26px tall. No
   border and no fill; gaps separate within a group, and a 10px `border-strong`
   hairline separates the groups, drawn only between groups that are there. On
@@ -900,23 +900,23 @@ screen. What agents read is written for them and is not held to this.
   primary button counts what it will do.
 
 - **A file tab** (from the Files view or Ctrl+P): read-only, and drawn on the
-  pane itself - no well inside the island - because it is read beside the
+  pane itself, with no field round it, because it is read beside the
   session changing it, and VS Code is one click away to change it. A single
   click opens a **preview** tab, its name in italic, which the next single
   click replaces in place; a double click (on the row or the tab) keeps it, as
   Ctrl+P does. With a session in front of the focused pane the file opens in
   the **other** pane, opening one if there is only one, so the two sit side by
   side. The tab's name is mono 11.5px. The strip ends with **Open in VS Code**
-  as a secondary button - disabled and saying why where VS Code is not
+  as a small quiet button - disabled and saying why where VS Code is not
   installed - then Explorer and copy-path icons, then the pane's own controls.
   The crumb is the path inside the project in mono, the folders giving way
   before the name, and at the right how the file stands against the last
-  commit in `accent-text` beside a 2px accent bar ("2 lines changed since the
+  commit in `fg-muted` beside a 2px `success` bar ("2 lines changed since the
   last commit", short form "2 changed" below 520px of crumb). The lines that
-  differ are marked the way a selected row is: a 2px accent edge where the
-  gutter meets the code, `accent-soft` behind the line, the number in
-  `accent-text`; a removal is a short accent tick across the line boundary. A
-  24px status line at the foot: caret position, language, line endings, Wrap
+  differ are marked as a diff marks them: `success` at 11% behind the line, a
+  2px `success` edge where the gutter meets the code and the number in
+  `success`; a removal is a short `danger` tick across the line boundary. A
+  26px status line at the foot: caret position, language, line endings, Wrap
   (`filesWrap`, so it holds for the next file), and "Read only". A file that is
   gone, binary or past the size ceiling is a centred notice with VS Code and
   Explorer as the way on, never an empty pane.
@@ -1326,7 +1326,7 @@ screen. What agents read is written for them and is not held to this.
   danger tone under that row, which stays. It is read when the page opens, after
   a removal and when a session in the project starts or ends.
 - **Project shell**: a project page carries a plain shell (PowerShell, cwd at
-  the project) as a terminal island below it. It is furniture, not a session:
+  the project) as a terminal below it. It is furniture, not a session:
   no row, no history, no notification. Each page owns its shell and its
   handle, so two projects' pages in two panes are two shells.
 
@@ -1334,10 +1334,10 @@ screen. What agents read is written for them and is not held to this.
   proportion is the default and the argument for it is a row count: about a
   third gives a tall display the 15 rows PSReadLine needs before it will draw
   its ListView, while a small window keeps most of its height for the project
-  pane. What that never justified was being the only value, so the gutter
-  between the two carries a **drag handle** - the split view's divider recipe
-  rotated, a 3px `border-strong` grip that goes accent on hover, in a full-width
-  row as tall as the gutter with an 8px target. Dragging moves the shell's top edge,
+  pane. What that never justified was being the only value, so the line
+  between the two is a **drag handle** - the split view's divider turned: one
+  `border` line, or a 3px grip in the gutter where the panes stand apart, accent
+  under the pointer, with an 8px target. Dragging moves the shell's top edge,
   double-clicking returns it to the default.
 
   It is bounded at both ends and the two bounds are different in kind. The
@@ -1629,7 +1629,9 @@ twenty-seven roles as `--floti-<role>` (`--floti-surface`, `--floti-fg-muted`,
 `--floti-accent-soft`, ..., and the palette as `--floti-hue-blue` to
 `--floti-hue-violet`), `--floti-radius`, `data-density` and `data-theme`
 for light and dark - and is rewritten in place when the theme changes, so a
-page never reloads for it. The classes are Floti's controls by another name:
+page never reloads for it. The page stands on `--floti-ground`: `bg` on a
+computer, where it is on the plane, and `surface` on a phone, where it is a sheet.
+The classes are Floti's controls by another name:
 
 | class | is |
 |---|---|
