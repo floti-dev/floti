@@ -1,7 +1,7 @@
 import { contrastRatio, formatColor, mix, parseColor, withAlpha, type Rgba } from './color'
 
 /**
- * Themes: what one is, the three Floti ships, and how a file becomes one.
+ * Themes: what one is, the four Floti ships, and how a file becomes one.
  *
  * A theme is the twenty-seven colours the chrome is painted with and nothing
  * else: nineteen roles - grounds, edges, text, accent, status - and the eight
@@ -208,7 +208,7 @@ const SHADOW: Record<ThemeKind, string> = {
 }
 
 /**
- * The three Floti ships.
+ * The four Floti ships.
  *
  * **Nocturne** is v1's dark ramp exactly, values measured into DESIGN.md over
  * many rounds (the hover step, `accent-soft-hover`, the 4.5:1 floors), so the
@@ -216,6 +216,10 @@ const SHADOW: Record<ThemeKind, string> = {
  *
  * **Graphite** inverts the elevation: the canvas is lighter than the islands
  * on it, so a pane reads as a recess in a frame rather than a card on a table.
+ *
+ * **Black** is neutral: every ground is an equal grey, and the accent is nearly
+ * white, so colour is left to status and the palette. It is made for text that
+ * stands on the canvas itself, as the phone's does (DESIGN.md "The phone").
  *
  * **Daylight** is the light ramp, re-tuned for thin gutters: a lighter canvas
  * and a lighter well, since 6px of canvas between white islands reads as a
@@ -288,6 +292,35 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     'hue-red': '#e58683',
     'hue-pink': '#e491c0',
     'hue-violet': '#b89beb'
+  }),
+  builtin('black', 'Black', 'dark', {
+    bg: '#0b0b0b',
+    surface: '#181818',
+    'surface-raised': '#222222',
+    'surface-sunken': '#101010',
+    hover: '#242424',
+    active: '#2e2e2e',
+    border: 'rgb(255 255 255 / 0.08)',
+    'border-strong': 'rgb(255 255 255 / 0.16)',
+    fg: '#f1f1f1',
+    'fg-muted': '#a8a8a8',
+    'fg-subtle': '#8a8a8a',
+    accent: '#ebebeb',
+    'accent-fg': '#101010',
+    'accent-soft': 'rgb(235 235 235 / 0.13)',
+    'accent-soft-hover': 'rgb(235 235 235 / 0.22)',
+    'accent-text': '#ffffff',
+    success: '#74cf97',
+    warn: '#f3b64e',
+    danger: '#f77f6f',
+    'hue-blue': '#76b0f3',
+    'hue-teal': '#57c4bd',
+    'hue-green': '#77c981',
+    'hue-amber': '#e6ba5a',
+    'hue-orange': '#f49963',
+    'hue-red': '#ed807e',
+    'hue-pink': '#e88cbc',
+    'hue-violet': '#b896eb'
   }),
   builtin('daylight', 'Daylight', 'light', {
     bg: '#e6e8ee',
@@ -542,8 +575,8 @@ export function deriveAccent(
   }
   const toward = kind === 'dark' ? WHITE : BLACK
   const opaque = { ...chosen, a: 1 }
-  const accent = reach(opaque, toward, surface, 3, 0)
-  const text = reach(accent, toward, surface, 4.5, kind === 'dark' ? 0.6 : 0.15)
+  const accent = reach(opaque, toward, [surface], 3, 0)
+  const text = reach(accent, toward, [surface], 4.5, kind === 'dark' ? 0.6 : 0.15)
   const softAlpha = parseColor(tokens['accent-soft'])?.a ?? (kind === 'dark' ? 0.14 : 0.1)
   const hoverAlpha = parseColor(tokens['accent-soft-hover'])?.a ?? (kind === 'dark' ? 0.26 : 0.2)
   return {
@@ -554,11 +587,84 @@ export function deriveAccent(
   }
 }
 
-/** The first step from `start`, in 5% steps toward `toward`, that clears `ratio` on `ground`. */
-function reach(color: Rgba, toward: Rgba, ground: Rgba, ratio: number, start: number): Rgba {
+/** The roles that are drawn as words, and must be readable on every ground words stand on. */
+const WORD_TOKENS = ['fg-muted', 'fg-subtle', 'accent-text', 'success', 'warn', 'danger'] as const
+
+/**
+ * A theme's words, readable where text stands on the canvas too.
+ *
+ * A built-in's floors, and what a person looks at in their own file, are for
+ * text on an island. Where the canvas itself carries text, each word role moves
+ * toward `fg` until it holds **4.5:1** on `bg`, `surface` and `surface-raised`.
+ * A role that holds it already is left as the theme has it.
+ */
+export function fitWords(tokens: ThemeTokens): ThemeTokens {
+  const fg = colorOf(tokens, 'fg')
+  const grounds = [colorOf(tokens, 'bg'), colorOf(tokens, 'surface'), colorOf(tokens, 'surface-raised')]
+  const fitted = { ...tokens }
+  for (const token of WORD_TOKENS) {
+    fitted[token] = formatColor(reach(colorOf(tokens, token), fg, grounds, 4.5, 0))
+  }
+  return fitted
+}
+
+/**
+ * A colour that is not the theme's, such as a program's own mark, moved toward
+ * `fg` until it holds **3:1** on the canvas and on an island.
+ */
+export function fitMark(tokens: ThemeTokens, color: string): string {
+  const mark = parseColor(color)
+  if (mark === null) return tokens.fg
+  return formatColor(reach(mark, colorOf(tokens, 'fg'), [colorOf(tokens, 'bg'), colorOf(tokens, 'surface')], 3, 0))
+}
+
+/** What a terminal is drawn with where its ground is the theme's. */
+export interface TerminalLook {
+  ground: string
+  /** Text the program gave no colour. */
+  fg: string
+  /** The cursor. The letter in it is `ground`. */
+  cursor: string
+  selection: string
+}
+
+/** The dimmest colour a terminal's fixed palette draws text in. */
+const TERMINAL_DIMMEST: Rgba = { r: 0x5c, g: 0x63, b: 0x70, a: 1 }
+
+/**
+ * The terminal on the theme's canvas, or null where it keeps its own fixed look.
+ *
+ * Its ground is `bg`, or `surface-sunken` where the palette's dimmest colour
+ * does not hold **2.9:1** on `bg`. A light theme, and one where neither ground
+ * does, keeps the fixed look: the palette is made for a dark ground, and is the
+ * same in every theme.
+ */
+export function terminalLook(tokens: ThemeTokens, kind: ThemeKind): TerminalLook | null {
+  if (kind === 'light') return null
+  const ground = [colorOf(tokens, 'bg'), colorOf(tokens, 'surface-sunken')].find(
+    (each) => contrastRatio(TERMINAL_DIMMEST, each) >= 2.9
+  )
+  if (!ground) return null
+  return {
+    ground: formatColor(ground),
+    fg: formatColor(mix(ground, colorOf(tokens, 'fg'), 0.82)),
+    cursor: tokens.accent,
+    selection: tokens['accent-soft-hover']
+  }
+}
+
+/** A theme's colour as numbers. Every value a theme holds was parsed when it was read. */
+function colorOf(tokens: ThemeTokens, token: ThemeToken): Rgba {
+  const color = parseColor(tokens[token])
+  if (color === null) throw new Error(`${token} is not a colour: ${tokens[token]}`)
+  return color
+}
+
+/** The first step from `start`, in 5% steps toward `toward`, that clears `ratio` on every one of `grounds`. */
+function reach(color: Rgba, toward: Rgba, grounds: readonly Rgba[], ratio: number, start: number): Rgba {
   for (let step = Math.round(start * 20); step <= 20; step += 1) {
     const candidate = mix(color, toward, step / 20)
-    if (contrastRatio(candidate, ground) >= ratio) return candidate
+    if (grounds.every((ground) => contrastRatio(candidate, ground) >= ratio)) return candidate
   }
   return toward
 }

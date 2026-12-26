@@ -505,7 +505,7 @@ describe('SettingsPane', () => {
       expect(within(appearance).getByText('midnight.json')).toBeTruthy()
       expect(within(appearance).getByText('Unexpected end of JSON input')).toBeTruthy()
       expect(within(appearance).queryByRole('radio', { name: /midnight/i })).toBeNull()
-      expect(within(screen.getByRole('radiogroup', { name: 'Theme' })).getAllByRole('radio')).toHaveLength(3)
+      expect(within(screen.getByRole('radiogroup', { name: 'Theme' })).getAllByRole('radio')).toHaveLength(BUILTIN_THEMES.length)
     })
 
     it('duplicates the theme on screen and opens the themes folder', async () => {

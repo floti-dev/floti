@@ -7,7 +7,10 @@ import { readUserThemes, seedThemesDir, THEMES_README, writeThemeCopy } from './
 import {
   ACCENT_SWATCHES,
   BUILTIN_THEMES,
+  DEFAULT_THEME_ID,
   deriveAccent,
+  fitMark,
+  fitWords,
   HUE_TINT_ALPHA,
   hueForText,
   hueToken,
@@ -15,6 +18,7 @@ import {
   PALETTE_MIN_DISTANCE,
   parseThemeFile,
   resolveTheme,
+  terminalLook,
   THEME_TOKENS,
   themeIdFromFileName,
   TRANSLUCENT_TOKENS,
@@ -135,6 +139,62 @@ describe('built-in themes', () => {
       accent: '#9184d9',
       'accent-text': '#d2cefd'
     })
+  })
+
+  it('leaves the defaults where they were with Black there to choose', () => {
+    expect(DEFAULT_THEME_ID).toEqual({ dark: 'nocturne', light: 'daylight' })
+    const choice = { preference: 'dark', systemDark: true, themeDark: 'black', themeLight: 'daylight', accentColor: null } as const
+    expect(resolveTheme(choice, [])).toMatchObject({ id: 'black', kind: 'dark', fallback: false })
+  })
+})
+
+const tokensOf = (id: string) => must(BUILTIN_THEMES.find((t) => t.id === id)).tokens
+
+describe('fitWords', () => {
+  it.each([
+    ['black', {}],
+    ['nocturne', { 'fg-subtle': '#868a9b' }],
+    ['graphite', { 'fg-subtle': '#9196a0' }],
+    ['daylight', { 'fg-subtle': '#636676', success: '#2e7542', warn: '#876016', danger: '#b83a38' }]
+  ])('moves in %s only what cannot be read on every ground', (id, moved) => {
+    expect(fitWords(tokensOf(id))).toEqual({ ...tokensOf(id), ...moved })
+  })
+
+  it('goes as far as the text colour for a word that never holds it, and no further', () => {
+    const tokens = { ...tokensOf('black'), 'surface-raised': '#777777', fg: '#999999' }
+    expect(fitWords(tokens)['fg-subtle']).toBe('#999999')
+  })
+})
+
+describe('fitMark', () => {
+  it.each([
+    ['black', '#d97757', '#d97757'],
+    ['graphite', '#7ea6e8', '#7ea6e8'],
+    ['daylight', '#d97757', '#bd6a51'],
+    ['daylight', '#7ea6e8', '#6684ba']
+  ])('in %s draws %s as %s', (id, own, drawn) => {
+    expect(fitMark(tokensOf(id), own)).toBe(drawn)
+  })
+})
+
+describe('terminalLook', () => {
+  it.each([
+    ['black', '#0b0b0b'],
+    ['nocturne', '#12131f'],
+    ['graphite', '#16181c']
+  ])('stands on a ground of %s that its dimmest colour can be read on', (id, ground) => {
+    const tokens = tokensOf(id)
+    expect(terminalLook(tokens, 'dark')).toEqual({
+      ground,
+      fg: formatColor(mix(must(parseColor(ground)), must(parseColor(tokens.fg)), 0.82)),
+      cursor: tokens.accent,
+      selection: tokens['accent-soft-hover']
+    })
+  })
+
+  it('keeps its own look in a light theme, and in a dark one with no ground for it', () => {
+    expect(terminalLook(tokensOf('daylight'), 'light')).toBeNull()
+    expect(terminalLook({ ...tokensOf('graphite'), 'surface-sunken': '#25282e' }, 'dark')).toBeNull()
   })
 })
 
