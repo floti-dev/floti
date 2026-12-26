@@ -67,16 +67,14 @@ function Local({ thumb, size, label }: { thumb: Attachment['thumb']; size: Size 
 
 const TILE: Size = { width: 72, height: 72 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   row: { gap: space.sm, flexGrow: 1 },
   going: { alignSelf: 'stretch' },
   atEnd: { justifyContent: 'flex-end' },
   box: {
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.island,
-    backgroundColor: colors.surfaceSunken,
+    backgroundColor: fills.faint,
     overflow: 'hidden'
   },
   fill: { flex: 1 },
@@ -90,8 +88,8 @@ const useStyles = makeStyles(({ colors }) => ({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 12,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
     backgroundColor: colors.surfaceRaised
   },
   pressed: { backgroundColor: colors.active }

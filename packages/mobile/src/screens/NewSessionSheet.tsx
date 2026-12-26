@@ -1,23 +1,22 @@
 import { useEffect, useState } from 'react'
-import { BackHandler, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
-import { Button } from '../components/Button'
-import { BackendMark, Icon } from '../components/Icon'
-import { Section } from '../components/Island'
+import { BackHandler, ScrollView, useWindowDimensions, View } from 'react-native'
+import { Button, Buttons } from '../components/Button'
+import { BackendMark } from '../components/Icon'
 import { Segments } from '../components/Segments'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
 import { TryAgain } from '../components/TryAgain'
 import { awayOf, isLive } from '../hosts/home'
 import { needsNewCode } from '../runtime/retries'
-import { sameCase, shortPath } from '../launch/choices'
+import { placeOf, sameCase, shortPath } from '../launch/choices'
 import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf } from '../launch/draft'
 import { Folders, type Option, Options } from '../launch/Options'
-import { Pick, Picks } from '../launch/Picks'
+import { Pick, PickHere } from '../launch/Picks'
 import { whyAway, whyNotStarted } from '../launch/reasons'
 import { type NewSession, useNewSession } from '../launch/useNewSession'
 import type { PageProps } from '../navigation/types'
 import type { PermissionMode } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { makeStyles, radius, space, TOUCH } from '../theme'
+import { makeStyles, space } from '../theme'
 
 type Picking = 'host' | 'folder' | 'role' | 'profile' | 'program' | 'model' | 'effort' | 'mode'
 
@@ -64,7 +63,9 @@ export function NewSessionSheet({ navigation }: PageProps<'NewSession'>) {
             {warning}
           </Text>
         ))}
-        <Button kind="primary" label="Open session" onPress={() => navigation.replace('Session', started)} />
+        <Buttons>
+          <Button kind="primary" label="Open session" onPress={() => navigation.replace('Session', started)} />
+        </Buttons>
       </Sheet>
     )
   }
@@ -149,81 +150,58 @@ function Form({ session, more, onMore, onPick, onHost, starting, refusal, onStar
     <Sheet title="New session">
       <ScrollView
         nestedScrollEnabled
-        style={{ maxHeight: height * 0.62 }}
-        contentContainerStyle={styles.form}
+        style={[styles.form, { maxHeight: height * 0.62 }]}
         // A choice made while the host is starting one would not be what started.
         pointerEvents={starting ? 'none' : 'auto'}
       >
-        {hosts.length > 1 && (
-          <Section title="Host">
-            {hosts.length <= SIDE_BY_SIDE ? (
-              <Segments
-                label="Host"
-                options={hosts.map(({ host }) => host)}
-                chosen={on?.now.host.id ?? null}
-                onChoose={onHost}
-              />
-            ) : (
-              <Picks>
-                <Pick label="Host" value={on?.now.host.name ?? null} onPress={() => onPick('host')} />
-              </Picks>
-            )}
-          </Section>
+        {hosts.length > SIDE_BY_SIDE ? (
+          <Pick label="Host" glyph="chevron" value={on?.now.host.name ?? null} onPress={() => onPick('host')} />
+        ) : (
+          hosts.length > 1 && (
+            <PickHere label="Host">
+              <Segments label="Host" options={hosts.map(({ host }) => host)} chosen={on?.now.host.id ?? null} onChoose={onHost} />
+            </PickHere>
+          )
         )}
         {(known || away === null) && (
           <>
-            <Section title="Folder">
-              <FolderButton session={session} onPress={() => onPick('folder')} />
-            </Section>
-            <Picks>
-              <Pick
-                label="Role"
-                value={known ? (plan.role?.name ?? 'No role') : null}
-                none={plan.role === null}
-                onPress={() => onPick('role')}
-              />
-              {plan.command === null && (
-                <>
+            <FolderRow session={session} onPress={() => onPick('folder')} />
+            <Pick label="Role" value={known ? (plan.role?.name ?? 'No role') : null} onPress={() => onPick('role')} />
+            {plan.command === null && (
+              <>
+                <Pick label="Profile" value={known ? (plan.profile?.name ?? 'No profile') : null} onPress={() => onPick('profile')} />
+                {(!known || plan.programs.length > 1) && (
                   <Pick
-                    label="Profile"
-                    value={known ? (plan.profile?.name ?? 'No profile') : null}
-                    none={plan.profile === null}
-                    onPress={() => onPick('profile')}
+                    label="Program"
+                    value={known ? (plan.program?.name ?? '') : null}
+                    mark={plan.program && <BackendMark backend={plan.program.id} />}
+                    onPress={() => onPick('program')}
                   />
-                  {(!known || plan.programs.length > 1) && (
+                )}
+                <Pick
+                  label="More"
+                  glyph="chevron"
+                  aside={!more && isDefault(plan) ? 'Model, Effort, Permissions' : undefined}
+                  value={known ? (more ? '' : moreOf(plan)) : null}
+                  open={more}
+                  onPress={onMore}
+                />
+                {more && known && (
+                  <>
+                    <Pick inner label="Model" value={plan.model ?? 'Default'} onPress={() => onPick('model')} />
+                    {plan.efforts.length > 0 && (
+                      <Pick inner label="Effort" value={plan.effort ?? 'Default'} onPress={() => onPick('effort')} />
+                    )}
                     <Pick
-                      label="Program"
-                      value={known ? (plan.program?.name ?? '') : null}
-                      mark={plan.program && <BackendMark backend={plan.program.id} size={15} />}
-                      onPress={() => onPick('program')}
+                      inner
+                      label="Permissions"
+                      value={plan.mode === null ? 'Default' : MODE_NAMES[plan.mode]}
+                      onPress={() => onPick('mode')}
                     />
-                  )}
-                  <Pick
-                    label="More"
-                    detail="Model, Effort, Permissions"
-                    value={known ? (more ? '' : moreOf(plan)) : null}
-                    none={plan.model === null && plan.effort === null && plan.mode === null}
-                    open={more}
-                    onPress={onMore}
-                  />
-                  {more && known && (
-                    <>
-                      <Pick inner label="Model" value={plan.model ?? 'Default'} none={plan.model === null} onPress={() => onPick('model')} />
-                      {plan.efforts.length > 0 && (
-                        <Pick inner label="Effort" value={plan.effort ?? 'Default'} none={plan.effort === null} onPress={() => onPick('effort')} />
-                      )}
-                      <Pick
-                        inner
-                        label="Permissions"
-                        value={plan.mode === null ? 'Default' : MODE_NAMES[plan.mode]}
-                        none={plan.mode === null}
-                        onPress={() => onPick('mode')}
-                      />
-                    </>
-                  )}
-                </>
-              )}
-            </Picks>
+                  </>
+                )}
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -232,45 +210,32 @@ function Form({ session, more, onMore, onPick, onHost, starting, refusal, onStar
       ) : (
         <AlreadyThere session={session} />
       )}
-      <View style={styles.actions}>
+      <Buttons>
         <Button
           kind="primary"
           label={starting ? 'Starting…' : 'Start session'}
           disabled={starting || away !== null || !known || plan.folder === null}
           onPress={onStart}
         />
-        <Button label="Cancel" onPress={onCancel} />
-      </View>
+        <Button kind="quiet" label="Cancel" onPress={onCancel} />
+      </Buttons>
     </Sheet>
   )
 }
 
-function FolderButton({ session: { choices, plan }, onPress }: { session: NewSession; onPress: () => void }) {
-  const styles = useStyles()
+function FolderRow({ session: { choices, plan }, onPress }: { session: NewSession; onPress: () => void }) {
   const { folder } = plan
-  const path = folder && shortPath(folder.path, choices?.home ?? null)
+  const home = choices?.home ?? null
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={folder ? `Folder, ${folder.name}, ${path}` : 'Choose a folder'}
-      disabled={choices === null}
+    <Pick
+      label="Folder"
+      glyph="search"
+      value={choices === null ? null : (folder?.name ?? 'Choose a folder')}
+      {...(folder
+        ? { aside: placeOf(folder, home), spoken: `Folder, ${folder.name}, ${shortPath(folder.path, home)}` }
+        : { spoken: 'Choose a folder', ...(choices === null && { aside: 'Loading…' }) })}
       onPress={onPress}
-      style={({ pressed }) => [styles.folder, pressed && styles.pressed]}
-    >
-      <Icon name="search" size={17} tone="fgSubtle" />
-      <View style={styles.folderText}>
-        {folder ? (
-          <>
-            <Text numberOfLines={1}>{folder.name}</Text>
-            <Text size="meta" tone="fgSubtle" mono numberOfLines={1} ellipsizeMode="middle">
-              {path}
-            </Text>
-          </>
-        ) : (
-          <Text tone="fgSubtle">{choices === null ? 'Loading…' : 'Choose a folder'}</Text>
-        )}
-      </View>
-    </Pressable>
+    />
   )
 }
 
@@ -300,6 +265,8 @@ function AlreadyThere({ session: { on, plan } }: { session: NewSession }) {
     </Text>
   )
 }
+
+const isDefault = ({ model, effort, mode }: Plan) => model === null && effort === null && mode === null
 
 function moreOf({ model, effort, mode }: Plan): string {
   const chosen = [model, effort, mode && MODE_NAMES[mode]].filter((each) => each !== null)
@@ -397,22 +364,8 @@ function orDefault<T extends string>(options: readonly Option<T>[]): readonly Op
   return [{ value: null, name: 'Default' }, ...options]
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  form: { gap: space.lg },
-  folder: {
-    minHeight: TOUCH + 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceSunken
-  },
-  folderText: { flex: 1, minWidth: 0 },
-  pressed: { backgroundColor: colors.hover },
-  problem: { gap: 10 },
-  actions: { gap: 10 }
+const useStyles = makeStyles(() => ({
+  // Its rows run from edge to edge of the sheet.
+  form: { marginHorizontal: -space.xl },
+  problem: { gap: 10 }
 }))

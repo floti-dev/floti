@@ -25,7 +25,7 @@ export function HostFacts({ host }: { host: HostRuntime }) {
         onPress={() => setOpen(!open)}
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
-        <Text size="secondary" tone="fgMuted">
+        <Text tone="fgMuted">
           Host keys
         </Text>
         <View style={open && styles.turned}>
@@ -63,7 +63,7 @@ export function Key({ label, value }: { label: string; value: string }) {
 
 const useStyles = makeStyles(({ fills }) => ({
   row: {
-    minHeight: control.row,
+    minHeight: control.formRow,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

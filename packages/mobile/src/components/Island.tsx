@@ -9,8 +9,16 @@ export function Island({ children }: { children: ReactNode }) {
   return <View style={useStyles().island}>{children}</View>
 }
 
-/** A group of a page under its name. `mark` stands before the name. */
-export function Section({ title, mark, children }: { title: string; mark?: ReactNode; children: ReactNode }) {
+interface SectionProps {
+  title: string
+  /** What stands before the name, and how many there are, after it. */
+  mark?: ReactNode
+  count?: number
+  children: ReactNode
+}
+
+/** A group of a page under its name. */
+export function Section({ title, mark, count, children }: SectionProps) {
   const styles = useStyles()
   return (
     <View style={styles.section}>
@@ -19,6 +27,11 @@ export function Section({ title, mark, children }: { title: string; mark?: React
         <Text size="label" tone="fgMuted" numberOfLines={1} accessibilityRole="header" style={styles.name}>
           {title}
         </Text>
+        {count !== undefined && (
+          <Text size="small" tone="fgSubtle">
+            {count}
+          </Text>
+        )}
       </View>
       {children}
     </View>
@@ -31,32 +44,47 @@ interface RowProps {
   /** What is at its left, and at its right before the chevron. */
   mark?: ReactNode
   children?: ReactNode
+  /** What it is set to, or how many there are. */
+  value?: string | undefined
+  /** It opens a choice of what it is set to, and not a page. */
+  chooses?: boolean
+  /** It is about the row over it, whose name it begins under. */
+  inner?: boolean
+  /** What it leads to is away. It still leads there. */
+  away?: boolean
   onPress: () => void
 }
 
-/** One line of an island that opens a page. */
-export function Row({ title, detail, mark, children, onPress }: RowProps) {
+/** One line of an island that opens a page or a choice. */
+export function Row({ title, detail, mark, children, value, chooses = false, inner = false, away = false, onPress }: RowProps) {
   const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.row, detail !== undefined && styles.tall, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, detail !== undefined && styles.tall, inner && styles.inner, pressed && styles.pressed]}
     >
       {({ pressed }) => (
         <>
           {mark !== undefined && <View style={styles.lead}>{mark}</View>}
           <View style={styles.text}>
-            <Text numberOfLines={1}>{title}</Text>
+            <Text tone={away ? 'off' : 'fg'} numberOfLines={1}>
+              {title}
+            </Text>
             {detail !== undefined && (
-              <Text size="small" tone="fgMuted" numberOfLines={1}>
+              <Text size="small" tone={away ? 'off' : 'fgMuted'} numberOfLines={1}>
                 {detail}
               </Text>
             )}
           </View>
           {children}
+          {value !== undefined && (
+            <Text size="value" tone={away ? 'off' : 'fgMuted'} numberOfLines={1}>
+              {value}
+            </Text>
+          )}
           <View style={styles.chevron}>
-            <Icon name="chevron" size={16} tone={pressed ? 'fgMuted' : 'fgSubtle'} />
+            <Icon name={chooses ? 'collapse' : 'chevron'} size={16} tone={away ? 'off' : pressed ? 'fgMuted' : 'fgSubtle'} />
           </View>
         </>
       )}
@@ -69,7 +97,7 @@ export function Fact({ label, value }: { label: string; value: string }) {
   const styles = useStyles()
   return (
     <View style={styles.fact}>
-      <Text size="secondary" tone="fgMuted">
+      <Text tone="fgMuted">
         {label}
       </Text>
       <Text size="small" mono selectable style={styles.value}>
@@ -93,6 +121,7 @@ const useStyles = makeStyles(({ fills }) => ({
     paddingHorizontal: space.xl
   },
   tall: { minHeight: control.tallRow },
+  inner: { paddingLeft: space.xl + control.lead + control.leadGap },
   pressed: { backgroundColor: fills.plain },
   lead: { width: control.lead, alignItems: 'center' },
   text: { flex: 1, minWidth: 0 },
@@ -100,11 +129,12 @@ const useStyles = makeStyles(({ fills }) => ({
   chevron: { marginRight: -3 },
   fact: {
     flexDirection: 'row',
+    minHeight: control.formRow,
     justifyContent: 'space-between',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: space.lg,
     paddingHorizontal: space.xl,
-    paddingVertical: 10
+    paddingVertical: space.sm
   },
   value: { flexShrink: 1, textAlign: 'right' }
 }))

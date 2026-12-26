@@ -3,16 +3,16 @@ import { View } from 'react-native'
 import Animated, {
   cancelAnimation,
   Easing,
-  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
   withTiming
 } from 'react-native-reanimated'
+import { StateDot } from '../../components/Marks'
 import { Text } from '../../components/Text'
 import { useNow } from '../../hosts'
 import type { HostSession } from '../../runtime/types'
-import { makeStyles, space, useReducedMotion } from '../../theme'
+import { control, makeStyles, useReducedMotion } from '../../theme'
 
 /** What the session is doing, under what was said: nothing while it is idle, does not say, or asks something, which is told over the message box. */
 export function StatusLine({ session }: { session: HostSession }) {
@@ -22,8 +22,10 @@ export function StatusLine({ session }: { session: HostSession }) {
   if (state !== 'error') return null
   return (
     <View style={styles.line} accessibilityLiveRegion="polite">
-      <View style={[styles.dot, styles.error]} />
-      <Text size="small" tone="danger" style={styles.text}>
+      <View style={styles.lead}>
+        <StateDot session={session} />
+      </View>
+      <Text size="secondary" tone="danger" style={styles.text}>
         {['Stopped on an error', detail].filter(Boolean).join(' · ')}
       </Text>
     </View>
@@ -35,8 +37,10 @@ function Working({ since }: { since: number | null }) {
   const now = useNow(1_000)
   return (
     <View style={styles.line} accessible accessibilityLabel="Working">
-      <Dots />
-      <Text size="small" tone="fgSubtle">
+      <View style={styles.lead}>
+        <Turning />
+      </View>
+      <Text size="secondary" tone="fgMuted">
         {since === null ? 'Working' : `Working · ${lasting(now - since)}`}
       </Text>
     </View>
@@ -52,41 +56,28 @@ function lasting(ms: number): string {
   return `${Math.floor(seconds / 3_600)}h ${two(Math.floor(seconds / 60) % 60)}m`
 }
 
-function Dots() {
-  const styles = useStyles()
+/** The mark of a session that works, turning. It stands still for a user who asked for less motion. */
+function Turning() {
   const reduced = useReducedMotion()
   const turn = useSharedValue(0)
   useEffect(() => {
     if (reduced) return
-    turn.value = withRepeat(withTiming(1, { duration: 1_200, easing: Easing.linear }), -1)
+    turn.value = withRepeat(withTiming(360, { duration: 1_200, easing: Easing.linear }), -1)
     return () => {
       cancelAnimation(turn)
       turn.value = 0
     }
   }, [reduced, turn])
+  const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }))
   return (
-    <View style={styles.dots}>
-      {[0, 1, 2].map((place) => (
-        <Dot key={place} turn={turn} place={place} />
-      ))}
-    </View>
+    <Animated.View style={turned}>
+      <StateDot session={{ state: 'working' }} />
+    </Animated.View>
   )
 }
 
-function Dot({ turn, place }: { turn: SharedValue<number>; place: number }) {
-  const styles = useStyles()
-  const lit = useAnimatedStyle(() => {
-    const at = (turn.value + 1 - place * 0.125) % 1
-    return { opacity: at < 0.7 ? 0.25 + 0.75 * Math.sin((at / 0.7) * Math.PI) : 0.25 }
-  })
-  return <Animated.View style={[styles.beat, lit]} />
-}
-
-const useStyles = makeStyles(({ colors }) => ({
-  line: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 22, paddingTop: 14 },
-  text: { flexShrink: 1 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  error: { backgroundColor: colors.danger },
-  dots: { flexDirection: 'row', gap: space.xs },
-  beat: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.accent }
+const useStyles = makeStyles(() => ({
+  line: { flexDirection: 'row', alignItems: 'center', gap: control.leadGap, minHeight: 22, paddingTop: 14 },
+  lead: { width: control.lead, alignItems: 'center' },
+  text: { flexShrink: 1 }
 }))

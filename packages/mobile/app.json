@@ -82,6 +82,12 @@
         }
       ],
       [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false
+        }
+      ],
+      [
         "expo-font",
         {
           "android": {
