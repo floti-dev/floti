@@ -23,6 +23,9 @@ use crate::endpoint::{
 /// How long the relays have to be told that a connection ended.
 const GOODBYE: Duration = Duration::from_secs(2);
 
+/// How long after a host has ended the stream it may take to say why.
+const REASON_WAIT: Duration = Duration::from_secs(2);
+
 /// Counts the times the phone moved to another network.
 static NETWORK: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
 
@@ -77,7 +80,9 @@ pub async fn dial(address: &RouteAddress) -> Result<RouteStream, DialError> {
         (recv.read_u8().await.ok()? == RouteWire::OPEN).then_some((send, recv))
     };
     let Some((send, recv)) = answered.await else {
-        return Err(refusal(connection.close_reason()));
+        // The stream's end may come before the connection's, which says why.
+        let ended = tokio::time::timeout(REASON_WAIT, connection.closed()).await;
+        return Err(refusal(ended.ok()));
     };
     Ok(RouteStream {
         send,
@@ -316,6 +321,35 @@ mod tests {
 
     const KEY: [u8; 32] = [7; 32];
     const SECRET: [u8; CODE_SECRET_LEN] = [9; CODE_SECRET_LEN];
+
+    #[tokio::test]
+    async fn why_a_host_does_not_pass_a_phone_on_to_ssh_is_heard_after_the_streams_end() {
+        let relay = Relay::start().await;
+        let relays = vec![relay.url().to_owned()];
+        let host = bind_host(&KEY, &relays).await.unwrap();
+        let address = Host::address(&KEY, &SECRET, relays);
+        for (closes, heard) in [
+            (RouteWire::NO_SSH, DialError::NoSsh),
+            (RouteWire::REFUSED, DialError::Refused),
+            (RouteWire::ENDED, DialError::Refused),
+            (0, DialError::NotReached),
+        ] {
+            let answers = async {
+                let connection = host.accept().await.unwrap().await.unwrap();
+                let (mut send, mut recv) = connection.accept_bi().await.unwrap();
+                let mut said = [0; RouteWire::SECRET_LEN];
+                recv.read_exact(&mut said).await.unwrap();
+                assert_eq!(said, SECRET);
+                send.finish().unwrap();
+                // The phone has the stream's end before the reason is sent.
+                send.stopped().await.unwrap();
+                connection.close(closes.into(), b"");
+            };
+            let ((), dialled) = tokio::join!(answers, dial(&address));
+            assert_eq!(dialled.map(drop), Err(heard));
+        }
+        host.close().await;
+    }
 
     #[tokio::test]
     async fn the_hosts_door_hears_who_comes_and_says_why_it_closes() {
