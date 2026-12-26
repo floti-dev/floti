@@ -14,10 +14,12 @@ import { cn } from '../lib/cn'
 import { showInFileManager } from '../lib/platform'
 import { ROW_SELECTED } from '../lib/rows'
 import { formatAge, formatBytes } from '../lib/time'
+import { Button } from './Button'
 import { Checkbox } from './Checkbox'
+import { DialogFooter, DialogHeader } from './DialogParts'
+import { FIELD, FIELD_LABEL } from './Field'
 import {
   CaretIcon,
-  CloseIcon,
   FolderIcon,
   ImportIcon,
   PlusIcon,
@@ -126,22 +128,9 @@ export function TemplateManager({
       className="max-w-[880px]"
       onDismiss={onClose}
     >
-      <header className="flex shrink-0 items-center gap-[9px] px-[22px] pt-[18px]">
-        <SparkIcon width={13} height={13} className="shrink-0 text-accent" />
-        <h2 className="text-[15px] font-medium tracking-tight text-fg">Templates</h2>
-        <span className="flex-1" />
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          title="Close"
-          className="grid size-6 shrink-0 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CloseIcon width={12} height={12} />
-        </button>
-      </header>
+      <DialogHeader icon={<SparkIcon width={14} height={14} />} title="Templates" onClose={onClose} />
 
-      <p className="shrink-0 px-[22px] pt-2 text-[11px] leading-[1.55] text-fg-muted">
+      <p className="shrink-0 px-[22px] pt-2 text-meta leading-[1.5] text-fg-muted">
         A new workspace starts as a copy of one of these folders.
       </p>
       <button
@@ -149,21 +138,20 @@ export function TemplateManager({
         data-template-dir
         onClick={() => onReveal(templatesDir)}
         title={`${showInFileManager()}: ${templatesDir}`}
-        className="mx-[22px] mt-1 shrink-0 truncate text-left font-mono text-[10.5px] text-fg-subtle transition-colors hover:text-accent-text"
+        className="mx-[22px] mt-1 shrink-0 truncate text-left font-mono text-meta text-fg-subtle transition-colors hover:text-fg hover:underline"
       >
         {templatesDir}
       </button>
 
-      <div className="mt-3 flex min-h-0 flex-1 gap-3 px-[22px] pb-1">
-        {/* Left: the list. A sunken well holding rows, per DESIGN.md's island
-            anatomy - the detail beside it is the raised surface. */}
-        <div className="flex w-[268px] shrink-0 flex-col gap-2">
+      <div className="mt-4 flex min-h-0 flex-1 gap-7 px-[22px] pb-1">
+        {/* Left: the list. */}
+        <div className="-ml-2.5 flex w-[268px] shrink-0 flex-col gap-2">
           <div
             data-template-list
-            className="min-h-0 flex-1 overflow-y-auto rounded-well border border-border bg-surface-sunken p-1"
+            className="min-h-0 flex-1 overflow-y-auto"
           >
             {authored.length === 0 && !creating && (
-              <p className="px-2 py-3 text-[11.5px] leading-[1.55] text-fg-subtle">
+              <p className="px-2.5 py-2 text-secondary text-fg-subtle">
                 No templates yet. New workspaces use the built-in Starter.
               </p>
             )}
@@ -183,7 +171,7 @@ export function TemplateManager({
 
           {creating ? (
             <form
-              className="rounded-well border border-border bg-surface-sunken p-2"
+              className="px-2.5 pb-1"
               onSubmit={(event) => {
                 event.preventDefault()
                 if (newName.trim() === '') return
@@ -204,43 +192,46 @@ export function TemplateManager({
                 className={INPUT}
               />
               <div className="mt-2 flex justify-end gap-2">
-                <SmallButton
+                <Button size="sm"
+                  kind="quiet"
                   onClick={() => {
                     setCreating(false)
                     setNewName('')
                   }}
                 >
                   Cancel
-                </SmallButton>
-                <SmallButton primary submit data-template-new-confirm disabled={busy}>
+                </Button>
+                <Button size="sm" type="submit" data-template-new-confirm disabled={busy}>
                   Create
-                </SmallButton>
+                </Button>
               </div>
             </form>
           ) : (
             <div className="flex shrink-0 gap-2">
-              <SmallButton
+              <Button size="sm"
+                kind="quiet"
                 data-template-new
                 onClick={() => setCreating(true)}
                 icon={<PlusIcon width={11} height={11} />}
               >
                 New
-              </SmallButton>
-              <SmallButton
+              </Button>
+              <Button size="sm"
+                kind="quiet"
                 data-template-import-folder
                 onClick={onImportFolder}
                 icon={<ImportIcon width={12} height={12} />}
               >
                 Import folder…
-              </SmallButton>
+              </Button>
             </div>
           )}
         </div>
 
         {/* Right: the chosen template. */}
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="-mx-1.5 min-h-0 min-w-0 flex-1 overflow-y-auto px-1.5">
           {chosen === null ? (
-            <p className="px-1 py-2 text-[12px] text-fg-subtle">
+            <p className="py-2 text-secondary text-fg-subtle">
               Pick a template.
             </p>
           ) : (
@@ -271,7 +262,7 @@ export function TemplateManager({
           {notice !== null && (
             <p
               data-template-notice
-              className="rounded-raised border border-border bg-surface-sunken px-3 py-1.5 text-[11.5px] text-fg-muted"
+              className="text-secondary text-fg-muted"
             >
               {notice}
             </p>
@@ -280,7 +271,7 @@ export function TemplateManager({
             <ul
               role="alert"
               data-template-problems
-              className="rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[11.5px] leading-[1.5] text-danger"
+              className="rounded-field bg-danger/11 px-3 py-2 text-secondary text-danger"
             >
               {problems.map((problem) => (
                 <li key={problem}>{problem}</li>
@@ -288,7 +279,7 @@ export function TemplateManager({
             </ul>
           )}
           {listProblems.length > 0 && (
-            <ul data-template-list-problems className="space-y-0.5 text-[10.5px] text-warn">
+            <ul data-template-list-problems className="space-y-0.5 text-meta text-warn">
               {listProblems.map((problem) => (
                 <li key={problem}>{problem}</li>
               ))}
@@ -297,16 +288,11 @@ export function TemplateManager({
         </div>
       )}
 
-      <footer className="mx-[22px] flex shrink-0 items-center justify-end gap-2 border-t border-border py-3.5">
-        <button
-          type="button"
-          data-template-close
-          onClick={onClose}
-          className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
-        >
+      <DialogFooter>
+        <Button data-template-close onClick={onClose}>
           Done
-        </button>
-      </footer>
+        </Button>
+      </DialogFooter>
     </Overlay>
   )
 }
@@ -331,27 +317,21 @@ function TemplateRow({
       aria-current={on}
       onClick={onClick}
       className={cn(
-        'relative block w-full rounded-raised px-2.5 py-1.5 text-left transition-colors',
-        on ? ROW_SELECTED : 'hover:bg-hover'
+        'block w-full rounded-field px-2.5 py-2 text-left transition-colors',
+        on ? ROW_SELECTED : 'hover:bg-fill-faint active:bg-fill'
       )}
     >
-      {on && (
-        <span
-          aria-hidden
-          className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
-        />
-      )}
-      <span data-template-row-label className="block truncate text-[12px] leading-[15px] text-fg">
+      <span data-template-row-label className="block truncate text-strong text-fg">
         {choice.label}
       </span>
-      <span className="mt-px block truncate font-mono text-[10px] text-fg-subtle">{choice.id}</span>
+      <span className="mt-px block truncate font-mono text-meta text-fg-muted">{choice.id}</span>
       {choice.description !== null && (
-        <span className="mt-0.5 block text-[11px] leading-[1.45] text-fg-muted">
+        <span className="mt-0.5 block text-meta leading-[1.5] text-fg-muted">
           {choice.description}
         </span>
       )}
       {detail !== undefined && (
-        <span data-template-row-meta className="mt-1 block text-[10px] text-fg-subtle">
+        <span data-template-row-meta className="mt-1 block text-meta text-fg-muted">
           {detail.fileCount} {detail.fileCount === 1 ? 'file' : 'files'}
           {detail.totalBytes > 0 && ` · ${formatBytes(detail.totalBytes)}`}
           {detail.modifiedAtMs > 0 && ` · ${formatAge(detail.modifiedAtMs)}`}
@@ -401,9 +381,9 @@ function TemplateDetailPane({
   const loaded = detail !== null && detail.id === choice.id
 
   return (
-    <div className="space-y-2.5">
-      <section className="rounded-raised border border-border bg-surface-raised px-4 py-3.5">
-        <h3 className={cn(LABEL, 'mb-2.5')}>Details</h3>
+    <div className="space-y-6">
+      <section>
+        <h3 className="mb-2.5 text-heading text-fg">Details</h3>
         <div className="space-y-2.5">
           <Field label="Folder name">
             <input
@@ -412,7 +392,7 @@ function TemplateDetailPane({
               spellCheck={false}
               data-template-name
               aria-label="Template folder name"
-              className={cn(INPUT, 'font-mono text-[11.5px]')}
+              className={cn(INPUT, 'font-mono text-meta')}
             />
           </Field>
           <Field label="Label" hint="Shown when choosing a template.">
@@ -436,43 +416,45 @@ function TemplateDetailPane({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <SmallButton
-            primary
+          <Button size="sm"
+            kind="main"
             data-template-save
             disabled={busy}
             onClick={() => onSaveMetadata({ name: name.trim(), label, description })}
           >
             Save
-          </SmallButton>
-          <SmallButton
+          </Button>
+          <Button size="sm"
+            kind="quiet"
             data-template-reveal
             onClick={() => onReveal(detail?.dir ?? choice.id)}
             icon={<FolderIcon width={12} height={12} />}
           >
             {showInFileManager()}
-          </SmallButton>
+          </Button>
           <span className="flex-1" />
           {confirmingDelete ? (
             <span className="flex items-center gap-2">
-              <span className="text-[11px] text-danger">Delete {choice.id} and everything in it?</span>
-              <SmallButton onClick={() => setConfirmingDelete(false)}>Keep it</SmallButton>
-              <SmallButton
-                danger
+              <span className="text-meta text-danger">Delete {choice.id} and everything in it?</span>
+              <Button size="sm" kind="quiet" onClick={() => setConfirmingDelete(false)}>Keep it</Button>
+              <Button size="sm"
+                kind="danger"
                 data-template-delete-confirm
                 disabled={busy}
                 onClick={() => onDelete(choice.id)}
               >
                 Delete
-              </SmallButton>
+              </Button>
             </span>
           ) : (
-            <SmallButton
+            <Button size="sm"
+              kind="quiet"
               data-template-delete
               onClick={() => setConfirmingDelete(true)}
               icon={<TrashIcon width={12} height={12} />}
             >
               Delete
-            </SmallButton>
+            </Button>
           )}
         </div>
       </section>
@@ -519,14 +501,14 @@ function FileList({
   onMakeSubstitutable: (path: string) => void
 }): JSX.Element {
   return (
-    <section className="rounded-raised border border-border bg-surface-raised px-4 py-3.5">
+    <section>
       <div className="mb-2.5 flex items-baseline gap-2">
-        <h3 className={LABEL}>Files</h3>
+        <h3 className="text-heading text-fg">Files</h3>
         {/* The label already says "files", so the caption is the *numbers* -
             and an empty template has nothing to count, which the sentence below
-            says better than "0 files" beside a heading reading FILES. */}
+            says better than "0 files" beside a heading reading Files. */}
         {detail !== null && detail.fileCount > 0 && (
-          <p className="text-[10.5px] text-fg-muted">
+          <p className="text-meta text-fg-muted">
             {detail.fileCount}
             {detail.totalBytes > 0 && ` · ${formatBytes(detail.totalBytes)}`}
           </p>
@@ -534,43 +516,48 @@ function FileList({
       </div>
 
       {detail === null ? (
-        <p className="text-[11.5px] text-fg-subtle">Reading…</p>
+        <p className="text-meta text-fg-subtle">Reading…</p>
       ) : detail.files.length === 0 ? (
-        <p className="text-[11.5px] leading-[1.55] text-fg-subtle">
+        <p className="text-secondary text-fg-subtle">
           This template is empty. Copy a skill below or add files to the folder.
         </p>
       ) : (
-        <ul data-template-files className="-mx-1 space-y-px">
+        <ul data-template-files className="-mx-1.5 space-y-px">
           {detail.files.map((file) => (
             <li
               key={file.relPath}
               data-template-file={file.relPath}
               data-template-file-tpl={String(file.substituted)}
-              className="group flex items-center gap-2 rounded-raised px-1.5 py-1 transition-colors hover:bg-hover"
+              className="group relative flex items-center gap-2 rounded-raised px-1.5 py-1 transition-colors hover:bg-fill-faint"
             >
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg" title={file.relPath}>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg" title={file.relPath}>
                 {file.relPath}
               </span>
               {file.substituted && (
                 <span
                   data-template-file-badge
                   title="Filled in with the variables below, and written without the .tpl"
-                  className="shrink-0 rounded-full border border-accent/45 px-1.5 py-px font-mono text-[9px] text-accent-text"
+                  className="shrink-0 font-mono text-meta text-fg-muted"
                 >
                   tpl
                 </span>
               )}
               {file.link && (
-                <span className="shrink-0 rounded-full border border-warn/40 px-1.5 py-px text-[9px] text-warn">
+                <span className="shrink-0 text-meta text-warn">
                   link · not written
                 </span>
               )}
               {file.target !== '' && file.target !== file.relPath && (
-                <span className="shrink-0 truncate font-mono text-[10px] text-fg-subtle">
+                <span className={cn('shrink-0 truncate font-mono text-meta text-fg-subtle', !file.substituted && !file.link && UNDER_ACTION)}>
                   → {file.target}
                 </span>
               )}
-              <span className="w-14 shrink-0 text-right font-mono text-[10px] text-fg-subtle tabular-nums">
+              <span
+                className={cn(
+                  'w-14 shrink-0 text-right font-mono text-meta text-fg-subtle tabular-nums',
+                  !file.substituted && !file.link && UNDER_ACTION
+                )}
+              >
                 {formatBytes(file.size)}
               </span>
               {!file.substituted && !file.link && (
@@ -581,9 +568,9 @@ function FileList({
                   onClick={() => onMakeSubstitutable(file.relPath)}
                   title={`Rename to ${file.relPath}.tpl, so its variables are filled in`}
                   className={cn(
-                    'shrink-0 rounded border border-border-strong px-1.5 py-px text-[10px] text-fg-muted',
+                    'absolute right-1.5 rounded-small bg-fill px-1.5 py-px text-meta text-fg',
                     'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
-                    'hover:bg-hover hover:text-fg'
+                    'hover:bg-fill-strong active:bg-fill-pressed'
                   )}
                 >
                   Enable variables (.tpl)
@@ -597,14 +584,14 @@ function FileList({
       {/* The four variables, named where the badge is. There are no others, and
           no conditionals or loops - a template language is a thing that grows,
           and the moment it can branch it needs a debugger. */}
-      <p data-template-variables className="mt-2.5 text-[11px] leading-[1.6] text-fg-subtle">
-        In a file named <code className="font-mono text-[10.5px] text-fg-muted">x.tpl</code>,{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{NAME}}'}</code>,{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{CREATED_AT}}'}</code>,{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{TEMPLATE}}'}</code> and{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{PATH}}'}</code> are
+      <p data-template-variables className="mt-2.5 text-meta leading-[1.5] text-fg-subtle">
+        In a file named <code className="font-mono text-meta text-fg-muted">x.tpl</code>,{' '}
+        <code className="font-mono text-meta text-fg">{'{{NAME}}'}</code>,{' '}
+        <code className="font-mono text-meta text-fg">{'{{CREATED_AT}}'}</code>,{' '}
+        <code className="font-mono text-meta text-fg">{'{{TEMPLATE}}'}</code> and{' '}
+        <code className="font-mono text-meta text-fg">{'{{PATH}}'}</code> are
         filled in. The new workspace gets it as{' '}
-        <code className="font-mono text-[10.5px] text-fg-muted">x</code>.
+        <code className="font-mono text-meta text-fg-muted">x</code>.
       </p>
     </section>
   )
@@ -660,9 +647,8 @@ function ImportPicker({
   return (
     <section
       data-template-import
-      className="rounded-raised border border-border bg-surface-raised px-4 py-3.5"
     >
-      <h3 className={cn(LABEL, 'mb-2.5')}>Copy from a program&rsquo;s config</h3>
+      <h3 className="mb-2.5 text-heading text-fg">Copy from a program&rsquo;s config</h3>
 
       {/* The platform arrow is replaced by the system's own caret, matching the
           `Select` in `ProfileEditor` and `SettingsPane`. Still a native
@@ -694,15 +680,15 @@ function ImportPicker({
       {scopePath !== null && (
         <>
           {tree === null ? (
-            <p className="mt-2 text-[11.5px] text-fg-subtle">Reading…</p>
+            <p className="mt-2 text-meta text-fg-subtle">Reading…</p>
           ) : importable.length === 0 ? (
-            <p className="mt-2 text-[11.5px] text-fg-subtle">
+            <p className="mt-2 text-meta text-fg-subtle">
               No skills, commands, roles or settings to copy from this location.
             </p>
           ) : (
             <ul
               data-template-import-files
-              className="mt-2 max-h-[188px] overflow-y-auto rounded-well border border-border bg-surface-sunken p-1"
+              className="-mx-1.5 mt-2 max-h-[188px] overflow-y-auto"
             >
               {importable.map((file) => (
                 <li key={file.path}>
@@ -713,7 +699,7 @@ function ImportPicker({
                     // reads as escapes.
                     data-template-import-file={file.relPath}
                     data-template-import-on={String(ticked.includes(file.path))}
-                    className="flex cursor-pointer items-center gap-2 rounded-raised px-1.5 py-1 transition-colors hover:bg-hover"
+                    className="flex cursor-pointer items-center gap-2 rounded-raised px-1.5 py-1 transition-colors hover:bg-fill-faint"
                     title={file.path}
                   >
                     <Checkbox
@@ -721,11 +707,11 @@ function ImportPicker({
                       onChange={() => toggle(file.path)}
                       label={`Copy ${file.name}`}
                     />
-                    <span className="shrink-0 rounded-full border border-border-strong px-1.5 py-px text-[9px] text-fg-subtle">
+                    <span className="w-[70px] shrink-0 text-meta text-fg-subtle">
                       {KIND_LABEL[file.kind] ?? file.kind}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg">{file.name}</span>
-                    <span className="shrink-0 truncate font-mono text-[10px] text-fg-subtle">
+                    <span className="min-w-0 flex-1 truncate text-meta text-fg">{file.name}</span>
+                    <span className="shrink-0 truncate font-mono text-meta text-fg-subtle">
                       {file.relPath}
                     </span>
                   </label>
@@ -735,8 +721,7 @@ function ImportPicker({
           )}
 
           <div className="mt-2.5 flex items-center gap-2">
-            <SmallButton
-              primary
+            <Button size="sm"
               data-template-import-confirm
               disabled={busy || ticked.length === 0}
               onClick={() => {
@@ -745,8 +730,8 @@ function ImportPicker({
               }}
             >
               {ticked.length === 0 ? 'Copy selected items' : `Copy ${ticked.length} selected ${ticked.length === 1 ? 'item' : 'items'}`}
-            </SmallButton>
-            <p className="text-[10.5px] leading-[1.5] text-fg-subtle">
+            </Button>
+            <p className="text-meta leading-[1.5] text-fg-subtle">
               Files with the same name in the template are replaced.
             </p>
           </div>
@@ -804,65 +789,14 @@ function Field({
     <label className="block">
       <span className={cn(LABEL, 'mb-1 block')}>{label}</span>
       {children}
-      {hint !== undefined && <span className="mt-[3px] block text-[10px] leading-[1.45] text-fg-subtle">{hint}</span>}
+      {hint !== undefined && <span className="mt-[3px] block text-meta leading-[1.5] text-fg-subtle">{hint}</span>}
     </label>
   )
 }
 
-function SmallButton({
-  children,
-  onClick,
-  icon,
-  primary = false,
-  danger = false,
-  disabled = false,
-  submit = false,
-  ...marks
-}: {
-  children: ReactNode
-  onClick?: (() => void) | undefined
-  icon?: ReactNode | undefined
-  primary?: boolean | undefined
-  danger?: boolean | undefined
-  disabled?: boolean | undefined
-  submit?: boolean | undefined
-} & Record<string, unknown>): JSX.Element {
-  return (
-    <button
-      type={submit ? 'submit' : 'button'}
-      {...(onClick === undefined ? {} : { onClick })}
-      disabled={disabled}
-      {...marks}
-      className={cn(
-        'flex shrink-0 items-center gap-1.5 rounded-well border px-2.5 py-1 text-[11.5px] transition-colors',
-        // The accent outlines, never fills (DESIGN.md "no solid accent fills") -
-        // the tint arrives on hover.
-        primary
-          ? 'border-accent text-accent-text hover:bg-accent-soft'
-          : danger
-            ? 'border-danger/45 text-danger hover:bg-danger/10'
-            : 'border-border-strong text-fg hover:bg-hover',
-        disabled && 'cursor-default opacity-55 hover:bg-transparent'
-      )}
-    >
-      {icon !== undefined && <span className={primary ? '' : 'text-accent'}>{icon}</span>}
-      {children}
-    </button>
-  )
-}
+const INPUT = FIELD
 
-/**
- * The sunken-well field, matching `ProfileEditor`'s `inputClass`.
- *
- * `transition-colors hover:border-border-strong` is not decoration: the scope
- * picker below is a `<select>`, which is a *control*, and every control
- * changes appearance under the pointer. Without it this was the one dead hover
- * in the app.
- */
-const INPUT = cn(
-  'h-[28px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12px]',
-  'text-fg placeholder:text-fg-subtle select-text',
-  'transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
-)
+/** What a file's row says where its action is drawn, while the action is. */
+const UNDER_ACTION = 'group-focus-within:invisible group-hover:invisible'
 
-const LABEL = 'text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
+const LABEL = FIELD_LABEL

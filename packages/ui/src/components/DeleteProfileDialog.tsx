@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect, useRef } from 'react'
-import { cn } from '../lib/cn'
+import { Button } from './Button'
 import { Overlay } from './Overlay'
 
 export interface DeleteProfileDialogProps {
@@ -41,35 +41,25 @@ export function DeleteProfileDialog({ name, onConfirm, onCancel }: DeleteProfile
       className="max-w-[440px]"
       onDismiss={onCancel}
     >
-      <div className="flex flex-col gap-[10px] px-[18px] pt-4 pb-[14px]">
-        <h2 className="text-[14px] leading-[1.4] font-medium text-fg">{message}</h2>
-        <p className="text-[12.5px] leading-[1.5] text-fg-muted">{DELETE_PROFILE_DETAIL}</p>
-        <footer className="mt-1 flex shrink-0 items-center justify-end gap-[6px]">
-          <button
+      <div className="flex flex-col gap-2.5 px-[22px] pt-5 pb-[18px]">
+        <h2 className="text-title text-fg">{message}</h2>
+        <p className="text-body text-fg-muted">{DELETE_PROFILE_DETAIL}</p>
+        <footer className="mt-2 flex shrink-0 items-center justify-end gap-2">
+          <Button
+            kind="quiet"
             ref={cancelRef}
-            type="button"
             data-delete-profile-cancel
             onClick={onCancel}
-            className={cn(
-              'rounded-well border border-border-strong px-3 py-1 text-[12px] font-medium text-fg',
-              'transition-colors hover:bg-hover',
-              // `:focus`, as ConfirmSessionDialog's Cancel: focus placed by
-              // script is not visible focus to Chromium, and the button Enter
-              // would press has to look like it.
-              'focus:outline-2 focus:outline-offset-2 focus:outline-accent'
-            )}
+            // `:focus`, not the global `:focus-visible`: focus is placed here by
+            // script when the dialog opens, Chromium does not count that as visible
+            // focus, and the button Enter would press has to look like it.
+            className="focus:outline-2 focus:outline-offset-2 focus:outline-accent"
           >
             Cancel
-          </button>
-          <button
-            type="button"
-            data-delete-profile-confirm
-            onClick={onConfirm}
-            // Danger in the text and the hover wash, never a solid fill (DESIGN.md).
-            className="rounded-well border border-danger/50 px-3 py-1 text-[12px] font-medium text-danger transition-colors hover:bg-danger/10"
-          >
+          </Button>
+          <Button kind="danger" data-delete-profile-confirm onClick={onConfirm}>
             Delete profile
-          </button>
+          </Button>
         </footer>
       </div>
     </Overlay>
