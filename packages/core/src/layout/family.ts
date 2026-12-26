@@ -1,4 +1,5 @@
 import type { EndedBy, SessionActivity } from '../types'
+import { isReportedState, type ReportedState } from './reported'
 
 /**
  * Sessions that started other sessions, as the Sessions tree and the tabs draw
@@ -78,23 +79,26 @@ export function isCommandChild(session: { command?: string | null }): boolean {
   return typeof session.command === 'string' && session.command !== ''
 }
 
-/** What a command child's glyph says: it runs, it exited 0 (or its code was never observed), or it exited with another code. */
-export type CommandState = 'running' | 'ended' | 'failed'
+/** What a command child's glyph says: what its program reports, that it runs, that it exited 0 (or its code was never observed), or that it exited with another code. */
+export type CommandState = ReportedState | 'running' | 'ended' | 'failed'
 
 /**
- * The state a command child's glyph is drawn in. A command has no conversation
- * to be busy or waiting in, so whatever the host's records say of an agent's
- * activity is not read for it: it runs until it ends, and then its exit code is
- * all there is. A code never observed reads as an agent's would, as ended. A
+ * The state a command child's glyph is drawn in. While it runs that is what
+ * its program reports of itself (`said`, the session's activity or its state),
+ * or only that it runs. Once it ended its exit code is all there is, whatever
+ * it reported last. A code never observed reads as an agent's would, as ended. A
  * command the host ended (`stopped`) is ended whatever number the system gave
  * its termination: that number says how it was killed, not how it exited.
  */
-export function commandState(session: {
-  status: string
-  exitCode?: number | null | undefined
-  stopped?: boolean | undefined
-}): CommandState {
-  if (session.status === 'running') return 'running'
+export function commandState(
+  session: {
+    status: string
+    exitCode?: number | null | undefined
+    stopped?: boolean | undefined
+  },
+  said?: string | null
+): CommandState {
+  if (session.status === 'running') return isReportedState(said) ? said : 'running'
   if (session.stopped === true) return 'ended'
   return session.exitCode !== undefined && session.exitCode !== null && session.exitCode !== 0 ? 'failed' : 'ended'
 }

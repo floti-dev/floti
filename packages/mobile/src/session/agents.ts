@@ -1,3 +1,4 @@
+import { reportedWord } from '../../../core/src/layout/reported'
 import { ancestorsOf, familyOf } from '../hosts/family'
 import { ago } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
@@ -60,20 +61,22 @@ export function mattersOf(agents: Agents, live: boolean): Matters {
   return countOf(agents, live)
 }
 
-/** How many there are, and how many of the agents work. */
+/** How many there are, and how many of them say they work. */
 export function countOf({ asking, others, idle }: Agents, live: boolean): Matters {
   const all = [...asking, ...others, ...idle]
   const agents = all.filter(({ command }) => command === null)
-  const working = agents.filter(({ state }) => state === 'working').length
+  const working = all.filter(({ state }) => state === 'working').length
   const name = [counted(agents.length, 'agent'), counted(all.length - agents.length, 'command')].filter(Boolean).join(', ')
   return { one: null, name, says: live && working > 0 ? `${working} working` : '' }
 }
 
 const counted = (count: number, what: string) => (count === 0 ? '' : `${count} ${what}${count === 1 ? '' : 's'}`)
 
-/** A session's state within a line. */
-export function doingOf({ state }: Pick<HostSession, 'state'>): string {
+/** A session's state within a line, with how far it says it is. */
+export function doingOf({ state, progress }: Pick<HostSession, 'state' | 'progress'>): string {
   switch (state) {
+    case 'working':
+      return reportedWord('busy', progress)
     case 'waiting':
       return 'needs you'
     case 'pending':
@@ -85,9 +88,14 @@ export function doingOf({ state }: Pick<HostSession, 'state'>): string {
   }
 }
 
-/** What is at the right of a session's row: the time in a state, or the state where the time says nothing. */
-export function rowSays({ state, since }: Pick<HostSession, 'state' | 'since'>, now: number): string {
-  const word = doingOf({ state })
+/**
+ * What is at the right of a session's row: the time in a state, or the state
+ * where the time says nothing. A command's is always its state.
+ */
+export function rowSays(session: Pick<HostSession, 'state' | 'since' | 'progress' | 'command'>, now: number): string {
+  const { state, since, command } = session
+  const word = doingOf(session)
+  if (command !== null) return word
   const time = since === null ? null : ago(since, now)
   if (state === 'unknown' || state === 'error' || time === null) return word
   if (state === 'idle' || state === 'pending') return time === 'now' ? word : `${word} ${time}`

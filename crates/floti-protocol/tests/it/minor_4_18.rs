@@ -178,6 +178,7 @@ fn a_4_17_client_reads_a_session_that_waits_on_a_prompt() {
         activity: Some(SessionActivity::Waiting),
         waiting_for: Some("permission prompt".into()),
         message: None,
+        progress: None,
         conversation_id: None,
         prompt: Some(SessionPrompt {
             id: "12-3".into(),

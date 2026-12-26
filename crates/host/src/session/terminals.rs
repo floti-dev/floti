@@ -27,6 +27,7 @@ use floti_protocol::channels::sessions::{
 };
 use tokio::sync::{broadcast, watch};
 
+use super::activity::terminal_report;
 use super::shells::{detect_shells, shell_args};
 use super::{
     ClientId, NewSessionRow, Session, SessionExit, SessionHost, SessionId, SessionLedger,
@@ -56,13 +57,17 @@ struct About {
 /// runs in it.
 #[derive(Debug, Clone)]
 pub struct Described {
-    /// Its `running` is not looked at here.
+    /// Its `running` is not looked at here, and its `report` is the last one
+    /// read, whether or not the program that made it still runs.
     pub terminal: PlainTerminal,
     /// The shell's process.
     pub pid: u32,
     /// Moves whenever something is written to the terminal
     /// ([`Session::written`]).
     pub written: u64,
+    /// Moves whenever a program in it reports
+    /// ([`ProgramStatus::heard`](super::ProgramStatus::heard)).
+    pub heard: u64,
 }
 
 /// What the keeper keeps of a terminal opened at `at_ms` by `device`: the
@@ -149,6 +154,10 @@ impl Terminals {
         host.on_title_change(move || {
             changed.send_replace(());
         });
+        let changed = numbering.changed.clone();
+        host.on_status_change(move || {
+            changed.send_replace(());
+        });
         Self {
             host,
             numbering,
@@ -177,7 +186,14 @@ impl Terminals {
     /// Takes back a shell the keeper held when the host started, under the
     /// number it had, which new terminals' numbers continue past. It is its
     /// folder's own shell unless the folder has one already.
+    ///
+    /// What a program in it reported stays behind: nothing says whether what
+    /// runs in it now is what reported.
     pub fn adopt(&self, held: Held, label: &Label) -> Result<Arc<Session>> {
+        let held = Held {
+            status: None,
+            ..held
+        };
         self.numbering
             .next
             .fetch_max(label.id.saturating_add(1), Ordering::SeqCst);
@@ -223,6 +239,7 @@ impl Terminals {
             .iter()
             .filter_map(|session| {
                 let about = about.get(&session.id())?;
+                let (reported, heard) = session.report_heard();
                 Some(Described {
                     terminal: PlainTerminal {
                         id: u64::try_from(session.id().0).ok()?,
@@ -232,9 +249,11 @@ impl Terminals {
                         running: None,
                         started_at_ms: about.started_at_ms,
                         opened_by: about.opened_by.clone(),
+                        report: reported.as_ref().and_then(terminal_report),
                     },
                     pid: session.pid(),
                     written: session.written(),
+                    heard,
                 })
             })
             .collect()

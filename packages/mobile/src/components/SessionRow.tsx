@@ -8,7 +8,7 @@ import { doingOf, rowSays } from '../session/agents'
 import { headingOf, wantsLine } from '../session/prompt'
 import { control, makeStyles, space, type } from '../theme'
 import { BackendMark, Icon } from './Icon'
-import { StateDot } from './Marks'
+import { glyphTone, StateDot } from './Marks'
 import { RowAnswers } from './RowAnswers'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
@@ -73,12 +73,12 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
           <View style={styles.lead}>
             <View style={styles.mark}>
               {isCommand ? (
-                <Icon name="terminal" size={small ? 16 : 18} tone="fgMuted" />
+                <Icon name="terminal" size={small ? 16 : 18} tone={live || !small ? glyphTone(session.state) : 'fgMuted'} />
               ) : (
                 <BackendMark backend={session.backend} size={small ? 16 : 18} />
               )}
             </View>
-            {!small && (
+            {!small && !isCommand && (
               <View style={styles.state}>
                 <StateDot session={session} />
               </View>
@@ -125,7 +125,7 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
           </View>
           {live && (
             <View style={styles.doing}>
-              {small && <StateDot session={session} />}
+              {small && !isCommand && <StateDot session={session} />}
               <Text size="small" tone={pressed ? 'fgMuted' : 'fgSubtle'}>
                 {doing}
               </Text>

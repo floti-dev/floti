@@ -482,7 +482,7 @@ Runs on ${runsOn}`} className="relative">
               waited === undefined
                 ? 'shrink-0'
                 : 'flex h-[1lh] min-w-min shrink-[9999] flex-wrap justify-end gap-x-[3px] overflow-hidden whitespace-nowrap',
-              waiting ? 'text-warn' : state === 'failed' ? 'text-danger' : shown === 'focused' ? 'text-fg-muted' : 'text-fg-subtle'
+              waiting ? 'text-warn' : state === 'failed' || ((command || plain) && state === 'error') ? 'text-danger' : shown === 'focused' ? 'text-fg-muted' : 'text-fg-subtle'
             )}
           >
             {waited === undefined ? (

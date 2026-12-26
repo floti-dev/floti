@@ -80,32 +80,43 @@ describe('commandRow', () => {
 
   it('S24: marks a command child with its command and a state of running, ended or failed from its record', () => {
     const command = 'pnpm test'
-    expect(commandRow(record({ command, exitCode: null }))).toEqual({ command: true, state: 'running', note: 'running' })
-    expect(commandRow(record({ command, status: 'exited', exitCode: 0 }))).toEqual({
+    expect(commandRow(record({ command, exitCode: null }), 'running')).toEqual({ command: true, state: 'running', note: 'running' })
+    expect(commandRow(record({ command, status: 'exited', exitCode: 0 }), 'running')).toEqual({
       command: true,
       state: 'ended',
       note: 'exited 0'
     })
-    expect(commandRow(record({ command, status: 'exited', exitCode: 1 }))).toEqual({
+    expect(commandRow(record({ command, status: 'exited', exitCode: 1 }), 'running')).toEqual({
       command: true,
       state: 'failed',
       note: 'exited 1'
     })
-    expect(commandRow(record({ command, status: 'exited', exitCode: 130 }))).toEqual({
+    expect(commandRow(record({ command, status: 'exited', exitCode: 130 }), 'running')).toEqual({
       command: true,
       state: 'failed',
       note: 'exited 130'
     })
   })
 
+  it('says what its program reports while it runs, and nothing of it afterwards', () => {
+    const command = 'pnpm test'
+    expect(commandRow(record({ command }), 'busy', 40)).toEqual({ command: true, state: 'busy', note: 'working 40%' })
+    expect(commandRow(record({ command }), 'waiting')).toEqual({ command: true, state: 'waiting', note: 'needs you' })
+    expect(commandRow(record({ command, status: 'exited', exitCode: 0 }), 'waiting')).toEqual({
+      command: true,
+      state: 'ended',
+      note: 'exited 0'
+    })
+  })
+
   it('S37: gives a code the host wrapped (0xC0000005) as it is, a failed command, never 2147483647', () => {
-    const crashed = commandRow(record({ command: 'pnpm test', status: 'exited', exitCode: -1073741819 }))
+    const crashed = commandRow(record({ command: 'pnpm test', status: 'exited', exitCode: -1073741819 }), 'running')
     expect(crashed).toEqual({ command: true, state: 'failed', note: 'exited -1073741819' })
     expect(commandWord({ status: 'exited', exitCode: -1073741819 })).toBe('exited -1073741819')
   })
 
   it('reads a command child the host stopped as stopped, not as the number the system gave it', () => {
-    expect(commandRow(record({ command: 'pnpm test', status: 'exited', exitCode: 2147483647, stopped: true }))).toEqual({
+    expect(commandRow(record({ command: 'pnpm test', status: 'exited', exitCode: 2147483647, stopped: true }), 'running')).toEqual({
       command: true,
       state: 'ended',
       note: 'stopped'
@@ -113,7 +124,7 @@ describe('commandRow', () => {
   })
 
   it('reads a command child that ended with no code observed as ended, as an agent would be', () => {
-    expect(commandRow(record({ command: 'make', status: 'lost', exitCode: null }))).toEqual({
+    expect(commandRow(record({ command: 'make', status: 'lost', exitCode: null }), 'running')).toEqual({
       command: true,
       state: 'ended',
       note: 'ended'
@@ -121,15 +132,15 @@ describe('commandRow', () => {
   })
 
   it('marks no agent child, and none whose command is empty', () => {
-    expect(commandRow(record({}))).toBeNull()
-    expect(commandRow(record({ command: null }))).toBeNull()
-    expect(commandRow(record({ command: '' }))).toBeNull()
+    expect(commandRow(record({}), 'running')).toBeNull()
+    expect(commandRow(record({ command: null }), 'running')).toBeNull()
+    expect(commandRow(record({ command: '' }), 'running')).toBeNull()
   })
 
   it('carries the mark into the row a command child is nested as under its parent, ended while its tab is in front', () => {
     const entries = treeEntries(
       [session(1, 'api-refactor', '/work/floti'), record({ command: 'pnpm test', status: 'exited', exitCode: 1 })],
-      (listed) => ({ ...rowOf(listed), ...commandRow(listed) }),
+      (listed) => ({ ...rowOf(listed), ...commandRow(listed, 'running') }),
       new Set([3])
     )
     const nested = entries[0]?.row.nested ?? []
@@ -141,7 +152,7 @@ describe('commandRow', () => {
   it('draws no row for a command child that exited by itself: its parent was told the code', () => {
     const entries = treeEntries(
       [session(1, 'api-refactor', '/work/floti'), record({ command: 'pnpm test', status: 'exited', exitCode: 1 })],
-      (listed) => ({ ...rowOf(listed), ...commandRow(listed) })
+      (listed) => ({ ...rowOf(listed), ...commandRow(listed, 'running') })
     )
     expect(entries.map((entry) => entry.session.id)).toEqual([1])
     expect(entries[0]?.row.nested).toBeUndefined()

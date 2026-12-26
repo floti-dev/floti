@@ -140,6 +140,8 @@ export interface HostSession {
   /** The command line it runs, for a command a session started; null for an agent. */
   readonly command: string | null
   readonly state: SessionState
+  /** How far a `working` one's program says it is, 0 to 100. Absent where it does not say. */
+  readonly progress?: number | undefined
   /** When it came to `state`, epoch ms, or null where its agent does not say. */
   readonly since: number | null
   /** What a `waiting` session waits on, or an `error`'s message, in the agent's words. */

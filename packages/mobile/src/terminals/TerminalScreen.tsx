@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Empty } from '../components/Empty'
 import { IconButton } from '../components/IconButton'
 import { PageHeader } from '../components/PageHeader'
+import { ReportedPlace } from '../components/ReportedPlace'
 import { useHost, useHostDetails, useHostState, useStore } from '../hosts'
 import { folderName } from '../hosts/home'
 import { type PageProps, type RootParams, useAppNavigation } from '../navigation/types'
@@ -13,6 +14,7 @@ import { forgetTerminal } from '../session/terminal/live'
 import type { Held } from '../session/terminal/size'
 import { Terminal } from '../session/terminal/Terminal'
 import { terminalName } from './name'
+import { reportedIn } from './reported'
 import { listedAs, standingOf } from './standing'
 
 /** One plain terminal of a computer. */
@@ -64,11 +66,21 @@ function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedA
   const awaySince = useAwaySince(state)
   const [screen, setScreen] = useState<Held | null>(null)
   const live = standing === 'open' || standing === 'opening'
+  const reported = now && standing === 'open' ? reportedIn(now) : null
+  const place = [terminal && folderName(terminal.folder), host.name].filter(Boolean).join(' · ')
   return (
     <>
       <PageHeader
         title={terminal ? terminalName(terminal) : 'Terminal'}
-        detail={[terminal && folderName(terminal.folder), host.name].filter(Boolean).join(' · ')}
+        detail={
+          reported ? (
+            <ReportedPlace state={reported.state} says={reported.says}>
+              {place}
+            </ReportedPlace>
+          ) : (
+            place
+          )
+        }
       >
         {terminal && standing !== 'closed' && <MenuButton hostId={host.id} terminalId={id} startedAtMs={terminal.startedAtMs} />}
       </PageHeader>

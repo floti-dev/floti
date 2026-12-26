@@ -105,8 +105,8 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   phone opened runs until it is closed or its shell exits.
   Every client can list, join and close every plain terminal (`pterm:list`,
   `server/features/terminals.rs`): its folder, shell, title, start, the device
-  that opened it and the programs its shell runs, read from the process table
-  only while a client is subscribed. The desktop lists them in the sessions
+  that opened it, the programs its shell runs, read from the process table
+  only while a client is subscribed, and what its program reports about itself. The desktop lists them in the sessions
   tree and names a terminal's tab by what runs in it (`app/plainTerminals.ts`).
   A host that starts anew uses its ids again, so a terminal is known by its id
   and its start together: a tab is saved with both and joins its terminal again
@@ -983,6 +983,20 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Stale records are filtered by liveness at read time (a hook's record by the
   agent's pid it names), and anything that cannot be interpreted degrades to
   the plain tab.
+- A command child and a plain terminal show only what their program reports
+  over OSC 7501. A command's report travels as any session's activity does
+  (`session:activity`, with `progress` from protocol 4.25), and once it exits
+  its exit code is its state. A terminal's is in `pterm:list` (`report`, 4.25).
+  Its shell says nothing when the program that reported ends, so the host tells
+  by the process (`Reports` in `server/features/terminals.rs`): a report belongs
+  to the program the shell started last when it was made, is listed once a look
+  at the process table has found one, and is let go when that program is gone.
+  So a report made by the shell itself, with nothing running in it, is not
+  shown. Git Bash's own programs lose their parent on Windows and are found by
+  the console they share with the shell (`ProcessTable::console`); nothing says
+  which of them started which, so the last of them to end takes the report with
+  it. A new host lists none that an earlier one heard. A program that needs
+  the user is shown and counted, and no phone is told.
 - A session an agent runs in the background (Claude Code's `claude --bg`)
   has a record that says so: `"kind": "bg"`, a `jobId`, and `"unwatched":
   true` while no terminal shows it. The status reader takes those three from

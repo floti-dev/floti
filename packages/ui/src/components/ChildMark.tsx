@@ -6,8 +6,7 @@ import { StateMark } from './StateMark'
 
 /**
  * What a child wears where an agent session has its state mark: the mark
- * itself, or for a command, which has no conversation to be busy or waiting
- * in, a terminal glyph in a tone of its own. Chips in a parent's crumb and the peek's
+ * itself, or for a command a terminal glyph in the state's tone. Chips in a parent's crumb and the peek's
  * header both draw it, so the two agree with the Sessions tree's rows.
  */
 export interface ChildMarkView {

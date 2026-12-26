@@ -8,7 +8,8 @@ import type {
 import { pendingSessions } from '../../../core/src/layout/pending'
 import type { HostSession, SessionState } from './types'
 
-const STATES: Record<SessionActivity, SessionState> = {
+/** What each activity a host sends is here. */
+export const STATES: Record<SessionActivity, SessionState> = {
   busy: 'working',
   shell: 'pending',
   waiting: 'waiting',
@@ -63,6 +64,7 @@ export function sessionsOf(
       outlives: record.outlive === true,
       command: record.command ?? null,
       state: pending.has(record.id) ? 'pending' : doing ? STATES[doing] : 'unknown',
+      ...(doing === 'busy' && now?.progress !== undefined && { progress: now.progress }),
       since: sinceMs === null ? null : sinceMs + ahead,
       detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null,
       prompt: doing === 'waiting' ? now?.prompt : undefined,

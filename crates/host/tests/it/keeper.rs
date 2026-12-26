@@ -34,7 +34,7 @@ use floti_protocol::channels::host::{
 };
 use floti_protocol::channels::sessions::{
     PlainTerminal, PtermClose, PtermCloseRequest, PtermExit, PtermExited, PtermList, PtermOpen,
-    PtermOpenRequest, PtermStreamOpen, SessionExit, SessionList, SessionResize,
+    PtermOpenRequest, PtermStreamOpen, SessionActivity, SessionExit, SessionList, SessionResize,
     SessionResizeRequest, SessionRestorable, SessionStart, StartSessionRequest,
 };
 use floti_protocol::message::{Message, RestartState};
@@ -1671,4 +1671,50 @@ async fn a_phones_terminal_is_listed_for_all_and_outlives_the_app_its_connection
         .event_on::<Vec<PlainTerminal>>(1, "the terminal closed", Vec::is_empty)
         .await;
     second.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_listed_with_what_its_program_reports_until_that_program_ends() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let host = in_process(&dirs, &agent, &[]);
+    let mut desk = TestClient::connect(&dirs.floti_endpoint(), TERMINAL).await;
+    assert_eq!(terminals_listed(&mut desk, 1).await, []);
+    let folder = dirs.folder("a project");
+    fake_terminal(&mut desk, &agent, &folder, 2).await;
+    let shell = run_in(&agent, &folder).await;
+
+    // A program of the shell's own name, as a script run in another of it is.
+    desk.type_into(2, b"/child\r").await;
+    let child = || {
+        let runs = agent.records();
+        let run = runs.iter().find(|run| run.pid == shell)?;
+        run.children.first().copied()
+    };
+    until("the shell runs a program", || child().is_some()).await;
+    // ESC ] 7501 ; state=working:progress=40 BEL
+    desk.type_into(
+        2,
+        b"/print 1b5d373530313b73746174653d776f726b696e673a70726f67726573733d343007\r",
+    )
+    .await;
+    let working = desk
+        .event_on::<Vec<PlainTerminal>>(1, "the report", |list| {
+            list.iter().any(|terminal| terminal.report.is_some())
+        })
+        .await;
+    let report = working[0].report.as_ref().unwrap();
+    assert_eq!(report.activity, SessionActivity::Busy);
+    assert_eq!(report.progress, Some(40));
+
+    NativeTree
+        .end_tree(child().unwrap(), Ending::Forced)
+        .unwrap();
+    let left = desk
+        .event_on::<Vec<PlainTerminal>>(1, "no report", |list| {
+            list.iter().all(|terminal| terminal.report.is_none())
+        })
+        .await;
+    assert_eq!(left.len(), 1, "the shell runs on");
+    host.stop(HostStopReason::Stop).await;
 }

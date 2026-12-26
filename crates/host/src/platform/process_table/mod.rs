@@ -98,6 +98,15 @@ pub trait ProcessTable: Send + Sync {
     /// it, as far as this user may see. An error only when the sockets
     /// cannot be listed at all.
     fn listening(&self) -> Result<Vec<PortRow>>;
+
+    /// The console process `pid` runs in, the same for every program in one
+    /// terminal and no other's, or `None` where the OS has no such thing or
+    /// will not say. It tells whose a process is once its parent has gone, as
+    /// that of every program Git Bash runs of its own kind has.
+    fn console(&self, pid: u32) -> Option<u32> {
+        let _ = pid;
+        None
+    }
 }
 
 /// One pass over `table`: both halves, each Unknown when its query failed,

@@ -564,8 +564,9 @@ screen. What agents read is written for them and is not held to this.
   ends the tab's accessible name ("reviewer, working, started by
   api-refactor"), because the badge is drawn and not read. A command
   child's tab has the 12px terminal glyph in place of the mark, in the family
-  header's tones (`commandTone`), and says "running", "exited <code>" or "stopped" to a
-  screen reader. A strip with no tabs and no actions is **not drawn**.
+  header's tones (`commandTone`), and says "working 40%", "running", "exited <code>" or "stopped" to a
+  screen reader. A terminal's tab has that glyph while its program reports, and
+  its own icon otherwise. A strip with no tabs and no actions is **not drawn**.
 - **The crumb row**: under a session's tab, 28px of mono `fg-subtle` naming
   where it is - project `›` branch `·` profile - and, at the right in Inter,
   what it is doing and for how long, in its state's tone ("Working · 4m" in
@@ -605,6 +606,16 @@ screen. What agents read is written for them and is not held to this.
   | `error` | Error | cross | `danger` | running, and its program reports an error |
   | `lost` | Lost | thin ring | `warn` | its host cannot be reached |
   | not known | Unknown | dotted ring | `fg-subtle` | the window cannot tell |
+
+  **A command and a terminal show what their program reports** over OSC 7501,
+  and have no mark of their own for it: the terminal glyph takes the state's
+  tone (`commandTone`), and the state's word stands beside it, "working 40%"
+  where the program says how far it is, "needs you", "idle" or "error". One
+  that reports nothing says "running" for a command and nothing for a terminal.
+  Once a command ended its exit is all it says, and a terminal's report goes
+  with the program that made it. Either is counted under the state it reports
+  wherever sessions are, and neither raises a toast or a notification. The rule
+  is `commandState` and `reportedWord` in core, which the phone uses too.
 
   **`pending` is a session that goes on by itself.** Its agent says a background
   task runs (`shell`), or a session or command it started, at any depth, runs,
@@ -799,8 +810,8 @@ screen. What agents read is written for them and is not held to this.
   in `fg-subtle`, and a newer release (an offer in `accent-text`). The version
   leads because it is what the bar is read for when something is off. Then your
   sessions, each count with its state's mark ("2 working", "1 needs you", "1
-  in error", "1 running" with the command glyph for a command child whose
-  command still runs, "1 waiting" on work of its own, "2 idle"), or "No sessions running", then each host
+  in error", "1 running" with the command glyph for a command child that runs
+  and reports nothing, "1 waiting" on work of its own, "2 idle"), or "No sessions running", then each host
   sessions run in. On the right, each plugin's item. What can be pressed is
   only its words, with `fill-faint` under the pointer. The bar names nothing
   that belongs to one agent: which CLI a session runs, and its version, are in
@@ -1276,7 +1287,8 @@ screen. What agents read is written for them and is not held to this.
   opened and closed, the parent runs a later command, or the parent ends. A chip
   is the child's state mark or,
   for a command, its terminal glyph, and its name in `text-meta` `fg-muted`,
-  with nothing round them. Under the pointer it has `fill-faint` and `fg`, and
+  with nothing round them. A command whose program reports has the state's word
+  after its name. Under the pointer it has `fill-faint` and `fg`, and
   `fill` while its peek is open; a child that
   needs a person has its name in `warn`. A chip opens that child's peek under
   itself (`aria-haspopup="dialog"`), so the children are on screen with the
@@ -1291,8 +1303,8 @@ screen. What agents read is written for them and is not held to this.
   its state in words in the state's tone, with the close button at the end; the facts as
   mono `fg-muted` 11px rows (an agent's Agent, Folder, Branch and Mode; a
   command's Command in `fg`, Folder, Branch and Runs in, "your shell, pwsh",
-  with no Mode and no report; its glyph and word tone success while it runs,
-  `fg-subtle` and neutral once it exited 0, `danger` for any other code); its screen, live and
+  with no Mode and no report; its glyph and word tone what its program reports,
+  or success while it runs, `fg-subtle` and neutral once it exited 0, `danger` for any other code); its screen, live and
   read-only through the host's watch-only attach, on the terminal's ground in a
   box that spans the peek's width: the child's whole grid at its own cols and
   rows (the host says them with `session:size`; 120 by 32 when it cannot), in
@@ -1560,7 +1572,7 @@ screen. What agents read is written for them and is not held to this.
   the folders it works in. The step is the whole of it: no line joins the rows. A
   child's row is an ordinary session row, except that a command a session ran as
   a child has only a 12px terminal glyph, where the program's mark would be so
-  that its name lines up with the others', in `success` while it runs, `fg-subtle` once it has ended and `danger` if it failed. The glyph is
+  that its name lines up with the others', in the tone of what its program reports or `success` while it runs, `fg-subtle` once it has ended and `danger` if it failed. The glyph is
   `CommandChildIcon`, its own drawing on a 12-unit grid shown at 12px (a screen
   of 10 x 8.5 units, a 1.25 stroke, a prompt chevron and an underscore), not
   `TerminalIcon` scaled down.
@@ -1769,6 +1781,8 @@ control is written; a component gets them through `makeStyles`.
   danger cross is an error, and a closed `fg-subtle` ring is idle. Which one waits is
   the desktop's rule (§5, "The session's state"). In words they are Needs you,
   Working, Waiting, Error and Idle, the word for Waiting in the tone of Idle's.
+  A command or a terminal whose program reports has no such mark: its terminal
+  glyph takes the tone, with the word beside it ("working 40%").
 - **A host is added** by the code its computer shows. The camera opens at once in
   a frame with corners of 22 that fills the page, with one line under it for what
   it read that is not a code, then Paste code and Advanced options, which is the
@@ -1788,8 +1802,9 @@ control is written; a component gets them through `makeStyles`.
   coming or being moved is not taken. One that waits on
   work of its own says `waiting 10m` where an idle one says `idle 10m`. A row whose host is
   away is at half strength and says no state: what is not live never looks live.
-- **A plain terminal's row** stands after its computer's sessions, under the terminal
-  glyph, with no state: what runs in it, by the title that gave or else its name,
+- **A plain terminal's row** stands after its computer's sessions, with the terminal
+  glyph and, at its right, what its program reports, if anything; one that needs the
+  user stands with the sessions that do. It says what runs in it, by the title that gave or else its name,
   or its shell at the prompt, over its folder. One that was opened on the phone and
   exited since says `exited` at the right until it has been looked at.
 - **Find session** stands over the list while there is a session or a terminal. It

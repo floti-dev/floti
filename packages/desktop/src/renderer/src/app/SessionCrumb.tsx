@@ -13,6 +13,8 @@ export interface SessionCrumbProps extends Omit<PaneCrumbProps, 'status'> {
   now: number
   /** A reported error's message, or null. */
   message: string | null
+  /** How far its program says it is, where it does. */
+  progress?: number | undefined
 }
 
 /**
@@ -23,8 +25,8 @@ export interface SessionCrumbProps extends Omit<PaneCrumbProps, 'status'> {
  * each second and the window never does; for any other session it is off and
  * the status moves with `now` alone.
  */
-export function SessionCrumb({ session, state, since, now, message, ...place }: SessionCrumbProps): JSX.Element {
+export function SessionCrumb({ session, state, since, now, message, progress, ...place }: SessionCrumbProps): JSX.Element {
   const running = session.status === 'running' && isCommandChild(session)
   const clock = useSecondsClock(now, running)
-  return <PaneCrumb {...place} status={crumbStatus(session, state, since, clock, message)} />
+  return <PaneCrumb {...place} status={crumbStatus(session, state, since, clock, message, progress)} />
 }

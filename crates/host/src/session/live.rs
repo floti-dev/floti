@@ -919,6 +919,18 @@ impl Session {
         lock(&self.state).status.current().cloned()
     }
 
+    /// [`Self::reported_status`] with [`ProgramStatus::heard`] as of it.
+    pub fn report_heard(&self) -> (Option<ReportedStatus>, u64) {
+        let state = lock(&self.state);
+        (state.status.current().cloned(), state.status.heard())
+    }
+
+    /// Lets go what a program in a plain terminal reported, that program
+    /// having ended while its shell runs on ([`ProgramStatus::forget`]).
+    pub fn forget_report(&self, heard: u64) {
+        lock(&self.state).status.forget(heard);
+    }
+
     /// Whether the session has let go of its pty and its screen.
     pub fn released(&self) -> bool {
         lock(&self.state).screen.is_none() && lock(&self.pty).is_none()

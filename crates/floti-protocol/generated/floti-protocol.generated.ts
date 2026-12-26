@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 24 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 25 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2860,7 +2860,13 @@ startedAtMs: number | null,
 /**
  * The device that opened it, or null when that is not known.
  */
-openedBy: TerminalOpener | null, };
+openedBy: TerminalOpener | null, 
+/**
+ * What the program running in it reports about itself (OSC 7501), while
+ * that program runs. Absent where none does. The host looks for the
+ * program while a client is subscribed. Added in 4.25.
+ */
+report?: TerminalReport, };
 
 /**
  * The folder a client's picker produced.
@@ -4120,6 +4126,11 @@ waitingFor: string | null,
  */
 message: string | null, 
 /**
+ * How far a `busy` session's program says it is, 0 to 100. Absent where
+ * it does not say. Added in 4.25.
+ */
+progress?: number, 
+/**
  * The conversation id the agent reports now. Not necessarily the
  * record's: a cleared conversation gets a new one in the same process.
  */
@@ -5054,6 +5065,30 @@ run: string,
  * adds only the bytes it has applied since.
  */
 offset: number, };
+
+/**
+ * What a program in a plain terminal reports about itself. Added in 4.25.
+ */
+export type TerminalReport = { activity: SessionActivity, 
+/**
+ * How far a `busy` program says it is, 0 to 100. Absent where it does
+ * not say.
+ */
+progress?: number, 
+/**
+ * What a `waiting` program waits on, as a session's
+ * [`SessionActivityState::waiting_for`] says it. Null otherwise.
+ */
+waitingFor: string | null, 
+/**
+ * The program's own message for an `error`, at most 200 characters.
+ * Null otherwise.
+ */
+message: string | null, 
+/**
+ * When its state last changed, epoch ms.
+ */
+sinceMs: number, };
 
 /**
  * Where a followed terminal stands, sent in order with its stream's data: it

@@ -122,6 +122,8 @@ export interface CrumbChip {
   mark: ChildMarkView
   /** What the mark says in words, for the chip's label. */
   stateLabel: string
+  /** Its state is written after its name, as what a command's program reports is. */
+  saysState?: boolean | undefined
   /** The child waits on a person: its words are in warn. */
   needsYou: boolean
   /** Its peek is open, opened from this chip. */
@@ -257,6 +259,11 @@ export function PaneCrumb({
             >
               <ChildMarkIcon mark={chip.mark} />
               {chip.name}
+              {chip.saysState === true && (
+                <span data-crumb-chip-state className="tabular-nums">
+                  {chip.stateLabel}
+                </span>
+              )}
             </button>
           ))}
         </span>

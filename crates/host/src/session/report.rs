@@ -169,14 +169,16 @@ pub struct ReportedStatus {
 pub struct ProgramStatus {
     scanner: Scanner,
     kept: Option<ReportedStatus>,
+    /// How many root reports were read, those that changed nothing included.
+    heard: u64,
 }
 
 impl ProgramStatus {
     /// Goes on from `kept`, the status an earlier reader of the output had.
     pub fn from_kept(kept: Option<ReportedStatus>) -> Self {
         Self {
-            scanner: Scanner::default(),
             kept,
+            ..Self::default()
         }
     }
 
@@ -184,9 +186,10 @@ impl ProgramStatus {
     /// the kept status changed.
     pub fn feed(&mut self, bytes: &[u8], now_ms: u64) -> bool {
         let mut changed = false;
-        let kept = &mut self.kept;
+        let (kept, heard) = (&mut self.kept, &mut self.heard);
         self.scanner.feed(bytes, |body| {
             if let Some(report) = StatusReport::parse(body) {
+                *heard += u64::from(report.id.is_empty());
                 changed |= keep(kept, report, now_ms);
             }
         });
@@ -196,6 +199,20 @@ impl ProgramStatus {
     /// The latest root report, unless it was cleared.
     pub fn current(&self) -> Option<&ReportedStatus> {
         self.kept.as_ref()
+    }
+
+    /// Moves with every root report read, one that says the same again
+    /// included.
+    pub fn heard(&self) -> u64 {
+        self.heard
+    }
+
+    /// Lets the status go, its program having ended, unless a report was read
+    /// since [`Self::heard`] was `heard`.
+    pub fn forget(&mut self, heard: u64) {
+        if self.heard == heard {
+            self.kept = None;
+        }
     }
 }
 
@@ -480,6 +497,22 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(child.report.state, ReportState::Working);
+    }
+
+    #[test]
+    fn a_status_is_let_go_only_while_nothing_was_reported_since() {
+        let mut status = ProgramStatus::default();
+        status.feed(b"\x1b]7501;state=working\x07", 1);
+        let first = status.heard();
+        // The next program says what the last one did.
+        assert!(!status.feed(b"\x1b]7501;state=working\x07", 2));
+        assert_ne!(status.heard(), first);
+        status.forget(first);
+        assert!(status.current().is_some());
+        status.forget(status.heard());
+        assert_eq!(status.current(), None);
+        assert!(status.feed(b"\x1b]7501;state=working\x07", 9));
+        assert_eq!(status.current().unwrap().since_ms, 9);
     }
 
     #[test]

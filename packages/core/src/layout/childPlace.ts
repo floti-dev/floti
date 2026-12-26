@@ -119,7 +119,7 @@ export function needsYouToast(place: ChildPlace): NeedsYouToast | null {
   }
 }
 
-/** The mark a child wears: a state dot, or a terminal glyph for a command, which has no conversation to be busy or waiting in. */
+/** The mark a child wears: a state dot, or a terminal glyph for a command. */
 export interface ChildMark {
   glyph: 'dot' | 'command'
   /** The state the dot or glyph is toned by, or null when it has none. */
@@ -127,19 +127,14 @@ export interface ChildMark {
 }
 
 /**
- * A command's glyph is toned by `commandState` (success while it runs, fg-subtle
- * after exit 0, danger for any other code) and by nothing the registry says of
- * it, so `state` is read for an agent's dot only.
+ * A command's glyph is toned by `commandState`: what its program reports, which
+ * `state` has, or that it runs, and once it ended its exit alone.
  */
 export function childMark(child: ChildMember, state: UrgentState | null): ChildMark {
   if (!isCommandChild(child)) return { glyph: 'dot', state }
   return {
     glyph: 'command',
-    state: commandState({
-      status: child.status,
-      ...(child.exitCode === undefined ? {} : { exitCode: child.exitCode }),
-      ...(child.stopped === undefined ? {} : { stopped: child.stopped })
-    })
+    state: commandState(child, state)
   }
 }
 

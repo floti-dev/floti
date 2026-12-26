@@ -5,7 +5,7 @@ import { Button, Buttons } from '../components/Button'
 import { Field } from '../components/Field'
 import { BackendMark, Icon } from '../components/Icon'
 import { Fact, Island } from '../components/Island'
-import { STATE_TONES, STATE_WORDS } from '../components/Marks'
+import { glyphTone, STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { MenuItem } from '../components/MenuItem'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
@@ -309,7 +309,7 @@ function Ends({ session }: { session: HostSession }) {
   const tone = STATE_TONES[session.state]
   return (
     <View style={styles.ending}>
-      {isCommand ? <Icon name="terminal" size={18} tone="fgMuted" /> : <BackendMark backend={session.backend} size={18} />}
+      {isCommand ? <Icon name="terminal" size={18} tone={glyphTone(session.state)} /> : <BackendMark backend={session.backend} size={18} />}
       <Text mono={isCommand} numberOfLines={1} style={styles.name}>
         {session.name}
       </Text>

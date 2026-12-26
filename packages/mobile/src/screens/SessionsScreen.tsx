@@ -90,9 +90,14 @@ export function SessionsScreen() {
           {all.asOf === null ? undefined : `Last updated ${clockTime(all.asOf, now)}.`}
         </Notice>
       )}
-      {home.needsYou.length > 0 && (
-        <Section title="Needs you" count={home.needsYou.length}>
-          <Island>{rows(home.needsYou, true)}</Island>
+      {home.needsYou.length + home.terminalsNeedYou.length > 0 && (
+        <Section title="Needs you" count={home.needsYou.length + home.terminalsNeedYou.length}>
+          <Island>
+            {rows(home.needsYou, true)}
+            {home.terminalsNeedYou.map((row) => (
+              <TerminalRow key={`${row.host.id}/${row.terminal.id}/${row.terminal.startedAtMs}`} row={row} namesHost />
+            ))}
+          </Island>
         </Section>
       )}
       {searching && home.hosts.length === 0 && (
@@ -124,7 +129,7 @@ function Sessions({ section: { now, rows, terminals }, children }: { section: Ho
   if (rows.length + terminals.length > 0) return <Island>{children}</Island>
   // Not told on this connection: there may be some.
   if (!isLive(now)) return null
-  const waiting = now.sessions.list.length > 0
+  const waiting = now.sessions.list.length + now.terminals.list.length > 0
   return (
     <Island>
       <Text size="secondary" tone="fgMuted" style={styles.empty}>

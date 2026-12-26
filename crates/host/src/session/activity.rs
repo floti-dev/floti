@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 use floti_protocol::channels::sessions::{LiveSession, SessionActivityState, SessionsOverview};
 use floti_protocol::{BackendId, Knowable};
 
-use floti_protocol::channels::sessions::SessionActivity;
+use floti_protocol::channels::sessions::{SessionActivity, TerminalReport};
 
 use super::report::{ReportState, ReportedStatus};
 use crate::agent::launch_folder::{HookState, HookStatus};
@@ -79,6 +79,8 @@ struct Status {
     activity: Option<SessionActivity>,
     waiting_for: Option<String>,
     message: Option<String>,
+    /// How far a busy program says it is, 0 to 100.
+    progress: Option<u8>,
     since_ms: Option<u64>,
 }
 
@@ -89,13 +91,15 @@ impl Status {
             activity: Some(activity),
             waiting_for: record.waiting_for.clone(),
             message: None,
+            progress: None,
             since_ms: record.status_since_ms,
         })
     }
 
     /// What a program's report says: working is busy, idle and done are
     /// idle, blocked is waiting on its kind (or on what its message says
-    /// when it gave none), and error is error, with its message.
+    /// when it gave none), and error is error, with its message. How far it is
+    /// stands only while it works.
     fn of_report(status: &ReportedStatus) -> Self {
         let report = &status.report;
         let said = || Some(report.message.clone()).filter(|message| !message.is_empty());
@@ -118,6 +122,9 @@ impl Status {
             activity: Some(activity),
             waiting_for,
             message,
+            progress: report
+                .progress
+                .filter(|_| report.state == ReportState::Working),
             since_ms: Some(status.since_ms),
         }
     }
@@ -139,6 +146,7 @@ impl Status {
             activity: Some(activity),
             waiting_for,
             message,
+            progress: None,
             since_ms: Some(status.at_ms),
         }
     }
@@ -169,6 +177,19 @@ impl Status {
 /// it, or `None` for a clear.
 pub fn activity_of_report(status: &ReportedStatus) -> Option<SessionActivity> {
     Status::of_report(status).activity
+}
+
+/// What a program in a plain terminal reports, as the list of terminals has
+/// it, or `None` for a clear.
+pub(super) fn terminal_report(status: &ReportedStatus) -> Option<TerminalReport> {
+    let said = Status::of_report(status);
+    Some(TerminalReport {
+        activity: said.activity?,
+        progress: said.progress,
+        waiting_for: said.waiting_for,
+        message: said.message,
+        since_ms: status.since_ms,
+    })
 }
 
 /// What one pass found.
@@ -303,6 +324,7 @@ impl ActivityTracker {
                     activity: status.activity,
                     waiting_for: status.waiting_for.clone(),
                     message: status.message.clone(),
+                    progress: status.progress,
                     conversation_id: hooked.clone(),
                     prompt: None,
                 });
@@ -350,6 +372,7 @@ impl ActivityTracker {
                 activity: status.activity,
                 waiting_for: status.waiting_for.clone(),
                 message: status.message.clone(),
+                progress: status.progress,
                 conversation_id: found.conversation_id.clone(),
                 prompt: None,
             });
@@ -659,6 +682,20 @@ mod tests {
             assert_eq!(listed.activity, Some(activity));
             assert_eq!(listed.message.as_deref(), message);
             assert_eq!(listed.status_since_ms, Some(42));
+        }
+    }
+
+    #[test]
+    fn how_far_a_program_says_it_is_reaches_the_pass_only_while_it_works() {
+        for (state, progress) in [("working", Some(40)), ("blocked", None)] {
+            let mut status = ProgramStatus::default();
+            let bytes = format!("\x1b]7501;state={state}:progress=40\x07");
+            status.feed(bytes.as_bytes(), 1);
+            let report = status.current().cloned().unwrap();
+            assert_eq!(terminal_report(&report).unwrap().progress, progress);
+            let mut tracker = ActivityTracker::default();
+            let pass = tracker.pass(&[plain(3, report)], &[], 9);
+            assert_eq!(pass.states[0].progress, progress, "{state}");
         }
     }
 
@@ -1005,6 +1042,7 @@ mod tests {
                 activity: Some(SessionActivity::Busy),
                 waiting_for: None,
                 message: None,
+                progress: None,
                 conversation_id: Some("c-1".into()),
                 prompt: None,
             }]

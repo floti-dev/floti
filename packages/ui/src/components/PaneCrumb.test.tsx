@@ -79,6 +79,20 @@ describe('PaneCrumb chips', () => {
     expect(chips[0]?.className).not.toContain('text-warn')
   })
 
+  it('writes what a command’s program reports after its name', () => {
+    const { container } = render(
+      <PaneCrumb
+        place="floti"
+        chips={[
+          chip(),
+          chip({ name: 'build', mark: { glyph: 'command', state: 'busy' }, stateLabel: 'working 40%', saysState: true, chipKey: 'local:4' })
+        ]}
+      />
+    )
+    const states = [...container.querySelectorAll('[data-crumb-chip-state]')]
+    expect(states.map((each) => each.textContent)).toEqual(['working 40%'])
+  })
+
   it('S26: an agent keeps its dot and each command’s glyph is toned success while it runs, fg-subtle once it exited 0 and danger for any other code', () => {
     const { container } = render(
       <PaneCrumb

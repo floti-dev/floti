@@ -14,13 +14,15 @@
 //! a process that started before the one now holding its parent's id is
 //! listed with parent 0, as one whose parent has gone: otherwise it would be
 //! counted in the tree of whatever program got that id.
+//!
+//! A console is told by the process that hosts it (`ProcessConsoleHostProcess`).
 
 use std::collections::HashMap;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use windows_sys::Wdk::System::Threading::{
-    NtQueryInformationProcess, ProcessCommandLineInformation,
+    NtQueryInformationProcess, PROCESSINFOCLASS, ProcessCommandLineInformation,
 };
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_NOT_SUPPORTED, FILETIME, HANDLE,
@@ -69,6 +71,24 @@ impl ProcessTable for Native {
         rows.extend(listening_v6().map_err(|err| Error::io("list the IPv6 listeners", err))?);
         Ok(rows)
     }
+
+    fn console(&self, pid: u32) -> Option<u32> {
+        let process = Opened::query(pid)?;
+        let mut host = 0usize;
+        // SAFETY: the handle is open with the access this class needs, and
+        // `host` is the pointer-sized value it writes.
+        let status = unsafe {
+            NtQueryInformationProcess(
+                process.0,
+                CONSOLE_HOST,
+                (&raw mut host).cast(),
+                size_of::<usize>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        let host = u32::try_from(host & !CONSOLE_HOST_FLAGS).ok()?;
+        (status >= 0 && host != 0).then_some(host)
+    }
 }
 
 /// Every process, without command lines.
@@ -104,6 +124,12 @@ fn list_processes() -> io::Result<Vec<ProcessRow>> {
     unsafe { CloseHandle(snapshot) };
     Ok(rows)
 }
+
+/// `ProcessConsoleHostProcess`, which windows-sys has no name for.
+const CONSOLE_HOST: PROCESSINFOCLASS = 49;
+
+/// The bits of a console host's answer that are not its process id.
+const CONSOLE_HOST_FLAGS: usize = 3;
 
 /// How much room a command line gets at first: most fit.
 const FIRST_COMMAND_LINE_BYTES: usize = 4096;
@@ -307,6 +333,50 @@ fn listening_v6() -> io::Result<Vec<PortRow>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A shell's own console, and one it shares with what it runs.
+    #[test]
+    fn programs_in_one_console_name_the_same_and_those_in_another_do_not() {
+        use std::process::{Child, Command, Stdio};
+
+        let shell = || -> Child {
+            // It runs `more`, which reads until its input closes.
+            let mut command = Command::new("cmd.exe");
+            command
+                .args(["/d", "/c", "more & rem"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null());
+            crate::platform::launcher::ProgramLauncher::windowless(
+                &crate::platform::launcher::Native,
+                &mut command,
+            );
+            command.spawn().expect("a shell")
+        };
+        let mut shells = [shell(), shell()];
+        let [first, second] = [shells[0].id(), shells[1].id()];
+        let mut inner = None;
+        for _ in 0..500 {
+            let rows = Native.processes().expect("the process table");
+            inner = rows
+                .iter()
+                .find(|row| row.parent_pid == first && row.name.eq_ignore_ascii_case("more.com"))
+                .and_then(|row| Native.console(row.pid));
+            if inner.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let consoles = [Native.console(first), Native.console(second)];
+        for shell in &mut shells {
+            drop(shell.stdin.take());
+            shell.wait().expect("the shell ends");
+        }
+        assert!(inner.is_some());
+        assert_eq!(consoles[0], inner);
+        assert!(consoles[1].is_some());
+        assert_ne!(consoles[0], consoles[1]);
+        assert_eq!(Native.console(0), None);
+    }
 
     /// The System process is one no unelevated user may ask for a command
     /// line: it is listed with none, and the pass goes on.

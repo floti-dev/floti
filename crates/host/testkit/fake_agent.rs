@@ -516,10 +516,12 @@ fn start_child(record: &mut Record, kind: Child, ms: u64) {
         .stderr(Stdio::null())
         .spawn();
     match child {
-        Ok(child) => {
+        Ok(mut child) => {
             record.children.push(child.id());
             record.save();
             write_out(format!("child: {}\r\n", child.id()).as_bytes());
+            // As a shell does: one nobody waits for stays listed on Unix.
+            thread::spawn(move || child.wait());
         }
         Err(err) => eprintln!("floti-fake-agent: could not start a child: {err}"),
     }
