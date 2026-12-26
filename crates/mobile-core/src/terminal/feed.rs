@@ -148,6 +148,13 @@ impl Opening {
             feeder: self.feeder,
             closing: Mutex::default(),
         };
+        let writes = connection.clone();
+        let outlet = move |bytes: &[u8]| {
+            if let Some(connection) = writes.upgrade() {
+                connection.with(|router| router.write(number, bytes));
+            }
+        };
+        self.terminal.write_by(self.feeder, Arc::new(outlet));
         let feed = Feed {
             terminal: self.terminal,
             feeder: self.feeder,

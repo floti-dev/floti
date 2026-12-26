@@ -50,29 +50,29 @@ internal class RowPainter(private val fonts: Fonts) {
   }
 
   /** Draws the row of `cols` cells from `row` on in `frame`. */
-  fun draw(canvas: Canvas, frame: Frame, row: Int, cols: Int, cell: Cell) {
+  fun draw(canvas: Canvas, frame: Rows, row: Int, cols: Int, cell: Cell) {
     this.canvas = canvas
     grounds(frame, row, cols, cell)
     text(frame, row, cols, cell)
     lines(frame, row, cols, cell)
   }
 
-  private fun grounds(frame: Frame, row: Int, cols: Int, cell: Cell) {
+  private fun grounds(frame: Rows, row: Int, cols: Int, cell: Cell) {
     var col = 0
     while (col < cols) {
-      val colour = frame.back(row + col * Frame.NEXT)
+      val colour = frame.back(row + col * Rows.NEXT)
       val from = col++
-      while (col < cols && frame.back(row + col * Frame.NEXT) == colour) col++
+      while (col < cols && frame.back(row + col * Rows.NEXT) == colour) col++
       if (colour == frame.ground) continue
       fill.color = colour
       canvas.drawRect(cell.left(from).toFloat(), 0f, cell.left(col).toFloat(), cell.height.toFloat(), fill)
     }
   }
 
-  private fun text(frame: Frame, row: Int, cols: Int, cell: Cell) {
+  private fun text(frame: Rows, row: Int, cols: Int, cell: Cell) {
     var col = 0
     while (col < cols) {
-      val at = row + col * Frame.NEXT
+      val at = row + col * Rows.NEXT
       val flags = frame.flags(at)
       val code = frame.code(at)
       if (flags and SPACER != 0 || (flags and JOINED == 0 && code == SPACE)) {
@@ -104,12 +104,12 @@ internal class RowPainter(private val fonts: Fonts) {
   }
 
   /** Draws what looks like the cell at `from` and follows it, and answers how many cells that was. */
-  private fun run(frame: Frame, row: Int, cols: Int, from: Int, front: Int, look: Int, cell: Cell): Int {
+  private fun run(frame: Rows, row: Int, cols: Int, from: Int, front: Int, look: Int, cell: Cell): Int {
     if (run.size < cols * 2) run = CharArray(cols * 2)
     var (length, drawn) = 0 to 0
     var col = from
     while (col < cols) {
-      val at = row + col * Frame.NEXT
+      val at = row + col * Rows.NEXT
       val flags = frame.flags(at)
       val code = frame.code(at)
       if (flags and (ALONE or SPACER) != 0) break
@@ -128,10 +128,10 @@ internal class RowPainter(private val fonts: Fonts) {
   }
 
   /** The picture of several that begins at `col`, where the phone has one for it. */
-  private fun picture(frame: Frame, row: Int, cols: Int, col: Int): Pictures.Joined? {
+  private fun picture(frame: Rows, row: Int, cols: Int, col: Int): Pictures.Joined? {
     val picture = Pictures.joined(col) {
       if (it >= cols) return@joined null
-      val at = row + it * Frame.NEXT
+      val at = row + it * Rows.NEXT
       val flags = frame.flags(at)
       if (flags and SPACER != 0) "" else if (flags and JOINED != 0) frame.text(at) else String(Character.toChars(frame.code(at)))
     }
@@ -139,7 +139,7 @@ internal class RowPainter(private val fonts: Fonts) {
   }
 
   /** One character that is not of the terminal's font, or has marks on it, in the middle of its cells. */
-  private fun alone(frame: Frame, at: Int, flags: Int, code: Int, cell: Cell, col: Int, span: Int) {
+  private fun alone(frame: Rows, at: Int, flags: Int, code: Int, cell: Cell, col: Int, span: Int) {
     var text = if (flags and JOINED != 0) frame.text(at) else String(Character.toChars(code))
     // It joins two pictures that are in cells of their own here.
     text = text.removeSuffix("\u200d")
@@ -168,7 +168,7 @@ internal class RowPainter(private val fonts: Fonts) {
     val lines = frame.lines ?: return
     val (line, col) = frame.cursorLine to frame.cursorCol
     if (!frame.has(line, line + 1) || col >= lines.cols) return
-    val at = frame.cells(line) + col * Frame.NEXT
+    val at = frame.cells(line) + col * Rows.NEXT
     val flags = frame.flags(at)
     val span = if (flags and WIDE != 0) 2 else 1
     canvas.drawRect(cell.left(col).toFloat(), 0f, cell.left(col + span).toFloat(), cell.height.toFloat(), cursor)
@@ -231,16 +231,16 @@ internal class RowPainter(private val fonts: Fonts) {
     canvas.drawPath(path, stroke)
   }
 
-  private fun lines(frame: Frame, row: Int, cols: Int, cell: Cell) {
+  private fun lines(frame: Rows, row: Int, cols: Int, cell: Cell) {
     var col = 0
     while (col < cols) {
-      val at = row + col * Frame.NEXT
+      val at = row + col * Rows.NEXT
       val flags = frame.flags(at) and LINES
       val from = col++
       if (flags == 0) continue
       val (front, colour) = frame.front(at) to frame.line(at)
       while (col < cols) {
-        val next = row + col * Frame.NEXT
+        val next = row + col * Rows.NEXT
         if (frame.flags(next) and LINES != flags || frame.front(next) != front || frame.line(next) != colour) break
         col++
       }
@@ -251,7 +251,7 @@ internal class RowPainter(private val fonts: Fonts) {
         canvas.drawRect(left, y.toFloat(), right, (y + cell.thin).toFloat(), fill)
       }
       fill.color = colour
-      underline(Frame.underlineOf(flags), left, right, cell)
+      underline(Rows.underlineOf(flags), left, right, cell)
     }
   }
 

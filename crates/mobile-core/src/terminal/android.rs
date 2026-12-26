@@ -8,7 +8,7 @@ use std::sync::Arc;
 use jni::errors::{Result as JniResult, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteBuffer, JClass, JObject, JString};
 use jni::refs::Global;
-use jni::sys::{jint, jlong};
+use jni::sys::{jdouble, jint, jlong};
 use jni::{Env, EnvUnowned, JavaVM, jni_mangle, jni_sig, jni_str};
 
 use super::held::TerminalKey;
@@ -80,6 +80,93 @@ pub fn stand<'local>(
         // SAFETY: Kotlin's view is open and on its one thread.
         if let Some(view) = unsafe { (view as *const View).as_ref() } {
             view.stand(epoch.cast_unsigned(), line);
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Goes on with what moves, and reads the rows that scroll as [`read`] does.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn scrolled<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    into: JByteBuffer<'local>,
+) -> jint {
+    env.with_env(|env| -> JniResult<jint> {
+        let (at, room) = (
+            env.get_direct_buffer_address(&into)?,
+            env.get_direct_buffer_capacity(&into)?,
+        );
+        // SAFETY: as in `read`.
+        let took = unsafe {
+            (view as *mut View)
+                .as_mut()
+                .map_or(0, |view| view.scrolled_to(at, room))
+        };
+        Ok(jint::try_from(took).unwrap_or(jint::MAX))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// A finger is on a full-screen program, as `floti_terminal_hold` says.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn hold<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    col: jint,
+    row: jint,
+) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.terminal()
+                .hold(col.cast_unsigned(), row.cast_unsigned());
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Moves its text, as `floti_terminal_go` does.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn go<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    by: jdouble,
+    rest: jdouble,
+) -> jdouble {
+    env.with_env(|_env| -> JniResult<jdouble> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        let view = unsafe { (view as *const View).as_ref() };
+        Ok(view.map_or(by, |view| view.terminal().go(by, rest)))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Nothing moves it any more.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn release<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, view: jlong) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.terminal().release();
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// The program's own screen is to be seen.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn leave<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, view: jlong) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.terminal().leave();
         }
         Ok(())
     })

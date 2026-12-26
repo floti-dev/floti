@@ -55,7 +55,7 @@ export interface TerminalViewProps extends ViewProps {
   onTyped(event: NativeSyntheticEvent<TypedStroke>): void
   /** The keyboard asks for what was copied. */
   onPaste(): void
-  /** A drag scrolls a full-screen program, by as many steps as that takes. */
+  /** A drag scrolls a full-screen program whose wheel the host takes for keys. Any other is sent its steps by the core. */
   onWheel(event: NativeSyntheticEvent<WheelSteps>): void
 }
 
