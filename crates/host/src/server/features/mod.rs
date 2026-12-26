@@ -54,6 +54,7 @@ mod agent_browser;
 mod agent_desktop;
 mod agent_plugin;
 mod agents;
+mod background;
 mod blocking;
 mod carry;
 mod commands;

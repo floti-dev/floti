@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BackHandler, Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { BackgroundTask } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { OnSheet } from '../components/ground'
 import { BackendMark, Icon } from '../components/Icon'
@@ -13,11 +14,14 @@ import { ago, isLive } from '../hosts/home'
 import { useOpenInFamily } from '../navigation/family'
 import type { HostRuntime, HostSession } from '../runtime/types'
 import { control, makeStyles, radius, space } from '../theme'
-import { type Agents as Beside, agentsOf, countOf, doingOf, mattersOf } from './agents'
+import { type Agents as Beside, agentsOf, countOf, doingOf, mattersOf, type Task, taskDoes, tasksOf } from './agents'
 import { headingOf, wantsLine } from './prompt'
 
 /** How often the times are told again, in ms. */
 const TICK = 15_000
+
+/** A subagent's state: one is told of only while it works. */
+const WORKING = { state: 'working' } as const
 
 /** The most of the screen's height that the unfolded lines take. */
 const MOST = 0.55
@@ -30,7 +34,30 @@ export function useAgents(host: HostRuntime, sessionId: number): Beside | null {
   const isNewer = list !== known && list.some(({ id }) => id === sessionId)
   if (isNewer) setKnown(list)
   const last = isNewer ? list : known
-  return useMemo(() => agentsOf(list, sessionId, last), [list, sessionId, last])
+  const tasks = useTasks(host, sessionId)
+  return useMemo(() => {
+    // Nothing runs on once the session is not in the list. While the host is away, the list is its last.
+    const session = list.find(({ id }) => id === sessionId)
+    return agentsOf(list, sessionId, last, tasksOf(tasks, session, host.ahead()))
+  }, [host, list, sessionId, last, tasks])
+}
+
+/** What the session's agent runs in the background, followed while its page is there. Null where the host does not tell. */
+function useTasks(host: HostRuntime, sessionId: number): readonly BackgroundTask[] | null {
+  const [tasks, setTasks] = useState<readonly BackgroundTask[] | null>(null)
+  useEffect(() => {
+    const following = host.subscribe(
+      'session:tasks',
+      { hostSessionId: sessionId },
+      {
+        snapshot: (now) => setTasks(now.tasks),
+        event: (now) => setTasks(now.tasks),
+        refused: () => setTasks(null)
+      }
+    )
+    return () => following.unsubscribe()
+  }, [host, sessionId])
+  return tasks
 }
 
 interface AgentsProps {
@@ -80,9 +107,10 @@ interface AgentsLineProps {
 }
 
 /**
- * The parent, the children and the commands of a session, on the top edge of
- * the sheet at its foot. Folded it is one line, about the one that matters most;
- * unfolded each has its own, and what one asks can be answered there.
+ * The parent, the children and the commands of a session, and what its own
+ * agent runs in the background, on the top edge of the sheet at its foot.
+ * Folded it is one line, about the one that matters most; unfolded each has its
+ * own, and what one asks can be answered there.
  */
 export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
   const styles = useStyles()
@@ -91,8 +119,9 @@ export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
   const state = useHostState(host)
   const live = isLive({ state: useStore(host.state), sessions: useStore(host.sessions) })
   const openSession = useOpenInFamily(host)
-  const { one, name, says } = open ? countOf(agents, live) : mattersOf(agents, live)
-  const time = one && live && one.since !== null ? ago(one.since, now) : null
+  const { one, task, name, says } = open ? countOf(agents, live) : mattersOf(agents, live)
+  const since = (one ?? task)?.since ?? null
+  const time = live && since !== null ? ago(since, now) : null
   const programs = state?.state === 'online' ? state.welcome.backends : []
   useEffect(() => {
     if (!open) return
@@ -121,8 +150,9 @@ export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
             {/* Always there: Android drops the corners of a ground given only at the press. */}
             <View style={[styles.ground, pressed && styles.pressed]} />
             {one && live && <SessionMark session={one} />}
+            {task?.kind === 'agent' && live && <StateDot session={WORKING} />}
             <View style={styles.words}>
-              <Text size="secondary" mono={one !== null && one.command !== null} numberOfLines={1} style={styles.strong}>
+              <Text size="secondary" mono={one ? one.command !== null : task?.kind === 'command'} numberOfLines={1} style={styles.strong}>
                 {name}
               </Text>
               {says !== '' && (
@@ -160,6 +190,9 @@ export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
           ))}
           {agents.others.map((session) => (
             <Line key={session.id} session={session} live={live} now={now} onPress={() => goTo(session.id)} />
+          ))}
+          {agents.tasks.map((task) => (
+            <TaskLine key={task.id} task={task} live={live} now={now} />
           ))}
           {agents.idle.length > 0 && <Idle sessions={agents.idle} live={live} now={now} onOpen={goTo} />}
         </ScrollView>
@@ -208,6 +241,39 @@ function Line({ session, live, now, onPress }: LineProps) {
         </>
       )}
     </Pressable>
+  )
+}
+
+/** What the session's own agent runs. There is nothing of it to open. */
+function TaskLine({ task, live, now }: Pick<LineProps, 'live' | 'now'> & { task: Task }) {
+  const styles = useStyles()
+  const isCommand = task.kind === 'command'
+  const does = live ? taskDoes(task) : ''
+  const time = live ? ago(task.since, now) : null
+  return (
+    <View accessible accessibilityLabel={[task.name, does, time].filter(Boolean).join(', ')} style={styles.line}>
+      <View style={styles.lead}>
+        {isCommand ? (
+          <Icon name="terminal" size={control.lead} tone="fgMuted" />
+        ) : (
+          <BackendMark backend={task.backend} size={control.lead} />
+        )}
+      </View>
+      <Text size="word" mono={isCommand} numberOfLines={1} style={styles.name}>
+        {task.name}
+      </Text>
+      <View style={styles.doing}>
+        {live && !isCommand && <StateDot session={WORKING} />}
+        <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.says}>
+          {does}
+        </Text>
+      </View>
+      {time !== null && (
+        <Text size="small" tone="fgSubtle">
+          {time}
+        </Text>
+      )}
+    </View>
   )
 }
 

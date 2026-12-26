@@ -27,16 +27,16 @@ use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::push::{ClientUsed, PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::sessions::{
-    AnswerPromptRequest, BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState,
-    CloseSessionRequest, ConversationBefore, ConversationBeforeRequest, ConversationBlock,
-    ConversationEvent, ConversationPicture, ConversationPictureRequest, ConversationSnapshot,
-    ConversationState, EditChange, EffortLevel, EnqueueMessageRequest, FileEdit, HostSessionKey,
-    LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait, PromptAnswer,
-    RenameSessionRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
+    AnswerPromptRequest, BackgroundTasks, BlockBody, CancelQueuedRequest, ClientMessage,
+    ClientMessageState, CloseSessionRequest, ConversationBefore, ConversationBeforeRequest,
+    ConversationBlock, ConversationEvent, ConversationPicture, ConversationPictureRequest,
+    ConversationSnapshot, ConversationState, EditChange, EffortLevel, EnqueueMessageRequest,
+    FileEdit, HostSessionKey, LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait,
+    PromptAnswer, RenameSessionRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
     SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionFocus,
     SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLaunch, SessionList,
     SessionMessages, SessionPicture, SessionPictureRequest, SessionRename, SessionSetNotify,
-    SetNotifyRequest, TodoItem, TodoState, ToolState,
+    SessionTasks, SetNotifyRequest, TodoItem, TodoState, ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::noise::KeyPair;
@@ -775,6 +775,86 @@ pub async fn edits_and_todos<S: Subject>() {
             todo("Read it", TodoState::Done),
             todo("Write it", TodoState::Now),
         ])
+        .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+const TASKS: u64 = 52;
+
+/// A client is told what the agent has running in the background, by name,
+/// with the conversation followed beside it or not, until each ends or the
+/// session does. An agent whose records do not say is never told as one with
+/// nothing running.
+pub async fn background_tasks<S: Subject>() {
+    fn names(running: &BackgroundTasks) -> Option<Vec<&str>> {
+        let tasks = running.tasks.as_ref()?;
+        Some(tasks.iter().map(|task| task.name.as_str()).collect())
+    }
+
+    let world = World::<S>::new();
+    if world.backend().live_conversations().is_none() {
+        skipped::<S>("background tasks", "Floti reads no conversation of it");
+        return;
+    }
+    let host = world.host().await;
+    let session = world
+        .start(world.request(&world.project("behind"), "behind"))
+        .await;
+    let mut reader = Reader::follow(&world, &session).await;
+    reader.enqueue("begin").await;
+    reader.said("begin").await;
+    let key = HostSessionKey {
+        host_session_id: session.id(),
+    };
+    // One client shows the conversation too, and the other nothing else.
+    let mut beside = world.client().await;
+    let mut alone = world.client().await;
+    beside
+        .subscribe_keyed::<SessionConversation>(CONVERSATION, &key)
+        .await;
+    for client in [&mut beside, &mut alone] {
+        let first: BackgroundTasks =
+            snapshot(client.subscribe_keyed::<SessionTasks>(TASKS, &key).await);
+        let known = (!S::RECORDS_TASKS.is_empty()).then(Vec::new);
+        assert_eq!(names(&first), known);
+    }
+    if S::RECORDS_TASKS.is_empty() {
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
+
+    let mut started = Vec::new();
+    for kind in S::RECORDS_TASKS {
+        let name = format!("the {kind}");
+        reader.enqueue(&format!("/task {kind} {name}")).await;
+        started.push(name);
+    }
+    for client in [&mut beside, &mut alone] {
+        client
+            .event_on::<BackgroundTasks>(TASKS, "every task", |running| {
+                names(running).is_some_and(|names| names == started)
+            })
+            .await;
+    }
+    reader.enqueue(&format!("/task end {}", started[0])).await;
+    beside
+        .event_on::<BackgroundTasks>(TASKS, "the first ended", |running| {
+            names(running).is_some_and(|names| names == started[1..])
+        })
+        .await;
+
+    // What still runs ends with the session.
+    reader.enqueue("/task command left").await;
+    beside
+        .event_on::<BackgroundTasks>(TASKS, "one more", |running| {
+            names(running).is_some_and(|names| names.contains(&"left"))
+        })
+        .await;
+    world.close(&session).await;
+    beside
+        .event_on::<BackgroundTasks>(TASKS, "nothing", |running| {
+            names(running).is_some_and(|names| names.is_empty())
+        })
         .await;
     host.stop(HostStopReason::Stop).await;
 }

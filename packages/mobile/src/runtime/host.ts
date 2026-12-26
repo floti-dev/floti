@@ -294,6 +294,10 @@ export class OneHost implements HostRuntime {
     return (await link.request(channel, payload)) as ResponseOf<C>
   }
 
+  ahead(): number {
+    return this.#ahead
+  }
+
   relayed(): boolean {
     return this.#connector.link?.relayed() ?? false
   }

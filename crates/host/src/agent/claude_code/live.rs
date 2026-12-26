@@ -28,20 +28,31 @@
 //! `tool_result`'s content, or beside the text of what the person gave,
 //! where the text may hold a tag for each (`[Image #1]`). `SendUserFile`
 //! names the files the agent sent instead.
+//!
+//! **What runs in the background** is told by the result of the call that
+//! started it: a shell's `backgroundTaskId`, also of one moved there later, a
+//! `Monitor`'s `taskId`, or a subagent launched `async_launched` with its
+//! `agentId`. It ended once a notice names it with a `<status>`, whichever it
+//! is, or `TaskStop` stopped it. A notice is recorded as it is queued
+//! (`queue-operation`), before the agent takes it as a turn. One with no
+//! status is something a monitor saw. A monitor's timeout tells no status
+//! either, so one that is not persistent ends by its `timeoutMs`. A
+//! compaction adds to the same file, and loses none of it.
 
 use std::collections::{HashMap, HashSet};
 
 use floti_protocol::channels::sessions::{
-    ArchiveRole, BlockBody, ConversationBlock, DiffHunk, EditChange, FileEdit, TodoItem, TodoState,
+    ArchiveRole, BackgroundTaskKind, BlockBody, ConversationBlock, DiffHunk, EditChange, FileEdit,
+    TodoItem, TodoState,
 };
 use serde_json::Value;
 
 use super::history::{TurnRow, row_with, turn_row};
 use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, LineAt, RecordReader, block, joined_texts, message_from, parse_line, prompt,
-    report, tell, todo, todo_list, todo_state, tool_call, tool_result, tool_subject, with_edits,
-    with_todos,
+    Background, BackgroundLog, BlockChange, LineAt, RecordReader, block, joined_texts,
+    message_from, parse_line, prompt, report, tell, todo, todo_list, todo_state, tool_call,
+    tool_result, tool_subject, with_edits, with_todos,
 };
 use crate::agent::pictures::{self, Picture};
 
@@ -74,11 +85,17 @@ pub(super) struct Reader {
     running: HashMap<String, Call>,
     /// The to-dos `TaskCreate` made, each by its id, as they stand now.
     tasks: Vec<(String, TodoItem)>,
+    background: BackgroundLog,
 }
 
 /// A call with no result yet.
 struct Call {
     block: ConversationBlock,
+    /// The tool's name.
+    tool: String,
+    /// What the agent called it, else its command: what it goes by if it
+    /// runs in the background.
+    called: String,
     /// What a call that writes the to-do list was given.
     todo: Option<TodoCall>,
     /// The pictures it sends the person.
@@ -135,6 +152,53 @@ impl Reader {
         }
         Some(self.tasks.iter().map(|(_, task)| task.clone()).collect())
     }
+
+    /// Takes what `call`, answered with `result` at `at`, started in the
+    /// background or stopped there.
+    fn background_after(&mut self, call: &Call, result: &Value, at: u64) {
+        let says = |key: &str| result.get(key).and_then(Value::as_str);
+        let command = BackgroundTaskKind::Command;
+        if let Some(id) = says("backgroundTaskId") {
+            self.background.started(id, command, &call.called, at, None);
+        } else if says("status") == Some("async_launched") {
+            if let Some(id) = says("agentId") {
+                let name = says("description").unwrap_or(&call.called);
+                self.background
+                    .started(id, BackgroundTaskKind::Agent, name, at, None);
+            }
+        } else if call.tool == "Monitor" {
+            if let Some(id) = says("taskId") {
+                let lasts = result
+                    .get("timeoutMs")
+                    .and_then(Value::as_u64)
+                    .filter(|_| !marked(result, "persistent"));
+                let ends_by = lasts.map(|lasts| at.saturating_add(lasts));
+                self.background
+                    .started(id, command, &call.called, at, ends_by);
+            }
+        } else if call.tool == "TaskStop"
+            && let Some(id) = says("task_id")
+        {
+            self.background.ended(id);
+        }
+    }
+
+    /// Takes the ends the notice `text` tells of: one notice may name several
+    /// tasks.
+    fn background_told(&mut self, text: &str) {
+        let head = notice_head(text);
+        if element(head, "status").is_none() {
+            return;
+        }
+        for (_, rest) in head
+            .match_indices("<task-id>")
+            .map(|(at, tag)| head.split_at(at + tag.len()))
+        {
+            if let Some((id, _)) = rest.split_once("</task-id>") {
+                self.background.ended(id.trim());
+            }
+        }
+    }
 }
 
 impl RecordReader for Reader {
@@ -143,6 +207,10 @@ impl RecordReader for Reader {
             return;
         };
         if marked(&value, "isSidechain") || marked(&value, "isCompactSummary") {
+            return;
+        }
+        if let Some(text) = queued_notice(&value) {
+            self.background_told(text);
             return;
         }
         let Some(Given {
@@ -164,7 +232,11 @@ impl RecordReader for Reader {
         let id = |n: usize| format!("{}:{n}", row.uuid);
         let sent = match sender {
             Sender::Person => None,
-            Sender::Task(origin) => Some(notice(id(0), row.at, origin, &whole(row.content))),
+            Sender::Task(origin) => {
+                let text = whole(row.content);
+                self.background_told(&text);
+                Some(notice(id(0), row.at, origin, &text))
+            }
             Sender::Peer(origin) => Some(peer(id(0), row.at, origin, &whole(row.content))),
         };
         if let Some(sent) = sent {
@@ -212,6 +284,10 @@ impl RecordReader for Reader {
                     if let Some(named) = field("id") {
                         let running = Call {
                             block: call.clone(),
+                            tool: name.to_owned(),
+                            called: part.get("input").map_or_else(String::new, |input| {
+                                tool_subject(input, &["description", "command"])
+                            }),
                             todo: todo_call(name, part.get("input")),
                             sends: sent_pictures(name, part.get("input")),
                         };
@@ -224,6 +300,8 @@ impl RecordReader for Reader {
                         field("tool_use_id").and_then(|named| self.running.remove(named))
                     {
                         let failed = part.get("is_error").and_then(Value::as_bool) == Some(true);
+                        let result = value.get("toolUseResult").unwrap_or(&Value::Null);
+                        self.background_after(&call, result, row.at);
                         let output = match part.get("content") {
                             Some(Value::String(text)) => text.clone(),
                             Some(Value::Array(parts)) => joined_texts(parts),
@@ -235,7 +313,6 @@ impl RecordReader for Reader {
                         });
                         let mut block = tool_result(call.block, failed, &output);
                         if !failed {
-                            let result = value.get("toolUseResult").unwrap_or(&Value::Null);
                             block = with_edits(block, edited(result).into_iter().collect());
                             if let Some(todos) =
                                 call.todo.and_then(|call| self.todos_after(&call, result))
@@ -274,6 +351,18 @@ impl RecordReader for Reader {
         tell(BlockChange::New, block, attached, changes);
         changes.extend(after);
     }
+
+    fn background(&self) -> Option<Vec<Background>> {
+        Some(self.background.running())
+    }
+}
+
+/// The notice Claude Code queued for the agent, where the row `value` is that.
+fn queued_notice(value: &Value) -> Option<&str> {
+    let says = |key: &str| value.get(key).and_then(Value::as_str);
+    (says("type") == Some("queue-operation") && says("operation") == Some("enqueue"))
+        .then(|| says("content"))?
+        .filter(|text| text.trim_start().starts_with("<task-notification>"))
 }
 
 /// The pictures among the files a call of the tool `name` with `input` sends
@@ -449,17 +538,21 @@ fn is_notice(text: &str) -> bool {
         .is_some_and(|inner| !inner.contains("<task-notification>"))
 }
 
+/// A notice up to what its task reported, which may hold any tag.
+fn notice_head(text: &str) -> &str {
+    ["<result>", "<event>"]
+        .iter()
+        .filter_map(|tag| text.find(tag))
+        .min()
+        .map_or(text, |from| &text[..from])
+}
+
 /// What a background task came to. Its notice is
 /// `<task-notification>` around a `<status>`, a `<summary>` and, where the
 /// task has something to say, a `<result>` or a monitor's `<event>`, each
 /// escaped as XML text.
 fn notice(id: String, at: u64, origin: &Value, text: &str) -> ConversationBlock {
-    // What a task reported may hold any tag, so the rest is read before it.
-    let head = ["<result>", "<event>"]
-        .iter()
-        .filter_map(|tag| text.find(tag))
-        .min()
-        .map_or(text, |from| &text[..from]);
+    let head = notice_head(text);
     let says = |of: &str, tag: &str| {
         element(of, tag)
             .map(|inner| unescaped(inner.trim()))
@@ -1402,5 +1495,166 @@ mod tests {
                 new("u2:0", answered),
             ]
         );
+    }
+
+    /// The rows of the call `id` of `tool` with `input`, answered with
+    /// `result`.
+    fn called(id: &str, tool: &str, input: Value, result: Value) -> [Value; 2] {
+        let call = json!([{ "type": "tool_use", "id": id, "name": tool, "input": input }]);
+        let said = json!([{ "type": "tool_result", "tool_use_id": id, "content": "ok" }]);
+        let mut answer = row("user", &format!("{id}-result"), said);
+        answer["toolUseResult"] = result;
+        [row("assistant", id, call), answer]
+    }
+
+    fn enqueued(content: &str) -> Value {
+        json!({ "type": "queue-operation", "operation": "enqueue", "content": content })
+    }
+
+    fn ended(id: &str, status: &str) -> String {
+        format!(
+            "<task-notification>\n<task-id>{id}</task-id>\n<status>{status}</status>\n\
+             <summary>It ended</summary>\n</task-notification>"
+        )
+    }
+
+    fn running(reader: &Reader) -> Vec<(String, BackgroundTaskKind, String)> {
+        let running = reader.background().unwrap().into_iter();
+        running
+            .map(|each| (each.task.id, each.task.kind, each.task.name))
+            .collect()
+    }
+
+    #[test]
+    fn what_was_started_in_the_background_runs_under_its_name_until_it_ends() {
+        use BackgroundTaskKind::{Agent, Command};
+        let mut reader = Reader::default();
+        let shell = |id: &str, input: Value| {
+            called(
+                id,
+                "Bash",
+                input,
+                json!({ "stdout": "", "backgroundTaskId": id }),
+            )
+        };
+        let mut rows = Vec::new();
+        rows.extend(shell(
+            "b1",
+            json!({ "command": "pnpm build", "description": "Build the app", "run_in_background": true }),
+        ));
+        rows.extend(shell("b2", json!({ "command": "pnpm dev\n--host" })));
+        rows.extend(called(
+            "t3",
+            "Agent",
+            json!({ "description": "Look", "prompt": "Look at it" }),
+            json!({ "status": "async_launched", "agentId": "a3", "description": "Read the docs" }),
+        ));
+        rows.extend(called(
+            "t4",
+            "Agent",
+            json!({ "prompt": "Wait for it" }),
+            json!({ "status": "completed", "agentId": "a4" }),
+        ));
+        rows.extend(called(
+            "t5",
+            "Monitor",
+            json!({ "command": "tail -f log", "description": "Errors in the log" }),
+            json!({ "taskId": "m5", "timeoutMs": 60_000, "persistent": false }),
+        ));
+        rows.extend(called(
+            "t6",
+            "Monitor",
+            json!({ "command": "tail -f log" }),
+            json!({ "taskId": "m6", "timeoutMs": 60_000, "persistent": true }),
+        ));
+        read(&mut reader, &rows);
+        let now = running(&reader);
+        let named = |id: &str, kind, name: &str| (id.to_owned(), kind, name.to_owned());
+        assert_eq!(
+            now,
+            [
+                named("b1", Command, "Build the app"),
+                named("b2", Command, "pnpm dev"),
+                named("a3", Agent, "Read the docs"),
+                named("m5", Command, "Errors in the log"),
+                named("m6", Command, "tail -f log"),
+            ]
+        );
+        let at = 1_791_536_000_000;
+        let ends: Vec<_> = reader.background().unwrap();
+        assert_eq!(ends[0].task.started_at_ms, at);
+        assert_eq!(
+            ends.iter().map(|each| each.ends_by_ms).collect::<Vec<_>>(),
+            [None, None, None, Some(at + 60_000), None]
+        );
+        let ids = |reader: &Reader| -> Vec<String> {
+            running(reader).into_iter().map(|(id, ..)| id).collect()
+        };
+
+        // What a monitor saw ends nothing, nor does what a task reported or
+        // the person said.
+        let event = "<task-notification>\n<task-id>m6</task-id>\n<summary>Monitor event</summary>\n\
+                     <event><status>failed</status></event>\n</task-notification>";
+        read(
+            &mut reader,
+            &[
+                enqueued(event),
+                enqueued(&format!("why this? {}", ended("b2", "completed"))),
+            ],
+        );
+        assert_eq!(ids(&reader), ["b1", "b2", "a3", "m5", "m6"]);
+
+        // It ended once the notice is queued, whatever it came to, and the
+        // turn that takes the notice says it again.
+        let mut taken = row("user", "u1", json!(ended("b1", "completed")));
+        taken["origin"] = json!({ "kind": "task-notification" });
+        read(&mut reader, &[enqueued(&ended("b1", "completed")), taken]);
+        assert_eq!(ids(&reader), ["b2", "a3", "m5", "m6"]);
+        let several = "<task-notification><task-id>b2</task-id><task-id>a3</task-id>\
+                       <status>stopped</status></task-notification>";
+        read(&mut reader, &[enqueued(several)]);
+        assert_eq!(ids(&reader), ["m5", "m6"]);
+        read(
+            &mut reader,
+            &called(
+                "t7",
+                "TaskStop",
+                json!({ "task_id": "m6" }),
+                json!({ "message": "Stopped", "task_id": "m6", "task_type": "local_bash" }),
+            ),
+        );
+        assert_eq!(ids(&reader), ["m5"]);
+
+        // One so short that its end is recorded first never runs.
+        read(&mut reader, &[enqueued(&ended("b8", "completed"))]);
+        read(&mut reader, &shell("b8", json!({ "command": "true" })));
+        assert_eq!(ids(&reader), ["m5"]);
+    }
+
+    #[test]
+    fn a_compaction_loses_nothing_that_runs_and_a_subagents_own_is_not_told() {
+        let mut reader = Reader::default();
+        let start = |id: &str| {
+            let input = json!({ "command": "pnpm dev" });
+            called(id, "Bash", input, json!({ "backgroundTaskId": id }))
+        };
+        let mut summary = row("user", "s", json!("What was said so far"));
+        summary["isCompactSummary"] = json!(true);
+        read(&mut reader, &start("b1"));
+        read(
+            &mut reader,
+            &[
+                json!({ "type": "system", "subtype": "compact_boundary", "uuid": "c", "content": "Compacted" }),
+                summary,
+            ],
+        );
+        let aside = start("b2").map(|mut row| {
+            row["isSidechain"] = json!(true);
+            row
+        });
+        read(&mut reader, &aside);
+        assert_eq!(running(&reader).len(), 1);
+        read(&mut reader, &[enqueued(&ended("b1", "killed"))]);
+        assert_eq!(running(&reader), []);
     }
 }

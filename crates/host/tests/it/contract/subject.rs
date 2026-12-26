@@ -28,6 +28,10 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// process, where its fake has one.
     const BEGINS_ANOTHER: Option<&'static str> = None;
 
+    /// What its fake's `/task` can start in the background, for an agent
+    /// whose records say what runs there and what has ended.
+    const RECORDS_TASKS: &'static [&'static str] = &[];
+
     /// The prompt to give the session `record` is, as a person would, so its
     /// agent starts: `None` for an agent that starts at launch, or one given
     /// its first prompt already.

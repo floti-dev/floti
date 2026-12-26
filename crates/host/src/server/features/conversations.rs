@@ -22,6 +22,9 @@
 //! (`hosted/children/client.rs`), behind what was sent before it and under
 //! the same gates.
 //!
+//! `session:tasks`, what the agent has running in the background, is served
+//! from here too and looked at in [`super::background`].
+//!
 //! These are for the user's own clients. No agent tool reads them.
 
 use std::path::PathBuf;
@@ -34,13 +37,15 @@ use floti_protocol::channels::sessions::{
     ConversationPicture, ConversationPictureRequest, ConversationSnapshot, ConversationState,
     EnqueuedMessage, HostSessionKey, InterruptedSession, PicturePiece, ReceivedPicture,
     SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
-    SessionInterrupt, SessionMessages, SessionPicture,
+    SessionInterrupt, SessionMessages, SessionPicture, SessionTasks,
 };
 use tokio::sync::Notify;
 
+use super::background::Tasks;
 use super::blocking::{BlockingRoutes, Keyed};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
+use crate::agent::live::Background;
 use crate::agent::pictures::PictureAt;
 use crate::conversation::{self, Found, RecordWatch, Tail};
 use crate::server::hosted::{ConversationSource, Hosted};
@@ -51,6 +56,7 @@ pub(crate) struct Conversations {
     hosted: Arc<Hosted>,
     conversations: Arc<Topics<Records>>,
     messages: Arc<Topics<Messages>>,
+    tasks: Arc<Topics<Tasks>>,
     /// The texts queued and taken back, the turns stopped and the prompts
     /// answered, in the order they were routed for each session.
     queued: Keyed<u64>,
@@ -63,6 +69,13 @@ impl Conversations {
         let hosted = Arc::clone(&context.hosted);
         let conversations = Topics::serve(&context.events, Records(Arc::clone(&hosted)));
         let messages = Topics::serve(&context.events, Messages(Arc::clone(&hosted)));
+        let tasks = Topics::serve(
+            &context.events,
+            Tasks {
+                hosted: Arc::clone(&hosted),
+                conversations: Arc::clone(&conversations),
+            },
+        );
         let mut settled = hosted.messages_settled();
         let mut moments = hosted.queue_moments();
         let waking = Arc::downgrade(&messages);
@@ -82,6 +95,7 @@ impl Conversations {
             hosted,
             conversations,
             messages,
+            tasks,
             queued: Keyed::default(),
         }
     }
@@ -97,6 +111,7 @@ impl Feature for Conversations {
                     let ConversationSource {
                         backend,
                         conversation,
+                        ..
                     } = source(&hosted, request.host_session_id)?;
                     let gone = || {
                         "The session's conversation no longer holds that message. Read it again from its end."
@@ -192,11 +207,14 @@ impl Feature for Conversations {
             .follow(client, sessions(channels.keys::<SessionConversation>()));
         self.messages
             .follow(client, sessions(channels.keys::<SessionMessages>()));
+        self.tasks
+            .follow(client, sessions(channels.keys::<SessionTasks>()));
     }
 
     fn client_left(&self, client: ClientId) {
         self.conversations.follow(client, Default::default());
         self.messages.follow(client, Default::default());
+        self.tasks.follow(client, Default::default());
     }
 }
 
@@ -206,7 +224,7 @@ impl Feature for Conversations {
 /// # Errors
 ///
 /// A sentence when there is no such session, or its row cannot be read.
-fn source(hosted: &Hosted, session: u64) -> Result<ConversationSource, String> {
+pub(super) fn source(hosted: &Hosted, session: u64) -> Result<ConversationSource, String> {
     let mut source = hosted.conversation_of(session)?;
     source.backend = source
         .backend
@@ -251,10 +269,10 @@ fn index_of(request: &ConversationPictureRequest) -> usize {
 }
 
 /// The conversation of each session followed.
-struct Records(Arc<Hosted>);
+pub(super) struct Records(Arc<Hosted>);
 
 /// One session's conversation, as it was at the last look.
-struct Followee {
+pub(super) struct Followee {
     session: u64,
     tail: Option<Tail>,
     /// Watches the record the tail reads, or for one to appear.
@@ -282,6 +300,7 @@ impl Followee {
             Ok(ConversationSource {
                 backend: Some(backend),
                 conversation: Some(conversation),
+                ..
             }) => self.read(&backend, conversation),
             Ok(ConversationSource { backend, .. }) => {
                 self.tail = None;
@@ -354,6 +373,17 @@ impl Followee {
         let tail = self.tail.as_ref()?;
         (tail.conversation_id() == conversation)
             .then(|| tail.picture(&request.block_id, index_of(request)))?
+    }
+
+    /// What conversation `conversation` says runs in the background, as
+    /// [`Tail::background`] answers it, where this is that one.
+    pub(super) fn background(&self, conversation: &str) -> Option<Option<Vec<Background>>> {
+        let tail = self.tail.as_ref()?;
+        (tail.conversation_id() == conversation).then(|| match self.state {
+            ConversationState::Ready => tail.background(),
+            ConversationState::None => Some(Vec::new()),
+            ConversationState::Unknown => None,
+        })
     }
 
     /// The conversation it is told to be in: none where nothing is recorded.
@@ -502,6 +532,7 @@ mod tests {
             topic.look(Ok(ConversationSource {
                 backend: Some(Arc::clone(&self.backend)),
                 conversation: conversation.map(str::to_owned),
+                runs_since: Some(0),
             }))
         }
     }
@@ -574,6 +605,7 @@ mod tests {
         let source = |conversation: &str| ConversationSource {
             backend: Some(Arc::clone(&fx.backend)),
             conversation: Some(conversation.to_owned()),
+            runs_since: Some(0),
         };
         let answer = |request: &ConversationPictureRequest, follows: bool| {
             let followed = |conversation: &str| {
@@ -645,6 +677,7 @@ mod tests {
             reset(&topic.look(Ok(ConversationSource {
                 backend: None,
                 conversation: Some(ONE.to_owned()),
+                runs_since: Some(0),
             }))),
             (ConversationState::Unknown, None, vec![])
         );

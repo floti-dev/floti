@@ -1749,6 +1749,66 @@
       ],
       "type": "object"
     },
+    "BackgroundTask": {
+      "description": "One thing an agent runs in the background. What Floti runs for it, its\nchildren and its commands, are sessions of their own and not here. Added\nin 4.26.",
+      "properties": {
+        "id": {
+          "description": "The agent's own id for it, one of a kind within the session.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/BackgroundTaskKind"
+        },
+        "name": {
+          "description": "What the agent called it, else its command, on one line of at most 200\ncharacters.",
+          "type": "string"
+        },
+        "startedAtMs": {
+          "description": "When it was started, in epoch milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "startedAtMs"
+      ],
+      "type": "object"
+    },
+    "BackgroundTaskKind": {
+      "description": "What runs in the background. Added in 4.26.",
+      "oneOf": [
+        {
+          "const": "command",
+          "description": "A command, one that watches for something among them.",
+          "type": "string"
+        },
+        {
+          "const": "agent",
+          "description": "A subagent.",
+          "type": "string"
+        }
+      ]
+    },
+    "BackgroundTasks": {
+      "description": "What a session's agent has running in the background. Added in 4.26.",
+      "properties": {
+        "tasks": {
+          "description": "Those its records say were started and have not ended, oldest first;\nempty when nothing runs, as once the session has ended. Null when that\ncannot be told: the records could not be read, or this session's agent\ndoes not record it.",
+          "items": {
+            "$ref": "#/$defs/BackgroundTask"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "BadAgentFile": {
       "description": "A file in the agents folder that is not an agent.",
       "properties": {
@@ -15817,6 +15877,20 @@
     {
       "capability": null,
       "event": {
+        "$ref": "#/$defs/BackgroundTasks"
+      },
+      "key": {
+        "$ref": "#/$defs/HostSessionKey"
+      },
+      "kind": "event",
+      "name": "session:tasks",
+      "snapshot": {
+        "$ref": "#/$defs/BackgroundTasks"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
         "$ref": "#/$defs/SessionsOverview"
       },
       "kind": "event",
@@ -16159,5 +16233,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.25"
+  "x-protocolVersion": "4.26"
 }
