@@ -416,7 +416,7 @@ describe('a session’s terminal', () => {
 
 it('is one for each kind and number until it is forgotten', () => {
   const { clock, core } = open()
-  const host = { state: { subscribe: () => () => {} } } as unknown as HostRuntime
+  const host = { state: { get: () => ({ state: 'connecting' }), subscribe: () => () => {} } } as unknown as HostRuntime
   const of = (kind: 'session' | 'plain') => terminalOf(host, { kind, id: 3 }, clock, core)
   const plain = of('plain')
   expect(of('plain')).toBe(plain)
