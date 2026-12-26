@@ -143,6 +143,8 @@ export const type = {
   /** A name. */
   strong: { ...SANS, fontSize: 16, lineHeight: 22, fontWeight: 500, letterSpacing: -0.16 },
   button: { ...SANS, fontSize: 15.5, lineHeight: 20, fontWeight: 500, letterSpacing: -0.09 },
+  /** What a row's setting is now, at its right. */
+  value: { ...SANS, fontSize: 15, lineHeight: 20, fontWeight: 400, letterSpacing: -0.06 },
   secondary: { ...SANS, fontSize: 14.5, lineHeight: 20, fontWeight: 400, letterSpacing: -0.06 },
   small: { ...SANS, fontSize: 13.5, lineHeight: 18, fontWeight: 400, letterSpacing: -0.04 },
   meta: { ...SANS, fontSize: 12.5, lineHeight: 16, fontWeight: 400 },
@@ -189,6 +191,8 @@ export const control = {
   field: 52,
   row: 52,
   header: 52,
+  /** A row of a form: a name, and what is chosen for it. */
+  formRow: 50,
   /** A row of two lines. */
   tallRow: 58,
   tab: { width: 70, height: TOUCH },

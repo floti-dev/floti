@@ -8,6 +8,7 @@ import { CopyBlock } from './CopyBlock'
 import { Details } from './Details'
 import { Key } from './HostFacts'
 import { Icon } from './Icon'
+import { StateDot } from './Marks'
 import { ScanCode } from './ScanCode'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
@@ -29,7 +30,7 @@ export function ProblemCard({ problem, host, retries, children }: ProblemCardPro
     <View style={styles.card} accessibilityLiveRegion="polite">
       <View style={styles.head}>
         <View style={styles.lead}>
-          <Icon name="offline" tone="warn" />
+          {retries === false ? <StateDot session={{ state: 'error' }} size={18} /> : <Icon name="offline" tone="warn" />}
         </View>
         <View style={styles.text}>
           <Text size="strong">{title}</Text>

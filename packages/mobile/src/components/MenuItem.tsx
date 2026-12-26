@@ -25,7 +25,7 @@ export function MenuItem({ icon, label, value, tone = 'fg', off = false, onPress
       style={({ pressed }) => [styles.item, pressed && styles.pressed]}
     >
       <View style={styles.lead}>
-        <Icon name={icon} tone={off ? 'off' : tone === 'fg' ? 'fgMuted' : tone} />
+        <Icon name={icon} size={18} tone={off ? 'off' : tone === 'fg' ? 'fgMuted' : tone} />
       </View>
       <Text tone={off ? 'off' : tone}>{label}</Text>
       {value !== undefined && (
