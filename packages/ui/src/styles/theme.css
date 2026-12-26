@@ -100,6 +100,10 @@
    * for it. `applyTheme` paints both from core's `terminalLook` otherwise. */
   --floti-terminal: #11121a;
   --floti-terminal-fg: #c9d1d9;
+  /* What Floti draws on that ground itself: quiet words, a field, a line. */
+  --floti-terminal-muted: color-mix(in srgb, var(--floti-terminal-fg) 66%, var(--floti-terminal));
+  --floti-terminal-field: color-mix(in srgb, var(--floti-terminal-fg) 8.5%, var(--floti-terminal));
+  --floti-terminal-line: color-mix(in srgb, var(--floti-terminal-fg) 12%, var(--floti-terminal));
   /* Not themed: a phone's camera reads a QR code dark on white. */
   --floti-qr-ground: #ffffff;
   --floti-qr-ink: #000000;
@@ -154,6 +158,9 @@
   --color-main: var(--floti-fg);
   --color-main-pressed: color-mix(in srgb, var(--floti-fg) 82%, transparent);
   --color-on-main: var(--floti-bg);
+  /* A line of a diff. */
+  --color-diff-added: color-mix(in srgb, var(--floti-success) 11%, transparent);
+  --color-diff-removed: color-mix(in srgb, var(--floti-danger) 11%, transparent);
   --color-hover: var(--color-fill-faint);
   --color-active: var(--color-fill);
 
@@ -180,6 +187,9 @@
   --color-danger: var(--floti-danger);
   --color-terminal: var(--floti-terminal);
   --color-terminal-fg: var(--floti-terminal-fg);
+  --color-terminal-muted: var(--floti-terminal-muted);
+  --color-terminal-field: var(--floti-terminal-field);
+  --color-terminal-line: var(--floti-terminal-line);
   --color-qr-ground: var(--floti-qr-ground);
   --color-qr-ink: var(--floti-qr-ink);
 

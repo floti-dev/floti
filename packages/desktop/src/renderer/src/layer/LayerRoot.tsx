@@ -1,12 +1,12 @@
 import { useEffect, useState, type JSX } from 'react'
-import { BrowserSuggestions, MENU_FRAME, MenuList } from '@floti/ui'
+import { BrowserSuggestions, LAYER_FRAME, MenuList } from '@floti/ui'
 import type { BrowserLayerShow, DesktopBridge } from '../../../shared/ipc'
 import { applyLook } from '../app/theme'
 
 /**
  * What the menu layer draws: nothing, or the one menu or suggestions list
  * main last sent, filling the page. The page is exactly the menu's rectangle (main sizes the view to
- * it), so the list is drawn edge to edge with the popup recipe's frame, and
+ * it), so the list is drawn edge to edge in `LAYER_FRAME`, and
  * the window's theme and shape are painted first, from the look that came
  * with it.
  *
@@ -60,7 +60,7 @@ export function LayerRoot({ bridge }: { bridge: Pick<DesktopBridge, 'on' | 'send
         bridge.send('browser:layer-report', { turn, closed: why })
       }}
       // The page is the menu's rectangle, and `#root` fills the page.
-      className={`h-full w-full overflow-y-auto ${MENU_FRAME}`}
+      className={`h-full w-full overflow-y-auto ${LAYER_FRAME}`}
     />
   )
 }

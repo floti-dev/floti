@@ -1,12 +1,12 @@
 import type { ComponentPropsWithRef, JSX } from 'react'
 import { cn } from '../lib/cn'
 
-/** 32px in a panel's header, 26px in a bar or a list, 20px inside a row. */
+/** 32px in a panel's header, 28px in a bar or a list, 20px in a tree's row or a file's footer. */
 export type IconButtonSize = 'md' | 'sm' | 'xs'
 
 const SIZE: Record<IconButtonSize, string> = {
   md: 'size-8 rounded-well',
-  sm: 'size-[26px] rounded-raised',
+  sm: 'size-7 rounded-raised',
   xs: 'size-5 rounded-small'
 }
 
