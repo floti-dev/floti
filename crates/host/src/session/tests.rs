@@ -1716,11 +1716,8 @@ fn a_programs_reports_are_kept_as_sent_and_every_byte_reaches_the_clients_untouc
         .input(A, format!("/print {}\r", hex(clear)).as_bytes())
         .unwrap();
     wait_until("the clear", || session.reported_status().is_none());
-    assert_eq!(
-        *changes.lock().unwrap(),
-        3,
-        "each change was told, and only those"
-    );
+    // A change is told after its status can be read.
+    wait_until("each change to be told", || *changes.lock().unwrap() >= 3);
 
     // Every report reached the client as the program wrote it. Plain text
     // is left out: a Windows pseudoconsole draws text again its own way,
@@ -1738,6 +1735,14 @@ fn a_programs_reports_are_kept_as_sent_and_every_byte_reaches_the_clients_untouc
             String::from_utf8_lossy(bytes)
         );
     }
+
+    // Output is read on one thread, so once something printed now has
+    // arrived, everything told for the reports above has been told. The
+    // earlier barrier's text is dropped so that it does not answer this one.
+    client.data.clear();
+    settle(&session, &mut [&mut client]);
+    let told = *changes.lock().unwrap();
+    assert_eq!(told, 3, "only the changes were told");
 
     session
         .input(A, format!("/print {}\r", hex(error.as_bytes())).as_bytes())
