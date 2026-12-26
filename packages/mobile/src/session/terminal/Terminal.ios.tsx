@@ -48,6 +48,8 @@ interface TerminalProps {
   live: boolean
   /** Whether the user is looking at it, with no page over it. The session is followed, and has the phone's size, only then. */
   showing: boolean
+  /** The host has it no more, which its stream may never have said. It is as one that ended. */
+  gone?: boolean
   /** Who runs beside the session. */
   agents: Agents | null
   /** Told what screen there is to see, and with null when this goes away. */
@@ -59,7 +61,7 @@ interface TerminalProps {
  * double tap for its whole width, or laid out for the phone, over the keys a
  * prompt takes. The last screen stays while nobody looks at it.
  */
-export function Terminal({ host, terminal, live, showing, agents, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal, live, showing, gone = false, agents, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
@@ -73,7 +75,8 @@ export function Terminal({ host, terminal, live, showing, agents, onHeld }: Term
   const [page, setPage] = useState(0)
   const [post] = useState(() => (message: ToPage) => web.current?.postMessage(JSON.stringify(message)))
   const [screen] = useState(() => new Screen(host, terminal, clock, post))
-  const ended = useStore(screen.ended)
+  const over = useStore(screen.ended)
+  const ended = over || gone
   const held = useStore(screen.held)
   const fits = useStore(screen.fits)
   const canFit = useStore(screen.canFit)
