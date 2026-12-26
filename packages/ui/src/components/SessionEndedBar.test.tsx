@@ -29,12 +29,11 @@ describe('SessionEndedBar', () => {
     expect(bar.className).toContain('text-danger')
   })
 
-  it('lays a failed or lost bar\'s tint over an opaque surface, so a light theme does not show the terminal\'s dark ground through it', () => {
+  it('stands on an opaque surface, so a light theme does not show the terminal\'s dark ground through it', () => {
     const { rerender } = render(<SessionEndedBar exitCode={5} durationMs={null} onClose={vi.fn()} />)
     const failed = screen.getByRole('status').className
     expect(failed).toContain('bg-surface ')
-    expect(failed).toContain('from-danger/10')
-    expect(failed).not.toMatch(/(^| )bg-danger\/10/)
+    expect(failed).toContain('text-danger')
     rerender(
       <SessionEndedBar
         exitCode={null}
@@ -45,7 +44,7 @@ describe('SessionEndedBar', () => {
     )
     const lost = screen.getByRole('status').className
     expect(lost).toContain('bg-surface ')
-    expect(lost).toContain('from-warn/10')
+    expect(lost).toContain('text-warn')
   })
 
   it('says a session the host ended was stopped, in the ended tone, whatever number the system gave its termination', () => {
@@ -54,11 +53,10 @@ describe('SessionEndedBar', () => {
     expect(bar.textContent).toBe('Stoppedafter 4sClose tab')
     expect(bar.textContent).not.toContain('Session exited with code')
     expect(bar.className).toContain('border-border')
-    expect(bar.className).toContain('bg-surface-sunken')
+    expect(bar.className).toContain('bg-surface')
     expect(bar.className).toContain('text-fg-muted')
     expect(bar.className).not.toContain('danger')
-    expect(bar.firstElementChild?.className).toContain('bg-fg-subtle')
-    expect(bar.firstElementChild?.className).not.toContain('danger')
+    expect(bar.firstElementChild?.getAttribute('data-state-mark')).toBe('ended')
   })
 
   it('says who stopped a session, in the muted ended tone, and never its exit code', () => {
@@ -69,10 +67,10 @@ describe('SessionEndedBar', () => {
       const bar = screen.getByRole('status')
       expect(bar.textContent).toBe(`${stoppedBy}after 4sClose tab`)
       expect(bar.textContent).not.toContain('code')
-      expect(bar.className).toContain('bg-surface-sunken')
+      expect(bar.className).toContain('bg-surface')
       expect(bar.className).toContain('text-fg-muted')
       expect(bar.className).not.toContain('danger')
-      expect(bar.firstElementChild?.className).toContain('bg-fg-subtle')
+      expect(bar.firstElementChild?.getAttribute('data-state-mark')).toBe('ended')
       unmount()
     }
   })

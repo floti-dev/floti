@@ -124,7 +124,7 @@ describe('the peek', () => {
     }
   })
 
-  it('S1: is 470px wide, its screen box spans it with no height of its own, and its last report label is semibold', () => {
+  it('S1: is 470px wide, its screen box spans it with no height of its own', () => {
     render(<ChildPeek {...peek({ report: { state: 'done', text: 'Reviewed.' } })} />)
     const dialog = screen.getByRole('dialog')
     expect(dialog.className).toContain('w-[470px]')
@@ -132,8 +132,7 @@ describe('the peek', () => {
     // Its height is the screen's: no fixed height and no fixed width.
     const classes = box?.className.split(' ') ?? []
     expect(classes.filter((name) => name.startsWith('h-') || name.startsWith('w-'))).toEqual([])
-    expect(classes).toContain('mx-3')
-    expect(dialog.querySelector('[data-peek-report] span')?.className).toContain('font-semibold')
+    expect(classes).toContain('mx-3.5')
   })
 
   it('keeps the screen box 150px high while there is no screen to draw yet', () => {
@@ -264,15 +263,15 @@ describe('the peek', () => {
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
-  it('has Open after Open as tab for a child closed out of its parent’s family view, in the accent outline, and it is the window’s to answer', async () => {
+  it('has Open after Open as tab for a child closed out of its parent’s family view, as the one main button, and it is the window’s to answer', async () => {
     const onOpen = vi.fn()
     const props = peek({ onOpen })
     render(<ChildPeek {...props} />)
     const asTab = screen.getByRole('button', { name: 'Open as tab' })
     const open = screen.getByRole('button', { name: 'Open' })
     expect(asTab.nextElementSibling).toBe(open)
-    expect(open.className).toContain('border-accent')
-    expect(asTab.className).toContain('border-border-strong')
+    expect(open.className).toContain('bg-main')
+    expect(asTab.className).not.toContain('bg-main')
     expect(screen.getByText('Open it to type.')).toBeTruthy()
     await userEvent.click(open)
     expect(onOpen).toHaveBeenCalledTimes(1)
@@ -280,10 +279,10 @@ describe('the peek', () => {
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
-  it('has no Open for any other child, whose Open as tab takes the accent outline', () => {
+  it('has no Open for any other child, whose Open as tab is the main button', () => {
     render(<ChildPeek {...peek()} />)
     expect(screen.queryByRole('button', { name: 'Open' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Open as tab' }).className).toContain('border-accent')
+    expect(screen.getByRole('button', { name: 'Open as tab' }).className).toContain('bg-main')
   })
 
   it('is placed at the point it is given, hidden until measured', () => {

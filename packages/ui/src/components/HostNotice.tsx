@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
-import { cn } from '../lib/cn'
+import { NOTICE_BAR } from '../lib/notice'
+import { Button } from './Button'
 import { WarnIcon } from './icons'
 
 /**
@@ -70,30 +71,23 @@ export function HostNotice({ hostName, notice, onTryAgain, onUpdateFloti }: Host
     <div
       role="status"
       data-host-notice={notice.kind}
-      className={cn(
-        'flex shrink-0 items-center gap-2.5 rounded-raised border border-warn/30 bg-warn/10 px-3 py-1.5',
-        'text-[12px] text-warn'
-      )}
+      className={NOTICE_BAR}
     >
-      <WarnIcon width={13} height={13} className="shrink-0" />
+      <WarnIcon width={14} height={14} className="shrink-0 text-warn" />
       {/* It wraps rather than truncates: a refusal's sentence is the fix. */}
       <span data-host-notice-text className="min-w-0 flex-1 leading-[1.45] break-words">
         {noticeText(notice, hostName)}
       </span>
       {action !== null && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           data-host-notice-action={notice.kind === 'refused' ? notice.fix : 'try-again'}
           onClick={action.run}
           disabled={action.busy}
           title={action.title}
-          className={cn(
-            'shrink-0 rounded-well border border-warn/40 px-2 py-0.5 text-[11.5px] text-warn',
-            'transition-colors hover:bg-warn/15 disabled:opacity-60 disabled:hover:bg-transparent'
-          )}
         >
           {action.label}
-        </button>
+        </Button>
       )}
     </div>
   )

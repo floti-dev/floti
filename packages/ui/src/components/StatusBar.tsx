@@ -200,7 +200,7 @@ export function StatusBar({
               data-status-sessions="waiting"
               onClick={onShowWaiting}
               title="Show the session that needs you"
-              className={ITEM}
+              className={cn(ITEM, "text-fg")}
             >
               <StateMark state="waiting" />
               {sessions.waiting} needs you
@@ -308,7 +308,7 @@ export function StatusBar({
                   : (away || roundTrip === null ? "" : `Typing on ${host.name} takes ${String(roundTrip)} ms to show. `) +
                     `Quitting Floti ${host.quitEnds ? "ends" : "keeps"} the sessions started from this PC. Opens Settings.`
               }
-              className={ITEM}
+              className={cn(ITEM, away && "text-warn hover:text-warn")}
             >
               {away && (
                 <HostRing tone="border-warn" />

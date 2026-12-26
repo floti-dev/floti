@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
-import { cn } from '../lib/cn'
+import { NOTICE_BAR } from '../lib/notice'
+import { IconButton } from './IconButton'
 import { CloseIcon, WarnIcon } from './icons'
 
 export interface OwnDataBannerProps {
@@ -22,26 +23,17 @@ export function OwnDataBanner({ reason, onDismiss }: OwnDataBannerProps): JSX.El
     <div
       role="status"
       data-own-data-banner
-      className={cn(
-        'flex shrink-0 items-center gap-2.5 rounded-raised border border-warn/30 bg-warn/10 px-3 py-1.5',
-        'text-[12px] text-warn'
-      )}
+      className={NOTICE_BAR}
     >
-      <WarnIcon width={13} height={13} className="shrink-0" />
+      <WarnIcon width={14} height={14} className="shrink-0 text-warn" />
       {/* The reason last, so a narrow window cuts it, which the tooltip still has. */}
       <span className="min-w-0 flex-1 truncate" title={reason}>
         Floti could not copy history, usage and configuration versions to this PC’s host:{' '}
-        <span className="text-warn/80">{reason.replace(/\.$/, '')}.</span>
+        <span className="text-fg-muted">{reason.replace(/\.$/, '')}.</span>
       </span>
-      <button
-        type="button"
-        onClick={onDismiss}
-        aria-label="Dismiss"
-        title="Dismiss until the next launch"
-        className="grid size-5 shrink-0 place-items-center rounded hover:bg-warn/15"
-      >
-        <CloseIcon width={11} height={11} />
-      </button>
+      <IconButton size="sm" label="Dismiss" title="Dismiss until the next launch" onClick={onDismiss}>
+        <CloseIcon width={14} height={14} />
+      </IconButton>
     </div>
   )
 }

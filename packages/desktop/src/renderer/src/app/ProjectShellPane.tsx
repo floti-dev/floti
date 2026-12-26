@@ -170,10 +170,10 @@ export function ProjectShellPane({
       ref={ref}
       data-project-shell={String(heightPct)}
       style={{ height: `${String(heightPct)}%`, minHeight: `${String(PROJECT_SHELL_MIN_PX)}px` }}
-      className="flex shrink-0 flex-col overflow-hidden rounded-island border border-border bg-terminal"
+      className="flex shrink-0 flex-col overflow-hidden rounded-island border-border bg-terminal apart:border"
     >
-      <div className="flex items-center gap-2 border-b border-border px-2.5 py-1.5">
-        <span className="text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
+      <div className="flex items-center gap-2 border-b border-border px-3.5 py-1.5">
+        <span className="text-label text-[#9397ab]">
           Shell
         </span>
         <span
@@ -181,7 +181,7 @@ export function ProjectShellPane({
           title={current ?? 'Starting…'}
           // The terminal's own foreground, fixed in both themes for the same
           // reason a session tab's is (DESIGN.md par. 6).
-          className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#9397ab]"
+          className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[#9397ab]"
         >
           {current === null ? 'Starting…' : fileName(current)}
         </span>
@@ -208,8 +208,7 @@ export function ProjectShellPane({
             colour *was* being applied, so the options were `#75798c` on white
             and near unreadable.
 
-            Hard-coded to the dark ramp's sunken value rather than
-            `bg-surface-sunken`, for the same reason the executable beside it is
+            `bg-terminal`, the pane's own ground, rather than a themed field, for the same reason the executable beside it is
             `#9397ab`: this island's ground is fixed in both themes, so a themed
             token here would drop a light control onto a dark pane in light mode
             (DESIGN.md par. 6, the foreign-ground hex exception). */}
@@ -222,9 +221,8 @@ export function ProjectShellPane({
             value={override}
             onChange={(e) => swap(e.target.value)}
             className={cn(
-              'h-[22px] appearance-none rounded-raised border border-border bg-[#0d0e17]',
-              'pr-5 pl-1.5 text-[11px] text-fg-subtle transition-colors',
-              'hover:border-border-strong hover:text-fg focus:border-accent focus:outline-none',
+              'h-[22px] appearance-none rounded-small bg-terminal',
+              'pr-5 pl-1.5 text-meta text-[#9397ab] transition-colors hover:text-[#e9e9ed]',
               'disabled:cursor-default disabled:opacity-50'
             )}
           >

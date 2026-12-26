@@ -24,11 +24,9 @@ function renderBar(tabs: Tab[], overrides: Partial<TabBarProps> = {}): TabBarPro
   return props
 }
 
-/** The dot is drawn, not read: it is `aria-hidden`, and its tone is its class. */
-function dotOf(tab: HTMLElement): string[] {
-  const dot = tab.querySelector('[aria-hidden]')
-  return dot === null ? [] : [...dot.classList]
-}
+/** The mark is drawn, not read: it is `aria-hidden`, and says its state in an attribute. */
+const markOf = (tab: HTMLElement): string | null =>
+  tab.querySelector('[data-state-mark]')?.getAttribute('data-state-mark') ?? null
 
 describe('TabBar session tabs', () => {
   it('draws a command child’s tab with the terminal glyph in its tone where an agent has its dot, and the parent as a muted badge', () => {
@@ -46,7 +44,7 @@ describe('TabBar session tabs', () => {
     // An agent child keeps its dot.
     const agent = screen.getByRole('tab', { name: 'reviewer, working' })
     expect(agent.querySelector('[data-tab-command]')).toBeNull()
-    expect(dotOf(agent)).toContain('rounded-full')
+    expect(markOf(agent)).toBe('busy')
     expect(agent.querySelector('[data-tab-badge]')?.textContent).toBe('api-refactor')
     expect(screen.getByRole('tab', { name: 'tests, running' }).querySelector('[data-tab-badge]')?.textContent).toBe('api-refactor')
   })
@@ -71,9 +69,6 @@ describe('TabBar session tabs', () => {
     const tab = screen.getByRole('tab', { name: 'orbit-api, working, started as the lead role' })
     const tag = tab.querySelector<HTMLElement>('[data-agent-tag]')
     expect(tag?.textContent).toBe('lead')
-    expect(tag?.className).toContain('bg-accent-soft')
-    expect(tag?.className).toContain('text-accent-text')
-    expect(tag?.className).toContain('text-[10px]')
     // It follows the title.
     expect(tab.querySelector('[data-tab-title]')?.nextElementSibling).toBe(tag)
     // A child keeps its parent badge and no tag.
@@ -126,7 +121,7 @@ describe('TabBar session tabs', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('paints each session state in the tone DESIGN.md gives it, with busy, waiting and idle all distinct', () => {
+  it('draws each session state with its own mark', () => {
     const states: [SessionState, string][] = [
       ['busy', 'working'],
       ['waiting', 'waiting for you'],
@@ -137,34 +132,18 @@ describe('TabBar session tabs', () => {
       ['failed', 'exited with an error']
     ]
     renderBar(states.map(([state]) => ({ id: `session:${state}`, title: state, indicator: state })))
-    const dot = (state: SessionState, label: string): string[] =>
-      dotOf(screen.getByRole('tab', { name: `${state}, ${label}` }))
-
-    // The table in DESIGN.md, "The session's state".
-    expect(dot('busy', 'working')).toEqual(expect.arrayContaining(['border-success', 'border-l-transparent']))
-    expect(dot('waiting', 'waiting for you')).toContain('bg-warn')
-    expect(dot('idle', 'ready')).toContain('border-fg-subtle')
-    expect(dot('running', 'running')).toEqual(dot('idle', 'ready'))
-    expect(dot('shell', 'finished, background task still running')).toContain('border-l-transparent')
-    expect(dot('shell', 'finished, background task still running')).not.toContain('border-success')
-    expect(dot('ended', 'ended')).toContain('border-off')
-    expect(dot('failed', 'exited with an error')).toContain('bg-danger')
-
-    const looks = (['busy', 'waiting', 'idle'] as const).map((state) =>
-      dot(state, states.find(([s]) => s === state)?.[1] ?? '').join(' ')
-    )
-    expect(new Set(looks).size).toBe(3)
+    for (const [state, label] of states) {
+      expect(markOf(screen.getByRole('tab', { name: `${state}, ${label}` }))).toBe(state)
+    }
   })
 
-  it('paints a tab whose program reports an error in danger, said apart from one that exited', () => {
+  it('marks a tab whose program reports an error, said apart from one that exited', () => {
     renderBar([
       { id: 'session:error', title: 'build', indicator: 'error' },
       { id: 'session:failed', title: 'old', indicator: 'failed' }
     ])
-    const error = dotOf(screen.getByRole('tab', { name: 'build, reports an error' }))
-    expect(error).toContain('bg-danger')
-    expect(error).toContain('rounded-full')
-    // Same tone, different words: one is still running, the other is over.
+    expect(markOf(screen.getByRole('tab', { name: 'build, reports an error' }))).toBe('error')
+    // Different words: one is still running, the other is over.
     expect(screen.getByRole('tab', { name: 'old, exited with an error' })).toBeTruthy()
   })
 

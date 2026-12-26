@@ -165,7 +165,9 @@ import {
   FilesTree,
   FileView,
   FolderIcon,
+  CloseIcon,
   FolderPlusIcon,
+  IconButton,
   GearIcon,
   GlobeIcon,
   WorkspaceIcon,
@@ -6851,7 +6853,7 @@ export function App(): JSX.Element {
                 onClick={openLauncher}
                 data-new-session
               >
-                <PlusIcon width={13} height={13} />
+                <PlusIcon width={16} height={16} />
               </SidebarAction>
               <SidebarAction
                 label="Rescan all folders"
@@ -6859,8 +6861,8 @@ export function App(): JSX.Element {
                 disabled={launcher.scanning}
               >
                 <RefreshIcon
-                  width={13}
-                  height={13}
+                  width={16}
+                  height={16}
                   className={cn(launcher.scanning && "animate-spin")}
                 />
               </SidebarAction>
@@ -6869,14 +6871,14 @@ export function App(): JSX.Element {
                 onClick={() => setup.openDialog("new")}
                 data-create-workspace
               >
-                <WorkspaceIcon width={13} height={13} />
+                <WorkspaceIcon width={16} height={16} />
               </SidebarAction>
               <SidebarAction
                 label="Add a folder to scan"
                 onClick={launcher.addRoot}
                 data-add-root
               >
-                <FolderPlusIcon width={13} height={13} />
+                <FolderPlusIcon width={16} height={16} />
               </SidebarAction>
             </>
           }
@@ -6888,13 +6890,13 @@ export function App(): JSX.Element {
               title="Every session running on this PC"
               aria-current={inFront("sessions") ? "true" : undefined}
               className={cn(
-                "flex h-7 w-full items-center gap-2 rounded-raised px-2 text-left text-[11.5px] transition-colors",
+                "flex h-7 w-full items-center gap-2 rounded-raised px-2 text-left text-secondary transition-colors",
                 inFront("sessions")
-                  ? "bg-hover text-fg hover:bg-active"
-                  : "text-fg-subtle hover:bg-hover hover:text-fg",
+                  ? "bg-chosen text-fg hover:bg-chosen-hover"
+                  : "text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill",
               )}
             >
-              <TerminalIcon width={12} height={12} className="shrink-0" />
+              <TerminalIcon width={14} height={14} className="shrink-0" />
               <span className="min-w-0 truncate">{sessionsSummaryLine}</span>
             </button>
           }
@@ -7001,7 +7003,7 @@ export function App(): JSX.Element {
             <p
               data-files-roots-error
               role="alert"
-              className="px-3.5 py-2 text-[12px] text-danger"
+              className="px-3.5 py-2 text-secondary text-danger"
             >
               {files.rootsError}
             </p>
@@ -7698,30 +7700,21 @@ export function App(): JSX.Element {
             tab's own problem line instead. */}
         {toast !== null && (
           <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex justify-center p-3">
-            {/* Two elements for one island, and the outer one is the fix:
-                `bg-danger/10` is a *tint*, and a tint over a transparent
-                container is a tint over whatever is behind it - the tab strip,
-                here. An opaque ground with the tint composited onto it. */}
-            <div className="pointer-events-auto max-w-2xl overflow-hidden rounded-raised bg-surface shadow-panel">
-              <div
-                role="status"
-                className={cn(
-                  "flex items-start gap-3 rounded-raised border px-3 py-2 text-[12px]",
-                  toast.failed
-                    ? "border-danger/30 bg-danger/10 text-danger"
-                    : "border-border text-fg-muted",
-                )}
+            <div
+              role="status"
+              className={cn(
+                "pointer-events-auto flex max-w-2xl items-start gap-3 popup py-2.5 pr-2.5 pl-3.5 text-secondary",
+                toast.failed ? "text-danger" : "text-fg",
+              )}
+            >
+              <span className="min-w-0 py-px">{toast.text}</span>
+              <IconButton
+                size="xs"
+                label="Dismiss"
+                onClick={toast.dismiss}
               >
-                <span className="min-w-0">{toast.text}</span>
-                <button
-                  type="button"
-                  onClick={toast.dismiss}
-                  aria-label="Dismiss"
-                  className="shrink-0 text-fg-subtle hover:text-fg"
-                >
-                  ×
-                </button>
-              </div>
+                <CloseIcon width={12} height={12} />
+              </IconButton>
             </div>
           </div>
         )}

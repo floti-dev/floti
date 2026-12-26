@@ -14,15 +14,16 @@ import { cn } from "../lib/cn";
 import { shortcutLabel, showInFileManager } from "../lib/platform";
 import { ROW_SELECTED } from "../lib/rows";
 import {
-  SESSION_STATE_DOT,
   SESSION_STATE_LABEL,
   type SessionState,
 } from "../lib/sessionstate";
 import { formatAge, formatMoment } from "../lib/time";
 import { AgentTag } from "./AgentTag";
+import { Button } from "./Button";
 import { Chip } from "./Chip";
 import { EmptyState } from "./EmptyState";
 import { PaneBack } from "./PaneBack";
+import { StateMark } from "./StateMark";
 import {
   agentCliName,
   BackendIcon,
@@ -390,7 +391,7 @@ export function SessionsPane({
   const reading = (
     <p
       data-sessions-reading
-      className="px-2.5 py-2 text-[11px] text-fg-subtle"
+      className="px-2.5 py-2 text-meta text-fg-subtle"
     >
       Reading the sessions…
     </p>
@@ -472,7 +473,7 @@ export function SessionsPane({
               />
             ))}
             {hostedHere.length === 0 && (
-              <p className="px-2.5 py-2 text-[11px] text-fg-subtle">
+              <p className="px-2.5 py-2 text-meta text-fg-subtle">
                 {notOpenHere.length === 0
                   ? "No sessions are running in Floti."
                   : "No session is open here."}
@@ -535,7 +536,7 @@ export function SessionsPane({
         data-pane-header="sessions"
         className={cn(PAGE_BAR, "@container/head")}
       >
-        <p className="hidden min-w-0 truncate text-[11px] text-fg-subtle @[300px]/head:block">
+        <p className="hidden min-w-0 truncate text-meta text-fg-subtle @[300px]/head:block">
           {thisPcUnread === "unknown"
             ? "Unknown: the sessions could not be listed"
             : thisPcUnread === "reading"
@@ -590,7 +591,7 @@ export function SessionsPane({
                     ) : thisPcUnread === "reading" ? (
                       reading
                     ) : sessions.length === 0 && notOpenHere.length === 0 ? (
-                      <p className="px-2.5 py-2 text-[11px] text-fg-subtle">
+                      <p className="px-2.5 py-2 text-meta text-fg-subtle">
                         Nothing is running on this PC.
                       </p>
                     ) : (
@@ -617,7 +618,7 @@ export function SessionsPane({
                         />
                       ))}
                       {host.sessions.length === 0 && (
-                        <p className="px-2.5 py-2 text-[11px] text-fg-subtle">
+                        <p className="px-2.5 py-2 text-meta text-fg-subtle">
                           {host.connected
                             ? "Nothing is running there."
                             : "Nothing listed yet."}
@@ -708,13 +709,13 @@ function HostSection({
         <span
           aria-hidden
           className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            connected ? "bg-success" : "bg-warn",
+            "size-[9px] shrink-0 rounded-full border-[1.6px]",
+            connected ? "border-success" : "border-warn",
           )}
         />
         <span
           className={cn(
-            "min-w-0 truncate text-[12px] font-medium text-fg",
+            "min-w-0 truncate text-secondary font-medium text-fg",
             remote && "font-mono",
           )}
         >
@@ -723,7 +724,7 @@ function HostSection({
         {(!connected || floti?.verdict === "older") && (
           <span
             data-sessions-host-floti={floti?.verdict}
-            className="shrink-0 text-[11px] text-warn"
+            className="shrink-0 text-meta text-warn"
           >
             {floti === null
               ? "reconnecting"
@@ -737,7 +738,7 @@ function HostSection({
       </div>
       {floti !== null && (!connected || floti.verdict === "older") && (
         <div className="flex min-w-0 items-center gap-2 px-2.5 pb-1.5 pl-[22px]">
-          <span className="min-w-0 flex-1 text-[11px] leading-[1.4] text-fg-muted">
+          <span className="min-w-0 flex-1 text-meta text-fg-muted">
             {floti.verdict === "tooOld"
               ? "The host is too old for this Floti desktop."
               : floti.verdict === "older"
@@ -745,14 +746,13 @@ function HostSection({
                 : "The host is newer than this Floti desktop. Update Floti desktop."}
           </span>
           {floti.verdict !== "newer" && onUpdateFloti !== undefined && (
-            <button
-              type="button"
+            <Button
+              size="sm"
               data-sessions-host-update={id}
               onClick={onUpdateFloti}
-              className="shrink-0 rounded-well border border-accent px-2 py-0.5 text-[11px] text-accent-text transition-colors hover:bg-accent-soft"
             >
               Update host
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -787,18 +787,17 @@ function RemoteRow({
         data-remote-session={session.key}
         data-not-open-here={notOpen ? session.key : undefined}
         title={`${nameLine(session.name, session.title)} - ${SESSION_STATE_LABEL[session.state]}${notOpen ? ", not open here" : ""}\n${session.cwd}`}
-        className="flex min-w-0 items-center gap-2 rounded-raised px-2.5 py-row transition-colors hover:bg-hover"
+        className="flex min-w-0 items-center gap-2 rounded-field px-2.5 py-row transition-colors hover:bg-fill-faint"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <span
               aria-hidden
               data-session-dot
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                SESSION_STATE_DOT[session.state],
-              )}
-            />
+              className="grid shrink-0 place-items-center"
+            >
+              <StateMark state={session.state} />
+            </span>
             <SessionName
               name={session.name}
               title={session.title}
@@ -806,41 +805,39 @@ function RemoteRow({
               backend={session.backend}
             />
             {notOpen && (
-              <span className="shrink-0 text-[10.5px] text-fg-subtle">
+              <span className="shrink-0 text-meta text-fg-subtle">
                 not open here
               </span>
             )}
           </span>
-          <span className="min-w-0 truncate pl-[14px] font-mono text-[10.5px] text-fg-subtle">
+          <span className="min-w-0 truncate pl-5 font-mono text-[11.5px] text-fg-subtle">
             {session.cwd}
           </span>
         </span>
         {notOpen && onOpen !== undefined && (
-          <button
-            type="button"
+          <Button
+            size="sm"
             data-not-open-here-open
             aria-label={`Open ${session.name}`}
             onClick={() => onOpen(session.key)}
-            className="shrink-0 rounded-well border border-border-strong px-2.5 py-0.5 text-[11.5px] text-fg transition-colors hover:bg-hover"
           >
             Open
-          </button>
+          </Button>
         )}
         {notOpen && onEnd !== undefined && (
-          // Danger in the text and the hover wash, never a fill (DESIGN.md).
-          <button
-            type="button"
+          <Button
+            size="sm"
+            kind="danger"
             data-not-open-here-end
             aria-label={`End ${session.name}`}
             onClick={() => onEnd(session.key)}
-            className="shrink-0 rounded-well border border-danger/50 px-2.5 py-0.5 text-[11.5px] text-danger transition-colors hover:bg-danger/10"
           >
             End
-          </button>
+          </Button>
         )}
       </div>
       {ports.length > 0 && (
-        <ul className="flex flex-col gap-0.5 pt-0.5 pr-2.5 pb-1 pl-[24px]">
+        <ul className="flex flex-col gap-0.5 pt-0.5 pr-2.5 pb-1 pl-[30px]">
           {ports.map((port) => {
             const local = session.forwarded?.get(port.port) ?? null;
             return (
@@ -848,17 +845,17 @@ function RemoteRow({
                 key={`${String(port.pid)}:${String(port.port)}`}
                 data-remote-port={`${session.key}:${String(port.port)}`}
                 title={describePort(port)}
-                className="flex min-w-0 items-center gap-2 rounded-well bg-surface-raised px-2.5 py-1"
+                className="flex min-w-0 items-center gap-2 rounded-raised px-2.5 py-1"
               >
                 <PlugIcon
                   width={11}
                   height={11}
-                  className="shrink-0 text-accent"
+                  className="shrink-0 text-fg-subtle"
                 />
-                <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-fg">
+                <span className="shrink-0 font-mono text-code tabular-nums text-fg">
                   {port.port}
                 </span>
-                <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-fg-muted">
+                <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-fg-muted">
                   {port.process}
                   {local !== null && (
                     <span className="text-fg-subtle">
@@ -870,13 +867,12 @@ function RemoteRow({
                   )}
                 </span>
                 {onOpenPort !== undefined && (
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
                     onClick={() => onOpenPort(session.key, port.port)}
-                    className="shrink-0 rounded-well border border-border-strong px-2 py-0.5 text-[11px] text-fg transition-colors hover:bg-hover"
                   >
                     Open in browser
-                  </button>
+                  </Button>
                 )}
               </li>
             );
@@ -886,7 +882,7 @@ function RemoteRow({
       {problem !== null && (
         <p
           data-remote-port-problem={session.key}
-          className="pr-2.5 pb-1 pl-[24px] text-[11px] leading-[1.4] text-warn"
+          className="pr-2.5 pb-1 pl-[30px] text-meta text-warn"
         >
           {problem}
         </p>
@@ -915,10 +911,10 @@ function Section({
   return (
     <section aria-label={label} className="mb-1">
       <div className="flex items-center gap-1.5 px-2.5 py-1.5">
-        <span className="text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
+        <span className="text-label text-fg-subtle">
           {label}
         </span>
-        <span className="text-[9.5px] tabular-nums text-fg-subtle">
+        <span className="text-label font-normal tabular-nums text-fg-subtle">
           {count}
         </span>
       </div>
@@ -973,19 +969,18 @@ function Row({
       onClick={() => onSelect(session)}
       title={`${nameLine(name, title)} - ${SESSION_STATE_LABEL[state]}\n${session.cwd ?? (session.detailsPending ? "folder recorded from its first message" : "folder not recorded")}`}
       className={cn(
-        "relative flex w-full flex-col gap-0.5 rounded-raised px-2.5 py-row text-left transition-colors",
-        selected ? ROW_SELECTED : "hover:bg-hover",
+        "relative flex w-full flex-col gap-0.5 rounded-field px-2.5 py-row text-left transition-colors",
+        selected ? ROW_SELECTED : "hover:bg-fill-faint active:bg-fill",
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
         <span
           aria-hidden
           data-session-dot
-          className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            SESSION_STATE_DOT[state],
-          )}
-        />
+          className="grid shrink-0 place-items-center"
+        >
+          <StateMark state={state} />
+        </span>
         <SessionName name={name} title={title} agent={agent} backend={backend} />
         {session.waitingFor !== null && (
           // The CLI's own sentence, verbatim and never matched against - it
@@ -1030,8 +1025,8 @@ function Row({
           *about*, so it keeps 8rem and the chips drop to a line of their own,
           which is the pane header's rule one level down: things wrap rather
           than starve the thing they sit beside. */}
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-[14px]">
-        <span className="min-w-[8rem] flex-1 truncate font-mono text-[10.5px] text-fg-subtle">
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-5">
+        <span className="min-w-[8rem] flex-1 truncate font-mono text-[11.5px] text-fg-subtle">
           {session.cwd ?? "(no folder recorded)"}
         </span>
         {crowded && (
@@ -1093,18 +1088,17 @@ function NotOpenRow({
     <div
       data-not-open-here={record.id}
       title={`${nameLine(name, record.title)} - ${SESSION_STATE_LABEL[state]}, not open here\n${record.cwd}`}
-      className="flex min-w-0 items-center gap-2 rounded-raised px-2.5 py-row transition-colors hover:bg-hover"
+      className="flex min-w-0 items-center gap-2 rounded-field px-2.5 py-row transition-colors hover:bg-fill-faint"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span
             aria-hidden
             data-session-dot
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              SESSION_STATE_DOT[state],
-            )}
-          />
+            className="grid shrink-0 place-items-center"
+          >
+            <StateMark state={state} />
+          </span>
           <SessionName
             name={name}
             title={record.title}
@@ -1112,32 +1106,30 @@ function NotOpenRow({
             backend={record.backend}
           />
         </span>
-        <span className="min-w-0 truncate pl-[14px] font-mono text-[10.5px] text-fg-subtle">
+        <span className="min-w-0 truncate pl-5 font-mono text-[11.5px] text-fg-subtle">
           {record.cwd}
         </span>
       </span>
       {onOpen !== undefined && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           data-not-open-here-open
           aria-label={`Open ${name}`}
           onClick={() => onOpen(record.id)}
-          className="shrink-0 rounded-well border border-border-strong px-2.5 py-0.5 text-[11.5px] text-fg transition-colors hover:bg-hover"
         >
           Open
-        </button>
+        </Button>
       )}
       {onEnd !== undefined && (
-        // Danger in the text and the hover wash, never a fill (DESIGN.md).
-        <button
-          type="button"
+        <Button
+          size="sm"
+          kind="danger"
           data-not-open-here-end
           aria-label={`End ${name}`}
           onClick={() => onEnd(record.id)}
-          className="shrink-0 rounded-well border border-danger/50 px-2.5 py-0.5 text-[11.5px] text-danger transition-colors hover:bg-danger/10"
         >
           End
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -1190,40 +1182,35 @@ function BackgroundActions({
     <span data-background-actions className="flex shrink-0 flex-col items-end gap-1">
       <span className="flex items-center gap-2">
         {onOpen !== undefined && (
-          <button
-            type="button"
+          <Button
+            size="sm"
             data-background-open
             aria-label={`Open ${name}`}
             disabled={busy !== null}
             onClick={() => run("open", onOpen)}
-            className={cn(
-              "flex shrink-0 items-center gap-2 rounded-well border border-border-strong px-3 py-1",
-              "text-[12px] text-fg transition-colors hover:bg-hover disabled:opacity-50",
-            )}
           >
-            <TerminalIcon width={13} height={13} className="text-accent" />
+            <TerminalIcon width={14} height={14} />
             {busy === "open" ? "Opening…" : "Open"}
-          </button>
+          </Button>
         )}
         {onStop !== undefined && (
-          // Danger in the text and the hover wash, never a fill (DESIGN.md).
-          <button
-            type="button"
+          <Button
+            size="sm"
+            kind="danger"
             data-background-stop
             aria-label={`Stop ${name}`}
             disabled={busy !== null}
             onClick={() => run("stop", onStop)}
-            className="shrink-0 rounded-well border border-danger/50 px-3 py-1 text-[12px] text-danger transition-colors hover:bg-danger/10 disabled:opacity-50"
           >
             {busy === "stop" ? "Stopping…" : "Stop"}
-          </button>
+          </Button>
         )}
       </span>
       {problem !== null && (
         <span
           role="alert"
           data-background-problem
-          className="max-w-[320px] text-right text-[11px] text-danger"
+          className="max-w-[320px] text-right text-meta text-danger"
         >
           {problem}
         </span>
@@ -1276,22 +1263,13 @@ function Detail({
   const cwd = session.cwd;
 
   return (
-    <div className="flex flex-col gap-4 p-4">
+    <div className="flex flex-col gap-6 px-5 py-4">
       <header className="flex flex-wrap items-center gap-2.5">
-        <span
-          aria-hidden
-          className={cn(
-            "size-2 shrink-0 rounded-full",
-            SESSION_STATE_DOT[state],
-          )}
-        />
-        <h2 className="min-w-0 truncate text-[15px] font-medium tracking-tight text-fg">
+        <StateMark state={state} size={14} />
+        <h2 className="min-w-0 truncate text-title text-fg">
           {name}
         </h2>
         {agent !== undefined && <AgentTag name={agent} />}
-        {/* A hairline outline in a semantic tone, never a fill - DESIGN.md 4's
-            state chip. One word carrying the whole status of the thing on screen is exactly
-            what that pill is for. */}
         <StateChip
           state={state}
           waitingFor={session.waitingFor}
@@ -1305,7 +1283,7 @@ function Detail({
                 ? undefined
                 : backgroundHint(session.background.attached)
             }
-            className="shrink-0 rounded-full border border-border-strong px-2.5 py-0.5 text-[10px] text-fg-muted"
+            className="shrink-0 text-meta text-fg-subtle"
           >
             {session.background === null ? "outside Floti" : BACKGROUND_LABEL}
           </span>
@@ -1319,18 +1297,14 @@ function Detail({
           />
         )}
         {hostSessionId !== null && onOpenSession && (
-          <button
-            type="button"
+          <Button
+            size="sm"
             data-open-session-tab
             onClick={() => onOpenSession(hostSessionId)}
-            className={cn(
-              "flex shrink-0 items-center gap-2 rounded-well border border-border-strong px-3 py-1",
-              "text-[12px] text-fg transition-colors hover:bg-hover",
-            )}
           >
-            <TerminalIcon width={13} height={13} className="text-accent" />
+            <TerminalIcon width={14} height={14} />
             Show the terminal
-          </button>
+          </Button>
         )}
       </header>
 
@@ -1338,7 +1312,7 @@ function Detail({
         {record?.title !== undefined && (
           // What its agent says it is doing, in its own words.
           <Fact label="Title">
-            <span data-session-title className="text-[11.5px] text-fg-muted">
+            <span data-session-title className="text-secondary text-fg-muted">
               {record.title}
             </span>
           </Fact>
@@ -1351,7 +1325,7 @@ function Detail({
             <span data-session-agent className="flex min-w-0 items-center gap-2">
               <AgentTag name={agent} />
               {agentFileName(record) !== null && (
-                <span className="min-w-0 truncate font-mono text-[11px] text-fg-subtle">
+                <span className="min-w-0 truncate font-mono text-[11.5px] text-fg-subtle">
                   {agentFileName(record)}
                 </span>
               )}
@@ -1370,7 +1344,7 @@ function Detail({
               type="button"
               onClick={() => onReveal(cwd)}
               title={showInFileManager()}
-              className="min-w-0 truncate text-left font-mono text-[11px] text-fg-muted transition-colors hover:text-accent-text"
+              className="min-w-0 truncate text-left font-mono text-[11.5px] text-fg-muted transition-colors hover:text-accent-text"
             >
               {cwd}
             </button>
@@ -1378,14 +1352,14 @@ function Detail({
         </Fact>
         {record?.branch != null && (
           <Fact label="Branch">
-            <span className="flex items-center gap-1.5 font-mono text-[11px] text-fg-muted">
+            <span className="flex items-center gap-1.5 font-mono text-[11.5px] text-fg-muted">
               <BranchIcon width={11} height={11} className="text-fg-subtle" />
               {record.branch}
             </span>
           </Fact>
         )}
         <Fact label="Process">
-          <span className="font-mono text-[11px] tabular-nums text-fg-muted">
+          <span className="font-mono text-[11.5px] tabular-nums text-fg-muted">
             {session.sharedProcess
               ? `${String(session.pid)} (${agentCliName(session.backend)}'s shared server)`
               : session.registered
@@ -1394,7 +1368,7 @@ function Detail({
           </span>
         </Fact>
         <Fact label="Started">
-          <span className="text-[11px] text-fg-muted">
+          <span className="text-meta text-fg-muted">
             {session.startedAtMs === null ? (
               <Unknown>not recorded</Unknown>
             ) : (
@@ -1406,14 +1380,14 @@ function Detail({
         </Fact>
         {session.version !== null && (
           <Fact label={agentCliName(session.backend)}>
-            <span className="font-mono text-[11px] text-fg-muted">
+            <span className="font-mono text-[11.5px] text-fg-muted">
               {session.version}
             </span>
           </Fact>
         )}
         {session.claudeSessionId !== null && (
           <Fact label="Conversation">
-            <span className="truncate font-mono text-[11px] text-fg-muted">
+            <span className="truncate font-mono text-[11.5px] text-fg-muted">
               {session.claudeSessionId}
             </span>
           </Fact>
@@ -1436,7 +1410,7 @@ function Detail({
               is mostly one unbreakable Windows path: with `overflow-x-auto`
               alone a 171px pane got a tall wrapped block *and* a horizontal
               scrollbar under it, which is both degradations at once. */}
-          <pre className="rounded-raised border border-border bg-surface-raised px-3 py-2 font-mono text-[11px] leading-[1.7] wrap-anywhere whitespace-pre-wrap text-fg-muted select-text">
+          <pre className="rounded-field bg-fill-faint px-3 py-2.5 font-mono text-code wrap-anywhere whitespace-pre-wrap text-fg-muted select-text">
             {record.argv.join(" ")}
           </pre>
         </Group>
@@ -1444,7 +1418,7 @@ function Detail({
 
       {hostSessionId === null ? (
         <Group label="Note">
-          <p className="text-[11.5px] leading-[1.6] text-fg-subtle">
+          <p className="text-secondary text-fg-subtle">
             {session.background === null && "Started outside Floti. "}
             Only what the program recorded is known.
           </p>
@@ -1469,14 +1443,14 @@ function StateChip({
   message: string | null;
 }): JSX.Element {
   const TONE: Record<SessionState, string> = {
-    busy: "border-accent/40 text-accent-text",
-    waiting: "border-warn/40 text-warn",
-    shell: "border-success/40 text-success",
-    idle: "border-success/40 text-success",
-    running: "border-success/40 text-success",
-    ended: "border-border-strong text-fg-muted",
-    failed: "border-danger/40 text-danger",
-    error: "border-danger/40 text-danger",
+    busy: "text-success",
+    waiting: "text-warn",
+    shell: "text-fg-muted",
+    idle: "text-fg-muted",
+    running: "text-success",
+    ended: "text-fg-subtle",
+    failed: "text-danger",
+    error: "text-danger",
   };
   return (
     <span
@@ -1489,7 +1463,7 @@ function StateChip({
             : `Waiting: ${waitingFor}`
       }
       className={cn(
-        "shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] whitespace-nowrap",
+        "shrink-0 text-meta whitespace-nowrap",
         TONE[state],
       )}
     >
@@ -1583,13 +1557,13 @@ function LaunchedAsList({
     ["Worktree", launched.worktree ? "a worktree Floti made for it" : "none", false],
   ];
   return (
-    <dl data-launched-as className="grid grid-cols-[130px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">
+    <dl data-launched-as className="grid grid-cols-[130px_minmax(0,1fr)] gap-x-3 gap-y-1 text-secondary">
       {rows.map(([label, value, mono]) => (
         <div key={label} className="contents">
           <dt className="text-fg-subtle">{label}</dt>
           <dd
             data-launched={label}
-            className={cn("min-w-0 wrap-anywhere text-fg", mono && "font-mono text-[11.5px]")}
+            className={cn("min-w-0 wrap-anywhere text-fg", mono && "font-mono text-code")}
           >
             {value}
           </dd>
@@ -1621,7 +1595,7 @@ function Fact({
 }): JSX.Element {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
+      <dt className="text-label text-fg-subtle">
         {label}
       </dt>
       <dd className="flex min-w-0 items-center">{children}</dd>
@@ -1638,7 +1612,7 @@ function Group({
 }): JSX.Element {
   return (
     <section aria-label={label} className="flex min-w-0 flex-col gap-1.5">
-      <h3 className="text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
+      <h3 className="text-label text-fg-subtle">
         {label}
       </h3>
       {children}
@@ -1648,7 +1622,7 @@ function Group({
 
 /** Floti has nothing to say here, and says that rather than painting a zero. */
 function Unknown({ children }: { children: ReactNode }): JSX.Element {
-  return <span className="text-[11px] text-fg-subtle italic">{children}</span>;
+  return <span className="text-meta text-fg-subtle italic">{children}</span>;
 }
 
 function describePort(port: SessionPort): string {
@@ -1687,11 +1661,11 @@ function Ports({
         // Not an empty list. "The socket query could not run" and "this session
         // is listening on nothing" are different claims, and only one of them
         // is something to act on.
-        <p data-ports-unknown className="text-[11.5px] text-fg-subtle">
+        <p data-ports-unknown className="text-secondary text-fg-subtle">
           <Unknown>Unknown</Unknown>. Floti could not read the listening ports.
         </p>
       ) : resources.ports.length === 0 ? (
-        <p className="text-[11.5px] text-fg-subtle">
+        <p className="text-secondary text-fg-subtle">
           No process in this session is listening on a port.
         </p>
       ) : (
@@ -1700,17 +1674,17 @@ function Ports({
             <li
               key={`${String(port.pid)}:${String(port.port)}`}
               data-session-port={port.port}
-              className="flex min-w-0 items-center gap-2 rounded-well bg-surface-raised px-2.5 py-1"
+              className="flex min-w-0 items-center gap-2 rounded-raised px-2.5 py-1"
             >
               <PlugIcon
                 width={11}
                 height={11}
-                className="shrink-0 text-accent"
+                className="shrink-0 text-fg-subtle"
               />
-              <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-fg">
+              <span className="shrink-0 font-mono text-code tabular-nums text-fg">
                 {port.port}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-fg-muted">
+              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-fg-muted">
                 {port.process}
                 <span className="text-fg-subtle"> · {String(port.pid)}</span>
               </span>
@@ -1742,7 +1716,7 @@ function Tree({
       <Group label="Process tree">
         <p
           data-tree-unknown
-          className="text-[11.5px] leading-[1.6] text-fg-subtle"
+          className="text-secondary text-fg-subtle"
         >
           <Unknown>Unknown</Unknown>. Floti could not read the processes.
         </p>
@@ -1753,7 +1727,7 @@ function Tree({
   if (!resources.rootSeen) {
     return (
       <Group label="Process tree">
-        <p className="text-[11.5px] leading-[1.6] text-fg-subtle">
+        <p className="text-secondary text-fg-subtle">
           The session&rsquo;s process was not running at the last check.
         </p>
       </Group>
@@ -1765,7 +1739,7 @@ function Tree({
   return (
     <Group label="Process tree">
       {children.length === 0 ? (
-        <p className="text-[11.5px] text-fg-subtle">
+        <p className="text-secondary text-fg-subtle">
           Only the session itself was running at the last check.
         </p>
       ) : (
@@ -1775,7 +1749,7 @@ function Tree({
           ))}
         </ul>
       )}
-      <p className="text-[10.5px] leading-[1.6] text-fg-subtle">
+      <p className="text-meta text-fg-subtle">
         Checked every {PASS_SECONDS}s.
       </p>
     </Group>
@@ -1786,27 +1760,27 @@ function TreeRow({ process }: { process: SessionProcess }): JSX.Element {
   return (
     <li
       data-tree-pid={process.pid}
-      className="flex min-w-0 items-baseline gap-2 rounded-well px-1.5 py-[3px] hover:bg-hover"
+      className="flex min-w-0 items-baseline gap-2 rounded-small px-1.5 py-[3px] hover:bg-fill-faint"
       // Indented by depth rather than nested, because a list of twelve
       // processes six deep in nested `<ul>`s spends most of its width on
       // structure that a 12px step already says.
       style={{ paddingLeft: `${String(6 + process.depth * 12)}px` }}
       title={process.commandLine ?? undefined}
     >
-      <span className="shrink-0 font-mono text-[11px] text-fg">
+      <span className="shrink-0 font-mono text-[11.5px] text-fg">
         {process.name}
       </span>
-      <span className="shrink-0 font-mono text-[10px] tabular-nums text-fg-subtle">
+      <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-fg-subtle">
         {process.pid}
       </span>
       {process.ports !== null && process.ports.length > 0 && (
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-accent-text">
+        <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-accent-text">
           :{process.ports.join(" :")}
         </span>
       )}
       <span
         className={cn(
-          "min-w-0 flex-1 truncate font-mono text-[10.5px]",
+          "min-w-0 flex-1 truncate font-mono text-[11.5px]",
           process.commandLine === null
             ? "text-fg-subtle italic"
             : "text-fg-muted",

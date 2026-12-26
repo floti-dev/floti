@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import type { EditorHighlight } from '@floti/core'
-import { ContentDocumentPane, cn, EyeIcon, PencilIcon, CodeIcon } from '@floti/ui'
+import { ContentDocumentPane, cn, EyeIcon, PencilIcon, CodeIcon, SEGMENT_OFF, SEGMENT_ON } from '@floti/ui'
 import { drafts } from './drafts'
 import { useDocument } from './useDocument'
 
@@ -175,7 +175,7 @@ export function DocumentModeSwitch({
       aria-label="Show as"
       {...(readOnly === undefined ? {} : { title: readOnly, 'data-document-read-only': true })}
       data-document-mode={mode}
-      className="ml-3 flex items-center gap-px rounded-well border border-border bg-surface-sunken p-px"
+      className="ml-3 flex items-center gap-0.5 rounded-raised bg-fill-faint p-0.5"
     >
       {options.map(({ id, label, Icon }) => (
         <button
@@ -185,11 +185,11 @@ export function DocumentModeSwitch({
           aria-checked={mode === id}
           onClick={() => onChange(id)}
           className={cn(
-            'flex h-[18px] items-center gap-1 rounded-raised px-1.5 text-[11px] transition-colors',
-            mode === id ? 'bg-surface-raised text-fg ring-1 ring-border-strong hover:bg-active' : 'text-fg-subtle hover:text-fg'
+            'flex h-[18px] items-center gap-1 rounded-small px-1.5 text-[11px] transition-colors',
+            mode === id ? SEGMENT_ON : SEGMENT_OFF
           )}
         >
-          <Icon width={10} height={10} />
+          <Icon width={12} height={12} />
           {label}
         </button>
       ))}

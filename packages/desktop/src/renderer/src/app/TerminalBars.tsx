@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { FindBar } from '@floti/ui'
+import { Button, FindBar } from '@floti/ui'
 import type { TerminalHost } from '../terminal'
 
 const nothing = (): (() => void) => () => undefined
@@ -22,19 +22,19 @@ export function TerminalBars({ host }: { host: TerminalHost | null }): JSX.Eleme
         <div
           role="status"
           data-terminal-elsewhere
-          className="absolute bottom-2 right-3 z-[3] flex items-center gap-2 rounded-well border border-border-strong bg-surface-raised py-1 pl-2.5 pr-1 text-[11px] text-fg-muted"
+          className="absolute bottom-2 right-3 z-[3] flex items-center gap-2 popup rounded-field py-1 pl-3 pr-1 text-meta text-fg-muted"
         >
           Sized for another device
-          <button
-            type="button"
+          <Button
+            size="sm"
+            className="h-6"
             onClick={() => {
               host.takeSize()
               host.term.focus()
             }}
-            className="rounded px-1.5 py-0.5 text-fg transition-colors hover:bg-hover"
           >
             Fit here
-          </button>
+          </Button>
         </div>
       )}
       {asked > 0 && <TerminalFindBar host={host} asked={asked} />}

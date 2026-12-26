@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type JSX } from 'react'
 import { canonicalParams } from '@floti/core/types'
-import { EmptyState, WarnIcon, cn } from '@floti/ui'
+import { Button, EmptyState, WarnIcon, cn } from '@floti/ui'
 import type { SurfaceSpec } from '../plugins/relay'
 import { attachPluginFrame, detachPluginFrame, reloadPluginFrame, usePluginFrameState } from './pluginFrames'
 
@@ -52,21 +52,13 @@ export function PluginFrame({ spec, pluginName, onOpenSettings, className }: Plu
             title={failed.reason === 'crash' ? `${pluginName} stopped` : `${pluginName} did not load`}
             actions={
               <>
-                <button
-                  type="button"
-                  onClick={() => reloadPluginFrame(spec.key)}
-                  className="rounded-well border border-border-strong px-2.5 py-1 text-[11px] text-fg transition-colors hover:bg-hover"
-                >
+                <Button size="sm" onClick={() => reloadPluginFrame(spec.key)}>
                   Reload
-                </button>
+                </Button>
                 {onOpenSettings !== undefined && (
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="rounded-well px-2.5 py-1 text-[11px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
-                  >
+                  <Button kind="quiet" size="sm" onClick={onOpenSettings}>
                     Plugin settings
-                  </button>
+                  </Button>
                 )}
               </>
             }

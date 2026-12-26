@@ -161,7 +161,7 @@ export function ProjectRow({
               data-launch-project={project.path}
               label={`Start a session in ${project.name}`}
               // Only the project's own button has a hover text in the tree.
-              title={undefined}
+              title={null}
               aria-haspopup={choosing ? 'menu' : undefined}
               disabled={launching}
               onClick={() => onLaunch(project)}
@@ -463,7 +463,7 @@ Runs on ${runsOn}`} className="relative">
           <span
             aria-hidden
             data-session-needs={needs}
-            className="flex shrink-0 items-center gap-0.5 text-meta text-fg tabular-nums"
+            className="flex shrink-0 items-center gap-1 text-meta text-warn tabular-nums"
           >
             <StateMark state="waiting" />
             {needs}
