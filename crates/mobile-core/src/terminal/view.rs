@@ -7,6 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use super::frame::Look;
 use super::held::{HELD, TerminalKey, TerminalKind};
 use super::screens::{Terminal, Wake};
 
@@ -256,6 +257,17 @@ pub unsafe extern "C" fn floti_terminal_scrolled(
     guarded(0, || unsafe {
         view.as_mut().map_or(0, |view| view.scrolled_to(into, room))
     })
+}
+
+/// Colours are ARGB.
+#[unsafe(no_mangle)]
+pub extern "C" fn floti_terminal_look(ground: u32, text: u32, cursor: u32) {
+    let look = Look {
+        ground,
+        text,
+        cursor,
+    };
+    guarded((), || HELD.wear(look));
 }
 
 /// # Safety

@@ -165,6 +165,9 @@ export const type = {
   meta: { ...SANS, fontSize: 12.5, lineHeight: 16, fontWeight: 400 },
   /** Over a group. */
   label: { ...SANS, fontSize: 13.5, lineHeight: 18, fontWeight: 500, letterSpacing: -0.04 },
+  /** On a key: a letter, and a word. */
+  key: { ...SANS, fontSize: 19, lineHeight: 24, fontWeight: 400 },
+  word: { ...SANS, fontSize: 15, lineHeight: 20, fontWeight: 500 },
   /** Under a tab's glyph. */
   tab: { ...SANS, fontSize: 11.5, lineHeight: 13, fontWeight: 500 }
 } as const
@@ -207,6 +210,10 @@ export const control = {
   smallButton: 40,
   /** The fill of a glyph to press, and a segment's height. */
   glyph: { width: 40, height: 34 },
+  /** A key to the touch, and its fill. */
+  key: { touch: TOUCH, height: 40 },
+  /** The line of a session's agents. */
+  strip: 46,
   field: 52,
   row: 52,
   header: 52,

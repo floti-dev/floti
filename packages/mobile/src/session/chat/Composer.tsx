@@ -21,6 +21,8 @@ import { Attached } from '../../pictures/Attached'
 import { calledOf } from '../../hosts/home'
 import type { HostRuntime, HostSession } from '../../runtime/types'
 import { control, makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
+import type { Agents as Beside } from '../agents'
+import { Agents } from '../AgentsLine'
 import { clock } from '../clock'
 import { Answering, stateOf } from './answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from './commands'
@@ -39,6 +41,10 @@ interface ComposerProps {
   takesPictures: boolean
   /** Whether what the session is doing is known as it is now, and it can be written to. */
   live: boolean
+  /** Whether the user is looking at it, with no page over it. */
+  showing: boolean
+  /** Who runs beside the session. */
+  agents: Beside | null
   onTerminal: () => void
   /** The host gave the user's answer to a prompt. */
   onAnswered: (prompt: SessionPrompt, answer: PromptAnswer) => void
@@ -47,7 +53,7 @@ interface ComposerProps {
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, onTerminal, onAnswered, onClose }: ComposerProps) {
+export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, showing, agents, onTerminal, onAnswered, onClose }: ComposerProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const { draft, pictures, trouble } = useStore(outbox.view)
@@ -91,8 +97,8 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
   }
   return (
     <OnSheet value={true}>
-      {/* What stands over the message box for the whole session goes in the sheet before the column. */}
       <View style={styles.sheet}>
+        <Agents host={host} agents={agents} showing={showing} />
         <View style={styles.column}>
           {!onClose && live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
           {card && (

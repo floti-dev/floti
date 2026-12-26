@@ -1,12 +1,16 @@
+import type { TerminalColors } from './look'
+
 /** What the app tells the terminal's page. */
 export type ToPage =
-  /** The font, once, in base64. The page draws nothing before it. */
-  | { readonly type: 'start'; readonly font: string; readonly motion: boolean }
+  /** The font, once, in base64, and the colours. The page draws nothing before it. */
+  | { readonly type: 'start'; readonly font: string; readonly colors: TerminalColors; readonly motion: boolean }
   /** A screen of its own size begins, empty. */
   | { readonly type: 'begin'; readonly cols: number; readonly rows: number }
   /** What the session wrote, in base64. The page answers `drawn` with its `id`. */
   | { readonly type: 'data'; readonly id: number; readonly bytes: string }
   | { readonly type: 'motion'; readonly on: boolean }
+  /** Another theme was chosen. */
+  | { readonly type: 'colors'; readonly colors: TerminalColors }
 
 /** What the page tells the app. */
 export type FromPage =

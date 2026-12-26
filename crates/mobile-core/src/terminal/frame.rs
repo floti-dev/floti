@@ -10,7 +10,7 @@
 //! Colours are ARGB, worked out here: a view knows nothing of a palette.
 
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use alacritty_terminal::grid::{Dimensions, GridCell};
 use alacritty_terminal::index::{Column, Line};
@@ -61,11 +61,37 @@ const MOUSE: u32 = 1 << 2;
 const APPLICATION_ARROWS: u32 = 1 << 3;
 const BRACKETED_PASTE: u32 = 1 << 4;
 
-// The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`). Its
-// look is the same in every theme (DESIGN.md, "Foreign-ground islands").
-const GROUND: u32 = 0xff11_121a;
-const TEXT: u32 = 0xffc9_d1d9;
-const CURSOR: u32 = 0xfff0_c674;
+/// What nobody coloured: the terminal's ground, its text and its cursor. The
+/// app says it once for every terminal, from its theme.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Look {
+    pub ground: u32,
+    pub text: u32,
+    pub cursor: u32,
+}
+
+/// The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`),
+/// until the app says another.
+static LOOK: RwLock<Look> = RwLock::new(Look {
+    ground: 0xff11_121a,
+    text: 0xffc9_d1d9,
+    cursor: 0xfff0_c674,
+});
+
+impl Look {
+    fn now() -> Self {
+        *LOOK.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Every row read from here on is drawn in it. Answers whether it is
+    /// another than before.
+    pub fn wear(self) -> bool {
+        let mut look = LOOK.write().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *look, self) != self
+    }
+}
+
+// The palette is the same in every theme (DESIGN.md, "Foreign-ground islands").
 const NAMED: [u32; 16] = [
     0xff1c_1e26,
     0xffe0_6c75,
@@ -103,14 +129,14 @@ pub(super) fn write(
     let Some(engine) = engine else {
         into.resize(HEAD, 0);
         put(into, 0, &change.to_ne_bytes());
-        put(into, 80, &GROUND.to_ne_bytes());
+        put(into, 80, &Look::now().ground.to_ne_bytes());
         put(into, 96, &NOWHERE.to_ne_bytes());
         return;
     };
     let rows = rows.min(MOST_ROWS);
     let term = engine.term();
     let grid = term.grid();
-    let colours = Palette(term.colors());
+    let colours = Palette::of_now(term.colors());
     let (cols, screen) = (grid.columns(), grid.screen_lines());
     let history = grid.history_size();
     let above = engine.above();
@@ -222,7 +248,7 @@ impl Row {
 pub(super) fn screen(engine: &Engine) -> Vec<Arc<Row>> {
     let term = engine.term();
     let grid = term.grid();
-    let colours = Palette(term.colors());
+    let colours = Palette::of_now(term.colors());
     let ground = colours.of(Color::Named(NamedColor::Background));
     let nothing = u32::from(' ');
     (0..grid.screen_lines())
@@ -362,14 +388,18 @@ fn modes(mode: TermMode) -> u32 {
 
 /// The colour a terminal draws `index` in.
 pub(super) fn colour(set: &Colors, index: usize) -> Rgb {
-    let [_, r, g, b] = Palette(set).at(index).to_be_bytes();
+    let [_, r, g, b] = Palette::of_now(set).at(index).to_be_bytes();
     Rgb { r, g, b }
 }
 
 /// The colours a program set, over the terminal's own.
-struct Palette<'a>(&'a Colors);
+struct Palette<'a>(&'a Colors, Look);
 
-impl Palette<'_> {
+impl<'a> Palette<'a> {
+    fn of_now(set: &'a Colors) -> Self {
+        Self(set, Look::now())
+    }
+
     fn of(&self, colour: Color) -> u32 {
         match colour {
             Color::Spec(rgb) => argb(rgb),
@@ -409,9 +439,9 @@ impl Palette<'_> {
                 let grey = (index - 232) * 10 + 8;
                 rgb(grey, grey, grey)
             }
-            BACKGROUND => GROUND,
-            CURSOR_AT => CURSOR,
-            _ => TEXT,
+            BACKGROUND => self.1.ground,
+            CURSOR_AT => self.1.cursor,
+            _ => self.1.text,
         }
     }
 
@@ -665,15 +695,36 @@ pub(super) mod tests {
         let text = "\x1b[31ma\x1b[38;5;208mb\x1b[38;5;244mc\x1b[38;2;1;2;3md\x1b[0;7me\x1b[0;2mf\x1b[0;8mg";
         let bytes = frame(&engine(20, 2, text), 0, 1);
         let of = |col| Frame::of(&bytes).cell(0, col).1;
-        assert_eq!(of(0), [NAMED[1], GROUND, NAMED[1]]);
+        let Look { ground, text, .. } = Look::now();
+        assert_eq!(of(0), [NAMED[1], ground, NAMED[1]]);
         assert_eq!(of(1)[0], 0xffff_8700);
         assert_eq!(of(2)[0], 0xff80_8080);
         assert_eq!(of(3)[0], 0xff01_0203);
-        assert_eq!(of(4)[..2], [GROUND, TEXT]);
+        assert_eq!(of(4)[..2], [ground, text]);
         assert_eq!(of(5)[0], 0xff6d_7179);
-        assert_eq!(of(6), [GROUND; 3]);
+        assert_eq!(of(6), [ground; 3]);
         let set = frame(&engine(20, 2, "\x1b]4;1;rgb:10/20/30\x07\x1b[31ma"), 0, 1);
         assert_eq!(Frame::of(&set).cell(0, 0).1[0], 0xff10_2030);
+    }
+
+    #[test]
+    fn the_theme_colours_only_what_nobody_else_did() {
+        let mut set = Colors::default();
+        let look = Look {
+            ground: 1,
+            text: 2,
+            cursor: 3,
+        };
+        let named = [
+            NamedColor::Background,
+            NamedColor::Foreground,
+            NamedColor::Cursor,
+            NamedColor::Red,
+        ];
+        let drawn = |set: &Colors| named.map(|name| Palette(set, look).of(Color::Named(name)));
+        assert_eq!(drawn(&set), [1, 2, 3, NAMED[1]]);
+        set[NamedColor::Background] = Some(Rgb { r: 9, g: 9, b: 9 });
+        assert_eq!(drawn(&set)[0], 0xff09_0909);
     }
 
     #[test]

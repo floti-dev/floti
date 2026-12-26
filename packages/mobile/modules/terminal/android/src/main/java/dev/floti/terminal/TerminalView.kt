@@ -285,7 +285,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     if (showing || frame.lines == null) readFrame()
     // React Native lets a view draw outside itself.
     canvas.clipRect(0, 0, width, height)
-    canvas.drawColor(if (frame.ground == 0) GROUND else frame.ground)
+    // Nothing was read yet: what is behind it is the same.
+    if (frame.ground != 0) canvas.drawColor(frame.ground)
     val lines = frame.lines ?: return
     tellPlace(lines)
     val top = edge - place.y.roundToLong()
@@ -323,7 +324,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       if (over.first >= over.second || !frame.has(line, line + 1)) continue
       canvas.save()
       canvas.clipRect(cell.left(over.first).toFloat(), at, cell.left(over.second).toFloat(), at + high)
-      canvas.drawColor(if (frame.ground == 0) GROUND else frame.ground)
+      canvas.drawColor(frame.ground)
       drawRow(canvas, frame, line, at)
       canvas.restore()
     }
@@ -679,9 +680,6 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
     /** The size to read at until the user chose one, in dp. */
     const val READ = 12.5f
-
-    /** The terminal's ground is its own in every theme (DESIGN.md, "Foreign-ground islands"). */
-    const val GROUND = 0xff11121a.toInt()
 
     /** Where each terminal was left, for the next view of it. */
     val kept = LinkedHashMap<String, Kept>()

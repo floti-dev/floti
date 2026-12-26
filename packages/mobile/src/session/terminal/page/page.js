@@ -7,13 +7,9 @@
 ;(() => {
   'use strict'
   // The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`).
-  // Its look is fixed in every theme (DESIGN.md, "Foreign-ground islands").
+  // Its palette is fixed in every theme (DESIGN.md, "Foreign-ground islands"),
+  // and the rest comes from the app with its start.
   const THEME = {
-    background: '#11121a',
-    foreground: '#c9d1d9',
-    cursor: '#f0c674',
-    cursorAccent: '#11121a',
-    selectionBackground: '#2b4a6f',
     black: '#1c1e26',
     red: '#e06c75',
     green: '#98c379',
@@ -319,10 +315,22 @@
 
   let queue = Promise.resolve()
 
+  function wear(colors) {
+    Object.assign(THEME, {
+      background: colors.ground,
+      foreground: colors.text,
+      cursor: colors.cursor,
+      cursorAccent: colors.ground,
+      selectionBackground: colors.selection
+    })
+    if (term) term.options.theme = { ...THEME }
+  }
+
   function take(message) {
     switch (message.type) {
       case 'start':
         motion = message.motion
+        wear(message.colors)
         return start(message.font)
           .catch(() => {})
           .then(measure)
@@ -342,6 +350,9 @@
       }
       case 'motion':
         motion = message.on
+        return undefined
+      case 'colors':
+        wear(message.colors)
     }
     return undefined
   }

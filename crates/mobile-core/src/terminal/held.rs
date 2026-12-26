@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use super::frame::Look;
 use super::screens::Terminal;
 
 /// How many terminals are kept. More are only while more are on the screen.
@@ -114,6 +115,14 @@ impl Held {
             terminal.let_go();
             terminal.is_watched()
         });
+    }
+
+    /// Draws them all in `look`, if it is another than they have.
+    pub fn wear(&self, look: Look) {
+        if look.wear() {
+            let terminals = self.lock();
+            terminals.iter().for_each(|(_, each)| each.draw_anew());
+        }
     }
 
     fn find(&self, key: &TerminalKey) -> Option<Arc<Terminal>> {

@@ -66,5 +66,14 @@ export interface TerminalViewProps extends ViewProps {
  */
 export const TerminalView: ComponentType<TerminalViewProps> = requireNativeView<TerminalViewProps>('FlotiTerminal')
 
+interface TerminalModule {
+  tick(): void
+  wear(ground: number, text: number, cursor: number): void
+}
+const terminals = requireNativeModule<TerminalModule>('FlotiTerminal')
+
 /** The light tap of one step. */
-export const tick: () => void = requireNativeModule<{ tick(): void }>('FlotiTerminal').tick
+export const tick: () => void = terminals.tick
+
+/** What nobody coloured, in every terminal: its ground, its text and its cursor, as Android's ints. Said before a view is there. */
+export const wear: (ground: number, text: number, cursor: number) => void = terminals.wear

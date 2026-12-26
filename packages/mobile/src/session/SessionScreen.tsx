@@ -5,7 +5,6 @@ import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
-import { Icon } from '../components/Icon'
 import { Loading } from '../components/Loading'
 import { STATE_WORDS, StateDot } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
@@ -15,12 +14,12 @@ import { calledOf, isLive } from '../hosts/home'
 import { PicturesContext } from '../pictures/context'
 import { useTakesPictures } from '../pictures/takes'
 import type { PageProps, RootParams } from '../navigation/types'
-import { LEVEL_NAMES } from '../notify/levels'
 import { useSeen } from '../notify/useSeen'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion } from '../theme'
 import { Away } from './Away'
 import { Chat } from './chat/Chat'
+import { AgentsSheet, useAgents } from './AgentsLine'
 import { Composer } from './chat/Composer'
 import { Conversation } from './chat/conversation'
 import { FolderContext } from './chat/folder'
@@ -28,7 +27,6 @@ import { lastOf, type Outbox, outboxOf, pending } from './chat/outbox'
 import { Pending } from './chat/Pending'
 import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
-import { FamilyStrip } from './FamilyStrip'
 import { SessionMenuButton } from './SessionMenuButton'
 import type { Held } from './terminal/size'
 import { Terminal } from './terminal/Terminal'
@@ -101,6 +99,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
     Keyboard.dismiss()
     setChosen(at)
   }
+  const agents = useAgents(runtime, sessionId)
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   const composer = (onClose?: () => void) => (
     <Composer
@@ -111,6 +110,8 @@ function Session({ runtime, host, state, asked }: SessionProps) {
       outbox={outbox}
       takesPictures={takesPictures}
       live={live && now !== null}
+      showing={focused && view === (onClose ? 'terminal' : 'chat')}
+      agents={agents}
       onTerminal={() => look('terminal')}
       onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
       {...(onClose && { onClose })}
@@ -119,10 +120,9 @@ function Session({ runtime, host, state, asked }: SessionProps) {
   return (
     <FolderContext value={session?.folder ?? null}>
       <PageHeader title={session ? calledOf(session) : 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
+        {!isCommand && <ViewSwitch view={view} onChange={look} />}
         <SessionMenuButton hostId={host.id} session={now} />
       </PageHeader>
-      <FamilyStrip runtime={runtime} sessionId={sessionId} live={live} />
-      {!isCommand && <ViewSwitch view={view} onChange={look} />}
       {!online && (
         <Away
           host={host}
@@ -143,7 +143,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
               <PicturesContext value={pictures}>
                 <Chat
                   conversation={conversation}
-                  bottom={ended ? bottom : 0}
+                  bottom={ended && !agents ? bottom : 0}
                   sends={sends}
                   foot={
                     <>
@@ -172,6 +172,9 @@ function Session({ runtime, host, state, asked }: SessionProps) {
               </>
             )}
             {!ended && composer()}
+            {ended && agents && (
+              <AgentsSheet host={runtime} agents={agents} showing={focused && view === 'chat'} />
+            )}
           </View>
         )}
         {looked && (
@@ -187,6 +190,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
                 sessionId={sessionId}
                 live={live && now !== null}
                 showing={view === 'terminal' && focused}
+                agents={agents}
                 messageBox={isCommand ? null : composer}
                 onHeld={setScreen}
               />
@@ -232,25 +236,19 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
   )
 }
 
-/**
- * Where a session is, after a dot for what it is doing, and before a bell where the user chose how much of it their
- * phones are told: null for one that is not known as it is now.
- */
+/** Where a session is, after a mark for what it is doing: null for one that is not known as it is now. */
 function Place({ session, children }: { session: HostSession | null; children: string }) {
   const styles = useStyles()
-  const chosen = session?.notify && !session.notify.isDefault ? session.notify.level : null
-  const words = [session && STATE_WORDS[session.state], children, chosen && `Notifications: ${LEVEL_NAMES[chosen]}`]
   return (
     <View
       accessible
-      accessibilityLabel={words.filter(Boolean).join(', ')}
+      accessibilityLabel={[session && STATE_WORDS[session.state], children].filter(Boolean).join(', ')}
       style={styles.place}
     >
       {session && <StateDot session={session} {...(session.command !== null && { tone: 'success' })} />}
-      <Text size="meta" tone="fgSubtle" numberOfLines={1} style={styles.placeText}>
+      <Text size="meta" tone="fgMuted" numberOfLines={1} style={styles.placeText}>
         {children}
       </Text>
-      {chosen && <Icon name={chosen === 'off' ? 'bellOff' : 'bell'} size={12} tone="fgSubtle" />}
     </View>
   )
 }

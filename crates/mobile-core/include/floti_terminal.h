@@ -105,6 +105,11 @@ void floti_terminal_leave(floti_terminal_view *view);
 ///                        that are drawn over these
 size_t floti_terminal_scrolled(floti_terminal_view *view, uint8_t *into, size_t room);
 
+/// Says what nobody coloured looks like, in every terminal: the ground, the
+/// text and the cursor, as ARGB. What programs colour stays as they have it. It
+/// is said before the first view is opened, and again when the theme changes.
+void floti_terminal_look(uint32_t ground, uint32_t text, uint32_t cursor);
+
 /// Closes a view. It is not used again.
 void floti_terminal_close(floti_terminal_view *view);
 
