@@ -7,11 +7,12 @@
 //! to its history reader, whose parsing it shares. The file itself is read by
 //! [`crate::conversation`], the same way for every backend.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use floti_protocol::channels::sessions::{
-    BlockBody, ConversationBlock, EDIT_LINES_BYTES, FileEdit, TOOL_OUTPUT_BYTES,
-    TOOL_SUMMARY_CHARS, TodoItem, TodoState, ToolOutput, ToolState,
+    BackgroundTask, BackgroundTaskKind, BlockBody, ConversationBlock, EDIT_LINES_BYTES, FileEdit,
+    TOOL_OUTPUT_BYTES, TOOL_SUMMARY_CHARS, TodoItem, TodoState, ToolOutput, ToolState,
 };
 use serde_json::Value;
 
@@ -50,6 +51,101 @@ pub trait RecordReader: Send {
     /// what it changed to `changes`. A line that is nobody's turn, or not a
     /// record at all, changes nothing.
     fn line(&mut self, at: LineAt, line: &[u8], changes: &mut Vec<BlockChange>);
+
+    /// What the lines taken say was started in the background and has not
+    /// ended, oldest first. One left by a process of the agent's that is gone
+    /// may be among them: only the caller knows when this one started.
+    /// `None`, the default, for an agent whose records do not say.
+    fn background(&self) -> Option<Vec<Background>> {
+        None
+    }
+}
+
+/// Something an agent recorded starting in the background.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Background {
+    pub task: BackgroundTask,
+    /// When it ends if nothing ended it before, in epoch milliseconds.
+    pub ends_by_ms: Option<u64>,
+}
+
+/// What something in the background goes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Called {
+    name: String,
+    is_command_line: bool,
+}
+
+impl Called {
+    /// What the agent called it.
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: one_line(name),
+            is_command_line: false,
+        }
+    }
+
+    /// What a call given `input` goes by: what is under `description`, else
+    /// the command line under `command`, else as [`tool_subject`] finds it.
+    pub fn of(input: &Value, description: &str, command: &str) -> Self {
+        let says = |key: &str| {
+            let text = input.get(key).and_then(Value::as_str);
+            text.is_some_and(|text| !text.trim().is_empty())
+        };
+        Self {
+            name: one_line(&tool_subject(input, &[description, command])),
+            is_command_line: !says(description) && says(command),
+        }
+    }
+}
+
+/// What an agent's record says runs in the background, kept as its lines are
+/// taken.
+#[derive(Default)]
+pub struct BackgroundLog {
+    running: Vec<Background>,
+    /// The ends that name nothing running: one may be recorded before the
+    /// start it ends.
+    ended: HashSet<String>,
+}
+
+impl BackgroundLog {
+    /// `id` was started at `at`, and goes by `called`.
+    pub fn started(
+        &mut self,
+        id: &str,
+        kind: BackgroundTaskKind,
+        called: &Called,
+        at: u64,
+        ends_by_ms: Option<u64>,
+    ) {
+        if self.ended.remove(id) || self.running.iter().any(|held| held.task.id == id) {
+            return;
+        }
+        self.running.push(Background {
+            task: BackgroundTask {
+                id: id.to_owned(),
+                kind,
+                name: called.name.clone(),
+                name_is_command_line: called.is_command_line,
+                started_at_ms: at,
+            },
+            ends_by_ms,
+        });
+    }
+
+    /// `id` ended, however it did.
+    pub fn ended(&mut self, id: &str) {
+        let held = self.running.len();
+        self.running.retain(|held| held.task.id != id);
+        if self.running.len() == held {
+            self.ended.insert(id.to_owned());
+        }
+    }
+
+    pub fn running(&self) -> Vec<Background> {
+        self.running.clone()
+    }
 }
 
 /// A line's place in a record.

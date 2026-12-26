@@ -1656,7 +1656,11 @@ async fn a_phones_terminal_is_listed_for_all_and_outlives_the_app_its_connection
     drop(desk);
     let second = in_process(&dirs, &agent, &[]);
     let mut phone = TestClient::connect_phone(&endpoint, TERMINAL).await;
-    let listed = terminals_listed(&mut phone, 1).await;
+    let listed: Vec<PlainTerminal> = phone
+        .state_on(1, PtermList::NAME, "the terminal", |open: &Vec<_>| {
+            !open.is_empty()
+        })
+        .await;
     assert_eq!(listed.len(), 1);
     let unlooked = |terminal: &PlainTerminal| PlainTerminal {
         running: None,

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { HostSession } from '../runtime/types'
-import { agentsOf, countOf, mattersOf, rowSays } from './agents'
+import { agentsOf, countOf, mattersOf, rowSays, type Task, tasksOf } from './agents'
 
 const session = (id: number, parentId: number | null, more: Partial<HostSession> = {}): HostSession => ({
   id,
@@ -92,4 +92,48 @@ it('a command says what its program reports and how far it is, and is counted as
   const build = session(2, 1, { ...command, state: 'working', progress: 40 })
   expect(mattersOf(of([session(1, null), build]), true)).toMatchObject({ one: { id: 2 }, says: 'working 40%' })
   expect(countOf(of([session(1, null), build, session(3, 1)]), true).says).toBe('2 working')
+})
+
+const task = (id: string, kind: Task['kind'] = 'command'): Task => ({
+  id,
+  kind,
+  name: `the ${id}`,
+  isCommandLine: false,
+  since: 0,
+  backend: 'claude-code'
+})
+const withTasks = (list: readonly HostSession[], ...tasks: Task[]) => {
+  const agents = agentsOf(list, 1, list, tasks)
+  if (!agents) throw new Error('Nothing runs beside it')
+  return agents
+}
+
+it('what the agent runs in the background has the line to itself, by its name where it is the only one', () => {
+  const alone = withTasks([session(1, null)], task('build'))
+  expect(mattersOf(alone, true)).toMatchObject({ one: null, task: { id: 'build' }, name: 'the build', says: 'running' })
+  expect(mattersOf(withTasks([session(1, null)], task('look', 'agent')), true)).toMatchObject({ says: 'working' })
+  expect(mattersOf(alone, false).says).toBe('')
+  const several = mattersOf(withTasks([session(1, null)], task('build'), task('watch'), task('look', 'agent')), true)
+  expect(several).toEqual({ one: null, name: '1 agent, 2 commands', says: '1 working' })
+})
+
+it('is counted with what Floti runs, after who needs the user', () => {
+  const list = [session(1, null), session(2, 1), session(3, 1, { command: 'pnpm dev', state: 'unknown' })]
+  expect(mattersOf(withTasks(list, task('build'), task('look', 'agent')), true)).toEqual({
+    one: null,
+    name: '2 agents, 2 commands',
+    says: '2 working'
+  })
+  expect(mattersOf(withTasks(list.slice(0, 2), task('build')), true).name).toBe('1 agent, 1 command')
+  const asked = withTasks([session(1, null), session(2, 1, { state: 'waiting' })], task('build'))
+  expect(mattersOf(asked, true)).toMatchObject({ one: { id: 2 }, says: 'needs you' })
+})
+
+it('takes the tasks by the phone’s clock, and none that could not be told or of a session that is gone', () => {
+  const told = [{ id: 'b1', kind: 'command', name: 'pnpm build', nameIsCommandLine: true, startedAtMs: 1_000 }] as const
+  expect(tasksOf(told, session(1, null), 500)).toEqual([
+    { id: 'b1', kind: 'command', name: 'pnpm build', isCommandLine: true, since: 1_500, backend: 'claude-code' }
+  ])
+  expect(tasksOf(null, session(1, null), 0)).toEqual([])
+  expect(tasksOf(told, undefined, 0)).toEqual([])
 })

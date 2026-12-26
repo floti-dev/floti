@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 25 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 26 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -909,6 +909,47 @@ attached: boolean, };
  * A background session, by the backend whose records list it and its job.
  */
 export type BackgroundSessionRequest = { backend: BackendId, jobId: string, };
+
+/**
+ * One thing an agent runs in the background. What Floti runs for it, its
+ * children and its commands, are sessions of their own and not here. Added
+ * in 4.26.
+ */
+export type BackgroundTask = { 
+/**
+ * The agent's own id for it, one of a kind within the session.
+ */
+id: string, kind: BackgroundTaskKind, 
+/**
+ * What the agent called it, else its command line, on one line of at
+ * most 200 characters.
+ */
+name: string, 
+/**
+ * Whether `name` is the command line, as the agent called it nothing.
+ */
+nameIsCommandLine: boolean, 
+/**
+ * When it was started, in epoch milliseconds.
+ */
+startedAtMs: number, };
+
+/**
+ * What runs in the background. Added in 4.26.
+ */
+export type BackgroundTaskKind = "command" | "agent";
+
+/**
+ * What a session's agent has running in the background. Added in 4.26.
+ */
+export type BackgroundTasks = { 
+/**
+ * Those its records say were started and have not ended, oldest first;
+ * empty when nothing runs, as once the session has ended. Null when that
+ * cannot be told: the records could not be read, or this session's agent
+ * does not record it.
+ */
+tasks: Array<BackgroundTask> | null, };
 
 /**
  * A file in the agents folder that is not an agent.
@@ -5809,6 +5850,7 @@ export interface EventChannels {
   "session:exit": { event: SessionRecord; snapshot: null; capability: null };
   "session:messages": { event: Array<ClientMessage>; snapshot: Array<ClientMessage>; key: HostSessionKey; capability: null };
   "session:notify": { event: SessionRecord; snapshot: null; capability: null };
+  "session:tasks": { event: BackgroundTasks; snapshot: BackgroundTasks; key: HostSessionKey; capability: null };
   "sessions:overview": { event: SessionsOverview; snapshot: SessionsOverview; capability: null };
   "sessions:resources": { event: Array<SessionResources>; snapshot: Array<SessionResources>; capability: null };
   "settings:changed": { event: HostSettings; snapshot: HostSettings; capability: null };
@@ -5985,6 +6027,7 @@ export const CHANNELS = [
   { name: "session:start", kind: "request", capability: null },
   { name: "session:stopBackground", kind: "request", capability: null },
   { name: "session:takeSize", kind: "request", capability: "terminal" },
+  { name: "session:tasks", kind: "event", capability: null },
   { name: "sessions:overview", kind: "event", capability: null },
   { name: "sessions:port", kind: "stream", capability: null },
   { name: "sessions:resources", kind: "event", capability: null },

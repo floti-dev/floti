@@ -5,6 +5,7 @@
 //! [`SessionConversation`] for what was said, and to [`SessionMessages`] for
 //! where the texts it sent stand. Both are keyed by session, so a client
 //! follows several sessions at once, each with its own snapshot and numbers.
+//! [`SessionTasks`] is what the agent has running in the background.
 //! Everything here comes from the agent's own records, never its screen.
 
 use schemars::JsonSchema;
@@ -22,7 +23,8 @@ pub(super) fn declare(catalogue: &mut Catalogue) {
         .request::<SessionPicture>()
         .request::<SessionEnqueue>()
         .request::<SessionCancelQueued>()
-        .keyed_event::<SessionMessages>();
+        .keyed_event::<SessionMessages>()
+        .keyed_event::<SessionTasks>();
 }
 
 /// The most blocks a conversation's snapshot or one page of earlier blocks
@@ -95,6 +97,13 @@ event_channel! {
     /// whole list on every change, oldest first: every one still queued and
     /// the latest of the others. What agents send is not here.
     SessionMessages = "session:messages", keyed HostSessionKey, state Vec<ClientMessage>
+}
+
+event_channel! {
+    /// What one session's agent has running in the background by its own
+    /// means, the whole of it on every change. The host looks only while a
+    /// client is subscribed. Added in 4.26.
+    SessionTasks = "session:tasks", keyed HostSessionKey, state BackgroundTasks
 }
 
 /// Names the session a keyed subscription follows.
@@ -411,6 +420,46 @@ pub struct ReceivedPicture {
     /// starts, and `totalBytes` once it has them all.
     #[ts(type = "number")]
     pub received_bytes: u64,
+}
+
+/// What a session's agent has running in the background. Added in 4.26.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundTasks {
+    /// Those its records say were started and have not ended, oldest first;
+    /// empty when nothing runs, as once the session has ended. Null when that
+    /// cannot be told: the records could not be read, or this session's agent
+    /// does not record it.
+    pub tasks: Option<Vec<BackgroundTask>>,
+}
+
+/// One thing an agent runs in the background. What Floti runs for it, its
+/// children and its commands, are sessions of their own and not here. Added
+/// in 4.26.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundTask {
+    /// The agent's own id for it, one of a kind within the session.
+    pub id: String,
+    pub kind: BackgroundTaskKind,
+    /// What the agent called it, else its command line, on one line of at
+    /// most 200 characters.
+    pub name: String,
+    /// Whether `name` is the command line, as the agent called it nothing.
+    pub name_is_command_line: bool,
+    /// When it was started, in epoch milliseconds.
+    #[ts(type = "number")]
+    pub started_at_ms: u64,
+}
+
+/// What runs in the background. Added in 4.26.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BackgroundTaskKind {
+    /// A command, one that watches for something among them.
+    Command,
+    /// A subagent.
+    Agent,
 }
 
 /// A queued text, as `session:messages` lists it and `session:cancelQueued`

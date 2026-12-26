@@ -131,6 +131,9 @@
 //                `{ kind, target, answer, outcome, asked }`.
 //   /todo <text>  a turn that marks its last to-do done and starts one named
 //                <text>, recorded as an update_steps call
+//   /task command <name>  a turn that records a command of that name going on
+//                in the background; nothing runs
+//   /task end <name>  records that it finished
 //   /mcp <server> <tool> [json]  call_mcp_tool on a server its
 //                `mcp_config.json` named; logged in `mcpCalls`.
 //   anything else  a prompt: a turn, recorded and answered
@@ -1188,6 +1191,7 @@ function run(line) {
   }
   if (command === '/act') return act(line, rest)
   if (command === '/todo') return todo(line, rest)
+  if (command === '/task') return task(line, rest)
   if (command === '/mcp') return mcp(line, rest)
   if (command === '/shell') {
     runShell(rest, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
@@ -1226,6 +1230,33 @@ function todo(line, text) {
   recordStep('USER_INPUT', 'DONE', wrapped(line))
   recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: 'update_steps', args: { steps } }] })
   recordStep('GENERIC', 'DONE', 'Steps updated.')
+  answer('Done.')
+  turnEnded()
+}
+
+/** The background tasks `/task` started: their ids by name. */
+const tasks = new Map()
+
+/** `/task`: a background command starts or finishes, in the transcript alone. */
+function task(line, rest) {
+  const [verb, ...words] = rest.trim().split(/\s+/)
+  const name = words.join(' ')
+  const known = tasks.get(name)
+  if (name === '' || !(verb === 'command' || (verb === 'end' && known !== undefined))) {
+    return answer('usage: /task <command|end> <name>')
+  }
+  turnBegan(line)
+  recordStep('USER_INPUT', 'DONE', wrapped(line))
+  if (verb === 'command') {
+    const id = `${conversation}/task-${String(transcriptStep)}`
+    const args = { CommandLine: `run ${name}`, WaitMsBeforeAsync: 500, toolSummary: name }
+    recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: 'run_command', args }] })
+    recordStep('GENERIC', 'RUNNING', `Tool is running as a background task with task id: ${id}\nTask Description: run ${name}`)
+    tasks.set(name, id)
+  } else {
+    recordStep('SYSTEM_MESSAGE', 'DONE', `content=Task id "${known}" finished with result:\nCommand exited with code 0.`)
+    tasks.delete(name)
+  }
   answer('Done.')
   turnEnded()
 }

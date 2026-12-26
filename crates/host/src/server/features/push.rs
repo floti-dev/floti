@@ -166,6 +166,7 @@ impl Sessions for HostSessions {
         let ConversationSource {
             backend,
             conversation,
+            ..
         } = source;
         Some((backend?, conversation?))
     }
