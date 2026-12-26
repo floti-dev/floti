@@ -28,6 +28,28 @@ internal object Core {
   @JvmStatic
   external fun stand(view: Long, epoch: Long, line: Long)
 
+  /** A finger is on a full-screen program that takes the wheel, over the cell at `col` and `row`, from 1. */
+  @JvmStatic
+  external fun hold(view: Long, col: Int, row: Int)
+
+  /**
+   * Moves the program's text by `by` rows, down for more than 0. A fling has
+   * `rest` to go after that. Answers how much of it there is no text for.
+   */
+  @JvmStatic
+  external fun go(view: Long, by: Double, rest: Double): Double
+
+  @JvmStatic
+  external fun release(view: Long)
+
+  /** Shows the program's own screen from here on. */
+  @JvmStatic
+  external fun leave(view: Long)
+
+  /** Goes on with what moves, and reads the rows that scroll as [read] does. */
+  @JvmStatic
+  external fun scrolled(view: Long, into: ByteBuffer): Int
+
   @JvmStatic
   external fun close(view: Long)
 }

@@ -8,6 +8,8 @@
 //! - `feed`: a stream's bytes, into its terminal.
 //! - `held`: the terminals in memory, which outlive their views and streams.
 //! - `frame`: a window of rows, as a view reads it.
+//! - `strip`: what a full-screen program has shown of the text it scrolls.
+//! - `scroll`: moves that with the finger, and has the program keep ahead.
 //! - `place`: where a line went when the lines were numbered anew.
 //! - [`view`]: what a view holds, and its C interface.
 //! - `android`: that, as the Android view calls it.
@@ -23,6 +25,8 @@ mod frame;
 mod held;
 mod place;
 mod screens;
+mod scroll;
+mod strip;
 pub mod view;
 
 pub use feed::{TerminalListener, TerminalStream};

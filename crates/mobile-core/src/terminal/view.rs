@@ -17,6 +17,8 @@ pub struct View {
     /// Set to be woken for what comes after a read.
     armed: Arc<AtomicBool>,
     frame: Vec<u8>,
+    /// The frame is of what scrolls, and there was no room to copy it.
+    waits: bool,
 }
 
 impl View {
@@ -32,12 +34,19 @@ impl View {
             id,
             armed,
             frame: Vec::new(),
+            waits: false,
         }
+    }
+
+    /// The terminal, whose program a finger scrolls.
+    pub(super) fn terminal(&self) -> &Terminal {
+        &self.terminal
     }
 
     /// `rows` rows from line `top` on, laid out as the header says.
     pub(super) fn read(&mut self, top: i64, rows: u32) -> &[u8] {
         self.armed.store(true, Ordering::Release);
+        self.waits = false;
         self.terminal.read(top, rows, &mut self.frame);
         &self.frame
     }
@@ -60,7 +69,30 @@ impl View {
         into: *mut u8,
         room: usize,
     ) -> usize {
-        let frame = self.read(top, rows);
+        self.read(top, rows);
+        // SAFETY: the caller's promise.
+        unsafe { self.copy_to(into, room) }
+    }
+
+    /// Goes on with what a finger set going in a full-screen program, and
+    /// copies the rows that scroll as [`read_to`](Self::read_to) does.
+    ///
+    /// # Safety
+    /// `into` is null or takes writes of `room` bytes.
+    pub(super) unsafe fn scrolled_to(&mut self, into: *mut u8, room: usize) -> usize {
+        // Its steps are said once.
+        if !self.waits {
+            self.terminal.scrolled(&mut self.frame);
+        }
+        self.waits = self.frame.len() > room;
+        // SAFETY: the caller's promise.
+        unsafe { self.copy_to(into, room) }
+    }
+
+    /// # Safety
+    /// As [`read_to`](Self::read_to).
+    unsafe fn copy_to(&self, into: *mut u8, room: usize) -> usize {
+        let frame = &self.frame;
         if !into.is_null() && frame.len() <= room {
             // SAFETY: there is room, and the frame is this view's own memory.
             unsafe { std::ptr::copy_nonoverlapping(frame.as_ptr(), into, frame.len()) };
@@ -162,6 +194,68 @@ pub unsafe extern "C" fn floti_terminal_stand(view: *const View, epoch: u64, lin
             view.stand(epoch, line);
         }
     });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_hold(view: *const View, col: u32, row: u32) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.terminal().hold(col, row);
+        }
+    });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_go(view: *const View, by: f64, rest: f64) -> f64 {
+    // SAFETY: the caller's promise.
+    guarded(by, || unsafe {
+        view.as_ref()
+            .map_or(by, |view| view.terminal().go(by, rest))
+    })
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_release(view: *const View) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.terminal().release();
+        }
+    });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_leave(view: *const View) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.terminal().leave();
+        }
+    });
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time, and
+/// `into` takes `room` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_scrolled(
+    view: *mut View,
+    into: *mut u8,
+    room: usize,
+) -> usize {
+    // SAFETY: the caller's promise.
+    guarded(0, || unsafe {
+        view.as_mut().map_or(0, |view| view.scrolled_to(into, room))
+    })
 }
 
 /// # Safety

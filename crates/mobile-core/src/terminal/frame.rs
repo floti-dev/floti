@@ -9,6 +9,9 @@
 //!
 //! Colours are ARGB, worked out here: a view knows nothing of a palette.
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use alacritty_terminal::grid::{Dimensions, GridCell};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::TermMode;
@@ -17,8 +20,10 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
 use super::engine::Engine;
+use super::scroll::Shown;
+use super::strip::Strip;
 
-pub(super) const HEAD: usize = 104;
+pub(super) const HEAD: usize = 144;
 pub(super) const ROW: usize = 16;
 pub(super) const CELL: usize = 20;
 
@@ -180,6 +185,148 @@ pub(super) fn write(
     }
 }
 
+/// A row of a full-screen program's text, as it was drawn.
+pub(super) struct Row {
+    pub hash: u64,
+    /// Nothing is on it, and nothing behind.
+    pub blank: bool,
+    cells: Vec<u8>,
+    text: Vec<u16>,
+}
+
+impl Row {
+    pub fn cols(&self) -> usize {
+        self.cells.len() / CELL
+    }
+
+    /// Whether `col` looks as it does in `other`.
+    pub fn has_cell_of(&self, other: &Self, col: usize) -> bool {
+        self.look(col) == other.look(col)
+    }
+
+    /// What is seen of a cell: its text where that is more than a character,
+    /// and all else that is drawn.
+    fn look(&self, col: usize) -> Option<(&[u16], &[u8])> {
+        let cell = self.cells.get(col * CELL..(col + 1) * CELL)?;
+        if u16::from_ne_bytes([cell[16], cell[17]]) & JOINED == 0 {
+            return Some((&[], cell));
+        }
+        let from = u32::from_ne_bytes([cell[0], cell[1], cell[2], cell[3]]) as usize;
+        let len = usize::from(u16::from_ne_bytes([cell[18], cell[19]]));
+        // Where the text stands is no part of what the cell looks like.
+        Some((self.text.get(from..from + len)?, &cell[4..]))
+    }
+}
+
+/// The rows of a program's screen.
+pub(super) fn screen(engine: &Engine) -> Vec<Arc<Row>> {
+    let term = engine.term();
+    let grid = term.grid();
+    let colours = Palette(term.colors());
+    let ground = colours.of(Color::Named(NamedColor::Background));
+    let nothing = u32::from(' ');
+    (0..grid.screen_lines())
+        .map(|line| {
+            let row = &grid[line_at(line)];
+            let mut hash = Hash::default();
+            let mut text = Vec::new();
+            let mut cells = Vec::with_capacity(grid.columns() * CELL);
+            let mut blank = true;
+            for cell in &row[..] {
+                let drawn = colours.cell(cell, &mut text, &mut hash);
+                blank &= drawn[0..4] == nothing.to_ne_bytes()
+                    && drawn[8..12] == ground.to_ne_bytes()
+                    && !cell
+                        .flags
+                        .intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
+                cells.extend_from_slice(&drawn);
+            }
+            Arc::new(Row {
+                hash: hash.0,
+                blank,
+                cells,
+                text,
+            })
+        })
+        .collect()
+}
+
+/// What moves over a full-screen program's screen, for a view to draw there.
+pub(super) struct Scrolled<'a> {
+    /// The rows that are shown in place of the program's own, or `None` at
+    /// rest.
+    pub shown: Option<(Shown, &'a Strip)>,
+    /// Whether there is more to come of it by itself.
+    pub moves: bool,
+    /// Steps of the wheel for the app to send, more than 0 for what is older.
+    pub steps: i32,
+}
+
+/// Writes the rows that scroll, and one more, as [`write`] does. The head says
+/// where they go.
+pub(super) fn write_scrolled(scrolled: &Scrolled, cols: usize, into: &mut Vec<u8>) {
+    into.clear();
+    into.resize(HEAD, 0);
+    put(into, 96, &NOWHERE.to_ne_bytes());
+    put(into, 120, &(u32::from(scrolled.moves) << 1).to_ne_bytes());
+    put(into, 124, &scrolled.steps.to_ne_bytes());
+    let Some((shown, strip)) = &scrolled.shown else {
+        return;
+    };
+    let count = shown.region.len() + 1;
+    let top = shown.top + as_i64(shown.region.start);
+    into.resize(HEAD + count * (ROW + cols * CELL), 0);
+    let mut text: Vec<u16> = Vec::new();
+    for index in 0..count {
+        let row_at = HEAD + index * ROW;
+        let Some(row) = strip
+            .row(top + as_i64(index))
+            .filter(|row| row.cols() == cols)
+        else {
+            put(into, row_at + 8, &EMPTY.to_ne_bytes());
+            continue;
+        };
+        put(into, row_at, &row.hash.to_ne_bytes());
+        let cells_at = HEAD + count * ROW + index * cols * CELL;
+        put(into, cells_at, &row.cells);
+        if !row.text.is_empty() {
+            let before = as_u32(text.len());
+            for at in (cells_at..cells_at + cols * CELL).step_by(CELL) {
+                let flags = u16::from_ne_bytes([into[at + 16], into[at + 17]]);
+                if flags & JOINED != 0 {
+                    let from = [into[at], into[at + 1], into[at + 2], into[at + 3]];
+                    let from = u32::from_ne_bytes(from) + before;
+                    put(into, at, &from.to_ne_bytes());
+                }
+            }
+            text.extend_from_slice(&row.text);
+        }
+    }
+    for unit in &text {
+        into.extend_from_slice(&unit.to_ne_bytes());
+    }
+    let over = |row: usize| -> Range<usize> { strip.over(row).unwrap_or(0..0) };
+    let (first, last) = (over(shown.region.start), over(shown.region.end - 1));
+    put(into, 8, &top.to_ne_bytes());
+    put(into, 104, &shown.part.to_ne_bytes());
+    for (at, value) in [
+        (56, as_u32(cols)),
+        (60, as_u32(shown.region.len())),
+        (64, as_u32(count)),
+        (88, as_u32(text.len())),
+        (92, 1),
+        (112, as_u32(shown.region.start)),
+        (116, as_u32(shown.region.end)),
+        (120, 1 | u32::from(scrolled.moves) << 1),
+        (128, as_u32(first.start)),
+        (132, as_u32(first.end)),
+        (136, as_u32(last.start)),
+        (140, as_u32(last.end)),
+    ] {
+        put(into, at, &value.to_ne_bytes());
+    }
+}
+
 fn put(into: &mut [u8], at: usize, bytes: &[u8]) {
     into[at..at + bytes.len()].copy_from_slice(bytes);
 }
@@ -317,6 +464,13 @@ impl Palette<'_> {
         } else {
             hash.add(u64::from(code));
         }
+        // A space is seen by its ground alone. Programs leave some behind in the
+        // colours of other text, and a cell that has those looks no different.
+        let is_lined = flags.intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
+        if code == u32::from(' ') && drawn & JOINED == 0 && !is_lined {
+            (front, line) = (back, back);
+            drawn &= SPACER;
+        }
         hash.add(u64::from(front) << 32 | u64::from(back));
         hash.add(u64::from(line) << 32 | u64::from(drawn));
 
@@ -398,6 +552,35 @@ pub(super) mod tests {
 
         pub fn is_shown(&self) -> bool {
             self.u32(92) == 1
+        }
+
+        /// The number of the first row, and how much of it is out of view.
+        pub fn top(&self) -> (i64, f64) {
+            let part = f64::from_ne_bytes(self.0[104..112].try_into().unwrap());
+            (self.i64(8), part)
+        }
+
+        /// The rows of the screen that these take the place of.
+        pub fn region(&self) -> Option<std::ops::Range<usize>> {
+            let region = self.u32(112) as usize..self.u32(116) as usize;
+            (self.u32(120) & 1 == 1).then_some(region)
+        }
+
+        pub fn moves(&self) -> bool {
+            self.u32(120) & 2 == 2
+        }
+
+        pub fn steps(&self) -> i32 {
+            self.u32(124).cast_signed()
+        }
+
+        /// The cells of the first and the last row that are the program's own.
+        pub fn over(&self) -> [(u32, u32); 2] {
+            [128, 136].map(|at| (self.u32(at), self.u32(at + 4)))
+        }
+
+        pub fn is_there(&self, row: usize) -> bool {
+            self.row_flags(row) & EMPTY == 0
         }
 
         pub fn stood(&self) -> Option<i64> {
@@ -538,6 +721,13 @@ pub(super) mod tests {
         assert_eq!(hash("a\r\ne\u{301}", 1), hash("o\u{301}\r\ne\u{301}", 1));
         let plain = hash("abc", 0);
         for other in ["abd", "\x1b[1mabc", "\x1b[31mabc", "\x1b[41mabc", "ab c"] {
+            assert_ne!(hash(other, 0), plain, "{other:?}");
+        }
+        // Nobody sees the colour of a space's text, but its ground and its line.
+        for same in ["abc\x1b[31m  ", "abc\x1b[1;2;32m "] {
+            assert_eq!(hash(same, 0), plain, "{same:?}");
+        }
+        for other in ["abc\x1b[41m ", "abc\x1b[4m ", "abc\x1b[9m "] {
             assert_ne!(hash(other, 0), plain, "{other:?}");
         }
     }

@@ -51,7 +51,10 @@ floti_terminal_view *floti_terminal_open(const char *host, uint32_t kind, uint64
 ///  92  u32 shown         0 without a screen: the frame is this head alone
 ///  96  i64 stood        the line last given to floti_terminal_stand, as it is
 ///                       numbered now, or INT64_MIN when there is no knowing
-/// 104  rows of 16 bytes: u64 hash, u32 flags (1 no such line, 2 wrapped), u32 0
+/// 104  f64 part, 112 u32 from, 116 u32 to, 120 u32 scrolls, 124 i32 steps,
+/// 128  u32 first_from, first_to, last_from, last_to: 0 but in the frames of
+///      floti_terminal_scrolled
+/// 144  rows of 16 bytes: u64 hash, u32 flags (1 no such line, 2 wrapped), u32 0
 ///      cells of 20 bytes, cols for each row:
 ///        u32 code        a character, or where its text starts, in units
 ///        u32 front, u32 back, u32 line
@@ -67,6 +70,40 @@ size_t floti_terminal_read(floti_terminal_view *view, int64_t top, uint32_t rows
 /// `epoch` of 0 is a view that goes with the end. It holds until it is said
 /// again, after the view is closed too.
 void floti_terminal_stand(floti_terminal_view *view, uint64_t epoch, int64_t line);
+
+/// A finger is on a full-screen program that takes the wheel, over the cell at
+/// `col` and `row` of its screen, from 1.
+void floti_terminal_hold(floti_terminal_view *view, uint32_t col, uint32_t row);
+
+/// The finger, or the fling it left, moves that program's text by `by` rows,
+/// down for more than 0, which brings what is older. A fling has `rest` rows to
+/// go after that, and a finger 0. Answers how much of `by` there is no text for.
+double floti_terminal_go(floti_terminal_view *view, double by, double rest);
+
+/// Nothing moves it any more: it comes to rest on a whole row.
+void floti_terminal_release(floti_terminal_view *view);
+
+/// The program's own screen is to be seen from here on, as it is typed into.
+void floti_terminal_leave(floti_terminal_view *view);
+
+/// Goes on with what moves by the time that has passed, and copies the rows
+/// that scroll to `into`, as floti_terminal_read does. It is called for each
+/// frame that is drawn, before floti_terminal_read. Of the head only these are
+/// set:
+///
+///   8  i64 top           the first row, by a number that is the program's text's
+///  56  u32 cols
+///  64  u32 rows          one more than scroll, as the first may be partly out of view
+/// 104  f64 part          how much of the first is
+/// 112  u32 from, u32 to  the rows of the screen they are drawn in place of
+/// 120  u32 scrolls       1 they are there: without, the screen is all there is;
+///                        2 another frame is to follow by itself
+/// 124  i32 steps         of the wheel to send the program, more than 0 for what
+///                        is older; the library sends them where that is no typing
+/// 128  u32 first_from, first_to, last_from, last_to
+///                        the cells of the screen's own rows `from` and `to` - 1
+///                        that are drawn over these
+size_t floti_terminal_scrolled(floti_terminal_view *view, uint8_t *into, size_t room);
 
 /// Closes a view. It is not used again.
 void floti_terminal_close(floti_terminal_view *view);

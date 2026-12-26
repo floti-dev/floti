@@ -10,7 +10,9 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::TermMode;
 use floti_protocol::message::{TerminalFillKind, TerminalPosition, TerminalState};
@@ -21,10 +23,21 @@ use super::engine::{Engine, STEP, Size};
 use super::frame;
 use super::held::{TerminalModes, TerminalWheel};
 use super::place::Spot;
+use super::scroll::Scroll;
 
 /// Tells a view there is something new to read. Called on any thread. It may
 /// read at once, and opens and closes no view.
 pub(super) type Wake = Box<dyn Fn() + Send + Sync>;
+
+/// Sends the program bytes.
+pub(super) type Outlet = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
+/// How long a screen that is half drawn is waited for.
+const HALF: Duration = Duration::from_millis(30);
+
+/// Where a program begins to draw, and where it has ended an update.
+const DRAWS: &[u8] = b"\x1b[?25l";
+const DRAWN: &[u8] = b"\x1b[?2026l";
 
 pub(super) struct Terminal {
     /// Fair, so that a view waits for one step of a flood and not for its end.
@@ -54,6 +67,24 @@ struct Screens {
     /// Whose bytes are taken. A stream closed with some on their way is not
     /// this any more.
     feeder: u64,
+    outlet: Option<Outlet>,
+    program: Program,
+}
+
+/// A full-screen program, as it is scrolled.
+#[derive(Default)]
+struct Program {
+    /// Which it is: another screen, or another size, has another epoch.
+    epoch: Option<u64>,
+    scroll: Scroll,
+    /// Whether it shows its cursor once it has drawn, and since when it has
+    /// not.
+    shows_cursor: bool,
+    half: Option<Instant>,
+    /// The cell the wheel is over, from 1.
+    over: (u32, u32),
+    /// Steps the app is to send, more than 0 for what is older.
+    steps: i32,
 }
 
 /// Bytes that are not the program's next output, but bring a screen to where
@@ -124,6 +155,7 @@ impl Terminal {
         screens.cut_short();
         screens.feeder = feeder;
         screens.answers = false;
+        screens.outlet = None;
         screens.shown.as_ref()?;
         screens.position.clone()
     }
@@ -144,8 +176,20 @@ impl Terminal {
         shows
     }
 
+    /// Has `feeder`'s program be sent what scrolls it by `outlet`.
+    pub fn write_by(&self, feeder: u64, outlet: Outlet) {
+        let mut screens = self.screens.lock();
+        if screens.feeder == feeder {
+            screens.outlet = Some(outlet);
+        }
+    }
+
     /// Reads `bytes`.
     pub fn feed(&self, feeder: u64, bytes: &[u8]) -> Fed {
+        self.feed_at(feeder, bytes, Instant::now())
+    }
+
+    fn feed_at(&self, feeder: u64, bytes: &[u8], now: Instant) -> Fed {
         let mut fed = Fed::default();
         let mut changed = false;
         let mut rest = bytes;
@@ -154,10 +198,11 @@ impl Terminal {
             if screens.feeder != feeder {
                 break;
             }
-            let read = screens.read(&rest[..rest.len().min(STEP)], &mut fed);
+            let read = screens.read(&rest[..rest.len().min(STEP)], &mut fed, now);
             rest = &rest[read..];
             changed |= screens.filling.is_none() && screens.behind.is_none();
         }
+        self.drive(now);
         if changed || fed.shows {
             self.changed();
         }
@@ -243,6 +288,8 @@ impl Terminal {
             return false;
         }
         screens.feeder = 0;
+        screens.outlet = None;
+        screens.program.scroll.leave();
         // The program's last screen, which nothing takes the place of.
         let last = screens.behind.take().filter(|_| ending == Ending::ByHost);
         let shows = last.is_some();
@@ -316,6 +363,103 @@ impl Terminal {
         frame::write(screens.shown.as_ref(), change, top, rows, stood, into);
     }
 
+    /// A finger is on a full-screen program, over the cell at `col` and `row`,
+    /// from 1.
+    pub fn hold(&self, col: u32, row: u32) {
+        let program = &mut self.screens.lock().program;
+        program.over = (col.max(1), row.max(1));
+        program.scroll.hold(Instant::now());
+    }
+
+    /// The finger, or the fling it left, moves the program's text by `by`
+    /// rows, down for more than 0, and the fling has `rest` to go after that.
+    /// Answers how much of it there is no text for.
+    pub fn go(&self, by: f64, rest: f64) -> f64 {
+        self.go_at(by, rest, Instant::now())
+    }
+
+    fn go_at(&self, by: f64, rest: f64, now: Instant) -> f64 {
+        let mut screens = self.screens.lock();
+        screens.renew(now);
+        if !screens.scrolls() {
+            return by;
+        }
+        let left = -screens.program.scroll.go(-by, -rest, now);
+        drop(screens);
+        self.drive(now);
+        left
+    }
+
+    /// Nothing moves it any more.
+    pub fn release(&self) {
+        self.screens.lock().program.scroll.release();
+    }
+
+    /// Shows the program's own screen, wherever it stands.
+    pub fn leave(&self) {
+        self.screens.lock().program.scroll.leave();
+    }
+
+    /// Goes on with what moves, and writes the rows that scroll.
+    pub fn scrolled(&self, into: &mut Vec<u8>) {
+        self.scrolled_at(Instant::now(), into);
+    }
+
+    fn scrolled_at(&self, now: Instant, into: &mut Vec<u8>) {
+        let mut screens = self.screens.lock();
+        if screens
+            .program
+            .half
+            .is_some_and(|since| now - since >= HALF)
+        {
+            screens.drew(true, now);
+        }
+        screens.renew(now);
+        let moves = screens.program.scroll.ease(now);
+        drop(screens);
+        self.drive(now);
+        let mut screens = self.screens.lock();
+        screens.renew(now);
+        let steps = std::mem::take(&mut screens.program.steps);
+        let cols = screens
+            .shown
+            .as_ref()
+            .map_or(0, |shown| shown.term().columns());
+        let scroll = &screens.program.scroll;
+        let scrolled = frame::Scrolled {
+            shown: scroll.shown().zip(scroll.strip()),
+            moves,
+            steps,
+        };
+        frame::write_scrolled(&scrolled, cols, into);
+    }
+
+    /// Sends the program the steps that are due.
+    fn drive(&self, now: Instant) {
+        let mut screens = self.screens.lock();
+        let Some(outlet) = screens.outlet.clone() else {
+            return;
+        };
+        let Some(steps) = screens.program.scroll.send(now) else {
+            return;
+        };
+        let mode = screens.shown.as_ref().map(|shown| *shown.term().mode());
+        if mode.map(wheel) != Some(TerminalWheel::Sgr) {
+            // The host takes these for keys, and the app knows whose size it is then.
+            screens.program.steps -= i32::try_from(steps).unwrap_or(0);
+            return;
+        }
+        let (col, row) = screens.program.over;
+        drop(screens);
+        let button = if steps < 0 { 64 } else { 65 };
+        let report = format!("\x1b[<{button};{col};{row}M");
+        outlet(
+            report
+                .repeat(usize::try_from(steps.abs()).unwrap_or(0))
+                .as_bytes(),
+        );
+    }
+
     /// Wakes `view` for what is new, once for each time it sets what this
     /// answers, which it does before it reads.
     pub fn watch(&self, view: u64, wake: Wake) -> Arc<AtomicBool> {
@@ -382,6 +526,18 @@ fn wheel(mode: TermMode) -> TerminalWheel {
     }
 }
 
+/// How many of `bytes` come before the program begins to draw another screen,
+/// so that none is missed where several come at once.
+fn first_drawn(bytes: &[u8]) -> usize {
+    let next = |of: &[u8], from: usize| {
+        let at = bytes.get(from..)?.windows(of.len()).position(|at| at == of);
+        at.map(|at| from + at)
+    };
+    let draws = next(DRAWS, 1).unwrap_or(bytes.len());
+    let drawn = next(DRAWN, 0).map_or(bytes.len(), |at| at + DRAWN.len());
+    draws.min(drawn)
+}
+
 impl History {
     /// Applies a step of what came since, and answers whether there was one.
     fn catch_up(&mut self) -> bool {
@@ -417,6 +573,54 @@ impl Screens {
         self.behind = None;
     }
 
+    /// Whether the screen that is shown is a full-screen program's that takes
+    /// the wheel.
+    fn scrolls(&self) -> bool {
+        self.behind.is_none()
+            && self
+                .shown
+                .as_ref()
+                .is_some_and(|shown| wheel(*shown.term().mode()) != TerminalWheel::Ignored)
+    }
+
+    /// Another size or another screen may be here before the program drew it.
+    /// None of the rows known by then are of that.
+    fn renew(&mut self, now: Instant) {
+        let epoch = self.shown.as_ref().map(Engine::epoch);
+        if self.scrolls() && self.program.epoch != epoch {
+            self.drew(true, now);
+        }
+    }
+
+    /// The program drew something, all of it if `whole`.
+    fn drew(&mut self, whole: bool, now: Instant) {
+        let scrolls = self.scrolls();
+        let Some(shown) = self.shown.as_ref().filter(|_| scrolls) else {
+            if self.program.epoch.take().is_some() {
+                self.program.scroll.begin_anew(false, now);
+            }
+            return;
+        };
+        let mode = shown.term().mode();
+        let by_arrows = wheel(*mode) == TerminalWheel::Arrows;
+        let program = &mut self.program;
+        if mode.contains(TermMode::SHOW_CURSOR) {
+            program.shows_cursor = true;
+        } else if program.shows_cursor && !whole {
+            program.half.get_or_insert(now);
+            return;
+        }
+        program.half = None;
+        // It may ask for the mouse some time after it took the screen.
+        if program.epoch != Some(shown.epoch()) || program.scroll.is_by_arrows() != by_arrows {
+            program.epoch = Some(shown.epoch());
+            program.scroll.begin_anew(by_arrows, now);
+        }
+        if !by_arrows {
+            program.scroll.drew(frame::screen(shown), now);
+        }
+    }
+
     fn told(&mut self, state: TerminalState) -> bool {
         let size = Size::new(state.cols, state.rows);
         self.position = Some(state.position);
@@ -445,9 +649,9 @@ impl Screens {
     }
 
     /// Reads from `bytes` what is of one kind, and answers how many that is.
-    fn read(&mut self, bytes: &[u8], fed: &mut Fed) -> usize {
+    fn read(&mut self, bytes: &[u8], fed: &mut Fed, now: Instant) -> usize {
         let Some(mut filling) = self.filling.take() else {
-            self.write(bytes, fed);
+            self.write(bytes, fed, now);
             return bytes.len();
         };
         let read = usize::try_from(filling.left).map_or(bytes.len(), |left| left.min(bytes.len()));
@@ -466,20 +670,27 @@ impl Screens {
         self.filling = Some(filling);
         if whole {
             fed.shows |= self.filled();
+            self.drew(true, now);
         }
         read
     }
 
     /// Applies what the program wrote just now.
-    fn write(&mut self, bytes: &[u8], fed: &mut Fed) {
+    fn write(&mut self, bytes: &[u8], fed: &mut Fed, now: Instant) {
         let answers = self.answers;
-        let Some(engine) = self.current_mut() else {
-            return;
-        };
-        engine.feed(bytes);
-        let said = engine.answers();
-        if answers {
-            fed.answers.extend(said);
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let Some(engine) = self.current_mut() else {
+                return;
+            };
+            let one = first_drawn(rest);
+            engine.feed(&rest[..one]);
+            let said = engine.answers();
+            if answers {
+                fed.answers.extend(said);
+            }
+            rest = &rest[one..];
+            self.drew(!rest.is_empty(), now);
         }
         if let Some(position) = &mut self.position {
             position.offset += bytes.len() as u64;
@@ -555,6 +766,9 @@ impl Screens {
         }
     }
 }
+
+#[cfg(test)]
+mod replay;
 
 #[cfg(test)]
 mod tests {

@@ -1759,10 +1759,13 @@ or a corner of a shared control is written; a component gets them through
   the whole width, and a double tap goes back. On Android the phone draws it
   itself: the text is drawn at its size and never scaled, history scrolls and
   flings as any list of the phone's does, and one that is come back to is where
-  it was left. A full-screen program keeps its history itself: a drag sends it
-  steps of the wheel, and the rows that scroll go with the finger meanwhile. The
-  session has the phone's size while its terminal is open, and its own again
-  after. An iPhone has it on a web page.
+  it was left. A full-screen program keeps its history itself, and its text
+  scrolls the same way: the phone keeps the rows the program has shown and has it
+  show the next ones ahead of the finger. No row is drawn bare: the text waits at
+  the last there is, and at its first and its last row it does not move. One that
+  does not take the mouse, such as an editor, gets an arrow key for each row the
+  finger goes. The session has the phone's size while its terminal is open, and
+  its own again after. An iPhone has it on a web page.
   On Android a tap opens the keyboard. The terminal slides up under it as far
   as its cursor and last line need, and keeps its size; a full-screen program is
   resized, once. The cursor is solid while the terminal is typed in and hollow

@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RenderNode
 import android.os.Build
-import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -57,8 +56,9 @@ private const val PLACES = 32
 /**
  * One of the core's terminals. It reads the rows in view, keeps each as drawn,
  * and draws one again only when it looks different, so that a scroll moves what
- * is there. A full-screen program is scrolled by its own wheel. What is typed
- * goes to the app, which knows the session. Selecting text is to come.
+ * is there. The text of a full-screen program is moved in the core, which has
+ * the program follow. What is typed goes to the app, which knows the session.
+ * Selecting text is to come.
  */
 @SuppressLint("ViewConstructor")
 class TerminalView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -72,14 +72,14 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private val edge = (EDGE * density).roundToInt()
   private val painter = RowPainter(Fonts.of(context))
   private val frame = Frame()
+  private val scrolled = Scrolled()
   private val place = Place()
-  private val rows: Rows? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Rows(painter) else null
+  private val drawn: Drawn? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Drawn(painter) else null
   private val cursor = Paint()
 
   internal val keyboard = Keyboard(this, ::typed) { onPaste(Unit) }
 
   private var terminal: Terminal? = null
-  private var wheel = Wheel(Pace(), ::wheeled)
   private var view = 0L
 
   /** Whether there is something new to read. Told on any thread. */
@@ -144,7 +144,6 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   fun open(which: Terminal) {
     if (view != 0L) return
     terminal = which
-    wheel = Wheel(paces.getOrPut(nameOf(which)) { Pace() }, ::wheeled)
     kept[nameOf(which)]?.let {
       place.resume(it)
       isWhole = it.whole
@@ -210,7 +209,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     if (text == cell.text) return
     cell = painter.cell(text)
     place.cells(cell.width.toDouble(), cell.height.toDouble(), (atX - edge).toDouble(), (atY - edge).toDouble())
-    rows?.forget()
+    drawn?.forget()
     invalidate()
   }
 
@@ -247,7 +246,6 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       val to = max(place.to() + AROUND, screen?.let { it.screen + it.rows } ?: 0)
       frame.read(view, from, (to - from).toInt())
       val lines = frame.lines ?: return
-      followProgram(lines)
       val cols = lines.cols
       place.show(lines, isHeld)
       if (lines.alternate != wasAlternate) {
@@ -256,30 +254,10 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       }
       if (cols != laidFor) {
         laidFor = cols
-        rows?.forget()
+        drawn?.forget()
         resize()
       }
     }
-  }
-
-  /** A full-screen program's rows as they last were, and the row its cursor was in. */
-  private var programWas: LongArray? = null
-  private var programEpoch = 0L
-  private var cursorWas = 0L
-
-  /** Sees what a full-screen program did with the wheel. */
-  private fun followProgram(lines: Lines) {
-    val now = frame.screen()
-    val before = programWas
-    programWas = now
-    if (now == null || before == null || programEpoch != lines.epoch || !frame.wheels) {
-      programEpoch = lines.epoch
-      wheel.begin(lines.rows)
-    } else if (!now.contentEquals(before) || frame.cursorLine != cursorWas) {
-      val moved = wheel.drew(before, now, frame.asArrows && frame.cursorLine != cursorWas, SystemClock.uptimeMillis())
-      if (moved != null) rows?.move(lines.screen + moved.from, lines.screen + moved.to, moved.rows.toLong())
-    }
-    cursorWas = frame.cursorLine
   }
 
   /** The columns the rows were last drawn with. */
@@ -300,45 +278,64 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
+    // Before the screen, which may be newer than where its text is then, and never older.
+    if (showing && view != 0L && frame.wheels) scrolled.read(view, frame.ground) else scrolled.clear()
+    if (scrolled.steps != 0) wheeled(scrolled.steps)
+    if (scrolled.moves) postInvalidateOnAnimation()
     if (showing || frame.lines == null) readFrame()
     // React Native lets a view draw outside itself.
     canvas.clipRect(0, 0, width, height)
     canvas.drawColor(if (frame.ground == 0) GROUND else frame.ground)
     val lines = frame.lines ?: return
     tellPlace(lines)
-    if (wheel.tick(SystemClock.uptimeMillis())) postInvalidateOnAnimation()
     val top = edge - place.y.roundToLong()
     val left = (edge - place.x.roundToInt()).toFloat()
     val (from, to) = place.from() to place.to()
     canvas.save()
     canvas.translate(left, 0f)
-    val ahead = if (wheel.region == null) 0 else (wheel.offset * cell.height).roundToInt()
-    val scrolled = wheel.region?.takeIf { ahead != 0 }?.let { lines.screen + it.first..lines.screen + it.last }
-    for (line in from until to) if (scrolled == null || line !in scrolled) drawRow(canvas, line, top, lines.cols)
-    if (scrolled != null) {
-      canvas.save()
-      canvas.clipRect(
-        0f,
-        (top + scrolled.first * cell.height).toFloat(),
-        cell.left(lines.cols).toFloat(),
-        (top + (scrolled.last + 1) * cell.height).toFloat()
-      )
-      for (line in scrolled) drawRow(canvas, line, top + ahead, lines.cols)
-      if (frame.cursorLine in scrolled) drawCursor(canvas, top + ahead)
-      canvas.restore()
+    val region = scrolled.region?.takeIf { lines.alternate && scrolled.cols == lines.cols }
+    val texts = region?.let { lines.screen + it.first..lines.screen + it.last }
+    for (line in from until to) {
+      if ((texts == null || line !in texts) && frame.has(line, line + 1)) {
+        drawRow(canvas, frame, line, (top + line * cell.height).toFloat())
+      }
     }
-    if (scrolled == null || frame.cursorLine !in scrolled) drawCursor(canvas, top)
+    if (texts != null) drawText(canvas, texts, top)
+    if (texts == null || frame.cursorLine !in texts) drawCursor(canvas, top)
     canvas.restore()
-    rows?.trim(from - AROUND, to + AROUND)
+    drawn?.trim()
     drawEdges(canvas)
   }
 
-  private fun drawRow(canvas: Canvas, line: Long, top: Long, cols: Int) {
-    if (!frame.has(line, line + 1) || !frame.isThere(line)) return
+  /** The text of a full-screen program, in the rows of its screen that scroll, and what the program lays over it. */
+  private fun drawText(canvas: Canvas, screen: LongRange, top: Long) {
+    val high = cell.height
+    val (first, last) = (top + screen.first * high).toFloat() to (top + screen.last * high).toFloat()
+    val wide = cell.left(scrolled.cols).toFloat()
     canvas.save()
-    canvas.translate(0f, (top + line * cell.height).toFloat())
-    if (rows != null && canvas.isHardwareAccelerated) rows.draw(canvas, frame, line, cols, cell)
-    else painter.draw(canvas, frame, frame.cells(line), cols, cell)
+    canvas.clipRect(0f, first, wide, last + high)
+    val start = first - (scrolled.part * high).roundToInt()
+    for (row in 0 until scrolled.count) drawRow(canvas, scrolled, scrolled.top + row, start + row * high)
+    for ((over, line, at) in listOf(
+      Triple(scrolled.overFirst, screen.first, first),
+      Triple(scrolled.overLast, screen.last, last)
+    )) {
+      if (over.first >= over.second || !frame.has(line, line + 1)) continue
+      canvas.save()
+      canvas.clipRect(cell.left(over.first).toFloat(), at, cell.left(over.second).toFloat(), at + high)
+      canvas.drawColor(if (frame.ground == 0) GROUND else frame.ground)
+      drawRow(canvas, frame, line, at)
+      canvas.restore()
+    }
+    canvas.restore()
+  }
+
+  private fun drawRow(canvas: Canvas, rows: Rows, line: Long, at: Float) {
+    if (!rows.isThere(line)) return
+    canvas.save()
+    canvas.translate(0f, at)
+    if (drawn != null && canvas.isHardwareAccelerated) drawn.draw(canvas, rows, line, cell)
+    else painter.draw(canvas, rows, rows.cells(line), rows.cols, cell)
     canvas.restore()
   }
 
@@ -419,6 +416,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   /** Whoever types looks at what comes of it. */
   private fun toEnd() {
+    if (view != 0L) Core.leave(view)
     if (place.follows) return
     stop()
     place.toEnd()
@@ -528,8 +526,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       stopped = !scroller.isFinished
       stop()
       isHeld = true
-      wheel.hold()
       wheelAt = cellAt(event.x, event.y)
+      if (view != 0L) Core.hold(view, wheelAt.first, wheelAt.second)
       axis = Axis.NONE
       velocity = VelocityTracker.obtain()
       follow(event)
@@ -573,9 +571,9 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     if (axis == Axis.ACROSS) {
       place.move(dx.toDouble(), 0.0)
     } else {
-      val over = scroll(dy.toDouble()).toFloat()
-      if (over < 0) older.onPull(-over / height, event.x / width)
-      if (over > 0) newer.onPull(over / height, 1 - event.x / width)
+      val over = scroll(dy.toDouble(), 0.0).toFloat()
+      if (over < 0 && stretches) older.onPull(-over / height, event.x / width)
+      if (over > 0 && stretches) newer.onPull(over / height, 1 - event.x / width)
     }
     invalidate()
   }
@@ -590,11 +588,14 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     return col.coerceIn(0, lines.cols - 1) + 1 to row.coerceIn(0, lines.rows - 1L).toInt() + 1
   }
 
-  /** Moves it down by `dy`, and a full-screen program by what there is no room for. Answers what is left. */
-  private fun scroll(dy: Double): Double {
+  /**
+   * Moves it down by `dy`, and a full-screen program's text by what there is no
+   * room for. A fling has `rest` to go after that. Answers what is left.
+   */
+  private fun scroll(dy: Double, rest: Double): Double {
     val over = place.move(0.0, dy)
-    if (over == 0.0 || !frame.wheels) return over
-    return -wheel.move(-over / cell.height, SystemClock.uptimeMillis()) * cell.height
+    if (over == 0.0 || !frame.wheels || view == 0L) return over
+    return -Core.go(view, -over / cell.height, -rest / cell.height) * cell.height
   }
 
   private fun wheeled(steps: Int) {
@@ -604,7 +605,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   /** Nothing moves it any more. */
   private fun settle() {
     place.settle()
-    wheel.release()
+    if (view != 0L) Core.release(view)
     invalidate()
   }
 
@@ -638,11 +639,11 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     flungY = scroller.currY
     val x = place.x
     place.move(dx.toDouble(), 0.0)
-    val over = scroll(dy.toDouble())
+    val over = scroll(dy.toDouble(), (scroller.finalY - scroller.currY).toDouble())
     val atSide = dx != 0 && place.x == x
     if (over != 0.0 || atSide) {
-      if (over < 0) older.onAbsorb(scroller.currVelocity.toInt())
-      if (over > 0) newer.onAbsorb(scroller.currVelocity.toInt())
+      if (over < 0 && stretches) older.onAbsorb(scroller.currVelocity.toInt())
+      if (over > 0 && stretches) newer.onAbsorb(scroller.currVelocity.toInt())
       stop()
     }
     // It is finished with its last step, and no other call says so.
@@ -654,6 +655,9 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     scroller.forceFinished(true)
     settle()
   }
+
+  /** Whether the text gives at its ends. A full-screen program's stands still there, as it says itself where it ends. */
+  private val stretches get() = !frame.wheels
 
   private fun drawEdges(canvas: Canvas) {
     if (!older.isFinished) {
@@ -682,64 +686,52 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     /** Where each terminal was left, for the next view of it. */
     val kept = LinkedHashMap<String, Kept>()
 
-    /** What each terminal's program does with the wheel. */
-    val paces = HashMap<String, Pace>()
-
     fun nameOf(which: Terminal) = "${which.kind}/${which.id}/${which.host}"
   }
 }
 
-/** The rows as they were drawn, by their lines. The phone plays one again without JavaScript, the core or the text. */
+/**
+ * Rows as they were drawn, by what they look like. The phone plays one again
+ * without JavaScript, the core or the text, wherever it is by then.
+ */
 @RequiresApi(Build.VERSION_CODES.Q)
-private class Rows(private val painter: RowPainter) {
-  private class Drawn(val node: RenderNode, var hash: Long)
+private class Drawn(private val painter: RowPainter) {
+  /** The one drawn last is last. */
+  private val nodes = LinkedHashMap<Long, RenderNode>(MOST * 2, 0.75f, true)
+  private val spare = ArrayDeque<RenderNode>()
 
-  private val drawn = HashMap<Long, Drawn>()
-  private val spare = ArrayDeque<Drawn>()
-
-  fun draw(canvas: Canvas, frame: Frame, line: Long, cols: Int, cell: Cell) {
-    val row = drawn.getOrPut(line) { spare.removeLastOrNull() ?: Drawn(RenderNode("row"), 0) }
-    val hash = frame.hash(line)
-    if (row.hash != hash || !row.node.hasDisplayList()) {
-      row.hash = hash
-      row.node.setPosition(0, 0, cell.left(cols), cell.height)
+  fun draw(canvas: Canvas, rows: Rows, line: Long, cell: Cell) {
+    val node = nodes.getOrPut(rows.hash(line)) { spare.removeLastOrNull() ?: RenderNode("row") }
+    if (!node.hasDisplayList()) {
+      node.setPosition(0, 0, cell.left(rows.cols), cell.height)
       // A slanted letter and a mark reach out of their cell.
-      row.node.clipToBounds = false
-      val into = row.node.beginRecording()
+      node.clipToBounds = false
+      val into = node.beginRecording()
       try {
-        painter.draw(into, frame, frame.cells(line), cols, cell)
+        painter.draw(into, rows, rows.cells(line), rows.cols, cell)
       } finally {
-        row.node.endRecording()
+        node.endRecording()
       }
     }
-    canvas.drawRenderNode(row.node)
-  }
-
-  /** The rows between `from` and `to` went down by `by`, and look as they did. */
-  fun move(from: Long, to: Long, by: Long) {
-    val went = (from until to).mapNotNull { line -> drawn.remove(line)?.let { line + by to it } }
-    for ((line, row) in went) {
-      if (line in from until to) {
-        drawn[line] = row
-      } else {
-        row.node.discardDisplayList()
-        spare.addLast(row)
-      }
-    }
+    canvas.drawRenderNode(node)
   }
 
   /** The rows are another size. */
-  fun forget() = trim(0, 0)
+  fun forget() = trim(0)
 
-  /** Lets go of the rows outside `from` until `to`, whose memory the next ones take. */
-  fun trim(from: Long, to: Long) {
-    val each = drawn.entries.iterator()
-    while (each.hasNext()) {
-      val (line, row) = each.next()
-      if (line in from until to) continue
+  /** Lets go of those that were not drawn for longest, whose memory the next ones take. */
+  fun trim(most: Int = MOST) {
+    val each = nodes.values.iterator()
+    while (nodes.size > most && each.hasNext()) {
+      val node = each.next()
       each.remove()
-      row.node.discardDisplayList()
-      spare.addLast(row)
+      node.discardDisplayList()
+      spare.addLast(node)
     }
+  }
+
+  private companion object {
+    /** A few screens of them. */
+    const val MOST = 300
   }
 }
