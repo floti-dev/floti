@@ -485,8 +485,8 @@ test("a session calls the plugin's tools, its background module answers, and tur
   await expect(group.locator('[data-plugin-tools] li')).toHaveCount(2)
   await expect(group.locator('[data-plugin-tool="list_items"] [data-plugin-tool-read-only]')).toHaveText('read-only')
   await expect(group.locator('[data-plugin-tool="create_item"] [data-plugin-tool-read-only]')).toHaveCount(0)
-  await group.getByRole('checkbox', { name: 'Allow sessions to use these tools' }).click()
-  await expect(group.getByRole('checkbox', { name: 'Allow sessions to use these tools' })).not.toBeChecked()
+  await group.getByRole('switch', { name: 'Allow sessions to use these tools' }).click()
+  await expect(group.getByRole('switch', { name: 'Allow sessions to use these tools' })).not.toBeChecked()
   expect((await rpc(tools.url, token, 'tools/list')).status).toBe(404)
   // The desktop's own tools are another family, and stay.
   const browser = config.mcpServers['floti-browser']

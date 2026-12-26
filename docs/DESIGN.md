@@ -1,27 +1,30 @@
-# Floti design system - "Nocturne Islands" (v2)
+# Floti design system - "Quiet"
 
-Every surface in Floti follows this system. It was chosen from three explored
-directions (direction 1a, "Nocturne Islands") and specified in the design
-package the redesign was built from; this file is the in-repo authority. If a
-change cannot be expressed in these tokens and rules, the change is wrong or
-this file needs a deliberate amendment - not a one-off exception.
+Every surface in Floti follows this system, and this file is the authority on
+it. If a change cannot be expressed in these tokens and rules, the change is
+wrong or this file needs a deliberate amendment - not a one-off exception.
 
-**v2** made the palette a theme and the shape a setting. What did not change
-is every rule about how the tokens are *used*: islands on a canvas, the accent
-never floods, no shadows outside modals, no text past 500, mono for machine
-data.
+What a surface looks like comes down to five rules:
 
-The shell around them was rebuilt in the same overhaul: a rail of
-destinations, a sidebar that is projects with their sessions nested, and
-panes split any way across the rest, each an island with its own strip of
-one-line tabs (§5b).
+- **One plane.** The panes, the sidebar and the bars stand on the canvas,
+  parted by one line. Nothing has a box round it.
+- **At rest a control is only its label or its icon.** A fill says main,
+  chosen, held or under the pointer. No button has an outline.
+- **One main action in view**, filled in the text colour.
+- **What floats is drawn apart**: a menu, a tooltip, a toast and a dialog have
+  one line, round corners and the shadow, and nothing else has a shadow.
+- **The accent marks and never floods.** Colour is left to status.
 
-Components only ever use the semantic utilities (`bg-surface`,
-`text-fg-muted`, `rounded-island`, `gap-gutter`, ...), exposed to Tailwind via
-`@theme inline` in `packages/ui/src/styles/theme.css`. No raw hex values in
-components, with one deliberate exception noted under "Foreign-ground islands".
-A theme's colour drawn *as data* - the Appearance pane's swatches - is not a
-raw hex: it is a value core parsed and re-spelled, set as an inline style.
+The shell is a rail of destinations, a sidebar that is projects with their
+sessions nested, and panes split any way across the rest, each with its own
+strip of one-line tabs (§5b).
+
+Components only ever use the semantic utilities (`bg-surface`, `bg-fill`,
+`text-fg-muted`, `rounded-well`, ...), exposed to Tailwind via `@theme inline`
+in `packages/ui/src/styles/theme.css`, and the shared controls of §4. No raw hex
+values in components, with one deliberate exception noted under "Foreign-ground
+islands". A theme's colour drawn *as data* - the Appearance pane's swatches - is
+not a raw hex: it is a value core parsed and re-spelled, set as an inline style.
 
 ## 1. Themes
 
@@ -37,7 +40,7 @@ copy that drifts.
 | Role            | Token / utility     | Nocturne (dark)        | Graphite (dark)        | Black (dark)           | Daylight (light)       |
 | --------------- | ------------------- | ---------------------- | ---------------------- | ---------------------- | ---------------------- |
 | canvas          | `bg`                | `#12131F`              | `#25282E`              | `#0B0B0B`              | `#E6E8EE`              |
-| island          | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#181818`              | `#FFFFFF`              |
+| sheet           | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#181818`              | `#FFFFFF`              |
 | raised          | `surface-raised`    | `#202233`              | `#2A2E35`              | `#222222`              | `#F4F5F8`              |
 | sunken          | `surface-sunken`    | `#0D0E17`              | `#16181C`              | `#101010`              | `#EEF0F4`              |
 | hover           | `hover`             | `#242639`              | `#272A30`              | `#242424`              | `#ECEEF3`              |
@@ -65,35 +68,58 @@ copy that drifts.
 The values are the source's; this table is for reading, and
 `core/theme/theme.test.ts` is what holds every built-in to its floors - body and
 muted text at 4.5:1 on every ground they sit on, the accent at 3:1 as a mark
-and 4.5:1 as `accent-text`, each palette hue at 4.5:1 on the island, the raised
+and 4.5:1 as `accent-text`, each palette hue at 4.5:1 on the surface, the raised
 ground and its own tag tint, and every two hues of a theme at least
 `PALETTE_MIN_DISTANCE` apart in OKLab.
 
-- **Nocturne** is v1's dark ramp exactly, so the default look did not move.
-- **Graphite** inverts the elevation: the canvas is *lighter* than the
-  islands, so a pane reads as a recess in a frame. A component that assumes
-  "islands are lighter than the canvas" is wrong in Graphite and nowhere else,
-  which is why a UI change is looked at in Graphite too.
-- **Black** is neutral: every ground is an equal grey and the accent is nearly
-  white, so colour is left to status and the palette. It is the phone's default
-  (§5d), and one to choose on a computer. Its id is `floti-black`: a built-in
-  added to the first three starts with `floti-`, so that it takes no person's own
-  theme file, whose id is its name.
-- **Daylight** has a lighter canvas and well than v1's light ramp, because 6px
-  of canvas between white islands reads as a seam where 8px read as a gutter.
+- **Black** is the default, on a computer and on the phone. Every ground is an
+  equal grey and the accent is nearly white, so colour is left to status and the
+  palette. Its id is `floti-black`: a built-in added to the first three starts
+  with `floti-`, so that it takes no person's own theme file, whose id is its
+  name.
+- **Nocturne** is a blue-violet dark, and the base of a dark theme file that
+  extends nothing.
+- **Graphite** inverts the elevation: the canvas is *lighter* than `surface`. A
+  component that assumes a sheet is lighter than the plane is wrong in Graphite
+  and nowhere else, which is why a UI change is looked at in Graphite too.
+- **Daylight** is the light one: a grey canvas with white sheets over it.
 
-Those floors are for text on an island. Where words stand on the canvas itself,
-as the phone's do, `fitWords` moves each word role toward `fg` until it holds
-4.5:1 on the canvas, the island and the raised ground. `fitMark` does the same at
-3:1 for a colour that is not the theme's, such as an agent's mark. `terminalLook`
-says what a terminal is drawn with on a dark theme's own ground: `bg`, or
-`surface-sunken` where the terminal's dimmest colour does not hold 2.9:1 on it.
-The phone calls it. The desktop's terminals keep the ground of §6.
+Words stand on the canvas, which a theme file is not checked for, so
+`resolveTheme` passes every theme through `fitWords`: each word role moves toward
+`fg` until it holds 4.5:1 on the canvas, the surface and the raised ground.
+`fitMark` does the same at 3:1 for a colour that is not the theme's, such as an
+agent's mark. `terminalLook` says what a terminal is drawn with (§6).
 
-Accent usage is the defining rule: **the accent never floods.** It appears as
-2px marks, outlines, checkbox fills and text (`accent-text`); area fills come
-only from `accent-soft`. `accent-fg` is the colour of a glyph punched out of a
-solid accent fill and is only for checkboxes.
+### Fills
+
+A fill is a share of the theme's own colours, so it is seen on every ground of
+every theme. The shares are written in `theme.css` and nowhere else.
+
+| Utility | Is | For |
+|---|---|---|
+| `bg-fill-faint` | 5.5% `fg` | what is under the pointer and has no fill at rest; a disabled button |
+| `bg-fill` | 8.5% `fg` | an ordinary button; a press on what has no fill; the row the keys are on |
+| `bg-fill-strong` | 15% `fg` | an ordinary button under the pointer; the track of a switch that is off |
+| `bg-fill-pressed` | 22% `fg` | a press on an ordinary button |
+| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, tab or segment, and it under the pointer |
+| `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
+| `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the plane, the sheet or the popup |
+| `bg-surface-sunken` | a field on that ground | 5.5% `fg` on the plane, `surface-sunken` on a sheet and a popup |
+| `bg-diff-added`, `bg-diff-removed` | 11% `success`, 11% `danger` | the lines of a diff |
+
+`bg-hover` and `bg-active` are `fill-faint` and `fill`. The theme's own `hover`,
+`active` and `border-strong` are what a plugin's page is given.
+
+Letters are `text-fg`; `text-fg-muted` for what is secondary; `text-fg-subtle`
+for a time, a count or a hint, and never on a fill, where it is `text-fg-muted`;
+`text-soft` (82% `fg`) for code; `text-off` (38% `fg`) for what is disabled.
+A link, and the letters a search matched, are `text-accent-text`.
+
+**The accent marks and never floods.** It is the track of a switch that is on, a
+ticked checkbox, the tick in a menu, the line round a field being written in, the
+focus ring, the text cursor and a drop preview's edge. Area fills come only from
+`accent-soft`. `accent-fg` is what stands on a solid accent, the knob and the
+check, and nothing else.
 
 **Two slots and a switch.** The setting is not one theme. `themeDark` and
 `themeLight` each name a theme, and `theme` (`system` / `dark` / `light`) says
@@ -111,7 +137,8 @@ Nocturne and on Daylight, by design.
 **User themes** are `*.json` in `~/.config/floti/themes` (beside the exe for a
 portable build), watched while the app runs - a save repaints the window. A
 file names its `kind` (or `extends` a built-in) and only the colours it
-changes; the rest come from the built-in it extends. Grounds and text must be
+changes; the rest come from the built-in it extends, Nocturne or Daylight
+unless it says another. Grounds and text must be
 opaque - `bg` and `fg-muted` are also the colours Windows paints the title-bar
 buttons with, which takes no alpha - and only the two borders and two accent
 tints may be translucent; the palette hues are opaque like the text. A wrong
@@ -152,51 +179,66 @@ from the same resolved theme on every change (`main/chrome.ts`).
 
 ## 2. Type
 
-Inter for the interface; for machine data, Cascadia Mono where it is
-installed, then SF Mono and Menlo on a Mac, which has none - the one stack
-`'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace` in
-`--font-mono`, the terminal and plugin pages alike. Base size 13px. Numerals are tabular wherever a number can change.
+Geist for the interface and Geist Mono for machine data, both bundled
+(`packages/ui/src/fonts`) and served to plugin pages. Behind them stand the
+system's own. The terminal keeps `'Cascadia Mono', 'SF Mono', Menlo, Consolas,
+ui-monospace, monospace`, or the font the user chose. Numerals are tabular
+wherever a number can change.
 
-- **title** 20-21 / 500 / tracking -1%
-- **heading** 15-17 / 500
-- **body** 13 / 400 / lh 1.5
-- **meta** 11 / 400 / muted
-- **label** 10 / 600 / uppercase / tracking .07em / subtle
-- **mono** 11-11.5 for paths, branches, hashes, costs, sizes
-- **stat** 21-22 / 500 / tabular
+One utility sets size, line, weight and spacing together:
 
-No text heavier than 500 except the ≤11px caps labels (600). Hierarchy is
-size and space, not boldness.
+| Utility | Is | For |
+|---|---|---|
+| `text-page` | 17 / 600 | the title of a page |
+| `text-title` | 15 / 600 | the title of a dialog |
+| `text-heading` | 13.5 / 600 | a section of a page, the sidebar's header |
+| `text-strong` | 13.5 / 500 | the name of a thing: a session, a toast, an empty state |
+| `text-body` | 13 / 400 | body text, a row, a menu item |
+| `text-control` | 13 / 500 | a button, a segment |
+| `text-secondary` | 12.5 / 400 | a row's second line, a hint, a tooltip |
+| `text-label` | 12.5 / 500 | the label over a field, a group's name in a list |
+| `text-meta` | 12 / 400 | a time, a count, the smallest text |
+| `text-code` | 12.5 / 400, line 20 | code, a diff, a path in a field; with `font-mono` |
+
+Only a title or a heading is heavier than 500, and nothing is in capitals.
+Hierarchy is size, tone and space.
 
 Mono is not decoration: if a value is machine data (a path, a branch, a hash,
 a size, a duration, a command), it is mono. If it is a name or a sentence, it
-is Inter.
+is Geist.
 
-## 3. Island anatomy
+## 3. The plane
 
-Everything floats. The window paints the sunken canvas; the sidebar and every
-pane are islands - a surface with a 1px hairline edge - separated by gutters of
-canvas (`gap-gutter` / `pr-gutter` in the shell). Nothing sits bare on the
-canvas except the rail down the left edge and the status bar along the bottom,
-and both are deliberately chrome rather than content: icons and a caption line.
+The window paints the canvas, and the title bar, the rail, the sidebar, the panes
+and the status bar stand on it. One line in `border` parts each from the next:
+the sidebar has one on its right, a divider between panes is one, and a header
+has one under it. A line is never drawn twice, and nothing has one on all four
+sides unless it floats.
 
-**One island per pane, and a pane with sections is still one island.** A header,
-a body and a footer that belong to the same subject are separated by
-`.island-rule`s inside a single surface, not floated as three islands with
-gutters between them: the gutters buy nothing, cost two of them out of the
-reading width, and make the header read as a summary card sitting above some
-other pane's contents.
+**A page draws no box.** The pane it sits in has its place already, so every page
+(a conversation, settings, a project, the browser) is drawn on the plane, edge to
+edge. Its bar is a row under the tab strip with no line of its own; a list beside
+its detail is split by the list's right edge; a long page such as Settings is
+sections, each with its heading, set apart by space or by an `.island-rule`. A
+filled block stays for what is a thing in itself - a theme to pick, a notice -
+never as the way a page groups its parts. `lib/page.ts` holds the bar and the
+list edge.
 
-**A page draws no island at all.** The pane it sits in is already one - its
-hairline, its surface, its tab strip - so every page (a conversation,
-settings, a project, the browser) is drawn on the pane's own surface, edge to
-edge. Its bar is a row under the tab strip with a hairline below it; a list
-beside its detail is split by a hairline on the list's right edge; a long page
-such as Settings or a project is sections under `.island-rule`s, each with its
-caps label, not a card per section. Cards stay for what is a thing in itself - a
-theme to pick, a stat - never as the way a page groups its own parts.
-`lib/page.ts` holds the bar and the list edge. The one page that is still an
-island is the welcome page, because it stands in for a pane when there is none.
+**The panes may stand apart.** With `Space between panes` above 0 the sidebar and
+each pane take a line round them and corners, with canvas between. `<html>` says
+which in `data-panes`, and a component draws the difference with the `joined:` and
+`apart:` variants. Everything inside a pane is the same in both.
+
+**What floats** is a sheet or a popup, and each is one utility:
+
+- `sheet` - a dialog or a palette: `surface`, one line, corners of 18, the shadow,
+  over a scrim of 60% black.
+- `popup` - a menu, a tooltip, a toast, a select's open list: `surface-raised`, one
+  line, corners of 14, the shadow. In the browser's menu layer, which is no larger
+  than the menu, it has no shadow (`LAYER_FRAME`).
+
+Both set the ground for whatever is in them, so `bg-surface` and a field are right
+there without being told.
 
 ### Shape
 
@@ -204,46 +246,46 @@ Three settings, all custom properties on `<html>` that `applyShape` writes, so
 every gutter, corner and dense row in the app moves with them and nothing has
 to be told:
 
-- **Gap** (`paneGap`, 2-12px, default **6**) - `--floti-gap`, the
-  `gutter` spacing token. A divider handle *is* the gutter it sits in (its row
-  is `h-gutter` / `w-gutter`) and keeps an 8px hit target through a `::before`
+- **Gap** (`paneGap`, 0-12px, default **0**) - `--floti-gap`, the
+  `gutter` spacing token. A divider keeps an 8px hit target through a `::before`
   whatever the gap is.
-- **Corner radius** (`cornerRadius`, 0-8px, default **3**) - `--floti-radius`.
-  It is one knob, not five, because the relation is fixed:
+- **Corner radius** (`cornerRadius`, 0-8px, default **8**) - `--floti-radius`.
+  It is one knob, and every corner is a share of it, so that at 0 all are square:
 
-  - `rounded-island` = radius - panes on the canvas
-  - `rounded-raised` = radius - cards, code wells, list rows, segments and tabs
-    *inside* an island (`bg-surface-raised` for cards)
-  - `rounded-well` = radius + 1 - inputs, filter fields, buttons and popups,
-    so a control reads as a separate thing from the panel it sits in
-  - Tailwind's own `rounded`, `rounded-sm` to `rounded-xl` are folded onto
-    radius + 1, and `rounded-xs` onto radius - 1, so a `rounded-md` written
-    tomorrow follows the setting instead of escaping it
-  - `rounded-full` - pills, tags and swatches
+  | Utility | Share | At 8 | For |
+  |---|---|---|---|
+  | `rounded-mark` | 0.5 | 4 | a checkbox |
+  | `rounded-small` | 0.75 | 6 | the smallest button, inside a row |
+  | `rounded-raised` | 1 | 8 | a small button, a line of a tree, a menu item |
+  | `rounded-well` | 1.125 | 9 | a button, a segment, an icon button |
+  | `rounded-field` | 1.25 | 10 | a field, a session's row, a notice in a page |
+  | `rounded-popup` | 1.75 | 14 | `popup` |
+  | `rounded-sheet` | 2.25 | 18 | `sheet` |
+  | `rounded-island` | 1.25, and 0 with no gap | 0 | a pane and the sidebar |
+
+  Tailwind's own `rounded` and `rounded-xs` to `rounded-xl` are folded onto the
+  same shares. `rounded-full` is for a mark, a swatch and a switch.
 
   A literal radius (`rounded-[5px]`) is a corner the setting cannot reach and
   is not used.
 
   The window's own corner is Windows 11's to draw, and DWM offers square, 4px
-  and 8px and nothing between. Floti asks for 4px (`main/corners.ts`), which is
-  the default `rounded-well`, and it does not follow the setting. The window's
+  and 8px and nothing between. Floti asks for 4px (`main/corners.ts`), and it does
+  not follow the setting. The window's
   1px edge is the theme's `border` composited over `bg` (`main/chrome.ts`), so
   it is a hairline like every other rather than the OS accent colour.
 - **Density** (`comfortable` / `compact`) - `--floti-row-y` (a list row's
   vertical padding, `py-row`: 6px / 3px), `--floti-line` (one line of the
-  sidebar tree, `h-line`: 26px / 22px) and `--floti-strip` (a pane's tab strip,
-  `h-strip`: 36px / 32px). Text size and controls' own padding never change
+  sidebar tree, `h-line`: 30px / 26px) and `--floti-strip` (a pane's header, with
+  its tabs in it, `h-strip`: 44px / 36px). Text size and controls' own padding never change
   with it; density is how tightly the repeated things pack, not a zoom.
 
-**No stacked shadows.** Elevation is an edge plus the canvas behind it - which
-in Graphite is a lighter frame rather than a darker one, and the rule holds
-either way. The one exception is modals: `rounded-xl border-border-strong
-shadow-panel` over a dimmed backdrop.
+**One shadow**, `--floti-shadow`, on what floats. Nothing on the plane has one.
 
 **`Overlay` is the one owner of that treatment.** The scrim, the centring, the
-z-index, the island and its shadow, and Escape-to-dismiss all live in
+z-index, the sheet, and Escape-to-dismiss all live in
 `packages/ui/src/components/Overlay.tsx`, and every dialog routes through it -
-a call site says how wide its island is, and a palette says `align="top"`,
+a call site says how wide its sheet is, and a palette says `align="top"`,
 and nothing else. This is the only
 place in `packages/ui` or the renderer allowed to write `fixed inset-0`;
 **`no-raw-overlay`** in `eslint.config.js` refuses it everywhere else, and
@@ -268,18 +310,14 @@ the question but the user owns the answer, main pushes the question to the
 renderer and waits (`session:confirm`). The native box stays as the fallback
 for when there is no window to ask, because a Floti that cannot be quit is worse
 than an unbranded dialog. A destructive confirmation focuses **Cancel**, and
-its accepting button carries `border-danger/50 text-danger` with a
-`bg-danger/10` hover - never a solid fill, same rule the accent follows. A
+its accepting button is the danger button. A
 confirmation whose answer ends nothing (a host restart that hands every
 session over) still focuses **Cancel**, and its accepting button is the
-primary button. The
+main button. The
 **Cancel** button takes its focus ring on plain `:focus` rather than the global
 `:focus-visible`: focus is placed there by script when the dialog opens,
 Chromium does not count that as visible focus, and a default action nothing
 marks is a default action nobody can see.
-
-Dividers inside an island fade to transparent at their ends - use the
-`.island-rule` class, not `border-b`.
 
 ## 4. Controls
 
@@ -292,49 +330,63 @@ call site's to remember:
   rule in `theme.css` keyed on what a thing *is*: a button, a link, a select, a
   summary, a checkbox and its label. Disabled ones keep the arrow. This reverses
   the older rule, which was that nothing had a pointer at all.
-- It **changes appearance under the pointer**. Which property is the recipe's
-  business - a fill for a row or a button, a border for a field, a text tone for
-  a ghost - but *something* must move, and something visible: `bg-hover` on top
-  of `surface-raised` is a measurable change nobody can see, which is why the
-  chosen segment below hovers to `active` instead.
+- It **changes appearance under the pointer**: it takes a fill, or the next one
+  up if it has one. A field takes a line.
 
 Tailwind v4 gates `hover:` behind `@media (hover: hover)`, and on a machine
 reporting no fine pointer that killed **every** hover state in the app at once,
 silently, with the tokens resolving and the classes present. `theme.css`
 overrides the gate; keep it.
 
-- **Primary button**: outlined in the accent, never solid-filled.
-  `rounded-well border border-accent text-accent-text hover:bg-accent-soft`.
-  Disabled keeps the outline at reduced opacity; it never swaps to a grey fill.
-- **Secondary button**: `rounded-well border border-border-strong text-fg hover:bg-hover`.
-- **Ghost button**: no border, `text-fg-muted hover:bg-hover hover:text-fg`.
-- **Danger button**: outlined `border-danger/45 text-danger`.
-- **Input / filter**: sunken well - `rounded-well border-border bg-surface-sunken`,
-  hover strengthens the hairline to `border-border-strong`, focus swaps it to
-  the accent. That border *is* the focus indicator, so a field takes **no**
-  offset ring - the two together read as two rings around one input. Set
-  globally in `theme.css`, not per component. Focus ring everywhere else is 2px
-  accent at 2px offset (global `:focus-visible`); checkboxes and radios keep it,
-  having no border to move.
+**Which component.** All are exported from `@floti/ui`. A view draws one of these
+rather than its own; where it must draw its own element, the class in brackets is
+the same look.
 
-  The hover is on the **border and never the fill**, and that is not a
-  preference. A select's dropped-open list is an OS window that reads the
-  control's own `background-color`; a fill that changes under the pointer is a
-  fill the platform can catch mid-change and paint the listbox with.
-- **Segmented control**: a sunken well (`rounded-well border-border
-  bg-surface-sunken p-0.5`) whose chosen segment lifts to
-  `bg-surface-raised ring-1 ring-border-strong` at `rounded-raised`. For a
-  choice of two to four; past that it is a select.
+| Control | Component | When |
+|---|---|---|
+| Main button | `Button kind="main"` | the one thing to do here; at most one in view |
+| Ordinary button | `Button` (`buttonClass`) | any other action that stands on its own |
+| Quiet button | `Button kind="quiet"` | an action in a bar or beside others; only its label at rest |
+| Danger button | `Button kind="danger"` | what cannot be taken back, and only in the dialog or place that does it |
+| Danger in a row | `Button kind="quiet-danger"` | Stop, Remove: no fill at rest |
+| Small button | `size="sm"`, `size="xs"` | `sm` in a list or a toast; `xs` in a bar and in a header over a terminal |
+| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a strip, `row` in a row or a bar, `xs` in a tree, `tab` to close a tab; `aria-pressed` for a toggle, `open` while its menu is up |
+| Choice of two to four | `Segmented` (`SEGMENT_ON`, `SEGMENT_OFF`) | all the answers fit side by side |
+| Choice of more | `Select` in Settings, `Picker` elsewhere, `Menu` where the list leaves its pane | one of a list |
+| On or off, at once | `Switch` | a setting that takes effect as it is pressed |
+| On or off, with others | `Checkbox`, `CheckRow` | a set of ticks, or an answer sent with a form |
+| A line of text | `TextInput` in a `Field` (`FIELD`, `FIELD_LABEL`) | with its label over it, and its hint or error under it |
+| Find or filter | `Search` | the glass, the words, a count, the cross that empties it |
+| A small number | `Stepper`; `NumberField` for a large one | |
+| A row that opens or chooses | `ListRow` (`rowClass`) | `list` for a session or a result, `line` in a tree, `menu` in a popup; `rowFill` gives the fills alone, to a row that lays itself out |
+| The name of a group of rows | `SectionLabel` | with its count, and an arrow where it folds |
+| One fact about what is under it | `NoticeBar` | across the top of the window or a pane, with what to do about it |
+| A session's state | `StateMark` | wherever a session is named (§5, "The session's state") |
+| A host's connection | `HostMark` | beside the host's name |
+| A menu | `Menu` | commands, or a choice, from a control or a right-click |
+| A few words about a control | `title`; `Tooltip` | `Tooltip` where there is a shortcut or a second line to draw |
+| A dialog | `Overlay` with `DialogHeader`, `DialogFooter`, `DialogProblem` | a question, a form |
+| Nothing to show | `EmptyState` | a page or a list with nothing in it |
 
-  The chosen segment hovers to `bg-active`, not to `bg-hover` like everything
-  else, and this is the one place the ramp is skipped deliberately: the segment
-  rests on `surface-raised`, and `hover` sits six points from it across the
-  whole channel in Nocturne. `active` is one clear step above where the segment
-  actually is. The class lives in `ui/src/lib/segmented.ts` as `SEGMENT_ON`,
-  because the string was copy-pasted at nine call sites and the tone is the part
-  that must not drift; the *unchosen* tone stays per-site, since icons sit at
-  `fg-subtle` and words at `fg-muted`.
-- **Select**: a native `<select>` in the input's sunken-well shape, with
+- **Button**: 30 high, 13 / 500, corners `rounded-well`; small, 28 and
+  `rounded-raised`, or 24 and `rounded-small`. A fill and no outline: main has `main`, ordinary and danger
+  `fill`, the two quiet ones none. Danger is lettered in `danger`. Disabled is `fill-faint`
+  with `text-off`, whichever it was.
+- **Icon button**: 32, 28, 24, 20 or 18 square, its icon 16 in the two largest, 14 in 24, 12 below,
+  `fg-muted` and `fg` under the pointer.
+- **Icons** are one set (`icons.tsx`), a line of 1.5px with round ends at every
+  size they are drawn from 14 up.
+- **Field**: a fill and no outline, 34 high, 30 in a row of settings, corners
+  `rounded-field`. Under the pointer it takes a line in `border`, written in a line
+  of 1.5 in the accent, and refused one in `danger`. That line *is* the focus
+  indicator, so a field takes **no** offset ring. Everywhere else the ring is 2px
+  accent at 2px offset (global `:focus-visible`).
+
+  Its fill never changes under the pointer: a select's dropped-open list may be
+  the platform's, which reads the control's own `background-color`.
+- **Segmented control**: 32 high, a segment 28. Only the chosen one has a fill, and
+  nothing goes round the set; `size="sm"` is 24, for a bar. One stop for Tab, and the arrows choose.
+- **Select**: a native `<select>` in the field's shape, with
   `appearance-none` and the app's own `CaretIcon` rotated 90°. Native and not
   a listbox of our own so that a driver can set it through
   `HTMLSelectElement.prototype.value`, which a div cannot be. **The platform
@@ -349,9 +401,9 @@ overrides the gate; keep it.
   list was an OS window that only the control's own fill reached: Chromium
   painted it white with the page's light text on the rows, and the highlighted
   row in the Windows selection colour. Now it is `surface-raised` behind a
-  `border-strong` edge, rows `hover` under the pointer and `accent-soft` for the
-  chosen one, no tick. An option may be two lines, its name over a 10.5px
-  `fg-subtle` line saying what it is (the Role picker's roles): the closed
+  `border` edge, rows `fill` under the pointer and `accent-soft` for the
+  chosen one, no tick. An option may be two lines, its name over a 12px
+  `fg-muted` line saying what it is (the Role picker's roles): the closed
   control shows the name alone, from the option's `label`. A disabled option
   says why on that second line, and an `<hr>` sets apart a group, such as the
   role files that cannot be loaded, whose second line is `danger`. The list is DOM in the top layer, so it no longer paints
@@ -360,10 +412,8 @@ overrides the gate; keep it.
   whose list crosses the sidebar's edge, is a `Menu` instead (below).
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
   pointer - the Files view's project picker, the rail's right-click, a pane's
-  `+`. The popup recipe: `surface-raised`, a `border-strong` edge,
-  `rounded-well`, no shadow,
-  4px of padding; rows 28px, 12px text, `hover` under the pointer or the keys,
-  a tick column only where something is ticked. Arrows, Home and End,
+  `+`. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
+  pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,
   type-ahead, Enter, Escape; focus moves in once it is placed and goes back to
   the control that opened it. **It is an overlay while open** (`lib/overlay.ts`),
   so a browser tab's native view stands down for it as it does for a dialog -
@@ -373,28 +423,29 @@ overrides the gate; keep it.
   menus (More, Share) are the exception: drawn in the browser's menu layer,
   over the live page, with the same recipe and placement and no still
   ([ARCHITECTURE.md](ARCHITECTURE.md#browser-pane)).
-- **Stepper**: a segmented-control shell holding − and + buttons either side of
+- **Stepper**: − and + buttons either side of
   a tabular mono readout. For a small bounded integer someone nudges while
   watching the result - a terminal's point size, not a scrollback of 25,000.
   It cannot produce a value out of range, so the control and the validator
   never have to disagree.
 - **Checkbox**: solid accent with an `accent-fg` check; unchecked is a 1.5px
   `fg-subtle` outline.
-- **Tags / badges**: pills - hairline `border-strong` outline for neutral
-  ones, `bg-accent-soft text-accent-text` for scope/kind badges. No borders on
-  chips at row density; tone carries them (see `Chip`).
-- **Palette tag**: the accent tag's shape in a palette hue - the hue's tint
+- **Switch**: 34 by 20. On, the track is the accent and the knob `accent-fg`; off,
+  `fill-strong` and `fg-muted`.
+- **Tags and counts** are text in `fg-subtle` with no pill; a tone carries what
+  they say (see `Chip`). An agent's tag is `AgentTag`, `text-off` once the agent is
+  gone.
+- **Section label** (`SectionLabel`): `text-label` in `fg-muted`, its count in
+  `fg-subtle`, never in capitals.
+- **Notice bar** (`NoticeBar`): 36 high, a mark, the words on one line, one action
+  and a cross. A line below it and no ground of its own.
+- **Palette tag**: a pill in a palette hue - the hue's tint
   behind the hue's text, no border (`paletteTagClass` in `ui/lib/hues.ts`:
   10% on a light theme, 14% on a dark one, the weights the floors are measured
   at). A note's frontmatter tags are palette tags, each in the hue of its text.
-- **State chip**: one pill saying what something *is* rather than what it has.
-  A hairline outline in a semantic tone at 40% alpha with the tone's own text
-  colour, never a fill. This is the one pill that is allowed a coloured border,
-  because it is the only place a single word carries the whole status of the
-  thing on screen; everything else at that density stays borderless. It is
-  never a solid badge, for the reason the accent never floods: a filled badge is
-  the loudest object on the pane and a state is not the loudest fact about the
-  thing it describes.
+- **State chip**: one word saying what something *is* rather than what it has, in
+  the tone of its state, with its mark before it where it has one. Never a solid
+  badge: a state is not the loudest fact about the thing it describes.
 
 ## 4b. Words
 
@@ -432,9 +483,8 @@ screen. What agents read is written for them and is not held to this.
 ## 5. Patterns
 
 - **List rows**: two lines - name above, machine data below, counts pinned
-  right. Selection is `bg-accent-soft` plus a 2px accent bar down the left
-  edge (absolutely positioned, `rounded-full`), never a solid fill. Hover is
-  `bg-hover`. Row radius is `rounded-well`.
+  right. The chosen one has the chosen fill and no other mark; under the pointer
+  a row has `fill-faint`. `ListRow` draws it.
 
   **A row has no third line.** Everything that wanted one has been a fact
   *about* the row, which belongs on the pane it opens.
@@ -494,59 +544,46 @@ screen. What agents read is written for them and is not held to this.
   starting at the line column, which is what makes them read as a break in the
   file rather than as another line of it. Lines **wrap**; a horizontal scrollbar
   per file turns reading a diff into operating one.
-- **Pane tabs**: one-line pills in a strip *inside* the pane's island, above a
-  hairline. A pill is `rounded-raised`, `h-strip` less 10px, 12.5px text, a
-  state dot or a kind icon, the title, and a close button that shows on the
-  front tab (at 60%) and on hover. The front tab of the **focused** pane is
-  filled `active`; the front tab of every other pane is filled `hover`; the
-  rest are bare `fg-muted` text that takes `hover` under the pointer. So with
-  several panes on screen, which one the keyboard means is visible without
-  reading.
-
-  They were folder tabs once - the active one lifting into the pane below it,
-  borders on three sides and a 1px overlap - and that only works while the
-  strip sits *on the canvas* above one pane. With panes side by side, each an
-  island, the strip is a row of its pane, and a tab that joined it would join
-  nothing.
-  It is also what made every tab one line: a folder tab carried what its pane
-  did not show on a second line, and the **crumb row** below now says it with
-  the pane's whole width.
+- **Pane tabs**: one line each, in the strip across the pane's top, with no line
+  under the strip. A tab is 28px high, `rounded-well`, `text-label`: a
+  state mark or a kind icon, the title, and a close button that shows on the
+  front tab (at 60%) and on hover. The front tab of the **focused** pane has
+  the chosen fill; the front tab of every other pane has `fill-faint`; the
+  rest are only their names in `fg-muted`, with `fill-faint` under the pointer.
+  So with several panes on screen, which one the keyboard means is visible
+  without reading.
 
   One word may follow the title, muted (`badge`): the session that opened a
   browser tab, because a tab Claude opened and one you opened are otherwise
   identical in the strip - or "shared", for a page of yours a session may
-  drive. The page itself says which session can drive it in a 30px
-  `accent-soft` note above it, `accent-text`, with a secondary "Stop sharing"
+  drive. The page itself says which session can drive it in a
+  notice bar above it, with "Stop sharing"
   when the user shared it. A child session's tab (started by another session)
   carries the same word: the name of the session that started it, which also
   ends the tab's accessible name ("reviewer, working, started by
   api-refactor"), because the badge is drawn and not read. A command
-  child's tab has the 12px terminal glyph in place of the dot, in the family
+  child's tab has the 12px terminal glyph in place of the mark, in the family
   header's tones (`commandTone`), and says "running", "exited <code>" or "stopped" to a
   screen reader. A strip with no tabs and no actions is **not drawn**.
-- **The crumb row**: under a session's tab, 26px of mono `fg-subtle` naming
+- **The crumb row**: under a session's tab, 28px of mono `fg-subtle` naming
   where it is - project `›` branch `·` profile - and, at the right in Inter,
   what it is doing and for how long, in its state's tone ("Working · 4m" in
-  `accent-text`, "Needs you · 2m" in `warn`, "Idle · 1m" in `success`, as the
-  family header says it). It is the branch's home now that
+  `success`, "Needs you · 2m" in `warn`, "Idle · 1m" in `fg-subtle`). It is the branch's home now that
   tabs are one line: two sessions on one project are told apart here, with the
   room to say the branch in full. A page's tab has no crumb - the page's own
   header names what it is about. A child's own tab (started by another
   session with the host's agent tools) begins its crumb, before the place, with
   its tag and a `for <parent>` link: the tag of a command child reads
-  "command" in `fg-muted` on a 1px `border-strong` ring with no fill (as the
-  family header's; the ring is an inset shadow, so the pill is 16px tall with
-  7px of padding), an agent child's names its agent in `accent-text` on
-  `accent-soft`, and a child started as no agent has no tag. The link is Inter 11px
+  "command", an agent child's names its agent, both in `fg-subtle` with no
+  pill, and a child started as no agent has no tag. The link is `text-meta` in
   `fg-muted`, `fg` and underlined on hover, with the page's focus ring;
-  pressing it brings the parent's tab forward or opens one. The row's gap is
-  8px and the link sits 3px nearer the tag. Where the window
+  pressing it brings the parent's tab forward or opens one. Where the window
   does not list the parent, "for <parent>" is plain text, not a button. A
   parent shown alone, with no room for its family view, also carries its
   children as chips here (below, "A parent shown alone has its children in its
   crumb").
-- **The session tab's state dot.** A session tab carries a 6px dot in place of
-  a kind icon, and it says two different kinds of thing: what Floti knows about
+- **The session's state.** A session tab carries a 12px mark (`StateMark`) in
+  place of a kind icon, and it says two different kinds of thing: what Floti knows about
   the process, and what the session says about itself. Claude Code publishes its
   own status for every live session, and putting it on the tab is the difference
   between a strip of six tabs and a strip that says which one is waiting on you.
@@ -555,16 +592,22 @@ screen. What agents read is written for them and is not held to this.
   `idle`, blocked is `waiting` (its hint naming a permission prompt, a question
   or a sign-in), and error is `error`.
 
-  | state | tone | what it is |
-  | --- | --- | --- |
-  | `busy` | `accent`, filled | the model is working |
-  | `waiting` | `warn`, filled | blocked on you - a permission prompt, a dialog |
-  | `shell` | `success`, **ring** | handed back, a background task still running |
-  | `idle` | `success`, filled | handed back, nothing running |
-  | `running` | `success`, filled | alive, and not saying anything |
-  | `ended` | `fg-subtle` | exited cleanly |
-  | `failed` | `danger` | exited with a code |
-  | `error` | `danger`, filled | running, and its program reports an error |
+  | state | mark | tone | what it is |
+  | --- | --- | --- | --- |
+  | `busy` | open ring | `success` | the model is working |
+  | `waiting` | filled disc | `warn` | blocked on you - a permission prompt, a dialog |
+  | `shell` | open ring | `fg-subtle` | handed back, a background task still running |
+  | `idle` | thin ring | `fg-subtle` | handed back, nothing running |
+  | `running` | thin ring | `fg-subtle` | alive, and not saying anything |
+  | `ended` | tick | `fg-muted` | exited cleanly |
+  | `failed` | cross | `danger` | exited with a code |
+  | `error` | cross | `danger` | running, and its program reports an error |
+  | `lost` | thin ring | `warn` | its host cannot be reached |
+  | not known | dotted ring | `fg-subtle` | the window cannot tell |
+
+  The marks differ in shape as well as in colour, so that colour is never all
+  that says it, and they do not move. `SESSION_STATE_DOT` is as much of a mark as
+  one element's own box can draw.
 
   `error` and `failed` share `danger` because both are something gone wrong, and
   differ in what the session still is: `failed` has exited with a code and is
@@ -573,41 +616,29 @@ screen. What agents read is written for them and is not held to this.
   "Exited <code>". Only a program's own report says `error`; Claude Code's
   records never do.
 
-  Four decisions in that table are deliberate and each would be easy to undo by
-  accident.
+  Four decisions in that table are deliberate.
 
-  **`waiting` takes `warn`, and it is the reason the whole thing exists.**
-  Nothing else on a tab was using the system's attention tone, and this is the
-  one state a person needs to be pulled back to. It outranks nothing and is
+  **`waiting` is the only filled mark.** It takes `warn`, the attention tone, and
+  is the one state a person needs to be pulled back to. It outranks nothing and is
   outranked by nothing - a session either is blocked on you or is not.
 
-  **`busy` takes the accent, and a 6px dot is a mark rather than a flood.** It
-  is the tone for the thing the app is currently about. §1's rule bounds the
-  accent to "2px marks, outlines, checkbox fills and text", and a dot the size
-  of a checkbox's tick is on the near side of that line - it is also exactly the
-  area every other state on this tab already fills solid.
-
-  **`shell` is a ring, not a fifth colour.** "Done" and "done but something is
-  still running" are two answers to one question - can I close this tab - so
-  they read as one tone in two weights rather than as two unrelated states.
-  Outline-versus-fill is already this system's way of saying "not the whole
-  thing" (§4, the unchecked checkbox). What it must never do is read as more
-  urgent than `waiting`, which is what a third colour would have done.
+  **An open ring says something runs**: the session itself in `success`, or in
+  `fg-subtle` only what it left running. "Done" and "done but something is still
+  running" are two answers to one question - can I close this tab - so `shell`
+  has the tone of rest and must never read as more urgent than `waiting`.
 
   **`running` and `idle` paint identically, on purpose.** `running` is the state
   for a session that is alive and is saying nothing - the first second of every
   session, a status this build does not recognise, a registry that could not be
-  read. All three are "Floti has nothing to add", and the honest paint for that
-  is what the tab painted before any of this existed. A renamed status in a
-  future CLI therefore degrades to the old behaviour rather than to a guess -
-  the rule every figure Floti shows follows: paint nothing rather than a
-  wrong answer.
+  read. All three are "Floti has nothing to add", so a renamed status in a future
+  CLI degrades to a session at rest rather than to a guess - the rule every figure
+  Floti shows follows: paint nothing rather than a wrong answer.
 
   The session's own sentence for *why* it is waiting goes in the tab's hover
   hint and never on the tab. It is the CLI's string, carried verbatim, and a
   pill is already spoken for by a title.
 
-  **The dot is painted in three places** - the tab, the sidebar tree's session
+  **The mark is painted in three places** - the tab, the sidebar tree's session
   rows and the sessions pane's rows - so the tones live in
   `ui/src/lib/sessionstate.ts` rather than in any one of them. Same rule
   `ROW_SELECTED` and `SEGMENT_ON` follow: the surfaces legitimately differ in
@@ -615,7 +646,7 @@ screen. What agents read is written for them and is not held to this.
 
   **`waiting` is said at the scale of the window too.** A pane holding a session
   that is waiting on you takes a `warn/45` edge instead of its hairline, the
-  rail's Sessions icon wears a 7px `warn` badge, and the status bar's "needs
+  rail's Sessions icon wears an 8px `warn` disc, and the status bar's "needs
   you" is a button that brings the next one forward. Each answers the question
   one level further out than the dot: which pane, whether anything at all, and
   how many.
@@ -687,7 +718,7 @@ screen. What agents read is written for them and is not held to this.
   through by habit. `warn` and not `danger`, because nothing has gone wrong -
   this is the attention tone doing what it does on the `waiting` dot.
 - **Page bars**: a page's own controls sit in one row directly under the tab
-  strip, as tall as the strip, with a hairline below - scope switcher, what is
+  strip, as tall as the strip - scope switcher, what is
   being looked at, counts, the page's controls and a refresh (`PaneHeader`,
   and `PAGE_BAR` for the
   sessions pane). **No mark and no title**: the tab directly
@@ -710,8 +741,8 @@ screen. What agents read is written for them and is not held to this.
   switcher names the scope the path spells out. Nothing that is *only* here is
   ever dropped.
 - **Browser pane**: while the page in front loads, a **loading line** runs
-  along the address bar's bottom hairline: 2px of `accent`, a third of the
-  bar's width, crossing it every 1.2s (`animate-load`), drawn over the hairline
+  along the address bar's bottom edge: 2px of `accent`, a third of the
+  bar's width, crossing it every 1.2s (`animate-load`), drawn over the bar
   so it takes no height and the page never moves. It is indeterminate, because
   Electron says a page is loading and not how far it has got. A 2px line is the
   accent's mark, as the selection bar is, and not a fill: a third of the bar's
@@ -750,26 +781,24 @@ screen. What agents read is written for them and is not held to this.
     program. Tool, command, flag, channel, field, folder and identifier names
     (`floti-agents`, `floti agent`, `agents:list`, `backend:`) keep their
     names: they are interfaces, not words a person reads.
-- **Stat groups**: raised cards, 21px/500 tabular figure over a 10px subtle
-  label.
-- **Status bar**: plain 11px subtle text directly on the canvas, 26px tall. No
-  border and no fill; gaps separate within a group, and a 10px `border-strong`
-  hairline separates the groups, drawn only between groups that are there. On
-  the left, which Floti this is: "Floti 1.2.0", then a build that is not an
-  ordinary install (a hairline chip: `dev`, `dev · live`, `portable`) and a
-  newer release (an offer in `accent` text). The version leads because it is
-  what the bar is read for when something is off. After a hairline come your
-  sessions, each count with its dot ("2 working", "1 needs you" in `warn`, "1
-  in error" in `danger` for a session whose program reports an error, "1
-  running" with a filled `success` dot for a command child whose command still
-  runs, "2 idle" with the idle ring), or "No sessions running", then each host
-  sessions run in behind a hairline of its own. On the right, each plugin's
-  item. The bar names nothing that belongs to one agent: which CLI a session
-  runs, and its version, are in Settings, and a missing CLI is the banner's to
-  say. The scan time is in Settings too: it is a fact about Floti nobody acts
-  on.
-- **Section labels**: the 10px/600 caps label style, everywhere a section
-  needs a name.
+- **Stat groups**: a tabular figure in `text-page` over its label in
+  `text-meta`, `fg-subtle`. No card.
+- **Status bar**: `text-meta` in `fg-muted` straight on the plane, 28px tall,
+  with no line over it and none in it: what belongs together stands together,
+  16px from the next. On the left, which Floti this is: "Floti 1.2.0", then a
+  build that is not an ordinary install (`dev`, `dev · live`, `portable`), both
+  in `fg-subtle`, and a newer release (an offer in `accent-text`). The version
+  leads because it is what the bar is read for when something is off. Then your
+  sessions, each count with its state's mark ("2 working", "1 needs you", "1
+  in error", "1 running" with the command glyph for a command child whose
+  command still runs, "2 idle"), or "No sessions running", then each host
+  sessions run in. On the right, each plugin's item. What can be pressed is
+  only its words, with `fill-faint` under the pointer. The bar names nothing
+  that belongs to one agent: which CLI a session runs, and its version, are in
+  Settings, and a missing CLI is the banner's to say. The scan time is in
+  Settings too: it is a fact about Floti nobody acts on.
+- **Section labels**: `text-heading` over a section of a page, `text-label` in
+  `fg-muted` over a group in a list or a menu.
 - **Launch disclosure**: a control that starts a process gets a sentence
   beside it naming what will run, in 11px `fg-subtle` with the machine parts
   in mono - the program, the working directory, and the argv Floti supplies
@@ -785,8 +814,9 @@ screen. What agents read is written for them and is not held to this.
   it adds.
 - **The new-session launcher** (Ctrl+N, or the sidebar's `+`): a palette, not a
   page. It is an `Overlay` with `align="top"`, so the field stays put while
-  the list under it grows and shrinks, on `surface-raised` with its footer and
-  key strip on `surface`. Four decisions in it:
+  the list under it grows and shrinks. It is one sheet: the field over one line,
+  the list, then the pickers and the sentence under another. The chosen row is
+  the chosen fill and nothing else. Five decisions in it:
 
   - **Six folders, then "keep typing".** A launcher is typed into, and a list
     that never scrolls keeps the field, the folders and the footer in one
@@ -797,7 +827,7 @@ screen. What agents read is written for them and is not held to this.
     could be reached only by arrowing through every other folder, each of which
     would take the section over on the way.
   - **A click highlights; it never starts.** Enter, a double click, or the key
-    strip's Start does. That is the launch-disclosure rule: the sentence for
+    foot's **Start** does, the sheet's one main button. That is the launch-disclosure rule: the sentence for
     the row has to be on screen before the session runs.
   - **The profile follows the folder until it is chosen**, and the model,
     effort and permission mode follow the profile until each is. A folder
@@ -805,7 +835,7 @@ screen. What agents read is written for them and is not held to this.
     or an overlay, the one composing the fewest folders.
   - **The footer's first picker is Role**, at No role every time it opens.
     Picking one fills the pickers nobody touched with the role's model and
-    effort for the program, its permission and its profile, and a 10.5px line
+    effort for the program, its permission and its profile, and a `text-meta` line
     under them says whose they are; each stays the person's to change, and
     picking another role changes only the untouched ones. Model and Effort sit
     beside Permissions for every start. A Program picker is drawn only while
@@ -817,9 +847,8 @@ screen. What agents read is written for them and is not held to this.
     repository the refusal replaces the sentence, in `danger`, and Start is
     off. The key strip's Tab says Role.
 
-  Its key strip is buttons that look like hints - the key in mono, the word
-  beside it - because the strip is the only place a pointer could start a
-  session from.
+  Its foot is the main button at the right, with its key in it, and the other
+  keys as buttons that look like hints: the key in mono, the word beside it.
 - **A pane's `+`** (after the last tab of every strip): a new tab in that pane,
   the way a browser's new-tab button works. It is a `Menu` first - Session,
   Profile session, Role session, Terminal, Browser tab - and each choice replaces it in the same place
@@ -827,13 +856,12 @@ screen. What agents read is written for them and is not held to this.
   and Escape always means "none of this". Whatever it opens lands in the pane
   whose `+` was pressed, focused or not (`placeIn`), and takes its front.
 
-  - **Session** is the launcher as a popover (`NewSessionPopover`): 340px, the
-    popup recipe (`surface-raised`, `border-strong`, `rounded-well`, no shadow),
+  - **Session** is the launcher as a popover (`NewSessionPopover`): 340px, a `popup`
     hanging from the `+`. It is built for the pointer as Ctrl+N's palette is
     for the keys. Folder and Profile are selects, the folder opening on the one
     the pane is about, or else the one worked in last. Under them are the
     launch sentence and the already-running warning, then **Resume…** (the
-    folder's conversations, as a menu) and **Start session**. After a faded
+    folder's conversations, as a menu) and **Start session**, the main button. After a faded
     rule comes **Recent**: the three folders worked in last, each with the
     profile it would start with. The permission mode is the profile's;
     choosing one is what Ctrl+N is for. **Role** sits between Folder and
@@ -854,6 +882,21 @@ screen. What agents read is written for them and is not held to this.
     into the Session popover with that role picked, in the pane's folder. It
     is disabled, saying why, while the host has no roles.
   - **Browser tab** opens an empty page with the caret in its address bar.
+- **A dialog** is one sheet: its icon in `fg-muted` and its title, what it asks,
+  and its foot with one main button at the right and a quiet Cancel before it.
+  Nothing in it is boxed. A choice whose answers need a sentence, or a list to
+  pick one from (a template, a computer, what quitting does), is rows: the
+  chosen one has the chosen fill, with no radio and no edge. A question about
+  ending or deleting something has the danger button in the main one's place and
+  the focus on Cancel. What was refused is said on a tint of `danger` without an
+  edge.
+- **Templates** (`TemplateManager`) is a sheet of two columns, the list and the
+  chosen template, set apart by space. Its sections have headings and no boxes;
+  Save is its main button, and everything else in it is quiet.
+- **A role's page** (`AgentPage`) has a bar with Form and Source as segments and
+  its actions as quiet buttons, and Save at the foot as the main one. The form is
+  fields under their labels. A field the host refused has the `danger` line and
+  its sentence under it.
 - **The restore offer** (after Floti stops without shutting down): a page in a
   tab, not a dialog, opened in front of the focused pane. It is the first thing
   a start after a crash has to say, and somebody may want to look at the rest
@@ -867,23 +910,23 @@ screen. What agents read is written for them and is not held to this.
   primary button counts what it will do.
 
 - **A file tab** (from the Files view or Ctrl+P): read-only, and drawn on the
-  pane itself - no well inside the island - because it is read beside the
+  pane itself, with no field round it, because it is read beside the
   session changing it, and VS Code is one click away to change it. A single
   click opens a **preview** tab, its name in italic, which the next single
   click replaces in place; a double click (on the row or the tab) keeps it, as
   Ctrl+P does. With a session in front of the focused pane the file opens in
   the **other** pane, opening one if there is only one, so the two sit side by
   side. The tab's name is mono 11.5px. The strip ends with **Open in VS Code**
-  as a secondary button - disabled and saying why where VS Code is not
+  as a small quiet button - disabled and saying why where VS Code is not
   installed - then Explorer and copy-path icons, then the pane's own controls.
   The crumb is the path inside the project in mono, the folders giving way
   before the name, and at the right how the file stands against the last
-  commit in `accent-text` beside a 2px accent bar ("2 lines changed since the
+  commit in `fg-muted` beside a 2px `success` bar ("2 lines changed since the
   last commit", short form "2 changed" below 520px of crumb). The lines that
-  differ are marked the way a selected row is: a 2px accent edge where the
-  gutter meets the code, `accent-soft` behind the line, the number in
-  `accent-text`; a removal is a short accent tick across the line boundary. A
-  24px status line at the foot: caret position, language, line endings, Wrap
+  differ are marked as a diff marks them: `success` at 11% behind the line, a
+  2px `success` edge where the gutter meets the code and the number in
+  `success`; a removal is a short `danger` tick across the line boundary. A
+  26px status line at the foot: caret position, language, line endings, Wrap
   (`filesWrap`, so it holds for the next file), and "Read only". A file that is
   gone, binary or past the size ceiling is a centred notice with VS Code and
   Explorer as the way on, never an empty pane.
@@ -901,7 +944,7 @@ screen. What agents read is written for them and is not held to this.
   Edit: an artifact is generated, and its editor is whatever generated it.
 - **Ctrl+P** is the launcher's palette shape: field across the top, rows of
   34px - page icon, the file name, its folder in mono `fg-subtle` - with the
-  letters that matched in `accent-text`, the files opened lately before
+  letters that matched in `accent-text` and the rest of the name in `fg-muted`, the files opened lately before
   anything is typed, and a key strip at the foot saying how many files were
   searched and where the list came from. A **Names / Text** switch sits at the
   field's right; **Ctrl+Shift+F** opens it on Text (or, while a terminal
@@ -913,24 +956,27 @@ screen. What agents read is written for them and is not held to this.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
   screen, taken from a focused terminal as Ctrl+P is. With nothing typed it
   lists the ten sessions worked in last, each a 34px row: the state dot of one
-  running now, its name (the name given by hand, else its agent's title, else
+  running now (`StateMark`), its name (the name given by hand, else its agent's title, else
   its first prompt's line in quotes, muted), the agent tag, its children's
   count, and at the right one lower-case word where one is needed, the folder
   in mono and when. Typed into, it is two lists, **Titles and prompts** and
   **Conversations**, each with its own count in the switch at the field's
   right, Tab between them; a conversation is followed by its matching lines as
   28px rows. A lead's children unfold under it with the Sessions tree's
-  hairline guide. Under the list a preview on `surface` gives the facts in mono
+  hairline guide. Under the list, below a line, a preview gives the facts in mono
   and the sentence saying what Enter runs, so a click only highlights. A count
   that could not be read says Unknown, never 0. A conversation opens read-only
-  in a tab of its own: turns run across the column, the user's tinted with the
-  2px accent edge, tool calls folded to one mono line.
+  in a tab of its own: turns run across the column, the user's on the
+  faint fill, tool calls folded to one mono line. The match it stands at is on
+  the chosen fill.
 
 ## 5b. Shell chrome
 
-- **The frame**, left to right: the **rail** on the canvas, 2px, the
-  **sidebar** island (256px), a gutter, then the **panes**, and a gutter
-  to the window's edge. The title strip above it all, the status bar below.
+- **The frame**, left to right: the **rail**, the **sidebar** (256px), then the
+  **panes**, all on one plane with one line in `border` between the sidebar and
+  the panes and between one pane and the next. The title strip is above it all
+  and the status bar below. With space between panes set, the sidebar and each
+  pane have an edge of their own and the canvas shows between them.
 - **Title bar**: Floti draws its own 36px strip - the accent mark alone, at
   24px, and the drag region. Nothing else lives in it: the theme
   toggle went to Appearance, and Settings to the rail. Each OS puts its window
@@ -947,7 +993,7 @@ screen. What agents read is written for them and is not held to this.
   - **Linux**: the native frame stays, and the strip sits under it as on
     Windows.
 - **The mark** (`FlotiMarkIcon`): the longship in one colour, filled with
-  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd) and in
+  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd), `fg-muted` in
   the New workspace and profile dialogs' headers (16px), `fg-subtle` at 35%
   opacity as the welcome pane's 192px watermark. Never under 16px: below it
   the shields and waves close up. A filled mark in accent is a glyph, not a
@@ -964,27 +1010,26 @@ screen. What agents read is written for them and is not held to this.
   for it. The ship stays the mark inside the app and in the lockup. The
   artwork's colours are not tokens: no component draws in them. The lockup (the mark and the word) heads the README and is not
   used in the app's chrome.
-- **The rail**: 48px of 40px icon buttons on the canvas, `rounded-well`, each
+- **The rail**: 48px of 36px icon buttons, `rounded-field`, each
   a 20px glyph (`RAIL_ICON`) drawn with a stroke thinned to keep the 1.6px line
   of the rest of the chrome - bigger, not bolder. Ordered by how often each is
   reached for rather than by feature - Sessions,
-  Profiles, a hairline, then Files and the browser, and
+  Profiles, a space, then Files and the browser, and
   Settings pinned to the foot. The order is a fact
   about how Floti is used, so it is fixed rather than learned: a rail that
   reordered itself would move under muscle memory.
 
   **A right-click lists every destination with a tick** (a `Menu`), as VS
   Code's activity bar does; unticking one takes it off the rail
-  (`railHidden`), and a group left empty takes its hairline with it. Settings
+  (`railHidden`), and a group left empty takes its space with it. Settings
   is listed ticked and disabled: it is where the rest come back from, and the
   setting's validator refuses it outright. Hiding is not disabling - Ctrl+P,
   Ctrl+N and every other way in still work.
 
   An item is one of two kinds and says "here" differently. A **view** swaps
   what the sidebar shows - Sessions, Profiles, Files, Settings - and is current
-  with `hover` fill and the 2px accent edge a selected sidebar row wears, in the
-  rail's own margin; pressed again, it puts the sidebar away. A **page** opens
-  a tab in the focused pane and is current, with the fill alone, while that tab
+  with the chosen fill; pressed again, it puts the sidebar away. A **page** opens
+  a tab in the focused pane and is current, with `fill-faint`, while that tab
   is in front.
 
   **The rail starts a piece of work; a tab carries it on.** Clicking a tab
@@ -1001,35 +1046,38 @@ screen. What agents read is written for them and is not held to this.
   window, and the view still switches for when it is given back.
 
   **Settings is a view with a page.** The sidebar lists its sections as
-  sidebar rows in two groups, each under a caps label, and the pane shows the
-  one picked - a 17px title, then its groups. **Floti desktop** is this
+  sidebar rows in two groups, each under its label, and the pane shows the
+  one picked: its title in `text-page`, then its groups, each with a
+  `text-heading` and set apart by an `.island-rule`. A setting is a row with its
+  label and hint at the left and its control at the right, with no box and no
+  line between rows. One that is on or off is a `Switch`; a list of things to
+  tick keeps its checkboxes. **Floti desktop** is this
   computer's window and what it keeps: General, Appearance, Terminal,
   Sessions, Browser, Files, Hosts, Devices. **Floti host** is what each host
   keeps and enforces for every session on it, whichever window started it:
-  Programs, Tools, Agents (the limits on sessions that start sessions), Workspace, Plugins, Secrets, Archive, Updates, a
-  hairline above it. While more than one host is connected the Floti host
+  Programs, Tools, Agents (the limits on sessions that start sessions), Workspace, Plugins, Secrets, Archive, Updates. While more than one host is connected the Floti host
   label carries the host switch, which picks for every section in the group;
-  with one, the host's name sits beside the label in 10.5px mono. Desktop
+  with one, the host's name sits beside the label in mono. Desktop
   sections never follow the pick. A host section names its host on the line
   under its title ("On `buildbox`.", the name in mono), and changes save on that host as they are made.
   A picked host that cannot be reached shows its values as Unknown (mono,
   `fg-subtle`, the rows at 60% and in their places) under one notice on
-  `surface-raised` with a `border-strong` edge and a `danger` warning glyph,
+  `fill-faint` with a `danger` warning glyph,
   saying that it cannot be reached, with a link to Settings › Hosts - never
   defaults. A section that is one group is that
   group: the title is the page's and its hint is the line under it, with no
-  caps heading of its own. Opening Settings from anywhere opens both.
+  heading of its own. Opening Settings from anywhere opens both.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
   shows one host at a time uses: History, Files, Roles and Settings' Floti
   host group. It is a segmented control while it has at most three hosts and
   they fit where it stands - measured, not counted, so one window changes form
-  as its sidebar narrows. Otherwise it is a button on the sunken well naming
+  as its sidebar narrows. Otherwise it is a button on `fill-faint` naming
   the shown host (mono for a host on another computer, cut with an ellipsis),
-  with its state dot (`success` filled while connected, a `danger` ring while
+  with its state's ring (`success` while connected, `danger` while
   out of reach) and a caret, which opens a `Menu` of every host the window is
   connected to or trying to reach, in Settings › Hosts' order with This PC
-  first: each with its dot and its state on the right (`danger` for out of
+  first: each with its ring and its state on the right (`danger` for out of
   reach), the shown one ticked. A host out of reach can be picked; its surface
   says why it cannot be read.
   The rail sits outside the sidebar's `aside` on purpose: it is a column of
@@ -1037,7 +1085,7 @@ screen. What agents read is written for them and is not held to this.
   would land on it.
 - **Start-up** (`StartupSteps`): from the window's first frame until its
   layout arrives, the panes' place holds one island, as the welcome page is,
-  saying what Floti is doing: a caps label "Starting Floti" over the steps of
+  saying what Floti is doing: the label "Starting Floti" over the steps of
   main's connect to this PC's host (`hostLink:step`). Installing the host and
   connecting are always listed; starting it, or updating it to `<version>`,
   once it is the step. A step done takes a `success` check, the
@@ -1054,7 +1102,7 @@ screen. What agents read is written for them and is not held to this.
   welcome page, which would offer folders the host cannot read. This PC's
   group in the tree says connecting meanwhile, with "Installing the host…" or
   "Starting the host…" under it, and waiting while the host cannot be used.
-- **Panes**: islands split any way across the window, as VS Code splits its
+- **Panes**: the window split any way, as VS Code splits its
   editors - side by side, one above the other, and either inside the other -
   each a tab strip, a crumb row for a session's or a file's tab, and its body.
   Any tab may sit in any pane - a session beside a session, a session beside
@@ -1068,7 +1116,7 @@ screen. What agents read is written for them and is not held to this.
   whose pane has room, takes 55% of it beside its children's cards, each on the
   same ground under a themed header (below, "A session's tab holds its
   children"). A page is drawn on the pane's own surface (§3, "A page draws no
-  island at all").
+  box").
 
   A strip with more tabs than fit scrolls sideways under the wheel, and its
   only sign of that is a 4px thumb along its foot with no arrow buttons -
@@ -1080,17 +1128,18 @@ screen. What agents read is written for them and is not held to this.
   side, the nearest at a corner, and the middle is the rest. A side opens a new
   pane there taking half of this one; the middle moves the tab in, as dropping
   it on the strip does. The **preview** is the part of the pane the tab would
-  take - drawn over the whole pane, strip included, `accent-soft` inside a 1px
-  accent edge at the island's corner, sliding between zones in 100ms - and it
+  take - drawn over the whole pane, strip included, the chosen fill inside a 1px
+  accent edge at `rounded-field`, sliding between zones in 100ms - and it
   is drawn only where the drop would do something: not the middle of the
   tab's own pane, not a side of a pane whose only tab it is, and not a side of
   a pane too small to halve, where the pointer means the middle instead. A
   browser page is a native view over all of this, so it is off the screen for
   the length of the drag, with a still of itself in its place.
 
-  Every divider is the gutter it sits in, with a 3px `border-strong` grip that
-  goes accent on hover - upright between panes side by side, on its side
-  between panes stacked. Dragging one moves only the two panes either side of
+  Every divider is the line between two panes, 1px of its own that nothing
+  painted over a pane covers, with a 9px target; it goes accent under the
+  pointer. Where the panes stand apart it is the gutter, with a 3px
+  `border-strong` grip. Dragging one moves only the two panes either side of
   it, neither below its minimum; double-clicking shares its split evenly. The
   shares are part of the saved layout, written once when the drag ends.
   A **`+`** follows the last tab (§5, "A pane's `+`"). The tabs scroll in a box
@@ -1112,7 +1161,7 @@ screen. What agents read is written for them and is not held to this.
   parent's terminal takes 55% of the pane's long side and its children stand on
   the other 45% on the `surface` ground, in a column on the right of a pane at
   least as wide as it is tall and in a row below the parent in a taller one,
-  a 1px `border-strong` hairline between the two and between the cards. A pane
+  one line in `border` between the two and between the cards. A pane
   without room shows the parent alone, filling the tab. The parent's terminal
   is never rebuilt by any of it, and it keeps 55% while any child is in the
   family, so it does not reflow as cards shrink and swap.
@@ -1121,19 +1170,18 @@ screen. What agents read is written for them and is not held to this.
   on its own fixed ground (`terminal`, §6), padded 8px by 10px, and it is made
   without the keyboard: the parent keeps the caret, and the card's cursor is
   the outline of a terminal without it until its terminal is pressed. The
-  header is 26px on `surface` with a 1px `border` below it, in 11.5px: the
-  state dot (6px, the session dot's colours), the name in weight 500, its agent
-  as a 10px tag in `accent-text` on `accent-soft`, the state and for how long
-  at the right in 10.5px `fg-muted` ("Working · 4m"), then **Open as tab**,
-  **Stop** and **Close** as 10.5px buttons in `border-strong`, Stop in `danger`
-  with a `danger` edge at 45%. Close puts the child away and stops nothing:
+  header is 26px on `surface` with a line below it, in `text-secondary`: the
+  state's mark, the name in weight 500, its agent as a quiet tag, the state and
+  for how long at the right in `text-meta` `fg-muted` ("Working · 4m"), then
+  **Open as tab**, **Stop** and **Close** as quiet buttons, Stop in `danger`.
+  Close puts the child away and stops nothing:
   it keeps running, leaves the family view, its card going to the next child
   that wants one, and is shown by its chip in the crumb and its row in the
-  tree until its peek's **Open** puts it back in its place. A command child (`floti agent run`) has `CommandChildIcon`, 12px, where the dot
+  tree until its peek's **Open** puts it back in its place. A command child (`floti agent run`) has `CommandChildIcon`, 12px, where the mark
   would be, in `success` while it runs, `fg-subtle` once it exited 0 and `danger`
-  for any other code (the dot's tones, `commandTone`), on a card, a shrunk
-  header and an ended header alike; its tag reads "command" in `fg-muted` on a
-  1px `border-strong` ring with no fill, where an agent's names its agent, its
+  for any other code (`commandTone`), on a card, a shrunk
+  header and an ended header alike; its tag reads "command" where an agent's
+  names its agent, its
   running header counts its seconds ("Running · 5s", then "Running · 1m" from
   a minute on), and its ended header reads "exited 0 · 14:52" ("exited <code> · <time>") with
   **Close**; a command the host ended (Stop, its parent, the host) reads
@@ -1142,20 +1190,19 @@ screen. What agents read is written for them and is not held to this.
   is the number the OS reports wrapped to a signed 32-bit value (a crash such
   as 0xC0000005 reads "exited -1073741819"), everywhere the window says it. The
   command's own tab says the same in its ended bar: "Stopped" for one the host
-  ended, in the bar's ended tone (`border-border`, `bg-surface-sunken`,
-  `fg-muted`, an `fg-subtle` dot) and never `danger`, and "Session exited with
+  ended, in the bar's ended tone (`fg-muted`, the ended mark) and never `danger`, and "Session exited with
   code <code>" in `danger` for one that exited on its own with any code but 0.
   Pressing the words shrinks the card; Stop asks first, in the
   window's one question for ending a running session ("*name* is still running
   on *host*. Ending it stops the Claude Code session in *folder*.", End session / Cancel, Cancel focused; the
   folder is set in mono in `fg`). The children that do not fit at 8 rows are **one-line
-  headers** at the end of the column, or under the row: the same 26px with a 1px
-  `border` above, only the dot, name and state, and pressing one shows that
+  headers** at the end of the column, or under the row: the same 26px with a line
+  above, only the mark, name and state, and pressing one shows that
   child and shrinks the last card in its place. Stop turns the card into the
   header of a child that ended, reading "Stopped by you" and the time. A child
   that ended is a header saying how and when ("Stopped by you · 14:52" when
   the user stopped it from this window, "Stopped · 14:52" when its parent or
-  another client did, "Done · 14:52" when it exited by itself) with **Close**, its dot the ended tone; the words open its last
+  another client did, "Done · 14:52" when it exited by itself) with **Close**, its mark the ended one; the words open its last
   screen under the same header, input off and no Open as tab or Stop, and Close
   takes it out of the family view and leaves its row in the tree. A family with
   no card says "Select one above to show it here." in `fg-subtle`,
@@ -1164,11 +1211,9 @@ screen. What agents read is written for them and is not held to this.
   **A child's report is a note under its card's header**, from the child's
   `agents_report` until its next turn starts: "Reported done", "Reported
   stuck" or "Note" in weight 500 and the start of the report on one line, in
-  11.5px `accent-text` on `accent-soft` (`accent-soft-hover` under the pointer),
-  laid directly on the card's ground, with a 2px accent edge and a 1px `border` below, at least 30px high. It is
-  one button: the edge is an inset line on the button itself
-  (`shadow-[inset_2px_0_0_var(--color-accent)]`, no blur and no offset, so it is
-  an edge and not an elevation shadow), and it has no transition. Pressing it
+  `text-secondary` on `fill-faint` (`fill` under the pointer), laid over
+  `surface` because the terminal's ground behind it is dark in every theme,
+  with a line below, at least 30px high. It is one button. Pressing it
   shows all of the report wrapped as one paragraph, with no height limit, and
   pressing it again folds it back to the line; the card's terminal gives up the
   room. A running agent child's card has one while it reports, and so does a
@@ -1181,10 +1226,9 @@ screen. What agents read is written for them and is not held to this.
   island's edge, over its border and the gutter.
 
   **A child that needs a person is in warn wherever it is drawn.** Its row in
-  the Sessions tree has the `warn` dot and says "needs you" in `warn`; its
-  parent's row counts such children in a `warn` pill after its name, kept while
-  the family is folded away; a shrunk header has the `warn` dot (the session
-  dot's colour for waiting) and a chip has its name in `warn`. A card takes a
+  the Sessions tree has the waiting mark and says "needs you" in `warn`; its
+  parent's row counts such children in `warn` after its name, kept while
+  the family is folded away; a shrunk header has the waiting mark and a chip has its name in `warn`. A card takes a
   1px `warn` edge at 55% all round, drawn over its header and terminal
   (`pointer-events: none`, so it takes no press), and that edge is all a shown
   child gets: no toast.
@@ -1210,24 +1254,24 @@ screen. What agents read is written for them and is not held to this.
   the room rule, or a device with the setting off, draws the parent's terminal
   alone, and the crumb holds each child, running or ended, as a chip at the end of the
   row, before the status; a running child closed out of the family view has
-  its chip there whether the view is drawn or not: an 18px pill on `surface-raised`, `fg-muted` Inter
-  11px, with the child's 6px state dot or, for a command, its terminal glyph,
-  and its name. Hover or an open peek takes `active` and `fg`; a child that
+  its chip there whether the view is drawn or not: the child's state mark or,
+  for a command, its terminal glyph, and its name in `text-meta` `fg-muted`,
+  with nothing round them. Under the pointer it has `fill-faint` and `fg`, and
+  `fill` while its peek is open; a child that
   needs a person has its name in `warn`. A chip opens that child's peek under
   itself (`aria-haspopup="dialog"`), so the children are on screen with the
   sidebar closed.
 
   **The peek is a popover for a child with nowhere on screen here**, opened
   from its row in the Sessions tree (beside the row) or from a chip (under it),
-  470px wide on `surface-raised` with a `border-strong` hairline, `rounded-well`
-  and no shadow. Beside a row it sits level with the row's top; under a chip its
+  470px wide, drawn as every `popup` is. Beside a row it sits level with the row's top; under a chip its
   left edge is 8px left of the chip's (and 8px inside the window), 6px below it. It is an overlay (`overlayMounted`), so a browser view stands
   down for it; Escape, the close button and a press outside close it, and
   focus goes back to the row or chip. Top to bottom: the child's mark, name and
-  a state chip in the dot's tone, with the close button at the end; the facts as
+  its state in words in the state's tone, with the close button at the end; the facts as
   mono `fg-muted` 11px rows (an agent's Agent, Folder, Branch and Mode; a
   command's Command in `fg`, Folder, Branch and Runs in, "your shell, pwsh",
-  with no Mode and no report; its glyph and chip tone success while it runs,
+  with no Mode and no report; its glyph and word tone success while it runs,
   `fg-subtle` and neutral once it exited 0, `danger` for any other code); its screen, live and
   read-only through the host's watch-only attach, on the terminal's ground in a
   box that spans the peek's width: the child's whole grid at its own cols and
@@ -1238,49 +1282,45 @@ screen. What agents read is written for them and is not held to this.
   never stretched so the text stays sharp, in a box as high as those rows up to
   its cap (the larger of 150px and what fits in the window under the peek's
   other parts, at most 360px; 150px while there is no screen yet), with no
-  cursor; its last report as the `accent-soft` note
-  with the 2px accent edge, under a "Last report · done" label in 10px small
-  caps at weight 600 (the one text weight past 500, which the frame sets and no
-  other text takes); and the foot: "Open it as a tab to type." in
-  `fg-subtle`, Stop in `danger` (it closes the peek and asks, as stopping any session does), and Open as tab in the accent outline. A running child closed out of its parent's family view also has **Open** after Open as tab, which takes the accent outline while Open as tab goes to `border-strong`: it closes the peek and puts the child back in its card, and the foot reads "Open it to type." Open never gives a child a tab; only Open as tab does. A
-  child that has ended gets a peek too: its chip says how it ended ("stopped", "ended", or "exited 0" for a command), its screen is
+  cursor; its last report on `fill-faint` at
+  `rounded-field`, under a "Last report · done" label in `text-label`; and the foot: "Open it as a tab to type." in
+  `fg-subtle`, Stop in `danger` (it closes the peek and asks, as stopping any session does), and Open as tab as the main button. A running child closed out of its parent's family view also has **Open** after Open as tab, which is the main button while Open as tab is an ordinary one: it closes the peek and puts the child back in its card, and the foot reads "Open it to type." Open never gives a child a tab; only Open as tab does. A
+  child that has ended gets a peek too: its word says how it ended ("stopped", "ended", or "exited 0" for a command), its screen is
   the last one this window received, with "Session ended. No output to show." in its place when it ended before any reached this window, and there is no Stop. The Permissions row says the mode in lower case ("ask first").
 
   **A child that needs a person has a toast, and a window that connects to a
   host has While you were away, which lists the standing notices this device
   has not shown before.** A notice this device was given once, before a
   dropped connection or a restart, is not listed again; it stays in the
-  notices until it is dismissed or its cause goes. Both are cards on
-  `surface-raised` with a `border-strong` hairline, `rounded-well` and no
-  shadow, the toast 330px wide and the list 372px (each no wider than the room left of the panes, less the 8px inset and the 4px gutter, so a narrow sidebar
+  notices until it is dismissed or its cause goes. Both are drawn as every
+  `popup` is, the toast 330px wide and the list 372px (each no wider than the room left of the panes, less the 8px inset and the 4px gutter, so a narrow sidebar
   makes them narrower and not cut off), drawn in one stack at the window's left edge, 8px in and
   just above the status bar, over the rail and the sidebar. That is where no
   browser view reaches, so they are not overlays and do not stand the page down;
   with the sidebar hidden the stack is over the panes and does stand it down.
   The stack is not drawn while a peek or a question is up, and comes back when
   it closes.
-  The toast has a 6px `warn` dot, "worker-2 needs you" in 12.5px Inter 500, a
+  The toast has the waiting mark, "worker-2 needs you" in `text-strong`, a
   close button at the end, a `fg-muted` 12px sentence (what it waits on and
   who started it), and Show (a child in a shrunk header) or Preview (a child with
-  nowhere on screen) beside Open as tab in the accent outline. A child shown as
+  nowhere on screen) beside Open as tab, its main button. A child shown as
   a card gets no toast: its warn edge says it. While you were away on the
-  host's name has its close button in the header and a hairline-topped row for
-  each notice: a `warn` dot (`danger` for an error), what it is about in 12.5px
-  `fg` (for an error, what happened: "worker-2 ended in error", "worker-2
-  couldn’t start" or "worker-2 reported an error"), the sentence in 11.5px `fg-muted`, and Preview and Open as tab for a child that
+  host's name has its close button in the header and a row for
+  each notice: the waiting mark (the error's cross for an error), what it is about in `fg` (for an error, what happened: "worker-2 ended in error", "worker-2
+  couldn’t start" or "worker-2 reported an error"), the sentence in `fg-muted`, and Preview and Open as tab for a child that
   needs you or Dismiss for a refused start or an error. Its close button closes
   it in this window only. The frames draw the stack at the right edge; here it is
   at the left so that it cannot sit under a browser view. Each away row reads
   "Waiting on a permission prompt since 03:12. Started by api-refactor."
 
   **A refused start leaves a one-line notice under the parent's children in the
-  Sessions tree.** It sits at the children's indent on `surface-sunken` with a
-  `border` hairline and `rounded-well`, 11.5px `fg-muted` with "Limit reached."
+  Sessions tree.** It sits at the children's indent on `fill-faint` at
+  `rounded-field`, in `fg-muted` with "Limit reached."
   in `fg`, then one short sentence naming the parent that asked, the time
   and the limit that held ("api-refactor asked for a fifth agent at 14:41. A
   session can run 4 at once."), the host's own longer sentence on hover, and
-  below it the buttons: Allow 16 more (the starts limit only, in the accent
-  outline, for that parent alone), Settings › Agents and a quiet Dismiss.
+  below it the buttons: Allow 16 more (the starts limit only, the main
+  button, for that parent alone), Settings › Agents and a quiet Dismiss.
   Pressing Allow removes the notice and lets the parent start again.
 - **Agent worktrees**: a project page for a folder on this PC lists the
   checkouts Floti made for its agents in a section of its own, under the
@@ -1293,7 +1333,7 @@ screen. What agents read is written for them and is not held to this.
   danger tone under that row, which stays. It is read when the page opens, after
   a removal and when a session in the project starts or ends.
 - **Project shell**: a project page carries a plain shell (PowerShell, cwd at
-  the project) as a terminal island below it. It is furniture, not a session:
+  the project) as a terminal below it. It is furniture, not a session:
   no row, no history, no notification. Each page owns its shell and its
   handle, so two projects' pages in two panes are two shells.
 
@@ -1301,10 +1341,10 @@ screen. What agents read is written for them and is not held to this.
   proportion is the default and the argument for it is a row count: about a
   third gives a tall display the 15 rows PSReadLine needs before it will draw
   its ListView, while a small window keeps most of its height for the project
-  pane. What that never justified was being the only value, so the gutter
-  between the two carries a **drag handle** - the split view's divider recipe
-  rotated, a 3px `border-strong` grip that goes accent on hover, in a full-width
-  row as tall as the gutter with an 8px target. Dragging moves the shell's top edge,
+  pane. What that never justified was being the only value, so the line
+  between the two is a **drag handle** - the split view's divider turned: one
+  `border` line, or a 3px grip in the gutter where the panes stand apart, accent
+  under the pointer, with an 8px target. Dragging moves the shell's top edge,
   double-clicking returns it to the default.
 
   It is bounded at both ends and the two bounds are different in kind. The
@@ -1362,8 +1402,8 @@ screen. What agents read is written for them and is not held to this.
   **Page bars** - because the divider is bounded at 20% of the row, which is
   a pane of about 195px on a 1280px screen and 119px on the narrowest window
   the app will open.
-- **Sidebar**: one island, 256px, showing the view the rail chose. A 38px
-  header names it in 12.5px/500 and carries its few actions as 26px icon
+- **Sidebar**: 256px, showing the view the rail chose. A header as tall as
+  a pane's (`h-strip`) names it in `text-heading` and carries its few actions as 28px icon
   buttons; the view fills the rest. Three views so far:
 
   **Sessions** is the tree, and the window is sessions first because the day
@@ -1393,18 +1433,20 @@ screen. What agents read is written for them and is not held to this.
   repository says it has no changes to mark - neither is drawn as clean.
 
   **Profiles** is the profile list, with Import and New in the header. It is
-  only mounted while it is the view.
+  only mounted while it is the view. A profile is a row of two lines, its name
+  and what it adds, with its workspace at the right in `fg-subtle`; under the
+  pointer its actions take that place. **Roles** is the same rows, with what
+  could not be loaded and what ships with Floti under labels of their own.
 
-  A workspace group's header is a caret, the name in the caps label style but at
-  `fg`, the project count, the template it was built from in mono where the
-  manifest names one, and a running-session count at the right in
-  `accent-text`. Groups are separated by an `.island-rule`, never a border.
+  A workspace group's header is a caret, the name in `text-label` `fg-muted`, the
+  project count, the template it was built from in mono where the manifest names
+  one, and a running-session count at the right, the counts in `fg-subtle`.
+  Groups are separated by 12px of space, never a line.
 
   **Pinned** sits above the first group and holds the projects somebody lifted
   out of their workspaces. It folds away like a group - the same caret in the
-  same column, its projects indented as a group's are - and is otherwise
-  deliberately *not* shaped like one: its label is the 10px caption with a pin
-  before it, at `fg-subtle` where a group header sits at `fg`.
+  same column, its projects indented as a group's are - and its label is a
+  group's with a pin before it.
   **Only projects are pinnable** - a pinned workspace would be very nearly the
   collapse state the group already has. Pins are flat and cross-workspace, so a
   pinned project appears **once**, in the section and never also in its group,
@@ -1416,7 +1458,7 @@ screen. What agents read is written for them and is not held to this.
 
   **Hosts on other computers** each get a group under their own header after
   this PC's, and the list ends with an Add a host line. A host's header is a
-  6px ring dot, the host's name (a remote host's in mono, as machine data),
+  9px ring, the host's name (a remote host's in mono, as machine data),
   and one 11px word at the right saying where the window stands with it. Under
   the header, while the host is not live, one plain line says the same thing,
   all of it in 12px `fg-subtle`, centred, the way "Scanning…" is (the line its
@@ -1468,55 +1510,44 @@ screen. What agents read is written for them and is not held to this.
   rest of what git knows is on the page.
 
   A pinned row whose folder is no longer there keeps its place and says so, in
-  History's own words - the **`folder gone`** badge, the hairline
-  outline pill. It is **not a button**: a pin is a deliberate act and an
+  History's own words - **`folder gone`**, in `text-meta`. It is **not a button**: a pin is a deliberate act and an
   unplugged drive is not a decision to un-pin, but a row that offered a launch
   which would fail is worse than a row that says why it cannot. Its star is the
   one thing left to do to it, so that one is shown outright.
-- **Session rows in the tree**: indented under their project to start beneath
-  its name - the state dot, the session's name, and one short word at the right
-  in 11px: "needs you" in `warn`, how long it has been working ("4m"), "idle",
-  "ended". The name is in `fg-muted`, and in `fg` on hover, for the session in
+- **Session rows in the tree**: one line each, `h-line` high, indented under
+  their project to start beneath its name - the state's mark, the program's, the
+  session's name in `text-body`, and one short word at the right in
+  `text-meta`: "needs you" in `warn`, how long it has been working ("4m"), "idle",
+  "ended". The name is in `text-soft`, and in `fg` on hover, for the session in
   front of the focused pane and for one that needs you; the word is in
-  `fg-subtle` unless it is "needs you", a failure in `danger`, or the focused
-  session's working time in `accent-text`. A child's row keeps these tones: a
-  family is told apart by the guide, never by brighter names. The session in
-  front of the focused pane wears the selected-row
-  recipe with its accent edge, the ones in front of the other panes the
-  `hover` fill - the same split the panes' tab strips make - so the tree and the
-  panes agree about what you are looking at. Pressing one brings its tab
+  `fg-subtle` unless it is "needs you" or a failure in `danger`. The session in
+  front of the focused pane has the chosen fill, the ones in front of the other
+  panes `fill-faint` - the same split the panes' tab strips make - so the tree
+  and the panes agree about what you are looking at. Pressing one brings its tab
   forward wherever it is.
 
   A session somebody started outside Floti is listed under its folder too, its
-  dot dimmed and its word "outside Floti", because it holds a working tree
+  mark dimmed and its word "outside Floti", because it holds a working tree
   exactly as hard as one of Floti's does - the reason the listing is
   machine-wide. It has no tab, so it opens the sessions pane on itself.
 
   **A session another session started sits under that one**, one step in
-  (16px, the distance a session's dot sits from its project's name), whatever
+  (16px), whatever
   folder it runs in, so a family is read in one place and not looked for across
-  the folders it works in. A hairline guide joins the rows: a vertical rule in
-  `border-strong` down the parent's dot, an elbow 7px long into each child's
-  row, and the last child's rule stopping at its elbow. A child that has
-  children of its own wears a caret where its elbow would be, and the rule
-  breaks around it. The guide is the whole of the mark - a child's row is an
-  ordinary session row, with its own dot and word, except that a command a
-  session ran as a child wears a 12px terminal glyph where the dot would be, in
-  `success` while it runs, `fg-subtle` once it has ended and `danger` if it
-  failed. The glyph is `CommandChildIcon`, its own drawing on a 12-unit grid shown
-  at 12px (a screen of 10 x 8.5 units, a 1.25 stroke, a prompt chevron and an
-  underscore), not `TerminalIcon` scaled down. A session row's dot and name are
-  7px apart.
+  the folders it works in. The step is the whole of it: no line joins the rows. A
+  child's row is an ordinary session row, except that a command a session ran as
+  a child has only a 12px terminal glyph, where the program's mark would be so
+  that its name lines up with the others', in `success` while it runs, `fg-subtle` once it has ended and `danger` if it failed. The glyph is
+  `CommandChildIcon`, its own drawing on a 12-unit grid shown at 12px (a screen
+  of 10 x 8.5 units, a 1.25 stroke, a prompt chevron and an underscore), not
+  `TerminalIcon` scaled down.
 
   **A parent folds its children the way a project folds its sessions.** The
-  caret is a `fg-subtle` triangle in 9px type, pointing down while the children
-  show and right while they are folded away, in a 10px column 14px before the
-  dot; the column pushes the parent's dot 3px further in than the dot of a
-  session with nothing to fold. A parent counts the children waiting for you
-  after its name, in a 16px outline pill in `warn`, and says nothing when none
-  is. A fold is absent-means-open, and
-  while the children are folded away the most pressing child's state shows as a
-  6px dot beside the parent's name, in the same order a folded project reads
+  caret stands in the column before the mark, which it does not move. A parent
+  counts the children waiting for you after its name, the waiting mark and the
+  number in `warn`, and says nothing when none is. A fold is absent-means-open,
+  and while the children are folded away the most pressing child's mark stands
+  beside the parent's name, in the same order a folded project reads
   (waiting, error, working, failed, then the rest) - so a folded family still
   says one of its children needs you. A filter that matches a child keeps its
   parent's project and opens the family.
@@ -1551,8 +1582,8 @@ a website inside it.
   is part of the button's accessible name ("Sample, 2"). Never filled - the
   accent does not flood for a plugin either.
 - **A panel** is the sidebar island with the plugin's page as its body. The
-  38px header is Floti's: the panel's title and up to five actions as the
-  standard 26px icon buttons. An action's glyph is named in the manifest from
+  header is Floti's: the panel's title and up to five actions as the
+  standard 28px icon buttons. An action's glyph is named in the manifest from
   Floti's own set (refresh, plus, search, list, settings, external, pin, edit,
   trash, link, eye), so a plugin cannot draw a header that looks unlike every
   other one.
@@ -1563,10 +1594,10 @@ a website inside it.
   `warn`, `danger`), at most 220px and truncated past it, before Floti's own
   items with a divider after the last. Pressing it opens the plugin's panel.
 - **Ctrl+Shift+P** runs a plugin's commands, drawn as Quick Open is so the two
-  read as one family: a 560px raised palette, the field across the top with the
-  command glyph in `accent`, 34px rows of icon, title and - right, in
-  `fg-subtle` - the plugin it belongs to, the chosen row with the selected-row
-  tint and 2px bar, and a key strip at the foot.
+  read as one family: a 560px sheet, the field across the top with the
+  command glyph in `fg-muted`, 34px rows of icon, title and - right, in
+  `fg-subtle` - the plugin it belongs to, the chosen row with the
+  chosen fill, and a key strip at the foot.
 - **A failure says so in the plugin's own place**, never as a toast or a
   dialog. The surface becomes an `EmptyState` on `surface`: the warn glyph,
   "*Plugin* stopped" (its process ended) or "*Plugin* did not load" (it never
@@ -1574,14 +1605,14 @@ a website inside it.
   Every surface of one plugin shares a process, so a crash shows on all of
   them at once. The rest of the window is untouched.
 - **Settings > Plugins** lists every folder added: name, version in mono, the
-  folder in mono `fg-subtle`, and a state chip in outline - "Not loaded" in
+  folder in mono `fg-subtle`, and its state as a word - "Not loaded" in
   `danger`, "Off" neutral. Each plugin is a page of its own in Settings'
   sidebar: what went wrong first as a verdict (an unsupported `apiVersion` is
   said by name there), then its settings form drawn from the manifest's
   schema with Settings' own rows, the secrets it uses, the hosts it may reach
   and the programs and service it runs - all three in mono, because the user
   is being told exactly what this plugin can do - the tools it offers
-  sessions, each name in mono with its description, under one "Allow sessions to use these tools" checkbox, memory and CPU, its log
+  sessions, each name in mono with its description, under one "Allow sessions to use these tools" switch, memory and CPU, its log
   (Floti's own notes in `fg-subtle`, the plugin's lines in `fg`), and turn off,
   reload and remove. **Settings > Secrets** lists every secret by key, with its
   hosts and plugins, and never its value.
@@ -1596,11 +1627,13 @@ twenty-seven roles as `--floti-<role>` (`--floti-surface`, `--floti-fg-muted`,
 `--floti-accent-soft`, ..., and the palette as `--floti-hue-blue` to
 `--floti-hue-violet`), `--floti-radius`, `data-density` and `data-theme`
 for light and dark - and is rewritten in place when the theme changes, so a
-page never reloads for it. The classes are Floti's controls by another name:
+page never reloads for it. The page stands on `--floti-ground`: `bg` on a
+computer, where it is on the plane, and `surface` on a phone, where it is a sheet.
+The classes are Floti's controls by another name:
 
 | class | is |
 |---|---|
-| `.floti-button` | the 28px secondary button; `data-variant="primary"` is the accent outline with `accent-text`, never a fill; `ghost`, `danger` |
+| `.floti-button` | the 28px button in outline; `data-variant="primary"` is the accent outline with `accent-text`, never a fill; `ghost`, `danger` |
 | `.floti-icon-button` | a 24px icon button; `aria-pressed="true"` for a toggle that is on |
 | `.floti-input`, `.floti-select`, `.floti-textarea` | the field well; `aria-invalid="true"` for a field in error |
 | `.floti-list`, `.floti-row` | a list and its rows at the density's height; `aria-selected` or `aria-current` is the selected row's `accent-soft` and 2px bar |
@@ -1613,9 +1646,10 @@ page never reloads for it. The classes are Floti's controls by another name:
 They live in the CSS layer `floti`, ordered `theme, base, floti, components,
 utilities`, so a plugin's own unlayered CSS beats them and a Tailwind page's
 utilities do too. A plugin may style itself however it likes; the primitives
-are how it looks like Floti without trying, and every rule in this file -
-no solid accent fills, no shadows, no weight past 500, mono for machine data -
-is already in them.
+are how it looks like Floti without trying, and the rules of §1 and
+§2 - the accent never floods, mono for machine data - are already in them. The
+desktop serves its typefaces after them (`plugin-runtime/faces.css`), so a page
+that names no font of its own is set in Geist.
 
 **On a phone** the page's `<html>` has `data-touch`, and the same classes take
 a finger's sizes, through variables: controls, rows and a select's options are
@@ -1888,24 +1922,24 @@ control is written; a component gets them through `makeStyles`.
 ## 6. Foreign-ground islands
 
 Two islands host content Floti does not own: the terminal and the embedded
-document/artifact viewer. A QR code's ground is fixed for the same reason. The rule: **the island's chrome is themed; the
-content's ground is its own, fixed in every theme.** A plugin page is not
+document/artifact viewer. A QR code's ground is fixed for the same reason. The rule:
+**the chrome is themed; the content's colours are its own.** A plugin page is not
 foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
 
-- The phone's terminal stands on `terminalLook` (§1): the theme's canvas, its text,
-  cursor and selection, and `#11121A` as below where the theme is light. What
-  programs colour stays as they have it.
-- The desktop's terminal keeps `#11121A` (`bg-terminal`) in every theme - load-bearing
-  for Spike C's color checks. It fills a pane's body edge to edge under the
-  themed strip and crumb, so the seam between the two is the pane's own
-  hairline rather than a tab lifting into the terminal.
-- The **palette** is fixed too, and that is a decision rather than an omission:
-  the 24-bit `THEME` in `renderer/terminal.ts` is asserted pixel-for-pixel by
-  the fidelity checks, so terminal colours are deliberately not a setting.
-  What *is* settable is everything that is not colour - font, size,
-  text smoothing, cursor, scrollback - and the settings pane's preview well paints those on
-  this same fixed ground, in every theme, so the preview is the pane. A
-  theme cannot carry terminal colours for the same reason.
+- The terminal's **ground, text, cursor and selection** follow a dark theme
+  (`terminalLook`): the ground is `bg`, so it meets the pane without a seam, or
+  `surface-sunken` where the terminal's dimmest colour does not hold 2.9:1 on it.
+  Where neither does, and on a light theme, it keeps `#11121A`, which every
+  terminal's colours are made for. `bg-terminal` is whichever is drawn, and it
+  fills a pane's body edge to edge under the strip and crumb. What Floti draws on
+  that ground itself is `text-terminal-fg`, `text-terminal-muted`,
+  `bg-terminal-field` and `border-terminal-line`, which hold in every theme.
+- Its **sixteen colours** are fixed in every theme: `THEME` in
+  `renderer/terminal.ts` is asserted by the fidelity checks, so terminal colours
+  are deliberately not a setting and no theme can carry them. What *is* settable
+  is font, size, text smoothing, cursor and scrollback, and the settings pane's
+  preview well paints those on the terminal's own ground, so the preview is the
+  pane.
 - A **shell pane's header** is themed chrome on that fixed ground: the caps
   label, the running executable in mono at `#9397ab`, and a select in the
   standard shape. Foreign ground governs the content, not the furniture
@@ -1922,30 +1956,32 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
 
 Do:
 
-- One island per pane; nothing bare on the canvas but the rail and the status bar
-- Accent as 2px marks, outlines and text - selection tint is accent-soft
+- One plane, and one line between two things that stand on it
+- One main button in view; every other action ordinary or quiet
+- The shared component of §4 before an element of your own
+- A mark's shape as well as its colour for a state
 - Mono for machine data: paths, branches, hashes, costs, sizes
-- Two-line rows in a pane's list: name above, chips below, counts pinned right
+- Two-line rows in a pane's list: name above, facts below, counts pinned right
 - One line per project and per session in the sidebar tree, so a session sits
   right under the project it runs in
 - One line per tab; what told tabs apart on a second line is on the crumb row
-- Fade long dividers to transparent at their ends (`.island-rule`)
 - Tabular numerals everywhere a number can change
 
 Don't:
 
-- No solid accent fills - not on buttons, not on selections (checkboxes are
-  the one exception)
-- No stacked shadows; elevation is edge + ambient darkness (modals excepted)
+- No outline on a button, a tag or a segmented control
+- No fill on a control at rest that is not main, ordinary, chosen or held
+- No box round a page, a section or a group of settings
+- No accent fill but a switch that is on and a ticked checkbox
+- No shadow on anything but what floats
+- No share of a colour written in a component (`bg-fg/10`): name it in `theme.css`
 - No hand-written backdrop - a modal is `Overlay`, and `no-raw-overlay` says so
-- No pure black or white; every value from the ramps
-- No text weight past 500 (600 only on ≤11px caps labels)
-- No borders on chips at row density - tone carries them
-- No solid status badges - a state chip is a hairline outline in its tone, not
-  a filled badge
-- No theming foreign grounds - the desktop's terminal and embedded documents keep their own
+- No capitals as a style, and no weight past 500 but a title's and a heading's 600
+- No solid status badges
+- No theming what is inside a foreign ground - a program's sixteen colours and an
+  embedded document keep their own
 - No raw hex in components; tokens only
 - No palette hue for a status, a selection or emphasis, and no stored colour
   value for a thing - store the hue's name
-- No literal radius or gutter (`rounded-[5px]`, `gap-2` between islands) -
+- No literal radius or gutter (`rounded-[5px]`, `gap-2` between panes) -
   the shape settings cannot reach a number written at the call site

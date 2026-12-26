@@ -268,19 +268,19 @@ describe('SettingsPane - Sessions: children in their parent’s tab', () => {
   it('keeps the choice, on by default and kept for this device, with no host line', async () => {
     const props = renderPane({ section: 'sessions' })
     const sessions = screen.getByRole('region', { name: 'Sessions' })
-    const tick = within(sessions).getByRole('checkbox', { name: 'Show agents in the tab of the session that started them' }) as HTMLInputElement
-    expect(tick.checked).toBe(true)
+    const tick = within(sessions).getByRole('switch', { name: 'Show agents in the tab of the session that started them' })
+    expect(tick.getAttribute('aria-checked')).toBe('true')
     await userEvent.click(tick)
     expect(props.onShowChildrenInParentTabChange).toHaveBeenCalledWith(false)
-    expect(tick.checked).toBe(false)
+    expect(tick.getAttribute('aria-checked')).toBe('false')
     expect(document.querySelector('[data-settings-host-line]')).toBeNull()
     cleanup()
 
     const off = renderPane({ section: 'sessions', showChildrenInParentTab: false })
-    const offTick = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('checkbox', {
+    const offTick = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('switch', {
       name: 'Show agents in the tab of the session that started them'
-    }) as HTMLInputElement
-    expect(offTick.checked).toBe(false)
+    })
+    expect(offTick.getAttribute('aria-checked')).toBe('false')
     await userEvent.click(offTick)
     expect(off.onShowChildrenInParentTabChange).toHaveBeenCalledWith(true)
   })
@@ -332,7 +332,7 @@ describe('SettingsPane - Sessions: Default program', () => {
     await userEvent.selectOptions(picker, 'Only when it needs me')
     expect(props.onNotifyDefaultChange).toHaveBeenCalledWith('needsMe')
     await userEvent.click(
-      screen.getByRole('checkbox', { name: 'Notify my phone while I use a computer' })
+      screen.getByRole('switch', { name: 'Notify my phone while I use a computer' })
     )
     expect(props.onNotifyFromComputerChange).toHaveBeenCalledWith(true)
   })

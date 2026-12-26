@@ -47,13 +47,13 @@ describe('the crumb of a session that handed control back', () => {
   const now = Date.parse('2026-10-02T12:00:00.000Z')
 
   it('says Idle with how long, as the card’s header does, for ready and for background task still running', () => {
-    expect(crumbStatus(session(), 'idle', now - MINUTE, now)).toEqual({ text: 'Idle · 1m', tone: 'success' })
-    expect(crumbStatus(session(), 'shell', now - MINUTE, now)).toEqual({ text: 'Idle · 1m', tone: 'success' })
+    expect(crumbStatus(session(), 'idle', now - MINUTE, now)).toEqual({ text: 'Idle · 1m', tone: 'subtle' })
+    expect(crumbStatus(session(), 'shell', now - MINUTE, now)).toEqual({ text: 'Idle · 1m', tone: 'subtle' })
     expect(crumbStatus(session(), 'idle', now - 20 * MINUTE, now).text).toBe(childStatus(session(), 'idle', now - 20 * MINUTE, now))
   })
 
   it('says Idle alone where no time is known', () => {
-    expect(crumbStatus(session(), 'idle', null, now)).toEqual({ text: 'Idle', tone: 'success' })
+    expect(crumbStatus(session(), 'idle', null, now)).toEqual({ text: 'Idle', tone: 'subtle' })
     expect(crumbStatus(session(), 'shell', null, now).text).toBe('Idle')
   })
 })
@@ -186,8 +186,8 @@ describe('what the tree row and the crumb say', () => {
     expect(sessionNote('failed', null, now)).toBe('failed')
 
     expect(crumbStatus(session(), 'waiting', now - 4 * MINUTE, now)).toEqual({ text: 'Needs you · 4m', tone: 'warn' })
-    expect(crumbStatus(session(), 'busy', now - 90 * MINUTE, now)).toEqual({ text: 'Working · 1h', tone: 'accent' })
-    expect(crumbStatus(session(), 'idle', null, now)).toEqual({ text: 'Idle', tone: 'success' })
+    expect(crumbStatus(session(), 'busy', now - 90 * MINUTE, now)).toEqual({ text: 'Working · 1h', tone: 'success' })
+    expect(crumbStatus(session(), 'idle', null, now)).toEqual({ text: 'Idle', tone: 'subtle' })
     expect(crumbStatus(session(), 'running', null, now)).toEqual({ text: 'Running', tone: 'subtle' })
     expect(crumbStatus(session(), 'running', now - 4 * MINUTE, now)).toEqual({ text: 'Running · 4m', tone: 'subtle' })
     expect(crumbStatus(session(), 'running', now - 10_000, now)).toEqual({ text: 'Running · 10s', tone: 'subtle' })

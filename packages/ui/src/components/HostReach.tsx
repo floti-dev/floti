@@ -1,7 +1,8 @@
 import { useState, type JSX } from 'react'
 import { REACH_SSH_PORT, settingEntry, settingHint, type AppSettings } from '@floti/core/types'
-import { Checkbox } from './Checkbox'
 import { Action, NumberField, Row, useDraft, Verdict } from './SettingsKit'
+import { Switch } from './Switch'
+import { TextInput } from './Field'
 
 type ReachSettings = Pick<AppSettings, 'reachAnywhere' | 'reachSshPort' | 'reachRelay'>
 
@@ -44,9 +45,9 @@ export function HostReachSettings({ name, reach }: { name: string; reach: HostRe
   return (
     <div data-settings-reach={reach.anywhere ? 'on' : 'off'} className="mt-1">
       <Row label={labelOf('reachAnywhere')} hint={settingHint('reachAnywhere')}>
-        <Checkbox
-          checked={reach.anywhere}
-          onChange={() => write({ reachAnywhere: !reach.anywhere })}
+        <Switch
+          on={reach.anywhere}
+          onChange={(reachAnywhere) => write({ reachAnywhere })}
           label={`${labelOf('reachAnywhere')}, on ${name}`}
         />
       </Row>
@@ -82,7 +83,7 @@ export function HostReachSettings({ name, reach }: { name: string; reach: HostRe
         </>
       )}
       {refused !== null && (
-        <p role="alert" data-settings-reach-refused className="py-1.5 text-[11.5px] leading-[1.5] text-danger">
+        <p role="alert" data-settings-reach-refused className="py-1.5 text-secondary text-danger">
           The change was not saved: {refused}
         </p>
       )}
@@ -106,8 +107,8 @@ function RelayField({
     if (next !== value) onCommit(next)
   }
   return (
-    <input
-      type="text"
+    <TextInput
+      mono
       spellCheck={false}
       aria-label={label}
       placeholder="Public relays"
@@ -119,7 +120,7 @@ function RelayField({
         if (event.key === 'Escape') reset()
       }}
       data-settings-reach-relay
-      className="h-[30px] w-[220px] rounded-well border border-border bg-surface-sunken px-2.5 font-mono text-[11.5px] text-fg select-text placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+      className="h-[30px] w-[220px]"
     />
   )
 }

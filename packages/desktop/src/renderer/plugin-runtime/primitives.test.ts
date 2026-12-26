@@ -50,6 +50,14 @@ describe('floti.css: a tag, chip or dot marked with a palette hue by name', () =
   })
 })
 
+describe('floti.css: what a page stands on', () => {
+  it('is the plane on a computer and the sheet on a phone', () => {
+    expect(rule(':where(body)')).toMatch(/background:\s*var\(--floti-ground\);/)
+    expect(rule(':root')).toMatch(/--floti-ground:\s*var\(--floti-bg\);/)
+    expect(rule(':root[data-touch]')).toMatch(/--floti-ground:\s*var\(--floti-surface\);/)
+  })
+})
+
 describe('floti.css: a page on a phone, where <html> has data-touch', () => {
   /** What a `:root` rule sets a variable to. */
   function size(selector: string, name: string): string | undefined {

@@ -18,18 +18,24 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  border: 1px solid var(--floti-border);
-  border-radius: var(--radius-raised);
-  background: var(--floti-surface-sunken);
+  border-radius: var(--radius-field);
+  background: var(--floti-field);
 }
 
-.floti-editor:focus-within {
-  border-color: var(--floti-accent);
+/* The line of an editor that is refused, drawn over the layers and taking no
+ * room, so nothing under it moves. One that is written in has its text cursor
+ * and no line: it is a whole pane, and a frame round all of it is too loud. */
+.floti-editor::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  pointer-events: none;
 }
 
-.floti-editor[data-editor-invalid='true'],
-.floti-editor[data-editor-invalid='true']:focus-within {
-  border-color: color-mix(in srgb, var(--floti-danger) 50%, transparent);
+.floti-editor[data-editor-invalid='true']::after {
+  box-shadow: inset 0 0 0 1.5px var(--floti-danger);
 }
 
 /*
@@ -37,7 +43,7 @@
  * layers, and each is here rather than in a utility class because the claim is
  * that they are *identical*, not that they are similar.
  *
- * `border: 0` is one of them: the island's hairline is drawn by `.floti-editor`
+ * `border: 0` is one of them: the field's line is drawn by `.floti-editor`
  * above, so no layer has a border to disagree about. A textarea's default 1px
  * inset border would shift the text one pixel down and right of the underlay,
  * which is the classic "the colours are slightly off" report.
@@ -103,7 +109,6 @@
   left: 0;
   width: var(--editor-gutter-width, 3rem);
   overflow: hidden;
-  border-right: 1px solid var(--floti-border);
   /* Nothing here is clickable, and a gutter that ate a click aimed at the
    * first column of a line would be worse than no gutter. */
   pointer-events: none;
@@ -241,7 +246,7 @@
 }
 
 /* Shiki's own background is the theme's, and Floti's chrome is Floti's: the
- * island's fill is `--floti-surface-sunken` and nothing shiki emits may
+ * editor's fill is `--floti-field` and nothing shiki emits may
  * override it. Only the text colours come from the grammar. */
 .floti-editor .shiki,
 .floti-editor .shiki code {
@@ -266,14 +271,14 @@
   background: color-mix(in srgb, var(--floti-accent) 42%, transparent);
 }
 
-/* The line the caret is on. `--floti-hover` is the same wash a list row takes,
+/* The line the caret is on, on the fill a list row takes under the pointer,
  * so the editor reads as part of the app rather than as a widget with its own
  * palette. */
 .floti-editor-caret-line {
   position: absolute;
   left: 0;
   right: 0;
-  background: var(--floti-hover);
+  background: color-mix(in srgb, var(--floti-fg) 5.5%, transparent);
   /* Only while the caret is real. An unfocused editor still knows where the
    * caret was, and a band painted across a box nobody is typing in reads as a
    * selected row rather than as a caret. */
@@ -287,20 +292,20 @@
 /* ---------------------------------------------------------------------------
  * Marked lines: what differs from the last commit, in the file view
  *
- * The accent's two jobs and no more (DESIGN.md): a 2px edge where the gutter
- * meets the code - the same mark a selected row carries - and accent-soft
- * behind the text. Never a solid fill.
+ * As a diff says it (DESIGN.md 5): an added line on `success` at 11%, a 2px mark
+ * where the gutter meets the code and its number in the same tone; a tick in
+ * `danger` where something was removed.
  * ------------------------------------------------------------------------ */
 
 .floti-editor-mark {
   position: absolute;
   right: 0;
   width: 2px;
-  background: var(--floti-accent);
+  background: var(--floti-success);
 }
 
 .floti-editor-number[data-editor-changed='true'] {
-  color: var(--floti-accent-text);
+  color: var(--floti-success);
 }
 
 /* A quiet line: its text in the subtle colour whatever its tokens say, and its
@@ -316,7 +321,7 @@
   position: absolute;
   margin-left: 14px;
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 12px;
   white-space: nowrap;
   color: var(--floti-fg-subtle);
 }
@@ -325,7 +330,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  background: var(--floti-accent-soft);
+  background: var(--color-diff-added);
 }
 
 /* Something removed between two lines: a short tick across the boundary, at
@@ -337,22 +342,23 @@
   height: 2px;
   margin-top: -1px;
   border-radius: 1px;
-  background: var(--floti-accent);
+  background: var(--floti-danger);
 }
 
 /* ---------------------------------------------------------------------------
- * Bare: on a host that is already the island
+ * Bare: on the pane itself
  *
- * The file view's code sits on the pane rather than in a well inside it, so
- * the box gives up its edge, its corner and its fill - and with them the
- * focus edge, which on a box nobody types into would read as an input.
+ * The file view's code sits on the pane rather than in a field inside it, so
+ * the box gives up its corner and its fill - and with them the focus line, which on a box nobody types into would read as an input.
  * ------------------------------------------------------------------------ */
 
-.floti-editor[data-editor-bare='true'],
-.floti-editor[data-editor-bare='true']:focus-within {
-  border: 0;
+.floti-editor[data-editor-bare='true'] {
   border-radius: 0;
   background: transparent;
+}
+
+.floti-editor[data-editor-bare='true']::after {
+  content: none;
 }
 
 /* A read-only box shows where the caret is without a blinking bar in it: the
@@ -378,7 +384,7 @@
   /* The glyphs come from the layer underneath; this element contributes the
    * caret, the selection and the text itself, invisibly. */
   color: transparent;
-  caret-color: var(--floti-fg);
+  caret-color: var(--floti-accent);
   outline: none;
 }
 
@@ -426,11 +432,9 @@
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.25rem 0.375rem;
-  border: 1px solid var(--floti-border-strong);
-  border-radius: var(--radius-well);
-  background: var(--floti-surface-raised);
+  gap: 0.25rem;
+  height: 36px;
+  padding: 0 0.5rem 0 0.75rem;
 }
 
 .floti-editor-find input {
@@ -439,7 +443,7 @@
   border: 0;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--floti-fg);
   outline: none;
 }

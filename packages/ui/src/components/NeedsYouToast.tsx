@@ -1,13 +1,15 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/cn'
+import { buttonClass } from './Button'
+import { iconButtonClass } from './IconButton'
 import { CloseIcon } from './icons'
+import { StateMark } from './StateMark'
 
-/** The button every notice draws: a hairline outline, the accent only on the primary one. */
-export const NOTICE_BUTTON =
-  'rounded-well border px-[9px] py-[3px] text-[11.5px] font-medium whitespace-nowrap transition-colors'
-export const NOTICE_PLAIN = 'border-border-strong text-fg hover:bg-hover'
-export const NOTICE_PRIMARY = 'border-accent text-accent-text hover:bg-accent-soft'
-export const NOTICE_QUIET = 'border-transparent text-fg-muted hover:text-fg'
+/** The button every notice draws: `NOTICE_BUTTON` and one of the three looks. */
+export const NOTICE_BUTTON = 'shrink-0'
+export const NOTICE_PLAIN = buttonClass('plain', 'sm')
+export const NOTICE_PRIMARY = buttonClass('main', 'sm')
+export const NOTICE_QUIET = buttonClass('quiet', 'sm')
 
 export interface NeedsYouToastProps {
   /** The child, as every surface names it. */
@@ -34,22 +36,17 @@ export function NeedsYouToast({ name, detail, action, onOpen, onClose }: NeedsYo
     <div
       role="status"
       data-needs-you-toast={name}
-      className="pointer-events-auto flex w-[330px] max-w-full flex-col gap-1.5 rounded-well border border-border-strong bg-surface-raised px-3 py-[11px]"
+      className="pointer-events-auto flex w-[330px] max-w-full flex-col gap-1.5 popup px-3.5 py-3"
     >
-      <div className="flex items-center gap-2 text-[12.5px] font-medium text-fg">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warn" />
+      <div className="flex items-center gap-2 text-strong text-fg">
+        <StateMark state="waiting" />
         <span className="min-w-0 truncate">{name} needs you</span>
-        <button
-          type="button"
-          aria-label="Close notification"
-          onClick={onClose}
-          className="ml-auto grid size-[22px] shrink-0 place-items-center rounded-well text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CloseIcon width={11} height={11} />
+        <button type="button" aria-label="Close notification" onClick={onClose} className={cn(iconButtonClass('sm'), '-my-1 -mr-1.5 ml-auto')}>
+          <CloseIcon width={12} height={12} />
         </button>
       </div>
-      <p className="m-0 text-[12px] leading-[1.45] text-fg-muted">{detail}</p>
-      <div className="flex gap-1.5">
+      <p className="m-0 text-secondary text-fg-muted">{detail}</p>
+      <div className="mt-1 flex gap-1.5">
         <button
           type="button"
           data-toast-action={action.label}

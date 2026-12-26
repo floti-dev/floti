@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { buttonClass } from './Button'
 import { CaretIcon } from './icons'
 
 export interface PaneBackProps {
@@ -23,7 +24,7 @@ export function PaneBack({ label, onBack }: PaneBackProps): JSX.Element {
         type="button"
         data-pane-back
         onClick={onBack}
-        className="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+        className={buttonClass('quiet', 'sm')}
       >
         <CaretIcon width={9} height={9} className="rotate-180" />
         {label}

@@ -309,8 +309,8 @@ describe('settings over IPC', () => {
         expect(listing?.errors.map((error) => error.file)).toContain('ink.json')
         expect(listing?.themes.map((t) => t.id)).not.toContain('ink')
       }, { timeout: PATIENCE })
-      await vi.waitFor(() => expect(lastTheme()?.applied).toMatchObject({ id: 'nocturne', kind: 'dark', fallback: true }), { timeout: PATIENCE })
-      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#12131f')
+      await vi.waitFor(() => expect(lastTheme()?.applied).toMatchObject({ id: 'floti-black', kind: 'dark', fallback: true }), { timeout: PATIENCE })
+      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#0b0b0b')
     })
 
     it('duplicates a theme into the folder, where it is a new theme at once', async () => {

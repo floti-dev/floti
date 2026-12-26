@@ -1,6 +1,8 @@
 import type { HTMLAttributes, JSX, ReactNode } from 'react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '../lib/cn'
+import { keepTabInside } from '../lib/keepFocus'
 import { overlayMounted } from '../lib/overlay'
 
 export interface OverlayProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'className'> {
@@ -29,12 +31,12 @@ export interface OverlayProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role
 
 /**
  * The one modal overlay: the scrim, the centring, the z-index, the island and
- * its shadow, and Escape.
+ * its shadow, Escape, and Tab, which stays inside it.
  *
  * Four components used to carry a copy of `fixed inset-0 z-50 grid
  * place-items-center bg-black/60 p-6` and a copy of the island beneath it.
  * That is one design-system decision written down four times - DESIGN.md
- * allows a shadow *only* on a modal, and there was no single place that said
+ * allows a shadow *only* on what floats, and there was no single place that said
  * what a modal was, so "a modal" was whatever the last person had pasted.
  *
  * The cost of that only shows up when something outside these components needs
@@ -45,9 +47,10 @@ export interface OverlayProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role
  * component holds it instead - see `lib/overlay.ts` - and `no-raw-overlay` in
  * `eslint.config.js` is what stops a fifth dialog going round it.
  *
- * `fixed`, not `absolute`. The profile editor is mounted inside a pane, and an
- * absolute backdrop would dim the pane while leaving the sidebar lit and
- * clickable - which is not what `aria-modal` promises.
+ * Drawn in the body, not where it is mounted. A dialog belongs to the pane that
+ * opens it, and a pane contains what is `fixed` inside it: the backdrop would
+ * dim that pane and leave the sidebar lit and clickable - which is not what
+ * `aria-modal` promises.
  */
 export function Overlay({
   role = 'dialog',
@@ -71,7 +74,24 @@ export function Overlay({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onDismiss])
 
-  return (
+  // Tab stays in the overlay on top. On the window for the reason Escape is,
+  // and because the focus may still be on the page behind.
+  const islandRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const island = islandRef.current
+    if (island === null) return
+    open.push(island)
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (open.at(-1) === island) keepTabInside(island, event)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      open.splice(open.indexOf(island), 1)
+    }
+  }, [])
+
+  return createPortal(
     <div
       className={cn(SCRIM, PLACEMENT[align])}
       onMouseDown={(event) => {
@@ -80,12 +100,16 @@ export function Overlay({
         if (event.target === event.currentTarget) onDismiss()
       }}
     >
-      <div role={role} aria-modal="true" className={cn(MODAL_ISLAND, className)} {...island}>
+      <div ref={islandRef} role={role} aria-modal="true" className={cn(MODAL_ISLAND, className)} {...island}>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
+
+/** The overlays that are up, the one on top last. */
+const open: HTMLElement[] = []
 
 /**
  * The scrim, and the one place in the app allowed to say `fixed inset-0`.
@@ -103,11 +127,7 @@ const PLACEMENT = {
 } as const
 
 /**
- * The modal island: 12px radius, the stronger hairline, and `shadow-panel` -
- * the one shadow the system allows, and the reason this is a single constant
- * rather than a comment repeated four times (DESIGN.md 3).
+ * The modal: a sheet (`theme.css`), which has the one line, the corners and the
+ * shadow of what floats, and is the ground of whatever is on it (DESIGN.md 3).
  */
-const MODAL_ISLAND = cn(
-  'flex max-h-full w-full flex-col overflow-hidden rounded-xl',
-  'border border-border-strong bg-surface shadow-panel'
-)
+const MODAL_ISLAND = 'sheet flex max-h-full w-full flex-col overflow-hidden'

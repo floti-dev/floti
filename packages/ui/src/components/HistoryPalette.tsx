@@ -1,5 +1,5 @@
 import type { JSX, KeyboardEvent, ReactNode } from 'react'
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { HistoryMatchLine, HistorySession, LaunchAgents, RestorableSession } from '@floti/core'
 import { backendName, HISTORY_NAME_MAX } from '@floti/core/types'
 import { cn } from '../lib/cn'
@@ -21,12 +21,15 @@ import {
   type HistoryRunning
 } from '../lib/historyPalette'
 import { hasPrimaryModifier, shortcutLabel } from '../lib/platform'
+import { ROW_SELECTED } from '../lib/rows'
+import { SEGMENT_OFF, SEGMENT_ON } from '../lib/segmented'
 import { AgentTag } from './AgentTag'
 import { HostSwitch, type HostChoice } from './HostSwitch'
 import { KeyButton } from './KeyButton'
 import { Overlay } from './Overlay'
 import { EmptyState } from './EmptyState'
 import { BackendIcon, HistoryIcon, RefreshIcon, ResumeIcon } from './icons'
+import { StateMark } from './StateMark'
 
 /**
  * History, on Ctrl+H: a palette over the window wherever the user is, not a
@@ -373,15 +376,15 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
       aria-label="History"
       data-history-palette
       align="top"
-      className="max-w-[680px] bg-surface-raised"
+      className="max-w-[680px]"
       onDismiss={() => {
         if (renaming !== null) return
         props.onDismiss()
       }}
       onKeyDown={onKeyDown}
     >
-      <header className="flex h-[44px] shrink-0 items-center gap-[9px] border-b border-border pr-2.5 pl-[13px]">
-        <HistoryIcon width={15} height={15} className="shrink-0 text-accent" />
+      <header className="flex h-[50px] shrink-0 items-center gap-2.5 border-b border-border pr-2.5 pl-4">
+        <HistoryIcon width={15} height={15} className="shrink-0 text-fg-muted" />
         <input
           ref={fieldRef}
           autoFocus
@@ -398,7 +401,7 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
           aria-autocomplete="list"
           spellCheck={false}
           placeholder="Search sessions by title, prompt, folder or conversation"
-          className="min-w-0 flex-1 bg-transparent text-[13.5px] text-fg outline-none placeholder:text-fg-subtle focus:outline-none"
+          className="min-w-0 flex-1 field-bare text-title font-normal focus:outline-none"
         />
         {typed && (
           <ListSwitch
@@ -415,7 +418,7 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
       </header>
 
       {typed && props.foldersError !== null && props.foldersError !== undefined && (
-        <p data-history-folders-error className="px-[13px] pt-1.5 text-[11px] text-warn">
+        <p data-history-folders-error className="px-[13px] pt-1.5 text-meta text-warn">
           Folders could not be read: {props.foldersError}.
         </p>
       )}
@@ -438,17 +441,17 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
                   <div
                     key={row.key}
                     data-history-section={row.key}
-                    className="flex h-[26px] items-center gap-1.5 px-[9px] pt-1 text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase"
+                    className="flex h-[26px] items-center gap-1.5 px-[9px] pt-1 text-label text-fg-muted"
                   >
                     {row.label}
-                    {row.count !== undefined && <span className="font-medium tracking-normal tabular-nums">{row.count}</span>}
+                    {row.count !== undefined && <span className="font-normal text-fg-subtle tabular-nums">{row.count}</span>}
                     {row.dismiss === true && (
                       <button
                         type="button"
                         data-history-dismiss-stopped
                         onMouseDown={keepFocus}
                         onClick={props.onDismissStopped}
-                        className="ml-auto rounded-raised px-[7px] py-px text-[11px] font-normal tracking-normal text-fg-muted normal-case hover:bg-hover hover:text-fg"
+                        className="ml-auto rounded-small px-2 py-0.5 text-meta font-normal text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill"
                       >
                         Dismiss
                       </button>
@@ -458,14 +461,14 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
               }
               if (row.kind === 'more') {
                 return (
-                  <div key={row.key} className="pt-0.5 pr-2.5 pb-1.5 pl-[90px] text-[11px] text-fg-subtle">
+                  <div key={row.key} className="pt-0.5 pr-2.5 pb-1.5 pl-[90px] text-meta text-fg-subtle">
                     {row.text}
                   </div>
                 )
               }
               if (row.kind === 'note') {
                 return (
-                  <div key={row.key} className="h-[30px] pt-[7px] pl-[46px] text-[11.5px] text-fg-muted">
+                  <div key={row.key} className="h-[30px] pt-[7px] pl-[46px] text-meta text-fg-muted">
                     {row.text}
                   </div>
                 )
@@ -515,7 +518,7 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
 
       <footer
         data-history-keys
-        className="flex h-[32px] shrink-0 items-center gap-1 overflow-hidden border-t border-border bg-surface px-2 text-[11px] whitespace-nowrap text-fg-subtle"
+        className="flex h-10 shrink-0 items-center gap-1 overflow-hidden px-2.5 text-meta whitespace-nowrap text-fg-subtle"
       >
         <HostSwitch surface="History" {...props.hosts} className="mr-1" />
         <Keys
@@ -623,7 +626,7 @@ function BlockedBody({
   onNewSession: (() => void) | undefined
 }): JSX.Element {
   const body = (title: string, detail: ReactNode): JSX.Element => (
-    <div data-history-state={state.kind} className="px-[13px] pt-3 pb-4 text-[12px] leading-[1.55]">
+    <div data-history-state={state.kind} className="px-[13px] pt-3 pb-4 text-secondary">
       <p className="text-fg">{title}</p>
       {detail !== null && <p className="mt-1 text-fg-muted">{detail}</p>}
     </div>
@@ -652,7 +655,7 @@ function BlockedBody({
   switch (state.kind) {
     case 'reading':
       return (
-        <p data-history-state="reading" className="px-[13px] pt-3 pb-4 text-[12px] text-fg-muted">
+        <p data-history-state="reading" className="px-[13px] pt-3 pb-4 text-secondary text-fg-muted">
           Reading the history file…
         </p>
       )
@@ -671,7 +674,7 @@ function BlockedBody({
     case 'unreadable':
       return unknown(
         <>
-          <span className="font-mono text-[11px]">{state.file}</span> {state.message}
+          <span className="font-mono text-meta">{state.file}</span> {state.message}
         </>
       )
     case 'archive':
@@ -687,7 +690,7 @@ function BlockedBody({
       return unknown(state.message)
     case 'no-match':
       return (
-        <p data-history-state="no-match" className="px-[13px] pt-3 pb-4 text-[12px] text-fg-muted">
+        <p data-history-state="no-match" className="px-[13px] pt-3 pb-4 text-secondary text-fg-muted">
           No match.
         </p>
       )
@@ -720,34 +723,39 @@ function ListSwitch({
       onMouseDown={keepFocus}
       onClick={() => onList(kind)}
       className={cn(
-        'flex items-center gap-1.5 rounded-raised px-2 py-0.5 text-[11px] transition-colors',
-        list === kind ? 'bg-surface text-fg' : 'text-fg-muted hover:text-fg'
+        'flex h-7 items-center gap-1.5 rounded-well px-2.5 text-control transition-colors',
+        list === kind ? SEGMENT_ON : SEGMENT_OFF
       )}
     >
       {label}
-      <span className={cn('font-mono text-[10.5px] tabular-nums', list === kind ? 'text-fg-muted' : 'text-fg-subtle')}>
+      <span className={cn('text-meta tabular-nums', list === kind ? 'text-fg-muted' : 'text-fg-subtle')}>
         {countOf(answer)}
       </span>
     </button>
   )
   return (
-    <span role="tablist" aria-label="History lists" className="flex shrink-0 gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5">
+    <span role="tablist" aria-label="History lists" className="flex shrink-0 gap-0.5">
       {option('titles', 'Titles and prompts', titles)}
       {option('conversations', 'Conversations', conversations)}
     </span>
   )
 }
 
+/** Text with what the query matched in the accent's text tone, and the rest a step back. */
 function Marked({ text, query }: { text: string; query: string }): JSX.Element {
+  const parts = marks(text, query)
+  const found = parts.some((part) => part.hit)
   return (
     <>
-      {marks(text, query).map((part, index) =>
+      {parts.map((part, index) =>
         part.hit ? (
           <span key={index} className="font-medium text-accent-text">
             {part.text}
           </span>
         ) : (
-          <Fragment key={index}>{part.text}</Fragment>
+          <span key={index} className={found ? 'text-fg-muted' : undefined}>
+            {part.text}
+          </span>
         )
       )}
     </>
@@ -755,10 +763,8 @@ function Marked({ text, query }: { text: string; query: string }): JSX.Element {
 }
 
 const ROW = 'relative flex cursor-default items-center gap-2 rounded-raised whitespace-nowrap transition-colors'
-const CHOSEN = 'bg-accent-soft'
-const EDGE = <span aria-hidden className="absolute top-[7px] bottom-[7px] left-0 w-[2px] rounded-full bg-accent" />
 
-const WORD_TONE = { ok: 'text-success', accent: 'text-accent-text', warn: 'text-warn', subtle: 'text-fg-subtle' } as const
+const WORD_TONE = { ok: 'text-fg-muted', accent: 'text-success', warn: 'text-warn', subtle: 'text-fg-muted' } as const
 
 function ItemRow({
   item,
@@ -787,17 +793,15 @@ function ItemRow({
 }): JSX.Element {
   if (item.kind === 'stopped-unread') {
     return (
-      <div {...common} data-history-row="stopped-unread" className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-[12.5px]', chosen ? CHOSEN : 'hover:bg-hover')}>
-        {chosen && EDGE}
+      <div {...common} data-history-row="stopped-unread" className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-body', chosen ? ROW_SELECTED : 'hover:bg-fill-faint')}>
         <span className="min-w-0 truncate text-warn">Couldn’t load the interrupted sessions</span>
-        <span className="ml-auto shrink-0 text-[11px] text-fg-subtle">Try again</span>
+        <span className="ml-auto shrink-0 text-meta text-fg-subtle">Try again</span>
       </div>
     )
   }
   if (item.kind === 'stopped-all') {
     return (
-      <div {...common} data-history-row="stopped-all" className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px]', chosen ? CHOSEN : 'hover:bg-hover')}>
-        {chosen && EDGE}
+      <div {...common} data-history-row="stopped-all" className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px]', chosen ? ROW_SELECTED : 'hover:bg-fill-faint')}>
         <ResumeIcon width={12} height={12} className="absolute top-[11px] left-[15px] text-accent-text" />
         <span className="min-w-0 truncate text-accent-text">
           Resume the {item.sessions.length === 1 ? 'one' : String(item.sessions.length)} that can come back
@@ -809,12 +813,11 @@ function ItemRow({
     const lost = item.lost
     const word = lost.blocked !== null ? (/folder|disk/i.test(lost.blocked) ? 'folder gone' : 'cannot resume') : lost.agentProblem !== undefined ? 'role gone' : 'stopped'
     return (
-      <div {...common} data-history-row="stopped" data-history-lost={lost.id} className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-[12.5px]', chosen ? CHOSEN : 'hover:bg-hover')}>
-        {chosen && EDGE}
+      <div {...common} data-history-row="stopped" data-history-lost={lost.id} className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-body', chosen ? ROW_SELECTED : 'hover:bg-fill-faint')}>
         <span className={cn('min-w-0 truncate', lost.blocked === null ? 'text-fg' : 'text-fg-muted')}>{lost.title ?? lost.name}</span>
         {lost.agent !== undefined && <AgentTag name={lost.agent} gone={lost.agentProblem !== undefined} />}
-        <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[11px] text-fg-subtle">
-          <span className={word === 'stopped' ? 'text-fg-subtle' : 'text-warn'}>{word}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-2.5 text-meta text-fg-muted">
+          <span className={word === 'stopped' ? undefined : 'text-warn'}>{word}</span>
           <span className="font-mono">{folderName(lost.cwd)}</span>
           <span className="w-[58px] text-right tabular-nums">{lost.lastAt === null ? '' : clock(lost.lastAt)}</span>
         </span>
@@ -823,9 +826,8 @@ function ItemRow({
   }
   if (item.kind === 'line') {
     return (
-      <div {...common} data-history-row="line" className={cn(ROW, 'h-[28px] items-baseline gap-2.5 pt-1.5 pr-2.5 pl-[46px] text-[11.5px] text-fg-muted', chosen ? CHOSEN : 'hover:bg-hover')}>
-        {chosen && <span aria-hidden className="absolute top-[6px] bottom-[6px] left-0 w-[2px] rounded-full bg-accent" />}
-        <span className="w-[34px] shrink-0 font-mono text-[10.5px] text-fg-subtle">{clock(item.line.at)}</span>
+      <div {...common} data-history-row="line" className={cn(ROW, 'h-[28px] items-baseline gap-2.5 pt-1.5 pr-2.5 pl-[46px] text-meta text-fg-muted', chosen ? ROW_SELECTED : 'hover:bg-fill-faint')}>
+        <span className="w-[34px] shrink-0 font-mono text-meta text-fg-subtle">{clock(item.line.at)}</span>
         <span className="min-w-0 truncate">
           <Marked text={snippet(item.line.text, query)} query={query} />
         </span>
@@ -853,7 +855,7 @@ function ItemRow({
           }
         }}
         onBlur={() => onFinishRename(false)}
-        className="h-[26px] min-w-0 flex-1 rounded-raised border border-accent bg-surface-sunken px-[7px] text-[12.5px] text-fg outline-none"
+        className="field h-[26px] min-w-0 flex-1 rounded-raised px-2 text-body focus:outline-none"
       />
     ) : (
       <span className={cn('min-w-0 truncate', muted ? 'text-fg-muted' : 'text-fg')}>
@@ -864,23 +866,18 @@ function ItemRow({
   if (item.kind === 'child') {
     const ended = running === null ? endedWord(session) : null
     return (
-      <div {...common} data-history-row="child" data-history-session={session.sessionId} className={cn(ROW, 'h-[30px] pr-2.5 pl-[46px] text-[12.5px]', chosen ? CHOSEN : 'hover:bg-hover')}>
-        {chosen && <span aria-hidden className="absolute top-[6px] bottom-[6px] left-0 w-[2px] rounded-full bg-accent" />}
-        <span aria-hidden className={cn('absolute top-[-4px] left-[21px] border-l border-border-strong', item.last ? 'bottom-[15px]' : 'bottom-0')} />
-        <span aria-hidden className="absolute top-[15px] left-[21px] w-[9px] border-t border-border-strong" />
+      <div {...common} data-history-row="child" data-history-session={session.sessionId} className={cn(ROW, 'h-[30px] pr-2.5 pl-[46px] text-body', chosen ? ROW_SELECTED : 'hover:bg-fill-faint')}>
+        <span aria-hidden className={cn('absolute top-[-4px] left-[21px] border-l border-border', item.last ? 'bottom-[15px]' : 'bottom-0')} />
+        <span aria-hidden className="absolute top-[15px] left-[21px] w-[9px] border-t border-border" />
         {running !== null ? (
-          <Dot working={running.working} className="absolute top-[12px] left-[34px]" />
+          <Mark dot={running.working ? 'working' : 'running'} className="absolute top-[9px] left-[30px]" />
         ) : (
-          <span
-            aria-hidden
-            data-history-dot={ended?.danger === true ? 'failed' : 'ended'}
-            className={cn('absolute top-[12px] left-[34px] size-[6px] rounded-full', ended?.danger === true ? 'bg-danger' : 'bg-fg-subtle')}
-          />
+          <Mark dot={ended?.danger === true ? 'failed' : 'ended'} className="absolute top-[9px] left-[30px]" />
         )}
         <BackendMark backend={session.backend} />
         {title}
         {session.agent !== undefined && <AgentTag name={session.agent} gone={gone} />}
-        <span className={cn('ml-auto shrink-0 text-[11px] tabular-nums', ended?.danger === true ? 'text-danger' : 'text-fg-subtle')}>
+        <span className={cn('ml-auto shrink-0 text-meta tabular-nums', ended?.danger === true ? 'text-danger' : 'text-fg-muted')}>
           {running !== null ? (running.working ? 'working' : 'running') : (ended?.text ?? historyWhen(session.lastAt))}
         </span>
       </div>
@@ -893,9 +890,8 @@ function ItemRow({
       {...common}
       data-history-row="session"
       data-history-session={session.sessionId}
-      className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-[12.5px]', chosen ? CHOSEN : 'hover:bg-hover')}
+      className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-body', chosen ? ROW_SELECTED : 'hover:bg-fill-faint')}
     >
-      {chosen && EDGE}
       {kids > 0 && (
         <button
           type="button"
@@ -907,17 +903,17 @@ function ItemRow({
             event.stopPropagation()
             onToggle(session)
           }}
-          className="absolute top-[10px] left-[6px] w-[9px] text-center text-[9px] text-fg-subtle"
+          className="absolute top-[10px] left-[6px] w-[9px] text-center text-meta text-fg-subtle"
         >
           {unfolded ? '▾' : '▸'}
         </button>
       )}
-      {running !== null && <Dot working={running.working} className="absolute top-[14px] left-[18px]" />}
+      {running !== null && <Mark dot={running.working ? 'working' : 'running'} className="absolute top-[11px] left-[15px]" />}
       <BackendMark backend={session.backend} />
       {title}
       {session.agent !== undefined && <AgentTag name={session.agent} gone={gone} />}
-      {kids > 0 && <span className="shrink-0 text-[11px] text-fg-subtle">{kids === 1 ? '1 agent' : `${String(kids)} agents`}</span>}
-      <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[11px] text-fg-subtle">
+      {kids > 0 && <span className="shrink-0 text-meta text-fg-subtle">{kids === 1 ? '1 agent' : `${String(kids)} agents`}</span>}
+      <span className="ml-auto flex shrink-0 items-center gap-2.5 text-meta text-fg-muted">
         {word !== null && <span className={WORD_TONE[word.tone]}>{word.text}</span>}
         <span className="font-mono">{folderLabel(session.projectName)}</span>
         <span className="w-[58px] text-right tabular-nums">{historyWhen(session.lastAt)}</span>
@@ -926,14 +922,14 @@ function ItemRow({
   )
 }
 
-/** The state dot of a session running now (DESIGN.md "Status"). */
-function Dot({ working, className }: { working: boolean; className?: string }): JSX.Element {
+const STATE = { working: 'busy', running: 'idle', ended: 'ended', failed: 'failed' } as const
+
+/** The state mark of a session running now, or of an agent's that ended (DESIGN.md 5). */
+function Mark({ dot, className }: { dot: keyof typeof STATE; className: string }): JSX.Element {
   return (
-    <span
-      aria-hidden
-      data-history-dot={working ? 'working' : 'running'}
-      className={cn('size-[6px] rounded-full', working ? 'bg-accent' : 'bg-success', className)}
-    />
+    <span aria-hidden data-history-dot={dot} className={className}>
+      <StateMark state={STATE[dot]} />
+    </span>
   )
 }
 
@@ -969,7 +965,7 @@ function Foot({
   }
   if (text === null) return null
   return (
-    <p data-history-foot className="px-[13px] pt-[3px] pb-2 text-[11px] text-fg-subtle">
+    <p data-history-foot className="px-[13px] pt-[3px] pb-2 text-meta text-fg-subtle">
       {text}
     </p>
   )
@@ -993,7 +989,7 @@ function Preview({
   const box = (children: ReactNode): JSX.Element => (
     <div
       data-history-preview
-      className="mx-2.5 mt-0.5 mb-2.5 flex flex-col gap-[5px] rounded-well border border-border bg-surface px-3 pt-[9px] pb-2.5 text-[11.5px] leading-[1.5] text-fg-muted"
+      className="flex shrink-0 flex-col gap-1.5 border-t border-border px-4 pt-3 pb-1.5 text-secondary text-fg-muted"
     >
       {children}
       {props.resumeError !== null && props.resumeError !== undefined && (
@@ -1007,7 +1003,7 @@ function Preview({
     return box(
       <>
         <p className="text-warn">{item.message}</p>
-        <p className="text-[11px] text-fg-subtle">
+        <p className="text-meta text-fg-subtle">
           Press Enter to try again.
         </p>
       </>
@@ -1022,7 +1018,7 @@ function Preview({
         {item.kind === 'stopped' && item.lost.agentProblem !== undefined && (
           <p className="text-warn">{item.lost.agentProblem} Enter resumes it without the role.</p>
         )}
-        <p className="text-[11px] text-fg-subtle">
+        <p className="text-meta text-fg-subtle">
           Enter resumes {listed(names)} in {names.length === 1 ? 'a new tab' : 'new tabs'}.
         </p>
       </>
@@ -1045,7 +1041,7 @@ function Preview({
   const ended = item.kind === 'child' ? endedWord(session) : null
   return box(
     <>
-      <div className="flex min-w-0 flex-wrap gap-x-1.5 font-mono text-[10.5px]">
+      <div className="flex min-w-0 flex-wrap gap-x-1.5 font-mono text-meta">
         <span className="text-fg-muted">{folderLabel(session.project)}</span>
         {facts.map((fact) => (
           <span key={fact} className="text-fg-subtle">
@@ -1061,7 +1057,7 @@ function Preview({
       )}
       {session.lastReport !== undefined && (
         <p>
-          <span className="font-medium text-accent-text">Reported {session.lastReport.state}.</span> {session.lastReport.text}
+          <span className="font-medium text-fg">Reported {session.lastReport.state}.</span> {session.lastReport.text}
         </p>
       )}
       {item.kind === 'line' && <p>“{snippet(item.line.text, props.query, 80)}”</p>}
@@ -1071,21 +1067,21 @@ function Preview({
         </p>
       )}
       {renaming ? (
-        <p className="text-[11px] text-fg-subtle">
+        <p className="text-meta text-fg-subtle">
           Leave it empty to go back to its own title.
         </p>
       ) : running !== null ? (
-        <p className="text-[11px] text-fg-subtle">
+        <p className="text-meta text-fg-subtle">
           It is running{props.hostName === undefined ? '' : ` on ${props.hostName}`}. Enter {running.here ? 'shows its tab' : 'opens it in a tab here'}.
         </p>
       ) : word !== null ? (
-        <p className="text-[11px] text-fg-subtle">
+        <p className="text-meta text-fg-subtle">
           {unresumableSentence(word, session.project, resume.name)} Enter opens {word === 'prompts only' || word === 'dropped' ? 'what you typed' : 'the conversation'} to read.
         </p>
       ) : (
         <>
           {gone && <p className="text-warn">The {session.agent} role is gone. Enter resumes it without the role.</p>}
-          <p className="text-[11px] text-fg-subtle">
+          <p className="text-meta text-fg-subtle">
             {item.kind === 'line' ? `${shortcutLabel('Enter')} opens this conversation read-only at ${clock(item.line.at)}. Enter resumes it: ` : 'Enter runs '}
             <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />, in a new tab.
           </p>
@@ -1109,7 +1105,7 @@ function LaunchSentence({
   command: string | null
   folder: string
 }): JSX.Element {
-  const mono = 'font-mono text-[10.5px] text-fg-muted'
+  const mono = 'font-mono text-meta text-fg-muted'
   const at = sentence.indexOf(` in ${folder}`)
   if (at < 0) return <span className={mono}>{sentence}</span>
   const lead = sentence.slice(0, at)

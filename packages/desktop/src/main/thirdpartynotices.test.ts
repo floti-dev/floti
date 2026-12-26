@@ -350,6 +350,8 @@ describe('the npm packages the desktop app carries', () => {
     expect(text.endsWith(`\n\n${floti}`)).toBe(true)
     expect(text).toContain('  drizzle-orm 0.45.2 (ships no license file: the Apache License 2.0)')
     expect(text).toContain('LICENSE.electron.txt')
+    expect(text).toContain('  Geist and Geist Mono typefaces (OFL-1.1)')
+    expect(text).toContain('SIL OPEN FONT LICENSE')
     expect(noticesHold(text, floti)).toBe(true)
     expect(noticesHold(text.replace(/\n/g, '\r\n'), floti)).toBe(true)
     expect(noticesHold(text, `${floti}one line more\n`)).toBe(false)

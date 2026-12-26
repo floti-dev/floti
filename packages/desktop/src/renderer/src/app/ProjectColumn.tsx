@@ -158,10 +158,14 @@ export function ProjectColumn({
           "before:absolute before:inset-x-0 before:top-1/2 before:h-2 before:-translate-y-1/2 before:content-['']"
         )}
       >
-        {/* A 3px grip that goes accent on hover (DESIGN.md "Split view"). A
-            full-width hairline down the middle of the gutter read as a doubled
-            border rather than as something to hold. */}
-        <span className="h-[min(3px,var(--floti-gap))] w-10 rounded-full bg-border-strong transition-colors group-hover:bg-accent" />
+        {/* A 3px grip in the gutter, or with no gutter the line that parts the
+            page from the shell, as between panes. Accent on hover. */}
+        <span
+          className={cn(
+            'shrink-0 transition-colors group-hover:bg-accent joined:h-px joined:w-full joined:bg-border',
+            'apart:h-[min(3px,var(--floti-gap))] apart:w-10 apart:rounded-full apart:bg-border-strong'
+          )}
+        />
       </div>
       {/* Keyed by host and path: this is one project's shell, and handing the same
           component a different project re-mounted someone else's terminal

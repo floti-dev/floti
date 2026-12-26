@@ -6,7 +6,8 @@ import { desktop, localHostStep } from './bridge'
 import { installOverlayInspector, installRoutedBridge, installTerminalInspector } from './inspect'
 import { SetupWindow } from './setup/SetupWindow'
 import { watchForRepaint } from './terminalRepaint'
-import { applyShape, applyTheme } from './theme'
+import { applyShape } from './theme'
+import { paintTheme } from './themePaint'
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root is missing from index.html')
@@ -36,7 +37,7 @@ watchForRepaint(desktop)
  */
 void Promise.allSettled([desktop.invoke('theme:current'), desktop.invoke('settings:read')])
   .then(([theme, settings]) => {
-    if (theme.status === 'fulfilled') applyTheme(theme.value)
+    if (theme.status === 'fulfilled') paintTheme(theme.value)
     if (settings.status === 'fulfilled') applyShape(settings.value)
   })
   .finally(() => {

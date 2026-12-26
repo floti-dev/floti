@@ -1,7 +1,8 @@
 import type { JSX } from 'react'
 import { settingEntry } from '@floti/core/types'
 import { COPY_REFUSED, useCopyFeedback } from '../lib/copyFeedback'
-import { DialogFooter, DialogHeader, DialogProblem, primaryButton, secondaryButton } from './DialogParts'
+import { buttonClass } from './Button'
+import { DialogFooter, DialogHeader, DialogProblem, primaryButton } from './DialogParts'
 import { CheckIcon, PhoneIcon } from './icons'
 import { Overlay } from './Overlay'
 
@@ -42,7 +43,7 @@ export function AddPhoneDialog({
       <DialogHeader icon={<PhoneIcon width={15} height={15} />} title={title} onClose={onClose} />
       <div className="min-h-0 overflow-y-auto px-[22px] pt-3 pb-4">
         {added !== null ? (
-          <p role="status" data-add-phone-added className="flex items-center gap-2 py-6 text-[13px] text-fg">
+          <p role="status" data-add-phone-added className="flex items-center gap-2 py-6 text-body text-fg">
             <CheckIcon width={14} height={14} className="shrink-0 text-success" />
             <span className="min-w-0 break-words">{added} added</span>
           </p>
@@ -52,13 +53,13 @@ export function AddPhoneDialog({
               <QrCode rows={code.rows} />
             ) : (
               problem === null && (
-                <p role="status" className="grid min-h-[300px] place-items-center text-[12px] text-fg-muted">
+                <p role="status" className="grid min-h-[300px] place-items-center text-secondary text-fg-muted">
                   Connecting to a relay…
                 </p>
               )
             )}
             {turnsOnReach && (
-              <p data-add-phone-turns-on className="mt-3 text-[12px] leading-[1.5] text-fg-muted">
+              <p data-add-phone-turns-on className="mt-3 text-secondary text-fg-muted">
                 Adding a phone turns on {settingEntry('reachAnywhere').label}.
               </p>
             )}
@@ -73,15 +74,15 @@ export function AddPhoneDialog({
             Done
           </button>
         ) : code !== null ? (
-          <button type="button" data-add-phone-copy onClick={pressCopy} className={secondaryButton}>
+          <button type="button" data-add-phone-copy onClick={pressCopy} className={primaryButton(true)}>
             {copy === 'copied' ? 'Copied' : 'Copy code'}
           </button>
         ) : problem !== null ? (
-          <button type="button" onClick={onRetry} className={secondaryButton}>
+          <button type="button" onClick={onRetry} className={primaryButton(true)}>
             Try again
           </button>
         ) : (
-          <button type="button" onClick={onClose} className={secondaryButton}>
+          <button type="button" onClick={onClose} className={buttonClass('quiet')}>
             Cancel
           </button>
         )}

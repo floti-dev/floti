@@ -14,7 +14,7 @@
 // a re-export alone does not bring a name into this file's scope.
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
-import type { ThemePreference } from './theme/themes'
+import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
 // A plugin's tab is a `WorkspaceTab`, and its rail id may be in `railHidden`.
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
@@ -1494,17 +1494,16 @@ export type ProfileDraft = Omit<Profile, 'id' | 'createdAt' | 'updatedAt'>
 export type OverlayLinkMode = 'junction' | 'symlink' | 'copy'
 
 /**
- * The canvas showing between islands, in px. Two is the least that still reads
- * as a gap between two hairlines rather than one thick one; past twelve the
- * panes stop reading as one window.
+ * The canvas showing between panes, in px. At 0 they stand on one plane and a
+ * single line parts them; past twelve they stop reading as one window.
  */
-export const PANE_GAP = { min: 2, max: 12, default: 6 } as const
+export const PANE_GAP = { min: 0, max: 12, default: 0 } as const
 
 /**
- * Panel corners, in px. Controls and popups are always one more (DESIGN.md
- * "Shape"), so this is the one number that moves every corner in the app.
+ * The corner of a row in a list, in px. Every other corner is a share of it
+ * (DESIGN.md "Shape"), so this is the one number that moves them all.
  */
-export const CORNER_RADIUS = { min: 0, max: 8, default: 3 } as const
+export const CORNER_RADIUS = { min: 0, max: 8, default: 8 } as const
 
 /** How tightly lists and strips are packed. Text size never changes with it. */
 export const DENSITY_MODES = ['comfortable', 'compact'] as const
@@ -2363,9 +2362,9 @@ export type SettingsPatch = Omit<Partial<AppSettings>, 'backendPaths'> & {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'system',
-  themeDark: 'nocturne',
-  themeLight: 'daylight',
+  theme: 'dark',
+  themeDark: DEFAULT_THEME_ID.dark,
+  themeLight: DEFAULT_THEME_ID.light,
   paneGap: PANE_GAP.default,
   cornerRadius: CORNER_RADIUS.default,
   density: 'comfortable',

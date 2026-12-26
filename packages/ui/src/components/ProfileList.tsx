@@ -12,6 +12,8 @@ import {
   TrashIcon
 } from './icons'
 import { EmptyState } from './EmptyState'
+import { IconButton } from './IconButton'
+import { HostMark } from './StateMark'
 
 export interface ProfileListProps {
   profiles: Profile[]
@@ -121,24 +123,20 @@ export function ProfileList({
       {host !== undefined && (
         <div
           data-profile-host-header={host.id}
-          className="group/host mx-1.5 mt-1.5 flex h-6 items-center gap-1.5 rounded-raised pr-1 pl-1.5 text-[11px] font-medium text-fg-muted"
+          className="group/host mx-1.5 mt-1.5 flex h-7 items-center gap-2 pr-1 pl-2.5 text-label text-fg-muted"
         >
-          <span
-            aria-hidden
-            className={cn('size-1.5 shrink-0 rounded-full border-[1.5px]', host.connected ? 'border-success' : 'border-warn')}
-          />
-          <span className={cn('min-w-0 truncate', host.remote && 'font-mono text-[10.5px]')}>{host.name}</span>
+          <HostMark connected={host.connected} />
+          <span className={cn('min-w-0 truncate', host.remote && 'font-mono text-meta')}>{host.name}</span>
           {!host.connected && <span className="shrink-0 font-normal text-warn">reconnecting</span>}
           <span className="flex-1" />
-          <button
-            type="button"
+          <IconButton
+            label={`New profile on ${host.name}`}
+            size="xs"
             onClick={host.onNew}
-            title={`New profile on ${host.name}`}
-            aria-label={`New profile on ${host.name}`}
-            className="grid size-5 place-items-center rounded-raised text-fg-subtle opacity-0 transition-opacity group-hover/host:opacity-100 hover:bg-hover hover:text-fg focus-visible:opacity-100"
+            className="opacity-0 group-hover/host:opacity-100 focus-visible:opacity-100"
           >
-            <PlusIcon width={12} height={12} />
-          </button>
+            <PlusIcon width={14} height={14} />
+          </IconButton>
         </div>
       )}
 
@@ -197,7 +195,7 @@ export function ProfileList({
                   finishDrag()
                 }}
                 className={cn(
-                  'group relative rounded-well',
+                  'group relative',
                   dragging === profile.id && 'opacity-40',
                   // A hairline between the last pinned profile and the rest, so
                   // "pinned" is visible rather than merely true.
@@ -221,7 +219,7 @@ export function ProfileList({
                   />
                 )}
 
-                <div className="flex items-center">
+                <div className="flex items-center rounded-field transition-colors hover:bg-fill-faint has-[[data-profile]:active]:bg-fill">
                   <button
                     type="button"
                     data-profile={profile.id}
@@ -230,18 +228,19 @@ export function ProfileList({
                     disabled={launching}
                     title={`${profile.name} — ${profile.root}`}
                     className={cn(
-                      'flex min-w-0 flex-1 items-center gap-2 rounded-raised px-2 py-row text-left',
-                      'transition-colors hover:bg-hover disabled:cursor-default'
+                      'flex min-w-0 flex-1 items-center gap-3 rounded-field px-2.5 py-[calc(var(--floti-row-y)+2px)] text-left',
+                      // The words end where the row's actions are drawn over it.
+                      'group-focus-within:pr-[92px] group-hover:pr-[92px] disabled:cursor-default'
                     )}
                   >
                     <LayersIcon
-                      width={13}
-                      height={13}
-                      className={cn('shrink-0', launching ? 'text-fg-subtle' : 'text-accent')}
+                      width={16}
+                      height={16}
+                      className={cn('shrink-0', launching ? 'text-off' : 'text-fg-muted')}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] text-fg">{profile.name}</span>
-                      <span className="block truncate text-[9.5px] text-fg-subtle">
+                      <span className="block truncate text-strong text-fg">{profile.name}</span>
+                      <span className="block truncate text-secondary text-fg-subtle">
                         {launching ? 'Starting…' : summarise(profile)}
                       </span>
                     </span>
@@ -249,14 +248,14 @@ export function ProfileList({
                       <PinIcon
                         width={10}
                         height={10}
-                        className="shrink-0 text-fg-subtle group-hover:opacity-0"
+                        className="shrink-0 text-fg-subtle group-focus-within:hidden group-hover:hidden"
                       />
                     )}
-                    {/* The workspace the root sits in, as a neutral outline pill.
+                    {/* The workspace the root sits in, as quiet words.
                         It answers "which workspace does this launch into" -
                         the question a row of otherwise similar names raises. */}
                     {workspaceOf(profile, workspaces) !== null && (
-                      <span className="shrink-0 truncate rounded-full border border-border-strong px-[7px] py-px text-[8.5px] tracking-[.04em] text-fg-muted group-hover:opacity-0">
+                      <span className="max-w-[40%] shrink-0 truncate text-meta text-fg-subtle group-focus-within:hidden group-hover:hidden">
                         {workspaceOf(profile, workspaces)}
                       </span>
                     )}
@@ -264,27 +263,29 @@ export function ProfileList({
 
                   <div
                     className={cn(
-                      'absolute right-1 flex items-center gap-0.5 rounded bg-surface pl-1',
+                      'absolute right-1.5 flex items-center gap-0.5',
                       'opacity-0 transition group-hover:opacity-100 focus-within:opacity-100'
                     )}
                   >
                     <IconButton
+                      size="xs"
                       label={isPinned ? `Unpin ${profile.name}` : `Pin ${profile.name}`}
                       onClick={() => onTogglePin(profile)}
-                      active={isPinned}
+                      className={cn(isPinned && 'text-fg')}
                     >
                       <PinIcon width={12} height={12} />
                     </IconButton>
-                    <IconButton label={`Edit ${profile.name}`} onClick={() => onEdit(profile)}>
+                    <IconButton size="xs" label={`Edit ${profile.name}`} onClick={() => onEdit(profile)}>
                       <PencilIcon width={12} height={12} />
                     </IconButton>
-                    <IconButton label={`Export ${profile.name}`} onClick={() => onExport(profile)}>
+                    <IconButton size="xs" label={`Export ${profile.name}`} onClick={() => onExport(profile)}>
                       <ExportIcon width={12} height={12} />
                     </IconButton>
                     <IconButton
+                      size="xs"
                       label={`Delete ${profile.name}`}
                       onClick={() => onDelete(profile)}
-                      danger
+                      className="hover:text-danger"
                     >
                       <TrashIcon width={12} height={12} />
                     </IconButton>
@@ -331,34 +332,4 @@ function workspaceOf(
     if (best === null || path.length > best.path.length) best = workspace
   }
   return best?.name ?? null
-}
-
-function IconButton({
-  label,
-  onClick,
-  children,
-  active = false,
-  danger = false
-}: {
-  label: string
-  onClick: () => void
-  children: JSX.Element
-  active?: boolean | undefined
-  danger?: boolean | undefined
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      className={cn(
-        'grid size-5 shrink-0 place-items-center rounded-raised transition-colors',
-        active ? 'text-accent' : 'text-fg-subtle',
-        danger ? 'hover:bg-danger/15 hover:text-danger' : 'hover:bg-hover hover:text-fg'
-      )}
-    >
-      {children}
-    </button>
-  )
 }

@@ -22,6 +22,7 @@ import {
   transportFix,
   type LocalHostVersions
 } from '@floti/core/types'
+import { Button } from './Button'
 import { Chip, type ChipTone } from './Chip'
 import { PlusIcon } from './icons'
 import { HostReachSettings, type HostReach } from './HostReach'
@@ -147,7 +148,7 @@ export function HostsSettings({
       {localReach !== null && (
         <>
           <div data-settings-local-reach aria-label="Reaching This PC" role="group" className="py-2">
-            <span className="text-[12.5px] text-fg">This PC</span>
+            <span className="text-body text-fg">This PC</span>
             <HostReachSettings name="This PC" reach={localReach} />
           </div>
           <Divider />
@@ -155,7 +156,7 @@ export function HostsSettings({
       )}
       {hosts.length === 0 && (
         <div data-settings-hosts-empty className="flex flex-col items-start gap-2 py-1.5">
-          <p className="text-[12px] text-fg-muted">
+          <p className="text-secondary text-fg-muted">
             No other computers yet. Add one to run sessions there.
           </p>
           <Action data-settings-hosts-empty-add onClick={onAdd}>
@@ -246,12 +247,12 @@ function HostRow({
       className="py-2"
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="min-w-0 truncate font-mono text-[12.5px] text-fg">{host.name}</span>
+        <span className="min-w-0 truncate font-mono text-code text-fg">{host.name}</span>
         {chip !== null && <Chip tone={chip.tone}>{chip.label}</Chip>}
       </div>
       <p
         data-settings-host-reached
-        className="mt-0.5 truncate font-mono text-[11px] text-fg-subtle select-text"
+        className="mt-0.5 truncate font-mono text-meta text-fg-subtle select-text"
         title={reached}
       >
         {reached}
@@ -262,7 +263,7 @@ function HostRow({
       )}
       {flow.panel !== null && <div className="mt-2">{flow.panel}</div>}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-[12px] text-fg-muted">When you quit Floti</span>
+        <span className="text-secondary text-fg-muted">When you quit Floti</span>
         <Select
           value={quit}
           label={`When you quit Floti, on ${host.name}`}
@@ -304,10 +305,10 @@ function LocalHostNotice({
   return (
     <div data-settings-local-host={versions.older} aria-label="This PC" role="group" className="py-2">
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="min-w-0 truncate text-[12.5px] text-fg">This PC</span>
+        <span className="min-w-0 truncate text-body text-fg">This PC</span>
         <Chip tone="warn">{versions.older === 'host' ? 'Update available' : 'Host is newer'}</Chip>
       </div>
-      <p data-settings-local-host-versions className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-local-host-versions className="mt-2 text-secondary text-fg-muted">
         {localHostVersionsSentence(versions)}
       </p>
       {restarts && (
@@ -326,14 +327,14 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
   if (connection.state === 'connected') {
     if (connection.olderThan === undefined || connection.version === undefined) return null
     return (
-      <p data-settings-host-older className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-host-older className="mt-2 text-secondary text-fg-muted">
         {olderHostSentence(host.name, connection.version, connection.olderThan)}
       </p>
     )
   }
   if (connection.state === 'keyChanged') {
     return (
-      <p data-settings-host-key-changed className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-host-key-changed className="mt-2 text-secondary text-fg-muted">
         The host on {host.name} has a different key than before, so Floti does not connect. If you reinstalled it, remove{' '}
         {host.name} and add it again.
       </p>
@@ -344,14 +345,14 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
     return (
       <div
         data-settings-host-failed={failure.kind}
-        className="mt-2 flex flex-col gap-1 text-[11.5px] leading-[1.5] text-fg-muted"
+        className="mt-2 flex flex-col gap-1 text-secondary text-fg-muted"
       >
         <p data-settings-host-failure-title className="text-fg">
           {failure.title}.
         </p>
         <p>
           <span className="text-fg-subtle">{failure.saidBy}: </span>
-          <span data-settings-host-last-line className="font-mono text-[11px] break-all text-fg select-text">
+          <span data-settings-host-last-line className="font-mono text-meta break-all text-fg select-text">
             {failure.line}
           </span>
         </p>
@@ -362,8 +363,8 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
   }
   if (connection.state === 'missing') {
     return (
-      <div data-settings-host-missing className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        <p data-settings-host-last-line className="font-mono text-[11px] break-all text-fg select-text">
+      <div data-settings-host-missing className="mt-2 text-secondary text-fg-muted">
+        <p data-settings-host-last-line className="font-mono text-meta break-all text-fg select-text">
           {connection.lastLine}
         </p>
         <p className="mt-1">
@@ -375,21 +376,21 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
   }
   if (connection.state === 'tooOld') {
     return (
-      <p data-settings-host-too-old className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-host-too-old className="mt-2 text-secondary text-fg-muted">
         The host on {host.name} is too old for this Floti desktop. Update it to connect.
       </p>
     )
   }
   if (connection.state === 'newer') {
     return (
-      <p data-settings-host-newer className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-host-newer className="mt-2 text-secondary text-fg-muted">
         The host on {host.name} is newer than this Floti desktop. Update Floti desktop to connect.
       </p>
     )
   }
   if (connection.state === 'startsAtSignIn') {
     return (
-      <p data-settings-host-starts-at-sign-in className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-host-starts-at-sign-in className="mt-2 text-secondary text-fg-muted">
         The host starts at the next sign-in on {host.name}.
       </p>
     )
@@ -410,7 +411,7 @@ function TryByHand({ host }: { host: RemoteHost }): JSX.Element {
   return (
     <p className="mt-1">
       Try it by hand in a terminal:{' '}
-      <span data-settings-host-try className="font-mono text-[11px] text-fg select-text">
+      <span data-settings-host-try className="font-mono text-meta text-fg select-text">
         {lineToTryByHand(host)}
       </span>
     </p>
@@ -576,7 +577,7 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
   let panel: ReactNode = null
   if (stage?.step === 'checking') {
     panel = (
-      <p data-settings-host-checking className="text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-host-checking className="text-secondary text-fg-muted">
         Checking {name}…
       </p>
     )
@@ -585,10 +586,10 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
   } else if (stage?.step === 'working' && stage.offer.how === 'flotiUpdate') {
     const { id } = stage
     panel = (
-      <div data-settings-host-working className="flex flex-col gap-1 text-[11.5px] leading-[1.5] text-fg-muted">
+      <div data-settings-host-working className="flex flex-col gap-1 text-secondary text-fg-muted">
         <p data-settings-host-working-first>{flotiUpdateWorkingLine(name, stage.offer)}</p>
         {stage.line !== null && (
-          <p data-settings-host-working-line className="font-mono text-[11px] break-words text-fg select-text">
+          <p data-settings-host-working-line className="font-mono text-meta break-words text-fg select-text">
             {stage.line}
           </p>
         )}
@@ -601,7 +602,7 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
     )
   } else if (stage?.step === 'working') {
     panel = (
-      <p data-settings-host-working className="text-[11.5px] leading-[1.5] text-fg-muted">
+      <p data-settings-host-working className="text-secondary text-fg-muted">
         {stage.offer.action === 'install' ? 'Installing' : 'Updating'} host {stage.offer.version} on {name}…
       </p>
     )
@@ -610,15 +611,15 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
       <div
         role="status"
         data-settings-host-notice
-        className="flex flex-col gap-1 rounded-well border border-border bg-surface-sunken p-3"
+        className="flex flex-col gap-1 rounded-field bg-fill-faint p-3"
       >
-        <p className="text-[12.5px] text-fg">{stage.title}</p>
+        <p className="text-body text-fg">{stage.title}</p>
         {stage.line !== null && stage.line !== '' && (
-          <p data-settings-host-notice-line className="font-mono text-[11px] break-words text-fg select-text">
+          <p data-settings-host-notice-line className="font-mono text-meta break-words text-fg select-text">
             {stage.line}
           </p>
         )}
-        <p className="text-[11.5px] leading-[1.5] text-fg-muted">{stage.fix}</p>
+        <p className="text-secondary text-fg-muted">{stage.fix}</p>
         <div className="mt-1 flex gap-2">
           <Action data-settings-host-notice-back onClick={() => show(null)}>
             Back
@@ -640,15 +641,15 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
       <div
         role="alert"
         data-settings-host-problem
-        className="flex flex-col gap-1 rounded-well border border-border bg-surface-sunken p-3"
+        className="flex flex-col gap-1 rounded-field bg-fill-faint p-3"
       >
-        <p className="text-[12.5px] text-danger">{stage.title}</p>
+        <p className="text-body text-danger">{stage.title}</p>
         {stage.line !== null && stage.line !== '' && (
-          <p data-settings-host-problem-line className="font-mono text-[11px] break-words text-fg select-text">
+          <p data-settings-host-problem-line className="font-mono text-meta break-words text-fg select-text">
             {stage.line}
           </p>
         )}
-        {stage.fix !== '' && <p className="text-[11.5px] leading-[1.5] text-fg-muted">{stage.fix}</p>}
+        {stage.fix !== '' && <p className="text-secondary text-fg-muted">{stage.fix}</p>}
         <div className="mt-1 flex gap-2">
           <Action data-settings-host-problem-back onClick={() => show(null)}>
             Back
@@ -690,14 +691,14 @@ export function OfferDetails({ name, offer }: { name: string; offer: InstallOffe
   const to = offer.updatesTo !== undefined && offer.updatesTo !== null ? ` to ${offer.updatesTo}` : ''
   return (
     <>
-      <p className="text-[11.5px] leading-[1.5] text-fg-muted">
+      <p className="text-secondary text-fg-muted">
         {how === 'flotiUpdate'
           ? `${behind} Updating it${to} needs no administrator access.`
           : update
             ? `${behind} Updating it to ${version} needs no administrator access.`
             : `${name} has no Floti host. Installing it needs no administrator access.`}
       </p>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-fg-muted">
+      <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-meta text-fg-muted">
         <span className="text-fg">{name}</span>
         <span data-settings-host-offer-system>{system.label}</span>
         <span data-settings-host-offer-found>
@@ -706,11 +707,11 @@ export function OfferDetails({ name, offer }: { name: string; offer: InstallOffe
             : `Host ${found.version}`}
         </span>
       </div>
-      <p className="text-[11.5px] text-fg-muted">What it does on {name}</p>
+      <p className="text-meta text-fg-muted">What it does on {name}</p>
       {how === 'flotiUpdate' ? (
         <FlotiUpdateSteps name={name} via={offer.via ?? 'login'} sessions={sessions} />
       ) : (
-        <ul data-settings-host-offer-steps className="list-disc pl-4 text-[11.5px] leading-[1.5] text-fg">
+        <ul data-settings-host-offer-steps className="list-disc pl-4 text-secondary text-fg">
           {update && (
             <li>
               {sessions === 0
@@ -751,7 +752,7 @@ function FlotiUpdateSteps({
   sessions: number | null
 }): JSX.Element {
   return (
-    <ul data-settings-host-offer-steps className="list-disc pl-4 text-[11.5px] leading-[1.5] text-fg">
+    <ul data-settings-host-offer-steps className="list-disc pl-4 text-secondary text-fg">
       <li>
         Runs floti update on {name}
       </li>
@@ -789,14 +790,14 @@ function OfferPanel({
   return (
     <div
       data-settings-host-offer={offer.action}
-      className="flex flex-col gap-2 rounded-well border border-border bg-surface-sunken p-3"
+      className="flex flex-col gap-2 rounded-field bg-fill-faint p-3"
     >
-      <p className="text-[12.5px] text-fg">{installQuestion(name, offer)}</p>
+      <p className="text-body text-fg">{installQuestion(name, offer)}</p>
       <OfferDetails name={name} offer={offer} />
       <div className="mt-1 flex gap-2">
-        <Action data-settings-host-offer-cancel onClick={onCancel}>
+        <Button kind="quiet" data-settings-host-offer-cancel onClick={onCancel}>
           Cancel
-        </Action>
+        </Button>
         <Action primary data-settings-host-install onClick={onConfirm}>
           {installButtonLabel(name, offer)}
         </Action>

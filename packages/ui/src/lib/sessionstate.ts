@@ -1,19 +1,9 @@
 import type { SessionActivity } from '@floti/core/types'
 
 /**
- * What a session's state dot looks like, in one place.
- *
- * A class map rather than a component, for the reason `ROW_SELECTED` and
- * `SEGMENT_ON` are: two surfaces legitimately draw this differently - a tab
- * puts it where a kind icon would go, a list row puts it at the head of the row
- * - and what must not differ is the **tone**. It was one map inside `TabBar`
- * while the tab was the only place a session's state was painted; the sessions
- * pane is the second, and a second copy of `bg-warn` is exactly the drift this
- * file exists to stop.
- *
- * The argument for each tone is in DESIGN.md, "The session tab's state dot".
- * The short version of each is at its line here, because this is now the call
- * site both surfaces share.
+ * What a session's state looks like, in one place. Which mark says what is in
+ * DESIGN.md, "The session's state". `StateMark` is the component; the maps
+ * here are what it and every other surface take the tones from.
  */
 
 /**
@@ -26,32 +16,49 @@ import type { SessionActivity } from '@floti/core/types'
  */
 export type SessionState = 'running' | 'ended' | 'failed' | SessionActivity
 
+/** The shapes a state is drawn in, so that colour is never all that says it. */
+export type StateShape = 'open' | 'ring' | 'dotted' | 'disc' | 'tick' | 'cross'
+
+/**
+ * Open where something runs, a ring at rest, a disc for you, a tick once
+ * finished, a cross for gone wrong, and a dotted ring where nobody can tell.
+ */
+const STATE_MARK: Record<SessionState, { shape: StateShape; tone: string }> = {
+  // Alive, saying nothing: drawn as `idle`, never as a mark nobody can interpret.
+  running: { shape: 'ring', tone: 'text-fg-subtle' },
+  ended: { shape: 'tick', tone: 'text-fg-muted' },
+  failed: { shape: 'cross', tone: 'text-danger' },
+  busy: { shape: 'open', tone: 'text-success' },
+  // Blocked on you: the only mark that is filled.
+  waiting: { shape: 'disc', tone: 'text-warn' },
+  // Handed back with a background task still live: open, in the tone of rest.
+  shell: { shape: 'open', tone: 'text-fg-subtle' },
+  idle: { shape: 'ring', tone: 'text-fg-subtle' },
+  // Alive, and its program reports an error. The label tells it from `failed`,
+  // which has exited with a code.
+  error: { shape: 'cross', tone: 'text-danger' }
+}
+
+/**
+ * The mark of a state, of a session whose host cannot be reached (`lost`), or
+ * of one the window cannot tell (null). `StateMark` draws it.
+ */
+export function sessionStateMark(state: SessionState | 'lost' | null): { shape: StateShape; tone: string } {
+  if (state === null) return { shape: 'dotted', tone: 'text-fg-subtle' }
+  if (state === 'lost') return { shape: 'ring', tone: 'text-warn' }
+  return STATE_MARK[state]
+}
+
+/** The marks as far as one element's own box can draw them, for a dot that is not a `StateMark`. */
 export const SESSION_STATE_DOT: Record<SessionState, string> = {
-  // Alive, saying nothing. Deliberately identical to `idle`: "the registry
-  // could not be read" must degrade to what the tab painted before the registry
-  // existed, never to a fourth tone nobody can interpret.
-  running: 'bg-success',
-  // Not border-strong: that token became a 16% alpha hairline, and a dot
-  // filled with it disappears into whatever it sits on.
-  ended: 'bg-fg-subtle',
-  failed: 'bg-danger',
-  // The one live state, and the accent is Floti's tone for the thing currently
-  // happening. A 6px dot is a
-  // mark, not an area fill, so "the accent never floods" is intact.
-  busy: 'bg-accent',
-  // Blocked on you. `warn` is the system's attention tone and nothing else on
-  // a tab was using it; this is the state the whole indicator exists for.
-  waiting: 'bg-warn',
-  // Handed back with a background task still live. A *ring* rather than a
-  // fourth colour, because this is a variant of `idle` and not a peer of it -
-  // same tone, hollow, on the checkbox's own outline-versus-fill vocabulary.
-  // The one thing it must never read as is "more urgent than waiting".
-  shell: 'border-[1.5px] border-success',
-  idle: 'bg-success',
-  // Alive, and its program reports an error. Filled `danger`, the tone of
-  // `failed`, because both are something gone wrong; the crumb and the label
-  // tell them apart - `failed` has exited with a code, `error` is still running.
-  error: 'bg-danger'
+  running: 'size-2 border-[1.5px] border-fg-subtle',
+  ended: 'size-2 border-[1.5px] border-off',
+  failed: 'size-2 bg-danger',
+  busy: 'size-2 border-[1.5px] border-success border-l-transparent',
+  waiting: 'size-2 bg-warn',
+  shell: 'size-2 border-[1.5px] border-fg-subtle border-l-transparent',
+  idle: 'size-2 border-[1.5px] border-fg-subtle',
+  error: 'size-2 bg-danger'
 }
 
 /**

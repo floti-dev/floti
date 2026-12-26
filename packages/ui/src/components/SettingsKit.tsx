@@ -1,6 +1,9 @@
 import type { JSX, ReactNode } from 'react'
 import { createContext, useContext, useId, useState } from 'react'
 import { cn } from '../lib/cn'
+import { Button } from './Button'
+import { FIELD } from './Field'
+import { iconButtonClass } from './IconButton'
 import { CaretIcon, CheckIcon, WarnIcon } from './icons'
 
 /**
@@ -39,9 +42,9 @@ export function SettingsPage({
       <div className="mx-auto w-full max-w-[720px] px-7 py-7">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[17px] font-medium tracking-tight text-fg">{title}</h1>
+            <h1 className="truncate text-page text-fg">{title}</h1>
             {onHost}
-            {hint !== undefined && <p className="mt-1 text-[12px] leading-[1.5] text-fg-muted">{hint}</p>}
+            {hint !== undefined && <p className="mt-1 text-secondary text-fg-muted">{hint}</p>}
           </div>
           {aside !== undefined && <div className="flex shrink-0 items-center gap-2">{aside}</div>}
         </div>
@@ -80,10 +83,9 @@ export const SoleGroup = createContext(false)
 /**
  * One group of settings.
  *
- * A section of the page, titled with the caps label every other section in the
- * app uses and set off from the one above by a faded rule - not a card. The pane
- * is the island (DESIGN.md 3), and a card per group was a box inside it, eleven
- * times over. Future groups append; nothing here knows how many there are.
+ * A section of the page, titled and set off from the one above by a line - not
+ * a card: the page stands on the plane and has no box in it (DESIGN.md 3).
+ * Future groups append; nothing here knows how many there are.
  */
 export function Group({
   name,
@@ -106,7 +108,7 @@ export function Group({
   if (sole) {
     return (
       <section data-settings-group={name} aria-label={title}>
-        {hint !== undefined && <p className="mt-1 text-[12px] leading-[1.5] text-fg-muted">{hint}</p>}
+        {hint !== undefined && <p className="mt-1 text-secondary text-fg-muted">{hint}</p>}
         <div className="mt-6">{children}</div>
       </section>
     )
@@ -129,12 +131,12 @@ export function Group({
       <header className="pb-2.5">
         <h2
           id={headingId}
-          className="text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase"
+          className="text-heading text-fg"
         >
           {title}
         </h2>
         {hint !== undefined && (
-          <p className="mt-1 text-[11.5px] leading-[1.5] text-fg-muted">{hint}</p>
+          <p className="mt-1 text-secondary text-fg-muted">{hint}</p>
         )}
       </header>
       <div>{children}</div>
@@ -155,9 +157,9 @@ export function Row({
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5">
       <div className="min-w-[220px] flex-1">
-        <p className="text-[12.5px] text-fg">{label}</p>
+        <p className="text-body text-fg">{label}</p>
         {hint !== undefined && (
-          <p className="mt-0.5 text-[11px] leading-[1.5] text-fg-subtle">{hint}</p>
+          <p className="mt-0.5 text-meta leading-[1.5] text-fg-muted">{hint}</p>
         )}
       </div>
       <div className="shrink-0">{children}</div>
@@ -186,9 +188,9 @@ export function CheckRow({
     <label className="grid cursor-pointer grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2 py-[5px]">
       <span className="mt-0.5 grid">{children}</span>
       <span className="min-w-0">
-        <span className="block text-[13px] text-fg">{label}</span>
+        <span className="block text-body text-fg">{label}</span>
         {hint !== undefined && (
-          <span className="block max-w-[68ch] text-[12px] leading-[1.5] text-fg-muted">{hint}</span>
+          <span className="block max-w-[68ch] text-secondary text-fg-muted">{hint}</span>
         )}
       </span>
     </label>
@@ -201,8 +203,8 @@ export function CheckRow({
  */
 export function HostLine({ name }: { name: string }): JSX.Element {
   return (
-    <p data-settings-host-line={name} className="mt-1 text-[11.5px] leading-[1.5] text-fg-muted">
-      On <span className="font-mono text-[11px] text-fg">{name}</span>.
+    <p data-settings-host-line={name} className="mt-1 text-secondary text-fg-muted">
+      On <span className="font-mono text-[12px] text-fg">{name}</span>.
     </p>
   )
 }
@@ -224,12 +226,12 @@ export function ReachNotice({
     <div
       role="status"
       data-settings-host-away={name}
-      className="mt-5 mb-1 flex items-start gap-2.5 rounded-well border border-border-strong bg-surface-raised px-3 py-2.5"
+      className="mt-5 mb-1 flex items-start gap-2.5 rounded-field bg-fill-faint px-3 py-2.5"
     >
       <WarnIcon width={13} height={13} className="mt-0.5 shrink-0 text-danger" />
       <div className="min-w-0">
-        <p className="text-[12px] font-medium text-fg">Can’t reach {name}</p>
-        <p className="text-[11px] leading-[1.5] text-fg-muted">
+        <p className="text-label text-fg">Can’t reach {name}</p>
+        <p className="text-meta leading-[1.5] text-fg-muted">
           See{' '}
           {onShowHosts === undefined ? (
             'Settings › Hosts.'
@@ -250,7 +252,7 @@ export function ReachNotice({
 /** What a value whose host cannot be read shows in its control's place: never a default. */
 export function UnknownValue(): JSX.Element {
   return (
-    <span data-settings-unknown className="font-mono text-[11px] text-fg-subtle">
+    <span data-settings-unknown className="font-mono text-[12px] text-fg-subtle">
       Unknown
     </span>
   )
@@ -260,18 +262,18 @@ export function UnknownValue(): JSX.Element {
 export function UnknownCheckRow({ label }: { label: string }): JSX.Element {
   return (
     <div data-settings-unknown-row={label} className="grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2 py-[5px] opacity-60">
-      <span aria-hidden className="mt-0.5 size-4 rounded-raised border-[1.5px] border-border-strong" />
+      <span aria-hidden className="mt-0.5 size-4 rounded-mark border-[1.5px] border-off" />
       <span className="min-w-0">
-        <span className="block text-[13px] text-fg">{label}</span>
+        <span className="block text-body text-fg">{label}</span>
         <UnknownValue />
       </span>
     </div>
   )
 }
 
-/** Between rows in a group. Fades at the ends - DESIGN.md, `.island-rule`. */
+/** Between rows in a group: room, and no line. Lines are between groups. */
 export function Divider(): JSX.Element {
-  return <div aria-hidden className="island-rule my-1.5" />
+  return <div aria-hidden className="h-1.5" />
 }
 
 export function Actions({ children }: { children: ReactNode }): JSX.Element {
@@ -298,7 +300,7 @@ export function Verdict({
     <p
       data-settings-verdict={tone}
       {...rest}
-      className="flex items-center gap-2 text-[12.5px] text-fg"
+      className="flex items-center gap-2 text-body text-fg"
     >
       <span
         className={cn(
@@ -307,7 +309,7 @@ export function Verdict({
             ? 'bg-success/15 text-success'
             : tone === 'warn'
               ? 'bg-warn/15 text-warn'
-              : 'bg-surface-sunken text-fg-subtle'
+              : 'bg-fill text-fg-muted'
         )}
       >
         {tone === 'ok' ? (
@@ -321,14 +323,14 @@ export function Verdict({
   )
 }
 
-/** A machine fact: a caps label and a mono value that can be selected. */
+/** A machine fact: a label and a mono value that can be selected. */
 export function Fact({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
     <div className="flex items-baseline gap-3">
-      <dt className="w-[52px] shrink-0 text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
+      <dt className="w-[60px] shrink-0 text-meta text-fg-subtle">
         {label}
       </dt>
-      <dd className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-muted select-text">
+      <dd className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-muted select-text">
         {children}
       </dd>
     </div>
@@ -361,7 +363,7 @@ export function Stepper({
   return (
     <div
       {...rest}
-      className="flex items-center gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5"
+      className="flex items-center gap-0.5"
     >
       <StepButton
         label={`Decrease ${label.toLowerCase()}`}
@@ -372,7 +374,7 @@ export function Stepper({
       <span
         aria-live="polite"
         aria-label={label}
-        className="w-9 text-center font-mono text-[11.5px] tabular-nums text-fg"
+        className="w-9 text-center font-mono text-[12.5px] tabular-nums text-fg"
       >
         {value}
       </span>
@@ -404,11 +406,7 @@ export function StepButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={cn(
-        'grid size-6 place-items-center rounded-raised text-[13px] leading-none transition-colors',
-        'text-fg-subtle hover:bg-hover hover:text-fg',
-        'disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent'
-      )}
+      className={cn(iconButtonClass('sm'), 'bg-fill-faint text-[14px] leading-none hover:bg-fill-strong')}
     >
       {glyph}
     </button>
@@ -461,17 +459,15 @@ export function NumberField({
       }}
       {...rest}
       className={cn(
-        'h-[30px] w-[92px] rounded-well border border-border bg-surface-sunken px-2.5',
-        'text-right font-mono text-[11.5px] tabular-nums text-fg select-text',
-        'focus:border-accent focus:outline-none'
+        FIELD,
+        'h-[30px] w-[92px] text-right font-mono text-[12.5px] tabular-nums'
       )}
     />
   )
 }
 
 /**
- * A native `<select>` in the sunken-well shape, matching the one in
- * `ProfileEditor`. Native and not a listbox of our own for the same reason: a
+ * A native `<select>` in a field. Native and not a listbox of our own for the same reason: a
  * driver sets it through `HTMLSelectElement.prototype.value`, and a div cannot
  * be set that way.
  */
@@ -495,9 +491,7 @@ export function Select({
         onChange={(e) => onChange(e.target.value)}
         {...rest}
         className={cn(
-          'h-[30px] w-[220px] appearance-none rounded-well border border-border bg-surface-sunken',
-          'pr-7 pl-2.5 text-[12px] text-fg transition-colors',
-          'hover:border-border-strong focus:border-accent focus:outline-none'
+          'field h-[30px] w-[220px] appearance-none pr-7 pl-2.5 text-[13px] focus:outline-none'
         )}
       >
         {children}
@@ -505,13 +499,13 @@ export function Select({
       <CaretIcon
         width={9}
         height={9}
-        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rotate-90 text-fg-subtle"
+        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rotate-90 text-fg-muted"
       />
     </span>
   )
 }
 
-/** A button in a settings row: secondary, or primary - outlined in the accent, never filled (DESIGN.md 4). */
+/** A button in a settings row: ordinary, or with `primary` the main one (DESIGN.md 4). */
 export function Action({
   children,
   onClick,
@@ -526,20 +520,8 @@ export function Action({
   title?: string | undefined
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      {...rest}
-      className={cn(
-        'rounded-well border px-3 py-1.5 text-[12px] transition-colors',
-        'disabled:cursor-default disabled:opacity-50',
-        primary
-          ? 'border-accent text-accent-text hover:bg-accent-soft'
-          : 'border-border-strong text-fg hover:bg-hover'
-      )}
-    >
+    <Button kind={primary ? 'main' : 'plain'} onClick={onClick} disabled={disabled} {...rest}>
       {children}
-    </button>
+    </Button>
   )
 }

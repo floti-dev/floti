@@ -11,7 +11,8 @@ import {
 import { cn } from '../lib/cn'
 import { effortsOf } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
-import { CloseIcon, GripIcon } from './icons'
+import { FIELD, FIELD_LABEL } from './Field'
+import { CaretIcon, CloseIcon, GripIcon } from './icons'
 
 /** The form's fields, by the field the host names in a problem. */
 export const FORM_FIELDS = [
@@ -28,13 +29,9 @@ export const FORM_FIELDS = [
   'can_start'
 ] as const
 
-export const INPUT = cn(
-  'h-[28px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12.5px]',
-  'text-fg placeholder:text-fg-subtle select-text',
-  'transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
-)
-const LABEL = 'block text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
-const HINT = 'mt-[5px] block text-[10.5px] leading-snug text-fg-subtle'
+export const INPUT = FIELD
+const LABEL = FIELD_LABEL
+const HINT = 'mt-[5px] block text-meta leading-snug text-fg-subtle'
 
 export interface AgentFormProps {
   draft: string
@@ -107,7 +104,8 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
           autoFocus={props.autoFocusName}
           spellCheck={false}
           onChange={(e) => name.onChange(e.target.value)}
-          className={cn(INPUT, 'font-mono text-[12px]', name.warn && 'border-warn')}
+          aria-invalid={name.warn || undefined}
+          className={cn(INPUT, 'font-mono text-code')}
         />
       </Field>
       <Field
@@ -121,7 +119,8 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
           value={fields.description}
           readOnly={readOnly}
           onChange={(e) => change({ field: 'description', value: e.target.value })}
-          className={cn(INPUT, problemOf('description').length > 0 && 'border-danger')}
+          aria-invalid={problemOf('description').length > 0 || undefined}
+          className={INPUT}
         />
       </Field>
       <Field
@@ -259,11 +258,11 @@ function Field({
       <span className={cn(LABEL, 'mb-1.5')}>{label}</span>
       {children}
       {problems.map((p) => (
-        <span key={`${p.line ?? ''}${p.message}`} data-field-problem className="mt-[5px] block text-[10.5px] text-danger">
+        <span key={`${p.line ?? ''}${p.message}`} data-field-problem className="mt-[5px] block text-meta text-danger">
           {p.message}
         </span>
       ))}
-      {hint !== undefined && <span className={cn(HINT, warn && 'text-warn')}>{hint}</span>}
+      {hint !== undefined && <span className={cn(HINT, warn && 'text-danger')}>{hint}</span>}
     </div>
   )
 }
@@ -286,16 +285,24 @@ function Select({
   children: ReactNode
 }): JSX.Element {
   return (
-    <select
-      data-agent-field={field}
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      className={cn(INPUT, 'pr-6', danger && 'border-danger')}
-    >
-      {children}
-    </select>
+    <span className="relative block">
+      <select
+        data-agent-field={field}
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={danger || undefined}
+        className={cn(INPUT, 'appearance-none pr-7')}
+      >
+        {children}
+      </select>
+      <CaretIcon
+        width={9}
+        height={9}
+        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rotate-90 text-fg-muted"
+      />
+    </span>
   )
 }
 
@@ -320,10 +327,10 @@ function Flag({
     <label data-agent-field={field} className="flex items-start gap-[9px]">
       <Checkbox checked={checked} onChange={() => !readOnly && onChange(!checked)} label={label} />
       <span className="min-w-0">
-        <span className="block text-[12.5px] text-fg">{label}</span>
-        <span className="block text-[10.5px] leading-snug text-fg-subtle">{hint}</span>
+        <span className="block text-body text-fg">{label}</span>
+        <span className="block text-meta leading-snug text-fg-subtle">{hint}</span>
         {problems.map((p) => (
-          <span key={p.message} data-field-problem className="block text-[10.5px] text-danger">
+          <span key={p.message} data-field-problem className="block text-meta text-danger">
             {p.message}
           </span>
         ))}
@@ -394,9 +401,10 @@ function BackendTable({
   return (
     <div
       data-agent-backends
-      className={cn('overflow-hidden rounded-well border border-border', danger.backend && 'border-danger')}
+      data-invalid={danger.backend || undefined}
+      className="-mx-2 data-invalid:rounded-field data-invalid:shadow-[inset_0_0_0_1px_var(--floti-danger)]"
     >
-      <div className="grid grid-cols-[18px_18px_minmax(0,1fr)_140px_120px] items-center gap-2 border-b border-border bg-surface-sunken px-2 py-1 text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase">
+      <div className="grid grid-cols-[18px_18px_minmax(0,1fr)_140px_120px] items-center gap-2 px-2 py-1 text-label text-fg-muted">
         <span />
         <span />
         <span>Program</span>
@@ -418,7 +426,7 @@ function BackendTable({
             onDragOver={(e) => dragging !== null && on && e.preventDefault()}
             onDrop={() => dragging !== null && move(dragging, row.id)}
             className={cn(
-              'grid grid-cols-[18px_18px_minmax(0,1fr)_140px_120px] items-center gap-2 border-b border-border px-2 py-1.5 last:border-b-0',
+              'grid grid-cols-[18px_18px_minmax(0,1fr)_140px_120px] items-center gap-2 px-2 py-1',
               !row.installed && 'opacity-60',
               dragging === row.id && 'opacity-40'
             )}
@@ -441,9 +449,9 @@ function BackendTable({
               onChange={() => !readOnly && onTicked(on ? ticked.filter((id) => id !== row.id) : [...ticked, row.id])}
             />
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate text-[12px] text-fg">{row.name}</span>
-              <span className="shrink-0 font-mono text-[10px] text-fg-subtle">{row.id}</span>
-              {!row.installed && <span className="truncate text-[10.5px] text-fg-subtle">not installed on {hostName}</span>}
+              <span className="truncate text-body text-fg">{row.name}</span>
+              <span className="shrink-0 font-mono text-meta text-fg-subtle">{row.id}</span>
+              {!row.installed && <span className="truncate text-meta text-fg-subtle">not installed on {hostName}</span>}
             </span>
             <input
               data-agent-model={row.id}
@@ -453,24 +461,33 @@ function BackendTable({
               readOnly={readOnly}
               spellCheck={false}
               onChange={(e) => onModels({ ...models, [row.id]: e.target.value.trim() })}
-              className={cn(INPUT, 'h-[24px] font-mono text-[11px]', danger.model(row.id) && 'border-danger')}
+              aria-invalid={danger.model(row.id) || undefined}
+              className={cn(INPUT, 'h-7 px-2 font-mono text-meta')}
             />
-            <select
-              data-agent-effort={row.id}
-              aria-label={`Effort for ${row.name}`}
-              value={effort}
-              disabled={readOnly}
-              onChange={(e) => onEfforts({ ...efforts, [row.id]: e.target.value })}
-              className={cn(INPUT, 'h-[24px] text-[11.5px]', (danger.effort(row.id) || !effortKnown) && 'border-danger')}
-            >
-              <option value="">Default</option>
-              {levels.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-              {!effortKnown && <option value={effort}>{effort}</option>}
-            </select>
+            <span className="relative block">
+              <select
+                data-agent-effort={row.id}
+                aria-label={`Effort for ${row.name}`}
+                value={effort}
+                disabled={readOnly}
+                onChange={(e) => onEfforts({ ...efforts, [row.id]: e.target.value })}
+                aria-invalid={danger.effort(row.id) || !effortKnown || undefined}
+                className={cn(INPUT, 'h-7 appearance-none pr-6 pl-2 text-meta')}
+              >
+                <option value="">Default</option>
+                {levels.map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+                {!effortKnown && <option value={effort}>{effort}</option>}
+              </select>
+              <CaretIcon
+                width={9}
+                height={9}
+                className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rotate-90 text-fg-muted"
+              />
+            </span>
           </div>
         )
       })}
@@ -501,17 +518,13 @@ function RuleWell({
   return (
     <div
       data-agent-field={field}
-      className={cn(
-        'flex min-h-[28px] flex-wrap items-center gap-1 rounded-well border border-border bg-surface-sunken px-1.5 py-1',
-        'focus-within:border-accent',
-        danger && 'border-danger'
-      )}
+      className="field flex min-h-[34px] flex-wrap items-center gap-1 px-1.5 py-1"
     >
       {rules.map((rule) => (
         <span
           key={rule}
           data-rule={rule}
-          className="flex items-center gap-1 rounded-raised border border-border bg-surface px-1.5 py-px font-mono text-[11px] text-fg"
+          className="flex items-center gap-1 rounded-small bg-fill px-1.5 py-0.5 font-mono text-meta text-fg"
         >
           {rule}
           {!readOnly && (
@@ -530,6 +543,7 @@ function RuleWell({
         <input
           aria-label={`Add a rule to ${field === 'allowed_tools' ? 'Allowed tools' : 'Disallowed tools'}`}
           placeholder="Add a rule"
+          aria-invalid={danger || undefined}
           value={typed}
           spellCheck={false}
           onChange={(e) => setTyped(e.target.value)}
@@ -542,7 +556,7 @@ function RuleWell({
               onChange(rules.slice(0, -1))
             }
           }}
-          className="min-w-[90px] flex-1 bg-transparent px-1 font-mono text-[11px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:outline-none"
+          className="field-bare min-w-[90px] flex-1 px-1 font-mono text-meta placeholder:font-sans focus:outline-none"
         />
       )}
     </div>

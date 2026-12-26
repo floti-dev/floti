@@ -39,7 +39,7 @@ export interface RailItem {
  * How a rail icon is drawn: Floti's glyphs spread these, a plugin's icon takes
  * the width, so the two cannot drift apart.
  *
- * 20px in a 40px button, half the button as at every size the rail has had.
+ * 20px in a 36px button.
  * The stroke is thinned to match: the glyphs are drawn on a 16-unit grid with
  * a 1.5 stroke, which at 20px would be 1.9px of line - heavier than the 1.6 of
  * every other glyph in the chrome. 1.3 keeps it at 1.6 and lets the icons grow
@@ -48,7 +48,7 @@ export interface RailItem {
 export const RAIL_ICON = { width: 20, height: 20, strokeWidth: 1.3 } as const
 
 export interface RailProps {
-  /** Grouped by how often each is reached for; a rule is drawn between groups. */
+  /** Grouped by how often each is reached for; a space stands between groups. */
   groups: readonly (readonly RailItem[])[]
   /** Pinned to the bottom of the rail - Settings. */
   footer?: readonly RailItem[] | undefined
@@ -62,14 +62,14 @@ export interface RailProps {
  * The destinations, as a strip of icons down the left edge.
  *
  * Ordered by use rather than alphabetically or by feature: the sessions tree is
- * where the day is spent, the rest are occasional and the rare ones sit below a
- * rule. The order is the caller's,
+ * where the day is spent, the rest are occasional and the rare ones sit apart
+ * below. The order is the caller's,
  * because how often each is used is a fact about the person and not about the
  * component.
  *
  * A right-click lists every destination with a tick, as VS Code's activity bar
  * does; unticking one takes it off the rail. A group left with nothing in it
- * takes its rule with it, so hiding never leaves two rules touching.
+ * takes its space with it, so hiding never leaves two spaces touching.
  *
  * Outside the sidebar's `aside`, deliberately: the drivers reach the first
  * project row with `aside nav button[title]`, and a rail of titled buttons
@@ -113,7 +113,7 @@ export function Rail({ groups, footer, hidden, onToggleHidden }: RailProps): JSX
     >
       {shown.map((items, index) => (
         <div key={items[0]?.id ?? index} className="contents">
-          {index > 0 && <span aria-hidden className="my-1.5 h-px w-[18px] shrink-0 bg-border" />}
+          {index > 0 && <span aria-hidden className="h-3 shrink-0" />}
           {items.map((item) => (
             <RailButton key={item.id} item={item} />
           ))}
@@ -146,28 +146,25 @@ function RailButton({ item }: { item: RailItem }): JSX.Element {
       data-rail={item.id}
       {...item.hooks}
       className={cn(
-        'relative grid size-10 shrink-0 place-items-center rounded-well transition-colors',
-        // A current item still answers the pointer, a step further along the
-        // same ramp - the selected-row rule (lib/rows.ts), applied here.
-        item.current ? 'bg-hover text-fg hover:bg-active' : 'text-fg-subtle hover:bg-hover hover:text-fg'
+        'relative grid size-9 shrink-0 place-items-center rounded-field transition-colors',
+        // What the sidebar shows is chosen; a page in front of a pane has the
+        // plain fill, so the two are told apart when both are current.
+        item.current
+          ? item.kind === 'view'
+            ? 'bg-chosen text-fg hover:bg-chosen-hover'
+            : 'bg-fill-faint text-fg hover:bg-fill'
+          : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
       )}
     >
-      {/* The accent edge sits in the rail's own margin, at its left edge -
-          the same 2px mark a selected sidebar row carries, so a view and the
-          sidebar showing it read as one thing. */}
-      {item.current && item.kind === 'view' && (
-        <span aria-hidden className="absolute inset-y-2.5 -left-1 w-[2px] rounded-full bg-accent" />
-      )}
       {item.icon}
       {item.badge != null && item.badge > 0 && (
-        // Outlined in the accent on the canvas's own ground, so it stays
-        // legible over the icon without the accent ever filling anything.
+        // On a ground of its own, so it is read over the icon.
         <span
           aria-hidden
           data-rail-badge={item.badge}
           className={cn(
-            'absolute -top-px -right-px grid h-[15px] min-w-[15px] place-items-center rounded-full border border-accent',
-            'bg-bg px-[3px] text-[9.5px] leading-none font-medium text-accent-text tabular-nums'
+            'absolute -top-px -right-px grid h-[15px] min-w-[15px] place-items-center rounded-full bg-surface-raised',
+            'px-[3px] text-[10px] leading-none font-medium text-fg ring-2 ring-bg tabular-nums'
           )}
         >
           {item.badge > 99 ? '99+' : item.badge}
@@ -177,7 +174,7 @@ function RailButton({ item }: { item: RailItem }): JSX.Element {
         <span
           aria-hidden
           data-rail-attention
-          className="absolute top-1.5 right-1.5 size-[7px] rounded-full bg-warn ring-2 ring-bg"
+          className="absolute top-1.5 right-1.5 size-2 rounded-full bg-warn ring-2 ring-bg"
         />
       )}
     </button>

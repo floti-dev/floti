@@ -444,6 +444,15 @@ export function renderNotices({ title, intro, resolved }) {
   return `${lines.join('\n')}\n`
 }
 
+/**
+ * What the app ships that is no package: the typefaces in
+ * `packages/ui/src/fonts`, with the licence text vendored for them.
+ */
+function bundledFaces() {
+  const text = normalizeText(readFileSync(join(VENDORED_DIR, 'geist.txt'), 'utf8'))
+  return [{ pkg: { name: 'Geist and Geist Mono', version: 'typefaces', license: 'OFL-1.1' }, texts: [{ text, how: null }] }]
+}
+
 /** floti's notices, from `cargo metadata` output. Throws naming every crate with no notice. */
 export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORED_DIR, apacheText = repositoryApacheText() } = {}) {
   const { resolved, missing } = resolveNotices(crateClosure(metadata), { vendoredDir, apacheText })
@@ -470,7 +479,7 @@ export function desktopNotices({ desktopDir = DESKTOP_DIR, flotiText, vendoredDi
   const own = renderNotices({
     title: DESKTOP_TITLE,
     intro: [
-      'Floti carries the npm packages listed below, and floti, its host program,',
+      'Floti carries the npm packages and typefaces listed below, and floti, its host program,',
       'whose notices follow theirs. Each license text appears once, after the list',
       'of packages it covers.',
       '',
@@ -478,7 +487,7 @@ export function desktopNotices({ desktopDir = DESKTOP_DIR, flotiText, vendoredDi
       "LICENSES.chromium.html, which ship with the app, and Node's is the LICENSE",
       'file in the node folder beside floti.'
     ].join('\n'),
-    resolved
+    resolved: [...resolved, ...bundledFaces()]
   })
   return `${own}\n\n${flotiText.endsWith('\n') ? flotiText : `${flotiText}\n`}`
 }
