@@ -168,7 +168,7 @@ export function StartupWaiting({ hostName }: StartupWaitingProps): JSX.Element {
   return (
     <div
       data-startup-waiting-pane
-      className="grid h-full place-items-center rounded-island border border-border bg-surface px-8"
+      className="grid h-full place-items-center rounded-island border border-border bg-surface joined:border-0 px-8"
     >
       <div role="status" className="max-w-xs text-center">
         <p className="text-body text-fg-muted">Waiting for {hostName}&hellip;</p>
@@ -204,7 +204,7 @@ export function StartupSteps({ step }: StartupStepsProps): JSX.Element {
   return (
     <div
       data-startup-steps={step?.step ?? 'none'}
-      className="grid h-full place-items-center rounded-island border border-border bg-surface px-8"
+      className="grid h-full place-items-center rounded-island border border-border bg-surface joined:border-0 px-8"
     >
       <div role="status" aria-label="Starting Floti" className="w-full max-w-xs">
         <p className="mb-3 text-label text-fg-muted">Starting Floti</p>

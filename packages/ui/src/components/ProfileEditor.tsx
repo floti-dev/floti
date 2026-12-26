@@ -682,7 +682,7 @@ export function ProfileEditor({
 
       <DialogFooter>
         {onDelete && (
-          <Button kind="danger" onClick={onDelete}>
+          <Button kind="quiet-danger" onClick={onDelete} className="-ml-2">
             Delete profile
           </Button>
         )}

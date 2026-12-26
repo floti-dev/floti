@@ -142,7 +142,7 @@ export function SetupWindow({ bridge, hostStep }: SetupWindowProps): JSX.Element
     <div className="flex h-full w-full flex-col bg-bg text-fg" data-setup-window>
       <TitleBar />
       <div className="min-h-0 flex-1 px-1.5 pb-1.5">
-        <div className="h-full rounded-island border border-border bg-surface px-6 pt-[26px] pb-[18px]">{body}</div>
+        <div className="h-full rounded-island border border-border bg-surface joined:border-0 px-6 pt-[26px] pb-[18px]">{body}</div>
       </div>
     </div>
   )

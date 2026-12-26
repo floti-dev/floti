@@ -9,6 +9,7 @@ import {
   type InstalledBackend
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { PAGE_BAR } from '../lib/page'
 import { AgentForm, FORM_FIELDS } from './AgentForm'
 import { Button } from './Button'
 import { CodeEditor } from './CodeEditor'
@@ -166,10 +167,11 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
         }
       }}
     >
-      <header className="flex shrink-0 items-center gap-1.5 px-3 pt-2 pb-1">
+      <header className={cn(PAGE_BAR, 'gap-1.5')}>
         <Segmented
           label="View"
           mark="data-agent-view"
+          size="sm"
           options={VIEWS}
           chosen={view}
           onChoose={(next) => {
@@ -183,18 +185,18 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
         </span>
         <span className="flex-1" />
         {!isNew && props.onStartSession !== null && (
-          <Button kind="quiet" size="sm" data-agent-start onClick={props.onStartSession}>
+          <Button kind="quiet" size="xs" data-agent-start onClick={props.onStartSession}>
             Start a session…
           </Button>
         )}
         {!isNew && (
-          <Button kind="quiet" size="sm" data-agent-copy onClick={props.onCopy}>
+          <Button kind="quiet" size="xs" data-agent-copy onClick={props.onCopy}>
             <CopyIcon width={12} height={12} />
             Copy
           </Button>
         )}
         {!isNew && (
-          <Button kind="quiet" size="sm" data-agent-delete disabled={readOnly !== null} onClick={props.onDelete}>
+          <Button kind="quiet" size="xs" data-agent-delete disabled={readOnly !== null} onClick={props.onDelete}>
             <TrashIcon width={12} height={12} />
             Delete
           </Button>
