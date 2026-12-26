@@ -10,6 +10,7 @@ import type { TermCreateOptions } from '../../shared/protocol'
 import { copyToClipboard, readForPaste } from './clipboardNotice'
 import { attachProgramClipboard } from './programClipboard'
 import { attachLinks } from './terminalLinks'
+import './terminalText.css'
 
 /**
  * A 24-bit theme. Every entry is an exact hex triple so that a screenshot can
@@ -291,6 +292,23 @@ const liveTerminals = new Set<TerminalHost>()
  */
 export function repaintTerminals(): void {
   for (const host of liveTerminals) host.repaint()
+}
+
+/** On the page while its terminals draw their text in gray, for the DOM renderer (`terminalText.css`). */
+const GRAY_TEXT_CLASS = 'floti-gray-text'
+
+/**
+ * Whether the letters of every terminal in the window are smoothed in gray
+ * rather than as the system does it. The window's and not a terminal's own:
+ * terminals share the glyph textures it changes. No cell changes size, so
+ * nothing is fitted again and no program hears of it.
+ */
+export function setGrayText(on: boolean): void {
+  const page = document.documentElement.classList
+  if (page.contains(GRAY_TEXT_CLASS) === on) return
+  page.toggle(GRAY_TEXT_CLASS, on)
+  WebglAddon.grayscaleText = on
+  repaintTerminals()
 }
 
 export interface TerminalHooks {

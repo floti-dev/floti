@@ -16,6 +16,7 @@ import {
   settingEntry,
   settingHint,
   TERMINAL_CURSOR_STYLES,
+  TERMINAL_TEXT_SMOOTHINGS,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
   agentHasTestedRange,
@@ -34,6 +35,7 @@ import {
   type HostSystem,
   type SettingKey,
   type TerminalCursorStyle,
+  type TerminalTextSmoothing,
   type Density,
   type ThemeDefinition,
   type ThemeKind,
@@ -42,7 +44,7 @@ import {
   type ThemeTokens
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { showInFileManager } from '../lib/platform'
+import { isMac, showInFileManager } from '../lib/platform'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './SettingsSections'
 import { SEGMENT_ON } from '../lib/segmented'
 import { formatAge, formatBytes } from '../lib/time'
@@ -389,6 +391,7 @@ export type TerminalSettings = Pick<
   AppSettings,
   | 'terminalFontFamily'
   | 'terminalFontSize'
+  | 'terminalTextSmoothing'
   | 'terminalCursorStyle'
   | 'terminalCursorBlink'
   | 'terminalScrollback'
@@ -2351,6 +2354,11 @@ const CURSOR_LABEL: Record<TerminalCursorStyle, string> = {
   bar: 'Bar'
 }
 
+const SMOOTHING_LABEL: Record<TerminalTextSmoothing, string> = {
+  color: 'Color',
+  gray: 'Gray'
+}
+
 /**
  * What the preview well renders.
  *
@@ -2403,6 +2411,40 @@ function TerminalGroup({
       </Row>
 
       <Divider />
+
+      {/* A Mac smooths all text in gray, so there is nothing to choose. */}
+      {!isMac() && (
+        <>
+          <Row label={labelOf('terminalTextSmoothing')} hint={hintOf('terminalTextSmoothing')}>
+            <div
+              role="radiogroup"
+              aria-label={labelOf('terminalTextSmoothing')}
+              className="flex items-center gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5"
+            >
+              {TERMINAL_TEXT_SMOOTHINGS.map((smoothing) => (
+                <button
+                  key={smoothing}
+                  type="button"
+                  role="radio"
+                  data-settings-terminal-smoothing={smoothing}
+                  aria-checked={terminal.terminalTextSmoothing === smoothing}
+                  onClick={() => onChange({ terminalTextSmoothing: smoothing })}
+                  className={cn(
+                    'rounded-raised px-2.5 py-1 text-[11.5px] transition-colors',
+                    terminal.terminalTextSmoothing === smoothing
+                      ? SEGMENT_ON
+                      : 'text-fg-subtle hover:text-fg'
+                  )}
+                >
+                  {SMOOTHING_LABEL[smoothing]}
+                </button>
+              ))}
+            </div>
+          </Row>
+
+          <Divider />
+        </>
+      )}
 
       <Row label={labelOf('terminalCursorStyle')} hint={hintOf('terminalCursorStyle')}>
         <div
@@ -2494,11 +2536,14 @@ function TerminalGroup({
         }}
         className="mt-3 overflow-x-auto rounded-well border border-border bg-terminal px-3 py-2.5 text-[#c9d1d9] select-text"
       >
-        {PREVIEW_LINES.map((line) => (
-          <div key={line} className="whitespace-pre">
-            {line}
-          </div>
-        ))}
+        {/* On a layer with no ground of its own Chromium smooths text in gray. */}
+        <div className={cn(terminal.terminalTextSmoothing === 'gray' && 'will-change-transform')}>
+          {PREVIEW_LINES.map((line) => (
+            <div key={line} className="whitespace-pre">
+              {line}
+            </div>
+          ))}
+        </div>
       </div>
       <p className="mt-1.5 text-[11px] leading-[1.5] text-fg-subtle">
         Terminals use these colors in every theme.

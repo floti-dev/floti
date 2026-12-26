@@ -19,6 +19,7 @@ const SHELLS: DetectedShell[] = [
 const TERMINAL: TerminalSettings = {
   terminalFontFamily: DEFAULT_SETTINGS.terminalFontFamily,
   terminalFontSize: DEFAULT_SETTINGS.terminalFontSize,
+  terminalTextSmoothing: DEFAULT_SETTINGS.terminalTextSmoothing,
   terminalCursorStyle: DEFAULT_SETTINGS.terminalCursorStyle,
   terminalCursorBlink: DEFAULT_SETTINGS.terminalCursorBlink,
   terminalScrollback: DEFAULT_SETTINGS.terminalScrollback,
@@ -235,6 +236,23 @@ describe('the Terminal group', () => {
       // Below the floor, so it lands on the floor.
       [{ terminalScrollback: 500 }]
     ])
+  })
+
+  it('shows which text smoothing is on, and writes the other', async () => {
+    const user = userEvent.setup()
+    const props = renderPane()
+    const choice = within(within(group('Terminal')).getByRole('radiogroup', { name: 'Text smoothing' }))
+    expect(choice.getByRole('radio', { name: 'Color' }).getAttribute('aria-checked')).toBe('true')
+
+    await user.click(choice.getByRole('radio', { name: 'Gray' }))
+
+    expect(vi.mocked(props.onTerminalChange).mock.calls).toEqual([[{ terminalTextSmoothing: 'gray' }]])
+  })
+
+  it('offers no text smoothing on a Mac, whose text is always gray', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    renderPane()
+    expect(within(group('Terminal')).queryByRole('radiogroup', { name: 'Text smoothing' })).toBeNull()
   })
 })
 

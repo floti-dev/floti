@@ -613,8 +613,8 @@ A project pane also carries a plain **shell** in the project's directory - `git
 status` and `pnpm dev`, not a session. Its executable is a setting with a
 per-pane override, and the running one is named in the pane's header.
 
-What a person may change about a terminal is font family, size, cursor shape,
-whether the cursor blinks, and scrollback. What they may not change is the
+What a person may change about a terminal is font family, size, text
+smoothing, cursor shape, whether the cursor blinks, and scrollback. What they may not change is the
 **colours**: the 24-bit palette is Spike C's, fixed in both themes and asserted
 pixel-for-pixel by `pnpm fidelity`, so making it settable would be a design
 amendment rather than a row (DESIGN.md par. 6).

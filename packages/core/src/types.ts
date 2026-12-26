@@ -1515,6 +1515,10 @@ export type Density = (typeof DENSITY_MODES)[number]
 export const TERMINAL_CURSOR_STYLES = ['block', 'underline', 'bar'] as const
 export type TerminalCursorStyle = (typeof TERMINAL_CURSOR_STYLES)[number]
 
+/** How the edges of a terminal's letters are smoothed: as the system does it, in color on Windows, or in gray. */
+export const TERMINAL_TEXT_SMOOTHINGS = ['color', 'gray'] as const
+export type TerminalTextSmoothing = (typeof TERMINAL_TEXT_SMOOTHINGS)[number]
+
 /**
  * The bounds on the two numeric terminal settings.
  *
@@ -1892,6 +1896,7 @@ export interface AppSettings {
   terminalFontFamily: string | null
   /** Point size for the terminal panes. Bounded by `TERMINAL_FONT_SIZE`. */
   terminalFontSize: number
+  terminalTextSmoothing: TerminalTextSmoothing
   /** Cursor shape in the terminal panes. */
   terminalCursorStyle: TerminalCursorStyle
   terminalCursorBlink: boolean
@@ -2379,6 +2384,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // fidelity checks measure.
   terminalFontFamily: null,
   terminalFontSize: TERMINAL_FONT_SIZE.default,
+  terminalTextSmoothing: 'color',
   terminalCursorStyle: 'block',
   terminalCursorBlink: true,
   terminalScrollback: TERMINAL_SCROLLBACK.default,

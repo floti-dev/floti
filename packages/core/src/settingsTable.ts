@@ -321,6 +321,21 @@ function build(): readonly SettingEntry[] {
       values: integer(TERMINAL_FONT_SIZE)
     }),
     plain({
+      key: 'terminalTextSmoothing',
+      label: 'Text smoothing',
+      description:
+        'How the edges of letters are smoothed in every terminal: in color, as Windows does, or in gray, as Windows Terminal does.',
+      hint: null,
+      section: 'terminal',
+      values: {
+        kind: 'choice',
+        options: [
+          { value: 'color', label: 'Color' },
+          { value: 'gray', label: 'Gray' }
+        ]
+      }
+    }),
+    plain({
       key: 'terminalCursorStyle',
       label: 'Cursor',
       description: 'The shape of the cursor in every terminal.',
