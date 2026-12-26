@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { useEffect, useMemo, useState } from 'react'
+import { BackHandler, Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { waitsOnLine } from '../../../core/src/attention/waits'
+import { OnSheet } from '../components/ground'
 import { BackendMark, Icon } from '../components/Icon'
 import { StateDot } from '../components/Marks'
 import { RowAnswers } from '../components/RowAnswers'
@@ -31,12 +33,43 @@ export function useAgents(host: HostRuntime, sessionId: number): Beside | null {
   return useMemo(() => agentsOf(list, sessionId, last), [list, sessionId, last])
 }
 
+interface AgentsProps {
+  host: HostRuntime
+  sessionId: number
+  /** Whether the user is looking at it, with no page over it. */
+  showing: boolean
+}
+
 /** A session's agents over its message box. It is nothing where there are none. */
-export function Agents({ host, sessionId }: { host: HostRuntime; sessionId: number }) {
+export function Agents({ host, sessionId, showing }: AgentsProps) {
   const agents = useAgents(host, sessionId)
   const [open, setOpen] = useState(false)
   if (!agents) return null
-  return <AgentsLine host={host} agents={agents} open={open} onOpen={setOpen} />
+  return (
+    <AgentsLine
+      host={host}
+      agents={agents}
+      open={open && showing}
+      onOpen={(open) => {
+        // They have no room over a keyboard.
+        if (open) Keyboard.dismiss()
+        setOpen(open)
+      }}
+    />
+  )
+}
+
+/** The agents of a session that has ended, which has no message box for them to be over. */
+export function AgentsSheet(props: AgentsProps) {
+  const styles = useStyles()
+  const { bottom } = useSafeAreaInsets()
+  return (
+    <OnSheet value={true}>
+      <View style={[styles.sheet, { paddingBottom: bottom }]}>
+        <Agents {...props} />
+      </View>
+    </OnSheet>
+  )
 }
 
 interface AgentsLineProps {
@@ -62,6 +95,14 @@ export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
   const { one, name, says } = open ? countOf(agents, live) : mattersOf(agents, live)
   const time = one && live && one.since !== null ? ago(one.since, now) : null
   const programs = state?.state === 'online' ? state.welcome.backends : []
+  useEffect(() => {
+    if (!open) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      onOpen(false)
+      return true
+    })
+    return () => back.remove()
+  }, [open, onOpen])
   const goTo = (id: number) => {
     onOpen(false)
     openSession(id)
@@ -284,7 +325,8 @@ function Mark({ session }: { session: HostSession }) {
   )
 }
 
-const useStyles = makeStyles(({ fills }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
+  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
   // What is not live never looks live.
   away: { opacity: 0.5 },
   strip: {

@@ -19,6 +19,7 @@ import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types
 import { makeStyles, space, useReducedMotion } from '../theme'
 import { Away } from './Away'
 import { Chat } from './chat/Chat'
+import { AgentsSheet, useAgents } from './AgentsLine'
 import { Composer } from './chat/Composer'
 import { Conversation } from './chat/conversation'
 import { FolderContext } from './chat/folder'
@@ -98,6 +99,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
     Keyboard.dismiss()
     setChosen(at)
   }
+  const agents = useAgents(runtime, sessionId)
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   const composer = (onClose?: () => void) => (
     <Composer
@@ -108,6 +110,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
       outbox={outbox}
       takesPictures={takesPictures}
       live={live && now !== null}
+      showing={focused && view === (onClose ? 'terminal' : 'chat')}
       onTerminal={() => look('terminal')}
       onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
       {...(onClose && { onClose })}
@@ -139,7 +142,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
               <PicturesContext value={pictures}>
                 <Chat
                   conversation={conversation}
-                  bottom={ended ? bottom : 0}
+                  bottom={ended && !agents ? bottom : 0}
                   sends={sends}
                   foot={
                     <>
@@ -168,6 +171,9 @@ function Session({ runtime, host, state, asked }: SessionProps) {
               </>
             )}
             {!ended && composer()}
+            {ended && agents && (
+              <AgentsSheet host={runtime} sessionId={sessionId} showing={focused && view === 'chat'} />
+            )}
           </View>
         )}
         {looked && (

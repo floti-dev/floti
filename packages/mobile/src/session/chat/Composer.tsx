@@ -40,6 +40,8 @@ interface ComposerProps {
   takesPictures: boolean
   /** Whether what the session is doing is known as it is now, and it can be written to. */
   live: boolean
+  /** Whether the user is looking at it, with no page over it. */
+  showing: boolean
   onTerminal: () => void
   /** The host gave the user's answer to a prompt. */
   onAnswered: (prompt: SessionPrompt, answer: PromptAnswer) => void
@@ -48,7 +50,7 @@ interface ComposerProps {
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, onTerminal, onAnswered, onClose }: ComposerProps) {
+export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, showing, onTerminal, onAnswered, onClose }: ComposerProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const { draft, pictures, trouble } = useStore(outbox.view)
@@ -93,7 +95,7 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
   return (
     <OnSheet value={true}>
       <View style={styles.sheet}>
-        <Agents host={host} sessionId={sessionId} />
+        <Agents host={host} sessionId={sessionId} showing={showing} />
         <View style={styles.column}>
           {!onClose && live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
           {card && (

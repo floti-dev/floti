@@ -118,14 +118,13 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
     return () => terminal.look(false)
   }, [looking, terminal])
   useEffect(() => {
-    if (!(boxed || unfolded) || !showing) return
+    if (!boxed || !showing) return
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       setWrites(false)
-      setOpened(false)
       return true
     })
     return () => back.remove()
-  }, [boxed, unfolded, showing])
+  }, [boxed, showing])
 
   /** Types what the keyboard gave, or a key of the bar, with what the bar holds down. */
   const type = (stroke: Stroke, byBar: boolean) => {
