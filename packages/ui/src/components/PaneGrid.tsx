@@ -30,6 +30,9 @@ export interface PaneGridProps {
   onResizing?: (resizing: boolean) => void
 }
 
+/** The line between two panes that stand on one plane: the least a gutter is. */
+const LINE_PX = 1
+
 /** A divider being dragged: where it started, and everything the drag is bounded by. */
 interface Drag {
   sash: SashRef
@@ -77,7 +80,10 @@ function apply(element: HTMLElement | undefined, box: Box): void {
  * render pulled the pane back to the value React held. A property React never
  * renders has no second writer, and that is what a box's position is here.
  */
-export function PaneGrid({ root, maximized, gap, panes, onResize, onResizing }: PaneGridProps): JSX.Element {
+export function PaneGrid({ root, maximized, gap: apart, panes, onResize, onResizing }: PaneGridProps): JSX.Element {
+  // The line has room of its own: a browser's native view paints over
+  // whatever is laid across it.
+  const gap = Math.max(LINE_PX, apart)
   const boxRef = useRef<HTMLDivElement>(null)
   const paneElements = useRef(new Map<number, HTMLDivElement>())
   const sashElements = useRef(new Map<string, HTMLDivElement>())
@@ -258,12 +264,12 @@ export function PaneGrid({ root, maximized, gap, panes, onResize, onResizing }: 
             onPointerDown={(event) => startDrag(event, sash)}
             onDoubleClick={() => even(sash)}
             // The divider is the gutter: a 3px grip, or with no gap the line
-            // that parts the panes. Accent on hover, an 8px target either way.
+            // that parts the panes. Accent on hover, a 9px target either way.
             className={cn(
               "group absolute z-10 flex items-center justify-center before:absolute before:content-['']",
               upright
-                ? 'cursor-col-resize before:inset-y-0 before:left-1/2 before:w-2 before:-translate-x-1/2'
-                : 'cursor-row-resize before:inset-x-0 before:top-1/2 before:h-2 before:-translate-y-1/2'
+                ? 'cursor-col-resize before:inset-y-0 before:left-1/2 before:w-[9px] before:-translate-x-1/2'
+                : 'cursor-row-resize before:inset-x-0 before:top-1/2 before:h-[9px] before:-translate-y-1/2'
             )}
           >
             <span

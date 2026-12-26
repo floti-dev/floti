@@ -5,16 +5,19 @@ import { isProjectPinned, mostPressingState, type InstalledBackend } from '@flot
 import { cn } from '../lib/cn'
 import { shortcutLabel } from '../lib/platform'
 import type { SessionState } from '../lib/sessionstate'
+import { Button } from './Button'
 import { EmptyState as EmptyWell } from './EmptyState'
+import { Search } from './Field'
+import { IconButton } from './IconButton'
 import { LimitNotice } from './LimitNotice'
+import { rowClass } from './ListRow'
 import { Menu, type MenuAnchor, type MenuEntry } from './Menu'
 import {
   baseName,
   FAMILY_STEP_PX,
   MissingProjectRow,
   ProjectRow,
-  SessionRow,
-  type SessionGuide
+  SessionRow
 } from './ProjectRow'
 import { CaretIcon, FolderPlusIcon, PinIcon, PlusIcon, RefreshIcon, ServerIcon, TerminalIcon } from './icons'
 
@@ -40,7 +43,7 @@ export interface TreeSession {
   parentName?: string | undefined
   /**
    * The agent a person started this session as, drawn as its agent tag after
-   * the name. Absent for a child: its guide is its only mark here.
+   * the name. Absent for a child: its place under its parent is its only mark here.
    */
   agent?: string | undefined
   /** A command the session that started it ran as a child, drawn with a terminal glyph in place of a dot. */
@@ -524,17 +527,12 @@ export function SessionTree({
   return (
     <TreeNoticeContext.Provider value={noticeActions ?? NO_NOTICE_ACTIONS}>
       <div className="shrink-0 px-2 pb-1.5">
-        <input
+        <Search
+          label="Filter projects and sessions"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter projects and sessions"
+          onChange={setQuery}
           spellCheck={false}
-          aria-label="Filter projects and sessions"
-          className={cn(
-            'h-7 w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12.5px]',
-            'text-fg placeholder:text-fg-subtle select-text',
-            'focus:border-accent focus:outline-none'
-          )}
+          className="h-8"
         />
       </div>
 
@@ -605,7 +603,7 @@ export function SessionTree({
                     }
                     empty={
                       query !== '' && (host.discovery?.projects.length ?? 0) > 0 ? (
-                        <p className="px-2 py-3 text-center text-[12px] text-fg-subtle">No match.</p>
+                        <p className="px-2 py-3 text-center text-secondary text-fg-subtle">No match.</p>
                       ) : (
                         <RemoteEmpty host={host} onNewWorkspace={hostActions.onNewWorkspace} onRescan={hostActions.onRescan} />
                       )
@@ -618,9 +616,9 @@ export function SessionTree({
               type="button"
               data-add-host
               onClick={hostActions.onAddHost}
-              className="mt-1.5 flex h-line w-full items-center gap-[7px] rounded-raised px-1.5 text-left text-[12.5px] text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
+              className={cn(rowClass('line'), 'mt-1.5 px-1.5 text-fg-muted hover:text-fg')}
             >
-              <PlusIcon width={13} height={13} />
+              <PlusIcon width={14} height={14} />
               Add a host
             </button>
           </>
@@ -758,13 +756,13 @@ function HostHeader({
       data-host-header={host}
       data-host-state={phase.kind}
       onContextMenu={openMenu}
-      className="group/host mt-1.5 flex h-6 items-center gap-1.5 rounded-raised pr-1 pl-1.5 text-[11px] font-medium text-fg-muted first:mt-0"
+      className="group/host mt-2 flex h-line items-center gap-2 rounded-raised pr-1 pl-1.5 text-label text-fg-muted first:mt-0"
     >
       <span
         aria-hidden
-        className={cn('size-1.5 shrink-0 rounded-full border-[1.5px]', look.dot)}
+        className={cn('size-[9px] shrink-0 rounded-full border-[1.6px]', look.dot)}
       />
-      <span className={cn('min-w-0 truncate', remote && 'font-mono text-[10.5px]')}>{name}</span>
+      <span className={cn('min-w-0 truncate', remote && 'font-mono text-[11.5px]')}>{name}</span>
       {floti !== null ? (
         <HostFlotiLabel
           name={name}
@@ -855,38 +853,24 @@ function HeaderAction({
   children: ReactNode
 }): JSX.Element {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      className="grid size-5 place-items-center rounded-raised text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-    >
+    <IconButton size="xs" label={label} onClick={onClick}>
       {children}
-    </button>
+    </IconButton>
   )
 }
 
-/** The outlined Try again of the Unknown pattern and of a host whose retries fail. */
+/** The Try again of the Unknown pattern and of a host whose retries fail. */
 function TryAgainButton({ onClick, className }: { onClick: () => void; className?: string }): JSX.Element {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'flex h-7 items-center gap-1.5 rounded-well border border-border-strong px-2.5 text-[12px] text-fg transition-colors hover:bg-hover',
-        className
-      )}
-    >
-      <RefreshIcon width={12} height={12} />
+    <Button size="sm" icon={<RefreshIcon width={14} height={14} />} onClick={onClick} className={className}>
       Try again
-    </button>
+    </Button>
   )
 }
 
 /**
  * The line at the top of a host's group while it is not live, all of it in
- * the plain 12px `fg-subtle` of "Scanning…" (the link's last line in mono
+ * the plain `fg-subtle` of "Scanning…" (the link's last line in mono
  * 10.5px): a moment of waiting, not an empty state. Connecting, its sessions
  * loading, reconnecting, or that it can't be reached. Where its link's retries
  * fail it says why (a sentence naming the host, as every surface words it),
@@ -908,7 +892,7 @@ function PhaseLine({
   onReconnect?: (() => void) | undefined
   onRelist?: (() => void) | undefined
 }): JSX.Element | null {
-  const line = 'px-2 py-3 text-center text-[12px] text-fg-subtle'
+  const line = 'px-2 py-3 text-center text-secondary text-fg-subtle'
   switch (phase.kind) {
     case 'live':
       return null
@@ -983,7 +967,7 @@ function FailureDetail({
     <>
       <p data-host-reason>{sentence}</p>
       {failure.lastLine !== undefined && failure.lastLine !== '' && (
-        <p data-host-last-line className="font-mono text-[10.5px] break-all select-text">
+        <p data-host-last-line className="font-mono text-[11px] break-all select-text">
           {failure.lastLine}
         </p>
       )}
@@ -1023,7 +1007,7 @@ function RemoteEmpty({
     )
   }
   if (host.discovery === null) {
-    return <p className="px-2 py-3 text-center text-[12px] text-fg-subtle">Scanning&hellip;</p>
+    return <p className="px-2 py-3 text-center text-secondary text-fg-subtle">Scanning&hellip;</p>
   }
   return (
     <EmptyWell
@@ -1184,18 +1168,11 @@ function HostTree({
 
   /**
    * A session's row and, while it is open, the sessions it started under it,
-   * each a step in (`FAMILY_STEP_PX`) whatever folder it runs in and joined to
-   * its parent by a hairline guide. `guide` is the row's own, absent at the top.
+   * each a step in (`FAMILY_STEP_PX`) whatever folder it runs in.
    */
-  const renderSession = (session: TreeSession, indent: number, guide?: SessionGuide): JSX.Element => {
+  const renderSession = (session: TreeSession, indent: number): JSX.Element => {
     const started = session.nested ?? []
     const expanded = started.length === 0 ? null : familyOpen(session.id)
-    // The rules of the ancestors further out run on through this row's
-    // children while the ancestors have more children below this branch.
-    const through = guide === undefined ? [] : [...guide.through, !guide.last]
-    // A limit notice stands under the last child, so that child's rule runs on
-    // down to it instead of ending at its elbow.
-    const noticeBelow = session.notice !== undefined && expanded !== false
     return (
       <Fragment key={session.id}>
         <SessionRow
@@ -1210,7 +1187,6 @@ function HostTree({
           agent={session.agent}
           indent={indent}
           onOpen={onOpenSession}
-          guide={guide}
           expanded={expanded}
           onToggle={() => toggle(setFoldedFamilies, session.id)}
           summary={mostUrgent(withNested(started))}
@@ -1222,13 +1198,8 @@ function HostTree({
           needs={started.filter((child) => child.state === 'waiting').length}
         />
         {expanded === true &&
-          started.map((child, at) =>
-            renderSession(child, indent + FAMILY_STEP_PX, {
-              last: at === started.length - 1 && !noticeBelow,
-              through
-            })
-          )}
-        {session.notice !== undefined && noticeBelow && (
+          started.map((child) => renderSession(child, indent + FAMILY_STEP_PX))}
+        {session.notice !== undefined && expanded !== false && (
           <LimitNotice
             text={session.notice.text}
             detail={session.notice.detail}
@@ -1271,7 +1242,7 @@ function HostTree({
   return (
     <>
       {scanError !== undefined && (
-        <p className="mx-0.5 mb-2 rounded-raised border border-danger/30 bg-danger/10 px-2 py-1.5 text-[11px] text-danger">
+        <p role="alert" className="mb-2 px-2 py-1 text-secondary break-words text-danger">
           {scanError}
         </p>
       )}
@@ -1279,7 +1250,7 @@ function HostTree({
       {shownPins.length > 0 && (
         <section data-pinned-section aria-label="Pinned" className="mb-1">
           <Caption
-            icon={<PinIcon width={9} height={9} />}
+            icon={<PinIcon width={12} height={12} />}
             label="Pinned"
             count={shownPins.length}
             fold={{
@@ -1312,16 +1283,13 @@ function HostTree({
             const open = groupOpen(group.key)
             const name = group.workspace?.name ?? 'Folders'
             return (
-              <section key={group.key} className="mb-1">
-                {(index > 0 || shownPins.length > 0) && (
-                  <div aria-hidden className="island-rule mx-2 my-2 opacity-60" />
-                )}
+              <section key={group.key} className={cn('mb-1', (index > 0 || shownPins.length > 0) && 'mt-3')}>
                 <button
                   type="button"
                   onClick={() => toggle(setFoldedGroups, group.key)}
                   aria-expanded={open}
                   aria-label={`${name}, ${String(projects.length)} project${projects.length === 1 ? '' : 's'}`}
-                  className="flex h-line w-full items-center gap-1.5 rounded-raised pr-2 pl-1 text-left transition-colors hover:bg-hover"
+                  className="flex h-line w-full items-center gap-1.5 rounded-raised pr-2 pl-1 text-left text-label text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill"
                 >
                   <span className="grid size-4 shrink-0 place-items-center text-fg-subtle">
                     <CaretIcon
@@ -1330,17 +1298,17 @@ function HostTree({
                       className={cn('transition-transform', open && 'rotate-90')}
                     />
                   </span>
-                  <span className="min-w-0 truncate text-[10.5px] font-semibold tracking-[.07em] text-fg uppercase">
+                  <span className="min-w-0 truncate">
                     {name}
                   </span>
-                  <span className="text-[11px] tabular-nums text-fg-subtle">{projects.length}</span>
+                  <span className="font-normal text-fg-subtle tabular-nums">{projects.length}</span>
                   {/* What the workspace was built from, which the manifest records
                       as provenance - on the workspace's own line, the one place in
                       the tree that is about the workspace rather than a project. */}
                   {group.workspace?.template ? (
                     <span
                       data-project-meta={group.workspace.template}
-                      className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-fg-subtle"
+                      className="min-w-0 flex-1 truncate font-mono text-[11px] font-normal text-fg-subtle"
                     >
                       {group.workspace.template}
                     </span>
@@ -1350,9 +1318,9 @@ function HostTree({
                   {running > 0 && (
                     <span
                       title={`${String(running)} session${running === 1 ? '' : 's'} running here`}
-                      className="flex shrink-0 items-center gap-1 text-[10.5px] tabular-nums text-accent-text"
+                      className="flex shrink-0 items-center gap-1 font-normal text-fg-subtle tabular-nums"
                     >
-                      <TerminalIcon width={10} height={10} />
+                      <TerminalIcon width={12} height={12} />
                       {running}
                     </span>
                   )}
@@ -1363,10 +1331,7 @@ function HostTree({
           })}
 
       {shownElsewhere.length > 0 && (
-        <section data-elsewhere-section className="mb-1">
-          {(filtered.length > 0 || shownPins.length > 0) && (
-            <div aria-hidden className="island-rule mx-2 my-2 opacity-60" />
-          )}
+        <section data-elsewhere-section className={cn('mb-1', (filtered.length > 0 || shownPins.length > 0) && 'mt-3')}>
           <Caption label="Elsewhere" count={withNested(shownElsewhere).length} />
           {shownElsewhere.map((session) => renderSession(session, 22))}
         </section>
@@ -1376,13 +1341,9 @@ function HostTree({
 }
 
 /**
- * A section label that is not a group: `fg-subtle` where a workspace header sits
- * at `fg`, at the caption's smaller size. A section that looked like a workspace
- * would read as a pinnable workspace, and workspaces are not pinnable.
- *
- * Given `fold`, it folds its section away as a workspace header does - the same
- * caret in the same column, so every caret in the tree's top level lines up -
- * and stays a caption in every other respect.
+ * A section label that is not a workspace, drawn as a workspace's header is.
+ * Given `fold`, it folds its section away as one does, with the same caret in
+ * the same column, so every caret in the tree's top level lines up.
  */
 function Caption({
   icon,
@@ -1398,14 +1359,12 @@ function Caption({
   const content = (
     <>
       {icon !== undefined && <span className="shrink-0">{icon}</span>}
-      <span className="text-[10px] leading-[13px] font-semibold tracking-[.07em] uppercase">
-        {label}
-      </span>
-      <span className="text-[10px] leading-[13px] tabular-nums">{count}</span>
+      <span>{label}</span>
+      <span className="font-normal text-fg-subtle tabular-nums">{count}</span>
     </>
   )
   if (fold === undefined) {
-    return <div className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-fg-subtle">{content}</div>
+    return <div className="flex h-line items-center gap-1.5 px-2 text-label text-fg-muted">{content}</div>
   }
   return (
     <button
@@ -1413,7 +1372,7 @@ function Caption({
       onClick={fold.onToggle}
       aria-expanded={fold.open}
       aria-label={fold.name}
-      className="flex h-line w-full items-center gap-1.5 rounded-raised pr-2 pl-1 text-left text-fg-subtle transition-colors hover:bg-hover hover:text-fg-muted"
+      className="flex h-line w-full items-center gap-1.5 rounded-raised pr-2 pl-1 text-left text-label text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill"
     >
       <span className="grid size-4 shrink-0 place-items-center">
         <CaretIcon width={10} height={10} className={cn('transition-transform', fold.open && 'rotate-90')} />
@@ -1445,7 +1404,7 @@ function ScanEmpty({
   onRescan: (() => void) | undefined
 }): JSX.Element {
   if (filtering) {
-    return <p className="px-2 py-6 text-center text-[12px] text-fg-subtle">No match.</p>
+    return <p className="px-2 py-6 text-center text-secondary text-fg-subtle">No match.</p>
   }
   if (unknown) {
     return (
@@ -1461,7 +1420,7 @@ function ScanEmpty({
     )
   }
   if (scanning) {
-    return <p className="px-2 py-6 text-center text-[12px] text-fg-subtle">Scanning&hellip;</p>
+    return <p className="px-2 py-6 text-center text-secondary text-fg-subtle">Scanning&hellip;</p>
   }
   return (
     <EmptyWell

@@ -1,8 +1,9 @@
 import type { JSX, ReactNode, Ref } from 'react'
 import { cn } from '../lib/cn'
 import { shortcutLabel } from '../lib/platform'
-import { AgentTag, TAG_PILL, TAG_RING } from './AgentTag'
+import { AgentTag, TAG } from './AgentTag'
 import { ChildMarkIcon, type ChildMarkView } from './ChildMark'
+import { IconButton } from './IconButton'
 import { CloseIcon, MaximizeIcon, SplitIcon, UnmaximizeIcon } from './icons'
 
 /** "First pane", "Second pane", ... and past the words, "Pane 9". */
@@ -21,7 +22,7 @@ export interface PaneGroupProps {
   /** The pane a new tab opens into and the keyboard means. */
   focused: boolean
   /**
-   * A session in this pane is waiting on you. The island's edge turns amber,
+   * A session in this pane is waiting on you. The pane's edge turns amber,
    * so the pane that needs you is findable before any of its tabs is read.
    */
   attention: boolean
@@ -51,8 +52,8 @@ export interface PaneGroupProps {
 export const FOCUS_RING_ROOM = '[overflow-clip-margin:4px]'
 
 /**
- * One pane: an island holding a tab strip, a crumb row and whatever the front
- * tab shows.
+ * One pane: a tab strip, a crumb row and whatever the front tab shows. It has
+ * an edge of its own only where canvas stands round it (`apart:`).
  *
  * The focus is taken on `pointerdown` in **capture**, before anything inside
  * sees the press - so clicking into a terminal, a list or the strip all make
@@ -188,15 +189,13 @@ export function PaneCrumb({
   return (
     <div
       data-pane-crumb
-      className="flex h-[26px] shrink-0 items-center gap-2 border-b border-border px-3 font-mono text-[11px] text-fg-subtle"
+      className="flex h-7 shrink-0 items-center gap-2 border-b border-border px-4 font-mono text-[11.5px] text-fg-subtle"
     >
       {tag !== undefined &&
         (tag.kind === 'agent' ? (
           <AgentTag name={tag.text} data-crumb="tag" data-crumb-tag="agent" />
         ) : (
-          // The command tag's ring is drawn inside the 16px pill and takes no
-          // room, as the frame's inset shadow does.
-          <span data-crumb="tag" data-crumb-tag={tag.kind} className={cn(TAG_PILL, TAG_RING)}>
+          <span data-crumb="tag" data-crumb-tag={tag.kind} className={cn(TAG, 'text-fg-subtle')}>
             {tag.text}
           </span>
         ))}
@@ -206,12 +205,12 @@ export function PaneCrumb({
             type="button"
             data-crumb="parent"
             onClick={parent.onOpen}
-            className="-ml-[3px] shrink-0 rounded-sm font-sans text-[11px] text-fg-muted hover:text-fg hover:underline"
+            className="shrink-0 rounded-mark font-sans text-meta text-fg-muted hover:text-fg hover:underline"
           >
             for {parent.name}
           </button>
         ) : (
-          <span data-crumb="parent" className="-ml-[3px] shrink-0 font-sans text-[11px] text-fg-muted">
+          <span data-crumb="parent" className="shrink-0 font-sans text-meta text-fg-muted">
             for {parent.name}
           </span>
         ))}
@@ -252,10 +251,9 @@ export function PaneCrumb({
               aria-label={`${chip.name}, ${chip.stateLabel}, preview`}
               onClick={chip.onPress}
               className={cn(
-                'inline-flex h-[18px] shrink-0 items-center gap-[5px] rounded-full border-0 bg-surface-raised px-[7px] font-sans text-[11px] whitespace-nowrap transition-colors focus-visible:outline-offset-[-1px]',
-                chip.needsYou ? 'text-warn hover:bg-active' : 'text-fg-muted hover:bg-active hover:text-fg',
-                chip.open && 'bg-active',
-                chip.open && !chip.needsYou && 'text-fg'
+                'inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-small px-1.5 font-sans text-meta whitespace-nowrap transition-colors focus-visible:outline-offset-[-1px]',
+                'hover:bg-fill-faint active:bg-fill aria-expanded:bg-fill',
+                chip.needsYou ? 'text-warn' : 'text-fg-muted hover:text-fg aria-expanded:text-fg'
               )}
             >
               <ChildMarkIcon mark={chip.mark} />
@@ -269,7 +267,7 @@ export function PaneCrumb({
           data-crumb="status"
           title={status.text}
           className={cn(
-            'min-w-0 truncate text-right font-sans tabular-nums',
+            'min-w-0 truncate text-right font-sans text-meta tabular-nums',
             // Without chips the status takes the rest of the row; with them
             // the chips are pushed to the end and the status follows.
             withChips ? 'shrink pl-1.5' : 'flex-1 basis-0',
@@ -325,7 +323,7 @@ export function PaneActions({
           onClick={onSplit}
           data-pane-split={split}
         >
-          <SplitIcon width={14} height={14} />
+          <SplitIcon width={16} height={16} />
         </PaneButton>
       )}
       {canMaximize && (
@@ -334,12 +332,12 @@ export function PaneActions({
           onClick={onMaximize}
           data-maximize={maximized ? 'restore' : 'pane'}
         >
-          {maximized ? <UnmaximizeIcon width={13} height={13} /> : <MaximizeIcon width={13} height={13} />}
+          {maximized ? <UnmaximizeIcon width={15} height={15} /> : <MaximizeIcon width={15} height={15} />}
         </PaneButton>
       )}
       {canClose && (
         <PaneButton label="Close this pane, keeping its tabs" onClick={onClose} data-pane-close>
-          <CloseIcon width={13} height={13} />
+          <CloseIcon width={15} height={15} />
         </PaneButton>
       )}
     </>
@@ -357,15 +355,8 @@ function PaneButton({
   children: ReactNode
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      className="grid size-[26px] shrink-0 place-items-center rounded-raised text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-      {...rest}
-    >
+    <IconButton size="sm" label={label} onClick={onClick} {...rest}>
       {children}
-    </button>
+    </IconButton>
   )
 }

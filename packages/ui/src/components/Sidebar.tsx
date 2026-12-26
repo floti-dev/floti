@@ -12,7 +12,7 @@ export interface SidebarProps {
   scope?: ReactNode | undefined
   /** Small icon buttons on the right of the header. */
   actions?: ReactNode | undefined
-  /** One line along the bottom edge, under a hairline. */
+  /** One line along the bottom edge. */
   footer?: ReactNode | undefined
   children: ReactNode
 }
@@ -28,7 +28,7 @@ export interface SidebarProps {
 export function Sidebar({ title, scope, actions, footer, children }: SidebarProps): JSX.Element {
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-island border border-border bg-surface joined:border-y-0 joined:border-l-0">
-      <header className="flex h-[38px] shrink-0 items-center gap-0.5 pr-1.5 pl-3.5">
+      <header className="flex h-strip shrink-0 items-center gap-0.5 pr-1.5 pl-3.5">
         <span
           className={cn(
             'min-w-0 truncate text-heading text-fg',
@@ -42,13 +42,13 @@ export function Sidebar({ title, scope, actions, footer, children }: SidebarProp
       </header>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       {footer !== undefined && footer !== null && (
-        <div className="shrink-0 border-t border-border px-1.5 py-1">{footer}</div>
+        <div className="shrink-0 px-1.5 py-1">{footer}</div>
       )}
     </aside>
   )
 }
 
-/** A 26px icon button for the sidebar's header. */
+/** An icon button for the sidebar's header. */
 export function SidebarAction({
   label,
   onClick,

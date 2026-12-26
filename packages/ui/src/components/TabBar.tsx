@@ -3,14 +3,15 @@ import { useEffect, useRef, useState } from 'react'
 import { cn } from '../lib/cn'
 import { hasPrimaryModifier } from '../lib/platform'
 import {
-  SESSION_STATE_DOT,
   SESSION_STATE_LABEL,
   commandTone,
   type SessionState
 } from '../lib/sessionstate'
 import { AgentTag } from './AgentTag'
 import { agentCliName, BackendIcon, CloseIcon, CommandChildIcon, PlusIcon } from './icons'
+import { IconButton } from './IconButton'
 import { Menu, type MenuAnchor, type MenuEntry } from './Menu'
+import { StateMark } from './StateMark'
 
 /**
  * Whether a tab's session is alive, what it is doing, and how it ended. An
@@ -312,7 +313,7 @@ export function TabBar({
   if (tabs.length === 0 && !actions && onNewTab === undefined) return null
 
   return (
-    <div className="flex h-strip shrink-0 items-center gap-1 border-b border-border px-1.5">
+    <div className="flex h-strip shrink-0 items-center gap-1 px-1.5">
       <div
         // The empty stretch past the last tab - and the `+` - is a drop target
         // too: "put it at the end" is the commonest place to drop a tab from
@@ -408,8 +409,12 @@ export function TabBar({
                   setMenu({ tab, at, entries })
                 }}
                 className={cn(
-                  'group relative flex h-[calc(var(--floti-strip)-10px)] min-w-0 shrink-0 items-center rounded-raised transition-colors',
-                  active ? (focused ? 'bg-active' : 'bg-hover') : 'hover:bg-hover',
+                  'group relative flex h-7 min-w-0 shrink-0 items-center rounded-well transition-colors',
+                  active
+                    ? focused
+                      ? 'bg-chosen hover:bg-chosen-hover'
+                      : 'bg-fill-faint hover:bg-fill'
+                    : 'hover:bg-fill-faint active:bg-fill',
                   dragging === tab.id && 'opacity-40'
                 )}
               >
@@ -431,7 +436,7 @@ export function TabBar({
                   // the caret would activate the tab underneath it.
                   <div
                     className={cn(
-                      'flex h-full min-w-0 max-w-[200px] items-center gap-[7px] pl-2.5 text-[12.5px]',
+                      'flex h-full min-w-0 max-w-[200px] items-center gap-[7px] pl-2.5 text-label',
                       closable ? 'pr-1' : 'pr-2.5'
                     )}
                   >
@@ -473,13 +478,8 @@ export function TabBar({
                           : undefined
                     }
                     onKeyDown={(event) => moveWithKeyboard(event, index)}
-                    // The front tab keeps its fill under the pointer: that fill
-                    // says "front of this pane" and a tone that moved would say
-                    // something else. What answers is the close button beside it,
-                    // `opacity-60` at rest and full on `group-hover`. That
-                    // exemption is for tabs and nothing else.
                     className={cn(
-                      'flex h-full min-w-0 max-w-[200px] items-center gap-[7px] pl-2.5 text-[12.5px]',
+                      'flex h-full min-w-0 max-w-[200px] items-center gap-[7px] pl-2.5 text-label',
                       closable ? 'pr-1' : 'pr-2.5',
                       active ? 'text-fg' : 'text-fg-muted group-hover:text-fg'
                     )}
@@ -489,8 +489,8 @@ export function TabBar({
                       data-tab-title
                       data-tab-preview={tab.preview === true ? 'true' : undefined}
                       className={cn(
-                        'min-w-0 truncate leading-[16px]',
-                        tab.mono === true && 'font-mono text-[11.5px]',
+                        'min-w-0 truncate',
+                        tab.mono === true && 'font-mono text-[12px]',
                         tab.preview === true && 'italic'
                       )}
                     >
@@ -500,7 +500,7 @@ export function TabBar({
                     {tab.host !== undefined && (
                       <span
                         data-tab-host={tab.host}
-                        className="max-w-[96px] min-w-0 shrink-0 truncate font-mono text-[10.5px] leading-[16px] text-fg-subtle"
+                        className="max-w-[96px] min-w-0 shrink-0 truncate font-mono text-[11px] font-normal text-fg-subtle"
                       >
                         {tab.host}
                       </span>
@@ -508,7 +508,7 @@ export function TabBar({
                     {tab.badge !== undefined && (
                       <span
                         data-tab-badge
-                        className="max-w-[96px] min-w-0 shrink-0 truncate text-[11px] leading-[16px] text-fg-subtle"
+                        className="max-w-[96px] min-w-0 shrink-0 truncate text-meta text-fg-subtle"
                       >
                         {tab.badge}
                       </span>
@@ -524,8 +524,8 @@ export function TabBar({
                     title={tab.dirty === true ? `Close ${tab.title}. Unsaved changes are kept.` : `Close ${tab.title}`}
                     data-tab-dirty={tab.dirty === true ? 'true' : undefined}
                     className={cn(
-                      'mr-1 grid size-[18px] shrink-0 place-items-center rounded-xs',
-                      'text-fg-subtle transition hover:bg-border-strong hover:text-fg',
+                      'mr-1 grid size-5 shrink-0 place-items-center rounded-small',
+                      'text-fg-muted transition hover:bg-fill-strong hover:text-fg active:bg-fill-pressed',
                       'group-hover:opacity-100 focus-visible:opacity-100',
                       tab.dirty === true ? 'opacity-100' : active ? 'opacity-60' : 'opacity-0'
                     )}
@@ -533,10 +533,10 @@ export function TabBar({
                     {tab.dirty === true ? (
                       <>
                         <span aria-hidden className="size-[7px] rounded-full bg-fg-muted group-hover:hidden" />
-                        <CloseIcon width={11} height={11} className="hidden group-hover:block" />
+                        <CloseIcon width={12} height={12} className="hidden group-hover:block" />
                       </>
                     ) : (
-                      <CloseIcon width={11} height={11} />
+                      <CloseIcon width={12} height={12} />
                     )}
                   </button>
                 )}
@@ -546,21 +546,16 @@ export function TabBar({
         </div>
 
         {onNewTab !== undefined && (
-          <button
-            type="button"
+          <IconButton
+            size="sm"
             data-new-tab
-            aria-label={newTabLabel}
-            title={newTabLabel}
+            label={newTabLabel}
             aria-haspopup={newTabMenu ? 'menu' : undefined}
             aria-expanded={newTabMenu ? newTabOpen : undefined}
             onClick={(event) => onNewTab(event.currentTarget)}
-            className={cn(
-              'grid size-[26px] shrink-0 place-items-center rounded-raised transition-colors hover:bg-hover hover:text-fg',
-              newTabOpen ? 'bg-hover text-fg' : 'text-fg-subtle'
-            )}
           >
-            <PlusIcon width={14} height={14} />
-          </button>
+            <PlusIcon width={16} height={16} />
+          </IconButton>
         )}
       </div>
 
@@ -626,23 +621,26 @@ function Mark({ tab, active }: { tab: Tab; active: boolean }): JSX.Element | nul
       <span
         aria-hidden
         data-tab-away={tab.away === true ? 'true' : undefined}
-        className={cn(
-          'size-1.5 shrink-0 rounded-full',
+        className="grid size-3 shrink-0 place-items-center"
+      >
+        {tab.away === true ? (
           // A ring, as the sidebar's retrying host is drawn: not a state of the
           // session's own, which is unknown while its host cannot be reached.
-          tab.away === true ? 'border-[1.5px] border-warn' : SESSION_STATE_DOT[tab.indicator]
+          <span className="size-[9px] rounded-full border-[1.6px] border-warn" />
+        ) : (
+          <StateMark state={tab.indicator} />
         )}
-      />
+      </span>
     )
     if (tab.backend === undefined) return dot
     return (
       <span aria-hidden className="flex shrink-0 items-center gap-[5px]">
         <BackendIcon
           backend={tab.backend}
-          width={12}
-          height={12}
+          width={13}
+          height={13}
           data-tab-backend={tab.backend ?? 'unknown'}
-          className={cn('shrink-0', active ? 'text-fg' : 'text-fg-subtle')}
+          className={cn('shrink-0', active ? 'text-fg' : 'text-fg-muted')}
         />
         {dot}
       </span>
@@ -650,7 +648,7 @@ function Mark({ tab, active }: { tab: Tab; active: boolean }): JSX.Element | nul
   }
   if (!tab.icon) return null
   return (
-    <span className={cn('shrink-0', active ? 'text-accent' : 'text-fg-subtle')}>{tab.icon}</span>
+    <span className={cn('shrink-0', active ? 'text-fg' : 'text-fg-muted')}>{tab.icon}</span>
   )
 }
 
@@ -716,7 +714,7 @@ function TabRename({
         }
       }}
       onBlur={commit}
-      className="w-full min-w-0 rounded-well border border-accent bg-surface-sunken px-1 py-0 text-[12.5px] leading-[16px] text-fg outline-none"
+      className="field h-[22px] w-full min-w-0 rounded-small px-1.5 text-label text-fg outline-none"
     />
   )
 }

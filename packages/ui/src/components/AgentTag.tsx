@@ -1,25 +1,15 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/cn'
 
-/**
- * The 16px pill a crumb's tag is drawn as (DESIGN 5, "The crumb row"): 10px
- * Inter at 500 with 7px of padding. A ring is drawn inside it, as an inset
- * shadow, so a ringed pill takes no more room than a tinted one.
- */
-export const TAG_PILL = 'inline-block max-w-[160px] shrink-0 truncate rounded-full px-[7px] align-middle font-sans text-[10px] leading-4 font-medium'
-
-/** The tag's tint: accent text on accent-soft. */
-export const TAG_TINT = 'bg-accent-soft text-accent-text'
-
-/** A tag with no tint: muted text on a hairline ring (a command child's, a gone agent's). */
-export const TAG_RING = 'text-fg-muted ring-1 ring-border-strong ring-inset'
+/** What says what a session was started as: quieter words after its name, with nothing round them. */
+export const TAG = 'inline-block max-w-[160px] shrink-0 truncate align-middle font-sans text-meta'
 
 export interface AgentTagProps {
   /** The agent the session was started as (`lead`, `research-lead`). */
   name: string
   /**
-   * The agent is no longer among its host's agents: the tag loses its tint and
-   * keeps a hairline ring, so it still says what the session was started as.
+   * The agent is no longer among its host's agents: the tag still says what
+   * the session was started as, in the tone of what is off.
    */
   gone?: boolean | undefined
   className?: string | undefined
@@ -39,7 +29,7 @@ export function AgentTag({ name, gone = false, className, ...data }: AgentTagPro
     <span
       data-agent-tag={name}
       data-agent-gone={gone ? 'true' : undefined}
-      className={cn(TAG_PILL, gone ? TAG_RING : TAG_TINT, className)}
+      className={cn(TAG, gone ? 'text-off' : 'text-fg-subtle', className)}
       {...data}
     >
       {name}
