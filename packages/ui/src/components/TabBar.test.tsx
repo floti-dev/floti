@@ -29,12 +29,12 @@ describe('TabBar', () => {
     renderBar()
     const tabs = screen.getAllByRole('tab')
     expect(tabs.map((tab) => tab.getAttribute('aria-label') ?? tab.textContent)).toEqual([
-      'alpha, ready',
-      'beta, waiting for you',
+      'alpha, idle',
+      'beta, needs you',
       'Settings'
     ])
-    expect(screen.getByRole('tab', { name: 'alpha, ready' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tab', { name: 'beta, waiting for you' }).getAttribute('aria-selected')).toBe('false')
+    expect(screen.getByRole('tab', { name: 'alpha, idle' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'beta, needs you' }).getAttribute('aria-selected')).toBe('false')
   })
 
   it('scrolls the whole active tab into view, its close button included', () => {
@@ -49,7 +49,7 @@ describe('TabBar', () => {
 
   it('activates a tab on click', async () => {
     const props = renderBar()
-    await userEvent.click(screen.getByRole('tab', { name: 'beta, waiting for you' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'beta, needs you' }))
     expect(props.onActivate).toHaveBeenCalledWith('session:2')
   })
 
@@ -58,7 +58,7 @@ describe('TabBar', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close beta' }))
     expect(props.onClose).toHaveBeenCalledWith('session:2')
 
-    fireEvent(screen.getByRole('tab', { name: 'alpha, ready' }), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    fireEvent(screen.getByRole('tab', { name: 'alpha, idle' }), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
     expect(props.onClose).toHaveBeenLastCalledWith('session:1')
 
     expect(screen.queryByRole('button', { name: 'Close Settings' })).toBeNull()
@@ -68,18 +68,18 @@ describe('TabBar', () => {
 
   it('moves a tab one place with Ctrl+Shift+Arrow, and not past either end', () => {
     const props = renderBar()
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'alpha, ready' }), { key: 'ArrowRight', ctrlKey: true, shiftKey: true })
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'alpha, idle' }), { key: 'ArrowRight', ctrlKey: true, shiftKey: true })
     expect(props.onMove).toHaveBeenCalledWith('session:1', 1)
 
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'alpha, ready' }), { key: 'ArrowLeft', ctrlKey: true, shiftKey: true })
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'beta, waiting for you' }), { key: 'ArrowRight' })
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'alpha, idle' }), { key: 'ArrowLeft', ctrlKey: true, shiftKey: true })
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'beta, needs you' }), { key: 'ArrowRight' })
     expect(props.onMove).toHaveBeenCalledTimes(1)
   })
 
   it('on macOS moves a tab with Cmd+Shift+Arrow, and Ctrl+Shift+Arrow does nothing', () => {
     vi.spyOn(Navigator.prototype, 'platform', 'get').mockReturnValue('MacIntel')
     const props = renderBar()
-    const tab = screen.getByRole('tab', { name: 'alpha, ready' })
+    const tab = screen.getByRole('tab', { name: 'alpha, idle' })
     fireEvent.keyDown(tab, { key: 'ArrowRight', ctrlKey: true, shiftKey: true })
     expect(props.onMove).not.toHaveBeenCalled()
     fireEvent.keyDown(tab, { key: 'ArrowRight', metaKey: true, shiftKey: true })
@@ -91,30 +91,30 @@ describe('TabBar', () => {
     const props = renderBar()
     const user = userEvent.setup()
 
-    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, idle' }))
     await user.clear(screen.getByRole('textbox', { name: 'Rename this tab' }))
     await user.type(screen.getByRole('textbox', { name: 'Rename this tab' }), '  review  {Enter}')
     expect(props.onRename).toHaveBeenLastCalledWith('session:1', 'review')
 
-    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, idle' }))
     await user.clear(screen.getByRole('textbox', { name: 'Rename this tab' }))
     await user.keyboard('{Enter}')
     expect(props.onRename).toHaveBeenLastCalledWith('session:1', null)
 
-    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, idle' }))
     await user.type(screen.getByRole('textbox', { name: 'Rename this tab' }), 'discarded{Escape}')
     expect(props.onRename).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('textbox', { name: 'Rename this tab' })).toBeNull()
 
     // Left as it opened, by Enter or by leaving the field: nothing is written,
     // so a tab showing its agent's title keeps following the title.
-    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, idle' }))
     await user.keyboard('{Enter}')
-    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, idle' }))
     fireEvent.blur(screen.getByRole('textbox', { name: 'Rename this tab' }))
     expect(props.onRename).toHaveBeenCalledTimes(2)
 
-    await user.dblClick(screen.getByRole('tab', { name: 'beta, waiting for you' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'beta, needs you' }))
     expect(screen.queryByRole('textbox', { name: 'Rename this tab' })).toBeNull()
   })
 })
@@ -188,7 +188,7 @@ describe('TabBar: the new-tab button', () => {
       getData: (type: string) => data.get(type) ?? '',
       effectAllowed: 'none'
     }
-    const tab = screen.getByRole('tab', { name: 'beta, waiting for you' }).closest('[draggable]')!
+    const tab = screen.getByRole('tab', { name: 'beta, needs you' }).closest('[draggable]')!
 
     fireEvent.dragStart(tab, { dataTransfer })
     expect(onDragging).toHaveBeenLastCalledWith('session:2')

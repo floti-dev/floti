@@ -285,7 +285,7 @@ interface IdleProps {
   onOpen: (sessionId: number) => void
 }
 
-/** Those whose turn is over, in one line until it is pressed. */
+/** Those that are done, in one line until it is pressed. */
 function Idle({ sessions, live, now, onOpen }: IdleProps) {
   const styles = useStyles()
   const [open, setOpen] = useState(false)

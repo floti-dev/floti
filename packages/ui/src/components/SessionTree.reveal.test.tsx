@@ -72,7 +72,7 @@ function renderTree(shown: TreeSession['shown'], reveal: TreeReveal | null) {
   return (next: Partial<SessionTreeProps>) => view.rerender(<SessionTree {...props} {...next} />)
 }
 
-const sessionRow = () => screen.queryByRole('button', { name: 'review, ready' })
+const sessionRow = () => screen.queryByRole('button', { name: 'review, idle' })
 
 describe('SessionTree: revealing a row', () => {
   it('opens the workspace and the project folded over a session, and scrolls to it', async () => {
@@ -87,7 +87,7 @@ describe('SessionTree: revealing a row', () => {
       reveal: { seq: 1, kind: 'session', id: 'session:7' }
     })
     expect(sessionRow()?.getAttribute('aria-current')).toBe('true')
-    expect(scrolled).toEqual(['review, ready'])
+    expect(scrolled).toEqual(['review, idle'])
   })
 
   it('asks once per request, so folding the row again afterwards holds', async () => {

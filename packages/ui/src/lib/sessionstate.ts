@@ -1,4 +1,4 @@
-import type { SessionActivity } from '@floti/core/types'
+import type { UrgentState } from '@floti/core/types'
 
 /**
  * What a session's state looks like, in one place. Which mark says what is in
@@ -9,12 +9,13 @@ import type { SessionActivity } from '@floti/core/types'
 /**
  * Everything a session's dot can say.
  *
- * Eight and not three. The first three are Floti's own knowledge of the
- * process; the five after them are what the session says about itself, in its
- * backend's own records (Claude Code's live registry) or else in the OSC 7501
- * reports its program writes. `error` only ever comes from a report.
+ * `running`, `ended` and `failed` are Floti's own knowledge of the process;
+ * the others are what the session says about itself, in its backend's own
+ * records (Claude Code's live registry) or else in the OSC 7501 reports its
+ * program writes. `error` only ever comes from a report. `waiting` needs the
+ * user, and `pending` waits on work of its own.
  */
-export type SessionState = 'running' | 'ended' | 'failed' | SessionActivity
+export type SessionState = UrgentState
 
 /** The shapes a state is drawn in, so that colour is never all that says it. */
 export type StateShape = 'open' | 'ring' | 'dotted' | 'disc' | 'tick' | 'cross'
@@ -31,8 +32,8 @@ const STATE_MARK: Record<SessionState, { shape: StateShape; tone: string }> = {
   busy: { shape: 'open', tone: 'text-success' },
   // Blocked on you: the only mark that is filled.
   waiting: { shape: 'disc', tone: 'text-warn' },
-  // Handed back with a background task still live: open, in the tone of rest.
-  shell: { shape: 'open', tone: 'text-fg-subtle' },
+  // Handed back while something it started still runs: open, in a colour no other state has.
+  pending: { shape: 'open', tone: 'text-hue-blue' },
   idle: { shape: 'ring', tone: 'text-fg-subtle' },
   // Alive, and its program reports an error. The label tells it from `failed`,
   // which has exited with a code.
@@ -56,7 +57,7 @@ export const SESSION_STATE_DOT: Record<SessionState, string> = {
   failed: 'size-2 bg-danger',
   busy: 'size-2 border-[1.5px] border-success border-l-transparent',
   waiting: 'size-2 bg-warn',
-  shell: 'size-2 border-[1.5px] border-fg-subtle border-l-transparent',
+  pending: 'size-2 border-[1.5px] border-hue-blue border-l-transparent',
   idle: 'size-2 border-[1.5px] border-fg-subtle',
   error: 'size-2 bg-danger'
 }
@@ -73,14 +74,14 @@ export function commandTone(state: SessionState | null): string {
   return 'text-success'
 }
 
-/** The same eight, in words, for a label and for anyone not using colour. */
+/** The same states, in words, for a label and for anyone not using colour. */
 export const SESSION_STATE_LABEL: Record<SessionState, string> = {
   running: 'running',
   ended: 'ended',
   failed: 'exited with an error',
   busy: 'working',
-  waiting: 'waiting for you',
-  shell: 'finished, background task still running',
-  idle: 'ready',
+  waiting: 'needs you',
+  pending: 'waiting',
+  idle: 'idle',
   error: 'reports an error'
 }

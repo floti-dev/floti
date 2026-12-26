@@ -63,7 +63,7 @@ describe('PaneCrumb chips', () => {
         place="floti"
         chips={[
           chip(),
-          chip({ chipKey: 'local:3', name: 'worker-2', mark: { glyph: 'dot', state: 'waiting' }, stateLabel: 'waiting for you', needsYou: true }),
+          chip({ chipKey: 'local:3', name: 'worker-2', mark: { glyph: 'dot', state: 'waiting' }, stateLabel: 'needs you', needsYou: true }),
           chip({ chipKey: 'local:4', name: 'tests', mark: { glyph: 'command', state: 'running' }, stateLabel: 'running' })
         ]}
       />

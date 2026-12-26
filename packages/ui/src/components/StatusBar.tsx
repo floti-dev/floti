@@ -16,10 +16,9 @@ const ITEM =
 export interface StatusBarProps {
   /**
    * Floti's own live sessions, by what they are doing. `error` counts those
-   * whose program reports an error. `idle` counts every other session that is
-   * alive and not working or waiting - one that has handed back with a
-   * background task still running, and one that has not said anything yet, as
-   * well as one that is simply ready.
+   * whose program reports an error. `waiting` counts those that need the user,
+   * and `pending` those that wait on work of their own. `idle` counts every
+   * other session that is alive, one that has not said anything yet too.
    */
   sessions: {
     working: number;
@@ -27,6 +26,8 @@ export interface StatusBarProps {
     error: number;
     /** Command children whose command is still running. */
     running?: number | undefined;
+    /** Handed back, while something they started still runs. */
+    pending?: number | undefined;
     idle: number;
   };
   /** Brings the next session that is waiting on you to the front. */
@@ -135,11 +136,13 @@ export function StatusBar({
   hosts = [],
 }: StatusBarProps): JSX.Element {
   const running = sessions.running ?? 0;
+  const pending = sessions.pending ?? 0;
   const total =
     sessions.working +
     sessions.waiting +
     sessions.error +
     running +
+    pending +
     sessions.idle;
   return (
     // A caption under the panes: no line over it and none in it.
@@ -226,6 +229,15 @@ export function StatusBar({
                 <CommandChildIcon />
               </span>
               {running} running
+            </span>
+          )}
+          {pending > 0 && (
+            <span
+              data-status-sessions="pending"
+              className="flex shrink-0 items-center gap-1.5"
+            >
+              <StateMark state="pending" />
+              {pending} waiting
             </span>
           )}
           {sessions.idle > 0 && (

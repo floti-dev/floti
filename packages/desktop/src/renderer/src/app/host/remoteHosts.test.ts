@@ -212,6 +212,17 @@ describe("the window’s view of hosts on other computers", () => {
     expect(
       w.store.get()["h-build"]?.sessions.map((row) => row.title ?? null),
     ).toEqual(["Login form: tests", null]);
+
+    // The first is done but for the one it started, which works on.
+    rows[1] = { ...rows[1]!, parentId: 4 };
+    build.push("session:activity", [
+      { id: 4, activity: "idle", ...quiet },
+      { id: 5, activity: "busy", ...quiet },
+    ]);
+    await settle();
+    expect(
+      w.store.get()["h-build"]?.sessions.map((row) => row.state),
+    ).toEqual(["pending", "busy"]);
   });
 
   it("S9: a host that drops keeps its rows as not connected, and they come back live once it is reachable again", async () => {

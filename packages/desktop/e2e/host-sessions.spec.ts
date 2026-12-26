@@ -52,7 +52,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   const first = window.getByRole('region', { name: 'First pane' })
   const second = window.getByRole('region', { name: 'Second pane' })
   await expect(second.getByRole('tab')).toHaveText(['beta', 'Sessions'])
-  await closeKeepRunning(window, second.getByRole('tab', { name: 'beta, ready' }), 'beta')
+  await closeKeepRunning(window, second.getByRole('tab', { name: 'beta, idle' }), 'beta')
   await expect(first.getByRole('tab')).toHaveText(['alpha'])
   await expect(second.getByRole('tab')).toHaveText(['Sessions'])
 
@@ -72,7 +72,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   await expect(question.getByRole('button')).toHaveText(['Cancel', 'Quit and keep sessions running', 'End sessions and quit'])
   await question.getByRole('button', { name: 'Cancel' }).click()
   await expect(question).toHaveCount(0)
-  await expect(first.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
+  await expect(first.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
   expect([host!, ...runs].every(processAlive)).toBe(true)
 
   const main = await mainPid(desktop)
@@ -89,7 +89,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   const secondAgain = window.getByRole('region', { name: 'Second pane' })
   await expect(firstAgain.getByRole('tab')).toHaveText(['alpha'])
   await expect(secondAgain.getByRole('tab')).toHaveText(['Sessions'])
-  expect(await sessionIdOf(window, 'alpha, ready')).toBe(alpha)
+  expect(await sessionIdOf(window, 'alpha, idle')).toBe(alpha)
   // Nothing opened for beta, so the arrangement stands as it was saved.
   await expect(window.getByRole('tab', { name: /^beta/ })).toHaveCount(0)
   expect(await saved()).toBe(before)
@@ -173,8 +173,8 @@ test('after Floti is killed outright, its sessions run on in the host, and the n
   const next = await launchDesktop(world)
   Object.assign(desktop, next)
   window = next.window
-  await expect(window.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
-  expect(await sessionIdOf(window, 'alpha, ready')).toBe(id)
+  await expect(window.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
+  expect(await sessionIdOf(window, 'alpha, idle')).toBe(id)
   await expect.poll(() => terminalText(window, id)).toContain('You said: draft the schema')
 
   // Reached through the host already running: this desktop started only its bridges.

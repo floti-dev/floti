@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  agentState,
   commandState,
   endedHeaderText,
   isCommandChild,
@@ -23,13 +24,20 @@ import { commandWord } from './treeFamilies'
  * recognise. All three paint what a tab painted before the registry was read,
  * which is the point: a CLI that renames a status degrades to the old
  * behaviour rather than to a guess.
+ *
+ * `pending` is whether its host's list has it waiting on work of its own
+ * (`pendingSessions`).
  */
-export function indicatorOf(session: SessionRecord, activity: SessionActivityState | undefined): TabIndicator {
+export function indicatorOf(
+  session: SessionRecord,
+  activity: SessionActivityState | undefined,
+  pending = false
+): TabIndicator {
   // A command has no conversation to be busy or waiting in: it runs, then it ended or failed.
   if (isCommandChild(session)) return commandState(session)
   // An agent the host ended (Stop, End, its parent ending) did not fail, whatever code the system gave its end.
   if (session.status !== 'running') return session.exitCode && session.stopped !== true ? 'failed' : 'ended'
-  return activity?.activity ?? 'running'
+  return agentState(activity?.activity, pending)
 }
 
 /**
@@ -82,8 +90,9 @@ export function sessionNote(
       return 'error'
     case 'busy':
       return since === null ? '' : shortAge(now - since)
+    case 'pending':
+      return 'waiting'
     case 'idle':
-    case 'shell':
       return 'idle'
     case 'ended':
       return how.stopped === true ? 'stopped' : 'ended'
@@ -115,11 +124,11 @@ export function crumbStatus(
       return { text: message === null ? 'Error' : `Error · ${message}`, tone: 'danger' }
     case 'busy':
       return { text: `Working${age}`, tone: 'success' }
-    // A session handing control back says how long it has been idle, as its
-    // card's header does; a background task still running is the dot's
-    // hover text, not the crumb's.
+    // A session that handed control back says how long ago, as its card's
+    // header does.
+    case 'pending':
+      return { text: `Waiting${age}`, tone: 'subtle' }
     case 'idle':
-    case 'shell':
       return { text: `Idle${age}`, tone: 'subtle' }
     case 'failed':
       return { text: `Exited ${String(session.exitCode ?? '')}`.trim(), tone: 'danger' }
@@ -163,20 +172,17 @@ export function runAge(ms: number): string {
 
 /**
  * A child's state in its card's header: what the crumb says of a session, kept
- * to a few words. A session handing control back says how long it has been
- * idle (the header has the room for it and a card's reader wants it), and an
- * error is the one word because its program's message does not fit a header
- * (the crumb, the tab and the tooltip of its dot have it).
+ * to a few words. An error is the one word because its program's message does
+ * not fit a header (the crumb, the tab and the tooltip of its dot have it).
  */
 export function childStatus(session: SessionRecord, state: TabIndicator, since: number | null, now: number): string {
-  if (state === 'idle' || state === 'shell') return since === null ? 'Idle' : `Idle · ${shortAge(now - since)}`
   if (state === 'error') return 'Error'
   return crumbStatus(session, state, since, now).text
 }
 
 /**
- * What a running session's hint adds to its folder: what a waiting one waits
- * on, and a reported error's message. The CLI's sentence and the program's
+ * What a running session's hint adds to its folder: what one needs the user
+ * for, and a reported error's message. The CLI's sentence and the program's
  * message are shown verbatim and never matched against. Null when it says
  * nothing more.
  */
@@ -185,18 +191,21 @@ export function statusHint(
 ): string | null {
   if (status === undefined) return null
   if (status.activity === 'error') return status.message === null ? null : `Error: ${status.message}`
-  return status.waitingFor === null ? null : `Waiting: ${status.waitingFor}`
+  return status.waitingFor === null ? null : `Needs you: ${status.waitingFor}`
 }
 
 /** Running sessions by what they are doing, for the status bar. */
 export interface StatusCounts {
   working: number
+  /** They need the user. */
   waiting: number
   /** Alive, and its program reports an error: never counted idle. */
   error: number
   /** A command child whose command is still running: it takes no turns, so it is neither working nor idle. */
   running: number
-  /** Alive and none of the above: ready, handed back, or saying nothing. */
+  /** Handed back, while something they started still runs. */
+  pending: number
+  /** Alive and none of the above: done, or saying nothing. */
   idle: number
 }
 
@@ -205,7 +214,7 @@ export function statusCounts(
   sessions: readonly SessionRecord[],
   stateOf: (session: SessionRecord) => TabIndicator
 ): StatusCounts {
-  const counts: StatusCounts = { working: 0, waiting: 0, error: 0, running: 0, idle: 0 }
+  const counts: StatusCounts = { working: 0, waiting: 0, error: 0, running: 0, pending: 0, idle: 0 }
   for (const session of sessions) {
     if (session.status !== 'running') continue
     if (isCommandChild(session)) {
@@ -216,6 +225,7 @@ export function statusCounts(
     if (state === 'busy') counts.working += 1
     else if (state === 'waiting') counts.waiting += 1
     else if (state === 'error') counts.error += 1
+    else if (state === 'pending') counts.pending += 1
     else counts.idle += 1
   }
   return counts

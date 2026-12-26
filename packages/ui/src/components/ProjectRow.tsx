@@ -320,7 +320,7 @@ export interface SessionRowProps {
    */
   backend?: string | undefined
   /**
-   * How many of the sessions it started are waiting for you, counted after its
+   * How many of the sessions it started need you, counted after its
    * name so a parent says who needs you before anyone opens it.
    */
   needs?: number | undefined
@@ -359,7 +359,7 @@ const CARET_LEFT_PX = 17
  * folder it runs in: the step says whose it is, with no line drawn. A session that started
  * others has a triangle caret before its dot to fold them away, as a project
  * has for its sessions; the most pressing state among them shows beside its
- * name while they are folded, and a count says how many are waiting for you. A
+ * name while they are folded, and a count says how many need you. A
  * command a session ran as a child wears a terminal glyph where a session has
  * its dot. A child whose parent has ended stands on its own and says whose it was.
  */
@@ -404,7 +404,7 @@ Runs on ${runsOn}`} className="relative">
         aria-current={shown === 'focused' ? 'true' : undefined}
         aria-haspopup={peekable ? 'dialog' : undefined}
         aria-expanded={peekable ? peeking : undefined}
-        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} role`}${outside ? `, ${note === '' ? 'outside Floti' : note}` : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions waiting for you`}`}
+        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} role`}${outside ? `, ${note === '' ? 'outside Floti' : note}` : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions ${needs === 1 ? 'needs' : 'need'} you`}`}
         onClick={() => onOpen(id)}
         style={{ paddingLeft: indent }}
         className={cn(

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { HostSession } from '../runtime/types'
-import { agentsOf, countOf, mattersOf } from './agents'
+import { agentsOf, countOf, mattersOf, rowSays } from './agents'
 
 const session = (id: number, parentId: number | null, more: Partial<HostSession> = {}): HostSession => ({
   id,
@@ -47,9 +47,9 @@ it('a parent that needs the user is on its child’s line', () => {
   expect(mattersOf(agents, true)).toMatchObject({ one: { id: 1 }, says: 'needs you' })
 })
 
-it('folds those whose turn is over once there are two, but never who is over the session or left work running', () => {
+it('folds those whose turn is over once there are two, but never who is over the session or waits on work of its own', () => {
   const idle = { state: 'idle' } as const
-  const list = [session(1, null, idle), session(2, 1, idle), session(3, 2), session(4, 2, idle), session(5, 1, { ...idle, behind: true })]
+  const list = [session(1, null, idle), session(2, 1, idle), session(3, 2), session(4, 2, idle), session(5, 1, { state: 'pending' })]
   expect(ids(of(list, 3).others)).toEqual([1, 2, 4, 5])
   const more = of([...list, session(6, 1, idle)], 3)
   expect(ids(more.others)).toEqual([1, 2, 5])
@@ -60,6 +60,7 @@ it('says the one with an error, then the only one, then how many there are', () 
   const failed = session(2, 1, { state: 'error' })
   expect(mattersOf(of([session(1, null), failed, session(3, 1)]), true)).toMatchObject({ one: { id: 2 }, says: 'has an error' })
   expect(mattersOf(of([session(1, null), session(2, 1)]), true)).toMatchObject({ name: 'agent-2', says: 'working' })
+  expect(mattersOf(of([session(1, null), session(2, 1, { state: 'pending' })]), true)).toMatchObject({ says: 'waiting' })
   const several = of([
     session(1, null),
     session(2, 1),
@@ -73,4 +74,13 @@ it('says no state of a host that is away', () => {
   const agents = of([session(1, null), session(2, 1, { state: 'waiting' }), session(3, 1)])
   expect(mattersOf(agents, false)).toEqual({ one: null, name: '2 agents', says: '' })
   expect(countOf(agents, false).says).toBe('')
+})
+
+it('a row says waiting or idle and for how long, and never waiting of one that needs the user', () => {
+  const says = (state: HostSession['state'], since: number | null = 0) => rowSays({ state, since }, 600_000)
+  expect([says('pending'), says('pending', 600_000), says('pending', null)]).toEqual(['waiting 10m', 'waiting', 'waiting'])
+  expect([says('idle'), says('idle', null)]).toEqual(['idle 10m', 'idle'])
+  expect([says('waiting'), says('waiting', null)]).toEqual(['10m', 'needs you'])
+  expect([says('working'), says('working', null)]).toEqual(['10m', 'working'])
+  expect([says('error'), says('unknown')]).toEqual(['error', 'running'])
 })

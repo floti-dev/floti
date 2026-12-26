@@ -73,7 +73,7 @@ test('Ctrl+N starts a session in a folder found by typing, with the profile and 
 
   await launcher.getByRole('combobox', { name: 'Folder' }).press('Enter')
   await expect(launcher).toBeHidden()
-  await expect(window.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
+  await expect(window.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
 
   const run = await claudeRunIn(world, world.projects.alpha)
   expect(after(run.argv, '-n')).toBe('alpha')
@@ -132,6 +132,6 @@ test('a new workspace ends in a session, not on a page', async ({ desktop, world
   await create.getByRole('textbox', { name: 'Workspace name' }).fill('camp')
   await create.getByRole('button', { name: 'Create workspace' }).click()
   await expect(create).toBeHidden()
-  await expect(window.getByRole('tab', { name: 'camp, ready' })).toBeVisible()
+  await expect(window.getByRole('tab', { name: 'camp, idle' })).toBeVisible()
   await claudeRunIn(world, join(world.projectsDir, 'camp'))
 })

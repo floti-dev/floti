@@ -54,7 +54,7 @@ test('a file opens beside its session with the changed lines marked, and follows
 
   const first = window.getByRole('region', { name: 'First pane' })
   const second = window.getByRole('region', { name: 'Second pane' })
-  await expect(first.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
+  await expect(first.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
   await expect(second.getByRole('tab', { name: 'app.ts' })).toBeVisible()
   // Named in full on the crumb's hover text; the pane beside a session is too
   // narrow for the sentence, so the crumb shows its short form.

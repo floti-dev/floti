@@ -38,7 +38,7 @@ test('a pane’s + opens a session, a profile session or a browser tab in that p
   await window.locator('[data-rail="settings"]').click()
   await window.getByRole('button', { name: /^Move this tab to its own pane/ }).click()
   await expect(second.getByRole('tab')).toHaveText(['Settings'])
-  await first.getByRole('tab', { name: 'alpha, ready' }).click()
+  await first.getByRole('tab', { name: 'alpha, idle' }).click()
   await expect(first).toHaveAttribute('data-pane-focused', 'true')
 
   // From the keyboard, so nothing is pressed inside the second pane: what lands
@@ -57,7 +57,7 @@ test('a pane’s + opens a session, a profile session or a browser tab in that p
   await popover.getByRole('button', { name: 'Start session' }).click()
 
   await expect(popover).toBeHidden()
-  await expect(second.getByRole('tab', { name: 'beta, ready' })).toBeVisible()
+  await expect(second.getByRole('tab', { name: 'beta, idle' })).toBeVisible()
   await expect(first.getByRole('tab', { name: /^beta/ })).toHaveCount(0)
   await claudeRunIn(world, world.projects.beta)
 
@@ -73,7 +73,7 @@ test('a pane’s + opens a session, a profile session or a browser tab in that p
   await first.getByRole('button', { name: 'New tab' }).click()
   await window.getByRole('menu', { name: 'New tab' }).getByRole('menuitem', { name: 'Profile session' }).click()
   await window.getByRole('menu', { name: 'Start a profile' }).getByRole('menuitem', { name: /^betakit/ }).click()
-  await expect(first.getByRole('tab', { name: 'betakit, ready' })).toBeVisible()
+  await expect(first.getByRole('tab', { name: 'betakit, idle' })).toBeVisible()
   await expect
     .poll(() => fakeClaudeLogs(world).filter((log) => log.cwd.toLowerCase() === world.projects.beta.toLowerCase()).length)
     .toBe(2)

@@ -30,10 +30,10 @@ describe('TabBar backend marks', () => {
       { id: 'session:4', title: 'older', indicator: 'idle', backend: null }
     ])
     expect(markOf('api, working, on Claude Code')?.getAttribute('data-backend-mark')).toBe('claude-code')
-    expect(markOf('port, ready, on Codex')?.getAttribute('data-backend-mark')).toBe('codex')
-    expect(markOf('later, ready, on other-agent')?.getAttribute('data-backend-mark')).toBe('generic')
+    expect(markOf('port, idle, on Codex')?.getAttribute('data-backend-mark')).toBe('codex')
+    expect(markOf('later, idle, on other-agent')?.getAttribute('data-backend-mark')).toBe('generic')
     // A tab whose host did not say draws the generic icon and names no CLI.
-    expect(markOf('older, ready')?.getAttribute('data-backend-mark')).toBe('generic')
+    expect(markOf('older, idle')?.getAttribute('data-backend-mark')).toBe('generic')
     // The status signal stays: the state's mark follows the backend's.
     const mark = markOf('api, working, on Claude Code')!
     expect(mark.nextElementSibling?.querySelector('[data-state-mark="busy"]')).not.toBeNull()
@@ -47,7 +47,7 @@ describe('TabBar backend marks', () => {
       { id: 'session:1', title: 'port', indicator: 'idle', backend: 'codex', hint: 'port · C:\\work\\shop' },
       { id: 'session:2', title: 'api', indicator: 'idle', backend: 'claude-code', away: true }
     ])
-    expect(screen.getByRole('tab', { name: 'port, ready, on Codex' }).getAttribute('title')).toBe(
+    expect(screen.getByRole('tab', { name: 'port, idle, on Codex' }).getAttribute('title')).toBe(
       'port · C:\\work\\shop\nRuns on Codex'
     )
     expect(screen.getByRole('tab', { name: 'api, connection lost, on Claude Code' }).getAttribute('title')).toBe(

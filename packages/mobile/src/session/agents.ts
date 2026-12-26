@@ -1,4 +1,5 @@
 import { ancestorsOf, familyOf } from '../hosts/family'
+import { ago } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
 
 /** Those that run beside a session: who started it, who it started, and their commands. */
@@ -7,7 +8,7 @@ export interface Agents {
   readonly asking: readonly HostSession[]
   /** The rest, each a line of its own: those over the session first, then in the host's order. */
   readonly others: readonly HostSession[]
-  /** Those whose turn is over, where there are enough of them to fold into one line. */
+  /** Those that are done, where there are enough of them to fold into one line. */
   readonly idle: readonly HostSession[]
 }
 
@@ -25,7 +26,7 @@ export function agentsOf(
     .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || a.id - b.id)
   const rest = family.filter(({ state }) => state !== 'waiting')
   // Who started it is gone back to, and is in sight whatever it does.
-  const done = rest.filter((each) => each.state === 'idle' && each.behind !== true && !over.has(each.id))
+  const done = rest.filter((each) => each.state === 'idle' && !over.has(each.id))
   const idle = done.length > 1 ? done : []
   const lines = rest.filter((each) => !idle.includes(each))
   return {
@@ -75,9 +76,20 @@ export function doingOf({ state }: Pick<HostSession, 'state'>): string {
   switch (state) {
     case 'waiting':
       return 'needs you'
+    case 'pending':
+      return 'waiting'
     case 'unknown':
       return 'running'
     default:
       return state
   }
+}
+
+/** What is at the right of a session's row: the time in a state, or the state where the time says nothing. */
+export function rowSays({ state, since }: Pick<HostSession, 'state' | 'since'>, now: number): string {
+  const word = doingOf({ state })
+  const time = since === null ? null : ago(since, now)
+  if (state === 'unknown' || state === 'error' || time === null) return word
+  if (state === 'idle' || state === 'pending') return time === 'now' ? word : `${word} ${time}`
+  return time
 }

@@ -11,6 +11,7 @@ import {
 import type { Workspace } from "@floti/core";
 import {
   activateTab,
+  agentState,
   activeRef,
   besideOf,
   browserSearchName,
@@ -113,6 +114,7 @@ import {
   type SavedPaneLayout,
   type SessionRecord,
   backendName,
+  pendingSessions,
 } from "@floti/core/types";
 import {
   AppShell,
@@ -1236,6 +1238,25 @@ export function App(): JSX.Element {
   const savedLayout = settings?.paneLayout ?? null;
   const settingsLoaded = settings !== null;
 
+  /** This PC's sessions that wait on work of their own, and each other host's. */
+  const pending = useMemo(
+    () => pendingSessions(sessions, (id) => sessionActivity.get(id)?.activity),
+    [sessions, sessionActivity],
+  );
+  const pendingThere = useMemo(
+    () =>
+      new Map(
+        [...hostWork.byHost].map(([host, work]) => [
+          host,
+          pendingSessions(
+            work.sessions,
+            (id) => work.activity.get(id)?.activity,
+          ),
+        ]),
+      ),
+    [hostWork.byHost],
+  );
+
   /** Another host's session by its id there, as the window last heard it. */
   const remoteSessionOf = useCallback(
     (host: string, id: number): SessionRecord | undefined =>
@@ -1267,6 +1288,9 @@ export function App(): JSX.Element {
       indicator: indicatorOf(
         record,
         record.status === "running" ? activity : undefined,
+        (host === LOCAL_HOST_KEY ? pending : pendingThere.get(host))?.has(
+          ref.id,
+        ),
       ),
     };
   };
@@ -3997,6 +4021,7 @@ export function App(): JSX.Element {
       session.status === "running"
         ? sessionActivity.get(session.id)
         : undefined,
+      pending.has(session.id),
     );
 
   /**
@@ -4072,7 +4097,7 @@ export function App(): JSX.Element {
         session.status === "running"
           ? sessionActivity.get(session.id)
           : undefined;
-      const state = indicatorOf(session, activity);
+      const state = stateOf(session);
       const live = liveByHostSessionId.get(session.id);
       const status = statusHint(activity);
       const id = `session:${String(session.id)}`;
@@ -4128,7 +4153,7 @@ export function App(): JSX.Element {
         add(project.path.toLowerCase(), {
           id: `live:${liveSessionId(live)}`,
           label: live.name ?? backendName(live.backend),
-          state: live.activity,
+          state: live.activity === null ? null : agentState(live.activity),
           // A background session is what it is, not one started outside Floti.
           note: live.background === null ? "outside Floti" : "Background",
           hint:
@@ -6036,6 +6061,7 @@ export function App(): JSX.Element {
             sessions={machineSessions.sessions}
             readAtMs={machineSessions.readAtMs}
             records={sessionsById}
+            pending={pending}
             profileNames={profileNames}
             resources={machineSessions.resources}
             selectedId={selectedLiveId}

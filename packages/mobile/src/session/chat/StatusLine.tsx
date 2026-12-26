@@ -14,7 +14,7 @@ import { useNow } from '../../hosts'
 import type { HostSession } from '../../runtime/types'
 import { control, makeStyles, useReducedMotion } from '../../theme'
 
-/** What the session is doing, under what was said: nothing while it is idle, does not say, or asks something, which is told over the message box. */
+/** What the session is doing, under what was said: nothing while it is idle or waits on its own work, does not say, or asks something, which is told over the message box. */
 export function StatusLine({ session }: { session: HostSession }) {
   const styles = useStyles()
   const { state, detail } = session
