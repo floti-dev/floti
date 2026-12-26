@@ -12,7 +12,8 @@ import { terminalTextSize } from '../../native/storage'
 import { coreTerminal } from '../../native/terminals'
 import type { HostRuntime } from '../../runtime/types'
 import { control, makeStyles, radius, useTheme } from '../../theme'
-import { AgentsLine, useAgents } from '../AgentsLine'
+import type { Agents } from '../agents'
+import { AgentsLine } from '../AgentsLine'
 import { clock } from '../clock'
 import { barHeight, KeyBar } from './KeyBar'
 import { leaveTerminals, returnToTerminals, terminalOf } from './live'
@@ -53,6 +54,8 @@ interface TerminalProps {
   live: boolean
   /** Whether the user is looking at it, with no page over it. The session has the phone's size only then. */
   showing: boolean
+  /** Who runs beside the session. */
+  agents: Agents | null
   /** What writes a message in place of the keys, or null for a session that takes none. */
   messageBox: ((onClose: () => void) => ReactNode) | null
   /** Told what screen there is to see, and with null when this goes away. */
@@ -66,7 +69,7 @@ interface TerminalProps {
  * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
-export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }: TerminalProps) {
+export function Terminal({ host, sessionId, live, showing, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
   const { bottom } = useSafeAreaInsets()
@@ -86,7 +89,6 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
   const canType = live && !ended
   const boxed = writes && canType && messageBox !== null
   const looking = showing && inFront && size !== null
-  const agents = useAgents(host, sessionId)
   const [opened, setOpened] = useState(false)
   const unfolded = opened && agents !== null && showing && !boxed
   const own = useStore(barKeys)

@@ -22,7 +22,7 @@ const TICK = 15_000
 /** The most of the screen's height that the unfolded lines take. */
 const MOST = 0.55
 
-/** Who runs beside a session, or null where there is nobody. */
+/** Who runs beside a session, or null where there is nobody. Its page asks once: only who saw it running knows who was over it. */
 export function useAgents(host: HostRuntime, sessionId: number): Beside | null {
   const { list } = useStore(host.sessions)
   // The last list it was in says who is over it once it has ended.
@@ -35,14 +35,13 @@ export function useAgents(host: HostRuntime, sessionId: number): Beside | null {
 
 interface AgentsProps {
   host: HostRuntime
-  sessionId: number
+  agents: Beside | null
   /** Whether the user is looking at it, with no page over it. */
   showing: boolean
 }
 
 /** A session's agents over its message box. It is nothing where there are none. */
-export function Agents({ host, sessionId, showing }: AgentsProps) {
-  const agents = useAgents(host, sessionId)
+export function Agents({ host, agents, showing }: AgentsProps) {
   const [open, setOpen] = useState(false)
   if (!agents) return null
   return (

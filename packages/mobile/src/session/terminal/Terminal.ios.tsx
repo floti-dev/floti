@@ -9,7 +9,8 @@ import { useStore } from '../../hosts'
 import type { HostRuntime } from '../../runtime/types'
 import { OnSheet } from '../../components/ground'
 import { makeStyles, radius, useReducedMotion, useTheme } from '../../theme'
-import { AgentsLine, useAgents } from '../AgentsLine'
+import type { Agents } from '../agents'
+import { AgentsLine } from '../AgentsLine'
 import { clock } from '../clock'
 import { KeysRow } from './KeysRow'
 import { bytesOf } from './keys'
@@ -46,6 +47,8 @@ interface TerminalProps {
   live: boolean
   /** Whether the user is looking at it, with no page over it. The session is followed, and has the phone's size, only then. */
   showing: boolean
+  /** Who runs beside the session. */
+  agents: Agents | null
   /** Told what screen there is to see, and with null when this goes away. */
   onHeld: (held: Held | null) => void
 }
@@ -55,13 +58,12 @@ interface TerminalProps {
  * double tap for its whole width, or laid out for the phone, over the keys a
  * prompt takes. The last screen stays while nobody looks at it.
  */
-export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalProps) {
+export function Terminal({ host, sessionId, live, showing, agents, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
   const theme = useTheme()
   const colors = useMemo(() => terminalColors(theme), [theme])
-  const agents = useAgents(host, sessionId)
   const [opened, setOpened] = useState(false)
   const unfolded = opened && agents !== null
   const inFront = useInFront()

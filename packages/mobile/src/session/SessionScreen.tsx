@@ -111,6 +111,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
       takesPictures={takesPictures}
       live={live && now !== null}
       showing={focused && view === (onClose ? 'terminal' : 'chat')}
+      agents={agents}
       onTerminal={() => look('terminal')}
       onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
       {...(onClose && { onClose })}
@@ -172,7 +173,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
             )}
             {!ended && composer()}
             {ended && agents && (
-              <AgentsSheet host={runtime} sessionId={sessionId} showing={focused && view === 'chat'} />
+              <AgentsSheet host={runtime} agents={agents} showing={focused && view === 'chat'} />
             )}
           </View>
         )}
@@ -189,6 +190,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
                 sessionId={sessionId}
                 live={live && now !== null}
                 showing={view === 'terminal' && focused}
+                agents={agents}
                 messageBox={isCommand ? null : composer}
                 onHeld={setScreen}
               />
