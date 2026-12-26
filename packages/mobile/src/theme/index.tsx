@@ -1,8 +1,12 @@
+import { NavigationBar } from 'expo-navigation-bar'
 import * as SystemUI from 'expo-system-ui'
 import { createContext, type ReactNode, use, useEffect, useMemo, useState } from 'react'
 import { AccessibilityInfo, Appearance, StatusBar, StyleSheet, type TextStyle, type ViewStyle } from 'react-native'
+import type { ThemeKind } from '../../../core/src/theme/themes'
+import { type Choice, themeOf } from './choice'
 import { PHONE_THEME, type Theme, themeBy } from './tokens'
 
+export * from './choice'
 export * from './tokens'
 
 interface Look {
@@ -12,31 +16,58 @@ interface Look {
 
 const LookContext = createContext<Look>({ theme: themeBy(PHONE_THEME), reducedMotion: false })
 
-/** Draws what is in it in the built-in theme of that id, whether the phone is in light or dark. */
-export function ThemeProvider({ id = PHONE_THEME, children }: { id?: string; children: ReactNode }) {
-  const theme = themeBy(id)
+/** Draws what is in it in what the user chose. */
+export function ThemeProvider({ choice, children }: { choice: Choice; children: ReactNode }) {
+  const [phone, setPhone] = useState(kindOfPhone)
   const reducedMotion = useSystemReducedMotion()
+  const theme = themeOf(choice, phone)
   const look = useMemo(() => ({ theme, reducedMotion }), [theme, reducedMotion])
+  const matches = choice.theme === null
+  useEffect(() => {
+    const listening = Appearance.addChangeListener(() => setPhone(kindOfPhone()))
+    return () => listening.remove()
+  }, [])
+  useEffect(() => {
+    // The system's own dialogs over the app. Its keyboard keeps the look the user gave it.
+    // Told a kind, the phone answers with that one: only `auto` has it say its own again.
+    Appearance.setColorScheme(matches ? 'auto' : theme.kind)
+    setPhone(kindOfPhone())
+  }, [matches, theme.kind])
   useEffect(() => {
     // What shows before the first frame, and behind the keyboard as it moves.
     void SystemUI.setBackgroundColorAsync(theme.colors.bg)
-    // The system's own dialogs over the app. Its keyboard keeps the look the user gave it.
-    Appearance.setColorScheme(theme.kind)
-  }, [theme])
+  }, [theme.colors.bg])
   return (
     <LookContext value={look}>
-      <StatusBar barStyle={theme.kind === 'dark' ? 'light-content' : 'dark-content'} />
+      <Bars kind={theme.kind} />
       {children}
     </LookContext>
   )
 }
 
-/** Draws what is in it in the built-in theme of that id, over whatever the app is in. */
+/** Draws what is in it in the built-in theme of that id, over whatever the app is in, the phone's bars with it. */
 export function InTheme({ id, children }: { id: string; children: ReactNode }) {
   const reducedMotion = useReducedMotion()
   const look = useMemo(() => ({ theme: themeBy(id), reducedMotion }), [id, reducedMotion])
-  return <LookContext value={look}>{children}</LookContext>
+  return (
+    <LookContext value={look}>
+      <Bars kind={look.theme.kind} />
+      {children}
+    </LookContext>
+  )
 }
+
+/** The phone's own bars over the app: the last one drawn is the one that counts. */
+function Bars({ kind }: { kind: ThemeKind }) {
+  return (
+    <>
+      <StatusBar barStyle={kind === 'dark' ? 'light-content' : 'dark-content'} />
+      <NavigationBar style={kind === 'dark' ? 'light' : 'dark'} />
+    </>
+  )
+}
+
+const kindOfPhone = (): ThemeKind => (Appearance.getColorScheme() === 'light' ? 'light' : 'dark')
 
 export function useTheme(): Theme {
   return use(LookContext).theme

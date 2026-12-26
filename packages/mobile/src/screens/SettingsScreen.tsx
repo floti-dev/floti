@@ -6,12 +6,13 @@ import { HostRing } from '../components/Marks'
 import { MenuItem } from '../components/MenuItem'
 import { TabPage } from '../components/Page'
 import { Text } from '../components/Text'
-import { useHostsNow } from '../hosts'
+import { useHostsNow, useStore } from '../hosts'
+import { appearance } from '../native/appearance'
 import { notifying } from '../native/notifying'
 import { targetOf } from '../hosts/address'
 import { awayOf } from '../hosts/home'
 import type { HostState } from '../runtime/types'
-import { makeStyles, type Tone } from '../theme'
+import { makeStyles, themeBy, type Tone } from '../theme'
 import { useAppNavigation } from '../navigation/types'
 import { Notifications } from '../notify/Notifications'
 
@@ -19,6 +20,7 @@ export function SettingsScreen() {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const hosts = useHostsNow()
+  const { theme } = useStore(appearance)
   return (
     <TabPage title="Settings">
       <Section title="Hosts">
@@ -46,6 +48,13 @@ export function SettingsScreen() {
       </Section>
       <Section title="This phone">
         <Island>
+          <Row
+            title="Appearance"
+            mark={<Icon name="halves" size={18} tone="fgMuted" />}
+            value={theme === null ? 'Match phone' : themeBy(theme).name}
+            chooses
+            onPress={() => navigation.navigate('Appearance')}
+          />
           <Row
             title="SSH key"
             mark={<Icon name="key" size={18} tone="fgMuted" />}
