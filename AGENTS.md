@@ -184,6 +184,7 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   Its hook applies the launch's rules before the agent asks: it allows,
   refuses, or leaves the question to the agent's own prompt.
   The host reads one thing in a session's output, OSC 7501 status reports,
+  and lists a plain terminal by the title its program sets; it
   draws no conclusion from screen text, passes every byte on untouched and
   puts nothing between the user and the TUI. No agent runs in an RPC or JSON
   mode in place of its own TUI. A conversation, live or archived, may be

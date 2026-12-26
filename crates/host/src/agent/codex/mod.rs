@@ -741,6 +741,7 @@ impl AgentBackend for CodexBackend {
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .with_commands('/')
                 .taking_pictures(PictureInput::Pasted {
                     pause: PICTURE_PAUSE,
                 })

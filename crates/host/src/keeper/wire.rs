@@ -65,6 +65,25 @@ pub struct Label {
     /// nothing, so no key crosses here.
     #[serde(default)]
     pub opened_by: Option<String>,
+    /// How a plain terminal was opened, for its place in the list. None for a
+    /// session, and from a keeper or host built before terminals were listed.
+    #[serde(default)]
+    pub opened_as: Option<OpenedAs>,
+}
+
+/// How a plain terminal was opened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenedAs {
+    /// When, in milliseconds since the epoch.
+    pub at_ms: u64,
+    /// The fingerprint of the device it was opened from. A phone's is here
+    /// alone and not in [`Label::opened_by`], whose quit ends it: a keeper
+    /// built before this was kept drops this and keeps that.
+    pub fingerprint: String,
+    /// The device's name.
+    pub device: String,
+    /// Whether that device is a phone.
+    pub phone: bool,
 }
 
 /// How a program the keeper held ended.
@@ -159,7 +178,7 @@ pub(crate) enum FromKeeper {
     /// leaves it out, and a host from before it passes it over.
     Held {
         handle: u64,
-        label: Option<Label>,
+        label: Option<Box<Label>>,
         pid: u32,
         cols: u16,
         rows: u16,
@@ -167,6 +186,9 @@ pub(crate) enum FromKeeper {
         exit: Option<WireExit>,
         #[serde(default)]
         status: Option<Box<ReportedStatus>>,
+        /// The title a plain terminal has, which no redraw holds either.
+        #[serde(default)]
+        title: Option<String>,
     },
     /// Everything it holds has been sent.
     Ready,
@@ -194,16 +216,18 @@ impl FromKeeper {
         size: TermSize,
         redraw: Vec<u8>,
         status: Option<ReportedStatus>,
+        title: Option<String>,
     ) -> Self {
         Self::Held {
             handle,
-            label,
+            label: label.map(Box::new),
             pid,
             cols: size.cols,
             rows: size.rows,
             redraw: ByteBuf::from(redraw),
             exit: None,
             status: status.map(Box::new),
+            title,
         }
     }
 }
@@ -284,8 +308,11 @@ mod tests {
             redraw: ByteBuf::from(b"drawn".to_vec()),
             exit: None,
         };
-        let held =
-            |status| FromKeeper::held(7, None, 9, TermSize::new(80, 24), b"drawn".to_vec(), status);
+        let held = |status: Option<ReportedStatus>| {
+            let title = status.as_ref().map(|_| "a title".to_owned());
+            let size = TermSize::new(80, 24);
+            FromKeeper::held(7, None, 9, size, b"drawn".to_vec(), status, title)
+        };
         let mut old = Vec::new();
         write_frame(&mut old, &before()).await.unwrap();
         let read = read_frame::<_, FromKeeper>(&mut old.as_slice()).await;
@@ -294,6 +321,42 @@ mod tests {
         write_frame(&mut new, &held(Some(at_rest()))).await.unwrap();
         let read = read_frame::<_, Before>(&mut new.as_slice()).await;
         assert_eq!(read.unwrap(), Some(before()));
+    }
+
+    #[test]
+    fn a_label_is_read_across_builds_with_and_without_how_it_was_opened() {
+        /// The label as builds before the plain terminals' list have it.
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Before {
+            kind: HeldKind,
+            id: i64,
+            name: String,
+            cwd: PathBuf,
+            launch_folder: Option<PathBuf>,
+            opened_by: Option<String>,
+        }
+        let before = Before {
+            kind: HeldKind::Terminal,
+            id: 3,
+            name: "a shell".to_owned(),
+            cwd: PathBuf::from("a folder"),
+            launch_folder: None,
+            opened_by: None,
+        };
+        let mut old = Vec::new();
+        ciborium::into_writer(&before, &mut old).unwrap();
+        let mut label: Label = ciborium::from_reader(old.as_slice()).unwrap();
+        assert_eq!(label.opened_as, None);
+        label.opened_as = Some(OpenedAs {
+            at_ms: 5,
+            fingerprint: "SHA256:a phone".to_owned(),
+            device: "a phone".to_owned(),
+            phone: true,
+        });
+        let mut new = Vec::new();
+        ciborium::into_writer(&label, &mut new).unwrap();
+        let read: Before = ciborium::from_reader(new.as_slice()).unwrap();
+        assert_eq!(read, before);
     }
 
     #[tokio::test]
@@ -313,11 +376,18 @@ mod tests {
                     cwd: PathBuf::from("a folder with spaces"),
                     launch_folder: None,
                     opened_by: Some("SHA256:a device".to_owned()),
+                    opened_as: Some(OpenedAs {
+                        at_ms: 5,
+                        fingerprint: "SHA256:a phone".to_owned(),
+                        device: "a phone".to_owned(),
+                        phone: true,
+                    }),
                 }),
                 9,
                 TermSize::new(80, 24),
                 b"\x1b[2Jdrawn".to_vec(),
                 Some(at_rest()),
+                Some("a title".to_owned()),
             ),
             FromKeeper::Data {
                 handle: 7,

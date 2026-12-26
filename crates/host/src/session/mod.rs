@@ -12,6 +12,8 @@
 //!   else of the one that typed last (`sizes`).
 //! - [`Screen`] is the kept screen, and [`Screen::redraw`] the bytes that
 //!   draw it again.
+//! - A terminal's place in its output, and the end of it kept for a client that
+//!   was away, are its `track`.
 //! - [`session_env`] is the environment every session gets.
 //! - [`SessionLedger`] is where a session's row is written, on spawn and
 //!   when it ends.
@@ -40,6 +42,7 @@ mod shells;
 mod sizes;
 mod terminals;
 pub mod title;
+mod track;
 mod turn_signs;
 
 #[cfg(test)]
@@ -52,14 +55,15 @@ pub use ledger::{
     remote_control_name,
 };
 pub use live::{
-    Attachment, ClientId, GRACE, LAST_LINES, Over, Session, SessionExit, SessionHost,
-    SessionOutput, StartSession, Touched,
+    Attaching, Attachment, ClientId, GRACE, LAST_LINES, Over, Session, SessionExit, SessionHost,
+    SessionOutput, StartSession, Touched, View,
 };
 pub use report::{
     BlockedKind, MAX_MESSAGE_CHARS, ProgramStatus, ReportState, ReportedStatus, StatusReport,
 };
 pub use screen::{SCROLLBACK_LINES, Screen, TermSize};
 pub use shells::{check_shell, detect_shells, find_shell, shell_args};
-pub use terminals::{TerminalExit, Terminals};
+pub use terminals::{Described, TerminalExit, Terminals};
 pub use title::{TITLE_MAX, session_title};
+pub(crate) use track::position_step;
 pub use turn_signs::{TurnSigns, at_rest, epoch_ms};

@@ -81,9 +81,9 @@ use floti_protocol::noise::{
     KeyPair, NoiseError, Opener, PublicKey, Responder, ResponderStep, Sealer, Transport,
 };
 use floti_protocol::{
-    CapabilitySet, ClientChannels, CreditReceiver, DEFAULT_INITIAL_CREDIT, FrameDecoder,
-    HostIdentity, Message, Outbox, Payload, ProtocolError, ProtocolVersion, UpdateSide,
-    encode_frame,
+    CapabilitySet, ClientChannels, CreditReceiver, CreditSender, DEFAULT_INITIAL_CREDIT,
+    FrameDecoder, HostIdentity, Message, Outbox, Payload, ProtocolError, ProtocolVersion,
+    UpdateSide, encode_frame,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -92,7 +92,7 @@ use tokio::task::JoinSet;
 use super::attached::{Attached, Attachment};
 use super::events::{Publication, Start};
 use super::features::{
-    BlockingRoutes, Caller, Earlier, Features, InFlight, StreamAttachment, StreamOpening,
+    BlockingRoutes, Caller, Earlier, Features, InFlight, StreamAttachment, StreamOpening, Viewer,
 };
 use super::hosted::Hosted;
 use super::stopper::ReservedStop;
@@ -107,7 +107,7 @@ mod streams;
 #[cfg(test)]
 mod tests;
 
-use streams::{BEHIND_LIMIT, Carried, Fed, Feed, RESET};
+use streams::{BEHIND_LIMIT, Carried, Fed, Feed, RESET, STATES_LIMIT};
 
 const READ_CHUNK: usize = 64 * 1024;
 
@@ -370,6 +370,7 @@ pub(crate) async fn serve(
         decoder: FrameDecoder::new(),
         client,
         protocol: identity.protocol,
+        phone: false,
         device,
         away,
         features: context.features,
@@ -408,7 +409,9 @@ pub(crate) async fn serve(
         .features
         .attached()
         .enter(device, &name, client, away);
-    context.hosted.attach_client(client, device);
+    context
+        .hosted
+        .attach_client(client, device, name, connection.phone);
     connection.run(channels, shutdown, &mut attachment).await;
     drop(attachment);
     connection.detach_all();
@@ -814,6 +817,8 @@ struct Connection {
     /// The protocol version its `hello` agreed: answers leave out what that
     /// version cannot read.
     protocol: ProtocolVersion,
+    /// Whether its `hello` said it is a phone.
+    phone: bool,
     /// The key its device proved.
     device: PublicKey,
     /// Whether it reached the host from another computer.
@@ -979,6 +984,7 @@ impl Connection {
                 return None;
             }
         };
+        self.phone = hello.client.kind == ClientKind::Phone;
         let (mut answer, capabilities) = identity.answer(&hello);
         if let Message::Welcome(welcome) = &mut answer {
             welcome.away = self.away;
@@ -1354,10 +1360,15 @@ impl Connection {
         self.close_stream(open.stream, None, false);
         let stream = open.stream;
         let features = Arc::clone(&self.features);
-        let Some(opening) = features
-            .streams()
-            .open(decl.name(), self.client, &open.params)
-        else {
+        let Some(opening) = features.streams().open(
+            decl.name(),
+            Viewer {
+                client: self.client,
+                phone: self.phone,
+                protocol: self.protocol,
+            },
+            &open.params,
+        ) else {
             return self.outbox.push(refuse(format!(
                 "This host does not serve `{}`.",
                 decl.name()
@@ -1413,17 +1424,29 @@ impl Connection {
     ) {
         self.outbox.open_stream(stream, DEFAULT_INITIAL_CREDIT);
         let carried = match attachment {
-            StreamAttachment::Terminal(terminal) => {
-                let _ = self.outbox.write(stream, &terminal.redraw);
+            StreamAttachment::Terminal(mut terminal) => {
+                let shown = self
+                    .outbox
+                    .sender(stream)
+                    .ok()
+                    .and_then(|sender| streams::begin(sender, &mut terminal.attachment));
                 if !sent.is_empty() {
-                    let _ = terminal.session.input(self.client, &sent);
+                    let number = terminal.attachment.number;
+                    let _ = terminal.session.input_from(self.client, number, &sent);
                     let credit = input.grant(sent.len() as u64);
                     self.outbox.push(Message::StreamCredit(credit));
                 }
                 Carried::Terminal {
                     session: terminal.session,
-                    forward: streams::forward_output(stream, token, terminal.output, feed.clone()),
+                    attachment: terminal.attachment.number,
+                    forward: streams::forward_output(
+                        stream,
+                        token,
+                        terminal.attachment.output,
+                        feed.clone(),
+                    ),
                     behind: false,
+                    shown,
                 }
             }
             StreamAttachment::Socket(socket) => {
@@ -1471,8 +1494,12 @@ impl Connection {
             return self.close_stream(data.stream, Some(err.to_string()), false);
         }
         let typed = match &mut open.carried {
-            Carried::Terminal { session, .. } => {
-                let typed = session.input(client, &data.data.0);
+            Carried::Terminal {
+                session,
+                attachment,
+                ..
+            } => {
+                let typed = session.input_from(client, *attachment, &data.data.0);
                 let credit: StreamCredit = open.input.grant(data.data.0.len() as u64);
                 self.outbox.push(Message::StreamCredit(credit));
                 typed.map_err(|err| err.to_string())
@@ -1514,7 +1541,10 @@ impl Connection {
     }
 
     /// Catches a terminal stream that fell behind up: it is attached afresh
-    /// and sent a reset and the session's current screen, then streams on.
+    /// and sent a reset and the session's current screen, then streams on. A
+    /// client that follows it is told so with the screen, whose first byte is
+    /// a reset already. One whose terminal the client has since opened on
+    /// another stream has nothing to catch up on: that one is sent it.
     fn catch_up(&mut self, stream: u64, feed: &mpsc::UnboundedSender<Feed>) {
         let token = self.next_token();
         let client = self.client;
@@ -1523,23 +1553,31 @@ impl Connection {
         };
         let Carried::Terminal {
             session,
+            attachment: attached,
             forward,
             behind,
+            shown,
         } = &mut open.carried
         else {
             return;
         };
         // Attaching again replaces the attachment it fell behind on, whose
         // output stops with it. A watcher stays one.
-        match session.reattach(client) {
-            Ok(attachment) => {
+        match session.reattach(client, *attached) {
+            Ok(None) => {}
+            Ok(Some(mut attachment)) => {
+                *attached = attachment.number;
                 forward.abort();
+                if let Ok(sender) = self.outbox.sender(stream) {
+                    sender.discard();
+                    if attachment.view.is_none() {
+                        sender.write_fill(RESET);
+                    }
+                    *shown = streams::begin(sender, &mut attachment);
+                }
                 *forward = streams::forward_output(stream, token, attachment.output, feed.clone());
                 *behind = false;
                 open.token = token;
-                let _ = self.outbox.discard(stream);
-                let _ = self.outbox.write(stream, RESET);
-                let _ = self.outbox.write(stream, &attachment.redraw);
             }
             // The session has ended since: the stream closes as an ended
             // session's does.
@@ -1604,30 +1642,40 @@ impl Connection {
 
     fn session_output(&mut self, stream: u64, output: SessionOutput) {
         let Some(OpenStream {
-            carried: Carried::Terminal { behind, .. },
+            carried: Carried::Terminal { behind, shown, .. },
             ..
         }) = self.streams.get_mut(&stream)
         else {
             return;
         };
+        let Ok(sender) = self.outbox.sender(stream) else {
+            return;
+        };
         match output {
             // A client that fell behind is sent nothing until it has caught
             // up: the screen it is then sent already holds this.
-            SessionOutput::Data(_) if *behind => {}
-            SessionOutput::Data(bytes) => {
-                let _ = self.outbox.write(stream, &bytes);
-                if self
-                    .outbox
-                    .stream(stream)
-                    .is_some_and(|sender| sender.held() > BEHIND_LIMIT)
-                {
-                    let _ = self.outbox.discard(stream);
+            SessionOutput::Data(_) | SessionOutput::Resized(_) | SessionOutput::Answers(_)
+                if *behind => {}
+            SessionOutput::Data(ref bytes) => {
+                if let Some(shown) = shown {
+                    shown.pass(stream, &output);
+                }
+                sender.write(bytes);
+                if sender.behind_by() > BEHIND_LIMIT {
+                    sender.discard();
                     *behind = true;
                 }
             }
-            // The protocol has no message for a size change yet; the client
-            // that typed set it and already knows.
-            SessionOutput::Resized(_) => {}
+            // Said only to a client that follows the terminal.
+            SessionOutput::Resized(_) | SessionOutput::Answers(_) => {
+                if let Some(state) = shown.as_mut().and_then(|shown| shown.pass(stream, &output)) {
+                    sender.write_state(state);
+                    if sender.states_waiting() > STATES_LIMIT {
+                        sender.discard();
+                        *behind = true;
+                    }
+                }
+            }
             // Closed once the output before it has gone; the exit code
             // travels on `session:exit`.
             SessionOutput::Exited(_) => {
@@ -1643,15 +1691,8 @@ impl Connection {
             return;
         };
         open.carried.stop();
-        if let Some(session) = open.carried.session()
-            && !self.streams.values().any(|other| {
-                other
-                    .carried
-                    .session()
-                    .is_some_and(|other| Arc::ptr_eq(other, session))
-            })
-        {
-            session.detach(self.client);
+        if let Some((session, attachment)) = open.carried.terminal() {
+            session.detach_from(self.client, attachment);
         }
         self.closing.remove(&stream);
         self.outbox.close_stream(stream);
@@ -1678,7 +1719,7 @@ impl Connection {
                 .filter(|stream| {
                     self.outbox
                         .stream(*stream)
-                        .is_none_or(|sender| sender.held() == 0)
+                        .is_none_or(CreditSender::is_empty)
                 })
                 .collect();
             if drained.is_empty() {
@@ -1723,7 +1764,7 @@ impl Connection {
     fn detach_all(&mut self) {
         for (_, open) in self.streams.drain() {
             open.carried.stop();
-            if let Some(session) = open.carried.session() {
+            if let Some((session, _)) = open.carried.terminal() {
                 session.detach(self.client);
             }
         }

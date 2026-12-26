@@ -6,15 +6,16 @@
 //! The host keeps the screen, hands a parent its child's screen as text
 //! ([`Screen::text`]: the screen and up to 200 lines above it), and a command
 //! child's recent output lines and its last 40 at its exit
-//! ([`Screen::last_lines`]); it answers no query (its event listener drops
-//! every reply) and draws no conclusion from what is on it. The text is
+//! ([`Screen::last_lines`]); it answers no query (its event listener,
+//! [`Title`], takes the terminal's title and drops every reply) and draws no conclusion from what is on it. The text is
 //! handed over as it is, to the parent that started the child and to no one
 //! else. A session's status comes from the output stream instead, from the
 //! OSC 7501 reports its program writes ([`super::report`]).
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use alacritty_terminal::event::VoidListener;
+use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
@@ -22,6 +23,7 @@ use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::{Processor, Timeout};
 
 use super::redraw;
+use crate::history::index::clean_name;
 
 /// Lines of scrollback each screen keeps, as many as a client keeps by
 /// default.
@@ -58,9 +60,53 @@ impl Dimensions for TermSize {
     }
 }
 
+/// The longest title kept, in characters.
+const TITLE_MOST: usize = 200;
+
+/// The title the program gave the terminal (OSC 0 and 2), which only a plain
+/// terminal's list shows.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Title(Arc<Mutex<Titled>>);
+
+#[derive(Debug, Default)]
+struct Titled {
+    text: Option<String>,
+    /// Whether it changed since [`Screen::title_changed`] was last asked.
+    changed: bool,
+}
+
+impl Title {
+    fn set(&self, text: Option<&str>) {
+        let text = text
+            .map(|text| {
+                clean_name(text)
+                    .chars()
+                    .take(TITLE_MOST)
+                    .collect::<String>()
+            })
+            .filter(|text| !text.is_empty());
+        let mut titled = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if titled.text != text {
+            titled.text = text;
+            titled.changed = true;
+        }
+    }
+}
+
+impl EventListener for Title {
+    fn send_event(&self, event: Event) {
+        match event {
+            Event::Title(text) => self.set(Some(&text)),
+            Event::ResetTitle => self.set(None),
+            _ => {}
+        }
+    }
+}
+
 /// One session's screen.
 pub struct Screen {
-    term: Term<VoidListener>,
+    term: Term<Title>,
+    title: Title,
     parser: Processor<Unsynchronised>,
     boundary: Boundary,
 }
@@ -72,8 +118,10 @@ impl Screen {
             scrolling_history: SCROLLBACK_LINES,
             ..Config::default()
         };
+        let title = Title::default();
         Self {
-            term: Term::new(config, &size, VoidListener),
+            term: Term::new(config, &size, title.clone()),
+            title,
             parser: Processor::new(),
             boundary: Boundary::default(),
         }
@@ -83,6 +131,24 @@ impl Screen {
     pub fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
         self.boundary.feed(bytes);
+    }
+
+    /// The title the program gave its terminal, on one line and cut to 200
+    /// characters.
+    pub fn title(&self) -> Option<String> {
+        let titled = self.title.0.lock().unwrap_or_else(PoisonError::into_inner);
+        titled.text.clone()
+    }
+
+    /// Gives it the title it had, which no redraw holds.
+    pub fn set_title(&mut self, title: Option<&str>) {
+        self.title.set(title);
+    }
+
+    /// Whether the title changed since this was last asked.
+    pub fn title_changed(&mut self) -> bool {
+        let mut titled = self.title.0.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut titled.changed)
     }
 
     pub fn resize(&mut self, size: TermSize) {
@@ -161,13 +227,21 @@ impl Screen {
         bytes
     }
 
+    /// [`Self::redraw`] without the scrollback, for a client that draws the
+    /// visible screen first; `None` when there is no scrollback to leave out.
+    pub fn redraw_screen(&mut self) -> Option<Vec<u8>> {
+        let mut bytes = redraw::redraw_screen(&mut self.term)?;
+        bytes.extend_from_slice(self.boundary.unfinished());
+        Some(bytes)
+    }
+
     #[cfg(test)]
-    pub(crate) fn term(&self) -> &Term<VoidListener> {
+    pub(crate) fn term(&self) -> &Term<Title> {
         &self.term
     }
 
     #[cfg(test)]
-    pub(crate) fn term_mut(&mut self) -> &mut Term<VoidListener> {
+    pub(crate) fn term_mut(&mut self) -> &mut Term<Title> {
         &mut self.term
     }
 }
@@ -308,6 +382,31 @@ mod boundary_tests {
         assert_eq!(unfinished(&"é".as_bytes()[..1]), &"é".as_bytes()[..1]);
         assert_eq!(unfinished(&"€".as_bytes()[..2]), &"€".as_bytes()[..2]);
         assert_eq!(unfinished(b"\x1b[3\x18"), b"");
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+
+    #[test]
+    fn the_title_a_program_sets_is_kept_as_one_short_line_and_changes_are_told_once() {
+        let mut screen = Screen::new(TermSize::new(20, 4));
+        assert_eq!((screen.title(), screen.title_changed()), (None, false));
+        screen.feed(b"\x1b]0;npm  run dev\x07text");
+        assert_eq!(screen.title().as_deref(), Some("npm run dev"));
+        assert!(screen.title_changed());
+        assert!(!screen.title_changed());
+        // Said again, or for the icon alone, it is no change.
+        screen.feed(b"\x1b]2;npm run dev\x1b\\\x1b]1;icon\x07");
+        assert!(!screen.title_changed());
+
+        screen.feed(format!("\x1b]2;{}\x07", "x".repeat(500)).as_bytes());
+        assert_eq!(screen.title().map(|title| title.len()), Some(TITLE_MOST));
+        screen.feed(b"\x1b]2;\x07");
+        assert_eq!(screen.title(), None);
+        screen.set_title(Some("from the keeper"));
+        assert_eq!(screen.title().as_deref(), Some("from the keeper"));
     }
 }
 

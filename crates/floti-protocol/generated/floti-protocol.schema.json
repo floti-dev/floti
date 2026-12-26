@@ -7032,6 +7032,32 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "$ref": "#/$defs/TerminalState",
+          "properties": {
+            "type": {
+              "const": "terminalState",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/TerminalHistory",
+          "properties": {
+            "type": {
+              "const": "terminalHistory",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -7252,6 +7278,67 @@
       },
       "required": [
         "ids"
+      ],
+      "type": "object"
+    },
+    "PlainTerminal": {
+      "description": "A plain terminal open on the host.",
+      "properties": {
+        "folder": {
+          "description": "The folder its shell started in.",
+          "type": "string"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalOpener"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The device that opened it, or null when that is not known."
+        },
+        "running": {
+          "description": "The names of the programs its shell has started and that still run,\nsuch as `node.exe`: empty at the shell's prompt, and null when the host\nhas not looked or could not. It looks while a client is subscribed.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "shell": {
+          "description": "The shell's executable.",
+          "type": "string"
+        },
+        "startedAtMs": {
+          "description": "When it was opened, epoch ms, or null when that is not known: one taken\nover from an older Floti.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The title the shell or the program in it gave the terminal, or null\nwhen it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "folder",
+        "shell"
       ],
       "type": "object"
     },
@@ -9530,6 +9617,19 @@
       ],
       "type": "object"
     },
+    "PtermGiveSizeRequest": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "PtermOpenRequest": {
       "properties": {
         "cols": {
@@ -9631,14 +9731,56 @@
     "PtermStreamOpen": {
       "description": "Which plain terminal a `pterm:data` stream carries.",
       "properties": {
+        "follow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalFollow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tells the client of the terminal's size and place as they change, and\nmay take up from where it was (protocol 4.23). Absent, the stream is a\nredraw and then output, with nothing told."
+        },
         "id": {
           "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "watch": {
+          "description": "Attaches to watch only, as a session's stream does: the client's keys\nand sizes reach nothing. Absent reads false (protocol 4.23).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "PtermTakeSizeRequest": {
+      "properties": {
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
           "minimum": 0,
           "type": "integer"
         }
       },
       "required": [
-        "id"
+        "id",
+        "cols",
+        "rows"
       ],
       "type": "object"
     },
@@ -11526,6 +11668,17 @@
     "SessionStreamOpen": {
       "description": "Which session's terminal a `session:data` stream carries.",
       "properties": {
+        "follow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalFollow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tells the client of the terminal's size and place as they change, and\nmay take up from where it was (protocol 4.23). Absent, the stream is a\nredraw and then output, with nothing told."
+        },
         "id": {
           "format": "uint64",
           "minimum": 0,
@@ -12540,6 +12693,179 @@
       "required": [
         "ok",
         "problems"
+      ],
+      "type": "object"
+    },
+    "TerminalFill": {
+      "description": "The next `bytes` bytes of a followed stream, which bring the client's\nterminal to where the program's is. A fill ends whatever an earlier one\nbegan, its history included.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/TerminalFillKind"
+        }
+      },
+      "required": [
+        "kind",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "TerminalFillKind": {
+      "oneOf": [
+        {
+          "const": "whole",
+          "description": "Draws the whole terminal, its history included, in an empty one of the\nsize given.",
+          "type": "string"
+        },
+        {
+          "const": "screen",
+          "description": "Draws the visible screen in an empty terminal of the size given. The\nhistory follows in `terminalHistory`.",
+          "type": "string"
+        },
+        {
+          "const": "missed",
+          "description": "What the program wrote since the position the client gave, for the\nterminal it kept.",
+          "type": "string"
+        }
+      ]
+    },
+    "TerminalFollow": {
+      "description": "How a client follows a session's or plain terminal's stream: it is sent a\n`terminalState` first, and again whenever the size changes or which client\nanswers the program does (protocol 4.23). A host before it ignores this,\nand sends no `terminalState`.",
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalPosition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the terminal the client kept stands. The host sends only what it\nmissed when it holds all of it and the size has not changed since, and\na full redraw otherwise. Left out by a client whose terminal is not\nwhole: a fill or a history cut short, or another size than the last\none told."
+        },
+        "screenFirst": {
+          "description": "Sends the visible screen before the history, where there is a full\nredraw to send. Absent reads false.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "TerminalHistory": {
+      "description": "A piece of what draws a followed terminal whole, as it was at the `screen`\nfill before it: it comes between the live output, and counts against the\nstream's credit as `streamData` does. Drawn in a second terminal of that\nfill's size, with everything the stream brought after the fill applied to\nit, it takes the place of the first.",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Bytes"
+        },
+        "last": {
+          "description": "Whether this is the last piece.",
+          "type": "boolean"
+        },
+        "stream": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stream",
+        "data",
+        "last"
+      ],
+      "type": "object"
+    },
+    "TerminalOpener": {
+      "description": "The device a plain terminal was opened from.",
+      "properties": {
+        "fingerprint": {
+          "description": "Its key's fingerprint, as `welcome.device` gives each connection its\nown.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name it went by when it opened the terminal.",
+          "type": "string"
+        },
+        "phone": {
+          "description": "Whether it is a phone. What a phone opened runs until it is closed or\nits shell exits; what a computer opened ends when that computer's Floti\nquits as well.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "name",
+        "phone"
+      ],
+      "type": "object"
+    },
+    "TerminalPosition": {
+      "description": "A place in a terminal's output, for a client that follows it (protocol\n4.23): what `follow.from` takes the stream up from.",
+      "properties": {
+        "offset": {
+          "description": "How much the program had written there, in bytes. A size change moves\nit as well, so a client takes the offset each `terminalState` gives and\nadds only the bytes it has applied since.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run": {
+          "description": "Names one host process's hold of the terminal. It means nothing else,\nand is another after the host restarts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "TerminalState": {
+      "description": "Where a followed terminal stands, sent in order with its stream's data: it\nholds for the bytes after it. Sent first on the stream, whenever the\nterminal's size or `answers` changes, and when a client that fell behind is\ncaught up. Only a stream opened with `follow` has any (protocol 4.23).",
+      "properties": {
+        "answers": {
+          "description": "Whether this client's terminal is the one that answers what the program\nasks of its terminal (its cursor, its colours, what it is). Only what\ncomes live is to be answered, never what a fill or a history holds.",
+          "type": "boolean"
+        },
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalFill"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the next bytes are when they are not the program's next output."
+        },
+        "position": {
+          "$ref": "#/$defs/TerminalPosition",
+          "description": "Where the terminal is now, or once `fill` has been applied."
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stream",
+        "position",
+        "cols",
+        "rows",
+        "answers"
       ],
       "type": "object"
     },
@@ -14783,6 +15109,34 @@
     {
       "capability": "terminal",
       "kind": "request",
+      "name": "pterm:giveSize",
+      "request": {
+        "$ref": "#/$defs/PtermGiveSizeRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": "terminal",
+      "event": {
+        "items": {
+          "$ref": "#/$defs/PlainTerminal"
+        },
+        "type": "array"
+      },
+      "kind": "event",
+      "name": "pterm:list",
+      "snapshot": {
+        "items": {
+          "$ref": "#/$defs/PlainTerminal"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
       "name": "pterm:open",
       "request": {
         "$ref": "#/$defs/PtermOpenRequest"
@@ -14814,6 +15168,17 @@
           "$ref": "#/$defs/DetectedShell"
         },
         "type": "array"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "pterm:takeSize",
+      "request": {
+        "$ref": "#/$defs/PtermTakeSizeRequest"
+      },
+      "response": {
+        "type": "null"
       }
     },
     {
@@ -15691,5 +16056,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.22"
+  "x-protocolVersion": "4.23"
 }

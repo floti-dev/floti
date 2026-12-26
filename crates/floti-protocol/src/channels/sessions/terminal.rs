@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::channel::Catalogue;
+use crate::message::TerminalPosition;
 
 pub(super) fn declare(catalogue: &mut Catalogue) {
     catalogue
@@ -14,7 +15,10 @@ pub(super) fn declare(catalogue: &mut Catalogue) {
         .request::<PtermShells>()
         .request::<PtermCheckShell>()
         .request::<PtermResize>()
+        .request::<PtermTakeSize>()
+        .request::<PtermGiveSize>()
         .event::<PtermExit>()
+        .event::<PtermList>()
         .stream::<PtermTerminal>();
 }
 
@@ -45,9 +49,30 @@ request_channel! {
     PtermResize = "pterm:resize", PtermResizeRequest => (), needs Terminal
 }
 
+request_channel! {
+    /// Gives a plain terminal this client's size, though the client may only
+    /// watch it, until `pterm:giveSize`: `session:takeSize` for a plain
+    /// terminal. Fails with a sentence when it is not open. Added in 4.23.
+    PtermTakeSize = "pterm:takeSize", PtermTakeSizeRequest => (), needs Terminal
+}
+
+request_channel! {
+    /// Gives back the size this client asked for with `pterm:takeSize`, as
+    /// `session:giveSize` does. Fails with a sentence when the terminal is not
+    /// open. Added in 4.23.
+    PtermGiveSize = "pterm:giveSize", PtermGiveSizeRequest => (), needs Terminal
+}
+
 event_channel! {
     /// A plain terminal's shell exited.
     PtermExit = "pterm:exit", event PtermExited, needs Terminal
+}
+
+event_channel! {
+    /// Every plain terminal open on the host, whichever device opened it,
+    /// oldest first: the whole list whenever one starts or ends or what is
+    /// said of one changes. Added in 4.23.
+    PtermList = "pterm:list", state Vec<PlainTerminal>, needs Terminal
 }
 
 stream_channel! {
@@ -117,6 +142,62 @@ pub struct PtermResizeRequest {
     pub rows: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PtermTakeSizeRequest {
+    #[ts(type = "number")]
+    pub id: u64,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PtermGiveSizeRequest {
+    #[ts(type = "number")]
+    pub id: u64,
+}
+
+/// A plain terminal open on the host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PlainTerminal {
+    #[ts(type = "number")]
+    pub id: u64,
+    /// The folder its shell started in.
+    pub folder: String,
+    /// The shell's executable.
+    pub shell: String,
+    /// The title the shell or the program in it gave the terminal, or null
+    /// when it has none.
+    pub title: Option<String>,
+    /// The names of the programs its shell has started and that still run,
+    /// such as `node.exe`: empty at the shell's prompt, and null when the host
+    /// has not looked or could not. It looks while a client is subscribed.
+    pub running: Option<Vec<String>>,
+    /// When it was opened, epoch ms, or null when that is not known: one taken
+    /// over from an older Floti.
+    #[ts(type = "number | null")]
+    pub started_at_ms: Option<u64>,
+    /// The device that opened it, or null when that is not known.
+    pub opened_by: Option<TerminalOpener>,
+}
+
+/// The device a plain terminal was opened from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalOpener {
+    /// Its key's fingerprint, as `welcome.device` gives each connection its
+    /// own.
+    pub fingerprint: String,
+    /// The name it went by when it opened the terminal.
+    pub name: String,
+    /// Whether it is a phone. What a phone opened runs until it is closed or
+    /// its shell exits; what a computer opened ends when that computer's Floti
+    /// quits as well.
+    pub phone: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PtermExited {
@@ -133,6 +214,39 @@ pub struct PtermExited {
 pub struct PtermStreamOpen {
     #[ts(type = "number")]
     pub id: u64,
+    /// Attaches to watch only, as a session's stream does: the client's keys
+    /// and sizes reach nothing. Absent reads false (protocol 4.23).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub watch: bool,
+    /// Tells the client of the terminal's size and place as they change, and
+    /// may take up from where it was (protocol 4.23). Absent, the stream is a
+    /// redraw and then output, with nothing told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub follow: Option<TerminalFollow>,
+}
+
+/// How a client follows a session's or plain terminal's stream: it is sent a
+/// `terminalState` first, and again whenever the size changes or which client
+/// answers the program does (protocol 4.23). A host before it ignores this,
+/// and sends no `terminalState`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalFollow {
+    /// Where the terminal the client kept stands. The host sends only what it
+    /// missed when it holds all of it and the size has not changed since, and
+    /// a full redraw otherwise. Left out by a client whose terminal is not
+    /// whole: a fill or a history cut short, or another size than the last
+    /// one told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from: Option<TerminalPosition>,
+    /// Sends the visible screen before the history, where there is a full
+    /// redraw to send. Absent reads false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub screen_first: bool,
 }
 
 /// A shell found on the host's machine.

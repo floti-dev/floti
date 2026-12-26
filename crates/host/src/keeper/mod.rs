@@ -52,7 +52,7 @@ use floti_protocol::Knowable;
 
 pub use link::{Held, KeeperLink, KeptTerminal, StartPty};
 pub use serve::{KEEPER_ALREADY_RUNNING, run_keeper};
-pub use wire::{HeldKind, Label};
+pub use wire::{HeldKind, Label, OpenedAs};
 
 use crate::platform::folders::Folders;
 use crate::platform::process_tree::{self, Ending, ProcessTree};

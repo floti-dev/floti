@@ -16,6 +16,7 @@
 //! the clients here the same way, and says when the program has ended; what
 //! is typed, a resize and an ending go to the keeper.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -27,20 +28,23 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use floti_protocol::BackendId;
+use floti_protocol::channels::sessions::TerminalFollow;
+use floti_protocol::message::{TerminalFillKind, TerminalPosition};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
 use super::env::{login_launch_env, session_env};
 use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
-use super::person::{holds_the_mouse, is_a_person_typing};
+use super::person::{Input, Sent, only_answers};
 use super::report::{BlockedKind, ProgramStatus, ReportState, ReportedStatus};
 use super::screen::{Screen, TermSize};
 use super::sizes::Sizes;
+use super::track::Track;
 use super::turn_signs::TurnSigns;
 use crate::agent::LaunchSpec;
 use crate::agent::launch_folder::{read_report, remove_launch_folder, write_report};
-use crate::keeper::{Held, HeldKind, Keeper, KeeperLink, KeptTerminal, Label, StartPty};
+use crate::keeper::{Held, HeldKind, Keeper, KeeperLink, KeptTerminal, Label, OpenedAs, StartPty};
 use crate::platform::login_env::LoginEnv;
 use crate::platform::process_tree::{Ending, ProcessTree};
 use crate::{Error, Result};
@@ -99,6 +103,9 @@ pub enum SessionOutput {
     Data(Arc<[u8]>),
     /// The session now has this size: a client typed at another size.
     Resized(TermSize),
+    /// From here on this client's terminal answers the program's queries, or
+    /// no longer does. Only a client that follows the session is told.
+    Answers(bool),
     /// The program exited. Nothing follows.
     Exited(SessionExit),
 }
@@ -121,6 +128,37 @@ pub struct Attachment {
     pub size: TermSize,
     /// Everything after the screen.
     pub output: UnboundedReceiver<SessionOutput>,
+    /// What a client that follows the session is told beside it.
+    pub view: Option<View>,
+    /// Which attachment of the session it is, for [`Session::reattach`] and
+    /// [`Session::detach_from`].
+    pub number: u64,
+}
+
+/// What a client that follows a session is told as it attaches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    /// Where the terminal is once the redraw is applied.
+    pub position: TerminalPosition,
+    /// What the redraw is.
+    pub fill: TerminalFillKind,
+    /// The whole redraw as of `position`, when the redraw is the visible
+    /// screen alone.
+    pub history: Option<Vec<u8>>,
+    /// Whether this client's terminal answers the program's queries.
+    pub answers: bool,
+}
+
+/// How a client attaches.
+#[derive(Debug, Clone, Default)]
+pub struct Attaching {
+    /// To watch only ([`Session::watch`]).
+    pub watching: bool,
+    /// It is a phone, which answers the program's queries only when told to,
+    /// and is told to only when no computer is attached to type.
+    pub phone: bool,
+    /// It follows the session, and from where.
+    pub follow: Option<TerminalFollow>,
 }
 
 /// A session to start.
@@ -143,6 +181,8 @@ pub struct StartSession {
     /// The fingerprint of the device that started it, kept with it in the
     /// keeper so a host that took it back knows whose quit ends it.
     pub opened_by: Option<String>,
+    /// How a plain terminal was opened, kept with it the same way.
+    pub opened_as: Option<OpenedAs>,
 }
 
 /// The sessions running on this host.
@@ -161,6 +201,8 @@ struct Shared {
     sessions: Mutex<BTreeMap<SessionId, Arc<Session>>>,
     /// Told whenever a session's reported status changes.
     status_watchers: Mutex<Vec<StatusWatcher>>,
+    /// Told whenever a program changes its terminal's title.
+    title_watcher: OnceLock<StatusWatcher>,
 }
 
 type StatusWatcher = Box<dyn Fn() + Send + Sync>;
@@ -214,6 +256,7 @@ impl SessionHost {
                 spawner,
                 sessions: Mutex::new(BTreeMap::new()),
                 status_watchers: Mutex::new(Vec::new()),
+                title_watcher: OnceLock::new(),
             }),
         }
     }
@@ -239,6 +282,12 @@ impl SessionHost {
     /// the thread that read the report. It must not block.
     pub fn on_status_change(&self, watcher: impl Fn() + Send + Sync + 'static) {
         lock(&self.shared.status_watchers).push(Box::new(watcher));
+    }
+
+    /// Calls `watcher` each time a program changes its terminal's title, as
+    /// [`Self::on_status_change`] does. Only the first given is kept.
+    pub fn on_title_change(&self, watcher: impl Fn() + Send + Sync + 'static) {
+        let _ = self.shared.title_watcher.set(Box::new(watcher));
     }
 
     /// Tells the status watchers that something a session's status read is
@@ -294,6 +343,7 @@ impl SessionHost {
         let link = keeper.link()?;
         let mut screen = Screen::new(held.size);
         screen.feed(&held.redraw);
+        screen.set_title(held.title.as_deref());
         let status = held
             .status
             .or_else(|| read_report(label.launch_folder.as_deref()?));
@@ -315,11 +365,14 @@ impl SessionHost {
                 exit: None,
                 status: ProgramStatus::from_kept(status),
                 opening: None,
+                track: Track::new(),
+                attached: 0,
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
             touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
+            wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Kept {
@@ -347,6 +400,7 @@ impl SessionHost {
             backend,
             origin,
             opened_by: _,
+            opened_as: _,
         } = request;
         let program = spec.program.to_string_lossy().into_owned();
         let launch_folder = spec.launch_folder.clone();
@@ -412,11 +466,14 @@ impl SessionHost {
                 exit: None,
                 status: ProgramStatus::default(),
                 opening: Some(Vec::new()),
+                track: Track::new(),
+                attached: 0,
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
             touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
+            wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Here { master, writer })),
@@ -471,6 +528,7 @@ impl SessionHost {
             backend,
             origin,
             opened_by,
+            opened_as,
         } = request;
         let link = keeper.link()?;
         let (handle, pid) = link.start(StartPty {
@@ -499,6 +557,7 @@ impl SessionHost {
                 cwd: spec.cwd.clone(),
                 launch_folder: spec.launch_folder.clone(),
                 opened_by,
+                opened_as,
             },
         ) {
             log_line!("floti host: {err}");
@@ -522,11 +581,14 @@ impl SessionHost {
                 status: ProgramStatus::default(),
                 // The keeper answers a request that opens the output.
                 opening: None,
+                track: Track::new(),
+                attached: 0,
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
             touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
+            wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Kept {
@@ -654,6 +716,8 @@ pub struct Session {
     /// milliseconds since the epoch, or 0 when none has
     /// ([`Session::person_typed_after`]). Only [`Session::input`] sets it.
     person_typed: AtomicU64,
+    /// When its program last wrote, in milliseconds since the epoch, or 0.
+    wrote: AtomicU64,
     /// When the host began typing a parent's message into it, in milliseconds
     /// since the epoch, until the turn that message gave it has ended; 0 when
     /// none is in hand ([`Session::given_a_turn`]).
@@ -723,13 +787,81 @@ struct State {
     /// The output so far, until it is known whether it opens with a cursor
     /// position request ([`Session::opening_request`]).
     opening: Option<Vec<u8>>,
+    /// Where its output stands, for the clients that follow it.
+    track: Track,
+    /// Counts the clients attached, to tell which was first.
+    attached: u64,
 }
 
 struct Attached {
+    /// Its attachment's ([`Attachment::number`]).
+    number: u64,
     output: UnboundedSender<SessionOutput>,
     /// Attached to watch: its input and the size its terminal reports reach
     /// nothing. It may still ask for one ([`Session::take_size`]).
     watching: bool,
+    phone: bool,
+    /// How it follows the session, less where from.
+    follow: Option<TerminalFollow>,
+    /// Which to attach it was, of the clients attached now: one that turns
+    /// from watching to typing comes after those that type already.
+    order: u64,
+    /// When a person last typed through it, on the same count as `order`, of
+    /// a computer that does not follow the session; 0 for never.
+    typed: u64,
+    /// Whether its terminal is the one that answers the program's queries.
+    answers: bool,
+    /// What it sends, judged as it comes.
+    input: Input,
+}
+
+impl Attached {
+    /// Whether its terminal answers the program though another's does: a
+    /// computer attached to type that does not follow the session is never
+    /// told which, so what it answers goes no further.
+    fn answers_unasked(&self) -> bool {
+        !self.watching && !self.phone && self.follow.is_none() && !self.answers
+    }
+}
+
+/// The one client whose terminal answers what the program asks of its
+/// terminal: two answers would be read as keys typed. Only one attached to
+/// type can answer. A computer comes before a phone, and the first attached
+/// before the others. A client that does not follow is never told, so a
+/// computer that does not answers by itself, as each does, and comes before
+/// all, the one a person typed on last first ([`Attached::answers_unasked`]
+/// stops the others); a phone that does not answers nothing, and is passed
+/// over.
+fn answerer(clients: &BTreeMap<ClientId, Attached>) -> Option<ClientId> {
+    clients
+        .iter()
+        .filter(|(_, client)| !client.watching && (!client.phone || client.follow.is_some()))
+        .min_by_key(|(_, client)| {
+            (
+                client.phone,
+                client.follow.is_some(),
+                Reverse(client.typed),
+                client.order,
+            )
+        })
+        .map(|(id, _)| *id)
+}
+
+/// Settles which client answers, telling those that follow and find it
+/// changed, but for `attaching`, whose attachment says it.
+fn settle_answerer(clients: &mut BTreeMap<ClientId, Attached>, attaching: Option<ClientId>) {
+    let named = answerer(clients);
+    for (id, client) in clients {
+        let answers = named == Some(*id);
+        if client.answers != answers {
+            client.answers = answers;
+            if client.follow.is_some() && attaching != Some(*id) {
+                // One that has stopped listening is let go of by the next
+                // output.
+                let _ = client.output.send(SessionOutput::Answers(answers));
+            }
+        }
+    }
 }
 
 impl Session {
@@ -750,6 +882,24 @@ impl Session {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The title its program gave the terminal, while it runs.
+    pub fn title(&self) -> Option<String> {
+        lock(&self.state).screen.as_ref().and_then(Screen::title)
+    }
+
+    /// Moves whenever its program writes or its size changes.
+    pub fn written(&self) -> u64 {
+        lock(&self.state).track.offset()
+    }
+
+    /// Whether what `client`'s terminal answers the program with reaches it.
+    #[cfg(test)]
+    pub(super) fn takes_answers_of(&self, client: ClientId) -> bool {
+        let state = lock(&self.state);
+        let attached = state.clients.get(&client);
+        attached.is_some_and(|attached| attached.answers && !attached.answers_unasked())
     }
 
     /// The size of the session's pty and screen.
@@ -780,7 +930,7 @@ impl Session {
     /// does, and so does a terminal reporting its size before anyone has
     /// typed ([`Session::resize`]).
     pub fn attach(&self, client: ClientId, size: TermSize) -> Result<Attachment> {
-        self.attach_as(client, size, false)
+        self.attach_sized(client, size, Attaching::default())
     }
 
     /// Attaches `client` to watch only: it is sent the current screen and
@@ -790,26 +940,57 @@ impl Session {
     /// asks for does ([`Session::take_size`]). Attaching `client` any other
     /// way replaces this, as attaching again always does.
     pub fn watch(&self, client: ClientId) -> Result<Attachment> {
+        self.attach_as(
+            client,
+            Attaching {
+                watching: true,
+                ..Attaching::default()
+            },
+        )
+    }
+
+    /// Attaches `client` in the way `how` says, at the session's own size.
+    ///
+    /// One that follows is sent what it missed in place of the screen when it
+    /// says where it stood and that is all known, and otherwise the screen,
+    /// with its history after it when it asks for that.
+    pub fn attach_as(&self, client: ClientId, how: Attaching) -> Result<Attachment> {
         let size = self.size();
-        self.attach_as(client, size, true)
+        self.attach_sized(client, size, how)
     }
 
     /// Attaches `client` afresh the way it is attached now: a watcher stays
     /// one, anyone else is attached to type. For a stream that fell behind
-    /// and is caught up.
-    pub fn reattach(&self, client: ClientId) -> Result<Attachment> {
-        let (size, watching) = {
+    /// and is caught up. `None`, changing nothing, once attachment `number`
+    /// has been replaced: what the session sends is the newer one's.
+    pub fn reattach(&self, client: ClientId, number: u64) -> Result<Option<Attachment>> {
+        let how = {
             let state = lock(&self.state);
-            let watching = state
+            if state.screen.is_none() {
+                return Err(self.has_ended());
+            }
+            let Some(attached) = state
                 .clients
                 .get(&client)
-                .is_some_and(|attached| attached.watching);
-            (state.size, watching)
+                .filter(|attached| attached.number == number)
+            else {
+                return Ok(None);
+            };
+            Attaching {
+                watching: attached.watching,
+                phone: attached.phone,
+                follow: attached.follow.clone(),
+            }
         };
-        self.attach_as(client, size, watching)
+        self.attach_as(client, how).map(Some)
     }
 
-    fn attach_as(&self, client: ClientId, size: TermSize, watching: bool) -> Result<Attachment> {
+    fn attach_sized(&self, client: ClientId, size: TermSize, how: Attaching) -> Result<Attachment> {
+        let Attaching {
+            watching,
+            phone,
+            follow,
+        } = how;
         let mut state = lock(&self.state);
         if state.screen.is_none() {
             return Err(self.has_ended());
@@ -821,17 +1002,70 @@ impl Session {
         } else {
             state.sizes.attach(client, size);
         }
-        let session_size = state.size;
+        let state = &mut *state;
         let Some(screen) = state.screen.as_mut() else {
             return Err(self.has_ended());
         };
-        let redraw = screen.redraw();
+        let missed = follow
+            .as_ref()
+            .and_then(|follow| follow.from.as_ref())
+            .and_then(|from| state.track.since(from));
+        let screen_first = follow.as_ref().is_some_and(|follow| follow.screen_first);
+        let (fill, redraw, history) = match missed {
+            Some(missed) => (TerminalFillKind::Missed, missed, None),
+            None => match screen_first.then(|| screen.redraw_screen()).flatten() {
+                Some(visible) => (TerminalFillKind::Screen, visible, Some(screen.redraw())),
+                None => (TerminalFillKind::Whole, screen.redraw(), None),
+            },
+        };
+        state.attached += 1;
+        let (order, typed) = state
+            .clients
+            .get(&client)
+            .filter(|attached| attached.watching == watching)
+            .map_or((state.attached, 0), |attached| {
+                (attached.order, attached.typed)
+            });
         let (output, receiver) = unbounded_channel();
-        state.clients.insert(client, Attached { output, watching });
+        let follows = follow.is_some();
+        let number = state.attached;
+        state.clients.insert(
+            client,
+            Attached {
+                number,
+                output,
+                watching,
+                phone,
+                // Where it stood is said once, as it attaches.
+                follow: follow.map(|follow| TerminalFollow {
+                    from: None,
+                    ..follow
+                }),
+                order,
+                typed: if follows { 0 } else { typed },
+                answers: false,
+                input: Input::default(),
+            },
+        );
+        settle_answerer(&mut state.clients, Some(client));
+        let view = follows.then(|| {
+            state.track.keep();
+            View {
+                position: state.track.position(),
+                fill,
+                history,
+                answers: state
+                    .clients
+                    .get(&client)
+                    .is_some_and(|attached| attached.answers),
+            }
+        });
         Ok(Attachment {
             redraw,
-            size: session_size,
+            size: state.size,
             output: receiver,
+            view,
+            number,
         })
     }
 
@@ -845,8 +1079,21 @@ impl Session {
     pub fn detach(&self, client: ClientId) {
         let mut state = lock(&self.state);
         state.clients.remove(&client);
+        settle_answerer(&mut state.clients, None);
         state.sizes.detach(client);
         self.settle_size_or_log(&mut state);
+    }
+
+    /// [`Self::detach`] for the end of attachment `number` of `client`'s:
+    /// nothing once a newer one has replaced it.
+    pub fn detach_from(&self, client: ClientId, number: u64) {
+        let current = lock(&self.state)
+            .clients
+            .get(&client)
+            .is_some_and(|attached| attached.number == number);
+        if current {
+            self.detach(client);
+        }
     }
 
     /// `client`'s connection ended: it is detached, and a size it asked for
@@ -854,6 +1101,7 @@ impl Session {
     pub fn client_left(&self, client: ClientId) {
         let mut state = lock(&self.state);
         state.clients.remove(&client);
+        settle_answerer(&mut state.clients, None);
         state.sizes.leave(client);
         self.settle_size_or_log(&mut state);
     }
@@ -907,32 +1155,71 @@ impl Session {
 
     /// Sends the keys `client` typed to the program, first giving the
     /// session that client's size. What its terminal answers the program with
-    /// by itself leaves a size another client asked for as it is.
+    /// by itself leaves a size another client asked for as it is, and a
+    /// phone's takes no size at all: looking at a session on a phone never
+    /// resizes it. A second computer's answer to the program is left out
+    /// ([`Attached::answers_unasked`]).
     pub fn input(&self, client: ClientId, bytes: &[u8]) -> Result<()> {
-        let person = is_a_person_typing(bytes);
-        if person {
-            self.person_typed.store(now_ms().max(1), Ordering::SeqCst);
-        }
-        {
+        self.input_through(client, None, bytes)
+    }
+
+    /// [`Self::input`], through attachment `number` of `client`'s: nothing
+    /// once a newer one has replaced it, which may type where it only watched,
+    /// and nothing after that newer one has gone either.
+    pub fn input_from(&self, client: ClientId, number: u64, bytes: &[u8]) -> Result<()> {
+        self.input_through(client, Some(number), bytes)
+    }
+
+    fn input_through(&self, client: ClientId, number: Option<u64>, bytes: &[u8]) -> Result<()> {
+        let Sent { person, mouse, .. } = {
             let mut state = lock(&self.state);
+            let attached = state.clients.get_mut(&client);
+            let current = attached.as_ref().map(|attached| attached.number);
+            if number.is_some() && number != current {
+                return match state.exit {
+                    Some(_) => Err(self.has_ended()),
+                    None => Ok(()),
+                };
+            }
+            let (dropped, phone, sent) = match attached {
+                Some(attached) => (
+                    attached.watching || (only_answers(bytes) && attached.answers_unasked()),
+                    attached.phone,
+                    attached.input.judge(bytes),
+                ),
+                None => (false, false, Input::default().judge(bytes)),
+            };
+            if sent.person {
+                self.person_typed.store(now_ms().max(1), Ordering::SeqCst);
+            }
             if state.exit.is_some() {
                 return Err(self.has_ended());
             }
-            if state
-                .clients
-                .get(&client)
-                .is_some_and(|attached| attached.watching)
-            {
+            if dropped {
                 return Ok(());
             }
-            if state.sizes.typed(client, person) {
+            // What may yet be a phone's answer takes no size before it is
+            // known to be a key.
+            let counts = !phone || (sent.person && !sent.unsure);
+            if counts && state.sizes.typed(client, sent.person) {
                 self.settle_size(&mut state)?;
             }
-        }
+            let state = &mut *state;
+            if sent.person
+                && !phone
+                && let Some(attached) = state.clients.get_mut(&client)
+                && attached.follow.is_none()
+            {
+                state.attached += 1;
+                attached.typed = state.attached;
+                settle_answerer(&mut state.clients, None);
+            }
+            sent
+        };
         let mut pty = lock(&self.pty);
         let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
         let written = pty.write(bytes);
-        if person || holds_the_mouse(bytes) {
+        if person || mouse {
             // Timed once it is in, and counted even where it may not be.
             let mut touched = lock(&self.touched);
             touched.count += 1;
@@ -983,6 +1270,12 @@ impl Session {
     /// client sent, and nowhere else.
     pub fn person_typed_after(&self, at_ms: u64) -> bool {
         self.person_typed.load(Ordering::SeqCst) > at_ms
+    }
+
+    /// When its program last wrote anything, in milliseconds since the epoch,
+    /// or 0 when it has not.
+    pub fn wrote_at(&self) -> u64 {
+        self.wrote.load(Ordering::SeqCst)
     }
 
     /// What a person has sent into the session, keys and the mouse alike, and
@@ -1173,6 +1466,12 @@ impl Session {
         }
     }
 
+    /// Whether it holds any of its output for clients that were away.
+    #[cfg(test)]
+    pub(crate) fn keeps_output(&self) -> bool {
+        lock(&self.state).track.keeps()
+    }
+
     /// The size the pty itself reports, for a pty of this process.
     #[cfg(test)]
     pub(crate) fn pty_size(&self) -> Option<TermSize> {
@@ -1251,6 +1550,7 @@ impl Session {
     }
 
     fn output(&self, bytes: &[u8]) {
+        self.wrote.store(now_ms(), Ordering::SeqCst);
         let mut state = lock(&self.state);
         let bytes = match state.opening.take() {
             None => bytes.to_vec(),
@@ -1272,6 +1572,7 @@ impl Session {
             return;
         };
         screen.feed(&bytes);
+        let retitled = screen.title_changed();
         // Read only: the bytes the clients get are the ones the screen got.
         let before = state.status.current().map(word_of);
         let reported = state.status.feed(&bytes, now_ms());
@@ -1286,8 +1587,15 @@ impl Session {
         {
             log_line!("floti host: a session's status could not be kept: {err}");
         }
-        if reported && let Some(shared) = self.host.upgrade() {
-            shared.status_changed();
+        if (reported || retitled)
+            && let Some(shared) = self.host.upgrade()
+        {
+            if reported {
+                shared.status_changed();
+            }
+            if retitled && let Some(watcher) = shared.title_watcher.get() {
+                watcher();
+            }
         }
     }
 
@@ -1360,6 +1668,7 @@ impl Session {
             }
             state.screen = None;
             state.status = ProgramStatus::default();
+            state.track.let_go();
             state.exit = Some(exit.clone());
             broadcast(&mut state, SessionOutput::Exited(exit));
             state.clients.clear();
@@ -1397,12 +1706,18 @@ fn word_of(status: &ReportedStatus) -> (ReportState, Option<BlockedKind>) {
     (status.report.state, status.report.kind)
 }
 
-/// Sends `output` to every attached client, letting go of any that has
-/// stopped listening.
+/// Sends `output` to every attached client and moves the terminal's position
+/// past it, letting go of any client that has stopped listening: another
+/// answers the program then, if it was the one.
 fn broadcast(state: &mut State, output: SessionOutput) {
+    state.track.pass(&output);
+    let before = state.clients.len();
     state
         .clients
         .retain(|_, attached| attached.output.send(output.clone()).is_ok());
+    if state.clients.len() != before {
+        settle_answerer(&mut state.clients, None);
+    }
 }
 
 fn pty_size(size: TermSize) -> PtySize {

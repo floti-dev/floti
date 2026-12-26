@@ -73,6 +73,7 @@ mod resources;
 mod route;
 mod sessions;
 mod templates;
+mod terminals;
 mod update;
 mod workspace;
 mod worktrees;
@@ -87,9 +88,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::channel::{Router, StreamChannel, from_payload};
+use floti_protocol::channels::sessions::TerminalFollow;
 use floti_protocol::{ClientChannels, PROTOCOL_VERSION, Payload, ProtocolVersion};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::HostRun;
 use super::attached::Attached;
@@ -99,7 +100,7 @@ use super::plugin_tools::HostPluginTools;
 use crate::phones::Phones;
 use crate::platform::folders::Folders;
 use crate::route::Route;
-use crate::session::{ClientId, Session, SessionOutput};
+use crate::session::{Attachment, ClientId, Session};
 pub(crate) use agent_browser::BrowserRelay;
 pub(crate) use agent_desktop::{DesktopCaller, DesktopRelay};
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
@@ -164,12 +165,30 @@ pub(crate) trait Feature: Send + Sync {
     }
 }
 
-/// A terminal a client opened a stream on: the bytes that draw its screen,
-/// then its live output; what the client types goes to `session`.
+/// A terminal a client opened a stream on: what it is sent; what the client
+/// types goes to `session`.
 pub(crate) struct TerminalAttachment {
     pub session: Arc<Session>,
-    pub redraw: Vec<u8>,
-    pub output: UnboundedReceiver<SessionOutput>,
+    pub attachment: Attachment,
+}
+
+/// Who opens a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Viewer {
+    pub client: ClientId,
+    /// Whether it is a phone, which draws a terminal but is not where its
+    /// program is looked after from.
+    pub phone: bool,
+    /// The protocol version its connection agreed.
+    pub protocol: ProtocolVersion,
+}
+
+impl Viewer {
+    /// `follow`, for a client that can read what one that follows is sent: the
+    /// messages came with protocol 4.23.
+    fn following(self, follow: Option<TerminalFollow>) -> Option<TerminalFollow> {
+        follow.filter(|_| self.protocol >= ProtocolVersion::new(4, 23))
+    }
 }
 
 /// A connection on the host's own loopback a client opened a stream on: what
@@ -198,7 +217,7 @@ pub(crate) enum StreamOpening {
     Later(Opening),
 }
 
-type StreamHandler<'a> = Box<dyn Fn(ClientId, &Payload) -> StreamOpening + 'a>;
+type StreamHandler<'a> = Box<dyn Fn(Viewer, &Payload) -> StreamOpening + 'a>;
 
 /// The stream channels the features serve, each with how a stream on it is
 /// opened.
@@ -222,14 +241,14 @@ impl<'a> Streams<'a> {
     /// sentence the stream is closed with.
     pub fn handle<C: StreamChannel>(
         &mut self,
-        handler: impl Fn(ClientId, C::Open) -> Result<TerminalAttachment, String> + 'a,
+        handler: impl Fn(Viewer, C::Open) -> Result<TerminalAttachment, String> + 'a,
     ) -> &mut Self {
         self.insert(
             C::NAME,
-            Box::new(move |client, params| {
+            Box::new(move |viewer, params| {
                 StreamOpening::Now(
                     from_payload::<C::Open>(params)
-                        .and_then(|open| handler(client, open))
+                        .and_then(|open| handler(viewer, open))
                         .map(StreamAttachment::Terminal),
                 )
             }),
@@ -241,13 +260,13 @@ impl<'a> Streams<'a> {
     /// waits on while it serves on.
     pub fn handle_later<C: StreamChannel>(
         &mut self,
-        handler: impl Fn(ClientId, C::Open) -> Opening + 'a,
+        handler: impl Fn(Viewer, C::Open) -> Opening + 'a,
     ) -> &mut Self {
         self.insert(
             C::NAME,
             Box::new(
-                move |client, params| match from_payload::<C::Open>(params) {
-                    Ok(open) => StreamOpening::Later(handler(client, open)),
+                move |viewer, params| match from_payload::<C::Open>(params) {
+                    Ok(open) => StreamOpening::Later(handler(viewer, open)),
                     Err(why) => StreamOpening::Now(Err(why)),
                 },
             ),
@@ -255,12 +274,12 @@ impl<'a> Streams<'a> {
         self
     }
 
-    /// Opens a stream on `channel` for `client`, or `None` when no feature
+    /// Opens a stream on `channel` for `viewer`, or `None` when no feature
     /// serves it.
-    pub fn open(&self, channel: &str, client: ClientId, params: &Payload) -> Option<StreamOpening> {
+    pub fn open(&self, channel: &str, viewer: Viewer, params: &Payload) -> Option<StreamOpening> {
         self.handlers
             .get(channel)
-            .map(|handler| handler(client, params))
+            .map(|handler| handler(viewer, params))
     }
 
     fn served(&self) -> impl Iterator<Item = &'static str> + '_ {
@@ -496,5 +515,23 @@ impl Features {
         let mut served = self.events.served();
         served.extend(self.streams().served());
         served
+    }
+}
+
+#[cfg(test)]
+mod viewer_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_client_that_agreed_a_version_with_following_follows_a_terminal() {
+        let follow = Some(TerminalFollow::default());
+        let at = |minor| Viewer {
+            client: ClientId(1),
+            phone: true,
+            protocol: ProtocolVersion::new(4, minor),
+        };
+        assert_eq!(at(22).following(follow.clone()), None);
+        assert_eq!(at(23).following(follow.clone()), follow);
+        assert_eq!(at(23).following(None), None);
     }
 }
