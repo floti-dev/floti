@@ -1,11 +1,12 @@
 import { expect, test, vi } from 'vitest'
 import type { Phone } from '../runtime/connection'
-import { HOST, KNOWN, settle, World } from '../runtime/testkit'
+import { HOST, KNOWN, settle, UNREACHABLE, World } from '../runtime/testkit'
 
-const given = vi.hoisted(() => ({ changed: (_: unknown) => {}, dial: vi.fn(), load: vi.fn(), networkChanged: vi.fn() }))
+const given = vi.hoisted(() => ({ changed: (_: unknown) => {}, dial: vi.fn(), after: vi.fn((_ms: number, _ring: () => void) => () => {}), load: vi.fn(), networkChanged: vi.fn() }))
 
 vi.mock('./core', () => ({
   addKey: vi.fn(),
+  after: given.after,
   dial: given.dial,
   letGoTerminals: vi.fn(),
   networkChanged: given.networkChanged
@@ -62,4 +63,20 @@ test('the way through a relay is told when the phone is on another network, and 
   expect(given.networkChanged).toHaveBeenCalledTimes(1)
   given.changed({ inFront: false, network: { connected: true, via: 'cellular' } })
   expect(given.networkChanged).toHaveBeenCalledTimes(2)
+})
+
+test('a connection that failed is made again when the core says the wait is over', async () => {
+  const world = new World()
+  given.dial.mockImplementation(world.dial)
+  given.load.mockResolvedValue([{ host: HOST, known: KNOWN }])
+  const { startHosts } = await import('./start')
+  await startHosts()
+  given.changed(world.phone)
+  given.after.mockClear()
+  await world.link.fail(UNREACHABLE)
+  const [ms, ring] = given.after.mock.lastCall ?? []
+  expect(ms).toBe(1_000)
+  const made = world.links.length
+  ring?.()
+  expect(world.links).toHaveLength(made + 1)
 })

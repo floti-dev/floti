@@ -27,6 +27,7 @@
 //! - [`listeners`]: what the app is told, and how it is given it.
 //! - `registry`: the app's open connection to each host.
 //! - [`ports`]: a session's port, open at the phone's own loopback.
+//! - [`wait`]: a wait that goes on while the app is behind another.
 //! - [`terminal`]: the terminals the phone draws itself, read here and never
 //!   given to JavaScript.
 //! - [`push`]: a message a host sent through the phone's push service opened,
@@ -66,6 +67,7 @@ pub mod ssh;
 pub mod steps;
 mod stream;
 pub mod terminal;
+mod wait;
 mod ways;
 
 pub use add_key::{AddKeyOptions, add_key};
@@ -91,5 +93,6 @@ pub use terminal::{
     TerminalKey, TerminalKind, TerminalListener, TerminalModes, TerminalStream, TerminalWheel,
     terminal_held, terminal_modes, terminals_let_go,
 };
+pub use wait::wait;
 
 uniffi::setup_scaffolding!();

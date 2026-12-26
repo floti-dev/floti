@@ -23,7 +23,8 @@ import {
   type SshSigner,
   type StreamEnd,
   StreamEnd_Tags,
-  SubscriptionEnd_Tags
+  SubscriptionEnd_Tags,
+  wait
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
 import { type AddKey, type Dial, type FirstTime, type KnownHost, type Link, type LinkEvents, type LinkReader, NotConnected } from '../runtime/ports'
@@ -34,6 +35,18 @@ import { keyOf } from './terminals'
 import { buffer, pack, unpack } from '../runtime/packed'
 
 export { networkChanged, terminalsLetGo as letGoTerminals } from '../../modules/mobile-core/src'
+
+/** Calls `ring` once, `ms` from now, also while another app is over this one. Answers how to call it off. */
+export function after(ms: number, ring: () => void): () => void {
+  const waiting = new AbortController()
+  const over = () => {
+    if (!waiting.signal.aborted) ring()
+  }
+  void wait(ms, { signal: waiting.signal }).then(over, (error: unknown) => {
+    if (!waiting.signal.aborted) throw error
+  })
+  return () => waiting.abort()
+}
 
 /** What the app draws, by the protocol's names. */
 export const CAPABILITIES = ['terminal', 'pluginPages']
