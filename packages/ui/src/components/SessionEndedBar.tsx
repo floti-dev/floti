@@ -1,6 +1,9 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/cn'
+import { Button } from './Button'
 import { CloseIcon, HistoryIcon } from './icons'
+import { NoticeBar } from './NoticeBar'
+import { StateMark } from './StateMark'
 
 /** A session lost on the host it ran in (its session keeper went), and the way back to it. */
 export interface SessionLost {
@@ -34,12 +37,6 @@ export interface SessionEndedBarProps {
   stoppedBy?: string
 }
 
-const barButton = cn(
-  'flex items-center gap-1 rounded px-1.5 py-0.5',
-  'text-fg-subtle transition hover:bg-hover hover:text-fg',
-  'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-subtle'
-)
-
 /**
  * What a terminal pane says once its process is gone.
  *
@@ -64,28 +61,37 @@ export function SessionEndedBar({
   const failed = lost === undefined && stop === undefined && exitCode !== null && exitCode !== 0
 
   return (
-    <div
+    <NoticeBar
       role="status"
       data-session-ended={lost === undefined ? 'ended' : 'lost'}
-      className={cn(
-        'flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-[11px]',
-        // The tint is a gradient over an opaque `surface`: the pane behind the
-        // bar is the terminal's own dark ground in every theme, and a plain
-        // translucent fill would read as near-black red in a light theme.
-        failed
-          ? 'border-danger/30 bg-surface bg-linear-to-r from-danger/10 to-danger/10 text-danger'
-          : lost !== undefined
-            ? 'border-warn/30 bg-surface bg-linear-to-r from-warn/10 to-warn/10 text-warn'
-            : 'border-border bg-surface-sunken text-fg-muted'
-      )}
+      // An opaque ground: the pane behind the bar is the terminal's own, dark
+      // in every theme, and the bar's text is the theme's.
+      className={cn('bg-surface', failed ? 'text-danger' : lost !== undefined && 'text-warn')}
+      mark={<StateMark state={lost !== undefined ? 'lost' : failed ? 'failed' : 'ended'} />}
+      action={
+        <span className="flex items-center gap-1">
+          {lost !== undefined && (
+            <Button
+              size="xs"
+              kind="quiet"
+              icon={<HistoryIcon width={12} height={12} />}
+              onClick={lost.onRestore}
+              disabled={!lost.restoreReady}
+              title={
+                lost.restoreReady
+                  ? 'Resume this conversation in this tab'
+                  : `Waiting for ${lost.hostName}`
+              }
+            >
+              Resume
+            </Button>
+          )}
+          <Button size="xs" kind="quiet" icon={<CloseIcon width={12} height={12} />} onClick={onClose}>
+            Close tab
+          </Button>
+        </span>
+      }
     >
-      <span
-        aria-hidden
-        className={cn(
-          'size-1.5 shrink-0 rounded-full',
-          failed ? 'bg-danger' : lost !== undefined ? 'bg-warn' : 'bg-fg-subtle'
-        )}
-      />
       <span className="font-medium">
         {lost !== undefined
           ? `Session lost on ${lost.hostName}`
@@ -98,31 +104,9 @@ export function SessionEndedBar({
                 : 'Session ended'}
       </span>
       {lost === undefined && durationMs !== null && (
-        <span className="text-fg-subtle tabular-nums">after {formatDuration(durationMs)}</span>
+        <span className="ml-2 text-fg-subtle tabular-nums">after {formatDuration(durationMs)}</span>
       )}
-      <span className="ml-auto flex items-center gap-1">
-        {lost !== undefined && (
-          <button
-            type="button"
-            onClick={lost.onRestore}
-            disabled={!lost.restoreReady}
-            title={
-              lost.restoreReady
-                ? 'Resume this conversation in this tab'
-                : `Waiting for ${lost.hostName}`
-            }
-            className={barButton}
-          >
-            <HistoryIcon width={11} height={11} />
-            Resume
-          </button>
-        )}
-        <button type="button" onClick={onClose} className={barButton}>
-          <CloseIcon width={11} height={11} />
-          Close tab
-        </button>
-      </span>
-    </div>
+    </NoticeBar>
   )
 }
 

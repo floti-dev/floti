@@ -2,6 +2,8 @@ import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { ConfigSnapshotMeta, ContentDocument, ContentFile, EditorHighlight, RenderedMarkdown } from '@floti/core'
 import { cn } from '../lib/cn'
+import { FOOT_BUTTON, PANE_FOOT } from '../lib/paneFoot'
+import { Button, buttonClass } from './Button'
 import { CodeEditor, type EditorStatus } from './CodeEditor'
 import { ConsolePanel, consoleCounts, plural } from './ConsolePanel'
 import { formatAge, formatBytes, formatMoment } from '../lib/time'
@@ -174,28 +176,23 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
         <div
           role="alert"
           data-content-external
-          className="shrink-0 border-b border-warn/30 bg-warn/10 px-5 py-2.5"
+          className="shrink-0 bg-warn/10 px-5 py-2.5"
         >
-          <p className="flex items-center gap-2 text-[12px] font-medium text-warn">
-            <WarnIcon width={13} height={13} className="shrink-0" />
+          <p className="flex items-center gap-2 text-label text-warn">
+            <WarnIcon width={14} height={14} className="shrink-0" />
             {external.exists
               ? 'This file changed on disk after you opened it'
               : 'This file was removed from disk after you opened it'}
           </p>
           {dirty && (
-            <p className="mt-1 text-[11px] leading-relaxed text-fg-muted">
+            <p className="mt-1 text-meta text-fg-muted">
               Reloading replaces your unsaved edits with the file on disk.
             </p>
           )}
           <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              data-content-reload
-              onClick={onReload}
-              className="rounded-well border border-warn/60 px-2.5 py-1 text-[11px] font-medium text-warn transition-colors hover:bg-warn/10"
-            >
+            <Button size="sm" data-content-reload onClick={onReload}>
               Reload from disk
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -204,7 +201,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
         <p
           role="alert"
           data-content-error
-          className="shrink-0 border-b border-danger/30 bg-danger/10 px-5 py-2 text-[11px] text-danger"
+          className="shrink-0 bg-danger/10 px-5 py-2 text-secondary text-danger"
         >
           {error}
         </p>
@@ -214,7 +211,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
         <p
           role="alert"
           data-content-render-error
-          className="shrink-0 border-b border-danger/30 bg-danger/10 px-5 py-2 text-[11px] text-danger"
+          className="shrink-0 bg-danger/10 px-5 py-2 text-secondary text-danger"
         >
           This file could not be shown: {loaded.error}
         </p>
@@ -222,9 +219,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
 
       <div className="flex min-h-0 flex-1">
         {editing && (
-          // `pl-5` so the editor's left edge lines up with the rendered text
-          // beside it rather than sitting eight pixels inside it.
-          <div className="flex w-1/2 min-w-0 shrink-0 flex-col border-r border-border py-3 pr-3 pl-5">
+          <div className="flex w-1/2 min-w-0 shrink-0 flex-col border-r border-border p-3">
             <CodeEditor
               surface="content"
               path={file.path}
@@ -267,8 +262,8 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
       </div>
 
       <footer className="shrink-0 border-t border-border">
-        <div className="flex h-6 items-center gap-3 px-3">
-          <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-fg-subtle">
+        <div className={cn(PANE_FOOT, 'gap-3 border-t-0')}>
+          <span className="flex items-center gap-1.5">
             <span>{formatBytes(loaded?.content.size ?? file.size)}</span>
             {loaded?.rendered && (
               <>
@@ -293,7 +288,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
           </span>
 
           {snapshotsError !== null && (
-            <span data-content-history-error role="alert" title={snapshotsError} className="text-[11px] text-danger">
+            <span data-content-history-error role="alert" title={snapshotsError} className="text-danger">
               Versions could not be read: {snapshotsError}
             </span>
           )}
@@ -303,7 +298,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
               data-content-history
               aria-expanded={showHistory}
               onClick={() => setShowHistory((open) => !open)}
-              className="text-[11px] text-fg-subtle transition-colors hover:text-accent-text"
+              className={FOOT_BUTTON}
             >
               {snapshots.length} {snapshots.length === 1 ? 'version' : 'versions'}
             </button>
@@ -315,7 +310,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
             <>
               <span
                 data-content-dirty={dirty}
-                className={cn('text-[11px]', dirty ? 'text-warn' : 'text-fg-subtle')}
+                className={dirty ? 'text-warn' : 'text-fg-subtle'}
               >
                 {saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}
               </span>
@@ -323,7 +318,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
                 <button
                   type="button"
                   onClick={() => loaded && setDraft(loaded.content.content)}
-                  className="flex h-5 items-center rounded-xs px-1.5 text-[11px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+                  className={FOOT_BUTTON}
                 >
                   Revert
                 </button>
@@ -334,12 +329,9 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
                 onClick={() => onSave(draft)}
                 disabled={!canSave}
                 title={external !== null ? 'Choose a version above first' : undefined}
-                className={cn(
-                  'flex h-5 items-center gap-1 rounded-xs px-1.5 text-[11px] transition-colors',
-                  canSave ? 'text-accent-text hover:bg-accent-soft' : 'cursor-default text-fg-subtle opacity-60'
-                )}
+                className={cn(buttonClass('main', 'xs'), 'h-5 gap-1 px-1.5')}
               >
-                <SaveIcon width={11} height={11} />
+                <SaveIcon width={12} height={12} />
                 Save
               </button>
             </>
@@ -379,7 +371,7 @@ function Header({
   if (chips.length === 0 && broken === 0 && yamlError === null && !editing) return null
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-5 py-2">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5">
       {/* `type`, `date` and `tags` are this vault's own convention and are what
           a note is filed under; showing them as YAML would be showing the
           storage format of the one thing the reader wanted rendered. */}
@@ -389,16 +381,16 @@ function Header({
         </div>
       )}
       {yamlError !== null && (
-        <p className="text-[11px] text-danger">The frontmatter block is not valid YAML: {yamlError}</p>
+        <p className="text-meta text-danger">The frontmatter block is not valid YAML: {yamlError}</p>
       )}
       <span className="flex-1" />
       {broken > 0 && (
         <span
           data-broken-links={broken}
           title="Links to notes that do not exist yet"
-          className="flex shrink-0 items-center gap-1 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 text-[10px] text-warn"
+          className="flex shrink-0 items-center gap-1 text-meta text-warn"
         >
-          <LinkIcon width={10} height={10} />
+          <LinkIcon width={12} height={12} />
           {broken} unwritten
         </span>
       )}
@@ -415,14 +407,9 @@ function Header({
               ? 'Turn off line wrapping'
               : 'Wrap long lines'
           }
-          className={cn(
-            'flex h-6 shrink-0 items-center gap-1.5 rounded-well border px-2 text-[11px] transition-colors',
-            wrap
-              ? 'border-accent/50 text-accent-text hover:bg-accent-soft'
-              : 'border-border-strong text-fg-muted hover:bg-hover hover:text-fg'
-          )}
+          className={FOOT_BUTTON}
         >
-          <WrapIcon width={11} height={11} />
+          <WrapIcon width={12} height={12} />
           Wrap
         </button>
       )}
@@ -504,9 +491,9 @@ function ArtifactFrame({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-sunken px-4 py-1.5">
-        <ArtifactIcon width={12} height={12} className="shrink-0 text-fg-subtle" />
-        <span className="text-[11px] text-fg-subtle">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
+        <ArtifactIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
+        <span className="text-meta text-fg-subtle">
           Preview · no network access
         </span>
         <span className="flex-1" />
@@ -528,8 +515,8 @@ function ArtifactFrame({
           aria-expanded={consoleOpen}
           title={consoleOpen ? "Hide preview log" : "Show preview log"}
           className={cn(
-            'rounded-well px-1.5 py-0.5 text-[11px] tabular-nums transition-colors hover:bg-hover',
-            counts.errors > 0 ? 'text-danger' : counts.warnings > 0 ? 'text-warn' : 'text-fg-subtle hover:text-fg'
+            FOOT_BUTTON,
+            counts.errors > 0 ? 'text-danger hover:text-danger aria-expanded:text-danger' : counts.warnings > 0 && 'text-warn hover:text-warn aria-expanded:text-warn'
           )}
         >
           {counts.errors > 0 && counts.warnings > 0
@@ -543,7 +530,7 @@ function ArtifactFrame({
       </div>
 
       {url === null ? (
-        <p className="p-8 text-center text-[12px] text-fg-subtle">Opening&hellip;</p>
+        <p className="p-8 text-center text-secondary text-fg-subtle">Opening&hellip;</p>
       ) : (
         <iframe
           ref={frameRef}
@@ -599,26 +586,26 @@ function History({
   return (
     <ol
       data-content-snapshots={snapshots.length}
-      className="max-h-48 overflow-y-auto border-t border-border bg-surface-sunken"
+      className="max-h-48 overflow-y-auto border-t border-border py-1 text-meta"
     >
       {snapshots.map((snapshot) => (
         <li
           key={snapshot.id}
-          className="flex items-center gap-3 border-b border-border px-5 py-1.5 last:border-b-0"
+          className="flex items-center gap-3 px-3 py-0.5"
         >
           <span
-            className="w-12 shrink-0 text-[10px] tabular-nums text-fg-subtle"
+            className="w-14 shrink-0 tabular-nums text-fg-subtle"
             title={formatMoment(Date.parse(snapshot.createdAt))}
           >
             {formatAge(Date.parse(snapshot.createdAt))}
           </span>
-          <span className="w-14 shrink-0 text-[10px] tracking-wide text-fg-subtle uppercase">
+          <span className="w-16 shrink-0 text-fg-subtle capitalize">
             {snapshot.reason}
           </span>
-          <span className="w-16 shrink-0 text-[10px] tabular-nums text-fg-muted">
+          <span className="w-16 shrink-0 tabular-nums text-fg-muted">
             {snapshot.reason === 'create' ? 'absent' : formatBytes(snapshot.bytes)}
           </span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-fg-subtle">
+          <span className="min-w-0 flex-1 truncate font-mono text-fg-subtle">
             {snapshot.contentHash.slice(0, 12)}
           </span>
           <button
@@ -626,9 +613,9 @@ function History({
             data-content-restore={snapshot.id}
             onClick={() => onRestore(snapshot)}
             title="The current file is saved as a version first"
-            className="flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+            className={FOOT_BUTTON}
           >
-            <RestoreIcon width={10} height={10} />
+            <RestoreIcon width={12} height={12} />
             Restore
           </button>
         </li>

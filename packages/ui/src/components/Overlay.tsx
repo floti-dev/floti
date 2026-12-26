@@ -34,7 +34,7 @@ export interface OverlayProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role
  * Four components used to carry a copy of `fixed inset-0 z-50 grid
  * place-items-center bg-black/60 p-6` and a copy of the island beneath it.
  * That is one design-system decision written down four times - DESIGN.md
- * allows a shadow *only* on a modal, and there was no single place that said
+ * allows a shadow *only* on what floats, and there was no single place that said
  * what a modal was, so "a modal" was whatever the last person had pasted.
  *
  * The cost of that only shows up when something outside these components needs
@@ -103,11 +103,7 @@ const PLACEMENT = {
 } as const
 
 /**
- * The modal island: 12px radius, the stronger hairline, and `shadow-panel` -
- * the one shadow the system allows, and the reason this is a single constant
- * rather than a comment repeated four times (DESIGN.md 3).
+ * The modal: a sheet (`theme.css`), which has the one line, the corners and the
+ * shadow of what floats, and is the ground of whatever is on it (DESIGN.md 3).
  */
-const MODAL_ISLAND = cn(
-  'flex max-h-full w-full flex-col overflow-hidden rounded-xl',
-  'border border-border-strong bg-surface shadow-panel'
-)
+const MODAL_ISLAND = 'sheet flex max-h-full w-full flex-col overflow-hidden'

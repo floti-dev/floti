@@ -5,6 +5,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import '@xterm/xterm/css/xterm.css'
 import { isMac } from '@floti/ui'
+import { parseColor, type TerminalLook } from '@floti/core/types'
 import type { TerminalGrid } from '../../shared/host/streams'
 import type { ClipboardRead, ClipboardWriteOutcome } from '../../shared/ipc'
 import type { TermCreateOptions } from '../../shared/protocol'
@@ -42,6 +43,37 @@ const THEME = {
   brightMagenta: '#dd93f0',
   brightCyan: '#6fd3e0',
   brightWhite: '#ffffff'
+}
+
+/**
+ * The theme of every terminal: `THEME`, or its sixteen colours on the ground
+ * the theme on screen gives (`terminalLook` in core). The spike page never
+ * says a look, so what it measures stays `THEME`.
+ */
+let terminalTheme: typeof THEME = THEME
+
+/** `#rrggbbaa`, the one spelling of a see-through colour xterm reads. */
+function hexOf(color: string): string {
+  const parsed = parseColor(color)
+  if (parsed === null) throw new Error(`${color} is not a colour`)
+  const part = (value: number): string => Math.round(value).toString(16).padStart(2, '0')
+  return `#${part(parsed.r)}${part(parsed.g)}${part(parsed.b)}${part(parsed.a * 255)}`
+}
+
+/** Draws every terminal in the window on this look, or on the fixed one for null. */
+export function setTerminalLook(look: TerminalLook | null): void {
+  terminalTheme =
+    look === null
+      ? THEME
+      : {
+          ...THEME,
+          background: look.ground,
+          foreground: look.fg,
+          cursor: look.cursor,
+          cursorAccent: look.ground,
+          selectionBackground: hexOf(look.selection)
+        }
+  for (const host of liveTerminals) host.term.options.theme = terminalTheme
 }
 
 /**
@@ -462,7 +494,7 @@ export function createTerminal(
     // made to start a selection over a mouse-tracking program would type arrow
     // keys into it. Windows and Linux keep xterm's default.
     altClickMovesCursor: !isMac(),
-    theme: THEME,
+    theme: terminalTheme,
     // Spread rather than `windowsPty: cond ? {...} : undefined`. Same value
     // reaches xterm either way - it tests the property for truthiness - but
     // under `exactOptionalPropertyTypes` an explicit `undefined` is not a legal

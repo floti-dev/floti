@@ -2,19 +2,21 @@ import type { JSX, ReactNode, RefObject } from 'react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '../lib/cn'
 import { POPUP_MARGIN, usePopup, type PopupAnchor } from '../lib/popup'
+import { buttonClass } from './Button'
 import { ChildMarkIcon, type ChildMarkView } from './ChildMark'
+import { IconButton } from './IconButton'
 import { CloseIcon } from './icons'
 
-/** How a state chip is toned: the same tones the state dots use. */
+/** How the state's word is toned, beside its mark. */
 export type PeekTone = 'working' | 'needs' | 'idle' | 'danger' | 'neutral'
 
 const TONE: Record<PeekTone, string> = {
-  working: 'border-accent/40 text-accent-text',
-  needs: 'border-warn/40 text-warn',
-  idle: 'border-success/40 text-success',
-  danger: 'border-danger/40 text-danger',
+  working: 'text-success',
+  needs: 'text-warn',
+  idle: 'text-fg-muted',
+  danger: 'text-danger',
   // An ended child: DESIGN.md's state table gives `ended` fg-subtle.
-  neutral: 'border-border-strong text-fg-subtle'
+  neutral: 'text-fg-subtle'
 }
 
 /** The room the peek's screen has inside its box, in CSS px. */
@@ -92,8 +94,6 @@ export interface ChildPeekProps {
    */
   onOpen?: (() => void) | undefined
 }
-
-const BUTTON = 'rounded-well border px-[9px] py-[3px] text-[11.5px] font-medium whitespace-nowrap transition-colors'
 
 /**
  * The peek: a popover beside the row, or under the crumb chip, it was opened
@@ -219,31 +219,25 @@ export function ChildPeek({
         top: place?.top ?? 0,
         visibility: place === null ? 'hidden' : 'visible'
       }}
-      className="z-50 flex w-[470px] max-w-[calc(100vw-16px)] flex-col rounded-well border border-border-strong bg-surface-raised"
+      className="z-50 flex w-[470px] max-w-[calc(100vw-16px)] flex-col popup"
     >
-      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2">
+      <div className="flex items-center gap-2 pt-2.5 pr-2.5 pb-1.5 pl-3.5">
         <ChildMarkIcon mark={mark} />
-        <span id={titleId} className="min-w-0 truncate text-[13px] font-medium text-fg">
+        <span id={titleId} className="min-w-0 truncate text-strong text-fg">
           {name}
         </span>
         <span
           data-peek-state={state.tone}
-          className={cn('shrink-0 rounded-full border px-[7px] py-px text-[10.5px] font-medium', TONE[state.tone])}
+          className={cn('shrink-0 text-meta', TONE[state.tone])}
         >
           {state.label}
         </span>
-        <button
-          ref={closeRef}
-          type="button"
-          aria-label="Close"
-          onClick={onClose}
-          className="ml-auto grid size-[22px] shrink-0 place-items-center rounded-well text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CloseIcon width={11} height={11} />
-        </button>
+        <IconButton ref={closeRef} size="sm" label="Close" onClick={onClose} className="ml-auto">
+          <CloseIcon width={14} height={14} />
+        </IconButton>
       </div>
 
-      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 px-3 pb-2 text-[11.5px]">
+      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 px-3.5 pb-2.5 text-meta">
         {rows.map((row) => (
           <div key={row.label} className="contents">
             <dt className="text-fg-subtle">{row.label}</dt>
@@ -264,7 +258,7 @@ export function ChildPeek({
         ref={boxRef}
         data-peek-screen
         className={cn(
-          'relative mx-3 overflow-hidden rounded-raised border border-border bg-terminal px-2.5 py-[9px]',
+          'relative mx-3.5 overflow-hidden rounded-raised border border-border bg-terminal px-2.5 py-[9px]',
           screen === null && 'h-[150px]'
         )}
       >
@@ -274,17 +268,17 @@ export function ChildPeek({
       {report !== null && command === undefined && (
         <div
           data-peek-report
-          className="mx-3 mt-2 rounded-r-raised bg-accent-soft px-2.5 py-2 text-[11.5px] leading-[1.45] text-fg shadow-[inset_2px_0_0_var(--color-accent)]"
+          className="mx-3.5 mt-2.5 rounded-field bg-fill-faint px-3 py-2 text-secondary text-fg"
         >
-          <span className="mb-0.5 block text-[10px] leading-[1.4] font-semibold tracking-[0.07em] text-fg-subtle uppercase">
+          <span className="mb-0.5 block text-label text-fg-subtle">
             Last report · {report.state}
           </span>
           <span>{report.text}</span>
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 px-3 py-2.5">
-        <span className="mr-auto text-[11px] text-fg-subtle">
+      <div className="flex items-center gap-1.5 px-3.5 py-3">
+        <span className="mr-auto text-meta text-fg-subtle">
           {ended
             ? screenSeen
               ? 'Session ended. Open the tab to see its last screen.'
@@ -298,22 +292,17 @@ export function ChildPeek({
             type="button"
             data-peek-stop
             onClick={() => void onStop()}
-            className={cn(BUTTON, 'border-danger/45 text-danger hover:bg-danger/10')}
+            className={buttonClass('danger', 'sm')}
           >
             Stop
           </button>
         )}
-        {/* The accent outline marks the press the peek is for: Open where there is one, Open as tab where it is alone. */}
+        {/* The main button is the press the peek is for: Open where there is one, Open as tab where it is alone. */}
         <button
           type="button"
           data-peek-open-tab
           onClick={onOpenAsTab}
-          className={cn(
-            BUTTON,
-            onOpen === undefined
-              ? 'border-accent text-accent-text hover:bg-accent-soft'
-              : 'border-border-strong text-fg hover:bg-hover'
-          )}
+          className={buttonClass(onOpen === undefined ? 'main' : 'plain', 'sm')}
         >
           Open as tab
         </button>
@@ -322,7 +311,7 @@ export function ChildPeek({
             type="button"
             data-peek-open
             onClick={onOpen}
-            className={cn(BUTTON, 'border-accent text-accent-text hover:bg-accent-soft')}
+            className={buttonClass('main', 'sm')}
           >
             Open
           </button>

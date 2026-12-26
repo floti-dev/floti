@@ -29,7 +29,7 @@ import {
 } from '@floti/core'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { homedir } from 'node:os'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { emit, pushTheme, registerIpc } from './ipc'
 import { createClipboardText } from './clipboard'
 import { appMode, dataDir, initDataDir, themesDir } from './paths'
@@ -48,6 +48,9 @@ import { guardPluginFrames, installPluginPermissions } from './plugins/guards'
 // plugin carries a copy of its own (see `main/plugins/protocol.ts`).
 import pluginBridge from '../renderer/plugin-runtime/bridge-entry.ts?script'
 import pluginStylesheet from '../renderer/plugin-runtime/floti.css?raw'
+import pluginFaces from '../renderer/plugin-runtime/faces.css?raw'
+import geistFile from '../../../ui/src/fonts/Geist-Variable.woff2?asset'
+import geistMonoFile from '../../../ui/src/fonts/GeistMono-Variable.woff2?asset'
 import {
   browserWillNavigate,
   browserWindowOpen,
@@ -447,7 +450,11 @@ function startApp(options: AppOptions = {}): void {
     window: () => win,
     theme: () => pluginThemeOf(windowTheme(), services.settings),
     bridge: pluginBridge,
-    stylesheet: pluginStylesheet
+    stylesheet: pluginStylesheet + pluginFaces,
+    faces: {
+      'Geist-Variable.woff2': () => readFileSync(geistFile),
+      'GeistMono-Variable.woff2': () => readFileSync(geistMonoFile)
+    }
   })
   // Asked only once a page loads, which is after the desktop host below exists.
   // Each origin from its own host's files: This PC's from the local host, a

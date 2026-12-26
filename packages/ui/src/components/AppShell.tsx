@@ -1,10 +1,11 @@
 import type { JSX, ReactNode } from 'react'
+import { cn } from '../lib/cn'
 import { TitleBar } from './TitleBar'
 
 export interface AppShellProps {
   /** The destinations down the left edge. */
   rail: ReactNode
-  /** The sidebar island, or nothing while it is hidden. */
+  /** The sidebar, or nothing while it is hidden. */
   sidebar?: ReactNode | undefined
   children: ReactNode
   statusBar: ReactNode
@@ -21,12 +22,10 @@ export interface AppShellProps {
  * The window frame: the title strip, the rail, the sidebar, the panes, and the
  * status strip along the bottom. Nothing here knows what a pane contains.
  *
- * Islands on a canvas (DESIGN.md): the frame paints the canvas and keeps the
- * gutters between the sidebar island, the panes and the window's right edge -
- * `gap-gutter`, which is the pane-gap setting. The rail sits on the canvas
- * with no island of its own, and two pixels from the sidebar rather than a
- * gutter away, so the two read as one control. The panes draw their own island
- * chrome; this component owns only the water between them.
+ * One plane (DESIGN.md 3): the sidebar and the panes stand on it, each parted
+ * from the next by its own line. `gap-gutter` is the pane-gap setting, 0 unless
+ * the user asks for canvas between them; the sidebar and the panes then draw
+ * themselves apart (`apart:`), and this component owns only the space.
  *
  * `min-h-0` on the scrolling column is load-bearing: a flex child defaults to
  * `min-height: auto`, so a tall pane grows the row instead of scrolling inside
@@ -38,9 +37,9 @@ export function AppShell({ rail, sidebar, children, statusBar, banner }: AppShel
       <TitleBar />
       <div className="flex min-h-0 flex-1 pr-gutter">
         {rail}
-        <div className="flex min-h-0 min-w-0 flex-1 gap-gutter pl-0.5">
+        <div className="flex min-h-0 min-w-0 flex-1 gap-gutter apart:pl-0.5">
           {sidebar}
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-gutter">
+          <main className={cn('flex min-h-0 min-w-0 flex-1 flex-col gap-gutter', sidebar !== undefined && sidebar !== null && 'joined:border-l joined:border-border')}>
             {banner}
             <div className="min-h-0 flex-1">{children}</div>
           </main>

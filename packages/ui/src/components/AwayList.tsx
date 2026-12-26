@@ -1,7 +1,10 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/cn'
+import type { SessionState } from '../lib/sessionstate'
+import { IconButton } from './IconButton'
 import { CloseIcon } from './icons'
 import { NOTICE_BUTTON, NOTICE_PLAIN, NOTICE_PRIMARY } from './NeedsYouToast'
+import { StateMark } from './StateMark'
 
 /** How a row's dot is toned: warn for a child that needs a person or a refused start, danger for an error. */
 export type AwayTone = 'needs' | 'danger'
@@ -26,7 +29,7 @@ export interface AwayListProps {
   onClose: () => void
 }
 
-const DOT: Record<AwayTone, string> = { needs: 'bg-warn', danger: 'bg-danger' }
+const MARK: Record<AwayTone, SessionState> = { needs: 'waiting', danger: 'error' }
 
 /**
  * While you were away on a host: the notices standing there when this window
@@ -39,29 +42,24 @@ export function AwayList({ host, rows, onClose }: AwayListProps): JSX.Element {
     <section
       aria-label="While you were away"
       data-away-list
-      className="pointer-events-auto flex w-[372px] max-w-full flex-col rounded-well border border-border-strong bg-surface-raised"
+      className="pointer-events-auto flex w-[372px] max-w-full flex-col popup"
     >
-      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 text-[12.5px] font-medium text-fg">
+      <div className="flex items-center gap-2 pt-2.5 pr-2.5 pb-1.5 pl-3.5 text-strong text-fg">
         <span className="min-w-0 truncate">While you were away on {host}</span>
-        <button
-          type="button"
-          aria-label="Close list"
-          onClick={onClose}
-          className="ml-auto grid size-[22px] shrink-0 place-items-center rounded-well text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CloseIcon width={11} height={11} />
-        </button>
+        <IconButton size="sm" label="Close list" onClick={onClose} className="ml-auto">
+          <CloseIcon width={14} height={14} />
+        </IconButton>
       </div>
       {rows.map((row) => (
         <div
           key={row.key}
           data-away-row={row.key}
-          className="grid grid-cols-[10px_minmax(0,1fr)] items-start gap-x-[9px] border-t border-border px-3 py-[9px]"
+          className="grid grid-cols-[12px_minmax(0,1fr)] items-start gap-x-[9px] px-3.5 py-2"
         >
-          <span aria-hidden className={cn('mt-[5px] size-1.5 rounded-full', DOT[row.tone])} />
+          <StateMark state={MARK[row.tone]} className="mt-1" />
           <div>
-            <div className="text-[12.5px] text-fg">{row.title}</div>
-            <div className="text-[11.5px] leading-[1.45] text-fg-muted">{row.detail}</div>
+            <div className="text-body text-fg">{row.title}</div>
+            <div className="text-secondary text-fg-muted">{row.detail}</div>
             <div className="mt-[7px] flex gap-1.5">
               {row.actions.map((action) => (
                 <button

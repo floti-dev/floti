@@ -1,8 +1,11 @@
 import { useState, type JSX, type ReactNode } from 'react'
 import { FAMILY_PARENT_SHARE, type FamilyAxis } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { SESSION_STATE_DOT, SESSION_STATE_LABEL, commandTone, type SessionState } from '../lib/sessionstate'
+import { SESSION_STATE_LABEL, commandTone, type SessionState } from '../lib/sessionstate'
+import { TAG } from './AgentTag'
+import { buttonClass } from './Button'
 import { CommandChildIcon } from './icons'
+import { StateMark } from './StateMark'
 
 /**
  * The family view: one session tab holding the parent's terminal and its
@@ -90,7 +93,7 @@ export function FamilyKids({ axis, cards, cardCount, headers, headersMax }: Fami
     <div
       data-family-kids
       className={cn(
-        'flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-border-strong bg-surface',
+        'flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-border bg-surface',
         axis === 'column' ? 'border-l' : 'border-t'
       )}
     >
@@ -98,14 +101,14 @@ export function FamilyKids({ axis, cards, cardCount, headers, headersMax }: Fami
         <div
           data-family-cards
           className={cn(
-            'flex min-h-0 min-w-0 flex-1 basis-0 divide-border-strong',
+            'flex min-h-0 min-w-0 flex-1 basis-0 divide-border',
             axis === 'column' ? 'flex-col divide-y' : 'flex-row divide-x'
           )}
         >
           {cards}
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 basis-0 place-items-center p-3 text-center text-[11.5px] text-fg-subtle">
+        <div className="grid min-h-0 flex-1 basis-0 place-items-center p-3 text-center text-secondary text-fg-subtle">
           Select one above to show it here.
         </div>
       )}
@@ -167,8 +170,7 @@ export interface ReportNoteProps {
 /**
  * A child's report as a note under its card's header (or above its terminal,
  * in a child's own tab): what it is and the start of what it says on one line,
- * in `accent-text` on `accent-soft` laid directly on the card's ground, with the 2px accent edge a selected row
- * wears, drawn inside the note as a zero-blur inset line. Keyboard focus takes
+ * on the fill a message has. Keyboard focus takes
  * the page's ring (2px accent, 2px outside), so the note is positioned above
  * the terminal that follows it, which would paint over the ring's lower edge,
  * and neither the card nor the cards' column clips. Pressing it shows
@@ -187,9 +189,11 @@ export function ReportNote({ label, text }: ReportNoteProps): JSX.Element {
       data-family-note
       onClick={() => setOpen((was) => !was)}
       aria-expanded={open}
-      className="relative z-[1] flex min-h-[30px] w-full shrink-0 cursor-pointer items-baseline gap-2 border-b border-border bg-accent-soft pt-[7px] pr-2.5 pb-1.5 pl-3 text-left text-[11.5px] leading-[1.45] text-accent-text shadow-[inset_2px_0_0_var(--color-accent)] hover:bg-accent-soft-hover"
+      // The fill is laid over an opaque ground: behind the note is the
+      // terminal's own, dark in every theme, and the note's text is the theme's.
+      className="relative z-[1] flex min-h-[30px] w-full shrink-0 cursor-pointer items-baseline gap-2 border-b border-border bg-surface bg-linear-to-r from-fill-faint to-fill-faint pt-[6px] pr-2.5 pb-1.5 pl-3 text-left text-secondary text-fg hover:from-fill hover:to-fill"
     >
-      <span data-family-note-label className="shrink-0 font-medium">
+      <span data-family-note-label className="shrink-0 font-medium text-fg-muted">
         {label}
       </span>
       <span
@@ -221,7 +225,7 @@ export interface ChildHeaderProps {
   /** Its agent, drawn as a tag on a card; null for a child started with none. */
   agent?: string | null | undefined
   /**
-   * It is a command and not an agent: the terminal glyph takes the dot's place,
+   * It is a command and not an agent: the terminal glyph takes the mark's place,
    * in the tone `state` gives it, and the card's tag reads "command".
    */
   command?: boolean | undefined
@@ -239,9 +243,8 @@ export interface ChildHeaderProps {
   onClose?: (() => void) | undefined
 }
 
-/** Line height is the font's own, as the frame's buttons have it: with 1px of padding and border they stand about 17px tall in the 26px header. */
-const SMALL_BUTTON =
-  'shrink-0 whitespace-nowrap rounded-well border px-[5px] py-px text-[10.5px] font-medium leading-[normal] transition-colors'
+/** A header's buttons are only their words. */
+const SMALL_BUTTON = cn(buttonClass('quiet', 'xs'), 'px-1.5')
 
 /**
  * A child's one-line header.
@@ -280,7 +283,7 @@ export function ChildHeader({
         onClick={onPress}
         aria-expanded={open}
         aria-label={`${open ? 'Shrink' : 'Show'} ${name}, ${status}`}
-        className="flex h-full min-w-0 flex-1 items-center gap-1 whitespace-nowrap pr-1 pl-[7px] text-left text-[11.5px] text-fg transition-colors hover:bg-hover focus-visible:outline-offset-[-2px]"
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap pr-1 pl-2.5 text-left text-secondary text-fg transition-colors hover:bg-fill-faint active:bg-fill focus-visible:outline-offset-[-2px]"
       >
         {command ? (
           <span
@@ -296,15 +299,14 @@ export function ChildHeader({
             aria-hidden
             title={SESSION_STATE_LABEL[state]}
             data-family-dot={state}
-            className={cn('size-1.5 shrink-0 rounded-full', SESSION_STATE_DOT[state])}
-          />
+            className="grid shrink-0 place-items-center"
+          >
+            <StateMark state={state} />
+          </span>
         )}
         <span className="shrink-0 font-medium">{name}</span>
         {open && command ? (
-          <span
-            data-family-agent
-            className="shrink-0 rounded-full border border-border-strong px-1 text-[10px] leading-[14px] font-medium text-fg-muted"
-          >
+          <span data-family-agent className={TAG}>
             command
           </span>
         ) : (
@@ -312,15 +314,12 @@ export function ChildHeader({
           agent !== undefined &&
           agent !== null &&
           agent !== '' && (
-            <span
-              data-family-agent
-              className="shrink-0 rounded-full bg-accent-soft px-[5px] text-[10px] leading-4 font-medium text-accent-text"
-            >
+            <span data-family-agent className={TAG}>
               {agent}
             </span>
           )
         )}
-        <span data-family-status className="ml-auto min-w-0 truncate pl-0.5 text-[10.5px] text-fg-muted">
+        <span data-family-status className="ml-auto min-w-0 truncate pl-0.5 text-meta text-fg-muted">
           {status}
         </span>
       </button>
@@ -329,7 +328,7 @@ export function ChildHeader({
           type="button"
           onClick={onOpenAsTab}
           aria-label={`Open ${name} as a tab`}
-          className={cn(SMALL_BUTTON, 'border-border-strong text-fg hover:bg-hover')}
+          className={SMALL_BUTTON}
         >
           Open as tab
         </button>
@@ -339,7 +338,7 @@ export function ChildHeader({
           type="button"
           onClick={onStop}
           aria-label={`Stop ${name}`}
-          className={cn(SMALL_BUTTON, 'border-danger/45 text-danger hover:bg-danger/10')}
+          className={cn(buttonClass('quiet-danger', 'xs'), 'px-1.5')}
         >
           Stop
         </button>
@@ -349,7 +348,7 @@ export function ChildHeader({
           type="button"
           onClick={onClose}
           aria-label={`Close ${name}`}
-          className={cn(SMALL_BUTTON, 'border-border-strong text-fg hover:bg-hover')}
+          className={SMALL_BUTTON}
         >
           Close
         </button>

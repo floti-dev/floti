@@ -1,7 +1,7 @@
 Geist and Geist Mono, https://github.com/vercel/geist-font
 
-The phone app is set in Geist, and its machine data in Geist Mono. Both ship in
-it as they come (packages/mobile/app.json).
+The desktop and the phone app are set in Geist, and their machine data in Geist
+Mono. Both ship as they come (packages/ui/src/fonts, packages/mobile/app.json).
 
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 

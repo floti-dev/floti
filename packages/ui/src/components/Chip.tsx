@@ -5,7 +5,7 @@ export type ChipTone = 'neutral' | 'accent' | 'success' | 'warn' | 'danger'
 
 const TONE: Record<ChipTone, string> = {
   neutral: 'text-fg-subtle',
-  accent: 'text-accent',
+  accent: 'text-accent-text',
   success: 'text-success',
   warn: 'text-warn',
   danger: 'text-danger'

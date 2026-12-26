@@ -1,0 +1,27 @@
+
+/*
+ * The app's own typefaces, served after the primitives and in their layer: a
+ * page that names no font of its own is set in them, and one that does keeps
+ * it. The files are beside this one, under `/__floti/`. Apart from `floti.css`
+ * because each app serves the faces it carries.
+ */
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: block;
+  src: url('/__floti/Geist-Variable.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: block;
+  src: url('/__floti/GeistMono-Variable.woff2') format('woff2');
+}
+
+@layer floti {
+  :root {
+    --floti-font-sans: 'Geist', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --floti-font-mono: 'Geist Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
+  }
+}
