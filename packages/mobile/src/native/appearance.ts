@@ -21,5 +21,9 @@ export const appearance: Store<Choice> = chosen
 export function chooseAppearance(change: Partial<Choice>): void {
   const next = { ...chosen.get(), ...change }
   chosen.set(next)
-  appearanceKept.save(next).catch((error: unknown) => console.warn('Failed keeping what the app is drawn in:', error))
+  try {
+    appearanceKept.save(next)
+  } catch (error) {
+    console.warn('Failed keeping what the app is drawn in:', error)
+  }
 }

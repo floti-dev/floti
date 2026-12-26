@@ -1637,10 +1637,10 @@ with focus anywhere.
 The phone app (`packages/mobile`) draws with the same twenty-seven roles, quieter:
 what is on a page stands on the canvas itself, with no box around it and no line
 between rows. A fill says that something is the main action, chosen, held or
-pressed. It is in Black until the user chooses another built-in, whatever the phone's own
-light or dark is, or has it match the phone: Black in dark, Daylight in light. `src/theme` is the only place a colour, a size
-or a corner of a shared control is written; a component gets them through
-`makeStyles`.
+pressed. It is in Black until the user chooses another built-in, whatever the
+phone's own light or dark is, or has it match the phone: Black in dark, Daylight
+in light. `src/theme` is the only place a colour, a size or a corner of a shared
+control is written; a component gets them through `makeStyles`.
 
 - **Fills** are shares of the theme's own colours, so they follow any theme:
 

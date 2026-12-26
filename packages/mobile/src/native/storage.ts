@@ -50,10 +50,14 @@ function filesIn<T>(name: string) {
       const file = fileOf(id)
       return file.exists ? (JSON.parse(await file.text()) as T) : null
     },
-    /** Holds up everything else while it reads. */
+    /** These two hold up everything else, for a few bytes that a frame waits on. */
     loadNow(id: HostId): T | null {
       const file = fileOf(id)
       return file.exists ? (JSON.parse(file.textSync()) as T) : null
+    },
+    saveNow(id: HostId, value: T): void {
+      folder.create({ intermediates: true, idempotent: true })
+      fileOf(id).writeSync(JSON.stringify(value))
     },
     async save(id: HostId, value: T): Promise<void> {
       folder.create({ intermediates: true, idempotent: true })
@@ -109,7 +113,7 @@ const APPEARANCE = 'appearance'
 /** What the app is drawn in, as it was kept, or null until the user chose. */
 export const appearanceKept = {
   load: () => looks.loadNow(APPEARANCE),
-  save: (choice: unknown) => looks.save(APPEARANCE, choice)
+  save: (choice: unknown) => looks.saveNow(APPEARANCE, choice)
 }
 
 /** What the user started last on each host. */
