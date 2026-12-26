@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/xterm'
 import { screenText } from './terminal'
+import { answerNothingWhile } from './terminalAnswers'
+import { createTerminalFind } from './terminalFind'
 
 /**
  * The real xterm, opened in jsdom, for the parts of it the desktop reaches that have
@@ -57,5 +59,78 @@ describe('the xterm Floti builds on', () => {
     await new Promise<void>((resolve) => term.write(`before\r\n${long}\r\nafter`, resolve))
 
     expect(screenText(term)).toBe(`before\n${long}\nafter\n`)
+  })
+})
+
+describe('what a program asks of its terminal', () => {
+  // DA1, DA2, status, cursor, modes, a setting, colours.
+  const QUESTIONS = ['\x1b[c', '\x1b[>c', '\x1b[5n', '\x1b[6n', '\x1b[?6n', '\x1b[4$p', '\x1b[?25$p', '\x1bP$qm\x1b\\']
+
+  it('is answered, but not while another terminal answers', async () => {
+    const term = new Terminal({ cols: 20, rows: 5, allowProposedApi: true })
+    opened.push(term)
+    let quiet = false
+    answerNothingWhile(term, () => quiet)
+    const answers: string[] = []
+    term.onData((data) => answers.push(data))
+    const ask = () => new Promise<void>((resolve) => term.write(QUESTIONS.join(''), resolve))
+
+    await ask()
+    expect(answers).toHaveLength(QUESTIONS.length)
+    quiet = true
+    await ask()
+    expect(answers).toHaveLength(QUESTIONS.length)
+  })
+})
+
+describe('finding in a terminal', () => {
+  const write = (term: Terminal, text: string) => new Promise<void>((resolve) => term.write(text, resolve))
+
+  it('goes through the matches above the screen, and closes when a program takes the whole screen', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined
+    }))
+    const term = new Terminal({ cols: 20, rows: 3, scrollback: 100, allowProposedApi: true })
+    opened.push(term)
+    const box = document.createElement('div')
+    document.body.appendChild(box)
+    term.open(box)
+    const lines = Array.from({ length: 30 }, (_, at) => (at % 10 === 0 ? `Error ${String(at)}` : `line ${String(at)}`))
+    await write(term, lines.join('\r\n'))
+    const find = createTerminalFind(term)
+
+    // With nothing to draw the bar, as in a child's card, the key is not its.
+    expect(find.open()).toBe(false)
+    find.subscribe(() => undefined)
+    expect(find.open()).toBe(true)
+    // The newest first, and it stays in front while more of it is typed.
+    find.search('err')
+    find.search('error')
+    expect(find.results()).toEqual({ at: 2, count: 3 })
+    find.step('error', -1)
+    expect(find.results().at).toBe(1)
+    expect(term.getSelectionPosition()?.start.y).toBe(10)
+    find.step('error', 1)
+    expect(find.results().at).toBe(2)
+    find.search('nowhere')
+    expect(find.results().count).toBe(0)
+
+    // Closed, no match stays selected for the next Ctrl+C to copy.
+    find.search('error')
+    expect(term.hasSelection()).toBe(true)
+    find.close()
+    expect(term.hasSelection()).toBe(false)
+    find.open()
+
+    await write(term, '\x1b[?1049h')
+    expect(find.asked()).toBe(0)
+    expect(find.open()).toBe(false)
+    await write(term, '\x1b[?1049l')
+    expect(find.open()).toBe(true)
+    find.dispose()
   })
 })

@@ -162,7 +162,13 @@ export function createPeek(initial: PeekDeps): PeekStore {
       const close = deps.watch(host, id, {
         size: (grid) => {
           if (target === null || target.host !== host || target.id !== id) return
-          target = { ...target, grid: grid ?? CHILD_GRID }
+          const next = grid ?? CHILD_GRID
+          // What was kept was drawn at the size the child had; its screen comes again at this one.
+          if (target.grid !== null && (target.grid.cols !== next.cols || target.grid.rows !== next.rows)) {
+            kept = []
+            keptLength = 0
+          }
+          target = { ...target, grid: next }
           changed()
         },
         data: take,

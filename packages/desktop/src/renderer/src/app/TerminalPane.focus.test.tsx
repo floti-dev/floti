@@ -7,6 +7,9 @@ import { TerminalPane } from './TerminalPane'
 /** The terminal a pane shows lives outside React; this is the part of it a pane touches. */
 const terminal = vi.hoisted(() => ({
   refit: vi.fn(),
+  elsewhere: () => false,
+  onElsewhere: () => () => undefined,
+  find: { asked: () => 0, subscribe: () => () => undefined },
   term: { focus: vi.fn(), blur: vi.fn(), options: {} as Record<string, unknown> }
 }))
 

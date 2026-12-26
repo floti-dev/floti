@@ -447,6 +447,29 @@ describe('sessions over the window’s own connection', () => {
       expect(sizes).toEqual(['null'])
     })
 
+    it('draws the child’s screen afresh when another device gives it another size', async () => {
+      const { adapters, connection } = world({
+        connection: new FakeConnection(['terminal'], { major: 4, minor: 23 }),
+        listed: [row({ id: 8, name: 'worker', parentId: 7 })]
+      })
+      await ask(adapters, 'session:list')
+      const heard: string[] = []
+      adapters.peek(8, {
+        size: (grid) => heard.push(`${String(grid?.cols)}x${String(grid?.rows)}`),
+        data: (text) => heard.push(text),
+        closed: () => heard.push('closed')
+      })
+      const [first] = connection.streamsFor('session:data', 8)
+      first?.state({ cols: 100, rows: 30, fill: { kind: 'whole', bytes: 4 } })
+      first?.send('wide')
+      first?.state({ cols: 45, rows: 50 })
+      first?.send('late')
+      const [, second] = connection.streamsFor('session:data', 8)
+      second?.state({ cols: 45, rows: 50, fill: { kind: 'whole', bytes: 6 } })
+      second?.send('narrow')
+      expect(heard).toEqual(['100x30', 'wide', '45x50', 'narrow'])
+    })
+
     it('says so when there is no connection to watch on, and opens no stream', async () => {
       const { adapters } = world({ connection: null })
       const ended: Array<string | null> = []
@@ -478,6 +501,16 @@ describe('sessions over the window’s own connection', () => {
     await settle()
     connection.streamsFor('session:data', 7)[0]?.send('output')
     expect(heard).toEqual(['7 is 180x50', 'screen', 'output'])
+  })
+
+  it('takes a session’s size back from another device, and gives it back when its tab closes', async () => {
+    const { adapters, connection } = world({ listed: [row()] })
+    await ask(adapters, 'session:list')
+    adapters.show([7])
+    send(adapters, 'session:takeSize', { id: 7, cols: 120, rows: 40 })
+    expect(connection.payloads('session:takeSize')).toEqual([{ hostSessionId: 7, cols: 120, rows: 40 }])
+    adapters.release(7)
+    expect(connection.payloads('session:giveSize')).toEqual([{ hostSessionId: 7 }])
   })
 
   it('shows a session’s screen all the same when the host cannot say its size', async () => {
@@ -1319,7 +1352,7 @@ describe('sessions over the window’s own connection', () => {
       expect(carried.payloads('history:resume')).toEqual([])
     })
 
-    it('S15: opens each shell its tabs asked for while refused on the carried host once it connects, with the screen the keeper kept', async () => {
+    it('S15: opens each shell its tabs asked for while refused on the carried host once it connects', async () => {
       const w = refusedWorld()
       const data = hear(w.adapters, 'pterm:data')
       // A folder's shell and a terminal tab's, mounted while the 1.x host refused the window.
@@ -1332,18 +1365,18 @@ describe('sessions over the window’s own connection', () => {
         .answer('session:list', () => [])
         .answer('pterm:open', () => ({ id: next++, shell: 'pwsh', requested: null, problem: null }))
       await w.replace(carried)
+      await settle()
 
       await expect(folder).resolves.toEqual({ id: 3, shell: 'pwsh', requested: null, problem: null })
       await expect(tab).resolves.toEqual({ id: 4, shell: 'pwsh', requested: null, problem: null })
       expect(carried.payloads('pterm:open')).toEqual([
-        { path: '/work dir/app', cols: 80, rows: 24, shell: null, separate: false },
+        { path: '/work dir/app', cols: 80, rows: 24, shell: null, separate: true },
         { path: '/work dir/app', cols: 80, rows: 24, shell: null, separate: true }
       ])
       const three = carried.streamsFor('pterm:data', 3)
       expect([three.length, carried.streamsFor('pterm:data', 4).length]).toEqual([1, 1])
-      // The folder's shell is the one the keeper kept running: its redraw comes, then it takes keys.
-      three[0]!.send('\x1bcPS> npm test')
-      expect(data).toEqual([{ id: 3, data: '\x1bcPS> npm test' }])
+      three[0]!.send('PS> ')
+      expect(data).toEqual([{ id: 3, data: 'PS> ' }])
       send(w.adapters, 'pterm:input', { id: 3, data: '\r' })
       expect(three[0]!.text()).toBe('\r')
     })
@@ -1387,6 +1420,18 @@ describe('sessions over the window’s own connection', () => {
   })
 })
 
+/** A host's plain terminal of this device's. */
+const listed = (id: number, fields: Partial<P.PlainTerminal> = {}): P.PlainTerminal => ({
+  id,
+  folder: '/work dir/app',
+  shell: 'bash',
+  title: null,
+  running: [],
+  startedAtMs: 1000 + id,
+  openedBy: { fingerprint: 'mine', name: 'Desk', phone: false },
+  ...fields
+})
+
 describe('plain terminals over the window’s own connection', () => {
   it('opens a folder’s shell on the host, carries it, resizes it and closes it there', async () => {
     const connection = new FakeConnection().answer('pterm:open', () => ({ id: 3, shell: 'pwsh', requested: null, problem: null }))
@@ -1399,7 +1444,7 @@ describe('plain terminals over the window’s own connection', () => {
       problem: null
     })
     expect(connection.payloads('pterm:open')).toEqual([
-      { path: '/work dir/app', cols: 80, rows: 24, shell: null, separate: false }
+      { path: '/work dir/app', cols: 80, rows: 24, shell: null, separate: true }
     ])
     connection.streamsFor('pterm:data', 3)[0]?.send('PS> ')
     expect(data).toEqual([{ id: 3, data: 'PS> ' }])
@@ -1432,15 +1477,116 @@ describe('plain terminals over the window’s own connection', () => {
     const before = world({ connection: opening(), shelf })
     await ask(before.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })
     await ask(before.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })
+    before.connection.snapshot('pterm:list', [listed(20), listed(21)])
 
     // The page reloads: a new adapter on a new connection, the same session storage.
     const after = world({ connection: opening(), shelf })
+    await ask(after.adapters, 'session:list')
+    after.connection.snapshot('pterm:list', [listed(20), listed(21)])
     const first = await ask(after.adapters, 'pterm:open', { path: '/WORK DIR/app', cols: 80, rows: 24, separate: true })
     const second = await ask(after.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })
     const third = await ask(after.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })
     expect([first.id, second.id, third.id]).toEqual([20, 21, 22])
     expect(after.connection.payloads('pterm:open')).toHaveLength(1)
     expect(after.connection.streamsFor('pterm:data', 20)).toHaveLength(1)
+  })
+
+  it('gives a page no shell that has its last one’s number after the host started anew', async () => {
+    const opening = (id: number) => new FakeConnection().answer('pterm:open', () => ({ id, shell: 'bash', requested: null, problem: null }))
+    const shelf: Shelf = { text: null }
+    const before = world({ connection: opening(1), shelf })
+    await ask(before.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })
+    before.connection.snapshot('pterm:list', [listed(1)])
+
+    const after = world({ connection: opening(2), shelf })
+    await ask(after.adapters, 'session:list')
+    after.connection.snapshot('pterm:list', [listed(1, { startedAtMs: 9000 })])
+    await expect(ask(after.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })).resolves.toMatchObject({ id: 2 })
+    expect(after.connection.streamsFor('pterm:data', 1)).toHaveLength(0)
+  })
+
+  /** A host with one terminal a phone opened. */
+  const theirs: P.PlainTerminal = {
+    id: 9,
+    folder: '/work dir/app',
+    shell: 'bash',
+    title: null,
+    running: ['node'],
+    startedAtMs: 1,
+    openedBy: { fingerprint: 'phone', name: 'Pixel', phone: true }
+  }
+
+  it('joins a terminal another device opened, and leaves it running with the size it took given back', async () => {
+    const { adapters, connection } = world()
+    await ask(adapters, 'session:list')
+    connection.snapshot('pterm:list', [theirs])
+    expect(adapters.terminals()).toMatchObject({ open: [theirs], here: new Set() })
+
+    await expect(ask(adapters, 'pterm:open', { path: theirs.folder, cols: 80, rows: 24, separate: true, join: { id: 9, startedAtMs: 1 } })).resolves.toMatchObject({ id: 9, shell: 'bash' })
+    expect(connection.payloads('pterm:open')).toEqual([])
+    expect(connection.streamsFor('pterm:data', 9)).toHaveLength(1)
+    expect(adapters.terminals().here).toEqual(new Set([9]))
+
+    send(adapters, 'pterm:takeSize', { id: 9, cols: 80, rows: 24 })
+    await ask(adapters, 'pterm:close', { id: 9, keep: true })
+    expect(connection.payloads('pterm:giveSize')).toEqual([{ id: 9 }])
+    expect(connection.payloads('pterm:close')).toEqual([])
+    expect(connection.streamsFor('pterm:data', 9)[0]?.closed).toBe(true)
+    expect(adapters.terminals().here).toEqual(new Set())
+  })
+
+  it('waits for the host’s list before it joins, and joins none that has ended', async () => {
+    const { adapters, connection } = world()
+    const joining = ask(adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true, join: { id: 4, startedAtMs: 1 } })
+    await settle()
+    connection.snapshot('pterm:list', [theirs])
+    await expect(joining).rejects.toThrow('has ended')
+    expect(connection.streamsFor('pterm:data', 4)).toHaveLength(0)
+
+    // The number is there, and is another terminal's: one that started since, or one with no start to tell by.
+    for (const startedAtMs of [2, null]) {
+      connection.snapshot('pterm:list', [{ ...theirs, startedAtMs }])
+      const other = ask(adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true, join: { id: 9, startedAtMs: 1 } })
+      await expect(other).rejects.toThrow('has ended')
+    }
+    expect(connection.streamsFor('pterm:data', 9)).toHaveLength(0)
+  })
+
+  it('gives the project’s page a shell this window opened for it, never the one a phone has in the folder', async () => {
+    const { adapters, connection } = world()
+    // Asked for the folder's, a host answers whichever shell is open there.
+    connection.answer('pterm:open', ({ separate }) => ({ id: separate ? 10 : 9, shell: 'bash', requested: null, problem: null }))
+    await ask(adapters, 'session:list')
+    connection.snapshot('pterm:list', [theirs])
+    const page = { path: theirs.folder, cols: 80, rows: 24 }
+    await expect(ask(adapters, 'pterm:open', page)).resolves.toMatchObject({ id: 10 })
+    expect(adapters.terminals().here).toEqual(new Set([10]))
+    // Asked again, as for a page drawn anew, it is the same one.
+    await expect(ask(adapters, 'pterm:open', page)).resolves.toMatchObject({ id: 10 })
+    expect(connection.payloads('pterm:open')).toHaveLength(1)
+  })
+
+  it('joins a tab’s terminal on a host that is not connected yet once it is', async () => {
+    const connection = new FakeConnection().answer('session:list', () => [])
+    const listeners: Array<(connection: HostConnection) => void> = []
+    let up = false
+    const adapters = createSessionsAdapters({
+      link: {
+        connection: () => (up ? Promise.resolve(connection.asConnection()) : Promise.reject(new Error(UNREACHABLE))),
+        onConnected: (listener) => listeners.push(listener)
+      },
+      own: ownBridge().own,
+      front: { focused: () => true, onChange: () => undefined },
+      shelf: null
+    })
+    const joining = ask(adapters, 'pterm:open', { path: theirs.folder, cols: 80, rows: 24, separate: true, join: { id: 9, startedAtMs: 1 } })
+    await settle()
+    up = true
+    for (const listener of listeners) listener(connection.asConnection())
+    await settle()
+    connection.snapshot('pterm:list', [theirs])
+    await expect(joining).resolves.toMatchObject({ id: 9 })
+    expect(connection.streamsFor('pterm:data', 9)).toHaveLength(1)
   })
 
   it('tells the window when the host’s shell exits, and forgets it', async () => {
@@ -1478,21 +1624,28 @@ describe('plain terminals over the window’s own connection', () => {
       const exits = hear(adapters, 'pterm:exit')
       await ask(adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24 })
       await ask(adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })
+      first.snapshot('pterm:list', [listed(3), listed(4)])
       const streams = [first.streamsFor('pterm:data', 3)[0]!, first.streamsFor('pterm:data', 4)[0]!]
       return { first, link, adapters, exits, streams, shelf }
     }
 
-    it('keeps every shell, and the terminal tab’s for a reload, with keys going nowhere while the host is gone', async () => {
+    /** What a reload finds of both shells. */
+    const both = {
+      version: 1,
+      shells: [
+        { id: 3, path: '/work dir/app', shell: 'pwsh', separate: false, startedAtMs: 1003 },
+        { id: 4, path: '/work dir/app', shell: 'pwsh', separate: true, startedAtMs: 1004 }
+      ]
+    }
+
+    it('keeps every shell, for a reload as well, with keys going nowhere while the host is gone', async () => {
       const w = await shellWorld()
 
       w.link.lose({ planned: false, restarts: true })
       await settle()
 
       expect(w.exits).toEqual([])
-      expect(JSON.parse(w.shelf.text ?? '{}')).toEqual({
-        version: 1,
-        shells: [{ id: 4, path: '/work dir/app', shell: 'pwsh' }]
-      })
+      expect(JSON.parse(w.shelf.text ?? '{}')).toEqual(both)
       send(w.adapters, 'pterm:input', { id: 3, data: 'ls\r' })
       expect(w.streams[0]!.text()).toBe('')
     })
@@ -1505,6 +1658,7 @@ describe('plain terminals over the window’s own connection', () => {
       const second = new FakeConnection().answer('session:list', () => [])
       await w.link.reconnect(second)
       await settle()
+      second.snapshot('pterm:list', [listed(3), listed(4)])
 
       const three = second.streamsFor('pterm:data', 3)
       const four = second.streamsFor('pterm:data', 4)
@@ -1513,14 +1667,54 @@ describe('plain terminals over the window’s own connection', () => {
       three[0]!.send('\x1bcPS> ')
       send(w.adapters, 'pterm:input', { id: 3, data: 'ls\r' })
       expect(three[0]!.text()).toBe('ls\r')
-      // 4 is not on the new host: it refuses the stream, and the shell is lost.
+      // 4 went as it was listed: the host refuses the stream, and the shell is lost.
       four[0]!.end('Terminal 4 is not open on this host.')
       expect(w.exits).toEqual([{ id: 4, exitCode: null, lost: true }])
-      expect(JSON.parse(w.shelf.text ?? '{}')).toEqual({ version: 1, shells: [] })
+      expect(JSON.parse(w.shelf.text ?? '{}')).toEqual({ version: 1, shells: [both.shells[0]] })
 
       await ask(w.adapters, 'pterm:close', { id: 3 })
       expect(second.payloads('pterm:close')).toEqual([{ id: 3 }])
       expect(second.payloads('pterm:open')).toEqual([])
+    })
+
+    it('touches no shell that has the number of one it had, and says its own are lost', async () => {
+      const w = await shellWorld()
+      w.link.lose({ planned: false, restarts: true })
+      await settle()
+      const second = new FakeConnection().answer('session:list', () => [])
+      await w.link.reconnect(second)
+      await settle()
+
+      // Until the host says which shells it has, nothing reaches one by its number.
+      send(w.adapters, 'pterm:input', { id: 4, data: 'rm notes\r' })
+      send(w.adapters, 'pterm:resize', { id: 4, cols: 90, rows: 20 })
+      send(w.adapters, 'pterm:takeSize', { id: 4, cols: 90, rows: 20 })
+      const closing = ask(w.adapters, 'pterm:close', { id: 3 })
+      expect(second.streams).toEqual([])
+      second.snapshot('pterm:list', [listed(3, { startedAtMs: 9000 }), listed(4, { startedAtMs: 9001 })])
+      await closing
+      expect(w.exits).toEqual([{ id: 4, exitCode: null, lost: true }])
+      expect(second.streams).toEqual([])
+      for (const channel of ['pterm:close', 'pterm:resize', 'pterm:takeSize']) expect(second.payloads(channel)).toEqual([])
+      expect(w.adapters.terminals().here).toEqual(new Set())
+    })
+
+    it('carries on a shell whose start an older keeper did not keep, and none in another folder or on a host that cannot say', async () => {
+      const w = await shellWorld()
+      w.link.lose({ planned: true, restarts: true, restarting: true })
+      const second = new FakeConnection().answer('session:list', () => [])
+      await w.link.reconnect(second)
+      await settle()
+      second.snapshot('pterm:list', [listed(3, { startedAtMs: null }), listed(4, { startedAtMs: null, folder: '/other' })])
+      expect(second.streams.map((stream) => (stream.params as { id: number }).id)).toEqual([3])
+      expect(w.exits).toEqual([{ id: 4, exitCode: null, lost: true }])
+
+      const old = new FakeConnection().answer('session:list', () => [])
+      await w.link.reconnect(old)
+      await settle()
+      old.subscriptions.get('pterm:list')?.error?.(new Error('This host has no pterm:list.'))
+      expect(old.streams).toEqual([])
+      expect(w.exits).toHaveLength(2)
     })
 
     it('sends the new host the size each shell’s terminal asked for while there was no host, as its stream opens again', async () => {
@@ -1534,6 +1728,7 @@ describe('plain terminals over the window’s own connection', () => {
       const second = new FakeConnection().answer('session:list', () => [])
       await w.link.reconnect(second)
       await settle()
+      second.snapshot('pterm:list', [listed(3), listed(4)])
 
       expect(second.streamsFor('pterm:data', 3)).toHaveLength(1)
       expect(second.streamsFor('pterm:data', 4)).toHaveLength(1)
@@ -1562,6 +1757,7 @@ describe('plain terminals over the window’s own connection', () => {
       const data = hear(w.adapters, 'pterm:data')
       await w.link.reconnect(second)
       await settle()
+      second.snapshot('pterm:list', [listed(3), listed(4)])
 
       const three = second.streamsFor('pterm:data', 3)
       const four = second.streamsFor('pterm:data', 4)
@@ -1575,10 +1771,7 @@ describe('plain terminals over the window’s own connection', () => {
       send(w.adapters, 'pterm:input', { id: 4, data: 'git status\r' })
       expect(four[0]!.text()).toBe('git status\r')
       expect(w.exits).toEqual([])
-      expect(JSON.parse(w.shelf.text ?? '{}')).toEqual({
-        version: 1,
-        shells: [{ id: 4, path: '/work dir/app', shell: 'pwsh' }]
-      })
+      expect(JSON.parse(w.shelf.text ?? '{}')).toEqual(both)
       expect(second.payloads('pterm:open')).toEqual([])
     })
   })

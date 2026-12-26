@@ -1641,8 +1641,12 @@ async fn a_phones_terminal_is_listed_for_all_and_outlives_the_app_its_connection
     }
     drop(phone);
     drop(other_desk);
+    // By its title too: the list of the phone's terminal alone, from before the
+    // other opened, may still be waiting here.
     let left = desk
-        .event_on::<Vec<PlainTerminal>>(1, "one terminal left", |list| list.len() == 1)
+        .event_on::<Vec<PlainTerminal>>(1, "one terminal left", |list| {
+            list.len() == 1 && list[0].title.as_deref() == Some("building")
+        })
         .await;
     assert_eq!(left[0].id, phones);
 

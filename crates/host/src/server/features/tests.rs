@@ -53,6 +53,14 @@ const FROM_MEMORY: &[(&str, &str)] = &[
         "sets the size kept in memory and on the terminal, in order with the keys typed on the same connection, which are written on its task too",
     ),
     (
+        "pterm:takeSize",
+        "sets the size kept in memory and on the terminal, in order with the keys typed on the same connection and before the connection's own end, which gives it back",
+    ),
+    (
+        "pterm:giveSize",
+        "sets the size kept in memory and on the terminal, in order with the takes asked before it on the same connection",
+    ),
+    (
         "sessions:watch",
         "notes the client in memory; the pass it asks for reads off the connection's task",
     ),

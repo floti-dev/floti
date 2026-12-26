@@ -25,12 +25,12 @@ import {
   sessionFromHost
 } from '../../../../shared/host/records'
 import { createHostResources } from '../../../../shared/host/resources'
-import { createTerminalStreams, type TerminalGrid } from '../../../../shared/host/streams'
+import { createTerminalStreams, saysSizeInOrder, type TerminalChannel, type TerminalGrid } from '../../../../shared/host/streams'
 import { USED_EVERY_MS, type DesktopBridge, type SessionConfirmRequest, type StartSessionRequest } from '../../../../shared/ipc'
 import { createLocalEvents } from './events'
 import { forAction, type HostReach } from './history'
 import type { HostAdapter } from './router'
-import { createTerminalsAdapter, type ShellShelf } from './terminals'
+import { createTerminalsAdapter, type HostTerminals, type ShellShelf } from './terminals'
 
 /**
  * Sessions and terminals, over the
@@ -113,19 +113,26 @@ export type SessionsAdapters = HostAdapter[] & {
   /** A tab closed with its session kept running: its terminal is no longer carried. */
   release(id: number): void
   /**
-   * Calls `listener` with the size a carried session's terminal has on the
-   * host, each time its stream starts and before the redraw that is made for
-   * that size arrives as `session:data`. Returns the stop.
+   * Calls `listener` with the size a carried session's or plain terminal's
+   * terminal has on the host, in order with its output: each time its stream
+   * starts, before the redraw that is made for that size, and again wherever
+   * it changes. Returns the stop.
    */
-  onGrid(listener: (id: number, grid: TerminalGrid) => void): () => void
+  onGrid(listener: (id: number, grid: TerminalGrid, channel: TerminalChannel) => void): () => void
+  /** The host's plain terminals now, the same object until they change. */
+  terminals(): HostTerminals
+  /** Calls `listener` whenever `terminals` changes; returns the stop. */
+  onTerminals(listener: () => void): () => void
   /**
    * Watches session `id` on a stream of its own that opens `watch`-only: the
    * host sends its screen as it is and then its live output, and takes no keys
    * and no size from it, so the child is neither typed into nor resized. For a
    * running session this window carries no terminal of, which a peek shows.
-   * The host is asked the child's grid first (`session:size`) and `size` is
-   * told it before any data, so the screen is drawn at the size it was made
-   * at; a host that cannot say (protocol 2.0) is told null and the stream opens.
+   * `size` is told the child's grid before any data, so the screen is drawn at
+   * the size it was made at, and again before the screen drawn afresh at
+   * another. A host before protocol 4.23 is asked it first (`session:size`),
+   * once; for one that cannot say (protocol 2.0) `size` is told null and the
+   * stream opens.
    * `closed` is called once when the host or the connection ends the stream;
    * the returned function closes it from here and then says nothing.
    */
@@ -134,7 +141,7 @@ export type SessionsAdapters = HostAdapter[] & {
 
 /** What a watch-only stream tells the window. */
 export interface PeekHandlers {
-  /** The grid the child's terminal has, before the first data; null when the host cannot say. */
+  /** The grid the child's terminal has, before the screen drawn at it; null when the host cannot say. */
   size?(grid: { cols: number; rows: number } | null): void
   data(text: string): void
   closed(reason: string | null): void
@@ -179,14 +186,14 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     void host().catch(() => undefined)
   })
   let shellStreamClosed: (id: number, reason: string | null, connectionEnded: boolean) => void = () => undefined
-  const gridListeners = new Set<(id: number, grid: TerminalGrid) => void>()
+  const gridListeners = new Set<(id: number, grid: TerminalGrid, channel: TerminalChannel) => void>()
   const streams = createTerminalStreams({
     connection: () => current,
     deliver: (channel, id, data) => events.tell(channel, { id, data }),
     grid: (connection, channel, id) =>
       channel === 'session:data' ? connection.request('session:size', { id }) : null,
-    sized: (_channel, id, grid) => {
-      for (const listener of gridListeners) listener(id, grid)
+    sized: (channel, id, grid) => {
+      for (const listener of gridListeners) listener(id, grid, channel)
     },
     closed: (channel, id, reason, connectionEnded) => {
       if (channel === 'pterm:data') shellStreamClosed(id, reason, connectionEnded)
@@ -235,7 +242,10 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   const forgetSize = (id: number): void => {
     sizes.delete(id)
     sizedOn.delete(id)
+    taken.delete(id)
   }
+  /** The sessions whose size the user took back here from another device, by the connection that asked. */
+  const taken = new Map<number, HostConnection>()
 
   /** Carries a session's terminal while it runs and has a tab here, at the size its terminal asked for. */
   const carry = (record: SessionRecord): void => {
@@ -689,6 +699,15 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         sizedOn.delete(id)
         sendSize(id)
       },
+      'session:takeSize': ({ id, cols, rows }) => {
+        const connection = current
+        if (connection === null || !records.has(id)) return
+        sizes.set(id, { cols, rows })
+        taken.set(id, connection)
+        connection.request('session:takeSize', { hostSessionId: id, cols, rows }).catch((error: unknown) => {
+          log(`host: session:takeSize was not taken (${(error as Error).message})`)
+        })
+      },
       'session:focus': ({ ids }) => {
         focused = [...ids]
         sendFocus()
@@ -741,6 +760,13 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   const release = (id: number): void => {
     shown.delete(id)
     streams.close('session:data', id)
+    // The size asked for here goes back with the tab: nothing here draws it any more.
+    if (taken.get(id) === current && current !== null) {
+      current.request('session:giveSize', { hostSessionId: id }).catch((error: unknown) => {
+        log(`host: session:giveSize was not taken (${(error as Error).message})`)
+      })
+    }
+    taken.delete(id)
     if (focused.includes(id)) {
       focused = focused.filter((each) => each !== id)
       sendFocus()
@@ -764,7 +790,9 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       }
     },
     release,
-    onGrid: (listener: (id: number, grid: TerminalGrid) => void) => {
+    terminals: terminals.terminals,
+    onTerminals: terminals.onTerminals,
+    onGrid: (listener: (id: number, grid: TerminalGrid, channel: TerminalChannel) => void) => {
       gridListeners.add(listener)
       return () => gridListeners.delete(listener)
     },
@@ -774,22 +802,36 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         queueMicrotask(() => handlers.closed(`${hostName()} is not connected.`))
         return () => undefined
       }
-      const decoder = new TextDecoder('utf-8')
+      const follows = saysSizeInOrder(connection.welcome.protocol)
       let open = true
       let stream: { close(): void } | null = null
       const begin = (): void => {
         if (!open) return
-        stream = connection.openStream(
+        const decoder = new TextDecoder('utf-8')
+        let drawn: TerminalGrid | null = null
+        const mine = connection.openStream(
           'session:data',
-          { id, watch: true },
+          follows ? { id, watch: true, follow: {} } : { id, watch: true },
           {
+            state: ({ cols, rows, fill }) => {
+              if (!open || stream !== mine) return
+              if (drawn?.cols === cols && drawn.rows === rows) return
+              if (fill === undefined && drawn !== null) {
+                // The child has another size: its screen is asked for afresh, drawn at it.
+                mine.close()
+                begin()
+                return
+              }
+              drawn = { cols, rows }
+              handlers.size?.({ cols, rows })
+            },
             data: (bytes) => {
-              if (!open) return
+              if (!open || stream !== mine) return
               const text = decoder.decode(bytes, { stream: true })
               if (text !== '') handlers.data(text)
             },
             close: (reason) => {
-              if (!open) return
+              if (!open || stream !== mine) return
               open = false
               const rest = decoder.decode()
               if (rest !== '') handlers.data(rest)
@@ -797,6 +839,15 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
             }
           }
         )
+        stream = mine
+      }
+      if (follows) {
+        begin()
+        return () => {
+          if (!open) return
+          open = false
+          stream?.close()
+        }
       }
       // The grid first, so the screen the stream starts with is drawn at its
       // own size. A host that cannot say, or a session that has gone, opens the

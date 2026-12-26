@@ -2,10 +2,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type DetectedShell } from '@floti/core/types'
-import { bridge } from './bridge.testkit'
+import { bridge, tellGrid } from './bridge.testkit'
+import { findInFocusedTerminal } from '../terminal'
 import { FakeResizeObserver, layout } from './terminal.testkit'
 import { ProjectShellPane } from './ProjectShellPane'
-import { disposeShell } from './pterms'
+import { disposeShell, getShell } from './pterms'
 import { applyTerminalSettings } from './termprefs'
 
 vi.mock('@xterm/xterm', () => import('./terminal.testkit'))
@@ -82,6 +83,24 @@ describe('ProjectShellPane', () => {
     // An 11px cell (floored) and a 24px row (rounded up) in a 1000x600 box,
     // less the 14px ruler: 986 / 11 = 89.6 and 600 / 24 = 25.
     await waitFor(() => expect(bridge.invoked('pterm:open')).toEqual([{ path: ALPHA, cols: 89, rows: 25 }]))
+  })
+
+  it('has the find bar and Fit here, as a terminal’s tab has', async () => {
+    render(<ProjectShellPane path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
+      container: box('alpha')
+    })
+    await waitFor(() => expect(getShell(ALPHA)).toBeDefined())
+    await waitFor(() => {
+      act(() => getShell(ALPHA)!.term.focus())
+      act(() => expect(findInFocusedTerminal()).toBe(true))
+    })
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('Find'))
+
+    const { cols, rows } = getShell(ALPHA)!.term
+    const follow = { answers: true, fresh: false }
+    act(() => tellGrid('pterm:data', nextId - 1, { cols, rows, follow }))
+    act(() => tellGrid('pterm:data', nextId - 1, { cols: 45, rows, follow }))
+    expect(screen.getByRole('button', { name: 'Fit here' })).toBeDefined()
   })
 
   it('runs a picked shell in that pane only; the others keep the default', async () => {

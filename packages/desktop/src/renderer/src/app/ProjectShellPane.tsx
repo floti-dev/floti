@@ -2,6 +2,7 @@ import type { JSX, Ref } from 'react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { DetectedShell } from '@floti/core'
 import { CaretIcon, cn, ShellLostBar, WarnIcon } from '@floti/ui'
+import { TerminalBars } from './TerminalBars'
 import { estimateGrid } from './terminals'
 import { getShell, mountShell, onShellsChange, reopenShell, shellLost, type MountedShell } from './pterms'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
@@ -245,9 +246,10 @@ export function ProjectShellPane({
       {lost && <ShellLostBar hostName={hostName} onNewShell={() => swap(override)} />}
       <div
         data-terminal-lost={lost ? true : undefined}
-        className={lost ? 'min-h-0 flex-1 p-2.5 opacity-60' : 'min-h-0 flex-1 p-2.5'}
+        className={lost ? 'relative min-h-0 flex-1 p-2.5 opacity-60' : 'relative min-h-0 flex-1 p-2.5'}
       >
         <div ref={boxRef} className="h-full w-full" />
+        <TerminalBars host={running?.host ?? null} />
       </div>
     </div>
   )

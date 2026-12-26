@@ -5,7 +5,7 @@ import type {
   StreamHandlers,
   SubscriptionHandlers
 } from '../src/shared/host/client'
-import type { BackendDescriptor, Capability, EventChannels, RequestChannels, StreamChannels } from '../src/shared/host/protocol'
+import type { BackendDescriptor, Capability, EventChannels, RequestChannels, StreamChannels, TerminalState } from '../src/shared/host/protocol'
 
 /**
  * A protocol client with no host behind it, for the adapters that sit on one:
@@ -61,6 +61,11 @@ export class FakeStream implements HostStream {
   /** Bytes from the host. */
   send(bytes: Uint8Array | string): void {
     this.handlers.data(typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes)
+  }
+
+  /** The host saying where a followed terminal stands. */
+  state(state: Partial<TerminalState> & { cols: number; rows: number }): void {
+    this.handlers.state?.({ stream: this.id, position: { run: '1', offset: 0 }, answers: true, ...state })
   }
 
   /** The host closes it: with a reason when it did not end normally, such as a refused open. */
