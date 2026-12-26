@@ -576,6 +576,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         ).request('history:resume', {
           sessionId: req.sessionId,
           ...(req.agent == null ? {} : { agent: req.agent }),
+          ...(req.session === undefined ? {} : { session: req.session }),
           cols: req.cols,
           rows: req.rows
         })
@@ -583,7 +584,8 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         return {
           session,
           history: historySessionFromHost(resumed.history),
-          ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {})
+          ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {}),
+          ...(resumed.warnings === undefined ? {} : { warnings: resumed.warnings })
         }
       },
       'session:restorable': async () => {

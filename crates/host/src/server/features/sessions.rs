@@ -64,7 +64,7 @@ use floti_protocol::channels::sessions::{
     PtermShells, PtermStreamOpen, PtermTakeSize, PtermTerminal, RemovedSessions, SessionActivate,
     SessionActivityChanged, SessionActivityState, SessionClose, SessionConfirm,
     SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest, SessionConfirmed,
-    SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLastLines,
+    SessionCrashed, SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLastLines,
     SessionLastLinesResult, SessionLaunch, SessionList, SessionNotTaken, SessionNotify,
     SessionOpenBackground, SessionRemove, SessionRename, SessionResize, SessionRestorable,
     SessionRestore, SessionSetNotify, SessionSize, SessionSizeResult, SessionStart,
@@ -80,11 +80,10 @@ use crate::platform::process_table;
 use crate::push::Push;
 use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
-use crate::server::records::ExitNotice;
+use crate::server::records::{ExitNotice, crash_code};
 use crate::session::{
     ActivityTracker, Attaching, ClientId, Session, TermSize, TerminalExit, check_shell,
 };
-use crate::workspace::settings::PLAIN_BACKEND;
 
 /// How often the backends' records are read for activity, as today's app
 /// reads them. A read is a folder listing and one small file per live
@@ -457,6 +456,10 @@ impl Feature for Sessions {
             .handle_blocking::<SessionEndings, _>(move |request| {
                 let hosted = hosted();
                 move || Ok(hosted.endings(&request.ids))
+            })
+            .handle_blocking::<SessionCrashed, _>(move |()| {
+                let hosted = hosted();
+                move || hosted.crashed()
             })
             // A start makes a new session: starts run side by side.
             .handle_blocking::<SessionStart, _>(move |request| {
@@ -839,7 +842,7 @@ async fn publish_exits(
                     record.conversation_id = last.conversation;
                 }
                 // As below, before it leaves every screen.
-                if let Some(code) = crashed(&record) {
+                if let Some(code) = crash_code(&record) {
                     push.crashed(record.id, code);
                 }
                 // Judged before the session leaves every screen, against
@@ -881,18 +884,6 @@ async fn publish_exits(
 /// needs a person raises its own needs-you notice).
 fn notifies(record: &SessionRecord) -> bool {
     record.parent_id.is_none() && record.ended_by == Some(EndedBy::Exited)
-}
-
-/// The code a session's agent crashed with: its program exited by itself, and
-/// not as one that is done. Clients judge a crash by the same rule, `isCrash`
-/// in `packages/core/src/layout/crash.ts`. A command and a plain tab have no
-/// agent.
-fn crashed(record: &SessionRecord) -> Option<i32> {
-    let is_agent = record.command.is_none() && record.backend.as_str() != PLAIN_BACKEND;
-    let by_itself = record.ended_by == Some(EndedBy::Exited);
-    record
-        .exit_code
-        .filter(|code| is_agent && by_itself && *code != 0)
 }
 
 /// Each plain terminal whose shell ended, on `pterm:exit`.

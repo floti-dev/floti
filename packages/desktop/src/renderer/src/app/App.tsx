@@ -3001,6 +3001,8 @@ export function App(): JSX.Element {
     [endRemoteSession, commit],
   );
 
+  /** What a session resumed from its bar came back without. */
+  const [resumeWarning, setResumeWarning] = useState<string | null>(null);
   /**
    * Resume in the bar of a session that ended: its conversation goes on in a
    * new session in the same tab, sized for its pane, and the ended one is
@@ -3015,6 +3017,8 @@ export function App(): JSX.Element {
       );
       return resumeOnce(tab, () =>
         resumeConversation(host, conversation.id, conversation.agent, {
+          ended: ended.id,
+          warn: (warnings) => setResumeWarning(warnings.join(" ")),
           grid: () =>
             estimateGrid(bodyRefs.current.get(pane?.id ?? open.focused) ?? null),
           adopt: (_, record) => {
@@ -7540,13 +7544,19 @@ export function App(): JSX.Element {
                       failed: false,
                       dismiss: newSession.dismissWarning,
                     }
-                  : profileState.notice !== null
+                  : resumeWarning !== null
                     ? {
-                        text: profileState.notice,
+                        text: resumeWarning,
                         failed: false,
-                        dismiss: profileState.dismissNotice,
+                        dismiss: () => setResumeWarning(null),
                       }
-                    : null;
+                    : profileState.notice !== null
+                      ? {
+                          text: profileState.notice,
+                          failed: false,
+                          dismiss: profileState.dismissNotice,
+                        }
+                      : null;
 
   return (
     <AppShell

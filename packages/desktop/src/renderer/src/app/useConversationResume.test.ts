@@ -37,13 +37,15 @@ describe("a resume from History", () => {
     expect(adopt).toHaveBeenCalledWith("h1", record);
   });
 
-  it("puts one that has a place of its own there, at that place's size", async () => {
-    bridge.answer("history:resume", () => ({ session: record, history: {} as HistorySession }));
+  it("puts an ended session's there, at that place's size, names it to the host and says what it came back without", async () => {
+    const warnings = ["Its profile no longer exists."];
+    bridge.answer("history:resume", () => ({ session: record, history: {} as HistorySession, warnings }));
     const { result, adopt } = setup();
-    const place = { grid: () => ({ cols: 80, rows: 24 }), adopt: vi.fn() };
+    const place = { ended: 3, warn: vi.fn(), grid: () => ({ cols: 80, rows: 24 }), adopt: vi.fn() };
     await act(async () => void (await result.current.resumeOn("local", "c1", undefined, place)));
-    expect(bridge.invoked("history:resume")).toEqual([{ sessionId: "c1", cols: 80, rows: 24 }]);
+    expect(bridge.invoked("history:resume")).toEqual([{ sessionId: "c1", session: 3, cols: 80, rows: 24 }]);
     expect(place.adopt).toHaveBeenCalledWith("local", record);
+    expect(place.warn).toHaveBeenCalledWith(warnings);
     expect(adopt).not.toHaveBeenCalled();
   });
 

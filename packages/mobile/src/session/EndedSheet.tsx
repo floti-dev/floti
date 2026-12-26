@@ -7,7 +7,7 @@ import { StateDot } from '../components/Marks'
 import { Text } from '../components/Text'
 import { gridFor } from '../launch/draft'
 import { whyNotStarted } from '../launch/reasons'
-import type { Host, HostRuntime, Resumable } from '../runtime/types'
+import type { Host, HostRuntime, Resumable, Resumed } from '../runtime/types'
 import { control, makeStyles, radius, space } from '../theme'
 import type { Agents as Beside } from './agents'
 import { Agents } from './AgentsLine'
@@ -37,13 +37,38 @@ export function EndedSheet({ runtime, host, ended, resumable, live, agents, show
   const { width, height } = useWindowDimensions()
   const [resuming, setResuming] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [resumed, setResumed] = useState<Resumed | null>(null)
   const resume = (session: Resumable) => {
     setResuming(true)
     setRefusal(null)
-    runtime.resume(session, gridFor(width, height)).then(onResumed, (error: unknown) => {
-      setResuming(false)
-      setRefusal(whyNotStarted(error, host))
-    })
+    runtime.resume(session, gridFor(width, height)).then(
+      (now) => (now.warnings.length > 0 ? setResumed(now) : onResumed(now.id)),
+      (error: unknown) => {
+        setResuming(false)
+        setRefusal(whyNotStarted(error, host))
+      }
+    )
+  }
+  if (resumed) {
+    return (
+      <OnSheet value={true}>
+        <View style={[styles.sheet, { paddingBottom: bottom }]}>
+          <View style={styles.column}>
+            <Text size="secondary" style={styles.refusal}>
+              Session resumed
+            </Text>
+            {resumed.warnings.map((warning) => (
+              <Text key={warning} size="small" tone="warn" style={styles.refusal}>
+                {warning}
+              </Text>
+            ))}
+            <View style={styles.buttons}>
+              <Button wide kind="primary" label="Open session" onPress={() => onResumed(resumed.id)} />
+            </View>
+          </View>
+        </View>
+      </OnSheet>
+    )
   }
   return (
     <OnSheet value={true}>

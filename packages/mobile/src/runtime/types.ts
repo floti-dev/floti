@@ -158,10 +158,18 @@ export interface HostSession {
 
 /** A session that has ended, to be resumed. */
 export interface Resumable {
+  /** The host brings it back as this one was launched. */
   readonly sessionId: number
   readonly conversationId: string
   /** The agent it was started as, null for none, or undefined where that is not known. */
   readonly agent: string | null | undefined
+}
+
+/** The session that one which had ended goes on in. */
+export interface Resumed {
+  readonly id: number
+  /** What it came back without, each a sentence. */
+  readonly warnings: readonly string[]
 }
 
 /** A host's running sessions. */
@@ -175,6 +183,8 @@ export interface HostSessions {
    * resumed on any device or dismissed on this one. Absent for none.
    */
   readonly crashed?: readonly HostSession[] | undefined
+  /** Those that crashed and were dismissed here, by id. Only in what is kept while the app is closed. */
+  readonly dismissed?: readonly number[] | undefined
   /**
    * The connection there is has given this list. Otherwise it is as last
    * known: from an earlier connection, or since a list that could not be read.
@@ -317,7 +327,7 @@ export interface HostRuntime {
   /** Chooses how much of a session the user's phones are told; null follows the host's default. Rejects with `RequestFailed`. */
   setNotify(sessionId: number, level: NotifyLevel | null): Promise<void>
   /** Resumes the conversation of a session that has ended. Answers the session it goes on in. Rejects with `RequestFailed`. */
-  resume(session: Resumable, grid: { cols: number; rows: number }): Promise<number>
+  resume(session: Resumable, grid: { cols: number; rows: number }): Promise<Resumed>
   /** Puts a crashed session away, on this phone. */
   dismiss(sessionId: number): void
   /** A page shows a plain terminal, which is told of as exited from here on. Answers what the page says as it goes. */

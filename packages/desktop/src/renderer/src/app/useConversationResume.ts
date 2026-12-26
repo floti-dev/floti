@@ -11,8 +11,13 @@ export interface ConversationResumeDeps {
   adopt: (host: string, record: SessionRecord) => void;
 }
 
-/** Where a resume goes, in place of a tab of its own: what the window's `ConversationResumeDeps` are for the rest. */
-export type ResumePlace = ConversationResumeDeps;
+/** Where the resume of an ended session goes, in place of a tab of its own: what the window's `ConversationResumeDeps` are for the rest. */
+export interface ResumePlace extends ConversationResumeDeps {
+  /** The session it goes on from, which the host brings back as it was launched. */
+  ended: number;
+  /** Told what the session came back without, in sentences, when there is any. */
+  warn: (warnings: readonly string[]) => void;
+}
 
 export interface ConversationResume {
   /** The key of the resume in flight (a session's id, or a group's), or null. */
@@ -65,17 +70,20 @@ export function useConversationResume({ grid, adopt }: ConversationResumeDeps): 
       host: string,
       sessionId: string,
       agent: string | undefined,
-      place: ResumePlace = { grid, adopt },
+      place?: ResumePlace,
     ): Promise<string | null> => {
       try {
-        const { cols, rows } = place.grid();
-        const { session: record } = await bridgeFor(host).invoke("history:resume", {
+        const to = place ?? { grid, adopt };
+        const { cols, rows } = to.grid();
+        const { session: record, warnings = [] } = await bridgeFor(host).invoke("history:resume", {
           sessionId,
           ...(agent === undefined || agent === "" ? {} : { agent }),
+          ...(place === undefined ? {} : { session: place.ended }),
           cols,
           rows,
         });
-        place.adopt(host, record);
+        to.adopt(host, record);
+        if (place !== undefined && warnings.length > 0) place.warn(warnings);
         return null;
       } catch (err: unknown) {
         return readable(err);

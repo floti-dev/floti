@@ -38,6 +38,7 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:restore", REQUEST, None),
     ("session:close", REQUEST, None),
     ("session:list", REQUEST, None),
+    ("session:crashed", REQUEST, None),
     ("session:endings", REQUEST, None),
     ("session:rename", REQUEST, None),
     ("session:setNotify", REQUEST, None),
@@ -617,6 +618,7 @@ fn session_requests_and_answers_round_trip_over_cbor() {
         CloseSessionResult { closed: false },
     );
     exchange::<SessionList>((), vec![record(1), command_child(2)]);
+    exchange::<SessionCrashed>((), vec![record(1)]);
     exchange::<SessionLastLines>(
         SessionLastLinesRequest { host_session_id: 2 },
         SessionLastLinesResult {
@@ -1174,6 +1176,7 @@ fn history_and_archive_channels_round_trip_over_cbor() {
         ResumeSessionRequest {
             session_id: "0b9c".into(),
             agent: None,
+            session: Some(12),
             cols: 80,
             rows: 24,
         },
@@ -1181,6 +1184,7 @@ fn history_and_archive_channels_round_trip_over_cbor() {
             session: record(12),
             history: history_session(),
             already_running: true,
+            warnings: vec!["Its profile no longer exists.".into()],
         },
     );
     state::<HistoryChanged>(history_summary());

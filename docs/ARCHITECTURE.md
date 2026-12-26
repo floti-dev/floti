@@ -649,12 +649,16 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   to resume by name, which gives it a row again. Each device applies the rule
   to the host's rows, because which tab is in front is the device's own.
 - Resume in an ended session's bar resumes its conversation (`history:resume`)
-  into the same tab and closes the ended one (`resumeEnded.ts`). A phone keeps
-  a session that crashed (`isCrash` in `core/layout/crash.ts`) in its list,
-  with the host's sessions it last knew, until its conversation runs again on
-  any device or the user dismisses it there. It hears of a crash by
-  `session:exit`, and of one that came while it was away by asking how the
-  sessions missing from the list ended (`session:endings`).
+  into the same tab and closes the ended one (`resumeEnded.ts`). The request
+  names the ended session, and the host brings it back as it was launched, from
+  its row, through the same code as the restore offer (`Hosted::reopen`);
+  History names only a conversation and resumes it with no profile or mode. A
+  phone keeps a session that crashed (`isCrash` in `core/layout/crash.ts`) in
+  its list until its conversation runs again on any device or the user dismisses
+  it there. It hears of a crash by `session:exit`, and on each connection takes
+  those the host lists (`session:crashed`, protocol 4.28): the newest 20 of the
+  last 7 days that were not resumed. It asks an older host how the sessions
+  missing from its list ended (`session:endings`).
 - A session is called the same everywhere a window names it - its tab, its
   pane, its tree row, the dialog before it is ended - by `sessionLabel` in
   `core/types.ts`: the name a person gave it (`label`), else the title its

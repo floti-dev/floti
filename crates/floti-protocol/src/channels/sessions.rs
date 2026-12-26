@@ -78,6 +78,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<SessionClose>()
         .request::<SessionList>()
         .request::<SessionEndings>()
+        .request::<SessionCrashed>()
         .request::<SessionRename>()
         .request::<SessionSetNotify>()
         .request::<SessionOpenBackground>()
@@ -167,6 +168,16 @@ request_channel! {
     /// reads `running`; one the host holds no row for is left out. Status
     /// fields only. Added in 4.1.
     SessionEndings = "session:endings", SessionEndingsRequest => Vec<SessionEnding>
+}
+
+request_channel! {
+    /// The sessions whose agent crashed and that were not resumed since, the
+    /// last to crash first: the 20 newest of the last 7 days. A crash is a
+    /// program that exited by itself with a code other than 0; a command and a
+    /// plain tab have no agent to crash. Each row names the conversation the
+    /// session was in last. A client that shows crashed sessions asks on every
+    /// connection, for those it was not there to hear of. Added in 4.28.
+    SessionCrashed = "session:crashed", () => Vec<SessionRecord>
 }
 
 request_channel! {

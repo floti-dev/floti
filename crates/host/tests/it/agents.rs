@@ -1648,6 +1648,7 @@ async fn s8_an_outliving_child_runs_on_names_its_parent_and_is_the_resumed_paren
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: conversation.clone(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })
@@ -3492,6 +3493,7 @@ async fn a_resume_of_a_child_whose_conversation_a_person_reopened_is_refused_nam
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: conversation.clone(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })

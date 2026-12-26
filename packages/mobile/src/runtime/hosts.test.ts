@@ -794,8 +794,71 @@ test('a session that crashes leaves the list at once and is kept until its conve
   expect(crashedOf(host)).toEqual([])
 })
 
-test('a session that crashed while the phone was away is found by how the host says it ended', async () => {
+/** The host answers a connection's first list with `records`, and does nothing else. */
+async function listOn(link: FakeLink, records: SessionRecord[]) {
+  link.subscriber('session:activity').snapshot([])
+  link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
+  await link.list(records)
+}
+
+test('the sessions that crashed are those the host says on each connection, seen here before or not', async () => {
   const world = new World()
+  saved(world)
+  const crash = (id: number) => record(id, { ...CRASH, conversationId: `c${id}` })
+  const stood: number[][] = []
+  world.push = {
+    registration: async () => null,
+    subscribe: () => {},
+    stand: (_, sessions) => void stood.push(sessions.map(({ id }) => id))
+  }
+  const { host } = await open(world)
+  // Crashed while the phone was away, never in its list, and the newest first.
+  world.link.crashed = [crash(9), crash(5)]
+  await world.link.succeed()
+  await listOn(world.link, [record(4)])
+  expect(crashedOf(host)).toEqual([5, 9])
+  expect(host.sessions.get().crashed).toMatchObject([{ state: 'crashed', detail: 'Exited with code 3' }, {}])
+  // What was told of them stays with the rest.
+  expect(stood).toEqual([[4, 5, 9]])
+
+  // Dismissed here, the host says it all the same, and the app may have been ended since.
+  host.dismiss(5)
+  expect(crashedOf(host)).toEqual([9])
+  await settle()
+  const cached = world.cache.get(HOST.id)
+  expect(cached?.dismissed).toEqual([5])
+  world.crashed = [crash(9), crash(5)]
+  const { host: again } = await open(world)
+  await world.link.succeed()
+  await listOn(world.link, [])
+  expect(crashedOf(again)).toEqual([9])
+
+  // Resumed elsewhere, in a session that ended before the phone was back.
+  world.crashed = []
+  await world.link.lose()
+  await world.clock.step(60_000)
+  await world.link.succeed()
+  await listOn(world.link, [])
+  expect(crashedOf(again)).toEqual([])
+})
+
+test('a crash told of while the host was asked is kept, and nothing is taken down until the host has said', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  link.subscriber('session:activity').snapshot([])
+  link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
+  link.subscriber('session:exit').event(record(1, CRASH))
+  await link.list([record(1), record(2)])
+  expect(crashedOf(host)).toEqual([1])
+  expect(host.sessions.get().list.map(({ id }) => id)).toEqual([2])
+})
+
+test('an older host is asked how the sessions ended that the phone had listed', async () => {
+  const world = new World()
+  world.crashed = null
   saved(world)
   const { host } = await open(world)
   await world.link.succeed()
@@ -825,6 +888,7 @@ test('a session that crashed while the phone was away is found by how the host s
 
 test('a host that cannot say how sessions ended lists the rest, with none that crashed', async () => {
   const world = new World()
+  world.crashed = null
   saved(world)
   world.cache.set(HOST.id, { list: [{ id: 1 }], asOf: START } as unknown as HostSessions)
   const { host } = await open(world)
@@ -839,7 +903,7 @@ test('a host that cannot say how sessions ended lists the rest, with none that c
   expect(crashedOf(host)).toEqual([])
 })
 
-test('a crashed session is resumed as the agent it was started as, and its page has the new one at once', async () => {
+test('a crashed session is resumed as it was launched, and its page has the new one at once', async () => {
   const world = new World()
   saved(world)
   const { host } = await open(world)
@@ -851,9 +915,9 @@ test('a crashed session is resumed as the agent it was started as, and its page 
   const grid = { cols: 50, rows: 40 }
   const resumed = host.resume({ sessionId: 1, conversationId: 'c1', agent: 'reviewer' }, grid)
   const [asked] = link.asked
-  expect(asked).toMatchObject({ channel: 'history:resume', payload: { sessionId: 'c1', agent: 'reviewer', ...grid } })
-  asked?.answer({ session: record(7, { conversationId: 'c1' }) })
-  expect(await resumed).toBe(7)
+  expect(asked).toMatchObject({ channel: 'history:resume', payload: { sessionId: 'c1', session: 1, agent: 'reviewer', ...grid } })
+  asked?.answer({ session: record(7, { conversationId: 'c1' }), warnings: ['Its profile is gone.'] })
+  expect(await resumed).toEqual({ id: 7, warnings: ['Its profile is gone.'] })
   expect(host.sessions.get().list.map(({ id }) => id)).toEqual([7])
   expect(crashedOf(host)).toEqual([])
 

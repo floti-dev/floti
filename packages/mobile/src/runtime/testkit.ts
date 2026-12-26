@@ -126,14 +126,19 @@ export class FakeLink implements Link {
   }[] = []
   readonly asked: { channel: string; payload: unknown; answer: (response: unknown) => void; fail: (error: Error) => void }[] = []
   readonly probes: ((answers: boolean) => void)[] = []
+  /** The sessions its host says crashed, asked for at once with the first list. Null for a host that cannot say. */
+  crashed: SessionRecord[] | null
   #connected = Promise.withResolvers<{ welcome: Welcome; known: KnownHost }>()
 
   constructor(
     readonly host: Host,
     readonly known: KnownHost | null,
     readonly events: LinkEvents,
-    readonly first: FirstTime
-  ) {}
+    readonly first: FirstTime,
+    crashed: SessionRecord[] | null = []
+  ) {
+    this.crashed = crashed
+  }
 
   connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
     return this.#connected.promise
@@ -160,6 +165,10 @@ export class FakeLink implements Link {
   }
 
   request(channel: string, payload: unknown): Promise<unknown> {
+    if (channel === 'session:crashed') {
+      const unknown = () => Promise.reject(new RequestFailed('refused', 'unknownChannel', 'no'))
+      return this.crashed ? Promise.resolve(this.crashed) : unknown()
+    }
     return new Promise((answer, fail) => this.asked.push({ channel, payload, answer, fail }))
   }
 
@@ -254,10 +263,12 @@ export class World {
   readonly noted: string[] = []
   readonly book = new Map<string, SavedHost>()
   readonly cache = new Map<string, HostSessions>()
+  /** The sessions the host says crashed, on each connection from here on. Null for a host before 4.28, which cannot say. */
+  crashed: SessionRecord[] | null = []
   phone: Phone = { inFront: true, network: { connected: true, via: 'wifi' } }
 
   readonly dial = (host: Host, known: KnownHost | null, events: LinkEvents, first: FirstTime): FakeLink => {
-    const link = new FakeLink(host, known, events, first)
+    const link = new FakeLink(host, known, events, first, this.crashed)
     this.links.push(link)
     return link
   }

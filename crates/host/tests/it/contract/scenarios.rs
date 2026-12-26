@@ -1353,6 +1353,7 @@ pub async fn agent_notifies_its_user<S: Subject>() {
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: session.record.conversation_id.clone().unwrap(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })

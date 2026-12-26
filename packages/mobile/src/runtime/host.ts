@@ -34,6 +34,7 @@ import {
   type RequestChannel,
   type RequestOf,
   type Resumable,
+  type Resumed,
   type ResponseOf,
   type Store,
   type Stream,
@@ -58,6 +59,9 @@ const NO_SESSIONS: HostSessions = { list: [], asOf: null }
 
 /** How many conversations are looked through for one, the latest first. */
 const HISTORY = 200
+
+/** How many dismissed crashes are remembered, more than a host lists. */
+const DISMISSED = 100
 
 /** Whether `session` is in the conversation `id`. */
 const isSameTalk = ({ conversationId }: HostSession, id: string | null | undefined) =>
@@ -84,6 +88,12 @@ export class OneHost implements HostRuntime {
   #live: LiveSession[] | null = null
   /** Those that crashed, until they are resumed or dismissed. */
   #crashed: readonly HostSession[]
+  /** Those of them the user put away here, which the host still says. */
+  #dismissed: readonly number[]
+  /** The host is to say which crashed: on each connection, and after a gap in what it told. */
+  #asksCrashed = true
+  /** The host is too old to say it. */
+  #isOlder = false
   /** Those that ended since the last list was asked for, which may still have them. */
   readonly #ended = new Set<number>()
   /** What is shown is another computer's, whose sessions this one knows nothing of. */
@@ -135,6 +145,7 @@ export class OneHost implements HostRuntime {
     this.facts = new Cell(saved.known?.facts ?? null)
     this.sessions = new Cell(sessions ?? NO_SESSIONS)
     this.#crashed = sessions?.crashed ?? []
+    this.#dismissed = sessions?.dismissed ?? []
     this.#connector = new Connector({
       clock: ports.clock,
       dial: ports.dial,
@@ -216,6 +227,7 @@ export class OneHost implements HostRuntime {
     this.#connector.startOver()
     this.#isElsewhere = true
     this.#crashed = []
+    this.#dismissed = []
     // Another computer's screens are not this one's.
     this.#terminals.startOver()
     this.#ports.letGoTerminals(this.id)
@@ -329,11 +341,13 @@ export class OneHost implements HostRuntime {
     return this.#change('session:setNotify', { session: sessionId, level })
   }
 
-  async resume({ sessionId, conversationId, agent }: Resumable, grid: { cols: number; rows: number }): Promise<number> {
+  async resume({ sessionId, conversationId, agent }: Resumable, grid: { cols: number; rows: number }): Promise<Resumed> {
     const { link } = this.#connector
+    // A host before 4.28 reads the conversation and its agent, and not the session.
     const as = agent === undefined ? await this.#agentOf(conversationId) : agent
-    const { session } = await this.request('history:resume', {
+    const { session, warnings = [] } = await this.request('history:resume', {
       sessionId: conversationId,
+      session: sessionId,
       ...(as !== null && { agent: as }),
       ...grid
     })
@@ -343,7 +357,7 @@ export class OneHost implements HostRuntime {
       this.#list()
     }
     this.#publish()
-    return session.id
+    return { id: session.id, warnings }
   }
 
   /** The agent a conversation was started as, by the host's history. */
@@ -359,6 +373,7 @@ export class OneHost implements HostRuntime {
   }
 
   dismiss(sessionId: number): void {
+    this.#dismissed = [...this.#dismissed.filter((id) => id !== sessionId), sessionId].slice(-DISMISSED)
     this.#crashed = this.#crashed.filter(({ id }) => id !== sessionId)
     this.#show(this.sessions.get())
   }
@@ -427,32 +442,69 @@ export class OneHost implements HostRuntime {
           this.#publish()
         }
       }),
-      this.subscribe('session:exit', null, { event: (record) => this.#exited(record), missed: () => this.#list() })
+      this.subscribe('session:exit', null, { event: (record) => this.#exited(record), missed: () => this.#missed() })
     ]
+  }
+
+  /** Some that ended were not told of. */
+  #missed(): void {
+    this.#asksCrashed = true
+    this.#list()
   }
 
   /** A session ended, which shows at once. */
   #exited(record: SessionRecord): void {
     this.#ended.add(record.id)
     this.#records = this.#records?.filter(({ id }) => id !== record.id) ?? null
-    const [session] = sessionsOf([record], [], [], this.#ahead)
-    this.#keepCrashes([session && crashOf(session, record, this.#ahead)])
+    this.#keepCrashes([this.#crashIn(record)])
     this.#publish()
     this.#list()
   }
 
+  #crashIn(record: SessionRecord): HostSession | null {
+    const [session] = sessionsOf([record], [], [], this.#ahead)
+    return session ? crashOf(session, record, this.#ahead) : null
+  }
+
   #keepCrashes(crashes: readonly (HostSession | null | undefined)[]): void {
     for (const crash of crashes) {
-      if (!crash) continue
+      if (!crash || this.#dismissed.includes(crash.id)) continue
       // One that was resumed and crashed again is there once.
       const others = this.#crashed.filter((each) => each.id !== crash.id && !isSameTalk(each, crash.conversationId))
       this.#crashed = [...others, crash]
     }
   }
 
+  /** Asks which sessions crashed. Null where the host did not say. */
+  async #askCrashed(): Promise<SessionRecord[] | null> {
+    const { link } = this.#connector
+    this.#asksCrashed = false
+    try {
+      return await this.request('session:crashed', null)
+    } catch (error) {
+      if (!(error instanceof RequestFailed)) throw error
+      // The connection ended, and the next one asks again.
+      if (error.kind === 'offline' || this.#connector.link !== link) throw error
+      if (error.code === 'unknownChannel') this.#isOlder = true
+      else {
+        // It is asked again with the next list.
+        this.#asksCrashed = true
+        this.#ports.log('asking which sessions crashed', error)
+      }
+      return null
+    }
+  }
+
+  /** Those that crashed are the ones the host says, and those that did since it was asked. */
+  #takeCrashed(records: readonly SessionRecord[]): void {
+    const since = this.#crashed.filter(({ id }) => this.#ended.has(id))
+    this.#crashed = []
+    this.#keepCrashes([...records.map((record) => this.#crashIn(record)).reverse(), ...since])
+  }
+
   /**
-   * Asks how the sessions ended that were shown and are not among `records`:
-   * they did while the phone was away, or behind a gap.
+   * Asks a host before 4.28 how the sessions ended that were shown and are not
+   * among `records`: they did while the phone was away, or behind a gap.
    */
   async #askAfter(records: readonly SessionRecord[]): Promise<void> {
     const listed = new Set(records.map(({ id }) => id))
@@ -526,6 +578,7 @@ export class OneHost implements HostRuntime {
     this.#listing = 'once'
     this.#ended.clear()
     this.#callOffList()
+    const asks = this.#asksCrashed && !this.#isOlder
     const done = (records: SessionRecord[] | null, answered = true) => {
       if (this.#connector.link !== link) return
       const again = this.#listing === 'again'
@@ -541,12 +594,18 @@ export class OneHost implements HostRuntime {
         this.#answered()
       }
       this.#publish()
-      if (!records) this.#callOffList = this.#ports.clock.after(waitAfter(++this.#failures), () => this.#list())
-      else if (again) this.#list()
+      if (!records) {
+        this.#asksCrashed ||= asks
+        this.#callOffList = this.#ports.clock.after(waitAfter(++this.#failures), () => this.#list())
+      } else if (again) this.#list()
     }
     const listed = async () => {
-      const records = await this.request('session:list', null)
-      await this.#askAfter(records)
+      const [records, crashed] = await Promise.all([
+        this.request('session:list', null),
+        asks ? this.#askCrashed() : null
+      ])
+      if (this.#isOlder) await this.#askAfter(records)
+      else if (crashed && this.#connector.link === link) this.#takeCrashed(crashed)
       return records
     }
     listed().then((records) => done(records), (error: unknown) => {
@@ -604,6 +663,8 @@ export class OneHost implements HostRuntime {
     this.#listing = 'no'
     this.#listed = false
     this.#stood = false
+    this.#asksCrashed = true
+    this.#isOlder = false
     this.#failures = 0
     this.#terminals.lost()
     // What is shown was so for as long as that connection was good.
@@ -636,7 +697,8 @@ export class OneHost implements HostRuntime {
       this.#show({ list, asOf, current, crashed: shown.crashed })
     }
     if (first) this.#save()
-    if (!current || this.#stood) return
+    // Until it is known which crashed, one that is told of here may have.
+    if (!current || this.#stood || (this.#asksCrashed && !this.#isOlder)) return
     this.#stood = true
     this.#ports.push?.stand(this.id, [...list, ...this.#crashed])
   }
@@ -648,7 +710,8 @@ export class OneHost implements HostRuntime {
     const kept: HostSessions = {
       list: list.map((session) => ({ ...session, detail: null, prompt: undefined })),
       asOf,
-      ...(crashed && { crashed })
+      ...(crashed && { crashed }),
+      ...(this.#dismissed.length > 0 && { dismissed: this.#dismissed })
     }
     const text = JSON.stringify(kept)
     if (text === this.#cached) return

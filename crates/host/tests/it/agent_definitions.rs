@@ -3479,6 +3479,7 @@ impl World {
             .request::<HistoryResume>(&ResumeSessionRequest {
                 session_id: conversation.to_owned(),
                 agent: agent.map(str::to_owned),
+                session: None,
                 cols: 80,
                 rows: 24,
             })

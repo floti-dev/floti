@@ -26,6 +26,7 @@ use crate::history::index::{AGENT_TITLES, CONVERSATION_AGENTS};
 use crate::session::{NewSessionRow, SessionExit, SessionId, SessionLedger};
 use crate::store::Store;
 use crate::workspace::profiles::choices;
+use crate::workspace::settings::PLAIN_BACKEND;
 use crate::{Error, Result};
 
 /// "Now" in the store's timestamp format, as today's app writes it.
@@ -264,7 +265,8 @@ impl HostLedger {
     }
 }
 
-/// A row a crash or an update left running, now `lost`.
+/// What a session is brought back from: a row a crash or an update left
+/// running, now `lost`, or one that ended ([`ended_row`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LostRow {
     pub id: SessionId,
@@ -292,10 +294,85 @@ pub(crate) struct LostRow {
     pub remote_control_name: Option<String>,
 }
 
-/// What an update to `lost` returns, in [`lost_row`]'s order.
+/// What an update to `lost` returns and [`ended_row`] reads, in [`lost_row`]'s order.
 const LOST_COLUMNS: &str = "id, name, label, cwd, branch, profile_id, \
      coalesce(last_claude_session_id, claude_session_id), backend, project_path, permission_mode, \
      agent, remote_control_name, child_name IS NOT NULL";
+
+/// The row of session `id`, which has ended, however it did: what it is brought
+/// back from. `None` while it runs, for a command and for no such row.
+pub(crate) fn ended_row(store: &Store, id: SessionId) -> Result<Option<LostRow>> {
+    store
+        .connection()
+        .query_row(
+            &format!(
+                "SELECT {LOST_COLUMNS} FROM sessions \
+                 WHERE id = ?1 AND status != 'running' AND trim(coalesce(command, '')) = ''"
+            ),
+            [id.0],
+            lost_row,
+        )
+        .optional()
+        .map_err(sql("read an ended session's row"))
+}
+
+/// How many crashed sessions are listed, and for how long.
+const CRASHES_LISTED: usize = 20;
+const CRASHES_FOR: &str = "'-7 days'";
+
+/// The sessions whose agent crashed, the last to crash first, but for those
+/// whose conversation runs again or was resumed since, which a later row says.
+pub(crate) fn crashed_sessions(store: &Store) -> Result<Vec<SessionRecord>> {
+    let failed = || sql("read the crashed sessions");
+    let ids = {
+        let mut select = store
+            .connection()
+            .prepare(&format!(
+                "SELECT id FROM (SELECT id, ended_at, \
+                     coalesce(last_claude_session_id, claude_session_id) AS conversation \
+                     FROM sessions WHERE status = 'exited' AND stopped = 0 AND exit_code != 0 \
+                     AND ended_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', {CRASHES_FOR})) AS crash \
+                 WHERE NOT EXISTS (SELECT 1 FROM sessions AS other WHERE other.id != crash.id AND ( \
+                     (other.id > crash.id AND (other.claude_session_id = crash.conversation \
+                         OR other.last_claude_session_id = crash.conversation)) \
+                     OR (other.status = 'running' AND crash.conversation = \
+                         coalesce(other.last_claude_session_id, other.claude_session_id)))) \
+                 ORDER BY ended_at DESC, id DESC"
+            ))
+            .map_err(failed())?;
+        select
+            .query_map([], |row| row.get(0).map(SessionId))
+            .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+            .map_err(failed())?
+    };
+    let mut crashed = Vec::new();
+    for id in ids {
+        let mut record = read_record(store, id)?;
+        if crash_code(&record).is_none() {
+            continue;
+        }
+        if let Some(last) = current_conversation(store, id)? {
+            record.conversation_id = Some(last);
+        }
+        crashed.push(record);
+        if crashed.len() == CRASHES_LISTED {
+            break;
+        }
+    }
+    Ok(crashed)
+}
+
+/// The code a session's agent crashed with: its program exited by itself, and
+/// not as one that is done. Clients judge a crash by the same rule, `isCrash`
+/// in `packages/core/src/layout/crash.ts`. A command and a plain tab have no
+/// agent.
+pub(crate) fn crash_code(record: &SessionRecord) -> Option<i32> {
+    let is_agent = record.command.is_none() && record.backend.as_str() != PLAIN_BACKEND;
+    let by_itself = record.ended_by == Some(EndedBy::Exited);
+    record
+        .exit_code
+        .filter(|code| is_agent && by_itself && *code != 0)
+}
 
 fn lost_row(row: &Row<'_>) -> rusqlite::Result<LostRow> {
     let name: String = row.get(1)?;
