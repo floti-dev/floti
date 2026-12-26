@@ -170,10 +170,10 @@ export function ProjectShellPane({
       ref={ref}
       data-project-shell={String(heightPct)}
       style={{ height: `${String(heightPct)}%`, minHeight: `${String(PROJECT_SHELL_MIN_PX)}px` }}
-      className="flex shrink-0 flex-col overflow-hidden rounded-island border border-border bg-terminal"
+      className="flex shrink-0 flex-col overflow-hidden rounded-island border border-border bg-terminal joined:border-0"
     >
-      <div className="flex items-center gap-2 border-b border-border px-2.5 py-1.5">
-        <span className="text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
+      <div className="flex h-9 shrink-0 items-center gap-2 pr-1.5 pl-3">
+        <span className="text-label text-terminal-fg">
           Shell
         </span>
         <span

@@ -4,6 +4,7 @@ import type { BackendInventory, ClaudeInventory, InstalledBackend } from '@floti
 import { cn } from '../lib/cn'
 import { showInFileManager } from '../lib/platform'
 import type { PopupAnchor } from '../lib/popup'
+import { Button, buttonClass } from './Button'
 import { GitChip } from './GitChip'
 import { Menu, type MenuEntry } from './Menu'
 import {
@@ -23,9 +24,6 @@ const KIND_LABEL = {
   repo: 'Repo',
   folder: 'Folder'
 } as const
-
-/** DESIGN.md 2's caps label, named once because `Panel` renders it two ways. */
-const LABEL = 'text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
 
 export interface ProjectPaneProps {
   project: Project
@@ -149,7 +147,7 @@ export function ProjectPane({
   const { inventory } = project
 
   return (
-    // On the pane's own surface (DESIGN.md 3): sections under faded rules.
+    // On the pane's own ground (DESIGN.md 3): sections, each under a line.
     <div
       // The pane is on screen. Every other handle here hangs off a panel that a
       // project may not have, so a driver asking "did the pane paint" needs one
@@ -160,11 +158,11 @@ export function ProjectPane({
     >
       <div className="px-6 py-5">
         <header className="flex items-baseline gap-3">
-          <h1 className="shrink-0 truncate text-[21px] leading-tight font-medium tracking-tight text-fg">
+          <h1 className="shrink-0 truncate text-page text-fg">
             {project.name}
           </h1>
           {onReveal === undefined ? (
-            <span data-project-path title={project.path} className="min-w-0 truncate font-mono text-[11px] text-fg-subtle">
+            <span data-project-path title={project.path} className="min-w-0 truncate font-mono text-meta text-fg-subtle">
               {project.path}
             </span>
           ) : (
@@ -172,17 +170,17 @@ export function ProjectPane({
               type="button"
               onClick={() => onReveal(project.path)}
               title={showInFileManager()}
-              className="min-w-0 truncate text-left font-mono text-[11px] text-fg-subtle transition-colors hover:text-accent-text"
+              className="min-w-0 truncate text-left font-mono text-meta text-fg-subtle transition-colors hover:text-fg"
             >
               {project.path}
             </button>
           )}
           {host !== undefined && (
-            <span data-project-host className="shrink-0 text-[11px] text-fg-subtle">
+            <span data-project-host className="shrink-0 text-meta text-fg-subtle">
               on <span className="font-mono">{host}</span>
             </span>
           )}
-          <span className="ml-auto shrink-0 self-center rounded-full border border-border-strong px-2.5 py-0.5 text-[10px] text-fg-muted">
+          <span className="ml-auto shrink-0 text-secondary text-fg-subtle">
             {KIND_LABEL[project.kind]}
           </span>
         </header>
@@ -193,7 +191,7 @@ export function ProjectPane({
             nothing compares against one - the workspace belongs to whoever works
             in it from the moment it exists. */}
         {workspace?.template && (
-          <p className="mt-1.5 text-[11px] leading-[1.55] text-fg-subtle">
+          <p className="mt-1.5 text-meta text-fg-subtle">
             Created from the{' '}
             <span data-workspace-template-name className="font-mono text-fg-muted">
               {workspace.template}
@@ -202,8 +200,8 @@ export function ProjectPane({
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
-<StartButton
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <StartButton
             project={project}
             backends={backends}
             launching={launching}
@@ -211,52 +209,37 @@ export function ProjectPane({
             onLaunchOn={onLaunchOn}
           />
           {onSaveAsProfile && (
-            <button
-              type="button"
-              onClick={() => onSaveAsProfile(project)}
-              className={cn(
-                'flex items-center gap-2 rounded-well border border-border-strong px-3.5 py-1.5',
-                'text-[12px] text-fg transition-colors hover:bg-hover'
-              )}
-            >
-              <LayersIcon width={14} height={14} className="text-accent" />
+            <Button icon={<LayersIcon width={16} height={16} />} onClick={() => onSaveAsProfile(project)}>
               Save as profile
-            </button>
+            </Button>
           )}
           {onSaveAsTemplate && (
-            <button
-              type="button"
+            <Button
+              icon={<SparkIcon width={16} height={16} />}
               data-project-save-template
               onClick={() => onSaveAsTemplate(project)}
               title={`Save ${project.name} as a template`}
-              className={cn(
-                'flex items-center gap-2 rounded-well border border-border-strong px-3.5 py-1.5',
-                'text-[12px] text-fg transition-colors hover:bg-hover'
-              )}
             >
-              <SparkIcon width={14} height={14} className="text-accent" />
               Save as template
-            </button>
+            </Button>
           )}
-          <span className="text-[11px] text-fg-subtle">
+          <span className="ml-1 text-meta text-fg-subtle">
             {`Runs ${backends[0]?.name ?? 'the default program'} in this folder.`}
           </span>
-          {/* Pushed to the far end, and a ghost rather than an outline: it goes
-              somewhere, the two on the left do something. One more bordered
-              control in the row would read as a toolbar and bury the launch
-              button in it - the same call the title bar's settings button makes
-              beside the theme toggle. It carries the sidebar's own icon, so the
-              link and its destination are the same object. */}
+          {/* Pushed to the far end, and a quiet button: it goes somewhere, the
+              ones on the left do something. It carries the sidebar's own icon,
+              so the link and its destination are the same object. */}
           {onOpenFiles && (
             <span className="ml-auto flex shrink-0 items-center gap-1">
-              <PaneLink
-                mark="files"
+              <Button
+                kind="quiet"
+                icon={<DocIcon width={16} height={16} />}
+                data-project-link="files"
                 onClick={() => onOpenFiles(project)}
                 title={`Show ${project.name} in the Files view`}
-                icon={<DocIcon width={13} height={13} />}
               >
                 Files
-              </PaneLink>
+              </Button>
             </span>
           )}
         </div>
@@ -266,7 +249,7 @@ export function ProjectPane({
         {launchError !== null && (
           <p
             role="alert"
-            className="mt-3 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
+            className="mt-3 rounded-field bg-danger/10 px-3 py-2 text-secondary text-danger"
           >
             {launchError}
           </p>
@@ -277,7 +260,7 @@ export function ProjectPane({
             {project.git ? (
               <div className="flex flex-col gap-2">
                 <GitChip git={project.git} />
-                <dl className="flex flex-wrap gap-x-7 gap-y-2 text-[11px]">
+                <dl className="flex flex-wrap gap-x-7 gap-y-2">
                   <Stat label="changed" value={project.git.dirty} />
                   <Stat label="ahead" value={project.git.ahead} />
                   <Stat label="behind" value={project.git.behind} />
@@ -401,7 +384,7 @@ function AgentWorktreeRow({
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <div className="flex min-w-0 grow basis-72 flex-col gap-0.5">
-          <div className="flex min-w-0 items-baseline gap-2 font-mono text-[11.5px]">
+          <div className="flex min-w-0 items-baseline gap-2 font-mono text-code">
             <span data-agent-worktree-name className="shrink-0 text-fg">
               {worktree.name}
             </span>
@@ -409,7 +392,7 @@ function AgentWorktreeRow({
               {worktree.branch ?? 'detached'}
             </span>
           </div>
-          <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-fg-subtle">
+          <div className="flex flex-wrap items-baseline gap-x-2 text-meta text-fg-subtle">
             {child === null ? (
               <span data-agent-worktree-child>No session worked here</span>
             ) : (
@@ -429,28 +412,23 @@ function AgentWorktreeRow({
           </div>
         </div>
         {onRemove !== undefined && (
-          <button
-            type="button"
+          <Button
+            size="sm"
             data-agent-worktree-remove={worktree.name}
             onClick={onRemove}
             disabled={busy}
             aria-label={`Remove the ${worktree.name} worktree`}
             title="Git removes the working folder and keeps the branch."
-            className={cn(
-              'shrink-0 rounded-well border border-border-strong px-3 py-1 text-[11.5px] text-fg-muted',
-              'transition-colors',
-              busy ? 'cursor-default opacity-60' : 'hover:bg-hover hover:text-fg active:bg-active'
-            )}
           >
             {busy ? 'Removing…' : 'Remove'}
-          </button>
+          </Button>
         )}
       </div>
       {refusal !== null && (
         <p
           role="alert"
           data-agent-worktree-refusal
-          className="mt-1.5 text-[11px] leading-[1.55] text-danger"
+          className="mt-1.5 text-meta text-danger"
         >
           {refusal}
         </p>
@@ -498,12 +476,9 @@ function AlreadyRunning({ sessions }: { sessions: readonly LiveSession[] }): JSX
     <p
       role="note"
       data-already-running={sessions.length}
-      className={cn(
-        'mt-3 flex items-start gap-2 rounded-raised border border-warn/30 bg-warn/10 px-3 py-2',
-        'text-[11.5px] leading-[1.6] text-warn'
-      )}
+      className="mt-3 flex items-start gap-2 rounded-field bg-warn/10 px-3 py-2 text-secondary text-warn"
     >
-      <WarnIcon width={13} height={13} className="mt-[2px] shrink-0" />
+      <WarnIcon width={14} height={14} className="mt-[2px] shrink-0" />
       <span className="min-w-0">
         Already running here: <span className="text-fg">{named.join(', ')}</span>.{' '}
         <span className="text-fg-muted">Another one could edit the same files.</span>
@@ -525,8 +500,8 @@ function Panel({
   className?: string | undefined
 }): JSX.Element {
   return (
-    // A section of the page under a faded rule, not a card: the pane is the
-    // island (DESIGN.md 3), and a raised card per panel was a box inside it.
+    // A section of the page under a line, not a card: the page stands on the
+    // pane's own ground (DESIGN.md 3), and a card per panel is a box inside it.
     <section
       {...(mark === undefined ? {} : { 'data-project-panel': mark })}
       className={cn('min-w-0', className)}
@@ -535,7 +510,7 @@ function Panel({
       {/* A bare `h2`, not a flex row: a flex item does not wrap the way a block
           does, and the longest of these labels held a 300px docked pane wider
           than itself. */}
-      <h2 className={cn('mb-2.5', LABEL)}>{title}</h2>
+      <h2 className="mb-2.5 text-label text-fg-muted">{title}</h2>
       {children}
     </section>
   )
@@ -572,78 +547,21 @@ function ScannedFolder({
   return (
     <Panel title="Scanned folder" mark="scan-root" className="mt-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <button
-          type="button"
+        {/* An ordinary button that finds the danger tone under the pointer,
+            rather than a danger one (DESIGN.md 4) resting in it. The tone is a
+            warning about what the click does, and what this one does is
+            reversible in two clicks and touches nothing outside Floti. */}
+        <Button
+          icon={<CloseIcon width={14} height={14} />}
           data-project-remove-root={project.path}
           onClick={() => onRemove(project)}
           aria-label={`Remove ${project.name} from Floti`}
-          className={cn(
-            // A secondary button that finds the danger tone under the pointer,
-            // rather than a Danger button (DESIGN.md 4) resting in it. The tone
-            // is a warning about what the click does, and what this one does is
-            // reversible in two clicks and touches nothing outside Floti - a
-            // control that shouts at rest would be overstating its own stakes.
-            'flex shrink-0 items-center gap-2 rounded-well border border-border-strong px-3 py-1.5',
-            'text-[12px] text-fg transition-colors',
-            'hover:border-danger/45 hover:bg-danger/10 hover:text-danger active:bg-active'
-          )}
+          className="hover:text-danger"
         >
-          <CloseIcon width={12} height={12} />
           Remove from Floti
-        </button>
+        </Button>
       </div>
     </Panel>
-  )
-}
-
-/**
- * A link out of this pane and into another one, scoped to this project.
- *
- * A **secondary button** (DESIGN.md 4), the same shape as "Save as profile"
- * beside it. It was a ghost first, on the reasoning that four outlined controls
- * in one row read as a toolbar - and that was the wrong trade. Strip the
- * outline and what is left is two words that happen to sit at the end of a row
- * of prose, which is a different object from a ghost in the title bar, where
- * everything around it is a control too.
- *
- * The first version of this argument leaned on nothing in the app having a
- * pointer cursor. Everything clickable does now (DESIGN.md 4, "Affordance"),
- * and the call still goes the same way - the outline was carrying the shape,
- * not the cursor.
- *
- * What separates these from the two actions is the gap, not the weight: they
- * are pushed to the far end of the row, and the launch button keeps the only
- * accent outline on screen. Weight was being asked to carry a distinction that
- * position already carried, and it cost the affordance.
- */
-function PaneLink({
-  mark,
-  onClick,
-  title,
-  icon,
-  children
-}: {
-  /** `data-project-link`, so a driver can reach the link by where it goes. */
-  mark: string
-  onClick: () => void
-  title: string
-  icon: ReactNode
-  children: ReactNode
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      data-project-link={mark}
-      onClick={onClick}
-      title={title}
-      className={cn(
-        'flex items-center gap-2 rounded-well border border-border-strong px-3 py-1.5',
-        'text-[12px] text-fg transition-colors hover:bg-hover active:bg-active'
-      )}
-    >
-      <span className="text-accent">{icon}</span>
-      {children}
-    </button>
   )
 }
 
@@ -660,16 +578,14 @@ function Stat({
     <div>
       <dd
         className={cn(
-          // Weight stops at 500: hierarchy is size and space, not boldness
-          // (DESIGN.md "no heading weight past 500").
           'tabular-nums',
-          large ? 'text-[21px] leading-tight font-medium' : 'text-[13px] font-medium',
+          large ? 'text-page' : 'text-strong',
           value === 0 ? 'text-fg-subtle' : 'text-fg'
         )}
       >
         {value}
       </dd>
-      <dt className="text-[11px] text-fg-subtle">{label}</dt>
+      <dt className="text-meta text-fg-subtle">{label}</dt>
     </div>
   )
 }
@@ -687,7 +603,7 @@ function ClaudeShapeFlags({
   inventory: ClaudeInventory
 }): JSX.Element {
   return (
-    <ul className="flex flex-col gap-1 text-[12px]">
+    <ul className="flex flex-col gap-1">
       <Flag on={hasClaudeDir}>.claude/</Flag>
       <Flag on={inventory.claudeMd}>CLAUDE.md</Flag>
       {/* The shared shape is named only where it is there, so a folder in
@@ -704,8 +620,8 @@ function ClaudeShapeFlags({
 /** An agent CLI's name with its mark, heading what the folder holds for it. */
 function BackendHeading({ backend }: { backend: string }): JSX.Element {
   return (
-    <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
-      <BackendIcon backend={backend} width={12} height={12} />
+    <div className="flex items-center gap-1.5 text-secondary text-fg-muted">
+      <BackendIcon backend={backend} width={14} height={14} />
       {agentCliName(backend)}
     </div>
   )
@@ -730,7 +646,7 @@ function BackendFiles({
   return (
     <div data-project-backend={kept.backend} className="flex flex-col gap-1">
       <BackendHeading backend={kept.backend} />
-      <ul className="flex flex-col gap-1 text-[12px]">
+      <ul className="flex flex-col gap-1">
         {kept.files.map((file) => {
           const others = sharedWith(file)
           return (
@@ -826,8 +742,8 @@ function Flag({
           on ? 'bg-success' : 'bg-fg-subtle opacity-50'
         )}
       />
-      <span className="font-mono text-[11px]">{children}</span>
-      {note !== undefined && <span className="text-[11px] text-fg-subtle">{note}</span>}
+      <span className="font-mono text-meta">{children}</span>
+      {note !== undefined && <span className="text-meta text-fg-subtle">{note}</span>}
       <span className="sr-only">{on ? 'present' : 'absent'}</span>
     </li>
   )
@@ -840,7 +756,7 @@ function Muted({
   children: ReactNode
   className?: string | undefined
 }): JSX.Element {
-  return <p className={cn('text-[12px] text-fg-subtle', className)}>{children}</p>
+  return <p className={cn('text-secondary text-fg-subtle', className)}>{children}</p>
 }
 
 /**
@@ -867,48 +783,42 @@ function StartButton({
   const chevronRef = useRef<HTMLButtonElement | null>(null)
   const first = backends[0]
   const choosing = backends.length > 1 && onLaunchOn !== undefined
-  // Outlined in the accent, never filled (DESIGN.md "no solid accent fills") -
-  // the tint arrives on hover, not at rest.
-  const part = cn(
-    'flex items-center text-[12px] font-medium text-accent-text transition-colors',
-    launching ? 'cursor-default opacity-60' : 'hover:bg-accent-soft active:bg-active'
-  )
+  // The page's one main button (DESIGN.md 4). Its two parts are parted by the
+  // ground showing between them.
+  const part = buttonClass('main')
   return (
-    <div ref={groupRef} data-start-session className="flex items-stretch rounded-well border border-accent">
+    <div ref={groupRef} data-start-session className="flex items-stretch gap-px">
       <button
         type="button"
         onClick={() => onLaunch(project)}
         disabled={launching}
         data-start-backend={first?.id}
-        className={cn(part, 'gap-2 px-3.5 py-1.5', choosing ? 'rounded-l-[inherit]' : 'rounded-[inherit]')}
+        className={cn(part, choosing && 'rounded-r-none')}
       >
-        {first === undefined ? <TerminalIcon width={14} height={14} /> : <BackendIcon backend={first.id} width={14} height={14} />}
+        {first === undefined ? <TerminalIcon width={16} height={16} /> : <BackendIcon backend={first.id} width={16} height={16} />}
         {launching ? 'Starting…' : first === undefined ? 'Start session here' : `Start ${first.name} here`}
       </button>
       {choosing && (
-        <>
-          <span aria-hidden className="w-px bg-accent" />
-          <button
-            ref={chevronRef}
-            type="button"
-            aria-label="Start a session on another program"
-            aria-haspopup="menu"
-            aria-expanded={menu !== null}
-            disabled={launching}
-            data-start-choices
-            onClick={() => {
-              if (menu !== null) {
-                setMenu(null)
-                return
-              }
-              const rect = groupRef.current?.getBoundingClientRect()
-              if (rect !== undefined) setMenu({ below: rect })
-            }}
-            className={cn(part, 'rounded-r-[inherit] px-2')}
-          >
-            <CaretIcon width={9} height={9} className="rotate-90" />
-          </button>
-        </>
+        <button
+          ref={chevronRef}
+          type="button"
+          aria-label="Start a session on another program"
+          aria-haspopup="menu"
+          aria-expanded={menu !== null}
+          disabled={launching}
+          data-start-choices
+          onClick={() => {
+            if (menu !== null) {
+              setMenu(null)
+              return
+            }
+            const rect = groupRef.current?.getBoundingClientRect()
+            if (rect !== undefined) setMenu({ below: rect })
+          }}
+          className={cn(part, 'rounded-l-none px-2')}
+        >
+          <CaretIcon width={10} height={10} className="rotate-90" />
+        </button>
       )}
       {menu !== null && choosing && (
         <Menu

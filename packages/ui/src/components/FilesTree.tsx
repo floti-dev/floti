@@ -7,8 +7,10 @@ import { copyPathLabel, useCopyFeedback } from '../lib/copyFeedback'
 import { shortcutLabel, showInFileManager } from '../lib/platform'
 import { ROW_SELECTED_GROUP } from '../lib/rows'
 import { CaretIcon, CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WorkspaceIcon, LinkIcon, SearchIcon, WarnIcon } from './icons'
+import { buttonClass } from './Button'
 import { EmptyState } from './EmptyState'
 import { HostSwitch, type HostChoice } from './HostSwitch'
+import { IconButton } from './IconButton'
 import { Menu } from './Menu'
 
 /**
@@ -59,7 +61,7 @@ const LETTER_TONE: Record<GitFileState, string> = {
   modified: 'text-warn',
   added: 'text-success',
   untracked: 'text-success',
-  renamed: 'text-accent-text',
+  renamed: 'text-fg-muted',
   deleted: 'text-danger',
   conflicted: 'text-danger'
 }
@@ -92,27 +94,24 @@ export function FilesTree(props: FilesTreeProps): JSX.Element {
         type="button"
         onClick={onGoToFile}
         data-files-go-to
-        className={cn(
-          'mx-2 mb-1.5 flex h-7 shrink-0 items-center gap-[7px] rounded-well border border-border bg-surface-sunken px-[9px] text-left text-fg-subtle',
-          'transition-colors hover:border-border-strong hover:text-fg-muted'
-        )}
+        className="field mx-2 mb-1.5 flex h-[34px] shrink-0 items-center gap-2 px-2.5 text-left"
       >
-        <SearchIcon width={12} height={12} className="shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-[12.5px]">Go to file</span>
-        <span className="shrink-0 font-mono text-[10.5px]">{shortcutLabel('P', { separator: ' ' })}</span>
+        <SearchIcon width={16} height={16} className="shrink-0 text-fg-muted" />
+        <span className="min-w-0 flex-1 truncate text-body text-hint">Go to file</span>
+        <span className="shrink-0 text-meta text-hint">{shortcutLabel('P', { separator: ' ' })}</span>
       </button>
 
-      <div ref={listRef} role="group" aria-label="Project files" className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-0.5 pb-1.5 text-[12.5px]">
+      <div ref={listRef} role="group" aria-label="Project files" className="min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-2 text-body">
         {root === undefined ? (
-          <p className="px-2 py-6 text-center text-[12px] text-fg-subtle">Reading&hellip;</p>
+          <p className="px-2 py-6 text-center text-secondary text-fg-subtle">Reading&hellip;</p>
         ) : root.error !== null ? (
-          <p role="alert" className="px-3 py-6 text-center text-[12px] text-danger">
+          <p role="alert" className="px-3 py-6 text-center text-secondary text-danger">
             {rootLabel} could not be read: {root.error}
           </p>
         ) : root.entries.length === 0 ? (
           <div className="px-3 py-8 text-center">
             <FolderIcon width={20} height={20} className="mx-auto text-fg-subtle" />
-            <p className="mt-2 text-[12px] text-fg-muted">{rootLabel} is empty.</p>
+            <p className="mt-2 text-secondary text-fg-muted">{rootLabel} is empty.</p>
           </div>
         ) : (
           <Level relPath="" depth={0} dirty={dirty} files={files} {...props} />
@@ -179,14 +178,10 @@ export function FilesRootPicker({
             show()
           }
         }}
-        className={cn(
-          'flex h-[22px] max-w-full min-w-0 items-center gap-[5px] rounded-well border border-border-strong px-[7px]',
-          'text-[12px] text-fg transition-colors hover:bg-hover',
-          open !== null && 'bg-hover'
-        )}
+        className={cn(buttonClass('quiet', 'sm'), 'h-[26px] max-w-full min-w-0 shrink text-fg aria-expanded:bg-fill')}
       >
         <span className="min-w-0 truncate">{current?.label ?? 'Choose a project'}</span>
-        <CaretIcon width={8} height={8} className="shrink-0 rotate-90 text-fg-subtle" />
+        <CaretIcon width={10} height={10} className="shrink-0 rotate-90 text-fg-subtle" />
       </button>
       {open !== null && (
         <Menu
@@ -203,9 +198,9 @@ export function FilesRootPicker({
             title: scope.path,
             icon:
               scope.kind === 'workspace' ? (
-                <WorkspaceIcon width={13} height={13} />
+                <WorkspaceIcon width={16} height={16} />
               ) : (
-                <FolderIcon width={13} height={13} />
+                <FolderIcon width={16} height={16} />
               )
           }))}
           onSelect={onChange}
@@ -232,7 +227,7 @@ export function FilesEmpty({
 }): JSX.Element | null {
   if (roots === null) return null
   if (roots.length > 0) {
-    return <p className="px-3.5 py-6 text-[12px] text-fg-subtle">Choose a project above to see its files.</p>
+    return <p className="px-3.5 py-6 text-secondary text-fg-subtle">Choose a project above to see its files.</p>
   }
   return (
     <EmptyState
@@ -253,11 +248,11 @@ export function FilesEmpty({
 export function FilesStatusNote({ status }: { status: FilesStatus | null }): JSX.Element | null {
   if (status === null) return null
   if (status.repo === null) {
-    return <p className="px-2 py-1 text-[11px] text-fg-subtle">Not a Git repository</p>
+    return <p className="px-2 py-1 text-meta text-fg-subtle">Not a Git repository</p>
   }
   if (status.files === null) {
     return (
-      <p role="status" title={status.error ?? undefined} className="truncate px-2 py-1 text-[11px] text-warn">
+      <p role="status" title={status.error ?? undefined} className="truncate px-2 py-1 text-meta text-warn">
         Could not read Git status
       </p>
     )
@@ -292,7 +287,7 @@ function Level(props: LevelProps): JSX.Element | null {
       ))}
       {listing.error !== null && (
         <p
-          className="py-1 text-[10.5px] text-danger"
+          className="py-1 text-meta text-danger"
           style={{ paddingLeft: `${String(depth * INDENT + 24)}px` }}
         >
           {listing.error}
@@ -351,11 +346,10 @@ function Row({
       data-files-entry={entry.relPath}
       data-files-state={state}
       className={cn(
-        'group relative flex h-6 items-center rounded-raised transition-colors',
-        selected ? ROW_SELECTED_GROUP : 'hover:bg-hover'
+        'group flex h-line items-center rounded-raised transition-colors',
+        selected ? ROW_SELECTED_GROUP : 'hover:bg-fill-faint active:bg-fill'
       )}
     >
-      {selected && <span aria-hidden className="absolute top-[5px] bottom-[5px] left-0 w-[2px] rounded-full bg-accent" />}
       <button
         type="button"
         title={hint}
@@ -366,24 +360,24 @@ function Row({
           if (!entry.directory) activate(true)
         }}
         style={{ paddingLeft: `${String(depth * INDENT + 6)}px` }}
-        className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-2 text-left outline-none focus-visible:rounded-raised focus-visible:ring-1 focus-visible:ring-accent"
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-raised pr-2 text-left"
       >
         {/* The caret's slot is held for files too, so names line up down a
             level instead of stepping in and out with them. */}
         <span aria-hidden className="grid size-3 shrink-0 place-items-center text-fg-subtle">
           {walkable && (
             <CaretIcon
-              width={8}
-              height={8}
+              width={10}
+              height={10}
               className={cn('transition-transform', open && 'rotate-90', loading.has(entry.relPath) && 'animate-pulse text-accent')}
             />
           )}
         </span>
         {!entry.directory && (
           <Icon
-            width={12}
-            height={12}
-            className={cn('shrink-0', selected ? 'text-accent' : muted ? 'text-fg-subtle/60' : 'text-fg-subtle')}
+            width={14}
+            height={14}
+            className={cn('shrink-0', selected ? 'text-fg-muted' : muted ? 'text-off' : 'text-fg-subtle')}
           />
         )}
         <span
@@ -399,7 +393,7 @@ function Row({
         {state !== undefined && (
           <span
             aria-label={GIT_STATE_LABEL[state]}
-            className={cn('shrink-0 font-mono text-[10.5px] group-hover:hidden group-has-[:focus-visible]:hidden', LETTER_TONE[state])}
+            className={cn('shrink-0 font-mono text-meta group-hover:hidden group-has-[:focus-visible]:hidden', LETTER_TONE[state])}
           >
             {GIT_STATE_LETTER[state]}
           </span>
@@ -454,16 +448,16 @@ function RowActions({
       )}
     >
       {onOpenInEditor !== null && (
-        <RowAction label={`Open ${what} in VS Code`} onClick={() => onOpenInEditor(path)}>
+        <IconButton size="xs" label={`Open ${what} in VS Code`} onClick={() => onOpenInEditor(path)}>
           <CodeIcon width={12} height={12} />
-        </RowAction>
+        </IconButton>
       )}
       {onReveal !== undefined && (
-        <RowAction label={showInFileManager()} onClick={() => onReveal(path)}>
+        <IconButton size="xs" label={showInFileManager()} onClick={() => onReveal(path)}>
           <FolderIcon width={12} height={12} />
-        </RowAction>
+        </IconButton>
       )}
-      <RowAction label={copyPathLabel(copy)} onClick={pressCopy}>
+      <IconButton size="xs" label={copyPathLabel(copy)} onClick={pressCopy}>
         {copy === 'copied' ? (
           <CheckIcon width={12} height={12} className="text-success" />
         ) : copy === 'refused' ? (
@@ -471,29 +465,7 @@ function RowActions({
         ) : (
           <CopyIcon width={12} height={12} />
         )}
-      </RowAction>
+      </IconButton>
     </span>
-  )
-}
-
-function RowAction({
-  label,
-  onClick,
-  children
-}: {
-  label: string
-  onClick: () => void
-  children: JSX.Element
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className="grid size-5 place-items-center rounded-xs text-fg-subtle transition-colors hover:bg-border-strong hover:text-fg"
-    >
-      {children}
-    </button>
   )
 }

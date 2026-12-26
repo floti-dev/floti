@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import type { EditorHighlight } from '@floti/core'
-import { ContentDocumentPane, cn, EyeIcon, PencilIcon, CodeIcon } from '@floti/ui'
+import { ContentDocumentPane, Segmented, cn, type SegmentedOption } from '@floti/ui'
 import { drafts } from './drafts'
 import { useDocument } from './useDocument'
 
@@ -102,7 +102,7 @@ export function DocumentTab({
   const file = doc.document?.file ?? null
   if (file === null) {
     return (
-      <p className={cn('px-5 py-4 text-[12px]', doc.error === null ? 'text-fg-subtle' : 'text-danger')} role="status">
+      <p className={cn('px-5 py-4 text-secondary', doc.error === null ? 'text-fg-subtle' : 'text-danger')} role="status">
         {doc.error ?? 'Reading…'}
       </p>
     )
@@ -164,35 +164,18 @@ export function DocumentModeSwitch({
 }): JSX.Element {
   const editable = kind === 'markdown' && readOnly === undefined
   const mode: DocumentMode = asked === 'edit' && !editable ? 'preview' : asked
-  const options: Array<{ id: DocumentMode; label: string; Icon: typeof EyeIcon }> = [
-    { id: 'preview', label: 'Preview', Icon: EyeIcon },
-    { id: 'source', label: 'Source', Icon: CodeIcon },
-    ...(editable ? [{ id: 'edit' as const, label: 'Edit', Icon: PencilIcon }] : [])
+  const options: Array<SegmentedOption<DocumentMode>> = [
+    { id: 'preview', name: 'Preview' },
+    { id: 'source', name: 'Source' },
+    ...(editable ? [{ id: 'edit' as const, name: 'Edit' }] : [])
   ]
   return (
     <div
-      role="radiogroup"
-      aria-label="Show as"
       {...(readOnly === undefined ? {} : { title: readOnly, 'data-document-read-only': true })}
       data-document-mode={mode}
-      className="ml-3 flex items-center gap-px rounded-well border border-border bg-surface-sunken p-px"
+      className="ml-3"
     >
-      {options.map(({ id, label, Icon }) => (
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          aria-checked={mode === id}
-          onClick={() => onChange(id)}
-          className={cn(
-            'flex h-[18px] items-center gap-1 rounded-raised px-1.5 text-[11px] transition-colors',
-            mode === id ? 'bg-surface-raised text-fg ring-1 ring-border-strong hover:bg-active' : 'text-fg-subtle hover:text-fg'
-          )}
-        >
-          <Icon width={10} height={10} />
-          {label}
-        </button>
-      ))}
+      <Segmented label="Show as" options={options} chosen={mode} onChoose={onChange} />
     </div>
   )
 }

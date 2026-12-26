@@ -1,4 +1,5 @@
 import { useState, type JSX } from 'react'
+import { Button } from './Button'
 import { EmptyState } from './EmptyState'
 import { CopyIcon, GlobeIcon } from './icons'
 
@@ -13,9 +14,6 @@ export interface BrowserOffProps {
   /** Opens the packaging notes on the sandbox in the user's own browser. */
   onReadMore: () => void
 }
-
-const BUTTON =
-  'flex h-7 items-center gap-1.5 rounded-well border border-border-strong px-2.5 text-[12px] text-fg transition-colors hover:bg-hover'
 
 /**
  * What the Browser tab shows instead of a page when Floti runs without
@@ -33,23 +31,21 @@ export function BrowserOff({ command, onCopy, onReadMore }: BrowserOffProps): JS
       actions={
         <>
           {command !== null && (
-            <code className="block w-full basis-full select-text break-all rounded-well border border-border bg-surface-raised px-2.5 py-2 text-left font-mono text-[11px] leading-relaxed text-fg">
+            <code className="block w-full basis-full rounded-field bg-surface-sunken px-3 py-2 text-left font-mono text-code break-all text-fg select-text">
               {command}
             </code>
           )}
           {command !== null && (
-            <button
-              type="button"
-              className={BUTTON}
+            <Button
+              icon={<CopyIcon width={16} height={16} />}
               onClick={() => void onCopy(command).then(setCopied, () => setCopied(false))}
             >
-              <CopyIcon width={12} height={12} />
               {copied ? 'Copied' : 'Copy command'}
-            </button>
+            </Button>
           )}
-          <button type="button" className={BUTTON} onClick={onReadMore}>
+          <Button kind="quiet" onClick={onReadMore}>
             How this works
-          </button>
+          </Button>
         </>
       }
     >
