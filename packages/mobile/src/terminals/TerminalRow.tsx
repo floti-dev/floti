@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { Platform, Pressable, Vibration, View } from 'react-native'
+import { Keyboard, Platform, Pressable, Vibration, View } from 'react-native'
 import { TAP } from '../components/SessionRow'
 import { Icon } from '../components/Icon'
 import { Text } from '../components/Text'
@@ -29,7 +29,11 @@ export const TerminalRow = memo(function TerminalRow({ row: { host, terminal, li
           openMenu()
         }
       })}
-      onPress={() => navigation.navigate('Terminal', which)}
+      onPress={() => {
+        // The search's keyboard would stay up, and type into what opens.
+        Keyboard.dismiss()
+        navigation.navigate('Terminal', which)
+      }}
       style={({ pressed }) => [styles.row, !live && styles.away, pressed && styles.pressed]}
     >
       <View style={styles.lead}>
