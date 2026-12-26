@@ -1084,11 +1084,12 @@ screen. What agents read is written for them and is not held to this.
   shows one host at a time uses: History, Files, Roles and Settings' Floti
   host group. It is a segmented control while it has at most three hosts and
   they fit where it stands - measured, not counted, so one window changes form
-  as its sidebar narrows. Otherwise it is a button naming
+  as its sidebar narrows. Otherwise it is a button on the sunken well naming
   the shown host (mono for a host on another computer, cut with an ellipsis),
-  with its `HostMark` and a caret, which opens a `Menu` of every host the window is
+  with its state dot (`success` filled while connected, a `danger` ring while
+  out of reach) and a caret, which opens a `Menu` of every host the window is
   connected to or trying to reach, in Settings › Hosts' order with This PC
-  first: each with its mark and its state on the right (`danger` for out of
+  first: each with its dot and its state on the right (`danger` for out of
   reach), the shown one ticked. A host out of reach can be picked; its surface
   says why it cannot be read.
   The rail sits outside the sidebar's `aside` on purpose: it is a column of
