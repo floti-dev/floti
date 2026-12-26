@@ -285,6 +285,7 @@ fn s16_a_client_attaching_inside_an_escape_sequence_continues_it() {
 
 /// What one attached client has been sent.
 struct Watcher {
+    number: u64,
     redraw: Vec<u8>,
     output: tokio::sync::mpsc::UnboundedReceiver<SessionOutput>,
     data: Vec<u8>,
@@ -296,6 +297,7 @@ impl Watcher {
     fn attach(session: &Session, client: ClientId, size: TermSize) -> Self {
         let attachment = session.attach(client, size).expect("attach");
         Self {
+            number: attachment.number,
             redraw: attachment.redraw,
             output: attachment.output,
             data: Vec::new(),
@@ -308,6 +310,7 @@ impl Watcher {
     fn watch(session: &Session, client: ClientId) -> Self {
         let attachment = session.watch(client).expect("watch");
         Self {
+            number: attachment.number,
             redraw: attachment.redraw,
             output: attachment.output,
             data: Vec::new(),
@@ -320,6 +323,7 @@ impl Watcher {
     fn attach_as(session: &Session, client: ClientId, how: Attaching) -> (Self, Option<View>) {
         let attachment = session.attach_as(client, how).expect("attach");
         let watcher = Self {
+            number: attachment.number,
             redraw: attachment.redraw,
             output: attachment.output,
             data: Vec::new(),
@@ -416,6 +420,12 @@ impl Watcher {
         screen.feed(&self.data);
         screen
     }
+}
+
+/// `client` caught up on its attachment `number`, which is its latest.
+fn again(session: &Session, client: ClientId, number: u64) -> Attachment {
+    let attachment = session.reattach(client, number).expect("reattach");
+    attachment.expect("nothing has replaced it")
 }
 
 /// What [`settle`] has the program print.
@@ -928,7 +938,7 @@ fn a_size_a_watching_client_takes_reaches_the_program_and_is_given_back() {
     // A's terminal answers the program as it draws afresh, then falls behind
     // and is caught up: the size stands, and A's own is not lost.
     session.input(A, b"\x1b[12;40R").unwrap();
-    let _a = session.reattach(A).expect("reattach");
+    let _a = again(&session, A, a.number);
     assert_eq!(sizes(&session), all(phone));
     // B's stream is opened again.
     session.detach(B);
@@ -963,16 +973,16 @@ fn a_watching_client_caught_up_stays_a_watcher() {
     let folder = fx.dirs.folder("project");
     let size = TermSize::new(80, 24);
     let session = fx.start_for(&folder, &[], size, None);
-    let _watcher = Watcher::watch(&session, B);
-    let _again = session.reattach(B).expect("reattach");
+    let watcher = Watcher::watch(&session, B);
+    let _again = again(&session, B, watcher.number);
     session.input(B, b"stolen\r").unwrap();
     session.resize(B, TermSize::new(40, 10)).unwrap();
     assert_eq!(session.size(), size);
     assert!(session.typing().borrow().eq(&0), "nothing was typed");
 
     // One that typed stays one.
-    let _a = Watcher::attach(&session, A, size);
-    let _again = session.reattach(A).expect("reattach");
+    let a = Watcher::attach(&session, A, size);
+    let _again = again(&session, A, a.number);
     session.input(A, b"typed\r").unwrap();
     assert_eq!(*session.typing().borrow(), 1);
 
@@ -999,6 +1009,7 @@ fn a_client_that_was_away_is_given_what_it_missed_and_its_terminal_is_the_sessio
         ..view.position
     };
     session.detach(B);
+    assert!(session.keeps_output());
 
     let away = "\x1b[31mred\x1b[0m\r\nmore\r\n\x1b[1;5Hmoved\x1b[8;1Hlast one\r\n";
     session
@@ -1036,6 +1047,7 @@ fn a_client_that_was_away_is_given_what_it_missed_and_its_terminal_is_the_sessio
 
     session.end_now().unwrap();
     assert!(session.wait_exit(PATIENCE).is_some());
+    assert!(!session.keeps_output(), "nobody can come back to it");
 }
 
 #[test]
@@ -1073,9 +1085,115 @@ fn one_client_attached_to_type_answers_the_program_a_computer_before_a_phone() {
     session.client_left(desk);
     assert_eq!(p.told_answers(), [true]);
     // Caught up, it is still the one.
-    assert!(answers(session.reattach(phone).unwrap().view));
+    assert!(answers(again(&session, phone, p.number).view));
     session.detach(phone);
     assert_eq!(t.told_answers(), [true]);
+
+    session.end_now().unwrap();
+    assert!(session.wait_exit(PATIENCE).is_some());
+}
+
+#[test]
+fn an_attachment_that_was_replaced_neither_takes_the_output_back_nor_keeps_the_answering() {
+    let fx = Fixture::new();
+    let folder = fx.dirs.folder("project");
+    let session = fx.start_for(&folder, &[], TermSize::new(80, 24), None);
+    let (desk, phone) = (ClientId(1), ClientId(2));
+    let how = |phone: bool| Attaching {
+        phone,
+        follow: Some(TerminalFollow::default()),
+        ..Attaching::default()
+    };
+    let (mut p, _) = Watcher::attach_as(&session, phone, how(true));
+    let (old, _) = Watcher::attach_as(&session, desk, how(false));
+    let (mut new, _) = Watcher::attach_as(&session, desk, how(false));
+    assert_eq!(p.told_answers(), [false]);
+
+    // Credit for the old one, or its end, does nothing to the new one.
+    assert!(session.reattach(desk, old.number).unwrap().is_none());
+    session.detach_from(desk, old.number);
+    new.pump();
+    assert!(!new.closed);
+    assert_eq!(p.told_answers(), [false; 0]);
+    // The new one's end is the client's.
+    session.detach_from(desk, new.number);
+    assert_eq!(p.told_answers(), [true]);
+
+    // One that only stopped listening is let go of by the next output.
+    drop(Watcher::attach_as(&session, desk, how(false)));
+    assert_eq!(p.told_answers(), [false]);
+    session.resize(phone, TermSize::new(70, 20)).unwrap();
+    assert_eq!(p.told_answers(), [true]);
+
+    session.end_now().unwrap();
+    assert!(session.wait_exit(PATIENCE).is_some());
+}
+
+#[test]
+fn a_program_that_asks_is_given_one_answer_whoever_is_attached() {
+    const ASKED: &str = "what colour?";
+    let fx = Fixture::new();
+    let folder = fx.dirs.folder("project");
+    let session = fx.start_for(&folder, &[], TermSize::new(80, 24), None);
+    let how = |phone: bool, watching: bool| Attaching {
+        watching,
+        phone,
+        follow: Some(TerminalFollow::default()),
+    };
+    // Each as its terminal is: it answers what it is sent while it was last
+    // told that it does.
+    let mut clients: Vec<(ClientId, Watcher, bool)> = Vec::new();
+    for (id, how) in [
+        (1, how(true, true)),
+        (2, how(true, false)),
+        (3, how(false, false)),
+        (4, how(false, false)),
+        (5, how(true, false)),
+    ] {
+        let (watcher, view) = Watcher::attach_as(&session, ClientId(id), how);
+        clients.push((ClientId(id), watcher, view.expect("it follows").answers));
+    }
+    let mut asked = 0;
+    // The computers go one by one, and then the first phone.
+    for leaves in [None, Some(3), Some(4), Some(2)] {
+        if let Some(leaves) = leaves {
+            clients.retain(|(id, ..)| id.0 != leaves);
+            session.detach(ClientId(leaves));
+        }
+        asked += 1;
+        let ask = format!("{ASKED} {asked}\r\n");
+        let ask = format!("/print {}\r", hex(ask.as_bytes()));
+        session
+            .type_for_parent(ask.as_bytes(), Over::Anybody)
+            .unwrap();
+        for (id, watcher, answers) in &mut clients {
+            watcher.wait_for_text(&format!("{ASKED} {asked}"));
+            if let Some(told) = watcher.told_answers().last() {
+                *answers = *told;
+            }
+            if *answers {
+                // In words: a Windows pseudoconsole takes in some replies.
+                session
+                    .input(*id, format!("red, says {}\r", id.0).as_bytes())
+                    .unwrap();
+            }
+        }
+        session
+            .type_for_parent(format!("that was {asked}\r").as_bytes(), Over::Anybody)
+            .unwrap();
+        let record = fx.agent.wait_for_record(session.pid(), PATIENCE, |record| {
+            record
+                .input
+                .iter()
+                .any(|line| line.contains(&format!("that was {asked}")))
+        });
+        let answers = record
+            .input
+            .iter()
+            .filter(|line| line.contains("red, says"))
+            .count();
+        assert_eq!(answers, asked, "{:?}", record.input);
+    }
 
     session.end_now().unwrap();
     assert!(session.wait_exit(PATIENCE).is_some());
@@ -1095,8 +1213,19 @@ fn what_a_phones_terminal_answers_by_itself_takes_no_size() {
     let wide = TermSize::new(132, 50);
     let _desk = Watcher::attach(&session, A, wide);
     session.resize(A, wide).unwrap();
-    session.input(B, b"\x1b[12;40R").unwrap();
-    assert_eq!(session.size(), wide);
+    // Whole, or in the pieces its credit allowed, while the size is another's.
+    let asked = TermSize::new(45, 60);
+    session.take_size(A, asked, &[]).unwrap();
+    for pieces in [
+        &[&b"\x1b[12;40R"[..]][..],
+        &[b"\x1b", b"[12;40R"],
+        &[b"\x1b[12;", b"4", b"0R"],
+    ] {
+        for piece in pieces {
+            session.input(B, piece).unwrap();
+            assert_eq!(session.size(), asked, "{pieces:?}");
+        }
+    }
     session.input(B, b"x").unwrap();
     assert_eq!(session.size(), TermSize::new(80, 24), "a key does");
 
@@ -1474,6 +1603,7 @@ fn a_programs_reports_are_kept_as_sent_and_every_byte_reaches_the_clients_untouc
         )
         .expect("start the session");
     let mut client = Watcher {
+        number: 0,
         redraw: attachment.redraw,
         output: attachment.output,
         data: Vec::new(),

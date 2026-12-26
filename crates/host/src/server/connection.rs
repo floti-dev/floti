@@ -107,7 +107,7 @@ mod streams;
 #[cfg(test)]
 mod tests;
 
-use streams::{BEHIND_LIMIT, Carried, Fed, Feed, RESET};
+use streams::{BEHIND_LIMIT, Carried, Fed, Feed, RESET, STATES_LIMIT};
 
 const READ_CHUNK: usize = 64 * 1024;
 
@@ -1363,6 +1363,7 @@ impl Connection {
             Viewer {
                 client: self.client,
                 phone: self.phone,
+                protocol: self.protocol,
             },
             &open.params,
         ) else {
@@ -1434,6 +1435,7 @@ impl Connection {
                 }
                 Carried::Terminal {
                     session: terminal.session,
+                    attachment: terminal.attachment.number,
                     forward: streams::forward_output(
                         stream,
                         token,
@@ -1534,7 +1536,8 @@ impl Connection {
     /// Catches a terminal stream that fell behind up: it is attached afresh
     /// and sent a reset and the session's current screen, then streams on. A
     /// client that follows it is told so with the screen, whose first byte is
-    /// a reset already.
+    /// a reset already. One whose terminal the client has since opened on
+    /// another stream has nothing to catch up on: that one is sent it.
     fn catch_up(&mut self, stream: u64, feed: &mpsc::UnboundedSender<Feed>) {
         let token = self.next_token();
         let client = self.client;
@@ -1543,6 +1546,7 @@ impl Connection {
         };
         let Carried::Terminal {
             session,
+            attachment: attached,
             forward,
             behind,
             shown,
@@ -1552,8 +1556,10 @@ impl Connection {
         };
         // Attaching again replaces the attachment it fell behind on, whose
         // output stops with it. A watcher stays one.
-        match session.reattach(client) {
-            Ok(mut attachment) => {
+        match session.reattach(client, *attached) {
+            Ok(None) => {}
+            Ok(Some(mut attachment)) => {
+                *attached = attachment.number;
                 forward.abort();
                 if let Ok(sender) = self.outbox.sender(stream) {
                     sender.discard();
@@ -1657,6 +1663,10 @@ impl Connection {
             SessionOutput::Resized(_) | SessionOutput::Answers(_) => {
                 if let Some(state) = shown.as_mut().and_then(|shown| shown.pass(stream, &output)) {
                     sender.write_state(state);
+                    if sender.states_waiting() > STATES_LIMIT {
+                        sender.discard();
+                        *behind = true;
+                    }
                 }
             }
             // Closed once the output before it has gone; the exit code
@@ -1674,15 +1684,8 @@ impl Connection {
             return;
         };
         open.carried.stop();
-        if let Some(session) = open.carried.session()
-            && !self.streams.values().any(|other| {
-                other
-                    .carried
-                    .session()
-                    .is_some_and(|other| Arc::ptr_eq(other, session))
-            })
-        {
-            session.detach(self.client);
+        if let Some((session, attachment)) = open.carried.terminal() {
+            session.detach_from(self.client, attachment);
         }
         self.closing.remove(&stream);
         self.outbox.close_stream(stream);
@@ -1754,7 +1757,7 @@ impl Connection {
     fn detach_all(&mut self) {
         for (_, open) in self.streams.drain() {
             open.carried.stop();
-            if let Some(session) = open.carried.session() {
+            if let Some((session, _)) = open.carried.terminal() {
                 session.detach(self.client);
             }
         }

@@ -324,6 +324,31 @@ fn a_terminals_states_are_sent_between_the_bytes_they_were_queued_between() {
 }
 
 #[test]
+fn who_answers_changing_over_and_over_waits_as_one_state_and_each_size_as_its_own() {
+    let mut sender = CreditSender::new(1, 0);
+    sender.write(b"x");
+    for answers in [true, false].repeat(100) {
+        sender.write_state(TerminalState {
+            answers,
+            ..state(1, 80)
+        });
+    }
+    assert_eq!(sender.states_waiting(), 1);
+    sender.write_state(state(1, 40));
+    sender.write_state(state(1, 80));
+    assert_eq!(sender.states_waiting(), 3);
+    sender.grant(1);
+    assert!(matches!(
+        sender.next_message(1),
+        Some(Message::StreamData(_))
+    ));
+    let Some(Message::TerminalState(told)) = sender.next_message(1) else {
+        panic!("the state comes after the byte before it");
+    };
+    assert!(!told.answers, "the latest");
+}
+
+#[test]
 fn a_fill_waiting_for_credit_is_not_its_receiver_falling_behind() {
     let mut outbox = Outbox::new();
     outbox.open_stream(1, 2);

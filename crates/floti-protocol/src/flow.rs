@@ -89,10 +89,25 @@ impl CreditSender {
     }
 
     /// Queues what a followed terminal's client is told, after the data queued
-    /// so far and before any queued later. It takes no credit.
+    /// so far and before any queued later. It takes no credit. Where only who
+    /// answers has changed since the last, that one is brought up to date.
     pub fn write_state(&mut self, state: TerminalState) {
-        self.states
-            .push_back((self.sent + self.held.len() as u64, state));
+        let at = self.sent + self.held.len() as u64;
+        if state.fill.is_none()
+            && let Some((last_at, last)) = self.states.back_mut()
+            && *last_at == at
+            && last.position == state.position
+            && (last.cols, last.rows) == (state.cols, state.rows)
+        {
+            last.answers = state.answers;
+            return;
+        }
+        self.states.push_back((at, state));
+    }
+
+    /// How many states wait for the data before them.
+    pub fn states_waiting(&self) -> usize {
+        self.states.len()
     }
 
     /// Queues a followed terminal's history, sent in turns with the data once

@@ -87,6 +87,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::channel::{Router, StreamChannel, from_payload};
+use floti_protocol::channels::sessions::TerminalFollow;
 use floti_protocol::{ClientChannels, PROTOCOL_VERSION, Payload, ProtocolVersion};
 use tokio::net::TcpStream;
 
@@ -177,6 +178,16 @@ pub(crate) struct Viewer {
     /// Whether it is a phone, which draws a terminal but is not where its
     /// program is looked after from.
     pub phone: bool,
+    /// The protocol version its connection agreed.
+    pub protocol: ProtocolVersion,
+}
+
+impl Viewer {
+    /// `follow`, for a client that can read what one that follows is sent: the
+    /// messages came with protocol 4.23.
+    fn following(self, follow: Option<TerminalFollow>) -> Option<TerminalFollow> {
+        follow.filter(|_| self.protocol >= ProtocolVersion::new(4, 23))
+    }
 }
 
 /// A connection on the host's own loopback a client opened a stream on: what
@@ -503,5 +514,23 @@ impl Features {
         let mut served = self.events.served();
         served.extend(self.streams().served());
         served
+    }
+}
+
+#[cfg(test)]
+mod viewer_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_client_that_agreed_a_version_with_following_follows_a_terminal() {
+        let follow = Some(TerminalFollow::default());
+        let at = |minor| Viewer {
+            client: ClientId(1),
+            phone: true,
+            protocol: ProtocolVersion::new(4, minor),
+        };
+        assert_eq!(at(22).following(follow.clone()), None);
+        assert_eq!(at(23).following(follow.clone()), follow);
+        assert_eq!(at(23).following(None), None);
     }
 }

@@ -59,6 +59,16 @@ impl Track {
         self.kept.get_or_insert_default();
     }
 
+    /// Drops what is kept and keeps no more: the program has ended.
+    pub fn let_go(&mut self) {
+        self.kept = None;
+    }
+
+    #[cfg(test)]
+    pub fn keeps(&self) -> bool {
+        self.kept.is_some()
+    }
+
     /// Moves past `output`, which the attached clients are sent.
     pub fn pass(&mut self, output: &SessionOutput) {
         self.offset += position_step(output);

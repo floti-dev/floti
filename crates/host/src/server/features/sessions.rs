@@ -426,7 +426,7 @@ fn attach(
     let how = Attaching {
         watching,
         phone: viewer.phone,
-        follow,
+        follow: viewer.following(follow),
     };
     let attachment = session
         .attach_as(viewer.client, how)

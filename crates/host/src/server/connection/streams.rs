@@ -4,7 +4,8 @@
 //! session never waits for a client: its output reaches each attached client
 //! as it comes, and what a client has no credit for is held for it. A client
 //! that falls behind (the output held for one terminal passes
-//! [`BEHIND_LIMIT`], what is left of the screen it began with not counted) has
+//! [`BEHIND_LIMIT`], what is left of the screen it began with not counted, or
+//! what it is to be told of the terminal passes [`STATES_LIMIT`]) has
 //! it dropped, and once it grants credit again it is attached afresh and sent a
 //! terminal reset ([`RESET`]) and the session's current screen, and streams on
 //! from there. Every other client's stream is its own, and gets every byte.
@@ -41,6 +42,12 @@ use crate::session::{Attachment, Session, SessionOutput, TermSize, position_step
 /// it before it is dropped: four times the credit a stream starts with.
 pub(super) const BEHIND_LIMIT: usize = 4 * DEFAULT_INITIAL_CREDIT as usize;
 
+/// How many sizes and answerers a client that follows a terminal may have
+/// waiting for the bytes before them: past that it has fallen behind. Each
+/// size is told in its place, since a terminal that skips one is laid out
+/// otherwise than the host's.
+pub(super) const STATES_LIMIT: usize = 64;
+
 /// What a client that fell behind is sent before the current screen: a full
 /// terminal reset (`ESC c`), so nothing of the screen it last drew is kept.
 pub(super) const RESET: &[u8] = b"\x1bc";
@@ -53,6 +60,9 @@ pub(super) enum Carried {
     /// A session's or plain terminal's screen and output.
     Terminal {
         session: Arc<Session>,
+        /// Which of the session's attachments feeds it
+        /// ([`Attachment::number`]).
+        attachment: u64,
         forward: JoinHandle<()>,
         /// The output held for the client was dropped: once it grants
         /// credit again it is sent the current screen.
@@ -88,10 +98,14 @@ impl Carried {
         }
     }
 
-    /// The session it is a terminal of.
-    pub fn session(&self) -> Option<&Arc<Session>> {
+    /// The session it is a terminal of, and by which attachment.
+    pub fn terminal(&self) -> Option<(&Arc<Session>, u64)> {
         match self {
-            Self::Terminal { session, .. } => Some(session),
+            Self::Terminal {
+                session,
+                attachment,
+                ..
+            } => Some((session, *attachment)),
             _ => None,
         }
     }

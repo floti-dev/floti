@@ -43,7 +43,7 @@ use floti_protocol::channels::sessions::{
     StartSessionRequest, TerminalFollow,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, ReadSetupStatus, WriteSettings};
-use floti_protocol::message::{TerminalFillKind, TerminalPosition};
+use floti_protocol::message::{StreamClose, TerminalFillKind, TerminalPosition};
 use floti_protocol::{BackendId, Bytes, Knowable, Message};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -3077,5 +3077,35 @@ async fn a_phone_that_follows_is_told_the_size_and_who_answers_and_takes_up_wher
         state.fill.map(|fill| fill.kind),
         Some(TerminalFillKind::Screen)
     );
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_the_latest_of_a_clients_streams_on_a_session_leaves_the_answering_to_another() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
+    let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
+    let session: SessionRecord = desk
+        .request::<SessionStart>(&start_request(&dirs.folder("a project")))
+        .await
+        .unwrap();
+    for stream in [1, 2] {
+        desk.follow(stream, session.id, TerminalFollow::default())
+            .await;
+        assert!(desk.next_state(stream).await.1.answers);
+    }
+    let mut phone = TestClient::connect_phone(&endpoint, TERMINAL).await;
+    phone.follow(1, session.id, TerminalFollow::default()).await;
+    assert!(!phone.next_state(1).await.1.answers);
+
+    // The older stream is still open, and is nobody's terminal any more.
+    desk.send(&Message::StreamClose(StreamClose {
+        stream: 2,
+        reason: None,
+    }))
+    .await;
+    assert!(phone.next_state(1).await.1.answers);
     host.stop(HostStopReason::Stop).await;
 }
