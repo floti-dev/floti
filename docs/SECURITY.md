@@ -155,6 +155,32 @@ together. The agent tools listener's token and origin rules are in
   after the user closes that sheet the plugin asks again only for a new tap. A
   secret typed on the phone goes to the host's secret store and nowhere else.
 
+## A session's page on a phone
+
+- A tap on a localhost link in a session or a terminal has the phone listen on
+  its own `127.0.0.1`, never on another address, and carry each connection to
+  the host as a `sessions:port` stream (`crates/mobile-core/src/ports.rs`). The
+  host's rule is the same as for a computer: only a port that a running
+  session's own processes listen on. There is one such port at a time.
+- It closes when the user closes the page, or is back in the app with no small
+  window of it, when the session ends or the host is removed, when the app's
+  process ends, and after ten minutes with no connection to it. After Home with
+  the page open, a connection the page keeps, as hot reload's, can hold it open
+  until the user is back in the app or the process ends.
+- While it is open any app on the phone can connect to it, as any program can
+  to a server on a computer's loopback.
+- The page opens in the phone's browser (a Custom Tab on Android, a
+  `SFSafariViewController` on an iPhone) and never in a WebView of the app's,
+  so its cookies and storage are the browser's. The app itself still allows no
+  unencrypted traffic of its own.
+- On Android the browser binds to a service of the app's while the page is in
+  sight or in a small window, which keeps the app's process running for that
+  time and shows no notification. Any app may bind to it, and it answers nothing:
+  one that does can keep the process, and the port of a small window that was
+  dismissed until the ten minutes are over, but never has the app count as in
+  front.
+- No port, address or content of a page is logged.
+
 ## Pictures on a phone
 
 - A picture that is sent is written anew from its pixels on the phone

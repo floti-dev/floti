@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.floti.localpage'
+version = '0.1.0'
+
+android {
+  namespace 'dev.floti.localpage'
+}
+
+dependencies {
+  implementation 'androidx.browser:browser:1.9.0'
+}

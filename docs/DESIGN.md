@@ -1921,6 +1921,10 @@ control is written; a component gets them through `makeStyles`.
   which goes behind the phone's own bar and stands on the keyboard while that is
   open. Alone in the app the terminal turns with the phone: on its side the keys
   are in one row, and the keyboard goes over them. A screen reader has its rows one by one.
+- **A localhost link** opens the page in the phone's browser over the app, its bar
+  in `surface`. Over 400 ms on its way, "Opening port 5173…" floats under the
+  header, and one line in its place for 5 seconds says why a page did not open:
+  "No session serves port 5173", "studio isn’t connected". A tap takes it away.
 - **The terminal's keys** are two rows of eight on that sheet, 48 to the touch,
   with no box at rest. The first is 1, 2, 3, y, n and esc in `fg`, which answer a
   prompt, and Enter, two columns wide in the strong fill. The second is the

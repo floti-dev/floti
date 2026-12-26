@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <queries>
+    <intent>
+      <action android:name="android.support.customtabs.action.CustomTabsService"/>
+    </intent>
+  </queries>
+  <application>
+    <!-- The browser binds to it, which is another app. It answers nothing. -->
+    <service android:name=".Held" android:exported="true"/>
+  </application>
+</manifest>

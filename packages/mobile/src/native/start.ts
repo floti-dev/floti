@@ -2,7 +2,7 @@ import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
 import type { Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
-import { addKey, dial, letGoTerminals, networkChanged } from './core'
+import { addKey, after, dial, letGoTerminals, networkChanged } from './core'
 import { notifying, pushSide } from './notifying'
 import { followPhone } from './phone'
 import { hostBook, lastStarts, sessionsCache } from './storage'
@@ -10,10 +10,8 @@ import { hostBook, lastStarts, sessionsCache } from './storage'
 const ports: Ports = {
   clock: {
     now: () => Date.now(),
-    after: (ms, ring) => {
-      const timer = setTimeout(ring, ms)
-      return () => clearTimeout(timer)
-    }
+    // A connection is also made again behind a session's page, where setTimeout stands still.
+    after
   },
   dial,
   addKey,

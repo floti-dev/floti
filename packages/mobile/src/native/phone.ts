@@ -1,19 +1,28 @@
 import { addNetworkStateListener, getIpAddressAsync, getNetworkStateAsync, type NetworkState } from 'expo-network'
 import { AppState } from 'react-native'
+import { localPage } from '../../modules/local-page/src'
 import type { Phone } from '../runtime/connection'
 import type { Network } from '../runtime/ports'
 
 /**
  * Tells of each change to the network the phone is on, and of the app coming to
- * the front or going behind. Answers the phone as it is once both are followed.
+ * the front or going behind. A page of a session's server is the app's own, so the
+ * app is in front while one is in sight. Answers the phone as it is once both are followed.
  */
 export async function followPhone(changed: (phone: Phone) => void): Promise<Phone> {
   let network: Network | null = null
   let reading = 0
+  let paged = false
   const tell = () => {
-    if (network) changed({ inFront: inFront(), network })
+    if (network) changed({ inFront: paged || inFront(), network })
+  }
+  const page = (shown: boolean) => {
+    paged = shown
+    tell()
   }
   AppState.addEventListener('change', tell)
+  localPage.addListener('shown', ({ shown }) => page(shown))
+  localPage.addListener('left', () => page(false))
   addNetworkStateListener((state) => {
     const read = ++reading
     void networkOf(state).then((now) => {
@@ -25,7 +34,7 @@ export async function followPhone(changed: (phone: Phone) => void): Promise<Phon
   const first = await networkOf(await getNetworkStateAsync())
   // A change told meanwhile is the newer.
   network ??= first
-  return { inFront: inFront(), network }
+  return { inFront: paged || inFront(), network }
 }
 
 /** `inactive` is the app under a system sheet, still in front. */

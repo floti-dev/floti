@@ -381,6 +381,8 @@ host up:
   and the phone's network and app state.
 - `modules/push` is Android's notifications, in Kotlin, and `src/notify` their
   switch.
+- `src/pages` and `modules/local-page` open a session's server in the phone's
+  browser.
 
 A connection that ends is made again at once if it had lasted, then after 1 s
 doubling to 30 s. Another network, or the app coming to the front, tries at
@@ -390,6 +392,23 @@ later, begins a new one beside it: the first good one is kept. What only the
 user can put right (a refused key, a changed host key, no floti there, versions
 that do not match) waits for the user. A changed host key is never accepted in
 the app: the host is removed and added again.
+
+A localhost link in a chat or a terminal opens the server on the host's
+computer. The core asks the host for that port of every running session at once,
+the one the link is in first, then its family, then the rest, and takes the
+first that listens (`ports.rs`). It then listens on the phone's `127.0.0.1`, at
+the same port number where that is free, and carries each connection as a
+`sessions:port` stream on the newest connection to the host, so an open page
+outlives a reconnect. It is in the core, as JavaScript's timers stop behind
+another app; the waits between a host's reconnects are the core's too
+(`wait.rs`). On Android the browser is a Custom Tab that binds to a service of
+the app's (`Held.kt`) while its page is in sight or in Chrome's small window: the
+process is not frozen. While the page is in sight, as the browser tells it, the
+app counts as in front, so a lost connection is made again. `src/pages` closes
+the port once the user has closed the page, or is back in the app with no small
+window of it, and when the session has ended or the host was removed; the core
+closes it by itself after ten minutes with no connection. Only the link's own
+port is carried.
 
 Notifications need nothing of Floti's to run. While the switch is on, the app
 tells every host, on each connection, the address the phone's push service gave

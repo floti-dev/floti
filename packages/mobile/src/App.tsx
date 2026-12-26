@@ -8,9 +8,12 @@ import { Details } from './components/Details'
 import { Text } from './components/Text'
 import { HostsProvider, useStore } from './hosts'
 import { appearance } from './native/appearance'
+import { startPages } from './native/pages'
 import { startPlugins } from './native/plugins'
 import { startHosts } from './native/start'
 import { Navigation } from './navigation'
+import { PagesProvider } from './pages'
+import type { Pages } from './pages/pages'
 import { PluginsProvider } from './plugins'
 import type { Plugins } from './plugins/plugins'
 import type { HostsRuntime } from './runtime/types'
@@ -18,7 +21,7 @@ import { space, ThemeProvider } from './theme'
 
 // The splash stays until the saved hosts are read, so no page is drawn twice.
 void SplashScreen.preventAutoHideAsync()
-const start = () => startHosts().then((hosts) => ({ hosts, plugins: startPlugins(hosts) }))
+const start = () => startHosts().then((hosts) => ({ hosts, plugins: startPlugins(hosts), pages: startPages(hosts) }))
 const starting = start()
 
 export function App() {
@@ -37,7 +40,7 @@ export function App() {
 }
 
 function Started() {
-  const [started, setStarted] = useState<{ hosts: HostsRuntime; plugins: Plugins } | null>(null)
+  const [started, setStarted] = useState<{ hosts: HostsRuntime; plugins: Plugins; pages: Pages } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
     let failed = false
@@ -60,7 +63,9 @@ function Started() {
   return (
     <HostsProvider hosts={started.hosts}>
       <PluginsProvider plugins={started.plugins}>
-        <Navigation />
+        <PagesProvider pages={started.pages}>
+          <Navigation />
+        </PagesProvider>
       </PluginsProvider>
     </HostsProvider>
   )

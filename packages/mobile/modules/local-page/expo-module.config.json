@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["dev.floti.localpage.LocalPageModule"]
+  },
+  "apple": {
+    "modules": ["LocalPageModule"]
+  }
+}
