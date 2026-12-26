@@ -174,25 +174,23 @@ function Table({ rows, selectable }: { rows: Extract<Block, { kind: 'table' }>['
   const { fontScale } = useWindowDimensions()
   const widths = useMemo(() => columnWidths(rows, fontScale), [rows, fontScale])
   return (
-    <View style={styles.table}>
-      <ScrollView horizontal nestedScrollEnabled>
-        <View>
-          {rows.map((row, index) => (
-            <View key={index} style={[styles.tableRow, index > 0 && styles.tableLine]}>
-              {widths.map((width, column) => (
-                <View key={column} style={[styles.cell, { width }]}>
-                  <Prose
-                    spans={row[column] ?? []}
-                    selectable={selectable}
-                    style={index === 0 ? styles.headText : styles.cellText}
-                  />
-                </View>
-              ))}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
-    </View>
+    <ScrollView horizontal nestedScrollEnabled>
+      <View>
+        {rows.map((row, index) => (
+          <View key={index} style={[styles.tableRow, index > 0 && styles.tableLine]}>
+            {widths.map((width, column) => (
+              <View key={column} style={[styles.cell, column === 0 ? [styles.firstCell, { width: width - CELL_EDGE }] : { width }]}>
+                <Prose
+                  spans={row[column] ?? []}
+                  selectable={selectable}
+                  style={index === 0 ? styles.headText : styles.cellText}
+                />
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
   )
 }
 
@@ -235,11 +233,11 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   codeBody: { paddingHorizontal: space.md, paddingTop: 2, paddingBottom: space.md },
   codeMore: { paddingTop: 0, paddingBottom: 10, paddingHorizontal: space.md },
   codeText: { fontSize: 13, lineHeight: 20, letterSpacing: -0.26 },
-  // Its first words stand where the text does.
-  table: { marginHorizontal: -CELL_EDGE },
   tableRow: { flexDirection: 'row' },
   tableLine: { borderTopWidth: 1, borderTopColor: colors.border },
   cell: { paddingHorizontal: CELL_EDGE, paddingVertical: 7 },
+  // Its words stand where the text over the table does.
+  firstCell: { paddingLeft: 0 },
   headText: { fontSize: 14, lineHeight: 20, fontWeight: 600 },
   cellText: { fontSize: 14, lineHeight: 20 }
 }))
