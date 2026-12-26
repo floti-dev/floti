@@ -457,7 +457,7 @@ export function terminalOf(host: HostRuntime, id: TerminalId, clock: Clock, core
   return terminal
 }
 
-/** Lets go the one kept of `id`, whose number the host has given to another terminal since. */
+/** Lets go of the one there is of `id`, whose number the host gave to another. */
 export function forgetTerminal(host: HostRuntime, id: TerminalId): void {
   const ofKind = terminals.get(host)?.[id.kind]
   ofKind?.get(id.id)?.leave()

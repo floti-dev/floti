@@ -53,10 +53,10 @@ interface TerminalProps {
   terminal: TerminalId
   /** Whether the session can be typed into now. */
   live: boolean
-  /** The host has it no more, which its stream may not have said. */
-  gone?: boolean
   /** Whether the user is looking at it, with no page over it. The session has the phone's size only then. */
   showing: boolean
+  /** The host has it no more, which its stream may never have said. It is as one that ended. */
+  gone?: boolean
   /** Who runs beside the session. */
   agents: Agents | null
   /** What writes a message in place of the keys, or null for a session that takes none. */
@@ -72,7 +72,7 @@ interface TerminalProps {
  * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
-export function Terminal({ host, terminal: { kind, id }, live, gone = false, showing, agents, messageBox, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
   const { bottom } = useSafeAreaInsets()

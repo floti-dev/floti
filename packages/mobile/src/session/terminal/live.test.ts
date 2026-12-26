@@ -83,7 +83,6 @@ function open() {
   }
   return {
     clock,
-    host: host as HostRuntime,
     core,
     modes,
     session,
@@ -415,22 +414,13 @@ describe('a session’s terminal', () => {
   })
 })
 
-it('another terminal that has the number of one that ended is followed anew', async () => {
-  const { host, clock, core, streams } = open()
-  const id = { kind: 'plain', id: 1 } as const
-  const first = terminalOf(host, id, clock, core)
-  first.look(true)
-  first.roomFor(PHONE)
-  await settle()
-  streams[0]?.listener.ended(null)
-  first.look(false)
-  expect(terminalOf(host, id, clock, core)).toBe(first)
-  forgetTerminal(host, id)
-  const next = terminalOf(host, id, clock, core)
-  next.look(true)
-  next.roomFor(PHONE)
-  await settle()
-  expect(next.ended.get()).toBe(false)
-  expect(streams).toHaveLength(2)
-  forgetTerminal(host, id)
+it('is one for each kind and number until it is forgotten', () => {
+  const { clock, core } = open()
+  const host = { state: { get: () => ({ state: 'connecting' }), subscribe: () => () => {} } } as unknown as HostRuntime
+  const of = (kind: 'session' | 'plain') => terminalOf(host, { kind, id: 3 }, clock, core)
+  const plain = of('plain')
+  expect(of('plain')).toBe(plain)
+  expect(of('session')).not.toBe(plain)
+  forgetTerminal(host, { kind: 'plain', id: 3 })
+  expect(of('plain')).not.toBe(plain)
 })

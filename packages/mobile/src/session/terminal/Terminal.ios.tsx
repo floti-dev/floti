@@ -46,10 +46,10 @@ interface TerminalProps {
   terminal: TerminalId
   /** Whether the session can be typed into now. */
   live: boolean
-  /** The host has it no more, which its stream may not have said. */
-  gone?: boolean
   /** Whether the user is looking at it, with no page over it. The session is followed, and has the phone's size, only then. */
   showing: boolean
+  /** The host has it no more, which its stream may never have said. It is as one that ended. */
+  gone?: boolean
   /** Who runs beside the session. */
   agents: Agents | null
   /** Told what screen there is to see, and with null when this goes away. */
@@ -61,7 +61,7 @@ interface TerminalProps {
  * double tap for its whole width, or laid out for the phone, over the keys a
  * prompt takes. The last screen stays while nobody looks at it.
  */
-export function Terminal({ host, terminal, live, gone = false, showing, agents, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal, live, showing, gone = false, agents, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
