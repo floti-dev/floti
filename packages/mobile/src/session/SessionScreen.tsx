@@ -215,8 +215,10 @@ interface NoConversationProps {
 
 /** In place of a chat there is none of, saying which of the reasons it is. */
 function NoConversation({ phase, online, live, ended, session, onTerminal }: NoConversationProps) {
+  const styles = useStyles()
   if (ended) return <Empty title="This session has ended" />
-  if (phase === 'loading') return online ? <Loading /> : null
+  // Its room stays, as the message box stands under it.
+  if (phase === 'loading') return online ? <Loading /> : <View style={styles.views} />
   if (phase === 'none') {
     return (
       <Empty title="Nothing said yet" detail={session?.folder} action={live && session && <StatusLine session={session} />} />
