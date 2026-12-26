@@ -510,7 +510,7 @@ function Panel({
       {/* A bare `h2`, not a flex row: a flex item does not wrap the way a block
           does, and the longest of these labels held a 300px docked pane wider
           than itself. */}
-      <h2 className="mb-2.5 text-label text-fg-muted">{title}</h2>
+      <h2 className="mb-2.5 text-heading text-fg">{title}</h2>
       {children}
     </section>
   )

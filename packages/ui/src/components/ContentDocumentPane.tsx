@@ -219,9 +219,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
 
       <div className="flex min-h-0 flex-1">
         {editing && (
-          // `pl-5` so the editor's left edge lines up with the rendered text
-          // beside it rather than sitting eight pixels inside it.
-          <div className="flex w-1/2 min-w-0 shrink-0 flex-col border-r border-border py-3 pr-3 pl-5">
+          <div className="flex w-1/2 min-w-0 shrink-0 flex-col border-r border-border p-3">
             <CodeEditor
               surface="content"
               path={file.path}
@@ -373,7 +371,7 @@ function Header({
   if (chips.length === 0 && broken === 0 && yamlError === null && !editing) return null
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5">
       {/* `type`, `date` and `tags` are this vault's own convention and are what
           a note is filed under; showing them as YAML would be showing the
           storage format of the one thing the reader wanted rendered. */}
@@ -518,7 +516,7 @@ function ArtifactFrame({
           title={consoleOpen ? "Hide preview log" : "Show preview log"}
           className={cn(
             FOOT_BUTTON,
-            counts.errors > 0 ? 'text-danger hover:text-danger' : counts.warnings > 0 && 'text-warn hover:text-warn'
+            counts.errors > 0 ? 'text-danger hover:text-danger aria-expanded:text-danger' : counts.warnings > 0 && 'text-warn hover:text-warn aria-expanded:text-warn'
           )}
         >
           {counts.errors > 0 && counts.warnings > 0

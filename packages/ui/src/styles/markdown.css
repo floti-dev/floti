@@ -221,12 +221,12 @@
  * markup the line contains - so an item with an `*emphasis*` and a `**bold**`
  * in it came out as four columns instead of one sentence.
  * ------------------------------------------------------------------------ */
-.markdown .contains-task-list {
+.markdown ul:has(> li > input[type='checkbox']) {
   padding-left: 1.55em;
   list-style: none !important;
 }
 
-.markdown .task-list-item input[type='checkbox'] {
+.markdown li > input[type='checkbox'] {
   width: 12px;
   height: 12px;
   margin: 0 0.45em 0 -1.55em;

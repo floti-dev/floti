@@ -876,7 +876,7 @@ export function BrowserPane({
       {finding && (
         <div
           data-browser-find
-          className="shrink-0 border-b border-border px-2 py-1"
+          className="shrink-0 px-2 pb-1"
         >
           <Search
             ref={findRef}
