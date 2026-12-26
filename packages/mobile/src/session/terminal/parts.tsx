@@ -28,7 +28,7 @@ export function useInFront(): boolean {
   return inFront
 }
 
-/** Says over a terminal that it closed, or its session ended: in its place where there is no screen of it, and at its foot otherwise. */
+/** Says over a terminal that its session ended, or its shell: in its place where there is no screen of it, and at its foot otherwise. */
 export function Ended({ kind, hasScreen }: { kind: TerminalId['kind']; hasScreen: boolean }) {
   const styles = useStyles()
   if (hasScreen) {
@@ -43,7 +43,7 @@ export function Ended({ kind, hasScreen }: { kind: TerminalId['kind']; hasScreen
   return (
     <View style={styles.none}>
       <Text size="strong" style={styles.centered}>
-        {kind === 'plain' ? 'This terminal has closed' : 'This session has ended'}
+        {kind === 'session' ? 'This session has ended' : 'This terminal has closed'}
       </Text>
     </View>
   )
