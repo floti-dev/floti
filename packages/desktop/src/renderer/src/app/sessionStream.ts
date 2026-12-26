@@ -1,5 +1,5 @@
 import { LOCAL_HOST_KEY } from '@floti/core/types'
-import { eachHostBridge } from './bridge'
+import { eachHostBridge, eachSessionGrid } from './bridge'
 
 /**
  * Output routing for hosted sessions, with a buffer in front of it.
@@ -16,46 +16,56 @@ import { eachHostBridge } from './bridge'
  * The alternative, buffering in the main process, needs a second channel for
  * "the pane is ready now" and puts renderer lifecycle in main's model.
  *
+ * The size a session's terminal has on its host comes the same way, ahead of
+ * the redraw made for it, and keeps its place in what is held.
+ *
  * A session is its host and its row id there: each host numbers its own, so
  * output is heard on each host's own bridge, from the moment that bridge is
  * made, and kept apart by host. This PC's host is `LOCAL_HOST_KEY`.
  */
 
-type Sink = (data: string) => void
+export interface SessionSink {
+  write: (data: string) => void
+  /** What is written next was made for a terminal of this size. */
+  grid: (cols: number, rows: number) => void
+}
 
-const sinks = new Map<string, Sink>()
-const pending = new Map<string, string[]>()
+const sinks = new Map<string, SessionSink>()
+const pending = new Map<string, Array<(sink: SessionSink) => void>>()
 
 /** One session's key across every host. */
 const keyOf = (host: string, id: number): string => `${host}\n${String(id)}`
 
+/** Hands `give` a session's sink now, or once it has one. */
+function pass(key: string, give: (sink: SessionSink) => void): void {
+  const sink = sinks.get(key)
+  if (sink) {
+    give(sink)
+    return
+  }
+  const buffered = pending.get(key)
+  if (buffered) buffered.push(give)
+  else pending.set(key, [give])
+}
+
 eachHostBridge((host, bridge) => {
-  bridge.on('session:data', ({ id, data }) => {
-    const key = keyOf(host, id)
-    const sink = sinks.get(key)
-    if (sink) {
-      sink(data)
-      return
-    }
-    const buffered = pending.get(key)
-    if (buffered) buffered.push(data)
-    else pending.set(key, [data])
-  })
+  bridge.on('session:data', ({ id, data }) => pass(keyOf(host, id), (sink) => sink.write(data)))
 })
+eachSessionGrid((host, id, { cols, rows }) => pass(keyOf(host, id), (sink) => sink.grid(cols, rows)))
 
 /**
  * Routes a session's output to `sink`, replaying anything that arrived first.
  * Returns the detach function; detaching does not resume buffering, because a
  * pane that has gone away is not coming back.
  */
-export function attachSessionSink(id: number, sink: Sink, host: string = LOCAL_HOST_KEY): () => void {
+export function attachSessionSink(id: number, sink: SessionSink, host: string = LOCAL_HOST_KEY): () => void {
   const key = keyOf(host, id)
   sinks.set(key, sink)
 
   const buffered = pending.get(key)
   if (buffered) {
     pending.delete(key)
-    for (const chunk of buffered) sink(chunk)
+    for (const give of buffered) give(sink)
   }
 
   return () => {

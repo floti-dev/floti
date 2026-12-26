@@ -208,6 +208,18 @@ export const hostSessionTabs = {
   }
 }
 
+type GridListener = (host: string, id: number, grid: { cols: number; rows: number }) => void
+const gridListeners = new Set<GridListener>()
+
+export const eachSessionGrid = (listener: GridListener): void => {
+  gridListeners.add(listener)
+}
+
+/** A host saying the size a session's terminal has there, as it does ahead of each redraw. */
+export const tellSessionGrid = (id: number, cols: number, rows: number, host: string = LOCAL_HOST_KEY): void => {
+  for (const listener of gridListeners) listener(host, id, { cols, rows })
+}
+
 const CONNECTED: HostState = { lost: null, restarting: false, reconnects: 0 }
 
 /** The window's host, as `bridge.ts` reports it: connected, never lost, unless a test says otherwise. */

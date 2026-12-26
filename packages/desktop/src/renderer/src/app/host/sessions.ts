@@ -25,7 +25,7 @@ import {
   sessionFromHost
 } from '../../../../shared/host/records'
 import { createHostResources } from '../../../../shared/host/resources'
-import { createTerminalStreams } from '../../../../shared/host/streams'
+import { createTerminalStreams, type TerminalGrid } from '../../../../shared/host/streams'
 import { USED_EVERY_MS, type DesktopBridge, type SessionConfirmRequest, type StartSessionRequest } from '../../../../shared/ipc'
 import { createLocalEvents } from './events'
 import { forAction, type HostReach } from './history'
@@ -113,6 +113,12 @@ export type SessionsAdapters = HostAdapter[] & {
   /** A tab closed with its session kept running: its terminal is no longer carried. */
   release(id: number): void
   /**
+   * Calls `listener` with the size a carried session's terminal has on the
+   * host, each time its stream starts and before the redraw that is made for
+   * that size arrives as `session:data`. Returns the stop.
+   */
+  onGrid(listener: (id: number, grid: TerminalGrid) => void): () => void
+  /**
    * Watches session `id` on a stream of its own that opens `watch`-only: the
    * host sends its screen as it is and then its live output, and takes no keys
    * and no size from it, so the child is neither typed into nor resized. For a
@@ -173,9 +179,15 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     void host().catch(() => undefined)
   })
   let shellStreamClosed: (id: number, reason: string | null, connectionEnded: boolean) => void = () => undefined
+  const gridListeners = new Set<(id: number, grid: TerminalGrid) => void>()
   const streams = createTerminalStreams({
     connection: () => current,
     deliver: (channel, id, data) => events.tell(channel, { id, data }),
+    grid: (connection, channel, id) =>
+      channel === 'session:data' ? connection.request('session:size', { id }) : null,
+    sized: (_channel, id, grid) => {
+      for (const listener of gridListeners) listener(id, grid)
+    },
     closed: (channel, id, reason, connectionEnded) => {
       if (channel === 'pterm:data') shellStreamClosed(id, reason, connectionEnded)
     },
@@ -752,6 +764,10 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       }
     },
     release,
+    onGrid: (listener: (id: number, grid: TerminalGrid) => void) => {
+      gridListeners.add(listener)
+      return () => gridListeners.delete(listener)
+    },
     peek: (id: number, handlers: PeekHandlers) => {
       const connection = current
       if (connection === null) {

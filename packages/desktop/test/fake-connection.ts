@@ -90,6 +90,8 @@ export class FakeConnection {
   /** A connection whose host accepted `capabilities`, on protocol `protocol`. */
   constructor(capabilities: Capability[] = ['terminal'], protocol = { major: 0, minor: 0 }) {
     this.welcome = { protocol, hostVersion: 'test', capabilities, backends: [] }
+    // Asked for with every session's stream.
+    this.answer('session:size', () => ({ cols: 100, rows: 30 }))
   }
 
   readonly sent: SentRequest[] = []

@@ -99,6 +99,8 @@ export function mountTerminal(
     {
       // Corrected by the fit below before the first frame; the pty was opened
       // at whatever `estimateGrid` guessed and takes the real size from here.
+      // Behind another tab there is nothing to fit to, and the terminal takes
+      // the size the host says its program draws for (`drawnAt`).
       cols: 100,
       rows: 30,
       fit: true,
@@ -121,7 +123,7 @@ export function mountTerminal(
     id,
     host,
     element,
-    detach: attachSessionSink(id, (data) => host.term.write(data), on)
+    detach: attachSessionSink(id, { write: (data) => host.term.write(data), grid: host.drawnAt }, on)
   })
   return host
 }
