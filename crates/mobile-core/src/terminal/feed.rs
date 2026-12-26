@@ -133,7 +133,9 @@ fn follow_into(
         tell: Teller::new(listener),
         connection: connection.clone(),
     };
-    RUNTIME.spawn(feed.serve(incoming, started));
+    // From here on, as it may be let go before the feed runs.
+    let gone = terminal.gone();
+    RUNTIME.spawn(feed.serve(incoming, started, gone));
     Arc::new(TerminalStream {
         stream: Stream::of(number, connection),
         terminal: Arc::downgrade(terminal),
@@ -151,11 +153,15 @@ struct Feed {
 }
 
 impl Feed {
-    async fn serve(self, mut incoming: Receiver<Incoming>, mut start: watch::Receiver<Start>) {
-        let mut gone = self.terminal.gone();
+    async fn serve(
+        self,
+        mut incoming: Receiver<Incoming>,
+        mut start: watch::Receiver<Start>,
+        mut gone: watch::Receiver<u64>,
+    ) {
         let started = start.wait_for(|start| *start != Start::Waits);
         let begins = tokio::select! {
-            _ = gone.wait_for(|gone| *gone) => return self.let_go(),
+            _ = gone.changed() => return self.let_go(),
             started = started => started.is_ok_and(|start| *start == Start::Sized),
         };
         if !begins {
@@ -164,7 +170,7 @@ impl Feed {
         loop {
             let due = self.terminal.due();
             let next = tokio::select! {
-                _ = gone.wait_for(|gone| *gone) => return self.let_go(),
+                _ = gone.changed() => return self.let_go(),
                 next = incoming.next() => next,
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                     self.shown(self.terminal.settle(self.feeder));
@@ -291,8 +297,8 @@ mod tests {
         sender.put(Incoming::Data(b"\x1bclast\x1b7".to_vec()));
         sender.put(Incoming::Ended(StreamEnd::ConnectionClosed));
         drop(terminal);
-        // It fails once the terminal is dropped, and never comes true before.
-        let dropped = gone.wait_for(|gone| *gone);
+        // It fails once the terminal is dropped, and never changes before.
+        let dropped = gone.changed();
         let dropped = tokio::time::timeout(Duration::from_secs(30), dropped).await;
         assert!(dropped.expect("the terminal is still held").is_err());
         // What the app does with it still is nothing.

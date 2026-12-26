@@ -49,7 +49,9 @@ floti_terminal_view *floti_terminal_open(const char *host, uint32_t kind, uint64
 ///  84  u32 cursor_colour
 ///  88  u32 text          how many UTF-16 units follow the cells
 ///  92  u32 shown         0 without a screen: the frame is this head alone
-///  96  rows of 16 bytes: u64 hash, u32 flags (1 no such line, 2 wrapped), u32 0
+///  96  i64 stood        the line last given to floti_terminal_stand, as it is
+///                       numbered now, or INT64_MIN when there is no knowing
+/// 104  rows of 16 bytes: u64 hash, u32 flags (1 no such line, 2 wrapped), u32 0
 ///      cells of 20 bytes, cols for each row:
 ///        u32 code        a character, or where its text starts, in units
 ///        u32 front, u32 back, u32 line
@@ -59,6 +61,12 @@ floti_terminal_view *floti_terminal_open(const char *host, uint32_t kind, uint64
 ///        u16 len         of its text, in units
 ///      u16 units
 size_t floti_terminal_read(floti_terminal_view *view, int64_t top, uint32_t rows, uint8_t *into, size_t room);
+
+/// Says that the view is scrolled up with `line` at its top, in the numbers of
+/// `epoch`, so that it can go on there once the lines are numbered anew. An
+/// `epoch` of 0 is a view that goes with the end. It holds until it is said
+/// again, after the view is closed too.
+void floti_terminal_stand(floti_terminal_view *view, uint64_t epoch, int64_t line);
 
 /// Closes a view. It is not used again.
 void floti_terminal_close(floti_terminal_view *view);

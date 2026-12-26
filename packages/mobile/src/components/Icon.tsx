@@ -198,6 +198,20 @@ const GLYPHS = {
       <Circle cx="8" cy="10.9" r="0.6" fill={color} stroke="none" />
     </>
   ),
+  arrows: () => (
+    <>
+      <Path d="M6 4.25 8 2.25l2 2" />
+      <Path d="M6 11.75l2 2 2-2" />
+      <Path d="M4.25 6l-2 2 2 2" />
+      <Path d="M11.75 6l2 2-2 2" />
+    </>
+  ),
+  up: () => (
+    <>
+      <Path d="M8 13V3.5" />
+      <Path d="M4 7.25 8 3.25l4 4" />
+    </>
+  ),
   down: () => (
     <>
       <Path d="M8 3v9.5" />

@@ -1,16 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
-import { AppState, View } from 'react-native'
-import { TerminalView } from '../../../modules/terminal/src'
+import * as Clipboard from 'expo-clipboard'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { AppState, BackHandler, View } from 'react-native'
+import { useKeyboardHandler, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
+import Animated, { useAnimatedProps, useAnimatedStyle } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
+import { TerminalView, type TerminalViewRef, type TypedStroke } from '../../../modules/terminal/src'
 import { useStore } from '../../hosts'
 import { terminalTextSize } from '../../native/storage'
-import { coreTerminal } from '../../native/terminals'
 import type { HostRuntime } from '../../runtime/types'
 import { makeStyles } from '../../theme'
 import { clock } from '../clock'
-import { KeysRow } from './KeysRow'
-import { leaveTerminals, returnToTerminals, terminalOf } from './live'
-import { Ended, GROUND, keepFit, readFit, useInFront } from './parts'
+import { BAR_HEIGHT, KeyBar } from './KeyBar'
+import { leaveTerminals, returnToTerminals } from './live'
+import { Modifiers } from './modifiers'
+import { terminalOfSession } from './ofSession'
+import { Ended, GROUND, useInFront } from './parts'
 import type { Held } from './size'
+import { isNamedKey, type Stroke } from './strokes'
+import { autocorrects, readTyping } from './typing'
 
 /** The size to read at until the user chose one, in dp. */
 const TEXT_SIZE = 12.5
@@ -33,6 +41,8 @@ AppState.addEventListener('change', (state) => {
   else if (state === 'active') returnToTerminals()
 })
 
+const Sliding = Animated.createAnimatedComponent(TerminalView)
+
 interface TerminalProps {
   host: HostRuntime
   sessionId: number
@@ -40,39 +50,48 @@ interface TerminalProps {
   live: boolean
   /** Whether the user is looking at it, with no page over it. The session has the phone's size only then. */
   showing: boolean
+  /** What writes a message in place of the keys, or null for a session that takes none. */
+  messageBox: ((onClose: () => void) => ReactNode) | null
   /** Told what screen there is to see, and with null when this goes away. */
   onHeld: (held: Held | null) => void
 }
 
 /**
  * A session's terminal, drawn by the phone itself: its text at a size to read,
- * to drag, and to pinch or double tap for its whole width, or laid out for the
- * phone, over the keys a prompt takes. The core keeps it when this goes away.
+ * to drag, and to pinch or double tap for its whole width. A tap opens the
+ * keyboard, which slides it up under the keys. The core keeps it when this goes
+ * away.
  */
-export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalProps) {
+export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
+  const { bottom } = useSafeAreaInsets()
   const shown = useMemo(() => ({ host: host.id, kind: 'session', id: sessionId }) as const, [host, sessionId])
-  const terminal = terminalOf(host, sessionId, clock, coreTerminal(host.id, shown))
+  const terminal = terminalOfSession(host, sessionId)
   const ended = useStore(terminal.ended)
   const held = useStore(terminal.held)
   const fits = useStore(terminal.fits)
-  const canFit = useStore(terminal.canFit)
+  const corrects = useStore(autocorrects)
+  const view = useRef<TerminalViewRef>(null)
+  const [modifiers] = useState(() => new Modifiers(clock))
   /** The text's size, once what the user chose is known. */
   const [size, setSize] = useState<number | null>(null)
+  const [writes, setWrites] = useState(false)
+  const canType = live && !ended
+  const boxed = writes && canType && messageBox !== null
   const looking = showing && inFront && size !== null
+  const { lifted, sliding, rests, onBox } = useKeyboardOver(boxed, bottom)
 
   useEffect(() => {
     let gone = false
-    void Promise.all([readFit(), readTextSize()]).then(([fit, size]) => {
-      if (gone) return
-      terminal.fit(fit)
-      setSize(size)
+    readTyping()
+    void readTextSize().then((size) => {
+      if (!gone) setSize(size)
     })
     return () => {
       gone = true
     }
-  }, [terminal])
+  }, [])
   useEffect(() => onHeld(held), [held, onHeld])
   useEffect(() => () => onHeld(null), [onHeld])
   useEffect(() => {
@@ -80,41 +99,124 @@ export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalPro
     terminal.look(true)
     return () => terminal.look(false)
   }, [looking, terminal])
+  useEffect(() => {
+    if (!boxed || !showing) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setWrites(false)
+      return true
+    })
+    return () => back.remove()
+  }, [boxed, showing])
+
+  /** Types what the keyboard gave, or a key of the bar, with what the bar holds down. */
+  const type = (stroke: Stroke, byBar: boolean) => {
+    if (!canType) return
+    const down = modifiers.take()
+    terminal.type({
+      ...stroke,
+      ctrl: (stroke.ctrl ?? false) || (down.ctrl ?? false),
+      alt: (stroke.alt ?? false) || (down.alt ?? false),
+      shift: (stroke.shift ?? false) || (down.shift ?? false)
+    })
+    // The keyboard does not know of it, or knows it as a letter.
+    if (byBar || down.ctrl || down.alt || down.shift) forget()
+  }
+  const forget = () => void view.current?.forget().catch(() => {})
+  const typed = ({ key, text, times, ctrl, alt, shift }: TypedStroke) => {
+    const held = { ctrl, alt, shift }
+    if (text !== '') type({ text, ...held }, false)
+    else if (isNamedKey(key)) type({ key, times, ...held }, false)
+  }
+  const paste = () => {
+    if (!canType) return
+    Clipboard.getStringAsync().then(
+      (text) => {
+        terminal.paste(text)
+        forget()
+      },
+      (error: unknown) => console.warn('Failed pasting:', error)
+    )
+  }
 
   return (
     <View style={styles.terminal}>
-      <View style={styles.ground}>
+      <View style={[styles.ground, { marginBottom: BAR_HEIGHT + bottom }]}>
         {size !== null && (
-          <TerminalView
+          <Sliding
+            ref={view}
             terminal={shown}
             showing={looking}
+            types={canType}
+            corrects={corrects}
             fits={fits}
             textSize={size}
+            rests={rests}
+            animatedProps={sliding}
             onRoom={({ nativeEvent: { cols, rows } }) => terminal.roomFor({ cols, rows })}
             onTextSize={({ nativeEvent }) => {
               setSize(nativeEvent.size)
               keepTextSize(nativeEvent.size)
             }}
+            onTyped={({ nativeEvent }) => typed(nativeEvent)}
+            onPaste={paste}
             style={styles.terminal}
           />
         )}
         {ended && <Ended hasScreen={held !== null} />}
       </View>
-      <KeysRow
-        live={live && !ended}
-        fits={fits}
-        canFit={canFit}
-        onFit={(on) => {
-          keepFit(on)
-          terminal.fit(on)
-        }}
-        onKey={(key) => terminal.press(key)}
-      />
+      <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onBox(nativeEvent.layout.height)}>
+        {boxed ? (
+          messageBox(() => setWrites(false))
+        ) : (
+          <KeyBar
+            live={canType}
+            modifiers={modifiers}
+            onStroke={(stroke) => type(stroke, true)}
+            onPaste={paste}
+            onMessage={messageBox && (() => setWrites(true))}
+          />
+        )}
+      </Animated.View>
     </View>
   )
 }
 
+/**
+ * What the keyboard does to the terminal: the keys go up with it, and as much
+ * of the terminal is covered. `rests` is how much of it is once nothing moves,
+ * which a full-screen program is resized for. The message box stands on the
+ * keyboard by itself, and is as much higher than the keys as it is.
+ */
+function useKeyboardOver(boxed: boolean, bottom: number) {
+  const { height } = useReanimatedKeyboardAnimation()
+  const [keyboard, setKeyboard] = useState(0)
+  const [box, setBox] = useState(0)
+  useKeyboardHandler(
+    {
+      onEnd: (event) => {
+        'worklet'
+        scheduleOnRN(setKeyboard, event.height)
+      }
+    },
+    []
+  )
+  const overBox = Math.max(0, box - BAR_HEIGHT - bottom)
+  const lifted = useAnimatedStyle(() => ({
+    transform: [{ translateY: boxed ? 0 : -Math.max(0, -height.value - bottom) }]
+  }))
+  const sliding = useAnimatedProps(() => ({
+    covered: boxed ? overBox : Math.max(0, -height.value - bottom)
+  }))
+  return {
+    lifted,
+    sliding,
+    rests: boxed ? overBox : Math.max(0, keyboard - bottom),
+    onBox: (height: number) => setBox(height)
+  }
+}
+
 const useStyles = makeStyles(() => ({
   terminal: { flex: 1 },
-  ground: { flex: 1, backgroundColor: GROUND }
+  ground: { flex: 1, backgroundColor: GROUND },
+  foot: { position: 'absolute', left: 0, right: 0, bottom: 0 }
 }))

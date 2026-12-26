@@ -494,7 +494,10 @@ test('a new name keeps the connection and a new address makes another, held to t
   await world.link.succeed()
   await hosts.change(HOST.id, 'attic', HOST.address)
   expect(world.links).toHaveLength(1)
+  expect(world.letGo).toEqual([])
   await hosts.change(HOST.id, 'attic', { ...HOST.address, port: 2222 })
+  // What it showed may be another computer's.
+  expect(world.letGo).toEqual([HOST.id])
   expect(world.links[0]?.closed).toBe(true)
   expect(world.link.host.address?.port).toBe(2222)
   expect(world.link.known).toEqual(KNOWN)

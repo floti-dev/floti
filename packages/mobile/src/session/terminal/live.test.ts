@@ -13,7 +13,7 @@ function open() {
   const streams: { listener: TerminalListener; sizes: Grid[]; written: number[]; closed: boolean }[] = []
   /** What the host was asked, and what opened and closed, in order. */
   const told: string[] = []
-  const core = { isHeld: vi.fn(() => true), wantsArrows: () => false }
+  const core = { isHeld: vi.fn(() => true), modes: () => ({ applicationArrows: false, bracketedPaste: true }) }
   const session = { size: { cols: 100, rows: 30 } as Grid, refuses: null as Error | null }
   /** While it is there, sizes are asked for and not answered. */
   let holding: Promise<void> | null = null
@@ -103,21 +103,31 @@ describe('a session’s terminal', () => {
 
   it('takes the first key without opening again, once the session has the phone’s size', async () => {
     const { session, streams, stream, terminal, told } = await shown()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     expect(stream().sizes.at(-1)).toEqual(PHONE)
     expect(stream().written).toEqual([])
     await settle()
     expect(session.size).toEqual(PHONE)
     expect(terminal.fits.get()).toBe(true)
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     expect(stream().written).toEqual([...ENTER, ...ENTER])
     expect(streams).toHaveLength(1)
     expect(told).toEqual(['open', 'session:takeSize'])
   })
 
+  it('types keys, words and what is pasted in the order they came', async () => {
+    const { stream, terminal } = await shown()
+    terminal.type({ text: 'é' })
+    terminal.type({ key: 'left', times: 2 })
+    terminal.paste('a\nb')
+    terminal.paste('')
+    await settle()
+    expect(new TextDecoder().decode(new Uint8Array(stream().written))).toBe('é\x1b[D\x1b[D\x1b[200~a\rb\x1b[201~')
+  })
+
   it('gives the size back when it is left, and is there again behind its last screen', async () => {
     const { stream, streams, terminal, told } = await shown()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     await settle()
     terminal.look(false)
     await settle()
@@ -125,6 +135,11 @@ describe('a session’s terminal', () => {
     expect(streams[0]?.closed).toBe(true)
     expect(stream().sizes).toEqual([{ cols: 100, rows: 30 }])
     expect(terminal.held.get()).not.toBeNull()
+    // It was typed in from here last, so it is the phone's again.
+    terminal.look(true)
+    await settle()
+    expect(told.slice(5)).toEqual(['session:takeSize'])
+    expect(stream().sizes.at(-1)).toEqual(PHONE)
   })
 
   it('is laid out for the phone before it is read, when the user wants that', async () => {
@@ -145,7 +160,7 @@ describe('a session’s terminal', () => {
   it('types at the session’s size on a host that cannot change it', async () => {
     const { session, stream, terminal } = await shown()
     session.refuses = new RequestFailed('refused', 'unknownChannel', 'no such channel')
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     await settle()
     expect([terminal.canFit.get(), terminal.fits.get()]).toEqual([false, false])
     expect(stream().written).toEqual(ENTER)
@@ -154,7 +169,7 @@ describe('a session’s terminal', () => {
 
   it('begins again at the size it has once someone typed at the computer', async () => {
     const { clock, session, stream, streams, terminal } = await shown()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     await settle()
     session.size = { cols: 140, rows: 50 }
     void stream().listener.wrote()
@@ -178,7 +193,7 @@ describe('a session’s terminal', () => {
 
   it('follows nothing in the background, and goes on where it was', async () => {
     const { clock, stream, streams, terminal, told } = await shown()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     void stream().listener.wrote()
     await settle()
     const left = clock.now()
@@ -197,7 +212,7 @@ describe('a session’s terminal', () => {
 
   it('takes the size on the next connection before it reads, and waits there until it is looked at', async () => {
     const { connect, disconnect, streams, terminal, told } = await shown()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     await settle()
     disconnect()
     connect()
@@ -218,7 +233,7 @@ describe('a session’s terminal', () => {
   it('keeps no key for a connection that comes later', async () => {
     const { connect, disconnect, stream, terminal } = await shown()
     disconnect()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     connect()
     await settle()
     expect(stream().written).toEqual([])
@@ -227,10 +242,10 @@ describe('a session’s terminal', () => {
   it('sends no key on another connection than it was pressed for', async () => {
     const { connect, disconnect, hold, streams, terminal } = await shown()
     const answer = hold()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     disconnect()
     connect()
-    terminal.press('escape')
+    terminal.type({ key: 'escape' })
     answer()
     await settle()
     expect(streams.flatMap(({ written }) => written)).toEqual([27])
@@ -260,7 +275,7 @@ describe('a session’s terminal', () => {
     await settle()
     expect(terminal.ended.get()).toBe(true)
     expect(terminal.held.get()).not.toBeNull()
-    terminal.press('enter')
+    terminal.type({ key: 'enter' })
     terminal.fit(true)
     await settle()
     expect(streams).toHaveLength(1)

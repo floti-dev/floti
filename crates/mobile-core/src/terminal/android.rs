@@ -67,6 +67,25 @@ pub fn read<'local>(
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// Says where a view stands, as `floti_terminal_stand` does.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn stand<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    view: jlong,
+    epoch: jlong,
+    line: jlong,
+) {
+    env.with_env(|_env| -> JniResult<()> {
+        // SAFETY: Kotlin's view is open and on its one thread.
+        if let Some(view) = unsafe { (view as *const View).as_ref() } {
+            view.stand(epoch.cast_unsigned(), line);
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// Closes a view. Its number means nothing after.
 #[jni_mangle("dev.floti.terminal.Core")]
 pub fn close<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, view: jlong) {

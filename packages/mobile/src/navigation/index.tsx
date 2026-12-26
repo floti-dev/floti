@@ -23,6 +23,7 @@ import { RouteOffSheet } from '../screens/RouteOffSheet'
 import { SessionMenuSheet } from '../screens/SessionMenuSheet'
 import { SessionsScreen } from '../screens/SessionsScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
+import { TerminalKeysSheet } from '../screens/TerminalKeysSheet'
 import { WelcomeScreen } from '../screens/WelcomeScreen'
 import { SessionScreen } from '../session/SessionScreen'
 import { motion, radius, type Theme, useReducedMotion, useTheme } from '../theme'
@@ -99,6 +100,7 @@ export function Navigation() {
         <Stack.Screen name="RouteOff" component={RouteOffSheet} options={sheet} />
         <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet} />
         <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
+        <Stack.Screen name="TerminalKeys" component={TerminalKeysSheet} options={sheet} />
         <Stack.Screen name="AddPictures" component={AddPicturesSheet} options={sheet} />
         <Stack.Screen name="Pictures" component={PicturesScreen} options={{ animation: reducedMotion ? 'none' : 'fade' }} />
       </Stack.Navigator>

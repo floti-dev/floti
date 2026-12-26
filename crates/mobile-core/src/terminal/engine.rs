@@ -141,7 +141,7 @@ impl Engine {
         self.epoch = next_epoch();
     }
 
-    fn alternate(&self) -> bool {
+    pub fn alternate(&self) -> bool {
         self.term.mode().contains(TermMode::ALT_SCREEN)
     }
 

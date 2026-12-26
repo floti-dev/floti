@@ -4,13 +4,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RenderNode
 import android.os.Build
 import android.view.GestureDetector
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.widget.EdgeEffect
 import android.widget.OverScroller
 import androidx.annotation.RequiresApi
@@ -50,12 +54,15 @@ private const val PLACES = 32
 /**
  * One of the core's terminals. It reads the rows in view, keeps each as drawn,
  * and draws one again only when it looks different, so that a scroll moves what
- * is there. The keyboard, selecting text and a program's own wheel are to come.
+ * is there. What is typed goes to the app, which knows the session. Selecting
+ * text and a program's own wheel are to come.
  */
 @SuppressLint("ViewConstructor")
 class TerminalView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onRoom by EventDispatcher()
   private val onTextSize by EventDispatcher()
+  private val onTyped by EventDispatcher()
+  private val onPaste by EventDispatcher<Unit>()
 
   private val density = resources.displayMetrics.density
   private val edge = (EDGE * density).roundToInt()
@@ -64,6 +71,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private val place = Place()
   private val rows: Rows? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Rows(painter) else null
   private val cursor = Paint()
+
+  internal val keyboard = Keyboard(this, ::typed) { onPaste(Unit) }
 
   private var terminal: Terminal? = null
   private var view = 0L
@@ -81,7 +90,31 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   var showing = false
     set(value) {
       field = value
-      if (value) invalidate() else stop()
+      if (value) {
+        invalidate()
+      } else {
+        stop()
+        keyboard.close()
+      }
+    }
+
+  /** Whether it can be typed into. */
+  var types = false
+    set(value) {
+      field = value
+      if (!value) keyboard.close()
+    }
+
+  /** How much of its foot is covered, in pixels, by the keyboard and the keys on it. */
+  private var covered = 0
+
+  /** How much is once nothing moves, in dp. */
+  var rests = 0f
+    set(value) {
+      field = value
+      tellRoom()
+      // Whether it is typed in is seen on the cursor.
+      invalidate()
     }
 
   var fits = false
@@ -93,6 +126,10 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   init {
     setWillNotDraw(false)
+    isFocusable = true
+    isFocusableInTouchMode = true
+    // Its own cursor says that it is typed in.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
     contentDescription = "Terminal"
     place.cells(cell.width.toDouble(), cell.height.toDouble(), 0.0, 0.0)
   }
@@ -139,6 +176,17 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private val roomWide get() = width - 2 * edge
   private val roomHigh get() = height - 2 * edge
 
+  /** The room over what covers its foot. */
+  private fun fill() = place.room(roomWide, roomHigh - covered)
+
+  fun cover(foot: Float) {
+    val now = (foot * density).roundToInt()
+    if (now == covered) return
+    covered = now
+    fill()
+    invalidate()
+  }
+
   /** The text size, in dp, at which the whole width is in view. */
   private fun wholeSize(): Float {
     val cols = frame.lines?.cols ?: return read
@@ -160,14 +208,16 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
-    place.room(roomWide, roomHigh)
+    fill()
     resize()
     tellRoom()
   }
 
   private fun tellRoom() {
     val at = painter.cell(read * density)
-    val room = (roomWide / at.width).toInt() to roomHigh / at.height
+    // A program on the main screen keeps its size and slides. One that fills the screen would have its foot hidden.
+    val foot = if (frame.lines?.alternate == true) (rests * density).roundToInt() else 0
+    val room = (roomWide / at.width).toInt() to (roomHigh - foot) / at.height
     painter.cell(cell.text)
     if (room == toldRoom || room.first < 2 || room.second < 1) return
     toldRoom = room
@@ -189,6 +239,10 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       val lines = frame.lines ?: return
       val cols = lines.cols
       place.show(lines, isHeld)
+      if (lines.alternate != wasAlternate) {
+        wasAlternate = lines.alternate
+        tellRoom()
+      }
       if (cols != laidFor) {
         laidFor = cols
         rows?.forget()
@@ -199,6 +253,19 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   /** The columns the rows were last drawn with. */
   private var laidFor = 0
+  private var wasAlternate = false
+
+  /** Where the core was last told that it stands. */
+  private var toldPlace: Pair<Long, Long>? = null
+
+  /** Tells the core what is at the top, which finds it again once the lines are numbered anew. */
+  private fun tellPlace(lines: Lines) {
+    if (view == 0L || lines.alternate) return
+    val now = place.stands()?.let { lines.epoch to it } ?: (0L to 0L)
+    if (now == toldPlace) return
+    toldPlace = now
+    Core.stand(view, now.first, now.second)
+  }
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
@@ -207,6 +274,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     canvas.clipRect(0, 0, width, height)
     canvas.drawColor(if (frame.ground == 0) GROUND else frame.ground)
     val lines = frame.lines ?: return
+    tellPlace(lines)
     val top = edge - place.y.roundToLong()
     val left = (edge - place.x.roundToInt()).toFloat()
     val (from, to) = place.from() to place.to()
@@ -226,14 +294,27 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     drawEdges(canvas)
   }
 
-  /** Hollow, as a terminal's is that no key is typed in. */
+  /** Hollow in a terminal that no key is typed in. What the keyboard composes stands at it. */
   private fun drawCursor(canvas: Canvas, top: Long) {
+    val typedIn = keyboard.isOn()
+    val composing = if (typedIn) keyboard.line.composing else ""
+    if (composing.isNotEmpty()) {
+      painter.composing(canvas, composing, frame, (top + frame.cursorLine * cell.height).toFloat(), cell)
+      return
+    }
     if (frame.cursorShape == 0) return
     val y = (top + frame.cursorLine * cell.height).toFloat()
     val (from, to) = cell.left(frame.cursorCol).toFloat() to cell.left(frame.cursorCol + 1).toFloat()
     val bottom = y + cell.height
     val thin = max(1f, density)
     cursor.color = frame.cursorColour
+    if (frame.cursorShape == 1 && typedIn) {
+      canvas.save()
+      canvas.translate(0f, y)
+      painter.under(canvas, frame, cell, cursor)
+      canvas.restore()
+      return
+    }
     if (frame.cursorShape == 1) {
       canvas.drawRect(from, y, to, y + thin, cursor)
       canvas.drawRect(from, y + thin, from + thin, bottom - thin, cursor)
@@ -241,6 +322,51 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     }
     if (frame.cursorShape == 3) canvas.drawRect(from, y, from + thin, bottom, cursor)
     else canvas.drawRect(from, bottom - thin, to, bottom, cursor)
+  }
+
+  // ---- typing
+
+  override fun onCheckIsTextEditor() = types
+
+  override fun onCreateInputConnection(info: EditorInfo): InputConnection? = if (types) keyboard.connect(info) else null
+
+  override fun onKeyDown(code: Int, event: KeyEvent): Boolean =
+    (types && keyboard.down(event)) || super.onKeyDown(code, event)
+
+  override fun onKeyUp(code: Int, event: KeyEvent): Boolean =
+    (types && keyboard.isOurs(event)) || super.onKeyUp(code, event)
+
+  override fun onFocusChanged(gains: Boolean, direction: Int, from: Rect?) {
+    super.onFocusChanged(gains, direction, from)
+    invalidate()
+  }
+
+  private fun typed(stroke: Stroke) {
+    toEnd()
+    onTyped(
+      mapOf(
+        "key" to (stroke.key ?: ""),
+        "text" to (stroke.text ?: ""),
+        "times" to stroke.times,
+        "ctrl" to stroke.ctrl,
+        "alt" to stroke.alt,
+        "shift" to stroke.shift
+      )
+    )
+  }
+
+  /** A key of the app's own was pressed. */
+  fun typedElsewhere() {
+    toEnd()
+    keyboard.forget()
+  }
+
+  /** Whoever types looks at what comes of it. */
+  private fun toEnd() {
+    if (place.follows) return
+    stop()
+    place.toEnd()
+    invalidate()
   }
 
   // ---- touch
@@ -269,6 +395,17 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     object : GestureDetector.SimpleOnGestureListener() {
       override fun onDoubleTap(e: MotionEvent): Boolean {
         if (!stopped) turn(e.x, e.y)
+        return true
+      }
+
+      // A second tap would show the whole width, where there is more of it than fits. Nothing waits for one elsewhere.
+      override fun onSingleTapUp(e: MotionEvent): Boolean {
+        if (!canTurn()) tapped()
+        return true
+      }
+
+      override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+        if (canTurn()) tapped()
         return true
       }
     }
@@ -315,9 +452,15 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     resize(atX, atY)
   }
 
+  private fun canTurn() = !fits && (isWhole || leastSize() != LEAST)
+
+  private fun tapped() {
+    if (!stopped && types && showing) keyboard.open()
+  }
+
   /** From the size to read at to the whole width, or back. */
   private fun turn(atX: Float, atY: Float) {
-    if (fits || (!isWhole && leastSize() == LEAST)) return
+    if (!canTurn()) return
     isWhole = !isWhole
     resize(atX, atY)
   }

@@ -8,6 +8,7 @@
 //! - `feed`: a stream's bytes, into its terminal.
 //! - `held`: the terminals in memory, which outlive their views and streams.
 //! - `frame`: a window of rows, as a view reads it.
+//! - `place`: where a line went when the lines were numbered anew.
 //! - [`view`]: what a view holds, and its C interface.
 //! - `android`: that, as the Android view calls it.
 //!
@@ -20,10 +21,13 @@ mod engine;
 mod feed;
 mod frame;
 mod held;
+mod place;
 mod screens;
 pub mod view;
 
 pub use feed::{TerminalListener, TerminalStream};
-pub use held::{TerminalKey, TerminalKind, terminal_arrows, terminal_held, terminals_let_go};
+pub use held::{
+    TerminalKey, TerminalKind, TerminalModes, terminal_held, terminal_modes, terminals_let_go,
+};
 
 pub(crate) use feed::follow;

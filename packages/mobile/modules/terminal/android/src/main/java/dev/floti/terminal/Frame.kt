@@ -12,7 +12,7 @@ internal const val SPACER = 1 shl 4
 internal const val JOINED = 1 shl 5
 private const val UNDERLINE_SHIFT = 6
 
-private const val HEAD = 96
+private const val HEAD = 104
 private const val ROW = 16
 private const val CELL = 20
 private const val EMPTY = 1
@@ -64,7 +64,8 @@ internal class Frame {
       epoch = bytes.getLong(48),
       cols = bytes.getInt(56),
       rows = bytes.getInt(60),
-      alternate = bytes.getInt(76) and ALTERNATE != 0
+      alternate = bytes.getInt(76) and ALTERNATE != 0,
+      stood = bytes.getLong(96).takeIf { it != Long.MIN_VALUE }
     )
   }
 

@@ -2,6 +2,7 @@ package dev.floti.terminal
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,8 +13,8 @@ class PlaceTest {
     room(100, 200)
   }
 
-  private fun lines(screen: Long, end: Long = screen + 9, first: Long = 0, epoch: Long = 1, cols: Int = 30, rows: Int = 10, alternate: Boolean = false) =
-    Lines(first, screen, end, epoch, cols, rows, alternate)
+  private fun lines(screen: Long, end: Long = screen + 9, first: Long = 0, epoch: Long = 1, cols: Int = 30, rows: Int = 10, alternate: Boolean = false, stood: Long? = null) =
+    Lines(first, screen, end, epoch, cols, rows, alternate, stood)
 
   private val line get() = place.y / 20
 
@@ -133,5 +134,38 @@ class PlaceTest {
     // Numbered anew, it is as far from the end.
     val anew = next().apply { show(lines(150, epoch = 2), false) }
     assertEquals(140.0, anew.y / 20, 0.0)
+  }
+
+  @Test
+  fun `lines numbered anew leave it at its text, where that was found`() {
+    place.show(lines(100), false)
+    place.move(0.0, -190.0)
+    place.settle()
+    assertEquals(90L, place.stands())
+    val kept = place.kept(false)!!
+    place.show(lines(400, cols = 12, epoch = 2, stood = 250), false)
+    assertEquals(250.5, line, 0.0)
+    val anew = Place().apply { cells(10.0, 20.0, 0.0, 0.0); room(100, 200); resume(kept) }
+    anew.show(lines(500, epoch = 3, stood = 95), false)
+    assertEquals(95.5, anew.y / 20, 0.0)
+  }
+
+  @Test
+  fun `the keyboard slides it, and leaves what is read where it is`() {
+    place.show(lines(100), false)
+    place.room(100, 120)
+    assertEquals(104.0, line, 0.0)
+    // The cursor of a screen that is not full is in view already.
+    place.show(lines(100, end = 103), false)
+    assertEquals(100.0, line, 0.0)
+    place.room(100, 200)
+    assertEquals(100.0, line, 0.0)
+    place.move(0.0, -200.0)
+    place.settle()
+    place.room(100, 120)
+    assertEquals(90.0, line, 0.0)
+    place.toEnd()
+    assertNull(place.stands())
+    assertEquals(100.0, line, 0.0)
   }
 }

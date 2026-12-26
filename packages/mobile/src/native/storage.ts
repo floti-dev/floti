@@ -82,6 +82,22 @@ export const terminalTextSize = {
   save: (size: number) => sizes.save(TERMINAL_TEXT, size)
 }
 
+const lists = filesIn<readonly string[]>('settings')
+const TERMINAL_KEYS = 'terminal-keys'
+const TERMINAL_AUTOCORRECT = 'terminal-autocorrect'
+
+/** The keys over the keyboard in a terminal, or null until the user arranged them. */
+export const terminalKeys = {
+  load: () => lists.load(TERMINAL_KEYS),
+  save: (keys: readonly string[]) => lists.save(TERMINAL_KEYS, keys)
+}
+
+/** Whether the keyboard corrects what is typed in a terminal. It does not until the user says so. */
+export const terminalAutocorrect = {
+  load: async () => (await settings.load(TERMINAL_AUTOCORRECT)) ?? false,
+  save: (on: boolean) => settings.save(TERMINAL_AUTOCORRECT, on)
+}
+
 /** What the user started last on each host. */
 export const lastStarts = filesIn<LastStart>('starts')
 

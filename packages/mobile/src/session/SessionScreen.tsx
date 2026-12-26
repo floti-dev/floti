@@ -102,10 +102,24 @@ function Session({ runtime, host, state, asked }: SessionProps) {
     setChosen(at)
   }
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
+  const composer = (onClose?: () => void) => (
+    <Composer
+      host={runtime}
+      sessionId={sessionId}
+      session={session}
+      agent={backend ?? ''}
+      outbox={outbox}
+      takesPictures={takesPictures}
+      live={live && now !== null}
+      onTerminal={() => look('terminal')}
+      onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
+      {...(onClose && { onClose })}
+    />
+  )
   return (
     <FolderContext value={session?.folder ?? null}>
       <PageHeader title={session ? calledOf(session) : 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
-        <SessionMenuButton hostId={host.id} session={now} />
+        <SessionMenuButton hostId={host.id} session={now} terminal={view === 'terminal'} />
       </PageHeader>
       <FamilyStrip runtime={runtime} sessionId={sessionId} live={live} />
       {!isCommand && <ViewSwitch view={view} onChange={look} />}
@@ -157,19 +171,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
                 {onItsWay && <View style={styles.onItsWay}>{onItsWay}</View>}
               </>
             )}
-            {!ended && (
-              <Composer
-                host={runtime}
-                sessionId={sessionId}
-                session={session}
-                agent={backend ?? ''}
-                outbox={outbox}
-                takesPictures={takesPictures}
-                live={live && now !== null}
-                onTerminal={() => look('terminal')}
-                onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
-              />
-            )}
+            {!ended && composer()}
           </View>
         )}
         {looked && (
@@ -185,6 +187,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
                 sessionId={sessionId}
                 live={live && now !== null}
                 showing={view === 'terminal' && focused}
+                messageBox={isCommand ? null : composer}
                 onHeld={setScreen}
               />
             </Animated.View>

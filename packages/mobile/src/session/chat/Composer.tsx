@@ -39,10 +39,12 @@ interface ComposerProps {
   onTerminal: () => void
   /** The host gave the user's answer to a prompt. */
   onAnswered: (prompt: SessionPrompt, answer: PromptAnswer) => void
+  /** Closes it, where it is over the terminal: it opens there to be typed in, and goes once something is sent. */
+  onClose?: () => void
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, onTerminal, onAnswered }: ComposerProps) {
+export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, onTerminal, onAnswered, onClose }: ComposerProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const { draft, pictures, trouble } = useStore(outbox.view)
@@ -77,13 +79,15 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
     const command = commandIn(commands, draft)
     // With pictures it is a message that names them first.
     const opens = command?.opensScreen === true && pictures.length === 0
-    if (outbox.send() && opens) onTerminal()
+    if (!outbox.send()) return
+    if (opens) onTerminal()
+    onClose?.()
   }
   return (
     <View style={styles.composer}>
       <View style={styles.column}>
-        {live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
-        {prompt && asked && asked.standing !== 'answered' && (
+        {!onClose && live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
+        {!onClose && prompt && asked && asked.standing !== 'answered' && (
           // Each its own: a finger on one is not on the next.
           <PromptCard
             key={prompt.id}
@@ -103,6 +107,17 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
         )}
         {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
         <View style={styles.bar}>
+          {onClose && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to the keys"
+              hitSlop={ROUND_SLOP}
+              onPress={onClose}
+              style={({ pressed }) => [styles.round, pressed && styles.pressed]}
+            >
+              <Icon name="close" size={18} tone="fgMuted" />
+            </Pressable>
+          )}
           {draft === '' && (
             // A command only starts a message, and the text needs the room.
             <Pressable
@@ -139,6 +154,7 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
           <TextInput
             ref={input}
             multiline
+            autoFocus={onClose !== undefined}
             value={draft}
             onChangeText={(text) => outbox.write(text)}
             accessibilityLabel={session ? `Message ${calledOf(session)}` : 'Message'}
