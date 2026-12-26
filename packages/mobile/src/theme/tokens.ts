@@ -18,8 +18,6 @@ export interface Tints {
   /** Behind a diff's added and removed lines. */
   readonly added: string
   readonly removed: string
-  /** Around the tick of a to-do that is done. */
-  readonly done: string
 }
 
 /**
@@ -105,7 +103,7 @@ function themeOf(id: string, kind: ThemeKind, tokens: ThemeTokens): Theme {
     roles,
     colors,
     tones: { ...colors, soft: tint(fg, 0.82), off: tint(fg, 0.38) },
-    tints: { added: tint(success, 0.11), removed: tint(danger, 0.11), done: tint(success, 0.7) },
+    tints: { added: tint(success, 0.11), removed: tint(danger, 0.11) },
     fills: {
       faint: tint(fg, 0.055),
       plain: tint(fg, 0.085),
@@ -140,6 +138,8 @@ export const type = {
   /** A pushed page's title. */
   heading: { ...SANS, fontSize: 16, lineHeight: 20, fontWeight: 600, letterSpacing: -0.19 },
   body: { ...SANS, fontSize: 16, lineHeight: 21, fontWeight: 400, letterSpacing: -0.13 },
+  /** What is said in a session's chat. */
+  chat: { ...SANS, fontSize: 16, lineHeight: 24, fontWeight: 400, letterSpacing: -0.1 },
   /** A name. */
   strong: { ...SANS, fontSize: 16, lineHeight: 22, fontWeight: 500, letterSpacing: -0.16 },
   button: { ...SANS, fontSize: 15.5, lineHeight: 20, fontWeight: 500, letterSpacing: -0.09 },
@@ -164,12 +164,16 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const
 export const radius = {
   /** The fill of a segment, and of a glyph to press. */
   segment: 10,
+  /** A key, and the press on a line of the chat. */
+  key: 11,
   /** A small button, and what a page sets apart. */
   island: 12,
   /** A button, and a chosen tab. */
   well: 13,
   /** A field, and a block of text to copy. */
   field: 16,
+  /** The user's own message. */
+  bubble: 18,
   /** The top of a sheet, and of the tab bar. */
   sheet: 22,
   pill: 999

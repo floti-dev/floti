@@ -1,16 +1,18 @@
 import { Pressable, View } from 'react-native'
-import { control, makeStyles, radius } from '../theme'
+import { control, makeStyles, radius, type Tone } from '../theme'
 import { Icon, type IconName } from './Icon'
 
 interface IconButtonProps {
   icon: IconName
   label: string
+  /** Its colour where it is not `fg-muted`. */
+  tone?: Tone
   disabled?: boolean
   onPress: () => void
 }
 
 /** A glyph to press, named `label` for a screen reader. */
-export function IconButton({ icon, label, disabled = false, onPress }: IconButtonProps) {
+export function IconButton({ icon, label, tone = 'fgMuted', disabled = false, onPress }: IconButtonProps) {
   const styles = useStyles()
   return (
     <Pressable
@@ -25,7 +27,7 @@ export function IconButton({ icon, label, disabled = false, onPress }: IconButto
         <>
           {/* Always there: Android drops the corners of a ground given only at the press. */}
           <View style={[styles.ground, pressed && styles.pressed]} />
-          <Icon name={icon} tone={disabled ? 'off' : 'fgMuted'} />
+          <Icon name={icon} tone={disabled ? 'off' : tone} />
         </>
       )}
     </Pressable>

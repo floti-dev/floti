@@ -98,6 +98,24 @@ export function rowsOf(
   return rows
 }
 
+/** Whether a row is a line of what the agent or the user did, and not what was said. */
+function isAct(row: Row): boolean {
+  return row.kind === 'text' ? row.block.kind === 'thinking' : row.kind !== 'todos'
+}
+
+/** The room over a row: what was done stands together, and close to what was said before it. */
+export function gapOver(before: Row | undefined, row: Row): 'none' | 'toAct' | 'fromAct' | 'apart' {
+  if (before === undefined) return 'none'
+  if (isAct(row)) return isAct(before) ? 'none' : 'toAct'
+  return isAct(before) ? 'fromAct' : 'apart'
+}
+
+/** Whether an answer has the agent's name over it: one that goes straight on from another has not. */
+export function isNamed(before: Row | undefined, row: Row): boolean {
+  const answers = (each: Row | undefined) => each?.kind === 'text' && each.block.kind === 'assistant'
+  return answers(row) && !answers(before)
+}
+
 export const answerKey = (promptId: string) => `answer ${promptId}`
 
 /** What a row is found again by. */
