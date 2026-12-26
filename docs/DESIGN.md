@@ -1739,7 +1739,7 @@ or a corner of a shared control is written; a component gets them through
   message. It lists what the session takes over the box, in the order its host
   gives, each name in mono with one line of description. A command that opens a
   screen shows the terminal once it is sent.
-- **Pictures that go with a message** come from a third ring beside `/`, there
+- **Pictures that go with a message** come from a glyph beside `/`, there
   only where the session takes them, whose sheet has Photos, Paste while the
   clipboard has a picture, and Camera. They stand over the box as 72 tiles, each
   with a 24 round to take it out, and go with the text or without. On their way
