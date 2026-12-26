@@ -16,6 +16,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::TermMode;
 use floti_protocol::message::{TerminalFillKind, TerminalPosition, TerminalState};
+use floti_screen_resize::Console;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -65,6 +66,8 @@ struct Screens {
     position: Option<TerminalPosition>,
     /// Whether what the program asks of its terminal is answered here.
     answers: bool,
+    /// What the program runs in: a pty, until its computer said otherwise.
+    console: Console,
     /// Whose bytes are taken. A stream closed with some on their way is not
     /// this any more.
     feeder: u64,
@@ -178,6 +181,15 @@ impl Terminal {
         shows
     }
 
+    /// Has the sizes to come be as `console` has them, which `feeder`'s program
+    /// runs in.
+    pub fn runs_in(&self, feeder: u64, console: Console) {
+        let mut screens = self.screens.lock();
+        if screens.feeder == feeder {
+            screens.console = console;
+        }
+    }
+
     /// Has `feeder`'s program be sent what scrolls it by `outlet`.
     pub fn write_by(&self, feeder: u64, outlet: Outlet) {
         let mut screens = self.screens.lock();
@@ -234,10 +246,11 @@ impl Terminal {
             if screens.feeder != feeder {
                 return false;
             }
+            let console = screens.console;
             let Some(history) = &mut screens.history else {
                 return false;
             };
-            if history.catch_up() {
+            if history.catch_up(console) {
                 continue;
             }
             if let Some(history) = screens.history.take() {
@@ -674,10 +687,10 @@ fn first_drawn(bytes: &[u8]) -> usize {
 
 impl History {
     /// Applies a step of what came since, and answers whether there was one.
-    fn catch_up(&mut self) -> bool {
+    fn catch_up(&mut self, console: Console) -> bool {
         match self.since.pop_front() {
             None => return false,
-            Some(Since::Sized(size)) => self.engine.resize(size),
+            Some(Since::Sized(size)) => self.engine.resize(size, console),
             Some(Since::Wrote(bytes)) => self.engine.feed(&bytes),
         }
         // They were answered as they came.
@@ -904,7 +917,7 @@ impl Screens {
                 history.since.push_back(Since::Sized(size));
             }
             match &mut self.behind {
-                Some(behind) => behind.resize(size),
+                Some(behind) => behind.resize(size, self.console),
                 None => self.resize_shown(size),
             }
             return false;
@@ -1040,7 +1053,7 @@ impl Screens {
     fn resize_shown(&mut self, size: Size) {
         let spot = self.spot();
         if let Some(shown) = &mut self.shown {
-            shown.resize(size);
+            shown.resize(size, self.console);
         }
         self.stand_at(spot);
         self.check_selection();
@@ -1107,6 +1120,11 @@ mod tests {
             self.begin(feeder);
             self.told(feeder, whole(text));
             self.feed(feeder, text.as_bytes());
+        }
+
+        /// What its program runs in, as far as is known.
+        pub fn console(&self) -> Console {
+            self.screens.lock().console
         }
 
         /// Has a view stand at `line`.
@@ -1392,6 +1410,45 @@ mod tests {
         assert_eq!(stood(&terminal).as_deref(), Some("line 12"));
         terminal.stand(0, 0);
         assert_eq!(stood(&terminal), None);
+    }
+
+    #[test]
+    fn a_taller_pseudoconsole_keeps_the_history_the_view_and_what_comes_behind_it() {
+        // Its screen, as it draws it again at the new size.
+        let again = "\x1b[Hline 37\r\nline 38\r\nline 39\r\n";
+        let taller = TerminalState {
+            rows: 9,
+            ..state(20, 101, None)
+        };
+        let expected: Vec<_> = (0..40).map(|n| format!("line {n}")).collect();
+        let written = |terminal: &Terminal| -> Vec<String> {
+            let all = all(terminal).into_iter();
+            all.filter(|line| !line.is_empty()).collect()
+        };
+
+        let terminal = drawn(&lines(0..40));
+        terminal.runs_in(STREAM + 1, Console::Pty);
+        terminal.runs_in(STREAM, Console::Pseudoconsole);
+        terminal.stand_at_line(35);
+        terminal.told(STREAM, taller.clone());
+        assert_eq!(stood(&terminal).as_deref(), Some("line 35"));
+        terminal.feed(STREAM, again.as_bytes());
+        assert_eq!(written(&terminal), expected);
+        assert_eq!(stood(&terminal).as_deref(), Some("line 35"));
+
+        // The size changes while the history is on its way.
+        let screen = &again[3..];
+        terminal.stand(0, 0);
+        terminal.begin(2);
+        terminal.told(
+            2,
+            state(20, 100, Some((TerminalFillKind::Screen, screen.len()))),
+        );
+        terminal.feed(2, screen.as_bytes());
+        terminal.told(2, taller);
+        terminal.feed(2, again.as_bytes());
+        assert!(terminal.read_history(2, lines(0..40).as_bytes(), true));
+        assert_eq!(written(&terminal), expected);
     }
 
     #[test]

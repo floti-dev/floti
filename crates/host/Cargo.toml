@@ -79,6 +79,7 @@ deno_error.workspace = true
 flate2.workspace = true
 floti-protocol.workspace = true
 floti-route.workspace = true
+floti-screen-resize.workspace = true
 getrandom.workspace = true
 http.workspace = true
 http-body-util.workspace = true

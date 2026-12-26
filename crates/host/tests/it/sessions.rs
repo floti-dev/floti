@@ -19,7 +19,7 @@ use floti_host::platform::launcher::{self, ProgramLauncher};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, HostRun};
-use floti_host::session::ReportState;
+use floti_host::session::{ReportState, Screen, TermSize};
 use floti_host::testkit::pictures::png;
 use floti_host::testkit::{
     FAKE_AGENT_LOG_VAR, FakeAgent, FakeAntigravity, FakeCodex, OtherAgent, OtherAgentBackend,
@@ -2984,6 +2984,99 @@ async fn a_long_coloured_history_arrives_once_while_the_session_writes_on() {
     );
     assert_eq!(count(&bytes, b"\x1bc"), 1, "the screen was begun once");
     assert_eq!(count(&bytes, b"echo: meanwhile"), 1);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// Everything on the host's screen of `session` and above it, without its
+/// blanks, as a client that comes now is sent it.
+async fn all_text(endpoint: &Endpoint, session: u64) -> String {
+    const SCREEN: u64 = 1;
+    let mut client = TestClient::connect_phone(endpoint, TERMINAL).await;
+    client
+        .follow(SCREEN, session, TerminalFollow::default())
+        .await;
+    let (_, state) = client.next_state(SCREEN).await;
+    let fill = state.fill.expect("a screen comes first");
+    assert_eq!(fill.kind, TerminalFillKind::Whole);
+    let bytes = client
+        .read_stream_until(SCREEN, |bytes| bytes.len() as u64 >= fill.bytes)
+        .await;
+    let mut screen = Screen::new(TermSize::new(state.cols, state.rows));
+    screen.feed(&bytes);
+    screen.text(usize::MAX).concat().replace(' ', "")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_of_another_size_keeps_each_line_that_scrolled_off_once_and_in_order() {
+    const LINES: u32 = 200;
+    // A painted line takes 61 columns, so it wraps at 50 and not at 80.
+    let changes: [&[(u16, u16)]; 9] = [
+        &[(80, 36), (50, 44), (100, 52)],
+        // From a phone held upright to a window.
+        &[(50, 45), (120, 45)],
+        &[(50, 45), (120, 36)],
+        &[(50, 45), (120, 52)],
+        // A line that the screen's top cuts.
+        &[(50, 23), (50, 30)],
+        &[(50, 24), (50, 31)],
+        // Narrower and shorter.
+        &[(50, 24)],
+        &[(50, 18)],
+        &[(80, 18)],
+    ];
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
+    let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
+    let folder = dirs.folder("a project");
+    let mut expected: String = (0..LINES)
+        .map(|n| format!("paint{n:05}{}", "word".repeat(10)))
+        .collect();
+    expected.push_str(&format!("painted{LINES}"));
+
+    let mut wrong = Vec::new();
+    for (stream, sizes) in (1..).zip(changes) {
+        let session: SessionRecord = desk
+            .request::<SessionStart>(&start_request(&folder))
+            .await
+            .unwrap();
+        desk.attach(stream, session.id).await;
+        paint(&mut desk, stream, LINES).await;
+        for &(cols, rows) in sizes {
+            desk.request::<SessionResize>(&SessionResizeRequest {
+                id: session.id,
+                cols,
+                rows,
+            })
+            .await
+            .unwrap();
+            // What a pseudoconsole draws for the new size comes before what
+            // the program writes in it.
+            let settled = format!("settled at {cols} by {rows}");
+            desk.type_into(stream, format!("{settled}\r").as_bytes())
+                .await;
+            let echo = format!("echo: {settled}");
+            desk.read_stream_until(stream, |bytes| find(bytes, echo.as_bytes(), 0).is_some())
+                .await;
+            let text = all_text(&endpoint, session.id).await;
+            let numbers: Vec<_> = text
+                .split("paint0")
+                .skip(1)
+                .filter_map(|line| line.get(..4)?.parse::<u32>().ok())
+                .collect();
+            if numbers.len() != LINES as usize || !text.contains(&expected) {
+                let missing: Vec<_> = (0..LINES).filter(|n| !numbers.contains(n)).collect();
+                let last = (cols, rows);
+                wrong.push(format!(
+                    "{sizes:?} at {last:?}: {} lines, without {missing:?}",
+                    numbers.len()
+                ));
+                break;
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
     host.stop(HostStopReason::Stop).await;
 }
 

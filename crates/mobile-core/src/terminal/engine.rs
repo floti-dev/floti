@@ -19,6 +19,7 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::Line;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
+use floti_screen_resize::{Console, resize};
 
 use super::frame;
 
@@ -189,12 +190,13 @@ impl Engine {
         self.count();
     }
 
-    pub fn resize(&mut self, size: Size) {
+    /// Has another size, as `console`, which the program runs in, has it.
+    pub fn resize(&mut self, size: Size, console: Console) {
         if size == self.size {
             return;
         }
         self.size = size;
-        self.term.resize(size);
+        resize(&mut self.term, &size, console);
         self.parked = None;
         self.cut_back();
         self.epoch = next_epoch();
@@ -332,11 +334,74 @@ mod tests {
     fn another_size_numbers_the_lines_anew_and_the_same_one_does_not() {
         let mut engine = Engine::new(Size::new(20, 4));
         let epoch = engine.epoch();
-        engine.resize(Size::new(20, 4));
+        engine.resize(Size::new(20, 4), Console::Pty);
         assert_eq!(engine.epoch(), epoch);
-        engine.resize(Size::new(10, 4));
+        engine.resize(Size::new(10, 4), Console::Pty);
         assert_ne!(engine.epoch(), epoch);
         assert_eq!(engine.term.columns(), 10);
+    }
+
+    #[test]
+    fn a_taller_screen_leaves_a_pseudoconsoles_history_alone_and_goes_on_counting() {
+        for (console, held) in [(Console::Pty, 3), (Console::Pseudoconsole, 7)] {
+            let mut engine = Engine::new(Size::new(20, 4));
+            fed(&mut engine, &lines(0..10));
+            engine.resize(Size::new(20, 8), console);
+            assert_eq!(engine.term.grid().history_size(), held);
+            // It draws its screen again, which the pty's program does not.
+            if console == Console::Pseudoconsole {
+                fed(&mut engine, "\x1b[H");
+                fed(&mut engine, &lines(7..10));
+            }
+            let (oldest, _, _) = engine.written();
+            let above = engine.above();
+            fed(&mut engine, &lines(10..30));
+            // 30 lines and the cursor's, 8 of them on the screen.
+            assert_eq!(engine.above() - above, 23 - i64::try_from(held).unwrap());
+            for (number, line) in (oldest..).zip(0..30) {
+                assert_eq!(said(&engine, number), format!("line {line}"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_wider_pseudoconsole_keeps_each_line_once_and_goes_on_counting() {
+        let long = |n: usize| format!("line {n:02} {}", "w".repeat(20));
+        let text =
+            |range: std::ops::Range<usize>| -> String { range.map(|n| long(n) + "\r\n").collect() };
+        // 30 lines of two rows each, which need one once it is wider.
+        for (rows, on_screen) in [(9, 5), (12, 5), (4, 4)] {
+            let mut engine = Engine::new(Size::new(20, 9));
+            fed(&mut engine, &text(0..30));
+            engine.resize(Size::new(40, rows), Console::Pseudoconsole);
+            let (oldest, last, _) = engine.written();
+            assert_eq!(last - engine.above() + 2, on_screen, "{rows} rows");
+            let above = engine.above();
+            let every = |engine: &Engine, last: i64| -> Vec<String> {
+                (oldest..=last).map(|line| said(engine, line)).collect()
+            };
+            let expected: Vec<_> = (0..30).map(long).collect();
+            assert_eq!(every(&engine, last), expected, "{rows} rows");
+
+            fed(&mut engine, &text(30..50));
+            let room = i64::from(rows) - on_screen;
+            assert_eq!(engine.above(), above + 20 - room, "{rows} rows");
+            let expected: Vec<_> = (0..50).map(long).collect();
+            assert_eq!(every(&engine, last + 20), expected, "{rows} rows");
+        }
+    }
+
+    #[test]
+    fn a_full_history_stays_full_when_the_screen_gets_taller() {
+        let mut engine = Engine::new(Size::new(20, 4));
+        fed(&mut engine, &lines(0..HISTORY + 100));
+        engine.resize(Size::new(20, 8), Console::Pseudoconsole);
+        assert_eq!(engine.term.grid().history_size(), HISTORY);
+        let above = engine.above();
+        assert_eq!(said(&engine, above), format!("line {}", HISTORY + 97));
+        fed(&mut engine, &"\r\n".repeat(6));
+        assert_eq!(engine.above(), above + 2);
+        assert_eq!(engine.term.grid().history_size(), HISTORY);
     }
 
     #[test]

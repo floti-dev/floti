@@ -687,6 +687,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   `session:giveSize`, with its connection, or when a person types through
   another client, and what other terminals report meanwhile is kept for when
   the session returns to them.
+  A Windows pseudoconsole knows none of what scrolled off its screen and draws
+  that again from the top at another size, so there the host's screen and the
+  phone's begin where it does and have blank rows at the foot where it does; a
+  pty's take lines back out of the history (`crates/screen-resize`). The phone
+  learns which it is from `app:info`.
 - A client that opens a session's or plain terminal's stream with `follow`
   (protocol 4.23; the desktop does) is told where the terminal stands, in
   order with its bytes: its size, its position in the output and whether this

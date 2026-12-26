@@ -1749,6 +1749,7 @@ dependencies = [
  "floti-host",
  "floti-protocol",
  "floti-route",
+ "floti-screen-resize",
  "getrandom 0.4.3",
  "html5ever",
  "http",
@@ -1800,6 +1801,7 @@ dependencies = [
  "floti-protocol",
  "floti-push-open",
  "floti-route",
+ "floti-screen-resize",
  "jni 0.22.4",
  "p256",
  "russh",
@@ -1853,6 +1855,13 @@ dependencies = [
  "iroh-relay",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "floti-screen-resize"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
 ]
 
 [[package]]

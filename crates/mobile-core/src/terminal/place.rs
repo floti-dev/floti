@@ -128,6 +128,8 @@ fn written(engine: &Engine) -> Vec<Written> {
 
 #[cfg(test)]
 mod tests {
+    use floti_screen_resize::Console;
+
     use super::super::engine::{STEP, Size};
     use super::*;
 
@@ -158,13 +160,13 @@ mod tests {
     fn a_line_is_found_at_another_width_and_back() {
         let mut engine = fed(40, &lines(0..50));
         let spot = Spot::of(&engine, 20).unwrap();
-        engine.resize(Size::new(10, 4));
+        engine.resize(Size::new(10, 4), Console::Pty);
         let narrow = spot.find(&engine);
         assert_eq!(row(&engine, narrow), "line 010 o");
         // Its second row is where the line is once it has one.
         let spot = Spot::of(&engine, narrow + 1).unwrap();
         assert_eq!(spot.find(&engine), narrow + 1);
-        engine.resize(Size::new(40, 4));
+        engine.resize(Size::new(40, 4), Console::Pty);
         assert!(row(&engine, spot.find(&engine)).starts_with("line 010 of"));
     }
 
