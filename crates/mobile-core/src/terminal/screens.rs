@@ -488,6 +488,17 @@ impl Terminal {
         self.changed();
     }
 
+    /// What nobody coloured looks different now: the rows known by then are
+    /// of before.
+    pub fn draw_anew(&self) {
+        {
+            let mut screens = self.screens.lock();
+            screens.program.epoch = None;
+            screens.renew(Instant::now());
+        }
+        self.changed();
+    }
+
     /// Changes once it is let go.
     pub fn gone(&self) -> watch::Receiver<u64> {
         self.let_go.subscribe()
@@ -1055,6 +1066,25 @@ mod tests {
             terminal.feed(STREAM, asks.as_bytes());
             assert_eq!(terminal.modes().wheel, wheel, "{asks:?}");
         }
+    }
+
+    #[test]
+    fn a_new_look_wakes_the_view_and_keeps_no_row_of_the_old_one() {
+        let terminal = drawn("\x1b[?1049h\x1b[?1000h\x1b[?1006hone\r\ntwo\r\nthree\r\nfour");
+        terminal.write_by(STREAM, Arc::new(|_| {}));
+        let woken = Arc::new(AtomicBool::new(false));
+        let wakes = Arc::clone(&woken);
+        let armed = terminal.watch(1, Box::new(move || wakes.store(true, Ordering::Release)));
+        let known = |terminal: &Terminal| terminal.screens.lock().program.scroll.strip().is_some();
+        terminal.hold(1, 1);
+        terminal.go(2.0, 0.0);
+        terminal.feed(STREAM, b"\x1b[Hsix");
+        assert!(known(&terminal));
+        armed.store(true, Ordering::Release);
+        woken.store(false, Ordering::Release);
+        terminal.draw_anew();
+        assert!(!known(&terminal));
+        assert!(woken.load(Ordering::Acquire));
     }
 
     #[test]

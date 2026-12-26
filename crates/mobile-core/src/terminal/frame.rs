@@ -63,7 +63,7 @@ const BRACKETED_PASTE: u32 = 1 << 4;
 
 /// What nobody coloured: the terminal's ground, its text and its cursor. The
 /// app says it once for every terminal, from its theme.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Look {
     pub ground: u32,
     pub text: u32,
@@ -83,9 +83,11 @@ impl Look {
         *LOOK.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Every row read from here on is drawn in it.
-    pub fn wear(self) {
-        *LOOK.write().unwrap_or_else(PoisonError::into_inner) = self;
+    /// Every row read from here on is drawn in it. Answers whether it is
+    /// another than before.
+    pub fn wear(self) -> bool {
+        let mut look = LOOK.write().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *look, self) != self
     }
 }
 

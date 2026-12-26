@@ -12,7 +12,7 @@ use jni::sys::{jdouble, jint, jlong};
 use jni::{Env, EnvUnowned, JavaVM, jni_mangle, jni_sig, jni_str};
 
 use super::frame::Look;
-use super::held::TerminalKey;
+use super::held::{HELD, TerminalKey};
 use super::view::{View, kind_of};
 
 /// Opens a terminal. `woken` has a `wake()`, called on any thread once there is
@@ -184,12 +184,11 @@ pub fn look<'local>(
     cursor: jint,
 ) {
     env.with_env(|_env| -> JniResult<()> {
-        Look {
+        HELD.wear(Look {
             ground: ground.cast_unsigned(),
             text: text.cast_unsigned(),
             cursor: cursor.cast_unsigned(),
-        }
-        .wear();
+        });
         Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>();

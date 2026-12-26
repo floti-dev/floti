@@ -9,6 +9,8 @@ export type ToPage =
   /** What the session wrote, in base64. The page answers `drawn` with its `id`. */
   | { readonly type: 'data'; readonly id: number; readonly bytes: string }
   | { readonly type: 'motion'; readonly on: boolean }
+  /** Another theme was chosen. */
+  | { readonly type: 'colors'; readonly colors: TerminalColors }
 
 /** What the page tells the app. */
 export type FromPage =

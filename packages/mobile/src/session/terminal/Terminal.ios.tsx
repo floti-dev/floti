@@ -89,6 +89,7 @@ export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalPro
     return () => screen.close()
   }, [looking, screen])
   useEffect(() => post({ type: 'motion', on: !reduced }), [post, reduced])
+  useEffect(() => post({ type: 'colors', colors }), [post, colors])
 
   const loaded = async () => {
     const page = web.current

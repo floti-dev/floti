@@ -262,12 +262,12 @@ pub unsafe extern "C" fn floti_terminal_scrolled(
 /// Colours are ARGB.
 #[unsafe(no_mangle)]
 pub extern "C" fn floti_terminal_look(ground: u32, text: u32, cursor: u32) {
-    Look {
+    let look = Look {
         ground,
         text,
         cursor,
-    }
-    .wear();
+    };
+    guarded((), || HELD.wear(look));
 }
 
 /// # Safety

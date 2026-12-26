@@ -315,17 +315,22 @@
 
   let queue = Promise.resolve()
 
+  function wear(colors) {
+    Object.assign(THEME, {
+      background: colors.ground,
+      foreground: colors.text,
+      cursor: colors.cursor,
+      cursorAccent: colors.ground,
+      selectionBackground: colors.selection
+    })
+    if (term) term.options.theme = { ...THEME }
+  }
+
   function take(message) {
     switch (message.type) {
       case 'start':
         motion = message.motion
-        Object.assign(THEME, {
-          background: message.colors.ground,
-          foreground: message.colors.text,
-          cursor: message.colors.cursor,
-          cursorAccent: message.colors.ground,
-          selectionBackground: message.colors.selection
-        })
+        wear(message.colors)
         return start(message.font)
           .catch(() => {})
           .then(measure)
@@ -345,6 +350,9 @@
       }
       case 'motion':
         motion = message.on
+        return undefined
+      case 'colors':
+        wear(message.colors)
     }
     return undefined
   }
