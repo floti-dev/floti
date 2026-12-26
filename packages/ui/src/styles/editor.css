@@ -22,8 +22,9 @@
   background: var(--floti-field);
 }
 
-/* The field's line, drawn over the layers and taking no room, so nothing under
- * it moves when the editor takes the keyboard. */
+/* The line of an editor that is refused, drawn over the layers and taking no
+ * room, so nothing under it moves. One that is written in has its text cursor
+ * and no line: it is a whole pane, and a frame round all of it is too loud. */
 .floti-editor::after {
   content: '';
   position: absolute;
@@ -33,12 +34,7 @@
   pointer-events: none;
 }
 
-.floti-editor:has(.floti-editor-input:focus)::after {
-  box-shadow: inset 0 0 0 1.5px var(--floti-accent);
-}
-
-.floti-editor[data-editor-invalid='true']::after,
-.floti-editor[data-editor-invalid='true']:has(.floti-editor-input:focus)::after {
+.floti-editor[data-editor-invalid='true']::after {
   box-shadow: inset 0 0 0 1.5px var(--floti-danger);
 }
 

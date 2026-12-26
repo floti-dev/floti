@@ -939,8 +939,8 @@ export function BrowserPane({
           data-browser-problem
           role="status"
           className={cn(
-            'shrink-0 px-3 py-2 text-secondary',
-            retrying ? 'border-b border-border text-fg-muted' : 'bg-danger/10 text-danger'
+            'shrink-0 border-b border-border px-3 py-2 text-secondary',
+            retrying ? 'text-fg-muted' : 'text-danger'
           )}
         >
           {state.problem}

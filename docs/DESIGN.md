@@ -966,8 +966,9 @@ screen. What agents read is written for them and is not held to this.
   hairline guide. Under the list, below a line, a preview gives the facts in mono
   and the sentence saying what Enter runs, so a click only highlights. A count
   that could not be read says Unknown, never 0. A conversation opens read-only
-  in a tab of its own: turns run across the column, the user's tinted with the
-  2px accent edge, tool calls folded to one mono line.
+  in a tab of its own: turns run across the column, the user's on the
+  faint fill, tool calls folded to one mono line. The match it stands at is on
+  the chosen fill.
 
 ## 5b. Shell chrome
 

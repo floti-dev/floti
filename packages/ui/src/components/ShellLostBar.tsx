@@ -1,6 +1,8 @@
 import type { JSX } from 'react'
-import { cn } from '../lib/cn'
+import { Button } from './Button'
 import { TerminalIcon } from './icons'
+import { NoticeBar } from './NoticeBar'
+import { StateMark } from './StateMark'
 
 export interface ShellLostBarProps {
   /** The host the shell ran in, as the window names it: "this PC’s host". */
@@ -18,26 +20,18 @@ export interface ShellLostBarProps {
  */
 export function ShellLostBar({ hostName, onNewShell }: ShellLostBarProps): JSX.Element {
   return (
-    <div
+    <NoticeBar
       role="status"
       data-shell-lost
-      className="flex shrink-0 items-center gap-2 border-b border-warn/30 bg-warn/10 px-3 py-1.5 text-[11px] text-warn"
-    >
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warn" />
-      <span className="font-medium">{`Shell lost: ${hostName} stopped`}</span>
-      <span className="ml-auto flex items-center gap-1">
-        <button
-          type="button"
-          onClick={onNewShell}
-          className={cn(
-            'flex items-center gap-1 rounded px-1.5 py-0.5',
-            'text-fg-subtle transition hover:bg-hover hover:text-fg'
-          )}
-        >
-          <TerminalIcon width={11} height={11} />
+      className="bg-surface text-warn"
+      mark={<StateMark state="lost" />}
+      action={
+        <Button size="xs" kind="quiet" icon={<TerminalIcon width={12} height={12} />} onClick={onNewShell}>
           New shell
-        </button>
-      </span>
-    </div>
+        </Button>
+      }
+    >
+      <span className="font-medium">{`Shell lost: ${hostName} stopped`}</span>
+    </NoticeBar>
   )
 }

@@ -185,12 +185,12 @@ describe('desktop_set in the window', () => {
   it('changes several at once, and Undo puts back every one it changed, plugins’ switches included', async () => {
     const w = windowWith()
     await setSettings(
-      set({ agentDepth: 1, browserReach: 'local', theme: 'dark', 'plugin.trackr.tools': false, scanRoots: ['C:\\work'] }),
+      set({ agentDepth: 1, browserReach: 'local', theme: 'light', 'plugin.trackr.tools': false, scanRoots: ['C:\\work'] }),
       w.window
     )
     // This device's settings in one save, the host's own in another, then the plugin.
     expect(w.saves).toEqual([
-      [LOCAL_HOST_KEY, { browserReach: 'local', theme: 'dark' }],
+      [LOCAL_HOST_KEY, { browserReach: 'local', theme: 'light' }],
       [LOCAL_HOST_KEY, { agentDepth: 1, scanRoots: ['C:\\work'] }]
     ])
     expect(w.switched).toEqual([[LOCAL_HOST_KEY, 'C:\\plugins\\trackr', 'tools', false]])
@@ -201,7 +201,7 @@ describe('desktop_set in the window', () => {
     expect([back.agentDepth, back.browserReach, back.theme, back.scanRoots]).toEqual([
       2,
       'web',
-      'system',
+      'dark',
       ['C:\\work', 'C:\\play']
     ])
     expect(w.switched.at(-1)).toEqual([LOCAL_HOST_KEY, 'C:\\plugins\\trackr', 'tools', true])

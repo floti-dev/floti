@@ -37,6 +37,16 @@ describe('TabBar', () => {
     expect(screen.getByRole('tab', { name: 'beta, waiting for you' }).getAttribute('aria-selected')).toBe('false')
   })
 
+  it('scrolls the whole active tab into view, its close button included', () => {
+    const shown = vi.fn()
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+      shown(this.contains(screen.getByRole('button', { name: 'Close alpha' })))
+    })
+    renderBar()
+    expect(shown).toHaveBeenCalledWith(true)
+    vi.restoreAllMocks()
+  })
+
   it('activates a tab on click', async () => {
     const props = renderBar()
     await userEvent.click(screen.getByRole('tab', { name: 'beta, waiting for you' }))
