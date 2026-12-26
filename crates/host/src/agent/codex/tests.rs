@@ -800,19 +800,22 @@ fn a_catalog_codex_never_answers_holds_up_no_descriptor() {
 
 /// A launch waits for the catalog no longer than the ask's bound, and the
 /// whole tree of a Codex that did not answer is ended, the process holding
-/// its output with it.
+/// its output with it. A Codex a loaded machine had not started by the bound
+/// never hung, so it is asked again with twice the time until one has.
 #[test]
 fn a_catalog_codex_never_answers_is_given_up_at_the_bound_with_its_whole_tree_ended() {
     let dirs = TestDirs::new();
     let codex = crate::testkit::FakeCodex::install(&dirs);
     codex.hang_on_catalog();
-    let mut settings = codex.settings();
-    settings.ask_within = Duration::from_secs(1);
-    let backend = CodexBackend::new(settings);
-    assert_eq!(backend.catalog(), None);
-    let pids = codex
-        .hung_pids()
-        .expect("the read that hung wrote its pids");
+    let mut within = Duration::from_secs(1);
+    let (backend, pids) = polled("a read that hung before its bound", || {
+        let mut settings = codex.settings();
+        settings.ask_within = within;
+        within *= 2;
+        let backend = CodexBackend::new(settings);
+        assert_eq!(backend.catalog(), None);
+        codex.hung_pids().map(|pids| (backend, pids))
+    });
     polled("the hung read's tree ended", || {
         all_ended(pids).then_some(())
     });
@@ -1087,9 +1090,7 @@ fn the_version_a_launch_checks_is_kept_while_the_file_codex_runs_is_unchanged() 
     let dirs = TestDirs::new();
     let codex = crate::testkit::FakeCodex::install(&dirs);
     codex.report_version("0.177.2");
-    let mut settings = codex.settings();
-    settings.ask_within = Duration::from_secs(1);
-    let backend = CodexBackend::new(settings);
+    let backend = codex.backend();
     assert_eq!(
         backend.version_check(),
         VersionCheck::Tested(Version(0, 177, 2))
@@ -1107,7 +1108,8 @@ fn the_version_a_launch_checks_is_kept_while_the_file_codex_runs_is_unchanged() 
 
 /// A Codex that does not say its version within the bound is Unknown, and
 /// a launch goes ahead with no version warning; nothing of it is kept, so
-/// the next launch asks again and finds the version once Codex answers.
+/// the next launch asks again and finds the version once Codex answers. One a
+/// loaded machine is slow to start is Unknown too, and asked again in turn.
 #[test]
 fn a_version_codex_did_not_say_in_time_is_asked_again() {
     let dirs = TestDirs::new();
@@ -1120,12 +1122,15 @@ fn a_version_codex_did_not_say_in_time_is_asked_again() {
     assert_eq!(backend.version_check(), VersionCheck::Unknown);
 
     codex.answer_version();
+    let found = polled("the version, asked again", || {
+        Some(backend.version_check()).filter(|check| *check != VersionCheck::Unknown)
+    });
     assert!(
         matches!(
-            backend.version_check(),
+            found,
             VersionCheck::Untested { version, .. } if version == Version(0, 181, 0)
         ),
-        "asked again once Codex answers"
+        "{found:?}"
     );
 }
 
