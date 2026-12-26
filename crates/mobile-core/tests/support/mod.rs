@@ -261,7 +261,9 @@ impl World {
     #[allow(dead_code, reason = "the proof host has it")]
     pub async fn close_terminal(&self, id: u64) {
         let mut client = self.client().await;
-        let closed = client.request::<PtermClose>(&PtermCloseRequest { id }).await;
+        let closed = client
+            .request::<PtermClose>(&PtermCloseRequest { id })
+            .await;
         closed.expect("close the terminal");
     }
 
