@@ -14,10 +14,10 @@ class TerminalModule : Module() {
       Unit
     }.runOnQueue(Queues.MAIN)
 
-    Function("wear") { ground: Int, text: Int, cursor: Int -> Core.look(ground, text, cursor) }
+    Function("wear") { ground: Int, text: Int, cursor: Int, selection: Int -> Core.look(ground, text, cursor, selection) }
 
     View(TerminalView::class) {
-      Events("onRoom", "onTextSize", "onTyped", "onPaste", "onWheel")
+      Events("onRoom", "onTextSize", "onTyped", "onPaste", "onWheel", "onSelects", "onLink")
 
       Prop("terminal") { view: TerminalView, terminal: Terminal -> view.open(terminal) }
       Prop("showing") { view: TerminalView, showing: Boolean -> view.showing = showing }
@@ -29,6 +29,7 @@ class TerminalModule : Module() {
       Prop("textSize") { view: TerminalView, size: Float -> view.readAt(size) }
 
       AsyncFunction("forget") { view: TerminalView -> view.typedElsewhere() }
+      AsyncFunction("unselect") { view: TerminalView -> view.unselect() }
 
       OnViewDestroys { view: TerminalView -> view.end() }
     }

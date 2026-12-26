@@ -80,7 +80,7 @@ async function open(change?: (host: FakeHost) => void) {
   change?.(host)
   const clock = new FakeClock()
   const posted: ToPage[] = []
-  const screen: Screen = new Screen(host as unknown as HostRuntime, 7, clock, (message) => {
+  const screen: Screen = new Screen(host as unknown as HostRuntime, { kind: 'session', id: 7 }, clock, (message) => {
     posted.push(message)
     if (message.type === 'data') screen.drawn(message.id)
   })

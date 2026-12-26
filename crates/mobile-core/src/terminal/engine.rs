@@ -16,6 +16,7 @@ use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::Line;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
 
@@ -129,6 +130,22 @@ impl Engine {
         self.above
     }
 
+    /// The numbers of the oldest line and of the last one with something on it,
+    /// and how many columns they have.
+    pub fn written(&self) -> (i64, i64, usize) {
+        let grid = self.term.grid();
+        let history = i64::try_from(grid.history_size()).unwrap_or(0);
+        let last = (0..=grid.bottommost_line().0)
+            .rev()
+            .find(|line| !grid[Line(*line)].is_clear())
+            .unwrap_or(0);
+        (
+            self.above - history,
+            self.above + i64::from(last),
+            grid.columns(),
+        )
+    }
+
     /// Another for every numbering of lines there has been, in any screen: a
     /// new size wraps them anew.
     pub fn epoch(&self) -> u64 {
@@ -238,7 +255,7 @@ fn next_epoch() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use alacritty_terminal::index::{Column, Line};
+    use alacritty_terminal::index::Column;
 
     use super::*;
 

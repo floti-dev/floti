@@ -28,6 +28,21 @@ class PlaceTest {
   }
 
   @Test
+  fun `told to stay it holds its text, and goes with the end again unless it was moved meanwhile`() {
+    place.show(lines(100), false)
+    place.stay()
+    place.show(lines(110), true)
+    assertEquals(100.0, line, 0.0)
+    place.goOn()
+    assertEquals(110.0, line, 0.0)
+    place.stay()
+    place.move(0.0, -100.0)
+    place.goOn()
+    place.show(lines(120), false)
+    assertEquals(105.0, line, 0.0)
+  }
+
+  @Test
   fun `a screen taller than the view is shown to where it is written`() {
     place.show(lines(100, end = 114, rows = 40), false)
     assertEquals(105.0, line, 0.0)

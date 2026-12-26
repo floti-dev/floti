@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AppState, BackHandler, View } from 'react-native'
+import { AppState, BackHandler, Linking, useWindowDimensions, View } from 'react-native'
 import { useKeyboardHandler, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedProps, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -10,7 +10,7 @@ import { OnSheet } from '../../components/ground'
 import { useStore } from '../../hosts'
 import { terminalTextSize } from '../../native/storage'
 import { coreTerminal } from '../../native/terminals'
-import type { HostRuntime } from '../../runtime/types'
+import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { control, makeStyles, radius, useTheme } from '../../theme'
 import type { Agents } from '../agents'
 import { AgentsLine } from '../AgentsLine'
@@ -49,11 +49,14 @@ const Sliding = Animated.createAnimatedComponent(TerminalView)
 
 interface TerminalProps {
   host: HostRuntime
-  sessionId: number
+  /** Whose it is, a session's or a plain one. Another page is made for another. */
+  terminal: TerminalId
   /** Whether the session can be typed into now. */
   live: boolean
   /** Whether the user is looking at it, with no page over it. The session has the phone's size only then. */
   showing: boolean
+  /** The host has it no more, which its stream may never have said. It is as one that ended. */
+  gone?: boolean
   /** Who runs beside the session. */
   agents: Agents | null
   /** What writes a message in place of the keys, or null for a session that takes none. */
@@ -64,18 +67,23 @@ interface TerminalProps {
 
 /**
  * A session's terminal, drawn by the phone itself: its text at a size to read,
- * to drag, and to pinch or double tap for its whole width. A tap opens the
- * keyboard, which slides it up under the keys. The session has the phone's size
- * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
+ * to drag, and to pinch or double tap for its whole width. Holding it selects
+ * text. A tap opens the link under it, or the keyboard, which slides it up under
+ * the keys. On its side there is no room for both, and the keyboard goes over
+ * the keys. The session has the phone's size meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
-export function Terminal({ host, sessionId, live, showing, agents, messageBox, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
-  const { bottom } = useSafeAreaInsets()
-  const shown = useMemo(() => ({ host: host.id, kind: 'session', id: sessionId }) as const, [host, sessionId])
-  const terminal = terminalOf(host, sessionId, clock, coreTerminal(host.id, shown))
-  const ended = useStore(terminal.ended)
+  const { bottom, left, right } = useSafeAreaInsets()
+  const { width, height } = useWindowDimensions()
+  /** On its side the phone is low, and the keys are in one row. */
+  const low = width > height
+  const shown = useMemo(() => ({ host: host.id, kind, id }), [host, kind, id])
+  const terminal = terminalOf(host, shown, clock, coreTerminal(host.id, shown))
+  const over = useStore(terminal.ended)
+  const ended = over || gone
   const held = useStore(terminal.held)
   const fits = useStore(terminal.fits)
   const corrects = useStore(autocorrects)
@@ -89,16 +97,20 @@ export function Terminal({ host, sessionId, live, showing, agents, messageBox, o
   const canType = live && !ended
   const boxed = writes && canType && messageBox !== null
   const looking = showing && inFront && size !== null
+  const [selects, setSelects] = useState(false)
   const [opened, setOpened] = useState(false)
   const unfolded = opened && agents !== null && showing && !boxed
   const own = useStore(barKeys)
   /** How high the sheet is with the keys on it. The terminal ends where it begins. */
-  const foot = (agents ? control.strip : 0) + barHeight(own) + bottom
-  const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded ? 'agents' : 'keys', foot, bottom)
+  const foot = (agents ? control.strip : 0) + barHeight(own, low) + bottom
+  const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded ? 'agents' : 'keys', foot, bottom, low)
   const theme = useTheme()
   const colors = useMemo(() => terminalColors(theme), [theme])
   // Before its first row is drawn: a layout effect comes ahead of the view, which waits for the text's size.
-  useLayoutEffect(() => wear(argbOf(colors.ground), argbOf(colors.text), argbOf(colors.cursor)), [colors])
+  useLayoutEffect(
+    () => wear(argbOf(colors.ground), argbOf(colors.text), argbOf(colors.cursor), argbOf(colors.selection)),
+    [colors]
+  )
 
   useEffect(() => {
     let gone = false
@@ -127,6 +139,15 @@ export function Terminal({ host, sessionId, live, showing, agents, messageBox, o
     })
     return () => back.remove()
   }, [boxed, showing])
+
+  useEffect(() => {
+    if (!selects || !showing) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      void view.current?.unselect()
+      return true
+    })
+    return () => back.remove()
+  }, [selects, showing])
 
   /** Types what the keyboard gave, or a key of the bar, with what the bar holds down. */
   const type = (stroke: Stroke, byBar: boolean) => {
@@ -169,7 +190,7 @@ export function Terminal({ host, sessionId, live, showing, agents, messageBox, o
 
   return (
     <View style={[styles.terminal, { backgroundColor: colors.ground }]}>
-      <View style={[styles.terminal, { marginBottom: foot }]}>
+      <View style={[styles.terminal, { marginBottom: foot, marginLeft: left, marginRight: right }]}>
         {size !== null && (
           <Sliding
             ref={view}
@@ -190,23 +211,26 @@ export function Terminal({ host, sessionId, live, showing, agents, messageBox, o
             onTyped={({ nativeEvent }) => typed(nativeEvent)}
             onPaste={paste}
             onWheel={({ nativeEvent: { steps, col, row } }) => terminal.wheel({ steps, col, row })}
+            onSelects={({ nativeEvent }) => setSelects(nativeEvent.on)}
+            onLink={({ nativeEvent }) => void Linking.openURL(nativeEvent.url).catch(() => {})}
             style={styles.terminal}
           />
         )}
-        {ended && <Ended hasScreen={held !== null} />}
+        {ended && <Ended kind={kind} hasScreen={held !== null} />}
       </View>
       <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onFoot(nativeEvent.layout.height)}>
         {boxed ? (
           messageBox(() => setWrites(false))
         ) : (
           <OnSheet value={true}>
-            <View style={[styles.sheet, { paddingBottom: bottom }]}>
+            <View style={[styles.sheet, { paddingBottom: bottom, paddingLeft: left, paddingRight: right }]}>
               {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
               {!unfolded && (
                 <KeyBar
                   live={canType}
                   modifiers={modifiers}
                   under={agents !== null}
+                  low={low}
                   onStroke={(stroke) => type(stroke, true)}
                   onPaste={paste}
                   onMessage={messageBox && (() => setWrites(true))}
@@ -226,9 +250,10 @@ export function Terminal({ host, sessionId, live, showing, agents, messageBox, o
  * is once nothing moves, which a full-screen program is resized for. The message
  * box stands on the keyboard by itself, and covers as much as it is higher than
  * the sheet with its keys. Unfolded agents are looked at and folded again, so
- * they cover the terminal and no program is resized for them.
+ * they cover the terminal and no program is resized for them. Where the
+ * phone is `low` the keyboard goes over the sheet and does not lift it.
  */
-function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: number) {
+function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: number, low: boolean) {
   const { height } = useReanimatedKeyboardAnimation()
   const [keyboard, setKeyboard] = useState(0)
   const [measured, setMeasured] = useState(0)
@@ -242,17 +267,18 @@ function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: num
     []
   )
   const boxed = shows === 'box'
+  const under = low ? foot : bottom
   const over = shows === 'keys' ? 0 : Math.max(0, measured - foot)
   const lifted = useAnimatedStyle(() => ({
-    transform: [{ translateY: boxed ? 0 : -Math.max(0, -height.value - bottom) }]
+    transform: [{ translateY: boxed || low ? 0 : -Math.max(0, -height.value - under) }]
   }))
   const sliding = useAnimatedProps(() => ({
-    covered: over + (boxed ? 0 : Math.max(0, -height.value - bottom))
+    covered: over + (boxed ? 0 : Math.max(0, -height.value - under))
   }))
   return {
     lifted,
     sliding,
-    rests: boxed ? over : Math.max(0, keyboard - bottom),
+    rests: boxed ? over : Math.max(0, keyboard - under),
     onFoot: (height: number) => setMeasured(height)
   }
 }

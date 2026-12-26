@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FakeClock, settle } from '../../runtime/testkit'
 import { type HostRuntime, RequestFailed, type TerminalListener } from '../../runtime/types'
-import { DRAINS_MS, leaveTerminals, LiveTerminal, returnToTerminals } from './live'
+import { DRAINS_MS, forgetTerminal, leaveTerminals, LiveTerminal, returnToTerminals, terminalOf } from './live'
 import type { Grid } from './size'
 
 const PHONE = { cols: 50, rows: 40 }
@@ -75,7 +75,7 @@ function open() {
       }
     }
   } as unknown as Pick<HostRuntime, 'request' | 'openTerminal' | 'state'>
-  const terminal = new LiveTerminal(host, 7, clock, core)
+  const terminal = new LiveTerminal(host, { kind: 'session', id: 7 }, clock, core)
   const stream = () => {
     const last = streams.at(-1)
     if (!last) throw new Error('no stream was opened')
@@ -412,4 +412,15 @@ describe('a session’s terminal', () => {
     terminal.look(false)
     leaveTerminals()
   })
+})
+
+it('is one for each kind and number until it is forgotten', () => {
+  const { clock, core } = open()
+  const host = { state: { get: () => ({ state: 'connecting' }), subscribe: () => () => {} } } as unknown as HostRuntime
+  const of = (kind: 'session' | 'plain') => terminalOf(host, { kind, id: 3 }, clock, core)
+  const plain = of('plain')
+  expect(of('plain')).toBe(plain)
+  expect(of('session')).not.toBe(plain)
+  forgetTerminal(host, { kind: 'plain', id: 3 })
+  expect(of('plain')).not.toBe(plain)
 })

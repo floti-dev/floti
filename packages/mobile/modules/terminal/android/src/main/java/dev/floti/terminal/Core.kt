@@ -50,9 +50,39 @@ internal object Core {
   @JvmStatic
   external fun scrolled(view: Long, into: ByteBuffer): Int
 
-  /** What nobody coloured, in every terminal: the ground, the text and the cursor, as ARGB. */
+  /**
+   * Selects the word at `row` and `col`, from 0. `row` is a line's number on the
+   * main screen, and a row of the screen for a full-screen program, whose text
+   * stands still from here on.
+   */
   @JvmStatic
-  external fun look(ground: Int, text: Int, cursor: Int)
+  external fun select(view: Long, row: Double, col: Int): Boolean
+
+  /** A finger takes the first end of what is selected, or the last one. */
+  @JvmStatic
+  external fun grab(view: Long, first: Boolean)
+
+  /** Has the end that is moved at `row` and `col`. */
+  @JvmStatic
+  external fun drag(view: Long, row: Double, col: Int)
+
+  @JvmStatic
+  external fun selectAll(view: Long)
+
+  @JvmStatic
+  external fun unselect(view: Long)
+
+  /** What is selected, or nothing when that is blank. */
+  @JvmStatic
+  external fun selected(view: Long): String
+
+  /** The web address the link there leads to, or nothing. */
+  @JvmStatic
+  external fun link(view: Long, row: Double, col: Int): String
+
+  /** What nobody coloured, in every terminal: the ground, the text, the cursor and what lies under selected text, as ARGB. */
+  @JvmStatic
+  external fun look(ground: Int, text: Int, cursor: Int, selection: Int)
 
   @JvmStatic
   external fun close(view: Long)

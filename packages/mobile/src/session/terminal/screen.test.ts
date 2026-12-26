@@ -25,7 +25,7 @@ function open(size: () => Promise<unknown> = async () => ({ cols: 100, rows: 30 
       return { write: () => true, close: () => void (stream.closed = true) }
     }
   } as unknown as Pick<HostRuntime, 'request' | 'openStream' | 'state'>
-  const screen = new Screen(host, 7, clock, (message) => posted.push(message))
+  const screen = new Screen(host, { kind: 'session', id: 7 }, clock, (message) => posted.push(message))
   screen.open()
   const stream = () => {
     const last = streams.at(-1)
