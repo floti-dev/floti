@@ -203,12 +203,7 @@ function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: Se
           <Text size="secondary" tone="warn">
             Public: anyone with the link can open it
           </Text>
-          <SharedAt address={link.address} ended={ended} off={off} onStop={() => share(false, true)} />
-          {link.settling && (
-            <Text size="small" tone="fgMuted">
-              Can take a minute to open the first time
-            </Text>
-          )}
+          <SharedAt address={link.address} settling={link.settling} ended={ended} off={off} onStop={() => share(false, true)} />
         </>
       )}
       {link && !link.address && !publishing && (
@@ -243,14 +238,28 @@ const open = (address: string | null) => {
   if (address) void Linking.openURL(address).catch(() => {})
 }
 
+interface SharedAtProps {
+  address: string
+  /** Whether it is so new that it may not open yet. */
+  settling?: boolean
+  ended: boolean
+  off: boolean
+  onStop: () => void
+}
+
 /** One link of a server that is up. */
-function SharedAt({ address, ended, off, onStop }: { address: string; ended: boolean; off: boolean; onStop: () => void }) {
+function SharedAt({ address, settling = false, ended, off, onStop }: SharedAtProps) {
   const { copied, copy } = useCopy(address)
   return (
     <>
       <Text mono size="secondary" selectable>
         {address}
       </Text>
+      {settling && (
+        <Text size="small" tone="fgMuted">
+          Can take a minute to open the first time
+        </Text>
+      )}
       <Buttons>
         <Button label="Open link" disabled={ended} onPress={() => open(address)} />
         <Button label={copied ? 'Copied' : 'Copy link'} disabled={ended} onPress={copy} />

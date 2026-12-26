@@ -22,11 +22,15 @@ const PHASE: Record<ServerShare['phase'], string> = {
   failed: 'Could not be shared'
 }
 
+/** The public link of a server nobody has asked for one. */
+const NOT_PUBLIC: PublicLink = { phase: 'private', address: null, problem: null, allowAt: null, settling: false }
+
 const QUIET = buttonClass('quiet', 'xs')
 
 /**
  * A row for each server: its link, to open, copy and stop, or the button that
- * shares it. Its public link has a row of its own under it, marked as public.
+ * shares it. Where its host makes public links, that one has a row of its own
+ * under it, marked as public.
  */
 export function ServerLinks({ servers, onOpen, onCopy, onShare }: ServerLinksProps): JSX.Element | null {
   const [copied, setCopied] = useState<string | null>(null)
@@ -50,40 +54,42 @@ export function ServerLinks({ servers, onOpen, onCopy, onShare }: ServerLinksPro
       {copied === address ? 'Copied' : 'Copy link'}
     </button>
   )
-  const publicRow = (server: ServerShare, { phase, address, problem, allowAt, settling }: PublicLink): JSX.Element => (
-    <li data-public-link={phase} className="flex flex-col">
-      <div className="flex items-center gap-1.5">
-        <span className={address === null ? 'shrink-0 text-fg-subtle' : 'shrink-0 text-warn'}>Public</span>
-        {address === null ? (
-          <span className="mr-auto min-w-0 text-fg-muted">{problem ?? PHASE[phase]}</span>
-        ) : (
-          link(address)
-        )}
-        {address !== null && copy(address)}
-        {allowAt !== null && (
-          <button type="button" onClick={() => onOpen(allowAt)} className={QUIET}>
-            Allow in Tailscale
-          </button>
-        )}
-        {(address !== null || phase === 'starting') && (
+  const publicRow = (server: ServerShare, open: PublicLink | null): JSX.Element => {
+    const { phase, address, problem, allowAt, settling } = open ?? NOT_PUBLIC
+    const port = String(server.port)
+    const under = address !== null || phase === 'starting'
+    return (
+      <li data-public-link={phase} className="flex flex-col">
+        <div className="flex items-center gap-1.5">
+          <span className={address === null ? 'shrink-0 text-fg-subtle' : 'shrink-0 text-warn'}>Public</span>
+          {address === null ? (
+            <span className="mr-auto min-w-0 text-fg-muted">{problem ?? PHASE[phase]}</span>
+          ) : (
+            link(address)
+          )}
+          {address !== null && copy(address)}
+          {allowAt !== null && (
+            <button type="button" onClick={() => onOpen(allowAt)} className={QUIET}>
+              Allow in Tailscale
+            </button>
+          )}
           <button
             type="button"
-            aria-label={`Stop sharing port ${String(server.port)} publicly`}
-            onClick={() => onShare(server, false, true)}
+            aria-label={`${under ? 'Stop sharing' : 'Share'} port ${port} publicly`}
+            onClick={() => onShare(server, !under, true)}
             className={QUIET}
           >
-            Stop sharing
+            {under ? 'Stop sharing' : 'Share publicly'}
           </button>
-        )}
-      </div>
-      {settling && <span className="text-fg-subtle">Can take a minute to open the first time</span>}
-    </li>
-  )
+        </div>
+        {settling && <span className="text-fg-subtle">Can take a minute to open the first time</span>}
+      </li>
+    )
+  }
   return (
     <ul data-server-links aria-label="Links" className="m-0 flex list-none flex-col gap-0.5 px-3.5 pb-2.5 text-meta">
       {servers.map((server) => {
         const { session, port, phase, address, public: open } = server
-        const canPublish = open !== undefined && (open === null || (open.address === null && open.phase !== 'starting'))
         return (
           <Fragment key={`${String(session)}:${String(port)}`}>
             <li data-server-link={phase} className="flex items-center gap-1.5">
@@ -105,18 +111,8 @@ export function ServerLinks({ servers, onOpen, onCopy, onShare }: ServerLinksPro
                   {address === null ? 'Share' : 'Stop sharing'}
                 </button>
               )}
-              {canPublish && phase !== 'debugger' && (
-                <button
-                  type="button"
-                  aria-label={`Share port ${String(port)} publicly`}
-                  onClick={() => onShare(server, true, true)}
-                  className={QUIET}
-                >
-                  Share publicly
-                </button>
-              )}
             </li>
-            {open != null && publicRow(server, open)}
+            {open !== undefined && phase !== 'debugger' && publicRow(server, open)}
           </Fragment>
         )
       })}
