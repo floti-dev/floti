@@ -629,10 +629,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun computeScroll() {
     if (scroller.isFinished) return
-    if (!scroller.computeScrollOffset()) {
-      settle()
-      return
-    }
+    scroller.computeScrollOffset()
     val (dx, dy) = scroller.currX - flungX to scroller.currY - flungY
     flungX = scroller.currX
     flungY = scroller.currY
@@ -645,7 +642,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       if (over > 0) newer.onAbsorb(scroller.currVelocity.toInt())
       stop()
     }
-    postInvalidateOnAnimation()
+    // It is finished with its last step, and no other call says so.
+    if (scroller.isFinished) settle() else postInvalidateOnAnimation()
   }
 
   private fun stop() {
