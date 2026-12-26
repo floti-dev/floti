@@ -95,8 +95,11 @@ function controlOf(letter: string): string {
   return code >= 0x40 && code <= 0x5f ? String.fromCharCode(code & 0x1f) : (DIGITS[letter] ?? letter)
 }
 
-/** What pasting `text` types: lines end as Enter does, and nothing in it ends the paste early. */
+/** All control characters but Tab and Enter. */
+const CONTROLS = /[^\P{Cc}\t\r]/gu
+
+/** What pasting `text` types: lines end as Enter does, and nothing in it is a key or ends the paste early. */
 export function pastedAs(text: string, { bracketedPaste }: Modes): string {
-  const lines = text.replaceAll(/\r?\n/g, '\r')
-  return bracketedPaste ? `\x1b[200~${lines.replaceAll('\x1b', '')}\x1b[201~` : lines
+  const lines = text.replaceAll(/\r?\n/g, '\r').replaceAll(CONTROLS, '')
+  return bracketedPaste ? `\x1b[200~${lines}\x1b[201~` : lines
 }

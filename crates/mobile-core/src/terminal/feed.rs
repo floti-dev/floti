@@ -3,12 +3,12 @@
 //! app is told what it has to act on and is never given a byte.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use floti_protocol::Payload;
 use floti_protocol::channel::to_payload;
 use floti_protocol::channels::sessions::TerminalFollow;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
 use super::held::{HELD, TerminalKey};
@@ -27,6 +27,10 @@ pub trait TerminalListener: Send + Sync {
     /// the host has sent it afresh.
     async fn shown(&self) -> Result<(), ListenerError>;
 
+    /// What the program asked of its keys is known from here on, whether or not
+    /// its screen is shown yet.
+    async fn ready(&self) -> Result<(), ListenerError>;
+
     /// The size the program has, first of all and each time it changes.
     async fn sized(&self, cols: u16, rows: u16) -> Result<(), ListenerError>;
 
@@ -41,6 +45,7 @@ pub trait TerminalListener: Send + Sync {
 
 enum Told {
     Shown,
+    Ready,
     Sized(u16, u16),
     Ended(StreamEnd),
     LetGo,
@@ -55,6 +60,8 @@ pub struct TerminalStream {
     terminal: Weak<Terminal>,
     /// What the terminal knows the stream by.
     feeder: u64,
+    /// Until what was written before it was closed has gone.
+    closing: Mutex<Option<oneshot::Receiver<()>>>,
 }
 
 #[uniffi::export]
@@ -70,7 +77,20 @@ impl TerminalStream {
         if let Some(terminal) = self.terminal.upgrade() {
             terminal.finish(self.feeder, Ending::BrokeOff);
         }
-        self.stream.close();
+        *self.closing.lock().unwrap_or_else(PoisonError::into_inner) = self.stream.closed();
+    }
+
+    /// Returns once it was closed and all that was written has gone, or can go
+    /// nowhere any more.
+    pub async fn closed(&self) {
+        let closing = self
+            .closing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(closing) = closing {
+            let _ = closing.await;
+        }
     }
 }
 
@@ -126,6 +146,7 @@ impl Opening {
             stream: Stream::of(number, connection.clone()),
             terminal: Arc::downgrade(&self.terminal),
             feeder: self.feeder,
+            closing: Mutex::default(),
         };
         let feed = Feed {
             terminal: self.terminal,
@@ -149,7 +170,13 @@ struct Feed {
 
 impl Feed {
     async fn serve(self, mut incoming: Receiver<Incoming>, mut gone: watch::Receiver<u64>) {
+        // The first state says what fills the terminal.
+        let (mut stated, mut ready) = (false, false);
         loop {
+            if stated && !ready && self.terminal.is_filled(self.feeder) {
+                ready = true;
+                self.tell.put(Told::Ready);
+            }
             let due = self.terminal.due();
             let next = tokio::select! {
                 _ = gone.changed() => return self.let_go(),
@@ -161,6 +188,7 @@ impl Feed {
             };
             match next {
                 Some(Incoming::State(state)) => {
+                    stated = true;
                     self.tell.put(Told::Sized(state.cols, state.rows));
                     self.shown(self.terminal.told(self.feeder, state));
                 }
@@ -229,6 +257,7 @@ fn tell(listener: Arc<dyn TerminalListener>) -> Sender<Told> {
         while let Some(told) = waiting.next().await {
             let _ = match told {
                 Told::Shown => listener.shown().await,
+                Told::Ready => listener.ready().await,
                 Told::Sized(cols, rows) => listener.sized(cols, rows).await,
                 Told::Ended(reason) => listener.ended(reason).await,
                 Told::LetGo => listener.let_go().await,
@@ -242,27 +271,75 @@ fn tell(listener: Arc<dyn TerminalListener>) -> Sender<Told> {
 mod tests {
     use std::time::Duration;
 
+    use floti_protocol::message::{
+        TerminalFill, TerminalFillKind, TerminalPosition, TerminalState,
+    };
+    use tokio::sync::mpsc;
+
     use super::*;
 
-    struct Deaf;
+    /// Says what it was told.
+    struct Tells(mpsc::UnboundedSender<&'static str>);
+
+    impl Tells {
+        fn tell(&self, told: &'static str) -> Result<(), ListenerError> {
+            let _ = self.0.send(told);
+            Ok(())
+        }
+    }
 
     #[async_trait::async_trait]
-    impl TerminalListener for Deaf {
+    impl TerminalListener for Tells {
         async fn shown(&self) -> Result<(), ListenerError> {
-            Ok(())
+            self.tell("shown")
+        }
+
+        async fn ready(&self) -> Result<(), ListenerError> {
+            self.tell("ready")
         }
 
         async fn sized(&self, _cols: u16, _rows: u16) -> Result<(), ListenerError> {
-            Ok(())
+            self.tell("sized")
         }
 
         async fn ended(&self, _reason: StreamEnd) -> Result<(), ListenerError> {
-            Ok(())
+            self.tell("ended")
         }
 
         async fn let_go(&self) -> Result<(), ListenerError> {
-            Ok(())
+            self.tell("let go")
         }
+    }
+
+    #[tokio::test]
+    async fn keys_are_known_once_the_terminal_is_filled_though_nothing_is_shown_yet() {
+        let terminal = Arc::new(Terminal::new());
+        terminal.drawn_by(1, &"line\r\n".repeat(40));
+        terminal.stand_at_line(3);
+        let (sender, incoming) = mailbox();
+        let (tells, mut told) = mpsc::unbounded_channel();
+        let opening = Opening::into(terminal);
+        opening.read(1, incoming, Arc::new(Tells(tells)), Weak::new());
+        sender.put(Incoming::State(TerminalState {
+            stream: 1,
+            position: TerminalPosition {
+                run: "one".to_owned(),
+                offset: 9,
+            },
+            cols: 20,
+            rows: 4,
+            answers: true,
+            fill: Some(TerminalFill {
+                kind: TerminalFillKind::Screen,
+                bytes: 4,
+            }),
+        }));
+        assert_eq!(told.recv().await, Some("sized"));
+        sender.put(Incoming::Data(b"te".to_vec()));
+        sender.put(Incoming::Data(b"xt".to_vec()));
+        assert_eq!(told.recv().await, Some("ready"));
+        sender.put(Incoming::Ended(StreamEnd::ConnectionClosed));
+        assert_eq!(told.recv().await, Some("ended"));
     }
 
     #[tokio::test]
@@ -271,7 +348,12 @@ mod tests {
         let mut gone = terminal.gone();
         let (sender, incoming) = mailbox();
         let opening = Opening::into(Arc::clone(&terminal));
-        let stream = opening.read(1, incoming, Arc::new(Deaf), Weak::new());
+        let stream = opening.read(
+            1,
+            incoming,
+            Arc::new(Tells(mpsc::unbounded_channel().0)),
+            Weak::new(),
+        );
         sender.put(Incoming::Data(b"last".to_vec()));
         sender.put(Incoming::Ended(StreamEnd::ConnectionClosed));
         drop(terminal);

@@ -98,7 +98,7 @@ test('a stream opens again after a reconnect, before its first bytes', () => {
 
 test('one that ended writes nowhere, and holds nothing of the core’s', () => {
   const channels = new Channels()
-  const listener = { opened: () => {}, shown: () => {}, sized: () => {}, ended: () => {}, letGo: () => {} }
+  const listener = { opened: () => {}, shown: () => {}, ready: () => {}, sized: () => {}, ended: () => {}, letGo: () => {} }
   const terminal = channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, listener)
   const only = link()
   channels.carryOver(only)
@@ -113,6 +113,7 @@ test('a terminal is read by the core on each connection, until it is let go', ()
   channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, {
     opened: () => told.push('opened'),
     shown: () => told.push('shown'),
+    ready: () => told.push('ready'),
     sized: ({ cols }) => told.push(cols),
     ended: (reason) => told.push(['ended', reason]),
     letGo: () => told.push('let go')

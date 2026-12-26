@@ -19,6 +19,10 @@ class TypedLineTest {
       }
     }
 
+    override fun paste(text: String) {
+      keys += "[$text]"
+    }
+
     override fun composesHere() = here
   })
 
@@ -94,6 +98,43 @@ class TypedLineTest {
   }
 
   @Test
+  fun `what is composed is typed before the key that ends the line`() {
+    here = true
+    line.compose("か", 1)
+    line.commit("\n", 1)
+    came("か", "enter 1")
+    line.beginBatch()
+    line.compose("な", 1)
+    line.finish()
+    came("な")
+  }
+
+  @Test
+  fun `Backspace takes from what is composed, and the terminal knows of none`() {
+    here = true
+    line.commit("a", 1)
+    line.compose("かな", 1)
+    line.backspace()
+    assertEquals("か", line.composing)
+    line.commit("か", 1)
+    came("a", "か")
+    line.compose("な", 1)
+    line.backspace()
+    line.backspace()
+    came("<1")
+    assertEquals("a", line.text)
+  }
+
+  @Test
+  fun `what is chosen backwards is chosen`() {
+    line.commit("abc", 1)
+    line.select(2, 1)
+    line.delete(1, 1)
+    came("abc", "<3", "b")
+    assertEquals("b", line.text)
+  }
+
+  @Test
   fun `the cursor a keyboard moves is moved in the terminal, and edits land there`() {
     line.commit("one three", 1)
     line.select(4, 4)
@@ -119,11 +160,15 @@ class TypedLineTest {
   }
 
   @Test
-  fun `an Enter in the text is one, and the line begins anew`() {
-    line.commit("one\ntwo", 1)
-    came("one", "enter 1", "two")
-    assertEquals("two", line.text)
-    line.clear()
+  fun `what a keyboard puts there with lines or control characters in it is pasted, and an Enter alone is one`() {
+    line.commit("one", 1)
+    line.commit("two\nthree", 1)
+    line.commit("\u0003", 1)
+    line.commit("four", 1)
+    line.commit("\r\n", 1)
+    line.commit("\t", 1)
+    came("one", "[two\nthree]", "[\u0003]", "four", "enter 1", "tab 1")
+    assertEquals("", line.text)
     line.delete(2, 1)
     came("<2", "delete 1")
   }

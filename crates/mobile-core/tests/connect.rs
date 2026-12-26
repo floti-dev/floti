@@ -796,6 +796,10 @@ impl TerminalListener for Tells<Drawn> {
         self.tell(Drawn::Shown)
     }
 
+    async fn ready(&self) -> Result<(), ListenerError> {
+        Ok(())
+    }
+
     async fn sized(&self, cols: u16, rows: u16) -> Result<(), ListenerError> {
         self.tell(Drawn::Sized(cols, rows))
     }

@@ -1,4 +1,4 @@
-import type { Link, LinkReader, LinkStream } from './ports'
+import type { Link, LinkReader, LinkStream, LinkTerminalStream } from './ports'
 import {
   type ChannelListener,
   type EventChannel,
@@ -7,7 +7,8 @@ import {
   type StreamListener,
   type Subscription,
   type TerminalId,
-  type TerminalListener
+  type TerminalListener,
+  type TerminalStream
 } from './types'
 
 interface Following {
@@ -67,13 +68,17 @@ export class Channels {
   }
 
   /** Has the core read a stream into its terminal `terminal`. */
-  readTerminal(terminal: TerminalId, channel: string, params: unknown, listener: TerminalListener): Stream {
+  readTerminal(terminal: TerminalId, channel: string, params: unknown, listener: TerminalListener): TerminalStream {
+    let last: LinkTerminalStream | null = null
     const reading: Reading = {
       listener,
       open: (link, current, ended) =>
-        link.openTerminal(terminal, channel, params, {
+        (last = link.openTerminal(terminal, channel, params, {
           shown: () => {
             if (current()) listener.shown()
+          },
+          ready: () => {
+            if (current()) listener.ready()
           },
           sized: (size) => {
             if (current()) listener.sized(size)
@@ -84,10 +89,10 @@ export class Channels {
             listener.letGo()
           },
           ended
-        }),
+        })),
       stream: null
     }
-    return this.#begin(reading)
+    return { ...this.#begin(reading), closed: async () => last?.closed() }
   }
 
   #begin(reading: Reading): Stream {

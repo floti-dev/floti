@@ -48,6 +48,13 @@ export class Modifiers {
     return { ctrl: now.ctrl !== 'off', alt: now.alt !== 'off', shift: now.shift !== 'off' }
   }
 
+  /** Lets go of all but those of `there`, which can be let go of by hand. */
+  keep(there: readonly Modifier[]): void {
+    const now = this.#standings.get()
+    const kept = (which: Modifier): Standing => (there.includes(which) ? now[which] : 'off')
+    this.#set({ ctrl: kept('ctrl'), alt: kept('alt'), shift: kept('shift') })
+  }
+
   #set({ ctrl, alt, shift }: Standings): void {
     const isNone = ctrl === 'off' && alt === 'off' && shift === 'off'
     this.#standings.set(isNone ? NONE : { ctrl, alt, shift })

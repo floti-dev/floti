@@ -10,6 +10,8 @@ export interface TypedStroke {
   readonly ctrl: boolean
   readonly alt: boolean
   readonly shift: boolean
+  /** Whether `text` was put there whole, with lines or control characters in it, and is no typing. */
+  readonly pasted: boolean
 }
 
 /** Steps of the wheel over a cell, which is counted from 1. More than 0 goes to what is older. */
@@ -20,8 +22,11 @@ export interface WheelSteps {
 }
 
 export interface TerminalViewRef {
-  /** Something was typed that did not come from the keyboard, which begins a new line for it. */
-  forget(): Promise<void>
+  /**
+   * Something is typed that does not come from the keyboard, which begins a new
+   * line for it. Answers the text it was still composing, to be typed first.
+   */
+  forget(): Promise<string>
 }
 
 export interface TerminalViewProps extends ViewProps {

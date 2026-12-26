@@ -55,6 +55,7 @@ export interface LinkReader {
 
 export interface LinkTerminalReader {
   shown(): void
+  ready(): void
   sized(size: { readonly cols: number; readonly rows: number }): void
   letGo(): void
   ended: LinkReader['ended']
@@ -63,6 +64,11 @@ export interface LinkTerminalReader {
 export interface LinkStream {
   write(bytes: Uint8Array): boolean
   close(): void
+}
+
+export interface LinkTerminalStream extends LinkStream {
+  /** Resolves once it was closed and what was written has gone, or can go nowhere any more. */
+  closed(): Promise<void>
 }
 
 /** One connection, made once. After its end the runtime makes another. */
@@ -77,7 +83,7 @@ export interface Link {
   subscribe(channel: string, key: unknown, subscriber: LinkSubscriber): () => void
   openStream(channel: string, params: unknown, reader: LinkReader): LinkStream
   /** Opens a stream that the core reads into its terminal `terminal`. */
-  openTerminal(terminal: TerminalId, channel: string, params: unknown, reader: LinkTerminalReader): LinkStream
+  openTerminal(terminal: TerminalId, channel: string, params: unknown, reader: LinkTerminalReader): LinkTerminalStream
   /** Whether a relay passes it on now, which changes under it. */
   relayed(): boolean
   /** Whether the host still answers, within `ms`. */

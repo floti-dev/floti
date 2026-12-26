@@ -403,15 +403,18 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
         "times" to stroke.times,
         "ctrl" to stroke.ctrl,
         "alt" to stroke.alt,
-        "shift" to stroke.shift
+        "shift" to stroke.shift,
+        "pasted" to stroke.pasted
       )
     )
   }
 
-  /** A key of the app's own was pressed. */
-  fun typedElsewhere() {
+  /** A key of the app's own was pressed. Answers the text that was still composed. */
+  fun typedElsewhere(): String {
     toEnd()
+    val left = keyboard.line.composing
     keyboard.forget()
+    return left
   }
 
   /** Whoever types looks at what comes of it. */

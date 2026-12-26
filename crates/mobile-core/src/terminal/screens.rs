@@ -264,6 +264,13 @@ impl Terminal {
         shows
     }
 
+    /// Whether all that `feeder`'s stream began with is here, which says what
+    /// the program asked of its keys.
+    pub fn is_filled(&self, feeder: u64) -> bool {
+        let screens = self.screens.lock();
+        screens.feeder == feeder && screens.filling.is_none() && screens.current().is_some()
+    }
+
     /// Whether there is a screen to see.
     pub fn is_shown(&self) -> bool {
         self.screens.lock().shown.is_some()
@@ -447,6 +454,10 @@ impl Screens {
         let engine = filling.new.as_mut().or(self.current_mut());
         if let Some(engine) = engine {
             engine.feed(&bytes[..read]);
+            if read as u64 == filling.left && engine.update_due().is_some() {
+                // What an update holds back is not to be read among what comes live.
+                engine.end_update();
+            }
             // It was answered when the program wrote it.
             engine.answers();
         }
@@ -581,6 +592,12 @@ mod tests {
             self.told(feeder, whole(text));
             self.feed(feeder, text.as_bytes());
         }
+
+        /// Has a view stand at `line`.
+        pub fn stand_at_line(&self, line: i64) {
+            let epoch = self.screens.lock().shown.as_ref().unwrap().epoch();
+            self.stand(epoch, line);
+        }
     }
 
     fn whole(text: &str) -> TerminalState {
@@ -611,11 +628,6 @@ mod tests {
         let line = Frame::of(&bytes).stood()?;
         terminal.read(line, 1, &mut bytes);
         Some(Frame::of(&bytes).text(0))
-    }
-
-    fn stand(terminal: &Terminal, line: i64) {
-        let epoch = terminal.screens.lock().shown.as_ref().unwrap().epoch();
-        terminal.stand(epoch, line);
     }
 
     /// Every line there is, down to the cursor's.
@@ -685,7 +697,7 @@ mod tests {
     fn someone_who_reads_back_stays_there_until_the_history_is_here() {
         let begun = || {
             let terminal = drawn(&lines(0..40));
-            stand(&terminal, 12);
+            terminal.stand_at_line(12);
             terminal.begin(2);
             let fill = Some((TerminalFillKind::Screen, 6));
             terminal.told(2, state(20, 50, fill));
@@ -751,6 +763,14 @@ mod tests {
         let asks = b"\x1b[6n\x1b]11;?\x07";
         let answers = b"\x1b[1;1R\x1b]11;rgb:";
         assert!(terminal.feed(STREAM, asks).answers.starts_with(answers));
+        // One in an update that goes on after what was missed.
+        terminal.begin(STREAM);
+        let missed = b"\x1b[?2026h\x1b[6n";
+        let fill = Some((TerminalFillKind::Missed, missed.len()));
+        terminal.told(STREAM, state(20, 200, fill));
+        assert_eq!(terminal.feed(STREAM, missed).answers, b"");
+        assert_eq!(terminal.feed(STREAM, b"\x1b[?2026l").answers, b"");
+        assert_eq!(terminal.feed(STREAM, ask.as_bytes()).answers, b"\x1b[1;1R");
         let silent = TerminalState {
             answers: false,
             ..state(20, 9, None)

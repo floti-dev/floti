@@ -102,8 +102,14 @@ pub(crate) struct Router {
     numbers: HashMap<u64, u64>,
     streams: HashMap<u64, Stream>,
     /// Streams the app has closed with bytes still to send.
-    closing: Vec<u64>,
+    closing: Vec<Closing>,
     outbox: Outbox,
+}
+
+/// A stream closed here with some of what was written still to go.
+struct Closing {
+    stream: u64,
+    gone: oneshot::Sender<()>,
 }
 
 impl Router {
@@ -240,21 +246,25 @@ impl Router {
         }
     }
 
-    /// Ends `stream` once what was written to it has gone.
-    pub fn close_stream(&mut self, stream: u64) {
-        if self.streams.remove(&stream).is_some() {
-            self.closing.push(stream);
-        }
+    /// Ends `stream` once what was written to it has gone. What this answers
+    /// resolves then, or fails, once the stream or the connection is over.
+    pub fn close_stream(&mut self, stream: u64) -> Option<oneshot::Receiver<()>> {
+        self.streams.remove(&stream)?;
+        let (gone, closed) = oneshot::channel();
+        self.closing.push(Closing { stream, gone });
+        Some(closed)
     }
 
     /// The next message to send, or `None` until something changes.
     pub fn next_message(&mut self) -> Option<Message> {
-        let written = self
-            .closing
-            .iter()
-            .position(|stream| self.outbox.stream(*stream).is_none_or(|s| s.held() == 0));
+        let written = self.closing.iter().position(|each| {
+            self.outbox
+                .stream(each.stream)
+                .is_none_or(|s| s.held() == 0)
+        });
         if let Some(written) = written {
-            let stream = self.closing.swap_remove(written);
+            let Closing { stream, gone } = self.closing.swap_remove(written);
+            let _ = gone.send(());
             self.outbox.close_stream(stream);
             self.outbox.push(Message::StreamClose(StreamClose {
                 stream,
@@ -358,7 +368,7 @@ impl Router {
 
     fn stream_closed(&mut self, close: StreamClose) {
         self.outbox.close_stream(close.stream);
-        self.closing.retain(|stream| *stream != close.stream);
+        self.closing.retain(|each| each.stream != close.stream);
         if let Some(stream) = self.streams.remove(&close.stream) {
             stream.incoming.put(Incoming::Ended(StreamEnd::Closed {
                 reason: close.reason,
@@ -670,10 +680,11 @@ mod tests {
         sent(&mut router);
         let credit = usize::try_from(DEFAULT_INITIAL_CREDIT).unwrap();
         assert!(router.write(stream, &vec![1; credit + 5]));
-        router.close_stream(stream);
+        let mut closed = router.close_stream(stream).unwrap();
         assert!(!router.write(stream, &[1]));
         let before: usize = sent(&mut router).iter().map(data_len).sum();
         assert_eq!(before, credit);
+        assert!(closed.try_recv().is_err());
         // Output still on its way is nobody's.
         receive(
             &mut router,
@@ -684,6 +695,7 @@ mod tests {
         );
         let after = sent(&mut router);
         assert_eq!(data_len(&after[0]), 5);
+        assert!(closed.try_recv().is_ok());
         assert_eq!(
             after[1..],
             [Message::StreamClose(StreamClose {

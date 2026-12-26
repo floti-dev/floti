@@ -195,7 +195,8 @@ export class FakeLink implements Link {
       },
       close: () => {
         opened.closed = true
-      }
+      },
+      closed: async () => {}
     }
   }
 

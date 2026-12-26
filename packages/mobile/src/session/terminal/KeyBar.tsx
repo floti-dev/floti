@@ -9,7 +9,7 @@ import { useStore } from '../../hosts'
 import { useAppNavigation } from '../../navigation/types'
 import { makeStyles, radius, space, TOUCH } from '../../theme'
 import { clock } from '../clock'
-import { ANSWERS, type BarKey, keysOf } from './bar'
+import { ANSWERS, type BarKey, heldBy, keysOf } from './bar'
 import type { Modifiers } from './modifiers'
 import { type Direction, Stick } from './stick'
 import type { Stroke } from './strokes'
@@ -37,6 +37,7 @@ export function KeyBar({ live, modifiers, onStroke, onPaste, onMessage }: KeyBar
   const { bottom } = useSafeAreaInsets()
   const own = useStore(barKeys)
   const standings = useStore(modifiers.standings)
+  useEffect(() => modifiers.keep(heldBy(own)), [modifiers, own])
   const press = ({ does }: BarKey) => {
     if (does === 'paste') onPaste()
     else if ('holds' in does) modifiers.tap(does.holds)

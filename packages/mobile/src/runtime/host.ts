@@ -37,7 +37,8 @@ import {
   type StreamParamsOf,
   type Subscription,
   type TerminalId,
-  type TerminalListener
+  type TerminalListener,
+  type TerminalStream
 } from './types'
 
 /** How long a connection has to give what the list is made of. One whose path died is so made again within 10 s. */
@@ -318,7 +319,7 @@ export class OneHost implements HostRuntime {
     channel: C,
     params: StreamParamsOf<C>,
     listener: TerminalListener
-  ): Stream {
+  ): TerminalStream {
     return this.#channels.readTerminal(terminal, channel, params, listener)
   }
 

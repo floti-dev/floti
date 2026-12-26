@@ -719,6 +719,12 @@ impl Stream {
 }
 
 impl Stream {
+    /// Closes it, and answers what resolves once what was written has gone.
+    pub(crate) fn closed(&self) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        let connection = self.connection.upgrade()?;
+        connection.with(|router| router.close_stream(self.stream))?
+    }
+
     pub(crate) fn of(stream: u64, connection: Weak<Shared>) -> Self {
         Self { stream, connection }
     }

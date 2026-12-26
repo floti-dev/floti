@@ -103,6 +103,10 @@ export const AS_IT_COMES: Arrangement = FIRST.map(({ id }) => id)
 export const keysOf = (arrangement: Arrangement): BarKey[] =>
   arrangement.flatMap((id) => ALL.get(id) ?? [])
 
+/** The modifiers `arrangement` has a key for. */
+export const heldBy = (arrangement: Arrangement): Modifier[] =>
+  keysOf(arrangement).flatMap(({ does }) => (typeof does === 'object' && 'holds' in does ? does.holds : []))
+
 /** Those that can be added to it. */
 export const othersThan = (arrangement: Arrangement): BarKey[] =>
   [...ALL.values()].filter(({ id }) => !arrangement.includes(id))
