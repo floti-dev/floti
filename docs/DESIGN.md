@@ -785,8 +785,9 @@ screen. What agents read is written for them and is not held to this.
   it adds.
 - **The new-session launcher** (Ctrl+N, or the sidebar's `+`): a palette, not a
   page. It is an `Overlay` with `align="top"`, so the field stays put while
-  the list under it grows and shrinks, on `surface-raised` with its footer and
-  key strip on `surface`. Four decisions in it:
+  the list under it grows and shrinks. It is one sheet: the field over one line,
+  the list, then the pickers and the sentence under another. The chosen row is
+  the chosen fill and nothing else. Five decisions in it:
 
   - **Six folders, then "keep typing".** A launcher is typed into, and a list
     that never scrolls keeps the field, the folders and the footer in one
@@ -797,7 +798,7 @@ screen. What agents read is written for them and is not held to this.
     could be reached only by arrowing through every other folder, each of which
     would take the section over on the way.
   - **A click highlights; it never starts.** Enter, a double click, or the key
-    strip's Start does. That is the launch-disclosure rule: the sentence for
+    foot's **Start** does, the sheet's one main button. That is the launch-disclosure rule: the sentence for
     the row has to be on screen before the session runs.
   - **The profile follows the folder until it is chosen**, and the model,
     effort and permission mode follow the profile until each is. A folder
@@ -805,7 +806,7 @@ screen. What agents read is written for them and is not held to this.
     or an overlay, the one composing the fewest folders.
   - **The footer's first picker is Role**, at No role every time it opens.
     Picking one fills the pickers nobody touched with the role's model and
-    effort for the program, its permission and its profile, and a 10.5px line
+    effort for the program, its permission and its profile, and a `text-meta` line
     under them says whose they are; each stays the person's to change, and
     picking another role changes only the untouched ones. Model and Effort sit
     beside Permissions for every start. A Program picker is drawn only while
@@ -817,9 +818,8 @@ screen. What agents read is written for them and is not held to this.
     repository the refusal replaces the sentence, in `danger`, and Start is
     off. The key strip's Tab says Role.
 
-  Its key strip is buttons that look like hints - the key in mono, the word
-  beside it - because the strip is the only place a pointer could start a
-  session from.
+  Its foot is the main button at the right, with its key in it, and the other
+  keys as buttons that look like hints: the key in mono, the word beside it.
 - **A pane's `+`** (after the last tab of every strip): a new tab in that pane,
   the way a browser's new-tab button works. It is a `Menu` first - Session,
   Profile session, Role session, Terminal, Browser tab - and each choice replaces it in the same place
@@ -827,13 +827,12 @@ screen. What agents read is written for them and is not held to this.
   and Escape always means "none of this". Whatever it opens lands in the pane
   whose `+` was pressed, focused or not (`placeIn`), and takes its front.
 
-  - **Session** is the launcher as a popover (`NewSessionPopover`): 340px, the
-    popup recipe (`surface-raised`, `border-strong`, `rounded-well`, no shadow),
+  - **Session** is the launcher as a popover (`NewSessionPopover`): 340px, a `popup`
     hanging from the `+`. It is built for the pointer as Ctrl+N's palette is
     for the keys. Folder and Profile are selects, the folder opening on the one
     the pane is about, or else the one worked in last. Under them are the
     launch sentence and the already-running warning, then **Resume…** (the
-    folder's conversations, as a menu) and **Start session**. After a faded
+    folder's conversations, as a menu) and **Start session**, the main button. After a faded
     rule comes **Recent**: the three folders worked in last, each with the
     profile it would start with. The permission mode is the profile's;
     choosing one is what Ctrl+N is for. **Role** sits between Folder and
@@ -854,6 +853,21 @@ screen. What agents read is written for them and is not held to this.
     into the Session popover with that role picked, in the pane's folder. It
     is disabled, saying why, while the host has no roles.
   - **Browser tab** opens an empty page with the caret in its address bar.
+- **A dialog** is one sheet: its icon in `fg-muted` and its title, what it asks,
+  and its foot with one main button at the right and a quiet Cancel before it.
+  Nothing in it is boxed. A choice whose answers need a sentence, or a list to
+  pick one from (a template, a computer, what quitting does), is rows: the
+  chosen one has the chosen fill, with no radio and no edge. A question about
+  ending or deleting something has the danger button in the main one's place and
+  the focus on Cancel. What was refused is said on a tint of `danger` without an
+  edge.
+- **Templates** (`TemplateManager`) is a sheet of two columns, the list and the
+  chosen template, set apart by space. Its sections have headings and no boxes;
+  Save is its main button, and everything else in it is quiet.
+- **A role's page** (`AgentPage`) has a bar with Form and Source as segments and
+  its actions as quiet buttons, and Save at the foot as the main one. The form is
+  fields under their labels. A field the host refused has the `danger` line and
+  its sentence under it.
 - **The restore offer** (after Floti stops without shutting down): a page in a
   tab, not a dialog, opened in front of the focused pane. It is the first thing
   a start after a crash has to say, and somebody may want to look at the rest
@@ -901,7 +915,7 @@ screen. What agents read is written for them and is not held to this.
   Edit: an artifact is generated, and its editor is whatever generated it.
 - **Ctrl+P** is the launcher's palette shape: field across the top, rows of
   34px - page icon, the file name, its folder in mono `fg-subtle` - with the
-  letters that matched in `accent-text`, the files opened lately before
+  letters that matched in `accent-text` and the rest of the name in `fg-muted`, the files opened lately before
   anything is typed, and a key strip at the foot saying how many files were
   searched and where the list came from. A **Names / Text** switch sits at the
   field's right; **Ctrl+Shift+F** opens it on Text (or, while a terminal
@@ -913,14 +927,14 @@ screen. What agents read is written for them and is not held to this.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
   screen, taken from a focused terminal as Ctrl+P is. With nothing typed it
   lists the ten sessions worked in last, each a 34px row: the state dot of one
-  running now, its name (the name given by hand, else its agent's title, else
+  running now (`StateMark`), its name (the name given by hand, else its agent's title, else
   its first prompt's line in quotes, muted), the agent tag, its children's
   count, and at the right one lower-case word where one is needed, the folder
   in mono and when. Typed into, it is two lists, **Titles and prompts** and
   **Conversations**, each with its own count in the switch at the field's
   right, Tab between them; a conversation is followed by its matching lines as
   28px rows. A lead's children unfold under it with the Sessions tree's
-  hairline guide. Under the list a preview on `surface` gives the facts in mono
+  hairline guide. Under the list, below a line, a preview gives the facts in mono
   and the sentence saying what Enter runs, so a click only highlights. A count
   that could not be read says Unknown, never 0. A conversation opens read-only
   in a tab of its own: turns run across the column, the user's tinted with the
@@ -947,7 +961,7 @@ screen. What agents read is written for them and is not held to this.
   - **Linux**: the native frame stays, and the strip sits under it as on
     Windows.
 - **The mark** (`FlotiMarkIcon`): the longship in one colour, filled with
-  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd) and in
+  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd), `fg-muted` in
   the New workspace and profile dialogs' headers (16px), `fg-subtle` at 35%
   opacity as the welcome pane's 192px watermark. Never under 16px: below it
   the shields and waves close up. A filled mark in accent is a glyph, not a
@@ -1001,35 +1015,37 @@ screen. What agents read is written for them and is not held to this.
   window, and the view still switches for when it is given back.
 
   **Settings is a view with a page.** The sidebar lists its sections as
-  sidebar rows in two groups, each under a caps label, and the pane shows the
-  one picked - a 17px title, then its groups. **Floti desktop** is this
+  sidebar rows in two groups, each under its label, and the pane shows the
+  one picked: its title in `text-page`, then its groups, each with a
+  `text-heading` and set apart by an `.island-rule`. A setting is a row with its
+  label and hint at the left and its control at the right, with no box and no
+  line between rows. One that is on or off is a `Switch`; a list of things to
+  tick keeps its checkboxes. **Floti desktop** is this
   computer's window and what it keeps: General, Appearance, Terminal,
   Sessions, Browser, Files, Hosts, Devices. **Floti host** is what each host
   keeps and enforces for every session on it, whichever window started it:
-  Programs, Tools, Agents (the limits on sessions that start sessions), Workspace, Plugins, Secrets, Archive, Updates, a
-  hairline above it. While more than one host is connected the Floti host
+  Programs, Tools, Agents (the limits on sessions that start sessions), Workspace, Plugins, Secrets, Archive, Updates. While more than one host is connected the Floti host
   label carries the host switch, which picks for every section in the group;
-  with one, the host's name sits beside the label in 10.5px mono. Desktop
+  with one, the host's name sits beside the label in mono. Desktop
   sections never follow the pick. A host section names its host on the line
   under its title ("On `buildbox`.", the name in mono), and changes save on that host as they are made.
   A picked host that cannot be reached shows its values as Unknown (mono,
   `fg-subtle`, the rows at 60% and in their places) under one notice on
-  `surface-raised` with a `border-strong` edge and a `danger` warning glyph,
+  `fill-faint` with a `danger` warning glyph,
   saying that it cannot be reached, with a link to Settings › Hosts - never
   defaults. A section that is one group is that
   group: the title is the page's and its hint is the line under it, with no
-  caps heading of its own. Opening Settings from anywhere opens both.
+  heading of its own. Opening Settings from anywhere opens both.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
   shows one host at a time uses: History, Files, Roles and Settings' Floti
   host group. It is a segmented control while it has at most three hosts and
   they fit where it stands - measured, not counted, so one window changes form
-  as its sidebar narrows. Otherwise it is a button on the sunken well naming
+  as its sidebar narrows. Otherwise it is a button naming
   the shown host (mono for a host on another computer, cut with an ellipsis),
-  with its state dot (`success` filled while connected, a `danger` ring while
-  out of reach) and a caret, which opens a `Menu` of every host the window is
+  with its `HostMark` and a caret, which opens a `Menu` of every host the window is
   connected to or trying to reach, in Settings › Hosts' order with This PC
-  first: each with its dot and its state on the right (`danger` for out of
+  first: each with its mark and its state on the right (`danger` for out of
   reach), the shown one ticked. A host out of reach can be picked; its surface
   says why it cannot be read.
   The rail sits outside the sidebar's `aside` on purpose: it is a column of
@@ -1037,7 +1053,7 @@ screen. What agents read is written for them and is not held to this.
   would land on it.
 - **Start-up** (`StartupSteps`): from the window's first frame until its
   layout arrives, the panes' place holds one island, as the welcome page is,
-  saying what Floti is doing: a caps label "Starting Floti" over the steps of
+  saying what Floti is doing: the label "Starting Floti" over the steps of
   main's connect to this PC's host (`hostLink:step`). Installing the host and
   connecting are always listed; starting it, or updating it to `<version>`,
   once it is the step. A step done takes a `success` check, the
@@ -1393,7 +1409,10 @@ screen. What agents read is written for them and is not held to this.
   repository says it has no changes to mark - neither is drawn as clean.
 
   **Profiles** is the profile list, with Import and New in the header. It is
-  only mounted while it is the view.
+  only mounted while it is the view. A profile is a row of two lines, its name
+  and what it adds, with its workspace at the right in `fg-subtle`; under the
+  pointer its actions take that place. **Roles** is the same rows, with what
+  could not be loaded and what ships with Floti under labels of their own.
 
   A workspace group's header is a caret, the name in the caps label style but at
   `fg`, the project count, the template it was built from in mono where the
@@ -1563,10 +1582,10 @@ a website inside it.
   `warn`, `danger`), at most 220px and truncated past it, before Floti's own
   items with a divider after the last. Pressing it opens the plugin's panel.
 - **Ctrl+Shift+P** runs a plugin's commands, drawn as Quick Open is so the two
-  read as one family: a 560px raised palette, the field across the top with the
-  command glyph in `accent`, 34px rows of icon, title and - right, in
-  `fg-subtle` - the plugin it belongs to, the chosen row with the selected-row
-  tint and 2px bar, and a key strip at the foot.
+  read as one family: a 560px sheet, the field across the top with the
+  command glyph in `fg-muted`, 34px rows of icon, title and - right, in
+  `fg-subtle` - the plugin it belongs to, the chosen row with the
+  chosen fill, and a key strip at the foot.
 - **A failure says so in the plugin's own place**, never as a toast or a
   dialog. The surface becomes an `EmptyState` on `surface`: the warn glyph,
   "*Plugin* stopped" (its process ended) or "*Plugin* did not load" (it never
@@ -1574,14 +1593,14 @@ a website inside it.
   Every surface of one plugin shares a process, so a crash shows on all of
   them at once. The rest of the window is untouched.
 - **Settings > Plugins** lists every folder added: name, version in mono, the
-  folder in mono `fg-subtle`, and a state chip in outline - "Not loaded" in
+  folder in mono `fg-subtle`, and its state as a word - "Not loaded" in
   `danger`, "Off" neutral. Each plugin is a page of its own in Settings'
   sidebar: what went wrong first as a verdict (an unsupported `apiVersion` is
   said by name there), then its settings form drawn from the manifest's
   schema with Settings' own rows, the secrets it uses, the hosts it may reach
   and the programs and service it runs - all three in mono, because the user
   is being told exactly what this plugin can do - the tools it offers
-  sessions, each name in mono with its description, under one "Allow sessions to use these tools" checkbox, memory and CPU, its log
+  sessions, each name in mono with its description, under one "Allow sessions to use these tools" switch, memory and CPU, its log
   (Floti's own notes in `fg-subtle`, the plugin's lines in `fg`), and turn off,
   reload and remove. **Settings > Secrets** lists every secret by key, with its
   hosts and plugins, and never its value.
