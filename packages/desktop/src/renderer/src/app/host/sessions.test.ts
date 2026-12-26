@@ -152,6 +152,7 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.streamsFor('session:data', 7)).toHaveLength(1)
     expect(connection.streamsFor('session:data', 8)).toHaveLength(0)
     connection.streamsFor('session:data', 7)[0]?.send('\x1b[H\x1b[2Jscreen as it is')
+    await settle()
     expect(data).toEqual([{ id: 7, data: '\x1b[H\x1b[2Jscreen as it is' }])
   })
 
@@ -455,6 +456,43 @@ describe('sessions over the window’s own connection', () => {
     })
   })
 
+  it('tells the size a session’s screen was drawn for before the screen, and holds what comes sooner', async () => {
+    const { adapters, connection } = world({ listed: [row()] })
+    let answer: (grid: { cols: number; rows: number }) => void = () => undefined
+    connection.answer(
+      'session:size',
+      () => new Promise((resolve) => (answer = resolve)) as unknown as { cols: number; rows: number }
+    )
+    const heard: string[] = []
+    adapters.onGrid((id, grid) => heard.push(`${String(id)} is ${String(grid.cols)}x${String(grid.rows)}`))
+    routeOf<(listener: (payload: EventPayload<'session:data'>) => void) => void>(adapters, 'events', 'session:data')(
+      ({ data }) => heard.push(data)
+    )
+    await ask(adapters, 'session:list')
+    adapters.show([7])
+    connection.streamsFor('session:data', 7)[0]?.send('screen')
+    await settle()
+    expect(heard).toEqual([])
+
+    answer({ cols: 180, rows: 50 })
+    await settle()
+    connection.streamsFor('session:data', 7)[0]?.send('output')
+    expect(heard).toEqual(['7 is 180x50', 'screen', 'output'])
+  })
+
+  it('shows a session’s screen all the same when the host cannot say its size', async () => {
+    const { adapters, connection } = world({ listed: [row()] })
+    connection.answer('session:size', () => {
+      throw new Error('The host has no such channel.')
+    })
+    const heard = hear(adapters, 'session:data')
+    await ask(adapters, 'session:list')
+    adapters.show([7])
+    connection.streamsFor('session:data', 7)[0]?.send('screen')
+    await settle()
+    expect(heard).toEqual([{ id: 7, data: 'screen' }])
+  })
+
   it('keeps a session running when the user declines in the window, and tells the host nothing', async () => {
     const { adapters, connection } = world({ listed: [row()] })
     const questions = hear(adapters, 'session:confirm')
@@ -683,6 +721,7 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.streamsFor('session:data', 7)).toHaveLength(1)
     expect(connection.streamsFor('session:data', 9)).toHaveLength(1)
     connection.streamsFor('session:data', 9)[0]?.send('\x1b[H\x1b[2Japi as it is')
+    await settle()
     expect(data).toEqual([{ id: 9, data: '\x1b[H\x1b[2Japi as it is' }])
 
     send(adapters, 'session:focus', { ids: [9] })
@@ -849,7 +888,11 @@ describe('sessions over the window’s own connection', () => {
     ]
     expect(second.sent.filter((request) => acting.includes(request.channel))).toEqual([])
     // Only what the window reads to show the host again went out.
-    expect([...new Set(second.sent.map((request) => request.channel))].sort()).toEqual(['session:focus', 'session:list'])
+    expect([...new Set(second.sent.map((request) => request.channel))].sort()).toEqual([
+      'session:focus',
+      'session:list',
+      'session:size'
+    ])
 
     send(adapters, 'session:input', { id: 7, data: 'y' })
     expect(after!.text()).toBe('y')

@@ -162,6 +162,17 @@ export const hostSessionTabs = {
 }
 
 /**
+ * Calls `listener` with the size a session's terminal has on its host, before
+ * the redraw made for it (`onGrid` in `host/sessions.ts`), for every host and
+ * each made from now on.
+ */
+export const eachSessionGrid = (
+  listener: (host: string, id: number, grid: { cols: number; rows: number }) => void
+): void => {
+  hostBridges.each((bridge: HostBridge) => bridge.sessions.onGrid((id, grid) => listener(bridge.host, id, grid)))
+}
+
+/**
  * Watches one of a host's sessions on a stream of its own that is watch-only
  * (`peek` in `host/sessions.ts`); returns the way to close it.
  */

@@ -224,6 +224,15 @@ export interface TerminalHost {
   /** Re-measure against the container. Call after the pane becomes visible. */
   refit: () => void
   /**
+   * What is written next was drawn for a terminal of `cols` by `rows`. A pane
+   * that is hidden cannot be measured, so it takes that size until it is shown
+   * and fitted: a TUI places its rows by the size it was told, and read at any
+   * other they wrap and land on each other, and nothing draws them again when
+   * the pane turns out to be the size the program had all along. A pane that
+   * is on screen keeps its own size, which its program is told.
+   */
+  drawnAt: (cols: number, rows: number) => void
+  /**
    * Throws away the WebGL glyph atlas and draws the whole screen again from
    * the buffer. Nothing on the DOM renderer, which keeps no atlas. See
    * `repaintTerminals`.
@@ -231,6 +240,38 @@ export interface TerminalHost {
   repaint: () => void
   /** Releases the terminal, its addons, and the resize observer. */
   dispose: () => void
+}
+
+/**
+ * How many terminals draw with WebGL at once. Chromium keeps 16 contexts alive
+ * in a page and drops the oldest for the next one, on screen or not, which
+ * blanks its terminal for seconds; the rest are left to other users of the page.
+ */
+const WEBGL_LIMIT = 12
+
+/** A terminal drawing with WebGL. */
+interface WebglHolder {
+  shown: () => boolean
+  release: () => void
+}
+
+/** The terminals drawing with WebGL, the one fitted to its pane longest ago first. */
+const webglHolders = new Set<WebglHolder>()
+
+/**
+ * Gives `holder` a WebGL renderer's place, taking it from the hidden terminal
+ * shown longest ago when there is none left. False when every place belongs to
+ * a terminal on screen.
+ */
+function takeWebglPlace(holder: WebglHolder): boolean {
+  webglHolders.delete(holder)
+  if (webglHolders.size >= WEBGL_LIMIT) {
+    const behind = [...webglHolders].find((other) => !other.shown())
+    if (behind === undefined) return false
+    behind.release()
+  }
+  webglHolders.add(holder)
+  return true
 }
 
 /** Every terminal this window has made and not yet disposed, whoever holds it. */
@@ -399,6 +440,23 @@ export function createTerminal(
   // variable into the returned host would freeze it at 'webgl' and the fallback
   // would never be visible to anything that asks.
   const renderer: { kind: 'webgl' | 'dom'; webgl: WebglAddon | null } = { kind: 'dom', webgl: null }
+  /** Whether there is anything to see it on: a terminal behind another tab is 0x0. */
+  const shown = (): boolean => {
+    if (!fit) return container.isConnected
+    const { width, height } = container.getBoundingClientRect()
+    return width >= 1 && height >= 1
+  }
+  const webglHolder: WebglHolder = { shown, release: () => dropWebgl() }
+  /** Back to the DOM renderer, which draws nothing while the terminal is hidden. */
+  const dropWebgl = (): void => {
+    webglHolders.delete(webglHolder)
+    const webgl = renderer.webgl
+    renderer.kind = 'dom'
+    renderer.webgl = null
+    webgl?.dispose()
+  }
+  /** How many more WebGL renderers this terminal may be given after one fails; none left is for good. */
+  let webglTries = 2
   /**
    * Puts the terminal on a WebGL renderer, or leaves it on the DOM renderer
    * when that cannot be made. A lost GL context leaves a blank pane, so the
@@ -407,24 +465,25 @@ export function createTerminal(
    * loses it once and then works, so a fresh renderer is tried once; a second
    * loss stays on the DOM renderer for good rather than blanking again.
    */
-  const loadWebgl = (retries: number): void => {
+  const drawWithWebgl = (): void => {
+    if (webglTries === 0 || !takeWebglPlace(webglHolder) || renderer.webgl !== null) return
     try {
       const webgl = new WebglAddon()
       webgl.onContextLoss(() => {
-        webgl.dispose()
-        renderer.kind = 'dom'
-        renderer.webgl = null
-        if (retries > 0) loadWebgl(retries - 1)
+        webglTries--
+        dropWebgl()
+        if (shown()) drawWithWebgl()
+        // The two renderers do not have the same cell, so the grid that fitted one may not fit the other.
+        applyFit()
       })
       term.loadAddon(webgl)
       renderer.kind = 'webgl'
       renderer.webgl = webgl
     } catch {
-      renderer.kind = 'dom'
-      renderer.webgl = null
+      webglTries = 0
+      dropWebgl()
     }
   }
-  loadWebgl(1)
 
   term.onData(hooks.onInput)
   term.onBinary((data) => {
@@ -446,9 +505,9 @@ export function createTerminal(
    */
   let reported: { cols: number; rows: number } | null = null
   const applyFit = (): void => {
-    if (!fit) return
-    const { width, height } = container.getBoundingClientRect()
-    if (width < 1 || height < 1) return
+    if (!fit || !shown()) return
+    // The renderer first: the cell it draws is what the fit divides by.
+    drawWithWebgl()
     fit.fit()
     if (reported?.cols === term.cols && reported.rows === term.rows) return
     reported = { cols: term.cols, rows: term.rows }
@@ -460,6 +519,8 @@ export function createTerminal(
     applyFit()
     observer = new ResizeObserver(applyFit)
     observer.observe(container)
+  } else {
+    drawWithWebgl()
   }
 
   attachKeyBindings(term, container, hooks)
@@ -500,6 +561,12 @@ export function createTerminal(
     element: container,
     lastWheel: () => wheel,
     refit: applyFit,
+    drawnAt: (cols, rows) => {
+      if (shown()) return
+      term.resize(cols, rows)
+      // Shown again, the pane says its own size, whether or not it had said it before.
+      reported = null
+    },
     repaint: () => {
       if (renderer.webgl === null) return
       renderer.webgl.clearTextureAtlas()
@@ -507,6 +574,7 @@ export function createTerminal(
     },
     dispose: () => {
       liveTerminals.delete(host)
+      webglHolders.delete(webglHolder)
       observer?.disconnect()
       observer = null
       links.dispose()

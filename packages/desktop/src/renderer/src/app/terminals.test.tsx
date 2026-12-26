@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, familyRoom, gridOf, PARENT_GUTTER_PX, type SessionRecord } from '@floti/core/types'
-import { bridge, remoteBridge } from './bridge.testkit'
+import { bridge, remoteBridge, tellSessionGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, Terminal } from './terminal.testkit'
 import { TerminalPane } from './TerminalPane'
 import {
@@ -293,6 +293,25 @@ describe('a session terminal', () => {
     disposeTerminal(1, 'h-build')
     expect(getTerminal(1, 'h-build')).toBeUndefined()
     expect(getTerminal(1)).toBe(mine)
+  })
+
+  it('opens behind another tab at the size the host says, before the screen drawn for that size is written', () => {
+    const sizes: string[] = []
+    const write = Terminal.prototype.write
+    vi.spyOn(Terminal.prototype, 'write').mockImplementation(function (this: Terminal, data: string) {
+      sizes.push(`${data} at ${String(this.cols)}x${String(this.rows)}`)
+      write.call(this, data)
+    })
+    // The stream starts before the pane is there, and again after the host restarts.
+    tellSessionGrid(4, 180, 50)
+    bridge.emit('session:data', { id: 4, data: 'screen' })
+    mountTerminal(4, pane(0, 0), { windowsBuild: null })
+    tellSessionGrid(4, 120, 40)
+    bridge.emit('session:data', { id: 4, data: 'screen again' })
+
+    expect(sizes).toEqual(['screen at 180x50', 'screen again at 120x40'])
+    expect(resizes()).toEqual([])
+    disposeTerminal(4)
   })
 
   it('opens hidden without ever sending the pty a grid', () => {

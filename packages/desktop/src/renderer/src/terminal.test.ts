@@ -11,6 +11,7 @@ import {
   terminalFontStack,
   TERMINAL_DEFAULTS,
   type TerminalHooks,
+  type TerminalHost,
   type TerminalPrefs
 } from './terminal'
 import { applyTerminalSettings } from './app/termprefs'
@@ -505,6 +506,31 @@ describe('fitting a terminal to its pane', () => {
     expect(h.onResize.mock.calls).toEqual([[100, 20], [200, 20]])
   })
 
+  it('takes the size its program draws for while hidden, and says its own once shown, though it had said it before', () => {
+    const box = container()
+    layout.set(box, { width: 700, height: 350 })
+    const h = hooks()
+    const host = createTerminal(box, { cols: 100, rows: 30, fit: true }, h)
+    expect(h.onResize.mock.calls).toEqual([[100, 20]])
+
+    layout.set(box, { width: 0, height: 0 })
+    host.drawnAt(180, 50)
+    expect([host.term.cols, host.term.rows]).toEqual([180, 50])
+    expect(h.onResize).toHaveBeenCalledTimes(1)
+
+    layout.set(box, { width: 700, height: 350 })
+    FakeResizeObserver.notifyAll()
+    expect(h.onResize.mock.calls).toEqual([[100, 20], [100, 20]])
+  })
+
+  it('keeps the size of its pane while it is on screen, whatever its program drew for', () => {
+    const box = container()
+    layout.set(box, { width: 700, height: 350 })
+    const host = createTerminal(box, { cols: 100, rows: 30, fit: true }, hooks())
+    host.drawnAt(180, 50)
+    expect([host.term.cols, host.term.rows]).toEqual([100, 20])
+  })
+
   it('stops observing the pane when it is disposed', () => {
     const box = container()
     layout.set(box, { width: 700, height: 350 })
@@ -609,6 +635,65 @@ describe('applyPrefs', () => {
   })
 })
 
+describe('the terminals drawing with WebGL', () => {
+  const made: TerminalHost[] = []
+  const LIMIT = 12
+
+  const open = (shown: boolean): { host: TerminalHost; show: (shown: boolean) => void } => {
+    const box = container()
+    const show = (on: boolean): void => {
+      layout.set(box, on ? { width: 700, height: 350 } : { width: 0, height: 0 })
+      FakeResizeObserver.notifyAll()
+    }
+    show(shown)
+    const host = createTerminal(box, { cols: 100, rows: 30, fit: true }, hooks())
+    made.push(host)
+    return { host, show }
+  }
+
+  afterEach(() => {
+    for (const host of made.splice(0)) host.dispose()
+  })
+
+  it('leave out one that has never been on screen, until it is', () => {
+    const tab = open(false)
+    expect(tab.host.rendererKind).toBe('dom')
+    tab.show(true)
+    expect(tab.host.rendererKind).toBe('webgl')
+  })
+
+  it('stay within what Chromium keeps alive: the hidden one shown longest ago gives its place up, and has one again when shown', () => {
+    const tabs = Array.from({ length: LIMIT }, () => {
+      const tab = open(true)
+      tab.show(false)
+      return tab
+    })
+    expect(tabs.every((tab) => tab.host.rendererKind === 'webgl')).toBe(true)
+    tabs[0]!.show(true)
+    tabs[0]!.show(false)
+
+    const next = open(true)
+    expect(next.host.rendererKind).toBe('webgl')
+    expect(tabs.map((tab) => tab.host.rendererKind).indexOf('dom')).toBe(1)
+    expect(tabs.filter((tab) => tab.host.rendererKind === 'dom')).toHaveLength(1)
+
+    tabs[1]!.show(true)
+    expect(tabs[1]!.host.rendererKind).toBe('webgl')
+    expect(tabs[2]!.host.rendererKind).toBe('dom')
+  })
+
+  it('never take the place of one on screen', () => {
+    const tabs = Array.from({ length: LIMIT }, () => open(true))
+    const extra = open(true)
+    expect(tabs.every((tab) => tab.host.rendererKind === 'webgl')).toBe(true)
+    expect(extra.host.rendererKind).toBe('dom')
+
+    tabs[3]!.show(false)
+    extra.show(true)
+    expect(extra.host.rendererKind).toBe('webgl')
+  })
+})
+
 describe('a lost GL context', () => {
   beforeEach(() => {
     WebglAddon.instances = []
@@ -644,6 +729,16 @@ describe('a lost GL context', () => {
 
     expect(WebglAddon.instances).toHaveLength(2)
     expect(host.rendererKind).toBe('dom')
+  })
+
+  it('fits its pane again on the renderer that took over, whose cell is another size', () => {
+    const box = container()
+    layout.set(box, { width: 700, height: 350 })
+    createTerminal(box, { cols: 100, rows: 30, fit: true }, hooks())
+    const fits = FitAddon.instances[0]!.fits
+    webgl(0).loseContext()
+    webgl(1).loseContext()
+    expect(FitAddon.instances[0]!.fits).toBeGreaterThan(fits + 1)
   })
 
   it('clears the atlas of the renderer it has now when repainted', () => {
