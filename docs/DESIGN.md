@@ -1662,8 +1662,8 @@ or a corner of a shared control is written; a component gets them through
   a name 16 / 500, a button 15.5 / 500, the chat 16 / 24, secondary 14.5, small 13.5, meta 12.5.
   Only a title and the name over an answer are heavier than 500, and nothing is in capitals. Text follows the
   phone's own text size.
-- **Shape** is fixed: a segment and a glyph's fill 10, a key 11, a small button
-  12, a button and a tab 13, a field 16, the user's message 18, and the top of a sheet and of the tab bar 22. Nothing on the phone
+- **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a
+  button and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing on the phone
   sets it.
 - **Touch.** A control that stands alone is 48 to the touch, whatever size it is
   drawn at; a glyph in a header, a key and a row of a list are never under 44. A
@@ -1744,7 +1744,7 @@ or a corner of a shared control is written; a component gets them through
   session takes over the box, in the order its host gives, each name in mono with
   one line of description. A command that opens a screen shows the terminal once it
   is sent.
-- **Pictures that go with a message** come from a glyph beside `/`, there
+- **Pictures that go with a message** come from a third ring beside `/`, there
   only where the session takes them, whose sheet has Photos, Camera and, while
   the clipboard has one, Paste. They stand over the box as 72 tiles, each with a
   24 round to take it out, and go with the text or without. On their way the
