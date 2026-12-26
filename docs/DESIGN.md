@@ -1637,8 +1637,8 @@ with focus anywhere.
 The phone app (`packages/mobile`) draws with the same twenty-seven roles, quieter:
 what is on a page stands on the canvas itself, with no box around it and no line
 between rows. A fill says that something is the main action, chosen, held or
-pressed. It is in Black whatever the phone's own light or dark is, and the other
-built-ins work there as they are. `src/theme` is the only place a colour, a size
+pressed. It is in Black until the user chooses another built-in, whatever the phone's own
+light or dark is, or has it match the phone: Black in dark, Daylight in light. `src/theme` is the only place a colour, a size
 or a corner of a shared control is written; a component gets them through
 `makeStyles`.
 
@@ -1696,6 +1696,11 @@ or a corner of a shared control is written; a component gets them through
   after where it is or what is in it in small `fg-muted`. The glyph at its end
   says what a tap does: down opens a choice, a chevron leads on, and a glass
   searches. What is only told has the same rows without a glyph.
+- **Appearance** in Settings opens a sheet: each built-in theme behind a 44 by 30
+  sample of its ground, text and accent, Match phone behind a half of each of its
+  two, and under Accent the theme's own and the ones the desktop offers, as
+  rounds of 26 with a ring around the chosen one. A choice shows at once, in an
+  open plugin page and the phone's own bars too, so the sheet stays.
 - **A session's state** is a mark of its own shape: a warn disc needs the user, an
   open success ring is working, a danger cross is an error, and a closed
   `fg-subtle` ring is idle.
