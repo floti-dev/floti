@@ -16460,5 +16460,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.26"
+  "x-protocolVersion": "4.27"
 }
