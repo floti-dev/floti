@@ -48,12 +48,19 @@ fn what_runs_has_the_shape_clients_build_against_and_none_is_not_unknown() {
         id: "b1".into(),
         kind: BackgroundTaskKind::Command,
         name: "Build the app".into(),
+        name_is_command_line: false,
         started_at_ms: 7,
     };
     assert_eq!(
         sent(Some(vec![task])),
         json!({ "tasks": [
-            { "id": "b1", "kind": "command", "name": "Build the app", "startedAtMs": 7 },
+            {
+                "id": "b1",
+                "kind": "command",
+                "name": "Build the app",
+                "nameIsCommandLine": false,
+                "startedAtMs": 7,
+            },
         ] })
     );
     assert_eq!(sent(Some(Vec::new())), json!({ "tasks": [] }));

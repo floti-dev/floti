@@ -1835,9 +1835,10 @@ control is written; a component gets them through `makeStyles`.
   else in its session. The others have a line of 44 each: mark, name, state, what
   it does and since when, the parent before the rest. What the agent runs itself
   comes after them, with the terminal glyph or the agent's mark, the name the
-  agent gave it, running or working, and since when; its line opens nothing, so a
-  press does not fill it, and it goes when the work ends. Two or more that are
-  idle fold into one line, but never the parent. While the host is away it is at
+  agent gave it in the text font or else its command line in mono, running or
+  working, and since when; its line opens nothing, so a press does not fill it, and
+  it goes when the work ends. Two or more that are idle fold into one line, but
+  never the parent. While the host is away it is at
   half strength and says no state. The terminal slides up under the unfolded lines,
   and no program is resized for them.
   Back folds it. The chat of an ended session has it on a sheet of its own.

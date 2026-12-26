@@ -442,9 +442,11 @@ pub struct BackgroundTask {
     /// The agent's own id for it, one of a kind within the session.
     pub id: String,
     pub kind: BackgroundTaskKind,
-    /// What the agent called it, else its command, on one line of at most 200
-    /// characters.
+    /// What the agent called it, else its command line, on one line of at
+    /// most 200 characters.
     pub name: String,
+    /// Whether `name` is the command line, as the agent called it nothing.
+    pub name_is_command_line: bool,
     /// When it was started, in epoch milliseconds.
     #[ts(type = "number")]
     pub started_at_ms: u64,

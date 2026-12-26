@@ -69,6 +69,36 @@ pub struct Background {
     pub ends_by_ms: Option<u64>,
 }
 
+/// What something in the background goes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Called {
+    name: String,
+    is_command_line: bool,
+}
+
+impl Called {
+    /// What the agent called it.
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: one_line(name),
+            is_command_line: false,
+        }
+    }
+
+    /// What a call given `input` goes by: what is under `description`, else
+    /// the command line under `command`, else as [`tool_subject`] finds it.
+    pub fn of(input: &Value, description: &str, command: &str) -> Self {
+        let says = |key: &str| {
+            let text = input.get(key).and_then(Value::as_str);
+            text.is_some_and(|text| !text.trim().is_empty())
+        };
+        Self {
+            name: one_line(&tool_subject(input, &[description, command])),
+            is_command_line: !says(description) && says(command),
+        }
+    }
+}
+
 /// What an agent's record says runs in the background, kept as its lines are
 /// taken.
 #[derive(Default)]
@@ -80,12 +110,12 @@ pub struct BackgroundLog {
 }
 
 impl BackgroundLog {
-    /// `id` was started at `at`, called `name`.
+    /// `id` was started at `at`, and goes by `called`.
     pub fn started(
         &mut self,
         id: &str,
         kind: BackgroundTaskKind,
-        name: &str,
+        called: &Called,
         at: u64,
         ends_by_ms: Option<u64>,
     ) {
@@ -96,7 +126,8 @@ impl BackgroundLog {
             task: BackgroundTask {
                 id: id.to_owned(),
                 kind,
-                name: one_line(name),
+                name: called.name.clone(),
+                name_is_command_line: called.is_command_line,
                 started_at_ms: at,
             },
             ends_by_ms,

@@ -1760,8 +1760,12 @@
           "$ref": "#/$defs/BackgroundTaskKind"
         },
         "name": {
-          "description": "What the agent called it, else its command, on one line of at most 200\ncharacters.",
+          "description": "What the agent called it, else its command line, on one line of at\nmost 200 characters.",
           "type": "string"
+        },
+        "nameIsCommandLine": {
+          "description": "Whether `name` is the command line, as the agent called it nothing.",
+          "type": "boolean"
         },
         "startedAtMs": {
           "description": "When it was started, in epoch milliseconds.",
@@ -1774,6 +1778,7 @@
         "id",
         "kind",
         "name",
+        "nameIsCommandLine",
         "startedAtMs"
       ],
       "type": "object"

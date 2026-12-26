@@ -187,6 +187,8 @@
 //                monitor or a subagent of that name was started, as the real
 //                CLI's transcript does; nothing runs. Its status at rest is
 //                `shell` until each has ended.
+//   /task line <command line>  the same for a background shell the agent
+//                called nothing; it goes by its command line
 //   /task <end|stop> <name>  record that it ended by itself, or that the
 //                session stopped it
 //   /clear       move to a new conversation id under the same process, and
@@ -1105,7 +1107,7 @@ function recordRow(role, content, toolUseResult) {
 
 /** `/task`: a background task starts or ends, in the transcript alone. */
 function task(line, verb, name) {
-  const usage = () => answer('usage: /task <command|monitor|agent|end|stop> <name>')
+  const usage = () => answer('usage: /task <command|line|monitor|agent|end|stop> <name>')
   if (name === '') return usage()
   const call = (tool, input, result) => {
     const id = `toolu_${randomUUID()}`
@@ -1118,6 +1120,12 @@ function task(line, verb, name) {
       call(
         'Bash',
         { command: `run ${name}`, description: name, run_in_background: true },
+        { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }
+      ),
+    line: () =>
+      call(
+        'Bash',
+        { command: name, run_in_background: true },
         { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }
       ),
     monitor: () =>

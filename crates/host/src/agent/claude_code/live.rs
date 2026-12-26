@@ -50,7 +50,7 @@ use serde_json::Value;
 use super::history::{TurnRow, row_with, turn_row};
 use crate::agent::edits;
 use crate::agent::live::{
-    Background, BackgroundLog, BlockChange, LineAt, RecordReader, block, joined_texts,
+    Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, joined_texts,
     message_from, parse_line, prompt, report, tell, todo, todo_list, todo_state, tool_call,
     tool_result, tool_subject, with_edits, with_todos,
 };
@@ -93,9 +93,8 @@ struct Call {
     block: ConversationBlock,
     /// The tool's name.
     tool: String,
-    /// What the agent called it, else its command: what it goes by if it
-    /// runs in the background.
-    called: String,
+    /// What it goes by if it runs in the background.
+    called: Called,
     /// What a call that writes the to-do list was given.
     todo: Option<TodoCall>,
     /// The pictures it sends the person.
@@ -162,9 +161,10 @@ impl Reader {
             self.background.started(id, command, &call.called, at, None);
         } else if says("status") == Some("async_launched") {
             if let Some(id) = says("agentId") {
-                let name = says("description").unwrap_or(&call.called);
+                let named = says("description").map(Called::named);
+                let called = named.as_ref().unwrap_or(&call.called);
                 self.background
-                    .started(id, BackgroundTaskKind::Agent, name, at, None);
+                    .started(id, BackgroundTaskKind::Agent, called, at, None);
             }
         } else if call.tool == "Monitor" {
             if let Some(id) = says("taskId") {
@@ -285,9 +285,11 @@ impl RecordReader for Reader {
                         let running = Call {
                             block: call.clone(),
                             tool: name.to_owned(),
-                            called: part.get("input").map_or_else(String::new, |input| {
-                                tool_subject(input, &["description", "command"])
-                            }),
+                            called: Called::of(
+                                part.get("input").unwrap_or(&Value::Null),
+                                "description",
+                                "command",
+                            ),
                             todo: todo_call(name, part.get("input")),
                             sends: sent_pictures(name, part.get("input")),
                         };
@@ -1518,10 +1520,13 @@ mod tests {
         )
     }
 
-    fn running(reader: &Reader) -> Vec<(String, BackgroundTaskKind, String)> {
+    /// Each that runs: its id, its kind, its name, and whether that is its
+    /// command line.
+    fn running(reader: &Reader) -> Vec<(String, BackgroundTaskKind, String, bool)> {
         let running = reader.background().unwrap().into_iter();
         running
-            .map(|each| (each.task.id, each.task.kind, each.task.name))
+            .map(|each| each.task)
+            .map(|task| (task.id, task.kind, task.name, task.name_is_command_line))
             .collect()
     }
 
@@ -1569,15 +1574,16 @@ mod tests {
         ));
         read(&mut reader, &rows);
         let now = running(&reader);
-        let named = |id: &str, kind, name: &str| (id.to_owned(), kind, name.to_owned());
+        let named = |id: &str, kind, name: &str| (id.to_owned(), kind, name.to_owned(), false);
+        let line = |id: &str, name: &str| (id.to_owned(), Command, name.to_owned(), true);
         assert_eq!(
             now,
             [
                 named("b1", Command, "Build the app"),
-                named("b2", Command, "pnpm dev"),
+                line("b2", "pnpm dev"),
                 named("a3", Agent, "Read the docs"),
                 named("m5", Command, "Errors in the log"),
-                named("m6", Command, "tail -f log"),
+                line("m6", "tail -f log"),
             ]
         );
         let at = 1_791_536_000_000;

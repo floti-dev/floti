@@ -152,7 +152,7 @@ export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
             {one && live && <SessionMark session={one} />}
             {task?.kind === 'agent' && live && <StateDot session={WORKING} />}
             <View style={styles.words}>
-              <Text size="secondary" mono={one ? one.command !== null : task?.kind === 'command'} numberOfLines={1} style={styles.strong}>
+              <Text size="secondary" mono={one ? one.command !== null : task?.isCommandLine === true} numberOfLines={1} style={styles.strong}>
                 {name}
               </Text>
               {says !== '' && (
@@ -259,7 +259,7 @@ function TaskLine({ task, live, now }: Pick<LineProps, 'live' | 'now'> & { task:
           <BackendMark backend={task.backend} size={control.lead} />
         )}
       </View>
-      <Text size="word" mono={isCommand} numberOfLines={1} style={styles.name}>
+      <Text size="word" mono={task.isCommandLine} numberOfLines={1} style={styles.name}>
         {task.name}
       </Text>
       <View style={styles.doing}>

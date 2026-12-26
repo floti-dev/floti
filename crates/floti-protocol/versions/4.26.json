@@ -3634,6 +3634,9 @@
         "name": {
           "type": "string"
         },
+        "nameIsCommandLine": {
+          "type": "boolean"
+        },
         "startedAtMs": {
           "format": "uint64",
           "minimum": 0,
@@ -3644,6 +3647,7 @@
         "id",
         "kind",
         "name",
+        "nameIsCommandLine",
         "startedAtMs"
       ],
       "type": "object"

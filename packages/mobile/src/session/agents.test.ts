@@ -94,7 +94,14 @@ it('a command says what its program reports and how far it is, and is counted as
   expect(countOf(of([session(1, null), build, session(3, 1)]), true).says).toBe('2 working')
 })
 
-const task = (id: string, kind: Task['kind'] = 'command'): Task => ({ id, kind, name: `the ${id}`, since: 0, backend: 'claude-code' })
+const task = (id: string, kind: Task['kind'] = 'command'): Task => ({
+  id,
+  kind,
+  name: `the ${id}`,
+  isCommandLine: false,
+  since: 0,
+  backend: 'claude-code'
+})
 const withTasks = (list: readonly HostSession[], ...tasks: Task[]) => {
   const agents = agentsOf(list, 1, list, tasks)
   if (!agents) throw new Error('Nothing runs beside it')
@@ -123,9 +130,9 @@ it('is counted with what Floti runs, after who needs the user', () => {
 })
 
 it('takes the tasks by the phone’s clock, and none that could not be told or of a session that is gone', () => {
-  const told = [{ id: 'b1', kind: 'command', name: 'Build', startedAtMs: 1_000 }] as const
+  const told = [{ id: 'b1', kind: 'command', name: 'pnpm build', nameIsCommandLine: true, startedAtMs: 1_000 }] as const
   expect(tasksOf(told, session(1, null), 500)).toEqual([
-    { id: 'b1', kind: 'command', name: 'Build', since: 1_500, backend: 'claude-code' }
+    { id: 'b1', kind: 'command', name: 'pnpm build', isCommandLine: true, since: 1_500, backend: 'claude-code' }
   ])
   expect(tasksOf(null, session(1, null), 0)).toEqual([])
   expect(tasksOf(told, undefined, 0)).toEqual([])

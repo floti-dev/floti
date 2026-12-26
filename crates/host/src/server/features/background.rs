@@ -157,6 +157,7 @@ mod tests {
                 id: id.into(),
                 kind: BackgroundTaskKind::Command,
                 name: id.into(),
+                name_is_command_line: false,
                 started_at_ms: at,
             },
             ends_by_ms,

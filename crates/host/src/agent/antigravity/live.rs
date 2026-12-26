@@ -33,8 +33,8 @@ use serde_json::Value;
 use super::history::{self, tool_name};
 use crate::agent::edits;
 use crate::agent::live::{
-    Background, BackgroundLog, BlockChange, LineAt, RecordReader, block, parse_line, prompt, tell,
-    todo_list, tool_call, tool_result, tool_subject, with_edits, with_todos,
+    Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, parse_line,
+    prompt, tell, todo_list, tool_call, tool_result, tool_subject, with_edits, with_todos,
 };
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
@@ -67,7 +67,7 @@ struct Call {
     /// The picture it reads.
     picture: Option<Picture>,
     /// What it goes by if it runs in the background.
-    called: String,
+    called: Called,
     /// The background task it kills.
     kills: Option<String>,
 }
@@ -147,7 +147,7 @@ impl RecordReader for Reader {
                             .get("Path")
                             .filter(|_| name == "read_file")
                             .and_then(|path| pictures::named(path.as_str()?)),
-                        called: tool_subject(args, &["toolSummary", "CommandLine"]),
+                        called: Called::of(args, "toolSummary", "CommandLine"),
                         kills: args
                             .get("TaskId")
                             .filter(|_| {
@@ -647,7 +647,7 @@ mod tests {
     fn a_command_in_the_background_runs_until_it_finished_or_was_killed() {
         let mut reader = Reader::new("C");
         let mut at = 0;
-        let mut ids = |steps: &[Value]| -> Vec<(String, String)> {
+        let mut ids = |steps: &[Value]| -> Vec<(String, String, bool)> {
             for step in steps {
                 let line = LineAt {
                     number: at,
@@ -657,7 +657,9 @@ mod tests {
                 reader.line(line, step.to_string().as_bytes(), &mut Vec::new());
             }
             let running = reader.background().unwrap().into_iter();
-            running.map(|each| (each.task.id, each.task.name)).collect()
+            running
+                .map(|each| (each.task.id, each.task.name, each.task.name_is_command_line))
+                .collect()
         };
         let calls = |calls: Value| step("PLANNER_RESPONSE", json!({ "tool_calls": calls }));
         let went_on = |id: &str| {
@@ -670,7 +672,8 @@ mod tests {
             )
         };
         let run = |args: Value| json!({ "name": "run_command", "args": args });
-        let named = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+        let named = |id: &str, name: &str| (id.to_owned(), name.to_owned(), false);
+        let line = |id: &str, name: &str| (id.to_owned(), name.to_owned(), true);
         let running = ids(&[
             calls(json!([
                 run(json!({ "CommandLine": "cargo build", "toolSummary": "Build" })),
@@ -686,7 +689,7 @@ mod tests {
         ]);
         assert_eq!(
             running,
-            [named("c/task-1", "Build"), named("c/task-2", "pnpm dev")]
+            [named("c/task-1", "Build"), line("c/task-2", "pnpm dev")]
         );
         let finished =
             "From c/task-1 content=Task id \"c/task-1\" finished with result:\nDuration: 2s";
@@ -700,7 +703,7 @@ mod tests {
             manage("status"),
             step("GENERIC", json!({ "content": "Status: RUNNING" })),
         ]);
-        assert_eq!(running, [named("c/task-2", "pnpm dev")]);
+        assert_eq!(running, [line("c/task-2", "pnpm dev")]);
         assert_eq!(ids(&[manage("kill"), step("GENERIC", json!({}))]), []);
     }
 }
