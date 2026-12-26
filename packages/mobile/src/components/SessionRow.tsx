@@ -3,10 +3,13 @@ import { Platform, Pressable, Vibration, View } from 'react-native'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { ago, folderName, type HomeRow } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
-import { wantsLine } from '../session/prompt'
+import { useHost } from '../hosts'
+import { commandInRow } from '../hosts/asking'
+import { headingOf, wantsLine } from '../session/prompt'
 import { control, makeStyles, space, type } from '../theme'
 import { BackendMark, Icon } from './Icon'
 import { StateDot } from './Marks'
+import { RowAnswers } from './RowAnswers'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
 
@@ -17,13 +20,16 @@ interface SessionRowProps {
   now: number
   /** Beside sessions of other hosts, it names its own. */
   namesHost?: boolean
+  /** What stands over it, where it may be answered in its row, and whether it is the first that may. */
+  over?: string
+  first?: boolean
 }
 
 /** How long the phone vibrates when a held row is taken, in milliseconds: a light tap. */
 const TAP = 12
 
 /** One session: what it is, where, and what it is doing. A tap opens it, and holding it opens its menu. */
-export const SessionRow = memo(function SessionRow({ row, backend, now, namesHost = false }: SessionRowProps) {
+export const SessionRow = memo(function SessionRow({ row, backend, now, namesHost = false, over, first = false }: SessionRowProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const { host, session, live, child, startedBy } = row
@@ -34,8 +40,10 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const waitsOn = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
   const detail = wants ?? waitsOn
   const doing = live ? doingOf(session, now) : 'as it was'
+  const runtime = useHost(host.id)
+  const command = over !== undefined && live ? commandInRow(session.prompt) : null
   const openMenu = () => navigation.navigate('SessionMenu', { hostId: host.id, sessionId: session.id })
-  return (
+  const line = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[session.name, session.title, backend, host.name, spoken(session), doing, detail]
@@ -84,12 +92,28 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
               )}
             </View>
             {!small && (
-              <Text size="small" tone="fgMuted" numberOfLines={1}>
-                {namesHost && `${host.name} · `}
-                {startedBy === null ? place : `for ${startedBy}`}
-              </Text>
+              <View style={styles.where}>
+                <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.place}>
+                  {startedBy === null ? place : `for ${startedBy}`}
+                </Text>
+                {namesHost && (
+                  <Text size="small" tone={pressed ? 'fgMuted' : 'fgSubtle'} numberOfLines={1} style={styles.host}>
+                    {host.name}
+                  </Text>
+                )}
+              </View>
             )}
-            {detail !== null && (
+            {command !== null && session.prompt && (
+              <View style={styles.asked}>
+                <Text size="secondary" tone="fgMuted" numberOfLines={2}>
+                  {session.prompt.description || headingOf(session.prompt, backend)}
+                </Text>
+                <Text size="small" mono>
+                  {command}
+                </Text>
+              </View>
+            )}
+            {command === null && detail !== null && (
               <Text size="small" tone={session.state === 'error' ? 'danger' : 'fg'} numberOfLines={2}>
                 {detail}
               </Text>
@@ -106,6 +130,14 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
         </>
       )}
     </Pressable>
+  )
+  if (command === null || !session.prompt || over === undefined || !runtime) return line
+  return (
+    <View>
+      {line}
+      {/* Beside the row and not in it, for a screen reader to find them. */}
+      <RowAnswers host={runtime} sessionId={session.id} prompt={session.prompt} first={first} over={over} />
+    </View>
   )
 })
 
@@ -136,5 +168,10 @@ const useStyles = makeStyles(({ fills }) => ({
   names: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
   name: { flexShrink: 1 },
   title: { flex: 1, minWidth: 0 },
+  where: { flexDirection: 'row', gap: 9 },
+  place: { flexShrink: 1 },
+  // A long folder is cut before the computer's name is.
+  host: { flexShrink: 0, maxWidth: '60%' },
+  asked: { gap: 5, paddingTop: space.sm },
   doing: { height: type.strong.lineHeight, flexDirection: 'row', alignItems: 'center', gap: 6 }
 }))

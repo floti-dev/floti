@@ -12,5 +12,12 @@ export interface TextProps extends NativeTextProps {
 /** Text in the phone's type and the theme's colours. */
 export function Text({ size = 'body', tone = 'fg', mono = false, style, ...rest }: TextProps) {
   const { tones } = useTheme()
-  return <NativeText style={[type[size], { color: tones[tone] }, mono && { fontFamily: MONO }, style]} {...rest} />
+  return (
+    <NativeText
+      style={[type[size], { color: tones[tone] }, mono && { fontFamily: MONO }, style]}
+      // Android evens out the lines of a text, which breaks a path or a key long before the edge.
+      textBreakStrategy={mono ? 'simple' : undefined}
+      {...rest}
+    />
+  )
 }

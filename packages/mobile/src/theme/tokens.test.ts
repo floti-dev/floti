@@ -65,14 +65,18 @@ describe('pageTheme', () => {
   })
 })
 
-describe('the shared controls', () => {
+describe('the controls and the screens', () => {
   const src = fileURLToPath(new URL('..', import.meta.url))
   const files = [
     ...readdirSync(`${src}/components`)
       .filter((name) => name.endsWith('.tsx'))
       .map((name) => `components/${name}`),
-    'navigation/TabBar.tsx',
-    'screens/NewSessionButton.tsx'
+    ...['screens', 'launch', 'notify', 'plugins', 'pictures'].flatMap((folder) =>
+      readdirSync(`${src}/${folder}`)
+        .filter((name) => name.endsWith('.tsx'))
+        .map((name) => `${folder}/${name}`)
+    ),
+    'navigation/TabBar.tsx'
   ]
 
   it.each(files)('%s writes no colour, text size or corner of its own', (file) => {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { NotifyLevel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { ScrollView, useWindowDimensions, View } from 'react-native'
-import { Button } from '../components/Button'
+import { Button, Buttons } from '../components/Button'
 import { Field } from '../components/Field'
 import { BackendMark, Icon } from '../components/Icon'
 import { Fact, Island } from '../components/Island'
@@ -18,7 +18,7 @@ import { pagesOfEnded } from '../navigation/ended'
 import type { PageProps } from '../navigation/types'
 import { LEVEL_NAMES, levelsOf } from '../notify/levels'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
-import { makeStyles, radius, space } from '../theme'
+import { control, makeStyles, space } from '../theme'
 
 /** What the menu goes on to ask. */
 type Asking = 'end' | 'rename' | 'notify'
@@ -36,7 +36,9 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
   if (!runtime || !host || !session) {
     return (
       <Sheet title="This session has ended">
-        <Button label="Close" onPress={close} />
+        <Buttons>
+          <Button label="Close" onPress={close} />
+        </Buttons>
       </Sheet>
     )
   }
@@ -186,7 +188,6 @@ interface RenameSessionProps extends MenuProps {
 
 /** Asks for a session's name. An empty one gives it its own title back, which the empty field shows. */
 function RenameSession({ runtime, host, session, gone, onCancel, onRenamed }: RenameSessionProps) {
-  const styles = useStyles()
   const state = useHostState(runtime)
   const [name, setName] = useState(calledOf(session))
   const [saving, setSaving] = useState(false)
@@ -223,10 +224,10 @@ function RenameSession({ runtime, host, session, gone, onCancel, onRenamed }: Re
           {problem}
         </Text>
       )}
-      <View style={styles.actions}>
+      <Buttons>
         <Button kind="primary" label={saving ? 'Saving…' : 'Save'} disabled={off} onPress={save} />
-        <Button label="Cancel" onPress={onCancel} />
-      </View>
+        <Button kind="quiet" label="Cancel" onPress={onCancel} />
+      </Buttons>
     </Sheet>
   )
 }
@@ -250,7 +251,9 @@ function EndSession({ runtime, host, session, gone, onCancel, onEnded }: EndSess
   if (gone && ending === null) {
     return (
       <Sheet title={`“${calledOf(session)}” has ended`}>
-        <Button label="Close" onPress={onCancel} />
+        <Buttons>
+          <Button label="Close" onPress={onCancel} />
+        </Buttons>
       </Sheet>
     )
   }
@@ -287,15 +290,15 @@ function EndSession({ runtime, host, session, gone, onCancel, onEnded }: EndSess
           {problem}
         </Text>
       )}
-      <View style={styles.actions}>
+      <Buttons>
         <Button
           kind="danger"
           label={ending ? 'Ending…' : ends.length === 0 ? 'End session' : `End ${ends.length + 1} sessions`}
           disabled={ending !== null || away !== null}
           onPress={end}
         />
-        <Button label="Cancel" onPress={onCancel} />
-      </View>
+        <Button kind="quiet" label="Cancel" onPress={onCancel} />
+      </Buttons>
     </Sheet>
   )
 }
@@ -306,12 +309,12 @@ function Ends({ session }: { session: HostSession }) {
   const tone = STATE_TONES[session.state]
   return (
     <View style={styles.ending}>
-      {isCommand ? <Icon name="terminal" size={14} tone="fgMuted" /> : <BackendMark backend={session.backend} size={14} />}
-      <Text size="secondary" mono={isCommand} numberOfLines={1} style={styles.name}>
+      {isCommand ? <Icon name="terminal" size={18} tone="fgMuted" /> : <BackendMark backend={session.backend} size={18} />}
+      <Text mono={isCommand} numberOfLines={1} style={styles.name}>
         {session.name}
       </Text>
       {tone && (
-        <Text size="meta" tone={tone}>
+        <Text size="small" tone={tone}>
           {STATE_WORDS[session.state]}
         </Text>
       )}
@@ -319,17 +322,8 @@ function Ends({ session }: { session: HostSession }) {
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  ends: { gap: 6 },
-  ending: {
-    minHeight: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: space.md,
-    borderRadius: radius.island,
-    backgroundColor: colors.surfaceRaised
-  },
-  name: { flex: 1, minWidth: 0 },
-  actions: { gap: 10, paddingTop: space.xs }
+const useStyles = makeStyles(() => ({
+  ends: { paddingVertical: space.xs },
+  ending: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: control.leadGap },
+  name: { flex: 1, minWidth: 0 }
 }))
