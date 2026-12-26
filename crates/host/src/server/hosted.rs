@@ -59,6 +59,7 @@ use crate::agent_tools::{Grant, GrantScope, KeptGrant};
 use crate::keeper::{HeldKind, Keeper};
 use crate::platform::launcher::{self, ProgramLauncher as _};
 use crate::platform::process_tree::{self, ProcessTree};
+use crate::session::env::unless_set;
 use crate::session::{
     ClientId, HostedView, LAUNCH_DIR_ENV, ReportedStatus, SESSION_ENV, Session, SessionHost,
     SessionId, SessionOrigin, StartSession, TermSize, Terminals,
@@ -139,6 +140,8 @@ pub(crate) struct Hosted {
     /// Variables of the host's own that sessions start with, as they are at
     /// each launch, once the feature that has them is built.
     session_env: OnceLock<SessionEnv>,
+    /// The names of the variables every session inherits.
+    inherited_names: Vec<OsString>,
     /// What starting children for the sessions that ask needs: agents, where
     /// the `floti` executable is, and the one lock that takes starts in turn.
     children: Children,
@@ -244,6 +247,7 @@ impl Hosted {
             ));
         }
         let children = Children::new(&inherited_env);
+        let inherited_names = inherited_env.iter().map(|(name, _)| name.clone()).collect();
         let ledger = Arc::new(HostLedger::new(store));
         let session_ledger = Arc::clone(&ledger) as Arc<dyn crate::session::SessionLedger>;
         let (sessions, terminals) = match &keeper {
@@ -303,6 +307,7 @@ impl Hosted {
             agent_tools: OnceLock::new(),
             activity: OnceLock::new(),
             session_env: OnceLock::new(),
+            inherited_names,
             children,
             devices: Mutex::new(devices),
             held_distros: AtomicUsize::new(0),
@@ -350,7 +355,8 @@ impl Hosted {
     }
 
     /// Every session starts with what `env` answers at its launch, from now
-    /// on. Only the first given is kept.
+    /// on, but for a variable the user has set themselves. Only the first
+    /// given is kept.
     pub fn use_session_env(
         &self,
         env: impl Fn() -> Vec<(OsString, OsString)> + Send + Sync + 'static,
@@ -1425,7 +1431,10 @@ impl Hosted {
                 let mut launch = compose(&launch_folder)?;
                 launch.spec.env.push((SESSION_ENV.into(), "1".into()));
                 if let Some(env) = self.session_env.get() {
-                    launch.spec.env.extend(env());
+                    // One the user has set themselves stays as they set it.
+                    let set = launch.spec.env.iter().map(|(name, _)| name);
+                    let own = unless_set(env(), set.chain(&self.inherited_names));
+                    launch.spec.env.extend(own);
                 }
                 if let Some(given) = given {
                     launch.spec.args.extend(given.args);

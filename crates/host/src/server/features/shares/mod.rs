@@ -33,15 +33,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use floti_protocol::channel::Router;
-use floti_protocol::channels::sessions::SessionResources;
 use floti_protocol::channels::shares::{
     Share, ShareAsker, SharePhase, ShareSource, SharesAsk, SharesAskRequest, SharesState,
     SharesStateChanged,
 };
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+use super::resources::Pass;
 use super::{Caller, Feature, FeatureContext, ResourcesHandle};
 use crate::server::records::ExitNotice;
 use book::Book;
@@ -51,6 +51,10 @@ pub use tailscale::{TailscaleAt, TailscaleProgram};
 /// How often the sessions' ports are looked at while sharing is on: a
 /// server coming up or going is seen within it.
 const LOOK_EVERY: Duration = Duration::from_secs(4);
+
+/// How long an agent that asks for a link waits for it: a server's answer,
+/// and then the share.
+const SETTLES_WITHIN: Duration = Duration::from_secs(15);
 
 /// The variable Vite takes one more host name from that its server answers
 /// to.
@@ -68,18 +72,36 @@ trait Sharer: Send + Sync {
     /// by what is not `ours`.
     fn check(&self, ours: &[u16]) -> Checked;
 
-    /// Shares what listens at `target` as `https://<name>:<port>`, and
-    /// answers once it has been read back as shared.
-    fn share(&self, port: u16, target: SocketAddr) -> Result<Box<dyn Held>, NotShared>;
+    /// Starts sharing `target` as `https://<name>:<port>`, unless it is not
+    /// `wanted` any more by then. It is shared once [`Self::listed`] has it.
+    fn start(
+        &self,
+        port: u16,
+        target: Target,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Box<dyn Held>, NotShared>;
 
-    /// Whether nothing on this computer listens on `port`.
-    fn free(&self, port: u16) -> bool;
+    /// The ports what was started is shared at now, or `None` when that
+    /// cannot be read.
+    fn listed(&self) -> Option<Vec<u16>>;
 }
 
-/// Something shared, until it is dropped.
+/// Something started, shared until it is dropped, which blocks until it has
+/// ended.
 trait Held: Send {
-    /// Whether it is still shared.
+    /// Whether it still runs. Does not block.
     fn alive(&mut self) -> bool;
+
+    /// Ends it, and says why it was never listed. Blocks.
+    fn why(&mut self) -> NotShared;
+}
+
+/// What is shared: a server on this computer's loopback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Target {
+    at: SocketAddr,
+    /// Whether it speaks TLS itself, with whatever certificate it has.
+    secure: bool,
 }
 
 /// What a [`Sharer`] says of itself.
@@ -145,6 +167,8 @@ struct Shown {
     state: Mutex<SharesState>,
     name: Mutex<Option<String>>,
     told: Told,
+    /// Woken on every change.
+    moved: Notify,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -152,12 +176,28 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shown {
+    /// Waits until `port` of one of `sessions` is no longer on its way to
+    /// being shared.
+    async fn settled(&self, sessions: &[u64], port: u16) {
+        loop {
+            let moved = self.moved.notified();
+            tokio::pin!(moved);
+            moved.as_mut().enable();
+            let now = link_in(&lock(&self.state), sessions, port);
+            if !matches!(now, ShareLink::Known(SharePhase::Starting, _)) {
+                return;
+            }
+            moved.await;
+        }
+    }
+
     fn show(&self, state: SharesState, name: Option<String>) {
         *lock(&self.name) = name;
         let mut now = lock(&self.state);
         if *now != state {
             (self.told)(&state);
             *now = state;
+            self.moved.notify_waiters();
         }
     }
 }
@@ -187,7 +227,7 @@ impl Shares {
             Arc::new(tailscale::Tailscale::new(tailscale)),
             Box::new(move || {
                 let resources = resources.clone();
-                Box::pin(async move { resources.one_pass().await })
+                Box::pin(async move { resources.one_look().await })
             }),
             Box::new(|target, host| Box::pin(page::ask(target, host))),
             Box::new(move |state| {
@@ -216,8 +256,8 @@ impl Shares {
     /// Off, with a task that keeps the shares while it is on.
     fn keep(
         sharer: Arc<dyn Sharer>,
-        ports: Box<dyn Fn() -> Later<Vec<SessionResources>> + Send>,
-        ask: Box<dyn Fn(SocketAddr, String) -> Later<page::Answer> + Send>,
+        ports: Box<dyn Fn() -> Later<Pass> + Send>,
+        ask: Box<dyn Fn(SocketAddr, String) -> Later<page::Found> + Send>,
         told: Told,
         stopped: Stopped,
         exits: broadcast::Receiver<ExitNotice>,
@@ -226,6 +266,7 @@ impl Shares {
             state: Mutex::new(SharesState::default()),
             name: Mutex::new(None),
             told,
+            moved: Notify::new(),
         });
         let (on, watched) = watch::channel(false);
         let (asks, asked) = mpsc::unbounded_channel();
@@ -249,6 +290,10 @@ impl Shares {
                 share: share.then_some(ShareAsker::Agent),
             })
             .await;
+        if share && asked.is_ok() {
+            // Or as far as it is by then.
+            let _ = tokio::time::timeout(SETTLES_WITHIN, self.shown.settled(&sessions, port)).await;
+        }
         let state = lock(&self.shown.state);
         if !*self.on.borrow() {
             return ShareLink::Off;
@@ -315,9 +360,16 @@ fn link_in(state: &SharesState, sessions: &[u64], port: u16) -> ShareLink {
         })
 }
 
+/// What the shares are kept by, one after the other.
+enum Next {
+    Look,
+    Ask(Asked),
+    Done(book::Done),
+}
+
 /// Keeps the shares as they are to be: looks while it is on, on a timer, at a
-/// session's end and when asked, and ends them all as soon as it goes off,
-/// partway through a look too.
+/// session's end and when asked, takes in what the looks set going, and ends
+/// it all as soon as it goes off, partway through any of it too.
 async fn keep_shares(
     mut book: Book,
     mut on: watch::Receiver<bool>,
@@ -327,21 +379,7 @@ async fn keep_shares(
     let mut every = tokio::time::interval(LOOK_EVERY);
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        let is_on = *on.borrow_and_update();
-        let mut asked_of = None;
-        if is_on {
-            tokio::select! {
-                changed = on.changed() => if changed.is_err() { return },
-                _ = every.tick() => {}
-                // Lagged is an end missed: looked at all the same. Closed is
-                // the host stopping.
-                ended = exits.recv() => if matches!(ended, Err(broadcast::error::RecvError::Closed)) { return },
-                asked = asks.recv() => match asked {
-                    Some(asked) => asked_of = Some(asked),
-                    None => return,
-                },
-            }
-        } else {
+        if !*on.borrow_and_update() {
             book.close().await;
             tokio::select! {
                 changed = on.changed() => if changed.is_err() { return },
@@ -354,18 +392,38 @@ async fn keep_shares(
             }
             continue;
         }
-        if !*on.borrow() {
-            continue;
-        }
+        let next = tokio::select! {
+            changed = on.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                continue;
+            }
+            _ = every.tick() => Next::Look,
+            // Lagged is an end missed: looked at all the same. Closed is the
+            // host stopping.
+            ended = exits.recv() => {
+                if matches!(ended, Err(broadcast::error::RecvError::Closed)) {
+                    return;
+                }
+                Next::Look
+            }
+            asked = asks.recv() => match asked {
+                Some(asked) => Next::Ask(asked),
+                None => return,
+            },
+            done = book.next(), if book.is_busy() => Next::Done(done),
+        };
         tokio::select! {
             biased;
             _ = on.wait_for(|on| !on) => {}
             () = async {
-                match asked_of {
-                    Some((ask, done)) => {
+                match next {
+                    Next::Look => book.look().await,
+                    Next::Ask((ask, done)) => {
                         let _ = done.send(book.ask(&ask).await);
                     }
-                    None => book.look().await,
+                    Next::Done(done) => book.apply(done),
                 }
             } => {}
         }

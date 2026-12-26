@@ -30,6 +30,7 @@ it('shares another server when asked, and says why one has no link', async () =>
   await userEvent.click(screen.getByRole('button', { name: 'Share port 8080' }))
   expect(on.onShare).toHaveBeenCalledWith(server(8080, 'private'), true)
   expect(screen.getByText(/refuses the link/)).toBeTruthy()
+  expect(screen.getByText('Sharing…', { exact: false }).textContent).toBe('Port 8082 Sharing…')
   expect(screen.queryByRole('button', { name: 'Share port 8082' })).toBeNull()
 })
 

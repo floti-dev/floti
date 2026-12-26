@@ -15,15 +15,14 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{Checked, Held, NotShared, Sharer, lock};
+use super::{Checked, Held, NotShared, Sharer, Target, lock};
 use crate::agent::ask::{Answer, Asked, ask};
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, ProgramLauncher};
@@ -35,12 +34,8 @@ const PROGRAM_VAR: &str = "FLOTI_TAILSCALE";
 
 /// How long a question to Tailscale may take.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
-/// How long a share may take to be listed.
-const SHARED_WITHIN: Duration = Duration::from_secs(10);
 /// How long a command that has ended has for its output to close.
 const OUTPUT_GRACE: Duration = Duration::from_secs(1);
-/// How often it is looked whether it is.
-const LOOK: Duration = Duration::from_millis(100);
 
 const NOT_INSTALLED: &str = "Tailscale is not installed on this computer.";
 const NO_ANSWER: &str = "Tailscale did not answer.";
@@ -152,9 +147,9 @@ impl TailscaleProgram {
 
     /// Starts the command that shares `target` at `port`, the root of a tree
     /// that ends with this host.
-    fn start(&self, port: u16, target: SocketAddr) -> std::io::Result<Serving> {
+    fn start(&self, port: u16, target: Target) -> std::io::Result<Serving> {
         let serve = format!("--https={port}");
-        let target = format!("http://{target}");
+        let target = target_word(target);
         let program =
             launcher::Native.resolve(&self.program, &self.words(&["serve", &serve, &target]));
         let mut command = Command::new(&program.program);
@@ -205,7 +200,12 @@ impl Sharer for Tailscale {
         }
     }
 
-    fn share(&self, port: u16, target: SocketAddr) -> Result<Box<dyn Held>, NotShared> {
+    fn start(
+        &self,
+        port: u16,
+        target: Target,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Box<dyn Held>, NotShared> {
         let program = self
             .at
             .find()
@@ -217,24 +217,17 @@ impl Sharer for Tailscale {
         if ports_not_ours(&before, &[]).contains(&port) {
             return Err(NotShared::Taken);
         }
-        let mut serving = program
-            .start(port, target)
-            .map_err(|err| NotShared::This(err.to_string()))?;
-        let deadline = Instant::now() + SHARED_WITHIN;
-        while serving.alive() && Instant::now() < deadline {
-            if program
-                .served()
-                .is_some_and(|served| foreground_ports(&served).contains(&port))
-            {
-                return Ok(Box::new(serving));
-            }
-            std::thread::sleep(LOOK);
+        if !wanted() {
+            return Err(NotShared::This("it is not to be any more".to_owned()));
         }
-        Err(why_not(&serving.end()))
+        program
+            .start(port, target)
+            .map(|serving| Box::new(serving) as Box<dyn Held>)
+            .map_err(|err| NotShared::This(err.to_string()))
     }
 
-    fn free(&self, port: u16) -> bool {
-        TcpListener::bind((IpAddr::V4(Ipv4Addr::UNSPECIFIED), port)).is_ok()
+    fn listed(&self) -> Option<Vec<u16>> {
+        Some(foreground_ports(&self.at.find()?.served()?))
     }
 }
 
@@ -257,6 +250,14 @@ fn name_in(status: &Answer) -> Result<String, &'static str> {
         .and_then(Value::as_str)
         .map(|name| name.trim_end_matches('.').to_owned())
         .ok_or(NO_HTTPS)
+}
+
+/// How `tailscale serve` is told of `target`. The certificate of a server on
+/// this computer's own loopback is taken as it is: it is made for localhost,
+/// if for anything.
+fn target_word(Target { at, secure }: Target) -> String {
+    let scheme = if secure { "https+insecure" } else { "http" };
+    format!("{scheme}://{at}")
 }
 
 /// The ports a part of `serve status --json` serves at.
@@ -344,6 +345,10 @@ impl Held for Serving {
         }
         !self.ended
     }
+
+    fn why(&mut self) -> NotShared {
+        why_not(&self.end())
+    }
 }
 
 impl Drop for Serving {
@@ -425,6 +430,14 @@ mod tests {
             NotShared::Taken
         );
         assert!(matches!(why_not(""), NotShared::This(_)));
+    }
+
+    #[test]
+    fn a_server_that_speaks_tls_is_named_as_one_whatever_its_certificate() {
+        let at = "[::1]:5173".parse().unwrap();
+        let word = |secure| target_word(Target { at, secure });
+        assert_eq!(word(false), "http://[::1]:5173");
+        assert_eq!(word(true), "https+insecure://[::1]:5173");
     }
 
     #[test]

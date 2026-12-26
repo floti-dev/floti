@@ -26,6 +26,7 @@
 //!   does the same for a host started another way, such as the `floti host`
 //!   executable.
 //! - [`PushRelay`]: a stand-in for the relay a host hands phones' messages to.
+//! - [`tls_config`]: how a TLS server of a test answers.
 //! - [`HostProcess`] and [`run_floti`]: the `floti` executable, pointed at a
 //!   [`TestDirs`] ([`TestDirs::floti_command`]), as a host the test stops and
 //!   as a command run to its end, such as `floti version`.
@@ -47,6 +48,7 @@ pub mod owner;
 pub mod pictures;
 mod process;
 mod push_relay;
+mod tls;
 
 pub use antigravity::{FakeAntigravity, OutsideAntigravity, fake_script as antigravity_script};
 pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
@@ -61,6 +63,7 @@ pub use process::{
     read_until_closed, run_floti,
 };
 pub use push_relay::{Handed, PushRelay};
+pub use tls::tls_config;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;

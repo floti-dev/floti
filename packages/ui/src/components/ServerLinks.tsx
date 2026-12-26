@@ -16,7 +16,7 @@ const PHASE: Record<ServerShare['phase'], string> = {
   stopped: 'Not shared',
   debugger: 'Not shared',
   refused: 'Its server refuses the link',
-  starting: 'Sharingâ€¦',
+  starting: 'Sharing…',
   shared: 'Shared',
   failed: 'Could not be shared'
 }

@@ -177,6 +177,13 @@ async fn a_page_has_an_address_while_sharing_is_on_and_nothing_runs_for_it_while
     assert_eq!(runs(&dirs), Vec::<Vec<String>>::new());
 
     share_pages(&mut client, true).await;
+    client
+        .event_on(
+            SHARES,
+            "sharing to be on, with nothing shared yet",
+            |state: &SharesState| state.on && state.shares.is_empty(),
+        )
+        .await;
     assert_eq!(
         address_of(&mut client, session.id, port).await,
         format!("https://{NAME}:{port}")

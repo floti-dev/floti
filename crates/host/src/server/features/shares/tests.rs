@@ -4,20 +4,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use floti_protocol::channels::sessions::{SessionPort, SessionResources};
 use floti_protocol::channels::shares::{
     ShareAsker, SharePhase, ShareScope, ShareSource, SharesState,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tokio_rustls::TlsAcceptor;
 
 use super::book::Book;
-use super::page::{self, Answer};
+use super::page::{self, Answer, Found};
 use super::stopped::Stopped;
-use super::{Ask, Checked, Held, NotShared, ShareLink, Sharer, Shown, link_in, lock};
-use crate::testkit::TestDirs;
+use super::{Ask, Checked, Held, NotShared, ShareLink, Sharer, Shown, Target, link_in, lock};
+use crate::platform::process_table::PortRow;
+use crate::server::features::resources::Pass;
+use crate::testkit::{TestDirs, tls_config};
 
 const NAME: &str = "computer.example.ts.net";
 
@@ -31,14 +35,28 @@ struct World {
     checked: Mutex<Option<Checked>>,
     checks: Mutex<u32>,
     /// What is shared now, by its address's port.
-    shared: Arc<Mutex<BTreeMap<u16, SocketAddr>>>,
+    shared: Arc<Mutex<BTreeMap<u16, Target>>>,
+    /// How many shares were started.
+    started: Mutex<u32>,
     /// What the next shares come to, instead of being shared.
     refuses: Mutex<Vec<NotShared>>,
-    /// Ports something else on the computer listens on.
-    busy: Mutex<BTreeSet<u16>>,
+    /// While set, the next start waits until this closes.
+    gate: Mutex<Option<mpsc::Receiver<()>>>,
+    /// Told when a start waits.
+    waits: Notify,
+    /// A start that waits is past asking whether it is still wanted.
+    too_late: AtomicBool,
+    /// Nothing that is started comes to be listed.
+    unlisted: AtomicBool,
+    /// What programs of no session listen on.
+    others: Mutex<Vec<PortRow>>,
+    /// A pass does not end.
+    stuck: AtomicBool,
     ports: Mutex<Vec<SessionResources>>,
     passes: Mutex<u32>,
     answers: Mutex<BTreeMap<u16, Answer>>,
+    /// Ports whose servers speak TLS.
+    secure: Mutex<BTreeSet<u16>>,
     asked: Mutex<Vec<(u16, String)>>,
     /// Every state clients were told.
     told: Mutex<Vec<SharesState>>,
@@ -48,13 +66,17 @@ struct World {
 
 struct Share {
     port: u16,
-    shared: Arc<Mutex<BTreeMap<u16, SocketAddr>>>,
+    shared: Arc<Mutex<BTreeMap<u16, Target>>>,
     broken: Arc<AtomicBool>,
 }
 
 impl Held for Share {
     fn alive(&mut self) -> bool {
         !self.broken.load(Ordering::SeqCst)
+    }
+
+    fn why(&mut self) -> NotShared {
+        NotShared::This("it was not listed".into())
     }
 }
 
@@ -71,12 +93,27 @@ impl Sharer for World {
         lock(&self.checked).clone().unwrap_or_else(|| ready(&[]))
     }
 
-    fn share(&self, port: u16, target: SocketAddr) -> Result<Box<dyn Held>, NotShared> {
+    fn start(
+        &self,
+        port: u16,
+        target: Target,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Box<dyn Held>, NotShared> {
         if let Some(why) = lock(&self.refuses).pop() {
             return Err(why);
         }
+        let too_late = self.too_late.load(Ordering::SeqCst);
+        let gate = lock(&self.gate).take();
+        if let Some(gate) = gate {
+            self.waits.notify_one();
+            let _ = gate.recv();
+        }
+        if !too_late && !wanted() {
+            return Err(NotShared::This("not wanted".into()));
+        }
         let before = lock(&self.shared).insert(port, target);
         assert_eq!(before, None, "port {port} was already shared");
+        *lock(&self.started) += 1;
         Ok(Box::new(Share {
             port,
             shared: Arc::clone(&self.shared),
@@ -84,8 +121,9 @@ impl Sharer for World {
         }))
     }
 
-    fn free(&self, port: u16) -> bool {
-        !lock(&self.busy).contains(&port)
+    fn listed(&self) -> Option<Vec<u16>> {
+        let listed = !self.unlisted.load(Ordering::SeqCst);
+        listed.then(|| lock(&self.shared).keys().copied().collect())
     }
 }
 
@@ -102,14 +140,21 @@ fn book(world: &Arc<World>) -> (Book, Arc<Shown>) {
         state: Mutex::default(),
         name: Mutex::default(),
         told: Box::new(move |state| lock(&telling.told).push(state.clone())),
+        moved: Notify::new(),
     });
     let (ports, answers) = (Arc::clone(world), Arc::clone(world));
     let book = Book::new(
         Arc::clone(world) as Arc<dyn Sharer>,
         Box::new(move || {
             *lock(&ports.passes) += 1;
-            let seen = lock(&ports.ports).clone();
-            Box::pin(async move { seen })
+            let pass = ports.pass();
+            let stuck = ports.stuck.load(Ordering::SeqCst);
+            Box::pin(async move {
+                if stuck {
+                    std::future::pending::<()>().await;
+                }
+                pass
+            })
         }),
         Box::new(move |target, host| {
             lock(&answers.asked).push((target.port(), host));
@@ -117,12 +162,41 @@ fn book(world: &Arc<World>) -> (Book, Arc<Shown>) {
                 .get(&target.port())
                 .copied()
                 .unwrap_or(Answer::Page);
-            Box::pin(async move { answer })
+            let secure = lock(&answers.secure).contains(&target.port());
+            Box::pin(async move { Found { answer, secure } })
         }),
         Stopped::load(world.dirs.data.join(super::stopped::FILE)),
         Arc::clone(&shown),
     );
     (book, shown)
+}
+
+/// One look, and all that follows from it but the next.
+async fn step(book: &mut Book) {
+    book.look().await;
+    settle(book).await;
+}
+
+async fn settle(book: &mut Book) {
+    while book.is_busy() {
+        let done = book.next().await;
+        book.apply(done);
+    }
+}
+
+/// An ask, and all that follows from it.
+async fn wish(book: &mut Book, ask: &Ask) -> Result<(), String> {
+    let asked = book.ask(ask).await;
+    settle(book).await;
+    asked
+}
+
+fn listener(pid: u32, port: u16, address: &str) -> PortRow {
+    PortRow {
+        pid,
+        port,
+        address: Some(address.to_owned()),
+    }
 }
 
 /// Session `id` with a server on each `(port, pid, address)`.
@@ -156,7 +230,14 @@ impl World {
             checks: Mutex::default(),
             shared: Arc::default(),
             refuses: Mutex::default(),
-            busy: Mutex::default(),
+            started: Mutex::default(),
+            gate: Mutex::default(),
+            waits: Notify::new(),
+            too_late: AtomicBool::default(),
+            unlisted: AtomicBool::default(),
+            others: Mutex::default(),
+            stuck: AtomicBool::default(),
+            secure: Mutex::default(),
             ports: Mutex::default(),
             passes: Mutex::default(),
             answers: Mutex::default(),
@@ -170,6 +251,31 @@ impl World {
         *lock(&self.ports) = sessions;
     }
 
+    /// What a pass sees now: the sessions, and every listener.
+    fn pass(&self) -> Pass {
+        let sessions = lock(&self.ports).clone();
+        let listening = sessions
+            .iter()
+            .flat_map(|session| session.ports.iter().flatten())
+            .flat_map(|port| {
+                let row = |address: &String| listener(port.pid, port.port, address);
+                port.addresses.iter().map(row).collect::<Vec<_>>()
+            })
+            .chain(lock(&self.others).iter().cloned())
+            .collect();
+        Pass {
+            sessions,
+            listening: Some(listening),
+        }
+    }
+
+    /// Has the next start wait until what this answers is dropped.
+    fn hold_the_next_start(&self) -> mpsc::Sender<()> {
+        let (gate, held) = mpsc::channel();
+        *lock(&self.gate) = Some(held);
+        gate
+    }
+
     fn answer(&self, port: u16, answer: Answer) {
         lock(&self.answers).insert(port, answer);
     }
@@ -177,7 +283,7 @@ impl World {
     fn shared(&self) -> Vec<(u16, String)> {
         lock(&self.shared)
             .iter()
-            .map(|(port, target)| (*port, target.to_string()))
+            .map(|(port, target)| (*port, target.at.to_string()))
             .collect()
     }
 
@@ -210,13 +316,13 @@ fn at(port: u16) -> Option<String> {
 // The book
 // ---------------------------------------------------------------------------
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_page_is_shared_until_its_server_ends_and_is_asked_once() {
     let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "::1")])]);
     for _ in 0..4 {
-        book.look().await;
+        step(&mut book).await;
     }
     assert_eq!(world.shared(), [(5173, "[::1]:5173".to_owned())]);
     assert_eq!(seen(&shown), [(3, 5173, SharePhase::Shared, at(5173))]);
@@ -232,51 +338,191 @@ async fn a_page_is_shared_until_its_server_ends_and_is_asked_once() {
         .collect();
     assert_eq!(
         phases,
-        [Some(SharePhase::Starting), Some(SharePhase::Shared)]
+        [None, Some(SharePhase::Starting), Some(SharePhase::Shared)]
     );
 
     // Another server took the port: what is known of the first says nothing
     // of it.
     world.answer(5173, Answer::Other);
     world.serve(vec![session(3, &[(5173, 41, "::1")])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(world.shared(), []);
     assert_eq!(seen(&shown), [(3, 5173, SharePhase::Private, None)]);
 
     world.serve(vec![session(3, &[])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(seen(&shown), []);
 }
 
-#[tokio::test]
-async fn ports_that_could_not_be_read_end_nothing_and_a_session_that_ended_ends_its_shares() {
+#[tokio::test(start_paused = true)]
+async fn a_share_ends_at_the_second_look_in_a_row_that_cannot_read_the_ports_or_takes_too_long() {
+    let page = || vec![session(3, &[(5173, 40, "127.0.0.1")])];
+    let unread = || {
+        vec![SessionResources {
+            ports: None,
+            ..session(3, &[])
+        }]
+    };
+    for stuck in [false, true] {
+        let world = World::new();
+        let (mut book, shown) = book(&world);
+        let blind = |blind: bool| {
+            world.stuck.store(blind && stuck, Ordering::SeqCst);
+            world.serve(if blind && !stuck { unread() } else { page() });
+        };
+        blind(false);
+        step(&mut book).await;
+        // One at a time ends nothing.
+        for _ in 0..2 {
+            blind(true);
+            step(&mut book).await;
+            assert_eq!(world.shared().len(), 1);
+            blind(false);
+            step(&mut book).await;
+        }
+        assert_eq!(*lock(&world.started), 1);
+        blind(true);
+        step(&mut book).await;
+        step(&mut book).await;
+        assert_eq!(world.shared(), []);
+        assert_eq!(seen(&shown), [(3, 5173, SharePhase::Failed, None)]);
+        // Seen again, it is shared again.
+        blind(false);
+        step(&mut book).await;
+        assert_eq!(seen(&shown), [(3, 5173, SharePhase::Shared, at(5173))]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_ended_ends_its_shares() {
     let world = World::new();
     let (mut book, _) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
-    book.look().await;
-    world.serve(vec![SessionResources {
-        ports: None,
-        ..session(3, &[])
-    }]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(world.shared().len(), 1);
     world.serve(Vec::new());
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(world.shared(), []);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
+async fn a_port_another_program_answers_at_is_not_shared_and_its_share_ends() {
+    // The session's server, another program's listener, and whether that one
+    // is who a connection to the server's loopback address comes to.
+    for (own, other, takes_it) in [
+        ("0.0.0.0", "127.0.0.1", true),
+        ("::", "::1", true),
+        ("::", "127.0.0.1", false),
+        ("::", "0.0.0.0", false),
+        ("127.0.0.1", "0.0.0.0", false),
+        ("::1", "::", false),
+        ("0.0.0.0", "::1", false),
+        ("0.0.0.0", "192.0.2.1", false),
+    ] {
+        let world = World::new();
+        let (mut book, shown) = book(&world);
+        let case = format!("{other} beside {own}");
+        world.serve(vec![session(3, &[(3000, 40, own)])]);
+        step(&mut book).await;
+        assert_eq!(world.shared().len(), 1, "{case}");
+
+        // It comes while the page is shared.
+        lock(&world.others).push(listener(900, 3000, other));
+        step(&mut book).await;
+        assert_eq!(world.shared().is_empty(), takes_it, "{case}");
+        if !takes_it {
+            continue;
+        }
+        assert_eq!(seen(&shown), [(3, 3000, SharePhase::Failed, None)]);
+        let refused = wish(&mut book, &ask(&[3], 3000, AGENT)).await.unwrap_err();
+        assert!(refused.contains("another program answers"), "{refused}");
+        assert_eq!(world.shared(), [], "{case}");
+
+        lock(&world.others).clear();
+        step(&mut book).await;
+        assert_eq!(world.shared().len(), 1, "{case}");
+        assert_eq!(world.times_asked(3000), 2, "asked again what it is");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_share_being_made_when_sharing_goes_off_or_its_server_ends_is_never_left_up() {
+    for too_late in [false, true] {
+        for off in [true, false] {
+            let world = World::new();
+            let (mut book, _) = book(&world);
+            world.too_late.store(too_late, Ordering::SeqCst);
+            let gate = world.hold_the_next_start();
+            world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
+            book.look().await;
+            loop {
+                tokio::select! {
+                    () = world.waits.notified() => break,
+                    done = book.next() => book.apply(done),
+                }
+            }
+            if off {
+                tokio::join!(book.close(), async { drop(gate) });
+            } else {
+                world.serve(vec![session(3, &[])]);
+                book.look().await;
+                drop(gate);
+                settle(&mut book).await;
+            }
+            assert_eq!(world.shared(), []);
+            assert_eq!(*lock(&world.started), u32::from(too_late));
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_that_is_never_listed_is_ended_and_said_to_have_failed() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    world.unlisted.store(true, Ordering::SeqCst);
+    world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
+    for _ in 0..8 {
+        book.look().await;
+        // Until it is given up on, it is looked for without end.
+        if book.is_busy() {
+            let done = book.next().await;
+            book.apply(done);
+        }
+    }
+    settle(&mut book).await;
+    assert_eq!(world.shared(), []);
+    assert_eq!(seen(&shown), [(3, 5173, SharePhase::Failed, None)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_speaks_tls_is_shared_as_one() {
+    let world = World::new();
+    let (mut book, _) = book(&world);
+    lock(&world.secure).insert(8443);
+    world.serve(vec![session(
+        3,
+        &[(8443, 40, "127.0.0.1"), (5173, 41, "127.0.0.1")],
+    )]);
+    step(&mut book).await;
+    let secure: Vec<(u16, bool)> = lock(&world.shared)
+        .iter()
+        .map(|(port, target)| (*port, target.secure))
+        .collect();
+    assert_eq!(secure, [(5173, false), (8443, true)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_server_past_loopback_gets_another_port_as_its_own_is_open_to_the_tailnet_already() {
     let world = World::new();
     let (mut book, shown) = book(&world);
-    lock(&world.busy).insert(13000);
+    lock(&world.others).push(listener(900, 13000, "192.0.2.1"));
     world.serve(vec![
         session(3, &[(3000, 40, "0.0.0.0"), (60000, 41, "::")]),
         // The same port on another loopback address.
         session(4, &[(8000, 50, "127.0.0.1")]),
         session(5, &[(8000, 60, "::1")]),
     ]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(
         seen(&shown),
         [
@@ -300,7 +546,7 @@ fn ask(sessions: &[u64], port: u16, share: Option<ShareAsker>) -> Ask {
 const AGENT: Option<ShareAsker> = Some(ShareAsker::Agent);
 const USER: Option<ShareAsker> = Some(ShareAsker::User);
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_server_that_is_no_page_is_shared_while_somebody_asks_and_a_debugger_never() {
     let world = World::new();
     let (mut book, shown) = book(&world);
@@ -312,7 +558,7 @@ async fn a_server_that_is_no_page_is_shared_while_somebody_asks_and_a_debugger_n
         session(4, &[(9222, 50, "127.0.0.1")]),
     ]);
     for _ in 0..3 {
-        book.look().await;
+        step(&mut book).await;
     }
     let by_itself = [
         (3, 8080, SharePhase::Private, None),
@@ -322,12 +568,14 @@ async fn a_server_that_is_no_page_is_shared_while_somebody_asks_and_a_debugger_n
     assert_eq!(seen(&shown), by_itself);
 
     for by in [USER, AGENT] {
-        let refused = book.ask(&ask(&[3], 9229, by)).await.unwrap_err();
+        let refused = wish(&mut book, &ask(&[3], 9229, by)).await.unwrap_err();
         assert!(refused.contains("a debugger's"), "{refused}");
     }
     // Another session's, and one nothing listens on.
     for (sessions, port) in [(&[3][..], 9222), (&[3, 4], 1234)] {
-        let refused = book.ask(&ask(sessions, port, AGENT)).await.unwrap_err();
+        let refused = wish(&mut book, &ask(sessions, port, AGENT))
+            .await
+            .unwrap_err();
         assert!(
             refused.contains(&format!("listens on port {port}")),
             "{refused}"
@@ -335,33 +583,33 @@ async fn a_server_that_is_no_page_is_shared_while_somebody_asks_and_a_debugger_n
     }
     assert_eq!(seen(&shown), by_itself);
 
-    book.ask(&ask(&[4, 3], 8080, AGENT)).await.unwrap();
+    wish(&mut book, &ask(&[4, 3], 8080, AGENT)).await.unwrap();
     assert_eq!(seen(&shown)[0], (3, 8080, SharePhase::Shared, at(8080)));
     assert_eq!(lock(&shown.state).shares[0].asked_by, AGENT);
-    book.ask(&ask(&[3], 8080, None)).await.unwrap();
+    wish(&mut book, &ask(&[3], 8080, None)).await.unwrap();
     assert_eq!(seen(&shown), by_itself);
 
     // An ask lasts as long as its server: the next on the port is another.
-    book.ask(&ask(&[3], 8080, USER)).await.unwrap();
+    wish(&mut book, &ask(&[3], 8080, USER)).await.unwrap();
     world.answer(8080, Answer::Debugger);
     world.serve(vec![session(3, &[(8080, 77, "127.0.0.1")])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(seen(&shown), [(3, 8080, SharePhase::Debugger, None)]);
     assert_eq!(world.shared(), []);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_stopped_page_stays_so_past_its_servers_restart_until_it_is_asked_for() {
     let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
-    book.ask(&ask(&[3], 5173, None)).await.unwrap();
+    wish(&mut book, &ask(&[3], 5173, None)).await.unwrap();
     let stopped = [(3, 5173, SharePhase::Stopped, None)];
     assert_eq!(seen(&shown), stopped);
     world.serve(vec![session(3, &[])]);
-    book.look().await;
+    step(&mut book).await;
     world.serve(vec![session(3, &[(5173, 41, "127.0.0.1")])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(seen(&shown), stopped);
     assert_eq!(world.shared(), []);
 
@@ -369,35 +617,35 @@ async fn a_stopped_page_stays_so_past_its_servers_restart_until_it_is_asked_for(
     drop(book);
     let (mut book, shown) = self::book(&world);
     book.close().await;
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(seen(&shown), stopped);
-    book.ask(&ask(&[3], 5173, USER)).await.unwrap();
+    wish(&mut book, &ask(&[3], 5173, USER)).await.unwrap();
     let shared = [(3, 5173, SharePhase::Shared, at(5173))];
     assert_eq!(seen(&shown), shared);
 
     // It goes with its session.
-    book.ask(&ask(&[3], 5173, None)).await.unwrap();
+    wish(&mut book, &ask(&[3], 5173, None)).await.unwrap();
     world.serve(Vec::new());
-    book.look().await;
+    step(&mut book).await;
     world.serve(vec![session(3, &[(5173, 42, "127.0.0.1")])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(seen(&shown), shared);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_that_refuses_the_name_is_not_shared_and_is_asked_again_when_asked_for() {
     let world = World::new();
     let (mut book, shown) = book(&world);
     world.answer(8080, Answer::Refuses);
     world.serve(vec![session(3, &[(8080, 40, "127.0.0.1")])]);
-    book.ask(&ask(&[3], 8080, AGENT)).await.unwrap();
+    wish(&mut book, &ask(&[3], 8080, AGENT)).await.unwrap();
     assert_eq!(seen(&shown), [(3, 8080, SharePhase::Refused, None)]);
     world.answer(8080, Answer::Page);
-    book.ask(&ask(&[3], 8080, AGENT)).await.unwrap();
+    wish(&mut book, &ask(&[3], 8080, AGENT)).await.unwrap();
     assert_eq!(seen(&shown), [(3, 8080, SharePhase::Shared, at(8080))]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_slow_server_asked_for_is_shared_after_its_tries_unless_it_may_be_a_debugger() {
     let world = World::new();
     let (mut book, shown) = book(&world);
@@ -408,7 +656,7 @@ async fn a_slow_server_asked_for_is_shared_after_its_tries_unless_it_may_be_a_de
         &[(7000, 40, "127.0.0.1"), (8000, 41, "127.0.0.1")],
     )]);
     for port in [7000, 8000] {
-        book.ask(&ask(&[3], port, AGENT)).await.unwrap();
+        wish(&mut book, &ask(&[3], port, AGENT)).await.unwrap();
     }
     assert!(
         seen(&shown)
@@ -416,7 +664,7 @@ async fn a_slow_server_asked_for_is_shared_after_its_tries_unless_it_may_be_a_de
             .all(|share| share.2 == SharePhase::Starting)
     );
     for _ in 0..20 {
-        book.look().await;
+        step(&mut book).await;
     }
     assert_eq!(
         seen(&shown),
@@ -427,7 +675,7 @@ async fn a_slow_server_asked_for_is_shared_after_its_tries_unless_it_may_be_a_de
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_server_that_does_not_answer_yet_is_asked_three_times_ever_further_apart() {
     let world = World::new();
     let (mut book, shown) = book(&world);
@@ -436,7 +684,7 @@ async fn a_server_that_does_not_answer_yet_is_asked_three_times_ever_further_apa
     let mut asked = Vec::new();
     for look in 0..40 {
         let before = world.times_asked(5173);
-        book.look().await;
+        step(&mut book).await;
         if world.times_asked(5173) > before {
             asked.push(look);
         }
@@ -445,7 +693,7 @@ async fn a_server_that_does_not_answer_yet_is_asked_three_times_ever_further_apa
     assert_eq!(seen(&shown), [(3, 5173, SharePhase::Private, None)]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_port_the_user_shares_themselves_is_left_to_them() {
     let world = World::new();
     let (mut book, shown) = book(&world);
@@ -454,16 +702,16 @@ async fn a_port_the_user_shares_themselves_is_left_to_them() {
         3,
         &[(3000, 41, "0.0.0.0"), (5173, 40, "127.0.0.1")],
     )]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(seen(&shown), [(3, 3000, SharePhase::Shared, at(13001))]);
 
-    let refused = book.ask(&ask(&[3], 5173, AGENT)).await.unwrap_err();
+    let refused = wish(&mut book, &ask(&[3], 5173, AGENT)).await.unwrap_err();
     assert!(refused.contains("shared outside Floti"), "{refused}");
 
     // They take the port of ours later: ours goes, and another is found.
     *lock(&world.checked) = Some(ready(&[13001]));
     for _ in 0..20 {
-        book.look().await;
+        step(&mut book).await;
     }
     assert_eq!(
         seen(&shown),
@@ -474,71 +722,73 @@ async fn a_port_the_user_shares_themselves_is_left_to_them() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn why_it_can_share_nothing_is_said_and_it_shares_again_once_that_is_put_right() {
     let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(world.shared().len(), 1);
 
     *lock(&world.checked) = Some(Checked::Cannot("It is off.".into()));
     for _ in 0..20 {
-        book.look().await;
+        step(&mut book).await;
     }
     assert_eq!(world.shared(), []);
     assert_eq!(lock(&shown.state).problem.as_deref(), Some("It is off."));
     assert_eq!(seen(&shown), []);
     assert_eq!(*lock(&shown.name), None, "sessions are told no name");
 
-    // Allowed to look but not to share: one problem, said once, however often
-    // it is tried.
+    // Allowed to look but not to share: one problem once it has tried, said
+    // once however often it tries again.
     *lock(&world.checked) = Some(ready(&[]));
     *lock(&world.refuses) = vec![NotShared::Nothing("Not allowed.".into()); 3];
     lock(&world.told).clear();
     for _ in 0..12 {
-        book.look().await;
+        step(&mut book).await;
     }
     let told: Vec<Option<String>> = lock(&world.told)
         .iter()
         .map(|state| state.problem.clone())
         .collect();
-    assert_eq!(told, [Some("Not allowed.".to_owned())]);
+    assert_eq!(told, [None, Some("Not allowed.".to_owned())]);
 
     lock(&world.refuses).clear();
     for _ in 0..7 {
-        book.look().await;
+        step(&mut book).await;
     }
     assert_eq!(seen(&shown), [(3, 5173, SharePhase::Shared, at(5173))]);
     assert_eq!(world.times_asked(5173), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_that_failed_is_tried_again_and_one_that_broke_is_shared_again() {
     let world = World::new();
     let (mut book, shown) = book(&world);
     *lock(&world.refuses) = vec![NotShared::This("no".into())];
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(seen(&shown), [(3, 5173, SharePhase::Failed, None)]);
     for _ in 0..16 {
-        book.look().await;
+        step(&mut book).await;
     }
     assert_eq!(seen(&shown), [(3, 5173, SharePhase::Shared, at(5173))]);
 
     world.broken.store(true, Ordering::SeqCst);
-    book.look().await;
-    // The command that broke is gone, and another shares it.
-    assert_eq!(world.shared().len(), 1);
+    step(&mut book).await;
+    assert_eq!(world.shared(), [], "not again at once");
+    world.broken.store(false, Ordering::SeqCst);
+    step(&mut book).await;
+    assert_eq!(*lock(&world.started), 2);
     assert_eq!(seen(&shown), [(3, 5173, SharePhase::Shared, at(5173))]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn closed_it_shares_nothing_says_it_is_off_and_forgets_what_was_asked_of_it() {
     let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
-    book.look().await;
+    step(&mut book).await;
     assert_eq!(lock(&shown.name).as_deref(), Some(NAME));
     let (passes, checks) = (*lock(&world.passes), *lock(&world.checks));
     book.close().await;
@@ -599,30 +849,55 @@ fn an_agent_is_told_of_a_port_only_in_the_sessions_it_may_ask_about() {
 async fn server(
     answer: impl Fn(&str, bool) -> String + Send + Sync + 'static,
 ) -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
+    server_over(None, answer).await
+}
+
+/// [`server`], over TLS when it is given how.
+async fn server_over(
+    tls: Option<TlsAcceptor>,
+    answer: impl Fn(&str, bool) -> String + Send + Sync + 'static,
+) -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = listener.local_addr().unwrap();
     let asked = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&asked);
     let answer = Arc::new(answer);
     tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let (answer, kept) = (Arc::clone(&answer), Arc::clone(&kept));
+        while let Ok((socket, _)) = listener.accept().await {
+            let (answer, kept, tls) = (Arc::clone(&answer), Arc::clone(&kept), tls.clone());
             tokio::spawn(async move {
-                let mut request = Vec::new();
-                while !request.ends_with(b"\r\n\r\n") {
-                    if socket.read_buf(&mut request).await.unwrap_or(0) == 0 {
-                        return;
+                match tls {
+                    None => answer_one(socket, &*answer, &kept).await,
+                    // What does not speak TLS is hung up on.
+                    Some(tls) => {
+                        if let Ok(socket) = tls.accept(socket).await {
+                            answer_one(socket, &*answer, &kept).await;
+                        }
                     }
                 }
-                let request = String::from_utf8_lossy(&request).to_lowercase();
-                let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
-                lock(&kept).push(path.clone());
-                let said = answer(&path, request.contains(NAME));
-                let _ = socket.write_all(said.as_bytes()).await;
             });
         }
     });
     (at, asked)
+}
+
+async fn answer_one(
+    mut socket: impl AsyncRead + AsyncWrite + Unpin,
+    answer: &(impl Fn(&str, bool) -> String + ?Sized),
+    kept: &Mutex<Vec<String>>,
+) {
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        if socket.read_buf(&mut request).await.unwrap_or(0) == 0 {
+            return;
+        }
+    }
+    let request = String::from_utf8_lossy(&request).to_lowercase();
+    let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
+    lock(kept).push(path.clone());
+    let said = answer(&path, request.contains(NAME));
+    let _ = socket.write_all(said.as_bytes()).await;
+    let _ = socket.shutdown().await;
 }
 
 fn http(status: &str, kind: &str, body: &str) -> String {
@@ -634,8 +909,36 @@ fn http(status: &str, kind: &str, body: &str) -> String {
 
 const HTML: &str = "text/html; charset=utf-8";
 
-async fn what(at: SocketAddr) -> Answer {
+async fn found(at: SocketAddr) -> Found {
     page::ask(at, format!("{NAME}:{}", at.port())).await
+}
+
+/// What a server of plain HTTP is.
+async fn what(at: SocketAddr) -> Answer {
+    let found = found(at).await;
+    assert!(!found.secure);
+    found.answer
+}
+
+#[tokio::test]
+async fn a_server_that_speaks_tls_is_asked_the_same_over_it() {
+    let tls = || Some(TlsAcceptor::from(tls_config()));
+    let (page, asked) = server_over(tls(), |_, _| http("200 OK", HTML, "<p>hello")).await;
+    let secure = |answer| Found {
+        answer,
+        secure: true,
+    };
+    assert_eq!(found(page).await, secure(Answer::Page));
+    assert_eq!(*lock(&asked), ["/json/version", "/"]);
+    let (debugger, _) = server_over(tls(), |_, _| {
+        http(
+            "200 OK",
+            "application/json",
+            r#"{ "Protocol-Version": "1.1" }"#,
+        )
+    })
+    .await;
+    assert_eq!(found(debugger).await, secure(Answer::Debugger));
 }
 
 #[tokio::test]
