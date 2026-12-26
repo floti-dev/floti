@@ -5,7 +5,7 @@ import { cn } from '../lib/cn'
 export type RowSize = 'list' | 'line' | 'menu'
 
 const SIZE: Record<RowSize, string> = {
-  list: 'min-h-session gap-3 rounded-field px-2.5 py-1 text-strong',
+  list: 'gap-3 rounded-field px-2.5 py-[calc(var(--floti-row-y)+2px)] text-strong',
   line: 'h-line gap-2 rounded-raised px-2 text-body',
   menu: 'min-h-8 gap-2.5 rounded-raised px-2.5 text-body'
 }

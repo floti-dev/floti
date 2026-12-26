@@ -125,14 +125,12 @@
    * padding are untouched by it. */
   --floti-row-y: 6px;
   --floti-line: 30px;
-  --floti-session: 52px;
   --floti-strip: 44px;
 }
 
 :root[data-density='compact'] {
   --floti-row-y: 3px;
   --floti-line: 26px;
-  --floti-session: 44px;
   --floti-strip: 36px;
 }
 
@@ -234,12 +232,11 @@
 
   /* `gap-gutter`, `px-gutter`, `w-gutter`: the canvas between islands.
    * `py-row`: a list row's vertical padding. `h-line`: one line of the
-   * sidebar tree. `h-session`: a session's row of two lines. `h-strip`: a
-   * pane's header, with its tabs in it. */
+   * sidebar tree. `h-strip`: a pane's header, with its tabs
+   * in it. */
   --spacing-gutter: var(--floti-gap);
   --spacing-row: var(--floti-row-y);
   --spacing-line: var(--floti-line);
-  --spacing-session: var(--floti-session);
   --spacing-strip: var(--floti-strip);
 
   /* Type (DESIGN.md "Type"): size, line, weight and spacing together. */

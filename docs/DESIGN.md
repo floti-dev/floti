@@ -276,9 +276,8 @@ to be told:
   it is a hairline like every other rather than the OS accent colour.
 - **Density** (`comfortable` / `compact`) - `--floti-row-y` (a list row's
   vertical padding, `py-row`: 6px / 3px), `--floti-line` (one line of the
-  sidebar tree, `h-line`: 30px / 26px), `--floti-session` (a session's row of two
-  lines, `h-session`: 52px / 44px) and `--floti-strip` (a pane's header, with its
-  tabs in it, `h-strip`: 44px / 36px). Text size and controls' own padding never change
+  sidebar tree, `h-line`: 30px / 26px) and `--floti-strip` (a pane's header, with
+  its tabs in it, `h-strip`: 44px / 36px). Text size and controls' own padding never change
   with it; density is how tightly the repeated things pack, not a zoom.
 
 **One shadow**, `--floti-shadow`, on what floats. Nothing on the plane has one.
@@ -986,7 +985,7 @@ screen. What agents read is written for them and is not held to this.
 ## 5b. Shell chrome
 
 - **The frame**, left to right: the **rail** on the canvas, 2px, the
-  **sidebar** (272px), a gutter, then the **panes**, and a gutter
+  **sidebar** (256px), a gutter, then the **panes**, and a gutter
   to the window's edge. The title strip above it all, the status bar below.
 - **Title bar**: Floti draws its own 36px strip - the accent mark alone, at
   24px, and the drag region. Nothing else lives in it: the theme
@@ -1422,7 +1421,7 @@ screen. What agents read is written for them and is not held to this.
   **Page bars** - because the divider is bounded at 20% of the row, which is
   a pane of about 195px on a 1280px screen and 119px on the narrowest window
   the app will open.
-- **Sidebar**: 272px, showing the view the rail chose. A header as tall as
+- **Sidebar**: 256px, showing the view the rail chose. A header as tall as
   a pane's (`h-strip`) names it in `text-heading` and carries its few actions as 28px icon
   buttons; the view fills the rest. Three views so far:
 
