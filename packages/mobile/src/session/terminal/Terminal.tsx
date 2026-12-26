@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AppState, BackHandler, View } from 'react-native'
+import { AppState, BackHandler, Linking, useWindowDimensions, View } from 'react-native'
 import { useKeyboardHandler, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedProps, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -65,7 +65,8 @@ interface TerminalProps {
 
 /**
  * A session's terminal, drawn by the phone itself: its text at a size to read,
- * to drag, and to pinch or double tap for its whole width. A tap opens the
+ * to drag, and to pinch or double tap for its whole width. Holding it selects
+ * text. A tap opens the link under it, or the
  * keyboard, which slides it up under the keys. The session has the phone's size
  * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
@@ -73,7 +74,10 @@ interface TerminalProps {
 export function Terminal({ host, terminal: { kind, id }, live, showing, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
-  const { bottom } = useSafeAreaInsets()
+  const { bottom, left, right } = useSafeAreaInsets()
+  const { width, height } = useWindowDimensions()
+  /** On its side the phone is low, and the keys are in one row. */
+  const low = width > height
   const shown = useMemo(() => ({ host: host.id, kind, id }), [host, kind, id])
   const terminal = terminalOf(host, shown, clock, coreTerminal(host.id, shown))
   const ended = useStore(terminal.ended)
@@ -90,16 +94,20 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, agents, 
   const canType = live && !ended
   const boxed = writes && canType && messageBox !== null
   const looking = showing && inFront && size !== null
+  const [selects, setSelects] = useState(false)
   const [opened, setOpened] = useState(false)
   const unfolded = opened && agents !== null && showing && !boxed
   const own = useStore(barKeys)
   /** How high the sheet is with the keys on it. The terminal ends where it begins. */
-  const foot = (agents ? control.strip : 0) + barHeight(own) + bottom
+  const foot = (agents ? control.strip : 0) + barHeight(own, low) + bottom
   const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded ? 'agents' : 'keys', foot, bottom)
   const theme = useTheme()
   const colors = useMemo(() => terminalColors(theme), [theme])
   // Before its first row is drawn: a layout effect comes ahead of the view, which waits for the text's size.
-  useLayoutEffect(() => wear(argbOf(colors.ground), argbOf(colors.text), argbOf(colors.cursor)), [colors])
+  useLayoutEffect(
+    () => wear(argbOf(colors.ground), argbOf(colors.text), argbOf(colors.cursor), argbOf(colors.selection)),
+    [colors]
+  )
 
   useEffect(() => {
     let gone = false
@@ -128,6 +136,15 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, agents, 
     })
     return () => back.remove()
   }, [boxed, showing])
+
+  useEffect(() => {
+    if (!selects || !showing) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      void view.current?.unselect()
+      return true
+    })
+    return () => back.remove()
+  }, [selects, showing])
 
   /** Types what the keyboard gave, or a key of the bar, with what the bar holds down. */
   const type = (stroke: Stroke, byBar: boolean) => {
@@ -170,7 +187,7 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, agents, 
 
   return (
     <View style={[styles.terminal, { backgroundColor: colors.ground }]}>
-      <View style={[styles.terminal, { marginBottom: foot }]}>
+      <View style={[styles.terminal, { marginBottom: foot, marginLeft: left, marginRight: right }]}>
         {size !== null && (
           <Sliding
             ref={view}
@@ -191,6 +208,8 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, agents, 
             onTyped={({ nativeEvent }) => typed(nativeEvent)}
             onPaste={paste}
             onWheel={({ nativeEvent: { steps, col, row } }) => terminal.wheel({ steps, col, row })}
+            onSelects={({ nativeEvent }) => setSelects(nativeEvent.on)}
+            onLink={({ nativeEvent }) => void Linking.openURL(nativeEvent.url).catch(() => {})}
             style={styles.terminal}
           />
         )}
@@ -201,13 +220,14 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, agents, 
           messageBox(() => setWrites(false))
         ) : (
           <OnSheet value={true}>
-            <View style={[styles.sheet, { paddingBottom: bottom }]}>
+            <View style={[styles.sheet, { paddingBottom: bottom, paddingLeft: left, paddingRight: right }]}>
               {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
               {!unfolded && (
                 <KeyBar
                   live={canType}
                   modifiers={modifiers}
                   under={agents !== null}
+                  low={low}
                   onStroke={(stroke) => type(stroke, true)}
                   onPaste={paste}
                   onMessage={messageBox && (() => setWrites(true))}

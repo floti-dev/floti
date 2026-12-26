@@ -47,6 +47,9 @@ internal class Place {
     private set
   var follows = true
     private set
+
+  /** It was told to stay while it followed the end. */
+  private var stayed = false
   private var maxX = 0.0
   private var minY = 0.0
   private var maxY = 0.0
@@ -127,12 +130,25 @@ internal class Place {
     val wanted = y + dy
     y = wanted.coerceIn(minY, maxY)
     follows = false
+    if (dy != 0.0) stayed = false
     return wanted - y
   }
 
   /** Nothing moves it any more: one left at the end follows it. */
   fun settle() {
     follows = y >= maxY - 1
+  }
+
+  /** It goes with nothing that comes, until [goOn]. */
+  fun stay() {
+    stayed = follows
+    follows = false
+  }
+
+  /** It follows the end again if it did as it was told to stay and was not moved since. */
+  fun goOn() {
+    if (stayed) toEnd()
+    stayed = false
   }
 
   /** Goes to the end, and stays there. */

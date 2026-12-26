@@ -24,9 +24,9 @@ const COLUMNS = 8
 /** Those of the user's own that are in sight at once. */
 const PAGE = 6
 
-/** How high the keys are, with these of the user's own. */
-export const barHeight = (own: readonly string[]) =>
-  TOP + 2 * control.key.touch + (pagesOf(keysWith(own), PAGE).length > 1 ? DOTS : 0)
+/** How high the keys are, with these of the user's own. `low`: they are in one row. */
+export const barHeight = (own: readonly string[], low: boolean) =>
+  TOP + (low ? 1 : 2) * control.key.touch + (pagesOf(keysWith(own), PAGE).length > 1 ? DOTS : 0)
 
 /** What opens the page they are arranged on comes after the last of them. */
 const ARRANGE = { id: 'arrange', label: '', icon: 'arrange', name: 'Arrange keys', does: 'arrange' } as const satisfies BarKey
@@ -38,6 +38,8 @@ interface KeyBarProps {
   modifiers: Modifiers
   /** Whether something of the sheet stands over them. */
   under: boolean
+  /** The phone is on its side: all of them are in one row. */
+  low: boolean
   onStroke: (stroke: Stroke) => void
   onPaste: () => void
   /** Opens the message box, where the session takes messages. */
@@ -45,7 +47,7 @@ interface KeyBarProps {
 }
 
 /** The keys a terminal needs that a phone's keyboard has not: those that answer a prompt, and the user's own under them. */
-export function KeyBar({ live, modifiers, under, onStroke, onPaste, onMessage }: KeyBarProps) {
+export function KeyBar({ live, modifiers, under, low, onStroke, onPaste, onMessage }: KeyBarProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const own = useStore(barKeys)
@@ -72,23 +74,34 @@ export function KeyBar({ live, modifiers, under, onStroke, onPaste, onMessage }:
       />
     )
   }
+  const answers = ANSWERS.map((key) => (
+    <View key={key.id} style={key.id === 'enter' ? styles.double : styles.single}>
+      {/* Between the numbers, the letters and esc. */}
+      {(key.id === 'y' || key.id === 'escape') && <View style={styles.between} />}
+      {drawn(key)}
+    </View>
+  ))
+  const others = (
+    <>
+      <Pages key={low ? 'low' : 'high'} keys={keysWith(own)} draw={drawn} wide={onMessage ? PAGE : COLUMNS - 1} low={low} />
+      <Arrows live={live} onStep={(key) => onStroke({ key })} />
+      {onMessage && drawn(MESSAGE)}
+    </>
+  )
   return (
     <View style={styles.bar}>
       {under && <View style={styles.edge} />}
-      <View style={styles.row}>
-        {ANSWERS.map((key) => (
-          <View key={key.id} style={key.id === 'enter' ? styles.double : styles.single}>
-            {/* Between the numbers, the letters and esc. */}
-            {(key.id === 'y' || key.id === 'escape') && <View style={styles.between} />}
-            {drawn(key)}
-          </View>
-        ))}
-      </View>
-      <View style={styles.row}>
-        <Pages keys={keysWith(own)} draw={drawn} wide={onMessage ? PAGE : COLUMNS - 1} />
-        <Arrows live={live} onStep={(key) => onStroke({ key })} />
-        {onMessage && drawn(MESSAGE)}
-      </View>
+      {low ? (
+        <View style={styles.row}>
+          <View style={styles.half}>{answers}</View>
+          <View style={styles.half}>{others}</View>
+        </View>
+      ) : (
+        <>
+          <View style={styles.row}>{answers}</View>
+          <View style={styles.row}>{others}</View>
+        </>
+      )}
     </View>
   )
 }
@@ -100,15 +113,16 @@ interface PagesProps {
   draw: (key: BarKey) => ReactNode
   /** How many of the row's columns they have. */
   wide: number
+  low: boolean
 }
 
 /** The user's own keys, a page at a time, with a dot for each page where there are several. */
-function Pages({ keys, draw, wide }: PagesProps) {
+function Pages({ keys, draw, wide, low }: PagesProps) {
   const styles = useStyles()
   const { width: screen } = useWindowDimensions()
   const [measured, setMeasured] = useState<number | null>(null)
   const [at, setAt] = useState(0)
-  const width = measured ?? ((screen - 2 * space.sm) * wide) / COLUMNS
+  const width = measured ?? ((screen - 2 * space.sm) * wide) / COLUMNS / (low ? 2 : 1)
   const pages = pagesOf(keys, PAGE)
   const last = pages.length - 1
   return (
@@ -132,8 +146,8 @@ function Pages({ keys, draw, wide }: PagesProps) {
         ))}
       </ScrollView>
       {last > 0 && (
-        // In the middle of the whole row, and not of the pages.
-        <View style={[styles.dots, { width: screen }]} pointerEvents="none">
+        // In the middle of the whole row, and not of the pages, unless other keys share that.
+        <View style={[styles.dots, low ? { width, marginLeft: 0 } : { width: screen }]} pointerEvents="none">
           {pages.map((_, index) => (
             <View key={index} style={[styles.dot, index === Math.min(at, last) && styles.here]} />
           ))}
@@ -307,6 +321,7 @@ const useStyles = makeStyles(({ colors, fills, tones }) => ({
   bar: { paddingTop: TOP, paddingHorizontal: space.sm },
   edge: { position: 'absolute', top: 0, left: space.xl, right: space.xl, height: 1, backgroundColor: colors.border },
   row: { flexDirection: 'row' },
+  half: { flex: 1, flexDirection: 'row' },
   single: { flex: 1, flexDirection: 'row' },
   double: { flex: 2, flexDirection: 'row' },
   between: { position: 'absolute', left: 0, top: 15, width: 1, height: 18, backgroundColor: colors.border },

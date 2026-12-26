@@ -12,13 +12,16 @@ internal const val SPACER = 1 shl 4
 internal const val JOINED = 1 shl 5
 private const val UNDERLINE_SHIFT = 6
 
-private const val HEAD = 144
+private const val HEAD = 176
 private const val ROW = 16
 private const val CELL = 20
 private const val EMPTY = 1
 private const val ALTERNATE = 1
 private const val ALTERNATE_SCROLL = 1 shl 1
 private const val MOUSE = 1 shl 2
+
+/** The first and the last cell that are selected. */
+internal data class Selected(val from: Long, val fromCol: Int, val to: Long, val toCol: Int)
 
 /** Rows the core gave, laid out as `crates/mobile-core/include/floti_terminal.h` says. */
 internal open class Rows {
@@ -34,6 +37,29 @@ internal open class Rows {
   /** The colour behind everything, which no row draws. */
   var ground = 0
     protected set
+
+  /** What is selected of the text these are of. */
+  var selected: Selected? = null
+    protected set
+
+  protected fun readSelected() {
+    selected = if (bytes.getInt(144) == 0) null
+    else Selected(bytes.getLong(160), bytes.getInt(148), bytes.getLong(168), bytes.getInt(152))
+  }
+
+  /** What a row says, without the blanks at its end. */
+  fun said(line: Long): String {
+    if (!isThere(line)) return ""
+    val row = cells(line)
+    val text = StringBuilder(cols)
+    for (col in 0 until cols) {
+      val at = row + col * NEXT
+      val flags = flags(at)
+      if (flags and SPACER != 0) continue
+      if (flags and JOINED != 0) text.append(text(at)) else text.appendCodePoint(code(at))
+    }
+    return text.trimEnd().toString()
+  }
 
   /** Has `read` write to a buffer with room for all of it. */
   protected fun take(read: (ByteBuffer) -> Int) {
@@ -99,6 +125,7 @@ internal class Frame : Rows() {
   fun read(view: Long, from: Long, count: Int) {
     take { Core.read(view, from, count, it) }
     ground = bytes.getInt(80)
+    readSelected()
     if (bytes.getInt(92) == 0) {
       lines = null
       this.count = 0
@@ -157,6 +184,7 @@ internal class Scrolled : Rows() {
   fun read(view: Long, ground: Int) {
     this.ground = ground
     take { Core.scrolled(view, it) }
+    readSelected()
     val scrolls = bytes.getInt(120)
     moves = scrolls and 2 != 0
     steps = bytes.getInt(124)
@@ -175,6 +203,7 @@ internal class Scrolled : Rows() {
 
   fun clear() {
     region = null
+    selected = null
     moves = false
     steps = 0
   }
