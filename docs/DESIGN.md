@@ -568,8 +568,7 @@ screen. What agents read is written for them and is not held to this.
 - **The crumb row**: under a session's tab, 28px of mono `fg-subtle` naming
   where it is - project `›` branch `·` profile - and, at the right in Inter,
   what it is doing and for how long, in its state's tone ("Working · 4m" in
-  `accent-text`, "Needs you · 2m" in `warn`, "Idle · 1m" in `success`, as the
-  family header says it). It is the branch's home now that
+  `success`, "Needs you · 2m" in `warn`, "Idle · 1m" in `fg-subtle`). It is the branch's home now that
   tabs are one line: two sessions on one project are told apart here, with the
   room to say the branch in full. A page's tab has no crumb - the page's own
   header names what it is about. A child's own tab (started by another
@@ -1516,8 +1515,8 @@ screen. What agents read is written for them and is not held to this.
   folder it runs in, so a family is read in one place and not looked for across
   the folders it works in. The step is the whole of it: no line joins the rows. A
   child's row is an ordinary session row, except that a command a session ran as
-  a child has a 12px terminal glyph where the mark would be, in `success` while
-  it runs, `fg-subtle` once it has ended and `danger` if it failed. The glyph is
+  a child has only a 12px terminal glyph, where the program's mark would be so
+  that its name lines up with the others', in `success` while it runs, `fg-subtle` once it has ended and `danger` if it failed. The glyph is
   `CommandChildIcon`, its own drawing on a 12-unit grid shown at 12px (a screen
   of 10 x 8.5 units, a 1.25 stroke, a prompt chevron and an underscore), not
   `TerminalIcon` scaled down.

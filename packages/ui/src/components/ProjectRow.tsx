@@ -418,7 +418,8 @@ Runs on ${runsOn}`} className="relative">
             aria-hidden
             data-session-command={state ?? 'unknown'}
             data-session-plain={plain ? 'true' : undefined}
-            className={cn('grid size-3 shrink-0 place-items-center', commandTone(state), outside && 'opacity-70')}
+            // It stands where a session's program does, so its name starts where theirs do.
+            className={cn('mr-px ml-5 grid size-3 shrink-0 place-items-center', commandTone(state), outside && 'opacity-70')}
           >
             <CommandChildIcon />
           </span>

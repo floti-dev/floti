@@ -100,10 +100,9 @@ export function PaneGroup({
 }
 
 /** A tone for the crumb's status, from the session's state. */
-export type CrumbTone = 'accent' | 'warn' | 'success' | 'danger' | 'subtle'
+export type CrumbTone = 'warn' | 'success' | 'danger' | 'subtle'
 
 const CRUMB_TONE: Record<CrumbTone, string> = {
-  accent: 'text-accent-text',
   warn: 'text-warn',
   success: 'text-success',
   danger: 'text-danger',
@@ -189,7 +188,7 @@ export function PaneCrumb({
   return (
     <div
       data-pane-crumb
-      className="flex h-7 shrink-0 items-center gap-2 border-b border-border px-4 font-mono text-[11.5px] text-fg-subtle"
+      className="flex h-7 shrink-0 items-center gap-2 px-4 font-mono text-[11.5px] text-fg-subtle"
     >
       {tag !== undefined &&
         (tag.kind === 'agent' ? (

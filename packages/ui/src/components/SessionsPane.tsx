@@ -818,6 +818,7 @@ function RemoteRow({
         {notOpen && onOpen !== undefined && (
           <Button
             size="sm"
+            kind="quiet"
             data-not-open-here-open
             aria-label={`Open ${session.name}`}
             onClick={() => onOpen(session.key)}
@@ -828,7 +829,7 @@ function RemoteRow({
         {notOpen && onEnd !== undefined && (
           <Button
             size="sm"
-            kind="danger"
+            kind="quiet-danger"
             data-not-open-here-end
             aria-label={`End ${session.name}`}
             onClick={() => onEnd(session.key)}
@@ -870,6 +871,7 @@ function RemoteRow({
                 {onOpenPort !== undefined && (
                   <Button
                     size="sm"
+                    kind="quiet"
                     onClick={() => onOpenPort(session.key, port.port)}
                   >
                     Open in browser
@@ -1107,6 +1109,7 @@ function NotOpenRow({
       {onOpen !== undefined && (
         <Button
           size="sm"
+          kind="quiet"
           data-not-open-here-open
           aria-label={`Open ${name}`}
           onClick={() => onOpen(record.id)}
@@ -1117,7 +1120,7 @@ function NotOpenRow({
       {onEnd !== undefined && (
         <Button
           size="sm"
-          kind="danger"
+          kind="quiet-danger"
           data-not-open-here-end
           aria-label={`End ${name}`}
           onClick={() => onEnd(record.id)}
@@ -1178,6 +1181,7 @@ function BackgroundActions({
         {onOpen !== undefined && (
           <Button
             size="sm"
+            kind="quiet"
             data-background-open
             aria-label={`Open ${name}`}
             disabled={busy !== null}
@@ -1190,7 +1194,7 @@ function BackgroundActions({
         {onStop !== undefined && (
           <Button
             size="sm"
-            kind="danger"
+            kind="quiet-danger"
             data-background-stop
             aria-label={`Stop ${name}`}
             disabled={busy !== null}

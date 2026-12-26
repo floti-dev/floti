@@ -27,7 +27,7 @@ describe('PaneCrumb status', () => {
 
   it('the place and branch keep their room while the status takes what is left', () => {
     const { container } = render(
-      <PaneCrumb place="reporter" branch="main" status={{ text: 'Working · 3s', tone: 'accent' }} />
+      <PaneCrumb place="reporter" branch="main" status={{ text: 'Working · 3s', tone: 'success' }} />
     )
     const place = container.querySelector<HTMLElement>('[data-crumb="place"]')
     expect(place?.className).toContain('shrink-0')
@@ -125,7 +125,7 @@ describe('PaneCrumb chips', () => {
 
   it('the chips are pushed to the end of the row and the status follows them', () => {
     const { container } = render(
-      <PaneCrumb place="floti" chips={[chip()]} status={{ text: 'Working · 3s', tone: 'accent' }} />
+      <PaneCrumb place="floti" chips={[chip()]} status={{ text: 'Working · 3s', tone: 'success' }} />
     )
     const chips = container.querySelector<HTMLElement>('[data-crumb="chips"]')
     const status = container.querySelector<HTMLElement>('[data-crumb="status"]')

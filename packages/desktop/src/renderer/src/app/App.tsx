@@ -315,13 +315,13 @@ import { useDevicesSettings } from "./useDevicesSettings";
 import { useLocalHostStep } from "./host/localHostStep";
 import { localHostNotice, useLocalHostUsable } from "./host/localHostUsable";
 import { useForwardedPorts } from "./useForwardedPorts";
+import { useLearnStarts } from "./useLearnStarts";
 import { LOCAL_HOST_NAME } from "./host/sessions";
 import { ProjectColumn } from "./ProjectColumn";
 import type { PlainTerminal } from "../../../shared/host/protocol";
 import {
   END_TERMINAL,
   hasTerminal,
-  learnStarts,
   openedHere,
   tabOfRow,
   terminalName,
@@ -2115,13 +2115,7 @@ export function App(): JSX.Element {
     [commit],
   );
   // What a tab is saved by, once its host has listed the terminal it shows.
-  useEffect(() => {
-    commit((current) =>
-      learnStarts(current, plainTerminals, (ref) =>
-        shellRuns(terminalShellKey(ref.id), hostOf(ref)),
-      ),
-    );
-  }, [commit, open, plainTerminals]);
+  useLearnStarts(open, commit, plainTerminals);
   const openTerminal = useCallback(
     (
       path: string,
