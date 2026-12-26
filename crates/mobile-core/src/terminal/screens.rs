@@ -19,7 +19,7 @@ use tokio::time::Instant;
 
 use super::engine::{Engine, STEP, Size};
 use super::frame;
-use super::held::TerminalModes;
+use super::held::{TerminalModes, TerminalWheel};
 use super::place::Spot;
 
 /// How long a stream's first screen may pause while it comes: longer than the
@@ -268,6 +268,7 @@ impl Terminal {
         TerminalModes {
             application_arrows: mode.contains(TermMode::APP_CURSOR),
             bracketed_paste: mode.contains(TermMode::BRACKETED_PASTE),
+            wheel: wheel(*mode),
         }
     }
 
@@ -336,6 +337,25 @@ impl Terminal {
 
     fn views(&self) -> MutexGuard<'_, Vec<Watching>> {
         self.views.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The main screen's history is scrolled here, whatever its program takes.
+fn wheel(mode: TermMode) -> TerminalWheel {
+    if !mode.contains(TermMode::ALT_SCREEN) {
+        TerminalWheel::Ignored
+    } else if mode.intersects(TermMode::MOUSE_MODE) {
+        if mode.contains(TermMode::SGR_MOUSE) {
+            TerminalWheel::Sgr
+        } else if mode.contains(TermMode::UTF8_MOUSE) {
+            TerminalWheel::Utf8
+        } else {
+            TerminalWheel::Bytes
+        }
+    } else if mode.contains(TermMode::ALTERNATE_SCROLL) {
+        TerminalWheel::Arrows
+    } else {
+        TerminalWheel::Ignored
     }
 }
 
@@ -565,8 +585,26 @@ mod tests {
         let all = TerminalModes {
             application_arrows: true,
             bracketed_paste: true,
+            wheel: TerminalWheel::Ignored,
         };
         assert_eq!(terminal.modes(), all);
+    }
+
+    #[test]
+    fn the_wheel_goes_to_a_full_screen_program_as_it_asked() {
+        let terminal = begun();
+        terminal.feed(STREAM, b"\x1bc\x1b7", false);
+        for (asks, wheel) in [
+            ("\x1b[?1000h\x1b[?1006h", TerminalWheel::Ignored),
+            ("\x1b[?1049h", TerminalWheel::Sgr),
+            ("\x1b[?1006l", TerminalWheel::Bytes),
+            ("\x1b[?1005h", TerminalWheel::Utf8),
+            ("\x1b[?1000l", TerminalWheel::Arrows),
+            ("\x1b[?1007l", TerminalWheel::Ignored),
+        ] {
+            terminal.feed(STREAM, asks.as_bytes(), false);
+            assert_eq!(terminal.modes().wheel, wheel, "{asks:?}");
+        }
     }
 
     #[test]

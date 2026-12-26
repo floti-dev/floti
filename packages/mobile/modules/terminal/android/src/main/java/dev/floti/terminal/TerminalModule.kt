@@ -15,7 +15,7 @@ class TerminalModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     View(TerminalView::class) {
-      Events("onRoom", "onTextSize", "onTyped", "onPaste")
+      Events("onRoom", "onTextSize", "onTyped", "onPaste", "onWheel")
 
       Prop("terminal") { view: TerminalView, terminal: Terminal -> view.open(terminal) }
       Prop("showing") { view: TerminalView, showing: Boolean -> view.showing = showing }

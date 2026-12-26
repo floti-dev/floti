@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { NotifyLevel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { Platform, ScrollView, useWindowDimensions, View } from 'react-native'
+import { ScrollView, useWindowDimensions, View } from 'react-native'
 import { Button } from '../components/Button'
 import { Field } from '../components/Field'
 import { BackendMark, Icon } from '../components/Icon'
@@ -18,7 +18,6 @@ import { pagesOfEnded } from '../navigation/ended'
 import type { PageProps } from '../navigation/types'
 import { LEVEL_NAMES, levelsOf } from '../notify/levels'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
-import { terminalOfSession } from '../session/terminal/ofSession'
 import { makeStyles, radius, space } from '../theme'
 
 /** What the menu goes on to ask. */
@@ -26,7 +25,7 @@ type Asking = 'end' | 'rename' | 'notify'
 
 /** What can be done with a session, from its page or its row in the list. */
 export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>) {
-  const { hostId, sessionId, terminal = false } = route.params
+  const { hostId, sessionId } = route.params
   const runtime = useHost(hostId)
   const host = useHostDetails(runtime)
   const now = useHostSession(runtime, sessionId)
@@ -90,10 +89,7 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
       host={host}
       session={now ?? session}
       gone={now === null}
-      // An iPhone has the switch under its terminal.
-      fits={terminal && Platform.OS === 'android'}
       onAsk={setAsking}
-      onClose={close}
     />
   )
 }
@@ -106,13 +102,10 @@ interface MenuProps {
 }
 
 interface MainMenuProps extends MenuProps {
-  /** Whether it is over the session's terminal, which can be laid out for the phone. */
-  fits: boolean
   onAsk: (what: Asking) => void
-  onClose: () => void
 }
 
-function Menu({ runtime, host, session, gone, fits, onAsk, onClose }: MainMenuProps) {
+function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
   const styles = useStyles()
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
@@ -135,7 +128,6 @@ function Menu({ runtime, host, session, gone, fits, onAsk, onClose }: MainMenuPr
             onPress={() => onAsk('notify')}
           />
         )}
-        {fits && <Fit runtime={runtime} session={session} off={off} onChosen={onClose} />}
         <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted" style={styles.why}>
@@ -144,32 +136,6 @@ function Menu({ runtime, host, session, gone, fits, onAsk, onClose }: MainMenuPr
         )}
       </View>
     </Sheet>
-  )
-}
-
-interface FitProps {
-  runtime: HostRuntime
-  session: HostSession
-  off: boolean
-  onChosen: () => void
-}
-
-/** Whether the session is laid out for the phone. Typing does that by itself, and this is for reading. */
-function Fit({ runtime, session, off, onChosen }: FitProps) {
-  const terminal = terminalOfSession(runtime, session.id)
-  const fits = useStore(terminal.fits)
-  const canFit = useStore(terminal.canFit)
-  return (
-    <MenuItem
-      icon="phone"
-      label="Fit to phone"
-      value={fits ? 'On' : 'Off'}
-      off={off || !canFit}
-      onPress={() => {
-        terminal.fit(!fits)
-        onChosen()
-      }}
-    />
   )
 }
 

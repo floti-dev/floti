@@ -13,7 +13,7 @@ function open() {
   const streams: { listener: TerminalListener; sizes: Grid[]; written: number[]; closed: boolean }[] = []
   /** What the host was asked, and what opened and closed, in order. */
   const told: string[] = []
-  const core = { isHeld: vi.fn(() => true), modes: () => ({ applicationArrows: false, bracketedPaste: true }) }
+  const core = { isHeld: vi.fn(() => true), modes: () => ({ applicationArrows: false, bracketedPaste: true, wheel: 'sgr' as const }) }
   const session = { size: { cols: 100, rows: 30 } as Grid, refuses: null as Error | null }
   /** While it is there, sizes are asked for and not answered. */
   let holding: Promise<void> | null = null
@@ -79,40 +79,62 @@ function open() {
   }
 }
 
-/** One that is looked at and has a screen. */
+/** One that is looked at, laid out for the phone, and has a screen. */
 async function shown() {
   const all = open()
   all.terminal.look(true)
+  all.terminal.roomFor(PHONE)
   await settle()
   all.stream().listener.shown()
-  all.terminal.roomFor(PHONE)
+  all.told.length = 0
   return all
 }
 
 describe('a session’s terminal', () => {
-  it('is read at the session’s own size, and stays followed when it is left', async () => {
-    const { streams, stream, terminal, told } = await shown()
-    expect(stream().sizes).toEqual([{ cols: 100, rows: 30 }])
-    expect(terminal.held.get()).toEqual({ until: null })
+  it('has the phone’s size before it is read, and gives it back when it is left', async () => {
+    const { session, stream, terminal, told } = open()
+    terminal.look(true)
+    expect(told).toEqual([])
+    terminal.roomFor(PHONE)
+    await settle()
+    expect(told).toEqual(['session:takeSize', 'open'])
+    expect(stream().sizes).toEqual([PHONE])
+    expect(terminal.fits.get()).toBe(true)
+    terminal.roomFor({ cols: 40, rows: 40 })
+    await settle()
+    expect(told.splice(0)).toEqual(['session:takeSize', 'open', 'session:takeSize'])
+    expect(stream().sizes.at(-1)).toEqual({ cols: 40, rows: 40 })
     terminal.look(false)
+    await settle()
+    // It is followed on, behind its last screen.
+    expect(told.splice(0)).toEqual(['close', 'session:giveSize', 'open'])
+    expect(session.size).toEqual({ cols: 100, rows: 30 })
     terminal.look(true)
     await settle()
-    expect(streams).toHaveLength(1)
-    expect(told).toEqual(['open'])
+    expect(told).toEqual(['session:takeSize'])
   })
 
-  it('takes the first key without opening again, once the session has the phone’s size', async () => {
-    const { session, streams, stream, terminal, told } = await shown()
+  it('takes the first key at once', async () => {
+    const { stream, terminal, told } = await shown()
     terminal.type({ key: 'enter' })
-    expect(stream().sizes.at(-1)).toEqual(PHONE)
-    expect(stream().written).toEqual([])
+    expect(stream().written).toEqual(ENTER)
+    expect(told).toEqual([])
+  })
+
+  it('scrolls a full-screen program without taking the size of whoever types', async () => {
+    const { clock, session, stream, terminal, told } = await shown()
+    terminal.wheel({ steps: 1, col: 5, row: 7 })
+    expect(new TextDecoder().decode(new Uint8Array(stream().written))).toBe('\x1b[<64;5;7M')
+    session.size = { cols: 140, rows: 50 }
+    void stream().listener.wrote()
+    await clock.step(RESIZED_MS)
+    told.length = 0
+    terminal.wheel({ steps: -1, col: 5, row: 7 })
     await settle()
-    expect(session.size).toEqual(PHONE)
-    expect(terminal.fits.get()).toBe(true)
+    expect(new TextDecoder().decode(new Uint8Array(stream().written))).toBe('\x1b[<65;5;7M')
+    expect(told).toEqual([])
     terminal.type({ key: 'enter' })
-    expect(stream().written).toEqual([...ENTER, ...ENTER])
-    expect(streams).toHaveLength(1)
-    expect(told).toEqual(['open', 'session:takeSize'])
+    expect(told).toEqual(['session:takeSize'])
   })
 
   it('types keys, words and what is pasted in the order they came', async () => {
@@ -125,52 +147,20 @@ describe('a session’s terminal', () => {
     expect(new TextDecoder().decode(new Uint8Array(stream().written))).toBe('é\x1b[D\x1b[D\x1b[200~a\rb\x1b[201~')
   })
 
-  it('gives the size back when it is left, and is there again behind its last screen', async () => {
-    const { stream, streams, terminal, told } = await shown()
-    terminal.type({ key: 'enter' })
-    await settle()
-    terminal.look(false)
-    await settle()
-    expect(told.slice(2)).toEqual(['close', 'session:giveSize', 'open'])
-    expect(streams[0]?.closed).toBe(true)
-    expect(stream().sizes).toEqual([{ cols: 100, rows: 30 }])
-    expect(terminal.held.get()).not.toBeNull()
-    // It was typed in from here last, so it is the phone's again.
+  it('types at the session’s size on a host that cannot change it', async () => {
+    const { session, stream, terminal } = open()
+    session.refuses = new RequestFailed('refused', 'unknownChannel', 'no such channel')
     terminal.look(true)
-    await settle()
-    expect(told.slice(5)).toEqual(['session:takeSize'])
-    expect(stream().sizes.at(-1)).toEqual(PHONE)
-  })
-
-  it('is laid out for the phone before it is read, when the user wants that', async () => {
-    const { stream, terminal, told } = open()
-    terminal.fit(true)
-    terminal.look(true)
-    expect(told).toEqual([])
     terminal.roomFor(PHONE)
     await settle()
-    expect(told).toEqual(['session:takeSize', 'open'])
-    expect(stream().sizes).toEqual([PHONE])
-    terminal.roomFor({ cols: 40, rows: 40 })
-    await settle()
-    expect(told.slice(2)).toEqual(['session:takeSize'])
-    expect(stream().sizes.at(-1)).toEqual({ cols: 40, rows: 40 })
-  })
-
-  it('types at the session’s size on a host that cannot change it', async () => {
-    const { session, stream, terminal } = await shown()
-    session.refuses = new RequestFailed('refused', 'unknownChannel', 'no such channel')
     terminal.type({ key: 'enter' })
-    await settle()
-    expect([terminal.canFit.get(), terminal.fits.get()]).toEqual([false, false])
+    expect(terminal.fits.get()).toBe(false)
     expect(stream().written).toEqual(ENTER)
     expect(stream().sizes).toEqual([{ cols: 100, rows: 30 }])
   })
 
   it('begins again at the size it has once someone typed at the computer', async () => {
     const { clock, session, stream, streams, terminal } = await shown()
-    terminal.type({ key: 'enter' })
-    await settle()
     session.size = { cols: 140, rows: 50 }
     void stream().listener.wrote()
     await clock.step(RESIZED_MS)
@@ -193,31 +183,28 @@ describe('a session’s terminal', () => {
 
   it('follows nothing in the background, and goes on where it was', async () => {
     const { clock, stream, streams, terminal, told } = await shown()
-    terminal.type({ key: 'enter' })
     void stream().listener.wrote()
     await settle()
     const left = clock.now()
     leaveTerminals()
     await settle()
-    expect(told.slice(2)).toEqual(['close', 'session:giveSize'])
+    expect(told).toEqual(['close', 'session:giveSize'])
     expect(terminal.held.get()).toEqual({ until: left })
     expect(clock.waiting).toBe(0)
     returnToTerminals()
     await settle()
     expect(streams).toHaveLength(2)
-    expect(told.slice(4)).toEqual(['session:takeSize', 'open'])
+    expect(told.slice(2)).toEqual(['session:takeSize', 'open'])
     terminal.look(false)
     leaveTerminals()
   })
 
   it('takes the size on the next connection before it reads, and waits there until it is looked at', async () => {
     const { connect, disconnect, streams, terminal, told } = await shown()
-    terminal.type({ key: 'enter' })
-    await settle()
     disconnect()
     connect()
     await settle()
-    expect(told.slice(2)).toEqual(['close', 'session:takeSize', 'open'])
+    expect(told).toEqual(['close', 'session:takeSize', 'open'])
     terminal.look(false)
     await settle()
     disconnect()
@@ -242,6 +229,7 @@ describe('a session’s terminal', () => {
   it('sends no key on another connection than it was pressed for', async () => {
     const { connect, disconnect, hold, streams, terminal } = await shown()
     const answer = hold()
+    terminal.roomFor({ cols: 40, rows: 40 })
     terminal.type({ key: 'enter' })
     disconnect()
     connect()
@@ -254,11 +242,12 @@ describe('a session’s terminal', () => {
   it('has no screen once the core let go of it', async () => {
     const { core, stream, streams, terminal } = await shown()
     terminal.look(false)
+    await settle()
     stream().listener.letGo()
     expect(terminal.held.get()).toBeNull()
     terminal.look(true)
     await settle()
-    expect(streams).toHaveLength(2)
+    expect(streams).toHaveLength(3)
     stream().listener.shown()
     terminal.look(false)
     // Its stream was closed, so nobody said so.
@@ -276,7 +265,6 @@ describe('a session’s terminal', () => {
     expect(terminal.ended.get()).toBe(true)
     expect(terminal.held.get()).not.toBeNull()
     terminal.type({ key: 'enter' })
-    terminal.fit(true)
     await settle()
     expect(streams).toHaveLength(1)
     expect(stream().written).toEqual([])

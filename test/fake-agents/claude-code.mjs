@@ -133,6 +133,9 @@
 //                for byte. It exits with the test that owns it.
 //   /flood <n>   write n numbered lines (`flood 000000 ...`) at once, then
 //                answer `flood done`
+//   /full-screen [rows] [lines]  draw a full-screen program with that many
+//                lines of history (500), which a step of the wheel scrolls by
+//                `rows` (3), until Ctrl+C (`full-screen.mjs`)
 //   /shell <command>  run the command in the shell, as the CLI's shell tool
 //                does, with the session's own environment and folder, and
 //                answer `shell <exit code>`. Its output and exit code are
@@ -218,6 +221,7 @@ import {
   watchOwner,
   writeJsonAtomically
 } from './common.mjs'
+import { openFullScreen } from './full-screen.mjs'
 
 const BACKEND = 'claude-code'
 
@@ -1654,6 +1658,18 @@ function run(line) {
     runShell(typed, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
     return
   }
+  if (command === '/full-screen') {
+    const [step, count] = line.trim().split(/\s+/).slice(1).map(Number)
+    fullScreen = openFullScreen({
+      step: step || 3,
+      count: count || 500,
+      onLeave: () => {
+        fullScreen = null
+        drawPrompt()
+      }
+    })
+    return
+  }
   if (command === '/flood') {
     const lines = Number(arg) || 1000
     const all = []
@@ -1892,6 +1908,8 @@ function startDelayMs() {
     return 0
   }
 }
+/** What takes the keys while a full-screen program is open. */
+let fullScreen = null
 const startDelay = startDelayMs()
 if (startDelay > 0) await new Promise((resolve) => setTimeout(resolve, startDelay))
 
@@ -1911,7 +1929,7 @@ const input = new InputReader({
     saveLog()
   }
 })
-process.stdin.on('data', (chunk) => input.feed(chunk))
+process.stdin.on('data', (chunk) => (fullScreen ?? input.feed.bind(input))(chunk))
 process.stdin.on('end', () => exit(0))
 log.listening = true
 saveLog()

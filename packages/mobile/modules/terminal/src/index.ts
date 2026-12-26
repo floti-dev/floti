@@ -12,6 +12,13 @@ export interface TypedStroke {
   readonly shift: boolean
 }
 
+/** Steps of the wheel over a cell, which is counted from 1. More than 0 goes to what is older. */
+export interface WheelSteps {
+  readonly steps: number
+  readonly col: number
+  readonly row: number
+}
+
 export interface TerminalViewRef {
   /** Something was typed that did not come from the keyboard, which begins a new line for it. */
   forget(): Promise<void>
@@ -43,6 +50,8 @@ export interface TerminalViewProps extends ViewProps {
   onTyped(event: NativeSyntheticEvent<TypedStroke>): void
   /** The keyboard asks for what was copied. */
   onPaste(): void
+  /** A drag scrolls a full-screen program, by as many steps as that takes. */
+  onWheel(event: NativeSyntheticEvent<WheelSteps>): void
 }
 
 /**

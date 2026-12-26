@@ -91,9 +91,8 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
   fun connect(info: EditorInfo): InputConnection {
     info.inputType = InputType.TYPE_CLASS_TEXT or
       if (corrects) InputType.TYPE_TEXT_FLAG_AUTO_CORRECT else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-    // What is typed in a terminal may be a password, which a keyboard is not to learn.
-    info.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or
-      EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+    // Not asked to learn nothing: Gboard has no dictation then.
+    info.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     info.initialSelStart = line.start
     info.initialSelEnd = line.end
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) info.setInitialSurroundingText(line.text)

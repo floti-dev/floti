@@ -85,8 +85,8 @@ pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;
 pub use steps::StepTimes;
 pub use terminal::{
-    TerminalKey, TerminalKind, TerminalListener, TerminalModes, TerminalStream, terminal_held,
-    terminal_modes, terminals_let_go,
+    TerminalKey, TerminalKind, TerminalListener, TerminalModes, TerminalStream, TerminalWheel,
+    terminal_held, terminal_modes, terminals_let_go,
 };
 
 uniffi::setup_scaffolding!();

@@ -8,13 +8,13 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { TerminalView, type TerminalViewRef, type TypedStroke } from '../../../modules/terminal/src'
 import { useStore } from '../../hosts'
 import { terminalTextSize } from '../../native/storage'
+import { coreTerminal } from '../../native/terminals'
 import type { HostRuntime } from '../../runtime/types'
 import { makeStyles } from '../../theme'
 import { clock } from '../clock'
 import { BAR_HEIGHT, KeyBar } from './KeyBar'
-import { leaveTerminals, returnToTerminals } from './live'
+import { leaveTerminals, returnToTerminals, terminalOf } from './live'
 import { Modifiers } from './modifiers'
-import { terminalOfSession } from './ofSession'
 import { Ended, GROUND, useInFront } from './parts'
 import type { Held } from './size'
 import { isNamedKey, type Stroke } from './strokes'
@@ -59,15 +59,15 @@ interface TerminalProps {
 /**
  * A session's terminal, drawn by the phone itself: its text at a size to read,
  * to drag, and to pinch or double tap for its whole width. A tap opens the
- * keyboard, which slides it up under the keys. The core keeps it when this goes
- * away.
+ * keyboard, which slides it up under the keys. The session has the phone's size
+ * meanwhile. The core keeps it when this goes away.
  */
 export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
   const { bottom } = useSafeAreaInsets()
   const shown = useMemo(() => ({ host: host.id, kind: 'session', id: sessionId }) as const, [host, sessionId])
-  const terminal = terminalOfSession(host, sessionId)
+  const terminal = terminalOf(host, sessionId, clock, coreTerminal(host.id, shown))
   const ended = useStore(terminal.ended)
   const held = useStore(terminal.held)
   const fits = useStore(terminal.fits)
@@ -159,6 +159,7 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
             }}
             onTyped={({ nativeEvent }) => typed(nativeEvent)}
             onPaste={paste}
+            onWheel={({ nativeEvent: { steps, col, row } }) => terminal.wheel({ steps, col, row })}
             style={styles.terminal}
           />
         )}

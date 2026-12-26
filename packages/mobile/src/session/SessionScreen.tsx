@@ -119,7 +119,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
   return (
     <FolderContext value={session?.folder ?? null}>
       <PageHeader title={session ? calledOf(session) : 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
-        <SessionMenuButton hostId={host.id} session={now} terminal={view === 'terminal'} />
+        <SessionMenuButton hostId={host.id} session={now} />
       </PageHeader>
       <FamilyStrip runtime={runtime} sessionId={sessionId} live={live} />
       {!isCommand && <ViewSwitch view={view} onChange={look} />}

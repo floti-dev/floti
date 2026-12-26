@@ -39,6 +39,23 @@ pub struct TerminalModes {
     pub application_arrows: bool,
     /// A mark before and after what is pasted.
     pub bracketed_paste: bool,
+    pub wheel: TerminalWheel,
+}
+
+/// How the program in a terminal takes a step of the wheel.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum TerminalWheel {
+    /// Not at all.
+    #[default]
+    Ignored,
+    /// As an arrow key.
+    Arrows,
+    /// As a mouse report of single bytes.
+    Bytes,
+    /// The same, whose places are UTF-8 characters.
+    Utf8,
+    /// As a mouse report in numbers (SGR).
+    Sgr,
 }
 
 /// The modes of the screen there is, or a new terminal's without one.

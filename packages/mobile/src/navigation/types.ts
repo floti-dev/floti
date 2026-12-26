@@ -18,8 +18,8 @@ export type RootParams = {
   Session: { hostId: HostId; sessionId: number; view?: 'terminal' }
   /** Starts a session, in a sheet. */
   NewSession: undefined
-  /** What can be done with a session, in a sheet over its page or the list. `terminal`: over its terminal. */
-  SessionMenu: { hostId: HostId; sessionId: number; terminal?: boolean }
+  /** What can be done with a session, in a sheet over its page or the list. */
+  SessionMenu: { hostId: HostId; sessionId: number }
   /** Which keys a terminal has over the keyboard, in a sheet over it. */
   TerminalKeys: undefined
   /** Pictures of a session's chat, one to a page, from the one at `index`. */

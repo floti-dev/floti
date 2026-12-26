@@ -8,7 +8,8 @@ import {
   type TerminalStream
 } from '../../runtime/types'
 import { type Grid, type Held, RESIZED_MS, same, UNSAID } from './size'
-import { type Modes, pastedAs, type Stroke, typedBy } from './strokes'
+import { pastedAs, type Stroke, typedBy } from './strokes'
+import { type Modes, type Wheel, wheeledBy } from './wheel'
 
 type TerminalHost = Pick<HostRuntime, 'request' | 'openTerminal' | 'state'>
 
@@ -16,7 +17,7 @@ type TerminalHost = Pick<HostRuntime, 'request' | 'openTerminal' | 'state'>
 export interface CoreTerminal {
   /** Whether it has a screen. */
   isHeld(): boolean
-  /** What its program asked of the keys it is typed. */
+  /** What its program asked of its keys and of the wheel. */
   modes(): Modes
 }
 
@@ -56,9 +57,9 @@ export function returnToTerminals(): void {
  * What the session writes goes to the core by itself.
  *
  * It is followed from the first look on, until the app goes to the background,
- * so that it is there at once when it is come back to. Looking gives the
- * session no size. Typing or Fit to phone gives it the phone's, until the user
- * looks away or someone types at another computer.
+ * so that it is there at once when it is come back to. The session has the
+ * phone's size while the user looks at it. Someone who types at another
+ * computer takes that back, until the user types here or looks again.
  */
 export class LiveTerminal {
   readonly #host: TerminalHost
@@ -68,7 +69,8 @@ export class LiveTerminal {
   readonly #ended = new Cell(false)
   readonly #held = new Cell<Held | null>(null)
   readonly #fits = new Cell(false)
-  readonly #canFit = new Cell(true)
+  /** Whether the host can lay it out for the phone. */
+  #canFit = true
   #showing = false
   /** The largest screen that fits, or null until the view has said. */
   #room: Grid | null = null
@@ -105,14 +107,9 @@ export class LiveTerminal {
     return this.#held
   }
 
-  /** Whether the session is to be laid out for the phone. Off once someone types elsewhere. */
+  /** Whether the session is laid out for the phone. Not once someone types elsewhere, or on a host that cannot. */
   get fits(): Store<boolean> {
     return this.#fits
-  }
-
-  /** Whether the host can do that. */
-  get canFit(): Store<boolean> {
-    return this.#canFit
   }
 
   /** The user looks at it, or away. */
@@ -123,20 +120,12 @@ export class LiveTerminal {
     if (on) {
       // Others may have needed its memory while nothing followed it.
       if (!this.#core.isHeld()) this.#held.set(null)
+      this.#fits.set(this.#canFit)
       this.#begin()
       return
     }
     this.#keys = []
     if (this.#asked || this.#typed) this.#giveBack()
-  }
-
-  /** Lays the session out for the phone, or gives its size back. */
-  fit(on: boolean): void {
-    if (on === this.#fits.get() || (on && !this.#canFit.get())) return
-    this.#fits.set(on)
-    if (!this.#showing) return
-    if (on) this.#begin()
-    else this.#giveBack()
   }
 
   /** What fits on the phone, which changes with the view and its text. */
@@ -154,11 +143,17 @@ export class LiveTerminal {
     if (text !== '') this.#send(pastedAs(text, this.#core.modes()))
   }
 
+  /** Scrolls a full-screen program. It is nobody typing: the session keeps its size, and what cannot go now is dropped. */
+  wheel(wheel: Wheel): void {
+    const bytes = wheeledBy(wheel, this.#core.modes())
+    if (this.#showing && !this.#over && bytes.length > 0) this.#stream?.write(bytes)
+  }
+
   /** Types `text`. The session is laid out for the phone first, as whoever typed last has its size. */
   #send(text: string): void {
     if (!this.#showing || this.#over) return
     this.#keys.push({ bytes: encoder.encode(text), on: this.#connection() })
-    if (!this.#canFit.get()) {
+    if (!this.#canFit) {
       this.#flush()
       return
     }
@@ -178,7 +173,9 @@ export class LiveTerminal {
 
   /** The app is in front again, and it may have been looked at when it went. */
   back(): void {
-    if (this.#showing) this.#begin()
+    if (!this.#showing) return
+    this.#fits.set(this.#canFit)
+    this.#begin()
   }
 
   /** The connection there is, as what is asked on it ends with it. Null while there is none. */
@@ -232,7 +229,7 @@ export class LiveTerminal {
           return
         }
         this.#asked = null
-        this.#canFit.set(false)
+        this.#canFit = false
         this.#fits.set(false)
         this.#listen()
         this.#flush()

@@ -27,7 +27,8 @@ pub mod view;
 
 pub use feed::{TerminalListener, TerminalStream};
 pub use held::{
-    TerminalKey, TerminalKind, TerminalModes, terminal_held, terminal_modes, terminals_let_go,
+    TerminalKey, TerminalKind, TerminalModes, TerminalWheel, terminal_held, terminal_modes,
+    terminals_let_go,
 };
 
 pub(crate) use feed::follow;

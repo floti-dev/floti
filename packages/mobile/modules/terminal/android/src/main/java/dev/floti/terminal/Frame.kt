@@ -17,6 +17,8 @@ private const val ROW = 16
 private const val CELL = 20
 private const val EMPTY = 1
 private const val ALTERNATE = 1
+private const val ALTERNATE_SCROLL = 1 shl 1
+private const val MOUSE = 1 shl 2
 
 /** The rows the core last gave, laid out as `crates/mobile-core/include/floti_terminal.h` says. */
 internal class Frame {
@@ -38,6 +40,12 @@ internal class Frame {
   var cursorColour = 0
     private set
 
+  /** Whether the program takes the wheel, and whether as arrow keys. */
+  var wheels = false
+    private set
+  var asArrows = false
+    private set
+
   /** Reads `count` rows from line `from` on. */
   fun read(view: Long, from: Long, count: Int) {
     var took = Core.read(view, from, count, bytes)
@@ -57,6 +65,10 @@ internal class Frame {
     cursorCol = bytes.getInt(68)
     cursorShape = bytes.getInt(72)
     cursorColour = bytes.getInt(84)
+    val modes = bytes.getInt(76)
+    val takesMouse = modes and MOUSE != 0
+    asArrows = !takesMouse && modes and ALTERNATE_SCROLL != 0
+    wheels = modes and ALTERNATE != 0 && (takesMouse || asArrows)
     lines = Lines(
       first = bytes.getLong(16),
       screen = bytes.getLong(24),
@@ -64,9 +76,15 @@ internal class Frame {
       epoch = bytes.getLong(48),
       cols = bytes.getInt(56),
       rows = bytes.getInt(60),
-      alternate = bytes.getInt(76) and ALTERNATE != 0,
+      alternate = modes and ALTERNATE != 0,
       stood = bytes.getLong(96).takeIf { it != Long.MIN_VALUE }
     )
+  }
+
+  /** The hashes of a full-screen program's rows, or null when not all of them were read. */
+  fun screen(): LongArray? {
+    val lines = lines?.takeIf { it.alternate && has(it.screen, it.screen + it.rows) } ?: return null
+    return LongArray(lines.rows) { hash(lines.screen + it) }
   }
 
   fun has(from: Long, to: Long) = from >= top && to <= top + rows
