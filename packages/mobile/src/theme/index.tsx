@@ -20,7 +20,7 @@ export function ThemeProvider({ id = PHONE_THEME, children }: { id?: string; chi
   useEffect(() => {
     // What shows before the first frame, and behind the keyboard as it moves.
     void SystemUI.setBackgroundColorAsync(theme.colors.bg)
-    // The system's own parts over the app: its keyboard, its dialogs and the bar at the foot.
+    // The system's own dialogs over the app. Its keyboard keeps the look the user gave it.
     Appearance.setColorScheme(theme.kind)
   }, [theme])
   return (

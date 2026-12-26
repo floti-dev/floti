@@ -28,7 +28,7 @@ export function Field({ label, error, mono = false, trailing, revealed = null, .
       <Text size="label" tone="fgMuted">
         {label}
       </Text>
-      <View>
+      <View style={styles.well}>
         <TextInput
           accessibilityLabel={label}
           accessibilityHint={error ?? undefined}
@@ -73,6 +73,8 @@ export function Field({ label, error, mono = false, trailing, revealed = null, .
 
 const useStyles = makeStyles(({ colors, tones }) => ({
   field: { gap: 7 },
+  // It stands as far from the edge as a button, and its name where text does.
+  well: { marginHorizontal: space.lg - space.xl },
   input: {
     minHeight: control.field,
     paddingHorizontal: space.lg - control.line,
