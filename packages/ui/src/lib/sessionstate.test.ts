@@ -14,4 +14,13 @@ describe('commandTone', () => {
   it('is danger for a command that exited with a code other than 0', () => {
     expect(commandTone('failed')).toBe('text-danger')
   })
+
+  it('is its state’s own while its program reports', () => {
+    expect((['busy', 'waiting', 'idle', 'error'] as const).map(commandTone)).toEqual([
+      'text-success',
+      'text-warn',
+      'text-fg-subtle',
+      'text-danger'
+    ])
+  })
 })

@@ -88,6 +88,7 @@ export * from './layout/pluginPages'
 export * from './layout/family'
 export * from './layout/familyRoom'
 export * from './layout/pending'
+export * from './layout/reported'
 export * from './layout/familyState'
 export * from './layout/familyReport'
 export * from './layout/listed'
@@ -577,6 +578,8 @@ export interface SessionActivityState {
   waitingFor: string | null
   /** The program's own message for an `error`, at most 200 characters. Null otherwise. */
   message: string | null
+  /** How far a `busy` session's program says it is, 0 to 100. Absent where it does not say. */
+  progress?: number
   /**
    * The conversation id the registry is currently reporting under.
    *

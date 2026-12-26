@@ -121,7 +121,7 @@ describe('what the peek says of a command child', () => {
 
   it('S24: names its command, folder, branch and the user’s shell, with no agent, mode or report', () => {
     const record = command()
-    const facts = peekFacts(record, 'running', childMark(record, 'busy'), commandFacts(record))
+    const facts = peekFacts(record, 'running', childMark(record, 'running'), commandFacts(record))
     expect(facts).toMatchObject({
       mark: { glyph: 'command', state: 'running' },
       command: 'pnpm test',
@@ -160,13 +160,25 @@ describe('what the peek says of a command child', () => {
   it('S26: a chip says what the row says: running, exited <code>, stopped or ended', () => {
     const word = (overrides: Record<string, unknown>) => {
       const record = command(overrides)
-      return markLabel(childMark(record, 'waiting'), record)
+      return markLabel(childMark(record, 'running'), record)
     }
     expect(word({})).toBe('running')
     expect(word({ status: 'exited', exitCode: 0 })).toBe('exited 0')
     expect(word({ status: 'exited', exitCode: 3 })).toBe('exited 3')
     expect(word({ status: 'exited', exitCode: null })).toBe('ended')
     expect(markLabel({ glyph: 'dot', state: 'waiting' }, child())).toBe('needs you')
+  })
+
+  it('a chip and the peek say what its program reports, and how far it is', () => {
+    const record = command()
+    const mark = childMark(record, 'busy')
+    expect(mark).toEqual({ glyph: 'command', state: 'busy' })
+    expect(markLabel(mark, record, 40)).toBe('working 40%')
+    expect(peekFacts(record, 'busy', mark, commandFacts(record), 40).state).toEqual({ label: 'working 40%', tone: 'working' })
+    expect(peekFacts(record, 'waiting', childMark(record, 'waiting'), commandFacts(record)).state).toEqual({
+      label: 'needs you',
+      tone: 'needs'
+    })
   })
 
   it('S26: a chip says a code the host wrapped (0xC0000005) as it is', () => {

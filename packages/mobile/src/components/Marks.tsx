@@ -2,6 +2,7 @@ import { View } from 'react-native'
 import Svg, { Circle, Path } from 'react-native-svg'
 import type { HostSession, HostState, SessionState } from '../runtime/types'
 import { type Colors, useTheme } from '../theme'
+import { Icon } from './Icon'
 
 /** Whether a host is connected, as a ring. What is beside it says the same in words. */
 export function HostRing({ state, size = 9 }: { state: HostState; size?: number }) {
@@ -19,6 +20,9 @@ export const STATE_TONES: Record<SessionState, keyof Colors | null> = {
   error: 'danger',
   unknown: null
 }
+
+/** What a command's or a terminal's glyph takes from the state its program reports. */
+export const glyphTone = (state: SessionState): keyof Colors => STATE_TONES[state] ?? 'fgMuted'
 
 interface StateDotProps {
   session: Pick<HostSession, 'state'>
@@ -51,6 +55,12 @@ export function StateDot({ session: { state }, tone, size = 12 }: StateDotProps)
       )}
     </Svg>
   )
+}
+
+/** What a session is doing where its own mark does not stand: a command's is its glyph, in the tone of what it reports. */
+export function SessionMark({ session }: { session: Pick<HostSession, 'state' | 'command'> }) {
+  if (session.command === null) return <StateDot session={session} />
+  return STATE_TONES[session.state] && <Icon name="terminal" size={16} tone={glyphTone(session.state)} />
 }
 
 /** A session's state in words. */

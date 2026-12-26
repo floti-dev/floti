@@ -96,6 +96,27 @@ from a terminal.
 To add a server or WSL distro later, open **Settings → Hosts**. Floti reaches
 a server through your own `ssh` login and can install `floti` there for you.
 
+### Show what a script is doing
+
+A script or program can show its state in Floti by printing one line, whether
+an agent runs it as a command or you run it in a terminal:
+
+```sh
+# bash
+printf '\033]7501;state=working:progress=40\007'
+```
+
+```powershell
+# PowerShell
+Write-Host -NoNewline "$([char]27)]7501;state=working:progress=40$([char]7)"
+```
+
+`state` is `working`, `blocked` (needs you), `idle`, `done` or `error`, and
+`clear` takes it away. `progress` is a percent, and optional. The state goes
+when the program ends. In a terminal, run a script as its own program, with
+`bash build.sh` or `pwsh -File build.ps1`: one that runs inside the shell you
+type in shows nothing.
+
 ## Updates
 
 `floti` updates itself, checking at most once a day, and your sessions keep

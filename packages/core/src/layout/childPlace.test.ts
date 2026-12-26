@@ -160,7 +160,7 @@ describe('the chips a parent’s crumb holds', () => {
     const chips = crumbChips(layout(), family, LOCAL_HOST_KEY, 1, scope({ roomOf: () => false }), () => 'busy')
     expect(chips.map((chip) => [chip.child.id, chip.mark])).toEqual([
       [2, { glyph: 'dot', state: 'busy' }],
-      [3, { glyph: 'command', state: 'running' }]
+      [3, { glyph: 'command', state: 'busy' }]
     ])
   })
 
@@ -177,10 +177,12 @@ describe('a child’s mark', () => {
     expect(childMark(session(2, 1), 'waiting')).toEqual({ glyph: 'dot', state: 'waiting' })
   })
 
-  it('S26: is a terminal glyph for a command, toned by its own state: success running, fg-subtle after exit 0, danger otherwise', () => {
+  it('S26: is a terminal glyph for a command, toned by its own state: what it reports or success while it runs, fg-subtle after exit 0, danger otherwise', () => {
     const command = (extra: Partial<ChildMember>): ChildMember => session(3, 1, { command: 'npm test', ...extra })
-    // Whatever the registry says of the process is not read for a command.
-    expect(childMark(command({}), 'waiting')).toEqual({ glyph: 'command', state: 'running' })
+    expect(childMark(command({}), 'waiting')).toEqual({ glyph: 'command', state: 'waiting' })
+    expect(childMark(command({}), 'running')).toEqual({ glyph: 'command', state: 'running' })
+    expect(childMark(command({}), null)).toEqual({ glyph: 'command', state: 'running' })
+    // Once it ended, what it reported last is not read.
     expect(childMark(command({ status: 'exited', exitCode: 0 }), 'busy')).toEqual({ glyph: 'command', state: 'ended' })
     expect(childMark(command({ status: 'exited', exitCode: null }), 'busy')).toEqual({ glyph: 'command', state: 'ended' })
     expect(childMark(command({ status: 'exited', exitCode: 2 }), 'ended')).toEqual({ glyph: 'command', state: 'failed' })
@@ -289,7 +291,7 @@ describe('a command a session runs', () => {
   const failed = (id: number, extra: Partial<ChildMember> = {}): ChildMember =>
     command(id, { status: 'exited', exitCode: 1, ...extra })
   const chips = (sessions: ChildMember[], at = layout(), over: Partial<PlaceScope> = {}): unknown[] =>
-    crumbChips(at, sessions, LOCAL_HOST_KEY, 1, scope(over), () => 'idle').map(({ child, mark }) => [child.id, mark.state])
+    crumbChips(at, sessions, LOCAL_HOST_KEY, 1, scope(over), (child) => (child.command ? 'running' : 'idle')).map(({ child, mark }) => [child.id, mark.state])
 
   it('is a chip beside the agents’ cards, a card once opened, and a card with the setting on', () => {
     const family = [session(1), session(2, 1), command(3), session(4, 1)]

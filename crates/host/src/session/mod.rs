@@ -59,7 +59,7 @@ pub use live::{
     SessionOutput, StartSession, Touched, View,
 };
 pub use report::{
-    BlockedKind, MAX_MESSAGE_CHARS, ProgramStatus, ReportState, ReportedStatus, StatusReport,
+    BlockedKind, Heard, MAX_MESSAGE_CHARS, ProgramStatus, ReportState, ReportedStatus, StatusReport,
 };
 pub use screen::{SCROLLBACK_LINES, Screen, TermSize};
 pub use shells::{check_shell, detect_shells, find_shell, shell_args};

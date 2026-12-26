@@ -115,6 +115,19 @@ fn one_read_finds_a_programs_child_its_command_line_and_its_port() {
     );
 }
 
+#[test]
+fn a_program_started_between_the_moments_before_and_after_it_was() {
+    // Linux counts a start in hundredths of a second.
+    let tick = 20;
+    let before = super::now_ms();
+    let listening = Listening::start();
+    let after = super::now_ms();
+    let program = Native.started_at_ms(listening.agent.id()).unwrap();
+    let child = Native.started_at_ms(listening.child).unwrap();
+    assert!((before - tick..=after + tick).contains(&program));
+    assert!((program - tick..=after + tick).contains(&child));
+}
+
 /// Several reads in a row each read both halves, not just the first.
 #[test]
 fn every_read_in_a_row_reads_both_halves() {

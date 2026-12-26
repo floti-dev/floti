@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { OnSheet } from '../components/ground'
 import { BackendMark, Icon } from '../components/Icon'
-import { StateDot } from '../components/Marks'
+import { glyphTone, SessionMark, StateDot } from '../components/Marks'
 import { RowAnswers } from '../components/RowAnswers'
 import { Text } from '../components/Text'
 import { useHostState, useNow, useStore } from '../hosts'
@@ -120,7 +120,7 @@ export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
           <>
             {/* Always there: Android drops the corners of a ground given only at the press. */}
             <View style={[styles.ground, pressed && styles.pressed]} />
-            {one && live && <StateDot session={one} />}
+            {one && live && <SessionMark session={one} />}
             <View style={styles.words}>
               <Text size="secondary" mono={one !== null && one.command !== null} numberOfLines={1} style={styles.strong}>
                 {name}
@@ -179,7 +179,7 @@ interface LineProps {
 function Line({ session, live, now, onPress }: LineProps) {
   const styles = useStyles()
   const isCommand = session.command !== null
-  const doing = session.state === 'error' ? session.detail : session.title
+  const doing = session.state === 'error' ? session.detail : isCommand ? null : session.title
   const time = live && session.since !== null ? ago(session.since, now) : null
   return (
     <Pressable
@@ -190,12 +190,12 @@ function Line({ session, live, now, onPress }: LineProps) {
     >
       {({ pressed }) => (
         <>
-          <Mark session={session} />
+          <Mark session={session} live={live} />
           <Text size="word" mono={isCommand} numberOfLines={1} style={styles.name}>
             {session.name}
           </Text>
           <View style={styles.doing}>
-            {live && <StateDot session={session} />}
+            {live && !isCommand && <StateDot session={session} />}
             <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.says}>
               {doing ?? (live ? doingOf(session) : '')}
             </Text>
@@ -244,7 +244,7 @@ function Asking({ host, session, program, live, now, first, over, onPress }: Ask
         {({ pressed }) => (
           <>
             <View style={styles.head}>
-              <Mark session={session} />
+              <Mark session={session} live={live} />
               <Text size="word" numberOfLines={1} style={styles.whole}>
                 {session.name}
               </Text>
@@ -255,7 +255,7 @@ function Asking({ host, session, program, live, now, first, over, onPress }: Ask
               )}
             </View>
             <View style={styles.question}>
-              {live && <StateDot session={session} />}
+              {live && session.command === null && <StateDot session={session} />}
               <Text size="secondary" numberOfLines={3} style={styles.says}>
                 {asks}
               </Text>
@@ -311,14 +311,14 @@ function Idle({ sessions, live, now, onOpen }: IdleProps) {
   )
 }
 
-function Mark({ session }: { session: HostSession }) {
+function Mark({ session, live }: Pick<LineProps, 'session' | 'live'>) {
   const styles = useStyles()
   return (
     <View style={styles.lead}>
       {session.command === null ? (
         <BackendMark backend={session.backend} size={control.lead} />
       ) : (
-        <Icon name="terminal" size={control.lead} tone="fgMuted" />
+        <Icon name="terminal" size={control.lead} tone={live ? glyphTone(session.state) : 'fgMuted'} />
       )}
     </View>
   )

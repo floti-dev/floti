@@ -34,6 +34,7 @@ import {
   hostOf,
   isChild,
   isCommandChild,
+  isReportedState,
   isLoopbackUrl,
   isSessionOn,
   isProjectPinned,
@@ -331,10 +332,15 @@ import {
   tabOfRow,
   terminalName,
   terminalOfRow,
+  terminalHint,
   terminalOfTab,
   terminalRows,
   terminalTabMenu,
+  terminalState,
+  terminalStatus,
+  terminalTab,
   terminalTabs,
+  waitingTerminals,
 } from "./plainTerminals";
 import {
   disposeShell,
@@ -1276,7 +1282,11 @@ export function App(): JSX.Element {
   const sessionAt = (ref: {
     id: number;
     host?: string;
-  }): { record: SessionRecord; indicator: TabIndicator } | null => {
+  }): {
+    record: SessionRecord;
+    indicator: TabIndicator;
+    progress: number | undefined;
+  } | null => {
     const host = ref.host ?? LOCAL_HOST_KEY;
     const record =
       host === LOCAL_HOST_KEY
@@ -1296,6 +1306,7 @@ export function App(): JSX.Element {
           ref.id,
         ),
       ),
+      progress: activity?.progress,
     };
   };
 
@@ -4133,7 +4144,7 @@ export function App(): JSX.Element {
         notice: limitNotices.get(LOCAL_HOST_KEY)?.get(session.id),
         peeks: peeksOnPress(LOCAL_HOST_KEY, sessions, session.id, peekScope),
         ...agentRow(session),
-        ...commandRow(session),
+        ...commandRow(session, state, activity?.progress),
         ...backendRow(session, state),
       };
     };
@@ -4236,7 +4247,7 @@ export function App(): JSX.Element {
         notice: limitNotices.get(host.id)?.get(session.id),
         peeks: peeksOnPress(host.id, hosted, session.id, peekScope),
         ...agentRow(session),
-        ...commandRow(session),
+        ...commandRow(session, there?.indicator ?? null, there?.progress),
         ...backendRow(session, there?.indicator ?? null),
       };
     };
@@ -4648,15 +4659,34 @@ export function App(): JSX.Element {
   /** The desktop's live sessions by what they are doing, for the status bar. */
   const running = sessions.filter((session) => session.status === "running");
   const waiting = running.filter((session) => stateOf(session) === "waiting");
-  const statusCounts = countSessionStates(running, stateOf);
+  const terminalsHere = plainTerminals.get(LOCAL_HOST_KEY);
+  const statusCounts = countSessionStates(
+    running,
+    stateOf,
+    (terminalsHere?.open ?? []).flatMap(
+      (terminal) => terminalState(terminal) ?? [],
+    ),
+  );
 
-  /** "Needs you", pressed: the next waiting session after the one in front. */
+  /** "Needs you", pressed: the next waiting session or terminal after the one in front. */
   const showWaiting = (): void => {
-    const ids = waiting.map((session) => `session:${String(session.id)}`);
+    const terminals = waitingTerminals(
+      terminalsHere,
+      terminalTabs(open).filter((ref) => hostOf(ref) === LOCAL_HOST_KEY),
+    );
+    const ids = [
+      ...waiting.map((session) => `session:${String(session.id)}`),
+      ...terminals.map((terminal) => terminal.id),
+    ];
     if (ids.length === 0) return;
     const at = frontId === null ? -1 : ids.indexOf(frontId);
     const next = ids[(at + 1) % ids.length];
-    if (next !== undefined) showChild(LOCAL_HOST_KEY, sessionIdOf(next));
+    if (next === undefined) return;
+    const terminal = terminals.find((each) => each.id === next);
+    if (terminal === undefined) showChild(LOCAL_HOST_KEY, sessionIdOf(next));
+    else if (terminal.onPage)
+      openPane({ kind: "project", path: terminal.folder });
+    else openTreeTerminal(LOCAL_HOST_KEY, next);
   };
 
   /**
@@ -4847,7 +4877,7 @@ export function App(): JSX.Element {
                 status === null
                   ? `${given} · ${on} · ${there.record.cwd}`
                   : `${given} · ${on} · ${there.record.cwd}\n${status}`,
-              ...childTab(there.record, there.indicator),
+              ...childTab(there.record, there.indicator, there.progress),
               backend: there.record.backend ?? null,
               // Its host's link is down: a warning ring until it is back.
               away:
@@ -4877,7 +4907,11 @@ export function App(): JSX.Element {
               status === null
                 ? `${given} · ${session.cwd}`
                 : `${given} · ${session.cwd}\n${status}`,
-            ...childTab(session, stateOf(session)),
+            ...childTab(
+              session,
+              stateOf(session),
+              sessionActivity.get(session.id)?.progress,
+            ),
             backend: session.backend ?? null,
             renamable: true,
           },
@@ -4890,19 +4924,22 @@ export function App(): JSX.Element {
             ? projectsByPath.get(ref.path)
             : remoteProjectOf(on, ref.path)
           )?.name ?? folderName(ref.path);
+        const terminal = terminalOfTab(ref, plainTerminals);
+        const reported = terminalTab(terminal);
         return [
           {
             id: paneId(ref),
-            title: truncate(
-              terminalName(terminalOfTab(ref, plainTerminals), name),
-              30,
-            ),
+            title: truncate(terminalName(terminal, name), 30),
             ...(on === LOCAL_HOST_KEY ? {} : { host: hostName(on) }),
-            hint:
+            hint: terminalHint(
               on === LOCAL_HOST_KEY
                 ? `Terminal · ${ref.path}`
                 : `Terminal · ${hostName(on)} · ${ref.path}`,
-            icon: <ConsoleIcon width={13} height={13} />,
+              terminal,
+            ),
+            ...(reported === null
+              ? { icon: <ConsoleIcon width={13} height={13} /> }
+              : { ...reported, away: hostAway(on) !== null }),
           },
         ];
       }
@@ -5108,7 +5145,12 @@ export function App(): JSX.Element {
       chipKey: chipKey(host, child.id),
       name: sessionLabel(child),
       mark,
-      stateLabel: markLabel(mark, child),
+      stateLabel: markLabel(
+        mark,
+        child,
+        sessionAt({ id: child.id, host })?.progress,
+      ),
+      saysState: mark.glyph === "command" && isReportedState(mark.state),
       needsYou: mark.state === "waiting",
       open:
         peek.target?.host === host &&
@@ -5153,6 +5195,11 @@ export function App(): JSX.Element {
           }
           hint={
             on === LOCAL_HOST_KEY ? ref.path : `${hostName(on)} · ${ref.path}`
+          }
+          status={
+            hostAway(on) === null
+              ? terminalStatus(terminalOfTab(ref, plainTerminals), now)
+              : undefined
           }
         />
       );
@@ -5209,6 +5256,7 @@ export function App(): JSX.Element {
             ? (sessionActivity.get(session.id)?.message ?? null)
             : null
         }
+        progress={sessionActivity.get(session.id)?.progress}
       />
     );
   };
@@ -5255,6 +5303,7 @@ export function App(): JSX.Element {
           peekedState.indicator,
           childMark(peekedChild, peekedState.indicator),
           commandFacts(peekedChild),
+          peekedState.progress,
         )}
         ended={peekedChild.status !== "running"}
         screenSeen={peek.target.screenSeen}
@@ -6384,6 +6433,7 @@ export function App(): JSX.Element {
         {
           session: there.record,
           state: there.indicator,
+          progress: there.progress,
           since:
             host === LOCAL_HOST_KEY
               ? (liveByHostSessionId.get(member.id)?.statusSinceMs ?? null)
@@ -6400,9 +6450,10 @@ export function App(): JSX.Element {
     if (group === undefined) return null;
     const groupFront = activeRef(group);
     const groupFrontId = groupFront === null ? null : paneId(groupFront);
-    const attention = group.tabs.some(
-      (ref) =>
-        ref.kind === "session" && sessionAt(ref)?.indicator === "waiting",
+    const attention = group.tabs.some((ref) =>
+      ref.kind === "terminal"
+        ? terminalState(terminalOfTab(ref, plainTerminals)) === "waiting"
+        : ref.kind === "session" && sessionAt(ref)?.indicator === "waiting",
     );
     const single = open.groups.length === 1;
     return (

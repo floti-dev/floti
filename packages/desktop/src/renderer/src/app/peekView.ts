@@ -51,20 +51,28 @@ export function peekState(
 
 /**
  * What a command child's state chip says and how it is toned: the word its row
- * says (`running`, `exited <code>`, `stopped` where the host ended it, `ended`
+ * says (`working 40%`, `running`, `exited <code>`, `stopped` where the host ended it, `ended`
  * where its code was never seen), toned as its glyph is.
  */
-export function commandPeekState(session: {
-  status: string
-  exitCode?: number | null | undefined
-  stopped?: boolean | undefined
-}): { label: string; tone: PeekTone } {
+export function commandPeekState(
+  session: {
+    status: string
+    exitCode?: number | null | undefined
+    stopped?: boolean | undefined
+  },
+  said?: string | null,
+  progress?: number
+): { label: string; tone: PeekTone } {
   const tone: Record<ReturnType<typeof commandState>, PeekTone> = {
+    busy: 'working',
+    waiting: 'needs',
+    idle: 'idle',
+    error: 'danger',
     running: 'idle',
     ended: 'neutral',
     failed: 'danger'
   }
-  return { label: commandWord(session), tone: tone[commandState(session)] }
+  return { label: commandWord(session, said, progress), tone: tone[commandState(session, said)] }
 }
 
 /** A permission mode as the peek's Permissions row says it, in lower case, as the frame sets it in mono. */
@@ -102,7 +110,8 @@ export function peekFacts(
   child: SessionRecord,
   indicator: TabIndicator,
   mark: ChildMark,
-  command?: { line: string; runsIn?: string; exitCode?: number }
+  command?: { line: string; runsIn?: string; exitCode?: number },
+  progress?: number
 ): PeekFacts {
   const report = child.lastReport
   const stopped = child.status === 'running' || child.status === 'lost' ? null : stoppedText(child)
@@ -114,11 +123,15 @@ export function peekFacts(
         ? { label: stopped.charAt(0).toLowerCase() + stopped.slice(1), tone: 'neutral' }
         : command === undefined
           ? peekState(indicator)
-          : commandPeekState({
-            status: child.status,
-            exitCode: command.exitCode ?? child.exitCode,
-            ...(child.stopped === undefined ? {} : { stopped: child.stopped })
-          }),
+          : commandPeekState(
+            {
+              status: child.status,
+              exitCode: command.exitCode ?? child.exitCode,
+              ...(child.stopped === undefined ? {} : { stopped: child.stopped })
+            },
+            indicator,
+            progress
+          ),
     agent: command === undefined ? (child.agent ?? null) : null,
     command: command?.line,
     folder: folderOf(child.cwd),
@@ -231,7 +244,7 @@ export function peekAnchorFor(
 
 /**
  * The mark's state in words, for a chip's label. A command child's chip says
- * what its row says (`running`, `exited <code>`): pass the child it belongs to.
+ * what its row says (`working 40%`, `running`, `exited <code>`): pass the child it belongs to.
  */
 export function markLabel(
   mark: ChildMark,
@@ -240,8 +253,9 @@ export function markLabel(
     status: string
     exitCode?: number | null | undefined
     stopped?: boolean | undefined
-  }
+  },
+  progress?: number
 ): string {
-  if (child !== undefined && isCommandChild(child)) return commandWord(child)
+  if (child !== undefined && isCommandChild(child)) return commandWord(child, mark.state, progress)
   return mark.state === null ? 'state unknown' : SESSION_STATE_LABEL[mark.state]
 }

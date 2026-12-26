@@ -181,6 +181,19 @@ describe('commandState', () => {
     expect(commandState({ status: 'running' })).toBe('running')
   })
 
+  it('is what its program reports while it runs, and its exit alone once it ended', () => {
+    const running = { status: 'running' }
+    expect(['busy', 'waiting', 'idle', 'error'].map((said) => commandState(running, said))).toEqual([
+      'busy',
+      'waiting',
+      'idle',
+      'error'
+    ])
+    expect(['shell', 'pending', null].map((said) => commandState(running, said))).toEqual(['running', 'running', 'running'])
+    expect(commandState({ status: 'exited', exitCode: 0 }, 'waiting')).toBe('ended')
+    expect(commandState({ status: 'exited', exitCode: 1 }, 'idle')).toBe('failed')
+  })
+
   it('has ended after exit 0, and when its code was never observed as an agent would', () => {
     expect(commandState({ status: 'exited', exitCode: 0 })).toBe('ended')
     expect(commandState({ status: 'exited', exitCode: null })).toBe('ended')

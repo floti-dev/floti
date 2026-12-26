@@ -4,7 +4,7 @@ import type { HostRuntime, HostSession, HostState, HostTerminal, HostTerminals }
 import { nameFrom, parseTarget, targetOf } from './address'
 import { whatToDo } from './code'
 import { commandInRow } from './asking'
-import { ago, awayOf, finding, homeOf } from './home'
+import { ago, awayOf, finding, homeOf, needingYou } from './home'
 import { installWays } from './install'
 import { explain, explainKey } from './problems'
 
@@ -209,6 +209,26 @@ test('a host’s terminals stand with it, live only once it has listed them, and
   expect(found('vim site')).toEqual([[0, [1]]])
   expect(found('zsh')).toEqual([[0, [2]]])
   expect(found('studio')).toEqual([[1, [1, 2]]])
+})
+
+test('a terminal whose program needs the user stands first and is counted, while its host says so', () => {
+  const report = { activity: 'waiting', waitingFor: 'permission prompt', message: null, sinceMs: 1 } as const
+  const terminal = (id: number, more: Partial<HostTerminal> = {}): HostTerminal =>
+    ({ id, folder: '/work', shell: '/bin/zsh', title: null, running: ['node'], startedAtMs: id, openedBy: null, exited: false, ...more })
+  const list = [
+    terminal(1, { report }),
+    terminal(2, { report: { ...report, activity: 'busy', progress: 40 } }),
+    terminal(3, { report, exited: true }),
+    terminal(4)
+  ]
+  const now = (current: boolean) => [
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting' })] }, terminals: { list, current } }
+  ]
+  const home = homeOf(now(true))
+  expect(home.terminalsNeedYou.map(({ terminal }) => terminal.id)).toEqual([1])
+  expect(home.hosts[0]?.terminals.map(({ terminal }) => terminal.id)).toEqual([2, 3, 4])
+  expect(needingYou(now(true))).toBe(2)
+  expect(needingYou(now(false))).toBe(1)
 })
 
 test('a row has a command answered only where it shows all of it', () => {

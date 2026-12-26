@@ -5,6 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::SessionActivity;
 use crate::channel::Catalogue;
 use crate::message::TerminalPosition;
 
@@ -181,6 +182,33 @@ pub struct PlainTerminal {
     pub started_at_ms: Option<u64>,
     /// The device that opened it, or null when that is not known.
     pub opened_by: Option<TerminalOpener>,
+    /// What the program running in it reports about itself (OSC 7501), while
+    /// that program runs. Absent where none does. The host looks for the
+    /// program while a client is subscribed. Added in 4.25.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub report: Option<TerminalReport>,
+}
+
+/// What a program in a plain terminal reports about itself. Added in 4.25.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalReport {
+    pub activity: SessionActivity,
+    /// How far a `busy` program says it is, 0 to 100. Absent where it does
+    /// not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress: Option<u8>,
+    /// What a `waiting` program waits on, as a session's
+    /// [`SessionActivityState::waiting_for`] says it. Null otherwise.
+    pub waiting_for: Option<String>,
+    /// The program's own message for an `error`, at most 200 characters.
+    /// Null otherwise.
+    pub message: Option<String>,
+    /// When its state last changed, epoch ms.
+    #[ts(type = "number")]
+    pub since_ms: u64,
 }
 
 /// The device a plain terminal was opened from.

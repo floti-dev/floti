@@ -1,5 +1,6 @@
 import type { Host, HostProblem, HostSession, HostSessions, HostState, HostTerminal, HostTerminals } from '../runtime/types'
 import { terminalName } from '../terminals/name'
+import { reportedIn } from '../terminals/reported'
 
 /** One host, as it is now. */
 export interface HostNow {
@@ -37,6 +38,8 @@ export interface HomeSection {
 export interface Home {
   /** Every session waiting for the user, on every host, the newest first. */
   readonly needsYou: readonly HomeRow[]
+  /** The terminals whose program waits for the user. */
+  readonly terminalsNeedYou: readonly TerminalInHome[]
   readonly hosts: readonly HomeSection[]
   /** The phone has no network, which is said once for all the hosts. */
   readonly noNetwork: boolean
@@ -47,6 +50,17 @@ export interface Home {
 /** Whether a host's sessions are as they are now: only once the connection there is has given them. */
 export function isLive({ state, sessions }: Pick<HostNow, 'state' | 'sessions'>): boolean {
   return state.state === 'online' && sessions.current === true
+}
+
+/** How many sessions and terminals need the user, of the hosts that have said. */
+export function needingYou(hosts: readonly HostNow[]): number {
+  return hosts
+    .filter(isLive)
+    .map((now) => {
+      const terminals = terminalsOf(now).filter(({ live }) => live)
+      return now.sessions.list.filter(({ state }) => state === 'waiting').length + terminals.filter(needs).length
+    })
+    .reduce((all, count) => all + count, 0)
 }
 
 /** The hosts that have a session or a terminal whose names hold every word of `typed`, each with only those. All of them for no word. */
@@ -84,11 +98,14 @@ export function homeOf(hosts: readonly HostNow[]): Home {
   const times = hosts.map(({ sessions }) => sessions.asOf).filter((asOf) => asOf !== null)
   return {
     needsYou: needsYou.sort((a, b) => (b.session.since ?? 0) - (a.session.since ?? 0)),
-    hosts: hosts.map((now) => ({ now, rows: rowsOf(now), terminals: terminalsOf(now) })),
+    terminalsNeedYou: hosts.flatMap((now) => terminalsOf(now).filter(needs)),
+    hosts: hosts.map((now) => ({ now, rows: rowsOf(now), terminals: terminalsOf(now).filter((row) => !needs(row)) })),
     noNetwork,
     asOf: times.length > 0 ? Math.max(...times) : null
   }
 }
+
+const needs = ({ terminal }: TerminalInHome) => reportedIn(terminal)?.state === 'waiting'
 
 function terminalsOf({ host, state, terminals }: HostNow): TerminalInHome[] {
   const live = state.state === 'online' && terminals.current

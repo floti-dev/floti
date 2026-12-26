@@ -7304,6 +7304,17 @@
           ],
           "description": "The device that opened it, or null when that is not known."
         },
+        "report": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the program running in it reports about itself (OSC 7501), while\nthat program runs. Absent where none does. The host looks for the\nprogram while a client is subscribed. Added in 4.25."
+        },
         "running": {
           "description": "The names of the programs its shell has started and that still run,\nsuch as `node.exe`: empty at the shell's prompt, and null when the host\nhas not looked or could not. It looks while a client is subscribed.",
           "items": {
@@ -10837,6 +10848,16 @@
             "null"
           ]
         },
+        "progress": {
+          "description": "How far a `busy` session's program says it is, 0 to 100. Absent where\nit does not say. Added in 4.25.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "prompt": {
           "anyOf": [
             {
@@ -12845,6 +12866,49 @@
       "required": [
         "run",
         "offset"
+      ],
+      "type": "object"
+    },
+    "TerminalReport": {
+      "description": "What a program in a plain terminal reports about itself. Added in 4.25.",
+      "properties": {
+        "activity": {
+          "$ref": "#/$defs/SessionActivity"
+        },
+        "message": {
+          "description": "The program's own message for an `error`, at most 200 characters.\nNull otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "progress": {
+          "description": "How far a `busy` program says it is, 0 to 100. Absent where it does\nnot say.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sinceMs": {
+          "description": "When its state last changed, epoch ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "waitingFor": {
+          "description": "What a `waiting` program waits on, as a session's\n[`SessionActivityState::waiting_for`] says it. Null otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "activity",
+        "sinceMs"
       ],
       "type": "object"
     },
@@ -16095,5 +16159,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.24"
+  "x-protocolVersion": "4.25"
 }

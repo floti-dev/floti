@@ -44,6 +44,8 @@ export interface FamilyKid {
   state: TabIndicator
   /** When it entered `state`, in milliseconds, or null where nothing says. */
   since: number | null
+  /** How far its program says it is, where it does. */
+  progress?: number | undefined
   /** It runs a command and not an agent, so its card has no report note. */
   command?: boolean
 }
@@ -88,7 +90,7 @@ export interface FamilyTabProps {
 
 /** The dot of a header: what a running child is doing, and for an ended one only that it ended, unless it failed by itself. */
 function dotOf(child: SessionRecord, state: TabIndicator, command: boolean): TabIndicator {
-  if (command) return commandState(child)
+  if (command) return commandState(child, state)
   if (child.status === 'running') return state
   return state === 'failed' && child.stopped !== true ? 'failed' : 'ended'
 }
@@ -196,10 +198,10 @@ export function FamilyTab({
         state={state}
         agent={child.agent}
         command={command}
-        word={command ? commandWord(child) : undefined}
+        word={command ? commandWord(child, state, kid?.progress) : undefined}
         status={
           running
-            ? childStatus(child, state, kid?.since ?? (command ? startedMs(child) : null), command ? clock : now)
+            ? childStatus(child, state, kid?.since ?? (command && state === 'running' ? startedMs(child) : null), command ? clock : now, kid?.progress)
             : endedHeaderText(child, stoppedByYou.has(child.id))
         }
         onPress={() =>

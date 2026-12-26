@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
 import { Loading } from '../components/Loading'
-import { STATE_WORDS, StateDot } from '../components/Marks'
+import { STATE_TONES, STATE_WORDS, StateDot } from '../components/Marks'
+import { ReportedPlace } from '../components/ReportedPlace'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
@@ -19,6 +20,7 @@ import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types
 import { makeStyles, space, useReducedMotion } from '../theme'
 import { Away } from './Away'
 import { Chat } from './chat/Chat'
+import { doingOf } from './agents'
 import { AgentsSheet, useAgents } from './AgentsLine'
 import { Composer } from './chat/Composer'
 import { Conversation } from './chat/conversation'
@@ -242,6 +244,13 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
 /** Where a session is, after a mark for what it is doing: null for one that is not known as it is now. */
 function Place({ session, children }: { session: HostSession | null; children: string }) {
   const styles = useStyles()
+  if (session && session.command !== null && STATE_TONES[session.state] !== null) {
+    return (
+      <ReportedPlace state={session.state} says={doingOf(session)}>
+        {children}
+      </ReportedPlace>
+    )
+  }
   return (
     <View
       accessible
