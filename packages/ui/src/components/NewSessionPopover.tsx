@@ -30,6 +30,7 @@ import { usePopup, type PopupAnchor } from '../lib/popup'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
 import { formatAge } from '../lib/time'
 import { AgentPicker } from './AgentPicker'
+import { Button } from './Button'
 import { HistoryIcon, LayersIcon } from './icons'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
 import { Menu } from './Menu'
@@ -96,10 +97,8 @@ function ctrlNNote(agent: string, fields: readonly AgentField[]): string | null 
 /** Recent folders offered at the foot. */
 const RECENT = 3
 
-/** The caps label (DESIGN.md "Section labels"). */
-const CAPS = 'text-label text-fg-subtle uppercase'
-
-const BUTTON = 'h-[28px] rounded-well border text-body transition-colors disabled:cursor-default disabled:opacity-50'
+/** What names a field or the rows under it. */
+const LABEL = 'text-label text-fg-muted'
 
 const key = (path: string): string => path.toLowerCase()
 
@@ -347,10 +346,10 @@ export function NewSessionPopover({
         // Measured where it lands, then shown.
         visibility: place === null ? 'hidden' : undefined
       }}
-      className="fixed z-50 w-[340px] rounded-well border border-border-strong bg-surface-raised p-3.5 text-fg outline-none"
+      className="popup fixed z-50 w-[340px] p-4 text-fg outline-none"
     >
       <div className="mb-3 flex items-center">
-        <span className="text-control">New session</span>
+        <span className="text-heading">New session</span>
         {hostName !== undefined && (
           <span data-popover-host className="ml-1.5 truncate text-secondary text-fg-subtle">
             on <span className="font-mono">{hostName}</span>
@@ -359,7 +358,7 @@ export function NewSessionPopover({
         <span className="flex-1" />
         <span
           title="Open New session"
-          className="rounded-xs border border-border px-[5px] font-mono text-meta leading-4 text-fg-subtle"
+          className="font-mono text-meta text-fg-subtle"
         >
           {shortcutLabel('N', { separator: ' ' })}
         </span>
@@ -369,7 +368,7 @@ export function NewSessionPopover({
         <p className="mb-3 text-secondary text-fg-muted">No folders yet. Add one to scan from the sidebar.</p>
       ) : (
         <>
-          <label htmlFor={`${ids}-folder`} className={cn(CAPS, 'mb-[5px] block')}>
+          <label htmlFor={`${ids}-folder`} className={cn(LABEL, 'mb-[5px] block')}>
             Folder
           </label>
           <Picker
@@ -388,7 +387,7 @@ export function NewSessionPopover({
             ))}
           </Picker>
 
-          <label htmlFor={`${ids}-agent`} className={cn(CAPS, 'mb-[5px] block')}>
+          <label htmlFor={`${ids}-agent`} className={cn(LABEL, 'mb-[5px] block')}>
             Role
           </label>
           <AgentPicker
@@ -401,7 +400,7 @@ export function NewSessionPopover({
 
           {launch.backends.length > 1 && (
             <>
-              <label htmlFor={`${ids}-backend`} className={cn(CAPS, 'mb-[5px] block')}>
+              <label htmlFor={`${ids}-backend`} className={cn(LABEL, 'mb-[5px] block')}>
                 Program
               </label>
               <BackendPicker
@@ -416,7 +415,7 @@ export function NewSessionPopover({
 
           {launch.command === null && (
             <>
-              <label htmlFor={`${ids}-profile`} className={cn(CAPS, 'mb-[5px] block')}>
+              <label htmlFor={`${ids}-profile`} className={cn(LABEL, 'mb-[5px] block')}>
                 Profile
               </label>
               <Picker
@@ -469,9 +468,8 @@ export function NewSessionPopover({
       )}
 
       <div className="flex items-center gap-2">
-        <button
+        <Button
           ref={resumeRef}
-          type="button"
           aria-haspopup="menu"
           aria-expanded={resumeAt !== null}
           disabled={busy || resumes === undefined || resumes.length === 0}
@@ -487,37 +485,29 @@ export function NewSessionPopover({
           onClick={(event) =>
             setResumeAt(resumeAt === null ? { below: event.currentTarget.getBoundingClientRect() } : null)
           }
-          className={cn(
-            BUTTON,
-            'border-border-strong px-3 text-fg hover:bg-hover disabled:hover:bg-transparent',
-            resumeAt !== null && 'bg-hover'
-          )}
+          className={cn(resumeAt !== null && 'bg-fill-strong')}
         >
           Resume…
-        </button>
+        </Button>
         <span className="flex-1" />
-        <button
-          type="button"
+        <Button
+          kind="main"
           disabled={busy || selected === null || refused !== null}
           onClick={() => start(null)}
-          className={cn(
-            BUTTON,
-            'border-accent px-3.5 font-medium text-accent-text hover:bg-accent-soft disabled:hover:bg-transparent'
-          )}
         >
           {busy ? 'Starting…' : 'Start session'}
-        </button>
+        </Button>
       </div>
 
       {recent.length > 0 && (
         <>
           <div aria-hidden className="island-rule mt-3.5 mb-2.5" />
-          <div id={`${ids}-recent`} className={cn(CAPS, 'mb-1')}>
+          <div id={`${ids}-recent`} className={cn(LABEL, 'mb-1')}>
             Recent
           </div>
           {/* Pulled out by its own padding, so the names line up under the
               label and the fill under the pointer reaches past them. */}
-          <ul aria-labelledby={`${ids}-recent`} className="-mx-1.5">
+          <ul aria-labelledby={`${ids}-recent`} className="-mx-2">
             {recent.map((project) => {
               const { profile: its, backend } = recentLaunch(project)
               const sentenceText = launchSentence({
@@ -537,7 +527,7 @@ export function NewSessionPopover({
                     disabled={busy}
                     title={sentenceText}
                     onClick={() => startRecent(project)}
-                    className="flex h-7 w-full items-center gap-2 rounded-raised px-1.5 text-left text-body transition-colors hover:bg-hover disabled:cursor-default disabled:opacity-50"
+                    className="flex h-8 w-full items-center gap-2 rounded-raised px-2 text-left text-body transition-colors hover:bg-fill-faint active:bg-fill disabled:cursor-default disabled:opacity-50"
                   >
                     <span className="min-w-0 truncate text-fg">{project.name}</span>
                     {its !== null && (

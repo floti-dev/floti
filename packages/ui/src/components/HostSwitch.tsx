@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { cn } from '../lib/cn'
-import { SEGMENT_ON } from '../lib/segmented'
+import { SEGMENT_OFF, SEGMENT_ON } from '../lib/segmented'
 import { CaretIcon } from './icons'
 import { Menu, type MenuEntry } from './Menu'
+import { HostMark } from './StateMark'
 import type { LauncherHost } from './NewSessionDialog'
 
 /** A host a surface can show, and whether the window can reach it now. */
@@ -96,7 +97,7 @@ export function HostSwitch({
       role={live ? 'radiogroup' : undefined}
       aria-label={live ? name : undefined}
       title={live && shown !== undefined ? `Showing ${shown.name}’s ${surface.toLowerCase()}` : undefined}
-      className="flex shrink-0 gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5"
+      className="flex shrink-0 gap-0.5"
     >
       {hosts.map((each) => (
         <button
@@ -108,10 +109,10 @@ export function HostSwitch({
           data-host-choice={live ? each.id : undefined}
           onClick={live ? () => pick(each.id) : undefined}
           className={cn(
-            'rounded-raised whitespace-nowrap transition-colors',
-            small ? 'px-[7px] text-meta' : 'px-2 py-0.5 text-meta',
-            each.remote && (small ? 'font-mono' : 'font-mono text-meta'),
-            each.id === host ? SEGMENT_ON : 'text-fg-muted hover:text-fg'
+            'whitespace-nowrap transition-colors',
+            small ? 'h-5 rounded-small px-1.5 text-meta' : 'h-6 rounded-raised px-2 text-meta',
+            each.remote && 'font-mono',
+            each.id === host ? SEGMENT_ON : SEGMENT_OFF
           )}
         >
           {each.name}
@@ -179,9 +180,9 @@ export function HostSwitch({
             if (rect !== undefined) setOpen(rect)
           }}
           className={cn(
-            'flex max-w-[150px] min-w-0 items-center gap-1.5 rounded-well border bg-surface-sunken pr-1.5 pl-[7px] text-fg transition-colors',
-            small ? 'h-5 text-meta' : 'h-6 text-meta',
-            open !== null ? 'border-border-strong bg-hover' : 'border-border hover:bg-hover'
+            'flex max-w-[150px] min-w-0 items-center gap-1.5 px-1.5 text-meta text-fg transition-colors',
+            small ? 'h-5 rounded-small' : 'h-6 rounded-raised',
+            open !== null ? 'bg-fill' : 'hover:bg-fill-faint active:bg-fill'
           )}
         >
           <StateDot away={shown?.away === true} />
@@ -205,13 +206,11 @@ export function HostSwitch({
   )
 }
 
-/** A host's state: a filled `success` dot while connected, a `danger` ring while out of reach. */
+/** A host's state: its ring, `success` while connected. */
 function StateDot({ away }: { away: boolean }): JSX.Element {
   return (
-    <span
-      aria-hidden
-      data-host-state={away ? 'away' : 'connected'}
-      className={cn('size-[7px] shrink-0 rounded-full', away ? 'border-[1.5px] border-danger' : 'bg-success')}
-    />
+    <span aria-hidden data-host-state={away ? 'away' : 'connected'} className="grid shrink-0 place-items-center">
+      <HostMark connected={!away} />
+    </span>
   )
 }

@@ -37,14 +37,15 @@ import {
 } from '../lib/launchAgent'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
 import { ROW_SELECTED } from '../lib/rows'
-import { SEGMENT_ON } from '../lib/segmented'
 import { formatAge, formatMoment } from '../lib/time'
 import { AgentPicker } from './AgentPicker'
+import { Button } from './Button'
 import { BackendIcon, HistoryIcon, LayersIcon, TerminalIcon } from './icons'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
 import { KeyButton } from './KeyButton'
 import { Overlay } from './Overlay'
 import { Picker } from './Picker'
+import { Segmented } from './Segmented'
 
 /** What was on screen when the session was asked for. */
 export interface LaunchChoice {
@@ -392,12 +393,12 @@ export function NewSessionDialog({
     <Overlay
       aria-label="New session"
       align="top"
-      className="max-w-[620px] bg-surface-raised"
+      className="max-w-[620px]"
       onDismiss={dismiss}
       onKeyDown={onKeyDown}
     >
       <header className="flex h-[50px] shrink-0 items-center gap-2.5 border-b border-border px-4">
-        <TerminalIcon width={17} height={17} className="shrink-0 text-accent" />
+        <TerminalIcon width={17} height={17} className="shrink-0 text-fg-muted" />
         <input
           ref={inputRef}
           autoFocus
@@ -417,36 +418,18 @@ export function NewSessionDialog({
           // The field is the whole header, so it carries no well of its own:
           // a box drawn inside the palette's own top edge would be two frames
           // around one thing.
-          className="min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-fg-subtle focus:outline-none"
+          className="min-w-0 flex-1 field-bare text-title font-normal focus:outline-none"
         />
         {hosts !== undefined && hosts.length > 1 ? (
           <span className="flex shrink-0 items-center gap-2 text-meta text-fg-subtle">
             Start a session on
-            <span
-              role="radiogroup"
-              aria-label="Host"
-              className="flex gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5"
-            >
-              {hosts.map((each) => (
-                <button
-                  key={each.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={each.id === host}
-                  data-launcher-host={each.id}
-                  onClick={() => {
-                    if (each.id !== host) onHostChange?.(each.id)
-                  }}
-                  className={cn(
-                    'rounded-raised px-2 py-0.5 text-meta transition-colors',
-                    each.remote && 'font-mono text-meta',
-                    each.id === host ? SEGMENT_ON : 'text-fg-muted hover:text-fg'
-                  )}
-                >
-                  {each.name}
-                </button>
-              ))}
-            </span>
+            <Segmented
+              label="Host"
+              mark="data-launcher-host"
+              options={hosts}
+              chosen={host ?? null}
+              onChoose={(id) => onHostChange?.(id)}
+            />
           </span>
         ) : (
           <span className="shrink-0 text-meta text-fg-subtle">Start a session in…</span>
@@ -462,7 +445,7 @@ export function NewSessionDialog({
         tabIndex={-1}
         className="min-h-0 overflow-y-auto px-1.5 pt-1.5 pb-1 outline-none"
       >
-        <div className={cn(CAPS, 'px-2.5 pt-2 pb-[5px]')}>Projects</div>
+        <div className={cn(LABEL, 'px-2.5 pt-2 pb-[5px]')}>Projects</div>
         {rows.map((row) =>
           row.kind === 'project' ? (
             <ProjectOption
@@ -501,9 +484,9 @@ export function NewSessionDialog({
         )}
       </div>
 
-      <div className="flex shrink-0 flex-col gap-2.5 border-t border-border bg-surface px-4 py-3">
+      <div className="flex shrink-0 flex-col gap-2.5 border-t border-border px-4 pt-3.5 pb-2">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${ids}-agent`} className="w-[52px] text-secondary text-fg-subtle">
+          <label htmlFor={`${ids}-agent`} className="w-[52px] text-secondary text-fg-muted">
             Role
           </label>
           <AgentPicker
@@ -515,7 +498,7 @@ export function NewSessionDialog({
           />
           {!plain && (
             <>
-              <label htmlFor={`${ids}-profile`} className="ml-2.5 text-secondary text-fg-subtle">
+              <label htmlFor={`${ids}-profile`} className="ml-2.5 text-secondary text-fg-muted">
                 Profile
               </label>
               <Picker
@@ -546,7 +529,7 @@ export function NewSessionDialog({
             Profile it outgrows the dialog and wraps apart from its label. */}
         {launch.backends.length > 1 && (
           <div className="flex items-center gap-2">
-            <label htmlFor={`${ids}-backend`} className="w-[52px] text-secondary text-fg-subtle">
+            <label htmlFor={`${ids}-backend`} className="w-[52px] text-secondary text-fg-muted">
               Program
             </label>
             <BackendPicker
@@ -564,7 +547,7 @@ export function NewSessionDialog({
           </p>
         ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${ids}-model`} className="w-[52px] text-secondary text-fg-subtle">
+          <label htmlFor={`${ids}-model`} className="w-[52px] text-secondary text-fg-muted">
             Model
           </label>
           <Picker
@@ -582,7 +565,7 @@ export function NewSessionDialog({
               </option>
             ))}
           </Picker>
-          <label htmlFor={`${ids}-effort`} className="ml-2.5 text-secondary text-fg-subtle">
+          <label htmlFor={`${ids}-effort`} className="ml-2.5 text-secondary text-fg-muted">
             Effort
           </label>
           <Picker
@@ -603,7 +586,7 @@ export function NewSessionDialog({
               </option>
             ))}
           </Picker>
-          <label htmlFor={`${ids}-mode`} className="ml-2.5 text-secondary text-fg-subtle">
+          <label htmlFor={`${ids}-mode`} className="ml-2.5 text-secondary text-fg-muted">
             Permissions
           </label>
           <Picker
@@ -650,10 +633,17 @@ export function NewSessionDialog({
         )}
       </div>
 
-      <footer className="flex h-[34px] shrink-0 items-center gap-1 border-t border-border bg-surface px-2.5 text-meta text-fg-subtle">
-        <KeyButton keys="↵" onClick={() => start(false)} disabled={busy || selected === null || refused !== null}>
+      <footer className="flex shrink-0 items-center gap-1 px-4 pt-1 pb-3.5 text-meta text-fg-subtle">
+        <Button
+          kind="main"
+          onMouseDown={keepFocus}
+          onClick={() => start(false)}
+          disabled={busy || selected === null || refused !== null}
+          className="mr-1.5"
+        >
+          <span className="font-mono font-normal opacity-70">↵</span>
           {busy ? 'Starting…' : 'Start'}
-        </KeyButton>
+        </Button>
         <KeyButton
           keys={shortcutLabel('↵', { separator: ' ' })}
           onClick={() => start(true)}
@@ -713,8 +703,8 @@ export function BackendPicker({
   )
 }
 
-/** The caps label (DESIGN.md "Section labels"). */
-const CAPS = 'text-label text-fg-subtle uppercase'
+/** What names the rows under it. */
+const LABEL = 'text-label text-fg-muted'
 
 /**
  * A row is chosen with the pointer without taking focus from the field, so the
@@ -752,30 +742,27 @@ function ProjectOption({
       onClick={onPick}
       onDoubleClick={onStart}
       className={cn(
-        'relative flex h-[38px] items-center gap-2.5 rounded-raised px-2.5 transition-colors',
-        highlighted ? ROW_SELECTED : 'hover:bg-hover'
+        'flex h-[38px] items-center gap-2.5 rounded-raised px-2.5 transition-colors',
+        highlighted ? ROW_SELECTED : 'hover:bg-fill-faint'
       )}
     >
-      {highlighted && (
-        <span aria-hidden className="absolute top-[9px] bottom-[9px] left-0 w-[2px] rounded-full bg-accent" />
-      )}
       <Icon width={15} height={15} className="shrink-0 text-fg-muted" />
       <span className="min-w-[150px] shrink-0 truncate text-body text-fg">
         {hit === null ? (
           project.name
         ) : (
           <>
-            {project.name.slice(0, hit[0])}
+            <span className="text-fg-muted">{project.name.slice(0, hit[0])}</span>
             <span className="text-accent-text">{project.name.slice(hit[0], hit[1])}</span>
-            {project.name.slice(hit[1])}
+            <span className="text-fg-muted">{project.name.slice(hit[1])}</span>
           </>
         )}
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-subtle">
+      <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted">
         {homePath(project.path, home)}
       </span>
       {running > 0 && (
-        <span className="shrink-0 text-meta text-accent-text">{running} running</span>
+        <span className="shrink-0 text-meta text-fg-muted">{running} running</span>
       )}
     </div>
   )
@@ -808,18 +795,15 @@ function ResumeOption({
       onDoubleClick={onStart}
       className={cn(
         // Indented to the folder's name: these belong to the row above.
-        'relative flex h-[34px] items-center gap-2.5 rounded-raised pr-2.5 pl-[35px] transition-colors',
-        highlighted ? ROW_SELECTED : 'hover:bg-hover'
+        'flex h-[34px] items-center gap-2.5 rounded-raised pr-2.5 pl-[35px] transition-colors',
+        highlighted ? ROW_SELECTED : 'hover:bg-fill-faint'
       )}
     >
-      {highlighted && (
-        <span aria-hidden className="absolute top-[8px] bottom-[8px] left-0 w-[2px] rounded-full bg-accent" />
-      )}
       <HistoryIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
       <span className={cn('min-w-0 flex-1 truncate text-body', highlighted ? 'text-fg' : 'text-fg-muted')}>
         {title}
       </span>
-      <span className="shrink-0 text-meta text-fg-subtle" title={formatMoment(session.lastAt)}>
+      <span className="shrink-0 text-meta text-fg-muted" title={formatMoment(session.lastAt)}>
         {formatAge(session.lastAt, now)}
       </span>
     </div>
