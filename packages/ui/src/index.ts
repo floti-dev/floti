@@ -14,7 +14,6 @@ export { BrowserSuggestions, type BrowserSuggestionsProps } from './components/B
 export { Chip, type ChipProps, type ChipTone } from './components/Chip'
 export { Button, buttonClass, type ButtonKind, type ButtonProps, type ButtonSize } from './components/Button'
 export { Field, FIELD, FIELD_LABEL, Search, TextInput, type FieldProps, type SearchProps, type TextInputProps } from './components/Field'
-export { SEGMENT_OFF, SEGMENT_ON } from './lib/segmented'
 export { IconButton, iconButtonClass, type IconButtonProps, type IconButtonSize } from './components/IconButton'
 export { ListRow, rowClass, rowFill, type ListRowProps, type RowSize, type RowState } from './components/ListRow'
 export { NoticeBar, type NoticeBarProps } from './components/NoticeBar'

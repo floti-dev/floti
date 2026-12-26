@@ -1325,8 +1325,9 @@ screen. What agents read is written for them and is not held to this.
   third gives a tall display the 15 rows PSReadLine needs before it will draw
   its ListView, while a small window keeps most of its height for the project
   pane. What that never justified was being the only value, so the gutter
-  between the two carries a **drag handle** - the panes' divider on its side,
-  with an 8px target. Dragging moves the shell's top edge,
+  between the two carries a **drag handle** - the split view's divider recipe
+  rotated, a 3px `border-strong` grip that goes accent on hover, in a full-width
+  row as tall as the gutter with an 8px target. Dragging moves the shell's top edge,
   double-clicking returns it to the default.
 
   It is bounded at both ends and the two bounds are different in kind. The
@@ -1893,8 +1894,10 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
   is font, size, text smoothing, cursor and scrollback, and the settings pane's
   preview well paints those on the terminal's own ground, so the preview is the
   pane.
-- A **shell pane's header** stands on that ground too: its label and the running
-  executable in `terminal-muted`, and a select on `terminal-field`.
+- A **shell pane's header** is themed chrome on that fixed ground: the caps
+  label, the running executable in mono at `#9397ab`, and a select in the
+  standard shape. Foreign ground governs the content, not the furniture
+  around it.
 - A **QR code** is black on white in every theme (`bg-qr-ground`, `text-qr-ink`),
   with its four light modules of margin, because a phone's camera expects it so.
   A module is a whole number of pixels.
