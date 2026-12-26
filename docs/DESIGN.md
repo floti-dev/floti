@@ -276,8 +276,8 @@ to be told:
   it is a hairline like every other rather than the OS accent colour.
 - **Density** (`comfortable` / `compact`) - `--floti-row-y` (a list row's
   vertical padding, `py-row`: 6px / 3px), `--floti-line` (one line of the
-  sidebar tree, `h-line`: 26px / 22px) and `--floti-strip` (a pane's tab strip,
-  `h-strip`: 36px / 32px). Text size and controls' own padding never change
+  sidebar tree, `h-line`: 30px / 26px) and `--floti-strip` (a pane's header, with
+  its tabs in it, `h-strip`: 44px / 36px). Text size and controls' own padding never change
   with it; density is how tightly the repeated things pack, not a zoom.
 
 **One shadow**, `--floti-shadow`, on what floats. Nothing on the plane has one.
@@ -348,8 +348,9 @@ the same look.
 | Ordinary button | `Button` (`buttonClass`) | any other action that stands on its own |
 | Quiet button | `Button kind="quiet"` | an action in a bar or beside others; only its label at rest |
 | Danger button | `Button kind="danger"` | what cannot be taken back, and only in the dialog or place that does it |
-| Small button | `size="sm"` | in a list, a toast or a bar |
-| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a bar or a list, `xs` inside a row; `aria-pressed` for a toggle, `aria-expanded` while its menu is open |
+| Danger in a row | `Button kind="quiet-danger"` | Stop, Remove: no fill at rest |
+| Small button | `size="sm"`, `size="xs"` | `sm` in a list or a toast; `xs` in a bar and in a header over a terminal |
+| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a strip, `row` in a row or a bar, `xs` in a tree, `tab` to close a tab; `aria-pressed` for a toggle, `open` while its menu is up |
 | Choice of two to four | `Segmented` (`SEGMENT_ON`, `SEGMENT_OFF`) | all the answers fit side by side |
 | Choice of more | `Select` in Settings, `Picker` elsewhere, `Menu` where the list leaves its pane | one of a list |
 | On or off, at once | `Switch` | a setting that takes effect as it is pressed |
@@ -357,7 +358,9 @@ the same look.
 | A line of text | `TextInput` in a `Field` (`FIELD`, `FIELD_LABEL`) | with its label over it, and its hint or error under it |
 | Find or filter | `Search` | the glass, the words, a count, the cross that empties it |
 | A small number | `Stepper`; `NumberField` for a large one | |
-| A row that opens or chooses | `ListRow` (`rowClass`) | `list` for a session or a result, `line` in a tree, `menu` in a popup |
+| A row that opens or chooses | `ListRow` (`rowClass`) | `list` for a session or a result, `line` in a tree, `menu` in a popup; `rowFill` gives the fills alone, to a row that lays itself out |
+| The name of a group of rows | `SectionLabel` | with its count, and an arrow where it folds |
+| One fact about what is under it | `NoticeBar` | across the top of the window or a pane, with what to do about it |
 | A session's state | `StateMark` | wherever a session is named (§5, "The session's state") |
 | A host's connection | `HostMark` | beside the host's name |
 | A menu | `Menu` | commands, or a choice, from a control or a right-click |
@@ -366,10 +369,10 @@ the same look.
 | Nothing to show | `EmptyState` | a page or a list with nothing in it |
 
 - **Button**: 30 high, 13 / 500, corners `rounded-well`; small, 28 and
-  `rounded-raised`. A fill and no outline: main has `main`, ordinary and danger
-  `fill`, quiet none. Danger is lettered in `danger`. Disabled is `fill-faint`
+  `rounded-raised`, or 24 and `rounded-small`. A fill and no outline: main has `main`, ordinary and danger
+  `fill`, the two quiet ones none. Danger is lettered in `danger`. Disabled is `fill-faint`
   with `text-off`, whichever it was.
-- **Icon button**: 32, 28 or 20 square, its icon 16, or 12 in the smallest,
+- **Icon button**: 32, 28, 24, 20 or 18 square, its icon 16 in the two largest, 14 in 24, 12 below,
   `fg-muted` and `fg` under the pointer.
 - **Icons** are one set (`icons.tsx`), a line of 1.5px with round ends at every
   size they are drawn from 14 up.
@@ -382,7 +385,7 @@ the same look.
   Its fill never changes under the pointer: a select's dropped-open list may be
   the platform's, which reads the control's own `background-color`.
 - **Segmented control**: 32 high, a segment 28. Only the chosen one has a fill, and
-  nothing goes round the set. One stop for Tab, and the arrows choose.
+  nothing goes round the set; `size="sm"` is 24, for a bar. One stop for Tab, and the arrows choose.
 - **Select**: a native `<select>` in the field's shape, with
   `appearance-none` and the app's own `CaretIcon` rotated 90°. Native and not
   a listbox of our own so that a driver can set it through
@@ -430,7 +433,12 @@ the same look.
 - **Switch**: 34 by 20. On, the track is the accent and the knob `accent-fg`; off,
   `fill-strong` and `fg-muted`.
 - **Tags and counts** are text in `fg-subtle` with no pill; a tone carries what
-  they say (see `Chip`).
+  they say (see `Chip`). An agent's tag is `AgentTag`, `text-off` once the agent is
+  gone.
+- **Section label** (`SectionLabel`): `text-label` in `fg-muted`, its count in
+  `fg-subtle`, never in capitals.
+- **Notice bar** (`NoticeBar`): 36 high, a mark, the words on one line, one action
+  and a cross. A line below it and no ground of its own.
 - **Palette tag**: a pill in a palette hue - the hue's tint
   behind the hue's text, no border (`paletteTagClass` in `ui/lib/hues.ts`:
   10% on a light theme, 14% on a dark one, the weights the floors are measured
@@ -557,8 +565,8 @@ screen. What agents read is written for them and is not held to this.
   One word may follow the title, muted (`badge`): the session that opened a
   browser tab, because a tab Claude opened and one you opened are otherwise
   identical in the strip - or "shared", for a page of yours a session may
-  drive. The page itself says which session can drive it in a 32px
-  `fill-faint` note above it, with a small "Stop sharing"
+  drive. The page itself says which session can drive it in a
+  notice bar above it, with "Stop sharing"
   when the user shared it. A child session's tab (started by another session)
   carries the same word: the name of the session that started it, which also
   ends the tab's accessible name ("reviewer, working, started by
@@ -576,10 +584,8 @@ screen. What agents read is written for them and is not held to this.
   header names what it is about. A child's own tab (started by another
   session with the host's agent tools) begins its crumb, before the place, with
   its tag and a `for <parent>` link: the tag of a command child reads
-  "command" in `fg-muted` on a 1px `border-strong` ring with no fill (as the
-  family header's; the ring is an inset shadow, so the pill is 16px tall with
-  7px of padding), an agent child's names its agent in `accent-text` on
-  `accent-soft`, and a child started as no agent has no tag. The link is Inter 11px
+  "command", an agent child's names its agent, both in `fg-subtle` with no
+  pill, and a child started as no agent has no tag. The link is 11px
   `fg-muted`, `fg` and underlined on hover, with the page's focus ring;
   pressing it brings the parent's tab forward or opens one. The row's gap is
   8px and the link sits 3px nearer the tag. Where the window
@@ -604,9 +610,11 @@ screen. What agents read is written for them and is not held to this.
   | `shell` | open ring | `fg-subtle` | handed back, a background task still running |
   | `idle` | thin ring | `fg-subtle` | handed back, nothing running |
   | `running` | thin ring | `fg-subtle` | alive, and not saying anything |
-  | `ended` | thin ring | `off` | exited cleanly |
+  | `ended` | tick | `fg-muted` | exited cleanly |
   | `failed` | cross | `danger` | exited with a code |
   | `error` | cross | `danger` | running, and its program reports an error |
+  | `lost` | thin ring | `warn` | its host cannot be reached |
+  | not known | dotted ring | `fg-subtle` | the window cannot tell |
 
   The marks differ in shape as well as in colour, so that colour is never all
   that says it, and they do not move. `SESSION_STATE_DOT` is as much of a mark as
@@ -963,7 +971,7 @@ screen. What agents read is written for them and is not held to this.
 ## 5b. Shell chrome
 
 - **The frame**, left to right: the **rail** on the canvas, 2px, the
-  **sidebar** island (256px), a gutter, then the **panes**, and a gutter
+  **sidebar** (256px), a gutter, then the **panes**, and a gutter
   to the window's edge. The title strip above it all, the status bar below.
 - **Title bar**: Floti draws its own 36px strip - the accent mark alone, at
   24px, and the drag region. Nothing else lives in it: the theme
@@ -1396,8 +1404,8 @@ screen. What agents read is written for them and is not held to this.
   **Page bars** - because the divider is bounded at 20% of the row, which is
   a pane of about 195px on a 1280px screen and 119px on the narrowest window
   the app will open.
-- **Sidebar**: one island, 256px, showing the view the rail chose. A 38px
-  header names it in 12.5px/500 and carries its few actions as 26px icon
+- **Sidebar**: 256px, showing the view the rail chose. A header as tall as
+  a pane's (`h-strip`) names it in `text-heading` and carries its few actions as 28px icon
   buttons; the view fills the rest. Three views so far:
 
   **Sessions** is the tree, and the window is sessions first because the day
@@ -1585,8 +1593,8 @@ a website inside it.
   is part of the button's accessible name ("Sample, 2"). Never filled - the
   accent does not flood for a plugin either.
 - **A panel** is the sidebar island with the plugin's page as its body. The
-  38px header is Floti's: the panel's title and up to five actions as the
-  standard 26px icon buttons. An action's glyph is named in the manifest from
+  header is Floti's: the panel's title and up to five actions as the
+  standard 28px icon buttons. An action's glyph is named in the manifest from
   Floti's own set (refresh, plus, search, list, settings, external, pin, edit,
   trash, link, eye), so a plugin cannot draw a header that looks unlike every
   other one.

@@ -175,7 +175,7 @@ export function DocumentModeSwitch({
       data-document-mode={mode}
       className="ml-3"
     >
-      <Segmented label="Show as" title={readOnly} options={options} chosen={mode} onChoose={onChange} />
+      <Segmented size="sm" label="Show as" title={readOnly} options={options} chosen={mode} onChoose={onChange} />
     </div>
   )
 }

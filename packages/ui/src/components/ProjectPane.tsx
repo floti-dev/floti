@@ -413,6 +413,7 @@ function AgentWorktreeRow({
         </div>
         {onRemove !== undefined && (
           <Button
+            kind="quiet-danger"
             size="sm"
             data-agent-worktree-remove={worktree.name}
             onClick={onRemove}

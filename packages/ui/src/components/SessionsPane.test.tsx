@@ -556,8 +556,6 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
     const [shop, docs] = within(inDesktop).getAllByRole("button");
     const tag = shop?.querySelector<HTMLElement>("[data-agent-tag]");
     expect(tag?.textContent).toBe("lead");
-    expect(tag?.className).toContain("bg-accent-soft");
-    expect(tag?.className).toContain("text-accent-text");
     expect(tag?.previousElementSibling?.textContent).toBe("shop");
     expect(docs?.querySelector("[data-agent-tag]")).toBeNull();
   });

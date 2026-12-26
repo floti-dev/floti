@@ -1,7 +1,7 @@
 import type { JSX, ReactNode, Ref } from 'react'
 import { cn } from '../lib/cn'
 import { shortcutLabel } from '../lib/platform'
-import { AgentTag, TAG_PILL, TAG_RING } from './AgentTag'
+import { AgentTag, TAG } from './AgentTag'
 import { ChildMarkIcon, type ChildMarkView } from './ChildMark'
 import { CloseIcon, MaximizeIcon, SplitIcon, UnmaximizeIcon } from './icons'
 
@@ -194,9 +194,7 @@ export function PaneCrumb({
         (tag.kind === 'agent' ? (
           <AgentTag name={tag.text} data-crumb="tag" data-crumb-tag="agent" />
         ) : (
-          // The command tag's ring is drawn inside the 16px pill and takes no
-          // room, as the frame's inset shadow does.
-          <span data-crumb="tag" data-crumb-tag={tag.kind} className={cn(TAG_PILL, TAG_RING)}>
+          <span data-crumb="tag" data-crumb-tag={tag.kind} className={TAG}>
             {tag.text}
           </span>
         ))}

@@ -26,6 +26,7 @@ import {
   ShareIcon
 } from './icons'
 import { Menu, type MenuEntry } from './Menu'
+import { NoticeBar } from './NoticeBar'
 
 /** Everything the pane knows about the view behind it. Mirrors `BrowserState`. */
 export interface BrowserPaneState {
@@ -900,7 +901,7 @@ export function BrowserPane({
                 onStopFind()
               }
             }}
-            className="h-7 rounded-well"
+            size="sm"
             trailing={
               <span data-browser-find-count className="shrink-0 pr-1 text-meta text-fg-muted tabular-nums">
                 {state.find === null || state.find.matches === 0
@@ -917,19 +918,20 @@ export function BrowserPane({
       {/* A page a session can drive says so, above the page, for as long as
           it can: shared by the user, or opened by a session still running. */}
       {driver !== null && (
-        <div
+        <NoticeBar
           data-browser-driver
           role="note"
-          className="flex h-8 shrink-0 items-center gap-2 bg-fill-faint pr-1 pl-3 text-secondary text-fg"
+          mark={<AgentIcon width={16} height={16} />}
+          action={
+            driver.stop ? (
+              <Button size="xs" data-browser="share-stop" onClick={() => onShare(null)}>
+                Stop sharing
+              </Button>
+            ) : undefined
+          }
         >
-          <AgentIcon width={16} height={16} className="shrink-0 text-fg-muted" />
-          <span className="min-w-0 flex-1 truncate">{driver.text}</span>
-          {driver.stop && (
-            <Button size="sm" data-browser="share-stop" onClick={() => onShare(null)} className="h-6 px-2">
-              Stop sharing
-            </Button>
-          )}
-        </div>
+          {driver.text}
+        </NoticeBar>
       )}
 
       {(state.problem !== null || retrying) && (

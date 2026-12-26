@@ -71,9 +71,6 @@ describe('TabBar session tabs', () => {
     const tab = screen.getByRole('tab', { name: 'orbit-api, working, started as the lead role' })
     const tag = tab.querySelector<HTMLElement>('[data-agent-tag]')
     expect(tag?.textContent).toBe('lead')
-    expect(tag?.className).toContain('bg-accent-soft')
-    expect(tag?.className).toContain('text-accent-text')
-    expect(tag?.className).toContain('text-[10px]')
     // It follows the title.
     expect(tab.querySelector('[data-tab-title]')?.nextElementSibling).toBe(tag)
     // A child keeps its parent badge and no tag.

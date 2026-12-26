@@ -329,7 +329,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
                 onClick={() => onSave(draft)}
                 disabled={!canSave}
                 title={external !== null ? 'Choose a version above first' : undefined}
-                className={cn(buttonClass('main', 'sm'), 'h-5 gap-1 rounded-small px-1.5 text-meta')}
+                className={cn(buttonClass('main', 'xs'), 'h-5 gap-1 px-1.5')}
               >
                 <SaveIcon width={12} height={12} />
                 Save
