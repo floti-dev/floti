@@ -46,7 +46,7 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const line = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[session.name, session.title, backend, host.name, doingOf(session), doing, detail]
+      accessibilityLabel={[session.name, session.title, backend, host.name, doing === doingOf(session) ? null : doingOf(session), doing, detail]
         .filter(Boolean)
         .join(', ')}
       accessibilityActions={[{ name: 'longpress', label: 'Open the session’s menu' }]}
