@@ -554,3 +554,33 @@ describe('what is held of a picture', () => {
     expect(asked).toMatchObject([{ channel: 'session:enqueue', payload: { text: 'go on' } }])
   })
 })
+
+describe('a session that is resumed', () => {
+  it('gives the next one what is in its box, below what did not reach it', async () => {
+    const { outbox, host, send, end, answer, shown } = open()
+    outbox.snapshot([])
+    send('go on')
+    await answer({ messageId: 3 })
+    outbox.event([listed(3, 'go on')])
+    outbox.write('and then this')
+    end()
+    outbox.event([listed(3, 'go on', 'dropped')])
+    const next = new Outbox(host, 9)
+    next.write('mine')
+    outbox.moveTo(next)
+    expect(next.view.get().draft).toBe('go on\n\nand then this\n\nmine')
+    expect(outbox.view.get().draft).toBe('')
+    expect(shown()).toEqual([])
+  })
+
+  it('keeps what may have been sent', () => {
+    const { outbox, host, end, shown } = open()
+    outbox.snapshot([listed(3, 'go on')])
+    end()
+    outbox.event([listed(3, 'go on', 'dropped', { unsure: true })])
+    const next = new Outbox(host, 9)
+    outbox.moveTo(next)
+    expect(next.view.get().draft).toBe('')
+    expect(shown()).toEqual([['go on', 'dropped']])
+  })
+})

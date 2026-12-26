@@ -84,6 +84,7 @@ use crate::server::records::ExitNotice;
 use crate::session::{
     ActivityTracker, Attaching, ClientId, Session, TermSize, TerminalExit, check_shell,
 };
+use crate::workspace::settings::PLAIN_BACKEND;
 
 /// How often the backends' records are read for activity, as today's app
 /// reads them. A read is a folder listing and one small file per live
@@ -260,6 +261,7 @@ impl Sessions {
             Arc::downgrade(&hosted),
             Arc::clone(&events),
             Arc::clone(&focus),
+            push.clone(),
             nudge.clone(),
         ));
         let listed = TerminalList::serve(&hosted, &events, Arc::new(process_table::Native))?;
@@ -816,6 +818,7 @@ async fn publish_exits(
     hosted: Weak<Hosted>,
     events: Arc<Events>,
     focus: Arc<Mutex<Focus>>,
+    push: Push,
     nudge: mpsc::Sender<()>,
 ) {
     loop {
@@ -825,9 +828,20 @@ async fn publish_exits(
                     return;
                 };
                 let _ = nudge.send(());
-                let Ok(record) = hosted.record(notice.session) else {
+                let Ok(mut record) = hosted.record(notice.session) else {
                     continue;
                 };
+                // A client resumes it by the conversation it was in last,
+                // which a cleared one is not in any more.
+                if let Ok(last) = hosted.conversation_of(record.id)
+                    && last.conversation.is_some()
+                {
+                    record.conversation_id = last.conversation;
+                }
+                // As below, before it leaves every screen.
+                if let Some(code) = crashed(&record) {
+                    push.crashed(record.id, code);
+                }
                 // Judged before the session leaves every screen, against
                 // what each client listening now last said it sees, and sent
                 // before the exit, so a client that has the exit has any
@@ -867,6 +881,18 @@ async fn publish_exits(
 /// needs a person raises its own needs-you notice).
 fn notifies(record: &SessionRecord) -> bool {
     record.parent_id.is_none() && record.ended_by == Some(EndedBy::Exited)
+}
+
+/// The code a session's agent crashed with: its program exited by itself, and
+/// not as one that is done. Clients judge a crash by the same rule, `isCrash`
+/// in `packages/core/src/layout/crash.ts`. A command and a plain tab have no
+/// agent.
+fn crashed(record: &SessionRecord) -> Option<i32> {
+    let is_agent = record.command.is_none() && record.backend.as_str() != PLAIN_BACKEND;
+    let by_itself = record.ended_by == Some(EndedBy::Exited);
+    record
+        .exit_code
+        .filter(|code| is_agent && by_itself && *code != 0)
 }
 
 /// Each plain terminal whose shell ended, on `pterm:exit`.

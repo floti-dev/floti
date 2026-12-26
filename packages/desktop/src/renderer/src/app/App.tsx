@@ -400,6 +400,11 @@ import { HOST_WORKSPACE_KEYS } from "../../../shared/host/records";
 import { focusByHost, stillTold } from "./focusByHost";
 import { useHistoryPalette } from "./useHistoryPalette";
 import { useStoppedGroup } from "./useStoppedGroup";
+import {
+  endedConversation,
+  type EndedConversation,
+  resumedInPlace,
+} from "./resumeEnded";
 import { useConversationResume } from "./useConversationResume";
 import { useArchiveStats } from "./useArchiveStats";
 import { secretChoicesOn, settingsHostFor } from "./settingsHost";
@@ -2983,6 +2988,53 @@ export function App(): JSX.Element {
     },
     [forgetThere, commit],
   );
+
+  /**
+   * Resume in the bar of a session that ended: its conversation goes on in a
+   * new session in the same tab, sized for its pane, and the ended one is
+   * closed. The sentence a refusal gave, or null; null itself while another
+   * resume is in flight.
+   */
+  const resumeEnded = useCallback(
+    (host: string, ended: SessionRecord, conversation: EndedConversation) => {
+      const tab = paneId(sessionRef(ended.id, host));
+      const pane = open.groups.find((group) =>
+        group.tabs.some((ref) => paneId(ref) === tab),
+      );
+      return resumeOnce(tab, () =>
+        resumeConversation(host, conversation.id, conversation.agent, {
+          grid: () =>
+            estimateGrid(bodyRefs.current.get(pane?.id ?? open.focused) ?? null),
+          adopt: (_, record) => {
+            const local = host === LOCAL_HOST_KEY;
+            if (local) sessionState.adopt(record);
+            else adoptThere(host, record);
+            commit((current) =>
+              resumedInPlace(current, ended.id, record.id, host),
+            );
+            if (local) closeSession(ended.id);
+            else closeRemoteSession(host, ended.id);
+          },
+        }),
+      );
+    },
+    [
+      open,
+      resumeOnce,
+      resumeConversation,
+      sessionState,
+      adoptThere,
+      commit,
+      closeSession,
+      closeRemoteSession,
+    ],
+  );
+  /** What an ended session's pane is given for its Resume: nothing where there is no conversation to resume. */
+  const resumeOf = (host: string, session: SessionRecord) => {
+    const conversation = endedConversation(session);
+    if (conversation === null) return {};
+    return { onResume: () => resumeEnded(host, session, conversation) };
+  };
 
   const keepRunning = useCallback(
     (id: number, host: string = LOCAL_HOST_KEY) =>
@@ -6613,6 +6665,7 @@ export function App(): JSX.Element {
                     active={remoteFront}
                     windowsBuild={info?.windowsBuild ?? null}
                     onClose={(id) => closeRemoteSession(hostOf(ref), id)}
+                    {...resumeOf(hostOf(ref), there)}
                     hostLost={hostAway(hostOf(ref)) ?? undefined}
                   />
                 }
@@ -6643,6 +6696,7 @@ export function App(): JSX.Element {
                   active={isFront}
                   windowsBuild={info?.windowsBuild ?? null}
                   onClose={closeSession}
+                  {...resumeOf(LOCAL_HOST_KEY, session)}
                   hostGone={hostLink.lost !== null}
                   {...(session.status === "lost"
                     ? {

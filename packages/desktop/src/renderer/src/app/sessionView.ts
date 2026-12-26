@@ -4,6 +4,7 @@ import {
   commandState,
   endedHeaderText,
   isCommandChild,
+  isCrash,
   isReportedState,
   PLAIN_BACKEND,
   reportedWord,
@@ -39,7 +40,7 @@ export function indicatorOf(
   // A command shows only what its program reports: it waits on no work of its own.
   if (isCommandChild(session)) return commandState(session, activity?.activity)
   // An agent the host ended (Stop, End, its parent ending) did not fail, whatever code the system gave its end.
-  if (session.status !== 'running') return session.exitCode && session.stopped !== true ? 'failed' : 'ended'
+  if (session.status !== 'running') return isCrash(session) ? 'failed' : 'ended'
   return agentState(activity?.activity, pending)
 }
 

@@ -251,3 +251,19 @@ test('a time in a state is said in its largest unit', () => {
   expect([0, 1, 59, 60, 1_439, 1_440].map((minutes) => ago(0, minutes * minute))).toEqual(['now', '1m', '59m', '1h', '23h', '1d'])
   expect(ago(1_000, 0)).toBe('now')
 })
+
+test('a session that crashed needs the user, is counted and found, and is nowhere else', () => {
+  const crashed = [session(2, { name: 'checkout', state: 'crashed', since: 30 })]
+  const now = {
+    host: host('studio'),
+    state: ONLINE,
+    sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting', since: 20 }), session(3)], crashed },
+    terminals: NONE
+  }
+  const home = homeOf([now])
+  expect(home.needsYou.map(({ session }) => session.id)).toEqual([2, 1])
+  expect(home.hosts[0]?.rows.map(({ session }) => session.id)).toEqual([3])
+  expect(needingYou([now])).toBe(2)
+  expect(homeOf(finding([now], 'checkout')).needsYou.map(({ session }) => session.id)).toEqual([2])
+  expect(homeOf(finding([now], 'session')).needsYou.map(({ session }) => session.id)).toEqual([1])
+})

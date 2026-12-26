@@ -222,11 +222,10 @@ request_channel! {
 }
 
 request_channel! {
-    /// What a command a session ran last printed, once it has ended: its
-    /// screen went with it, and the host keeps its last lines. None for a
-    /// command that printed nothing, one that ended before the host last
-    /// started, one still running, and a session that is not a command. Added
-    /// in 4.24.
+    /// The last lines on a session's screen, once it has ended: its screen
+    /// went with it, and the host keeps those. None for one that printed
+    /// nothing, one that ended before the host last started and one still
+    /// running. Added in 4.24, when only a command's were kept.
     SessionLastLines = "session:lastLines", SessionLastLinesRequest => SessionLastLinesResult
 }
 

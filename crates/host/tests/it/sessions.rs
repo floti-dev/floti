@@ -1729,13 +1729,21 @@ async fn activity_comes_from_the_agents_own_records_and_the_whole_set_is_sent_on
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    // An ended session leaves the set.
+    // An ended session leaves the set, and says the conversation it was in
+    // last, which a client resumes it by.
+    let mut exits = world.client().await;
+    exits.subscribe_quietly(9, SessionExit::NAME).await;
     client.type_into(1, b"/exit\r").await;
     let _: Vec<SessionActivityState> =
         next_on(&mut client, 8, |states: &Vec<SessionActivityState>| {
             activity_of(states, session.id).is_none() && activity_of(states, other.id).is_some()
         })
         .await;
+    let ended: SessionRecord = next_on(&mut exits, 9, |ended: &SessionRecord| {
+        ended.id == session.id
+    })
+    .await;
+    assert_eq!(ended.conversation_id, Some(now));
 
     // Only the records were read: the credential beside each is never
     // opened, which the record reader's own tests show; here, it is there.

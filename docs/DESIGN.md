@@ -618,6 +618,15 @@ screen. What agents read is written for them and is not held to this.
   is `reportedWord` in core on both clients; the desktop reads a command through
   `commandState` in core, the phone through its own `doingOf`.
 
+  **`failed` is a crash**: the program exited by itself with a code other than 0.
+  One that a person, its parent or Floti stopped is `ended`, whatever its code.
+  The rule is `isCrash` in core, for the desktop and the phone.
+
+  **The bar of an ended session** says how it ended, with Resume beside Close
+  tab where it has a conversation. Resume brings that back in the same tab, in
+  its place among the panes. A refusal takes the place of how long it ran, in
+  `danger`. "Sized for another device" goes when the session ends.
+
   **`pending` is a session that goes on by itself.** Its agent says a background
   task runs (`shell`), or a session or command it started, at any depth, runs,
   works, is pending itself or needs you. An idle child keeps nobody waiting.
@@ -1779,9 +1788,9 @@ control is written; a component gets them through `makeStyles`.
   open plugin page and the phone's own bars too, so the sheet stays.
 - **A session's state** is a mark of its own shape: a warn disc needs the user, an
   open success ring is working, an open `hue-blue` ring waits on work of its own, a
-  danger cross is an error, and a closed `fg-subtle` ring is idle. Which one waits is
-  the desktop's rule (§5, "The session's state"). In words they are Needs you,
-  Working, Waiting, Error and Idle, the word for Waiting in the tone of Idle's.
+  danger cross is an error or a crash, and a closed `fg-subtle` ring is idle. Which one
+  waits, and which crashed, is the desktop's rule (§5, "The session's state"). In words
+  they are Needs you, Working, Waiting, Error, Crashed and Idle, the word for Waiting in the tone of Idle's.
   A command or a terminal whose program reports has no such mark: its terminal
   glyph takes the tone, with the word beside it ("working 40%").
 - **A host is added** by the code its computer shows. The camera opens at once in
@@ -1803,6 +1812,9 @@ control is written; a component gets them through `makeStyles`.
   coming or being moved is not taken. One that waits on
   work of its own says `waiting 10m` where an idle one says `idle 10m`. A row whose host is
   away is at half strength and says no state: what is not live never looks live.
+- **A session that crashed** stays among those that need the user, with the danger
+  cross, `crashed` at the right and "Exited with code 3" in danger, until it is
+  resumed on any device or dismissed on this one. Its row has no menu.
 - **A plain terminal's row** stands after its computer's sessions, with the terminal
   glyph and, at its right, what its program reports, if anything; one that needs the
   user stands with the sessions that do. It says what runs in it, by the title that gave or else its name,
@@ -1841,7 +1853,14 @@ control is written; a component gets them through `makeStyles`.
   never the parent. While the host is away it is at
   half strength and says no state. The terminal slides up under the unfolded lines,
   and no program is resized for them.
-  Back folds it. The chat of an ended session has it on a sheet of its own.
+  Back folds it. On an ended session's page it is over how the session ended.
+- **A session that has ended** keeps its chat and its terminal, with a sheet at the
+  foot of both in place of the message box and the keys. It says Session ended,
+  Session stopped, or after a danger cross Session crashed and its exit code, over
+  Resume, the main button. A crashed one has Dismiss beside it. Resume goes on in
+  the same page, and what was in the message box, or did not reach the session, is
+  in the new one's. The terminal shows the last lines the host has where the phone
+  did not follow the session to its end.
 - **The chat** stands on the canvas and fades out under the header. An answer has
   its program's mark, name and time over it in secondary / 600 and small, once for
   answers that go straight on from another, and is set in chat 16 / 24. What the
@@ -1968,6 +1987,7 @@ control is written; a component gets them through `makeStyles`.
 - **A notification** is a conversation titled with the session, the agent by its
   name and mark, saying its last message, or in full what it asks. Finished has
   Reply and Only when it needs me, which has the session tell no more than that.
+  A crash is one that needs the user: "Crashed with exit code 3".
   Needs you has Allow and Deny where the prompt takes those answers, and Open
   terminal where it does not. A text that was cut ends in "…", and one that asks
   then says "Too long to show in full." and has no Allow. The user's answer goes

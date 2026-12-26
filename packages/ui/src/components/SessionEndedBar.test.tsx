@@ -117,6 +117,23 @@ describe('SessionEndedBar', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('offers Resume beside the close, once at a time, and says why it was refused', async () => {
+    const resume = { onResume: vi.fn(), busy: false, refused: null }
+    const bar = (more: object = {}) => (
+      <SessionEndedBar exitCode={3} durationMs={4_000} onClose={vi.fn()} resume={{ ...resume, ...more }} />
+    )
+    const { rerender } = render(bar())
+    expect(screen.getByRole('status').textContent).toBe('Session exited with code 3after 4sResumeClose tab')
+    await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(resume.onResume).toHaveBeenCalledTimes(1)
+
+    rerender(bar({ busy: true }))
+    expect(screen.getByRole('button', { name: 'Resume' })).toHaveProperty('disabled', true)
+    rerender(bar({ refused: 'Its folder is gone.' }))
+    expect(screen.getByText('Its folder is gone.').className).toContain('text-danger')
+    expect(screen.getByRole('button', { name: 'Resume' })).toHaveProperty('disabled', false)
+  })
+
   it('rounds a duration to the coarsest unit that still says something', () => {
     expect(formatDuration(-5)).toBe('0ms')
     expect(formatDuration(999)).toBe('999ms')

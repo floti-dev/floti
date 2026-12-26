@@ -1120,7 +1120,7 @@ impl Hosted {
     /// The running session whose row holds `conversation` now, if any: the
     /// one a reopening of that conversation shows instead of starting a
     /// second process on it.
-    fn running_with(
+    pub(crate) fn running_with(
         &self,
         conversation: &str,
     ) -> std::result::Result<Option<SessionRecord>, String> {

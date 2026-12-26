@@ -36,7 +36,7 @@ export function SessionsScreen() {
   const home = useMemo(() => (searching ? homeOf(finding(hostsNow, typed)) : all), [hostsNow, typed, searching, all])
   // One whose only find is among those that need the user has nothing more to show.
   const shown = searching ? home.hosts.filter((section) => section.rows.length + section.terminals.length > 0) : home.hosts
-  const any = hostsNow.some(({ sessions, terminals }) => sessions.list.length + terminals.list.length > 0)
+  const any = hostsNow.some(({ sessions, terminals }) => sessions.list.length + (sessions.crashed?.length ?? 0) + terminals.list.length > 0)
   const [pulled, setPulled] = useState(false)
   const connecting = hostsNow.some(({ state }) => state.state === 'connecting')
   const names = useMemo(() => backendNames(hostsNow.map(({ state }) => state)), [hostsNow])

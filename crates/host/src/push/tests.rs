@@ -32,6 +32,10 @@ impl Sessions for Unread {
     fn conversation(&self, _session: u64) -> Option<(Arc<dyn AgentBackend>, String)> {
         None
     }
+
+    fn resumed(&self, _session: u64) -> bool {
+        false
+    }
 }
 
 struct World {

@@ -28,6 +28,14 @@ async function say(link: FakeLink, records: SessionRecord[], waiting?: { id: num
     readAtMs: START
   })
   await link.list(records)
+  await sayEnded(link, [])
+}
+
+/** Has the host say how sessions that are gone ended, if it was asked. */
+async function sayEnded(link: FakeLink, endings: unknown[]) {
+  const at = link.asked.findIndex(({ channel }) => channel === 'session:endings')
+  link.asked.splice(at, at < 0 ? 0 : 1)[0]?.answer(endings)
+  await settle()
 }
 
 const saved = (world: World) => world.book.set(HOST.id, { host: HOST, known: KNOWN })
@@ -154,11 +162,12 @@ test('a list that is refused leaves the sessions as last known, and is asked for
   await link.list([record(1)])
   expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 1 }] })
   // One that fails later: what is shown may have ended since.
-  link.subscriber('session:exit').event(record(1))
+  link.subscriber('session:exit').missed()
   await link.refuseList()
   expect(host.sessions.get()).toMatchObject({ current: false, list: [{ id: 1 }] })
   await world.clock.step(1_000)
   await link.list([])
+  await sayEnded(link, [])
   expect(host.sessions.get()).toMatchObject({ current: true, list: [] })
 })
 
@@ -756,4 +765,102 @@ test('a host’s terminals are as it lists them, stay while it is away, and one 
   expect(shown()).toEqual([true, 2])
   await world.link.lose()
   expect(shown()).toEqual([false, 2])
+})
+
+const CRASH = { status: 'exited', exitCode: 3, endedBy: 'exited', endedAt: new Date(START - 1_000).toISOString() } as const
+const crashedOf = (host: { sessions: { get(): HostSessions } }) => (host.sessions.get().crashed ?? []).map(({ id }) => id)
+
+test('a session that crashes leaves the list at once and is kept until its conversation runs again', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  const started = record(1, { conversationId: 'c1', agent: 'reviewer' })
+  await say(link, [started, record(2), record(3)])
+  link.subscriber('session:exit').event({ ...started, ...CRASH })
+  link.subscriber('session:exit').event(record(2, { ...CRASH, endedBy: 'person', stopped: true }))
+  link.subscriber('session:exit').event(record(3, { ...CRASH, exitCode: 0 }))
+  expect(host.sessions.get().list).toEqual([])
+  expect(host.sessions.get().crashed).toMatchObject([
+    { id: 1, state: 'crashed', detail: 'Exited with code 3', since: START - 1_000, conversationId: 'c1', agent: 'reviewer' }
+  ])
+  // It is there after the app was ended, too.
+  await settle()
+  expect(world.cache.get(HOST.id)?.crashed).toHaveLength(1)
+  // Resumed on another device.
+  await link.list([])
+  await link.list([record(7, { conversationId: 'c1' })])
+  expect(crashedOf(host)).toEqual([])
+})
+
+test('a session that crashed while the phone was away is found by how the host says it ended', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1), record(2), record(3, { command: 'pnpm test' }), record(4)])
+  await world.link.lose()
+  await world.clock.step(60_000)
+  await world.link.succeed()
+  const { link } = world
+  link.subscriber('session:activity').snapshot([])
+  link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
+  await link.list([record(4)])
+  const asked = link.asked.find(({ channel }) => channel === 'session:endings')
+  expect(asked?.payload).toEqual({ ids: [1, 2, 3] })
+  await sayEnded(link, [
+    { id: 1, ...CRASH, durationMs: 1 },
+    { id: 2, ...CRASH, endedBy: 'parent', stopped: true, durationMs: 1 },
+    { id: 3, ...CRASH, durationMs: 1 }
+  ])
+  expect(host.sessions.get().list.map(({ id }) => id)).toEqual([4])
+  expect(crashedOf(host)).toEqual([1])
+
+  host.dismiss(1)
+  expect(crashedOf(host)).toEqual([])
+  await settle()
+  expect(world.cache.get(HOST.id)?.crashed).toBeUndefined()
+})
+
+test('a host that cannot say how sessions ended lists the rest, with none that crashed', async () => {
+  const world = new World()
+  saved(world)
+  world.cache.set(HOST.id, { list: [{ id: 1 }], asOf: START } as unknown as HostSessions)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  link.subscriber('session:activity').snapshot([])
+  link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
+  await link.list([record(4)])
+  link.asked.find(({ channel }) => channel === 'session:endings')?.fail(new RequestFailed('refused', 'unknownChannel', 'no'))
+  await settle()
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 4 }] })
+  expect(crashedOf(host)).toEqual([])
+})
+
+test('a crashed session is resumed as the agent it was started as, and its page has the new one at once', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  await say(link, [record(1, { conversationId: 'c1' })])
+  link.subscriber('session:exit').event(record(1, { ...CRASH, conversationId: 'c1' }))
+  link.asked.length = 0
+  const grid = { cols: 50, rows: 40 }
+  const resumed = host.resume({ sessionId: 1, conversationId: 'c1', agent: 'reviewer' }, grid)
+  const [asked] = link.asked
+  expect(asked).toMatchObject({ channel: 'history:resume', payload: { sessionId: 'c1', agent: 'reviewer', ...grid } })
+  asked?.answer({ session: record(7, { conversationId: 'c1' }) })
+  expect(await resumed).toBe(7)
+  expect(host.sessions.get().list.map(({ id }) => id)).toEqual([7])
+  expect(crashedOf(host)).toEqual([])
+
+  // One opened from a notification says no agent, which its host's history has.
+  link.asked.length = 0
+  void host.resume({ sessionId: 8, conversationId: 'c2', agent: undefined }, grid)
+  link.asked[0]?.answer({ sessions: [{ sessionId: 'c1' }, { sessionId: 'c2', agent: 'lead' }] })
+  await settle()
+  expect(link.asked[1]).toMatchObject({ channel: 'history:resume', payload: { sessionId: 'c2', agent: 'lead' } })
 })

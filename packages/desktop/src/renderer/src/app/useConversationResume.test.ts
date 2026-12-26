@@ -37,6 +37,16 @@ describe("a resume from History", () => {
     expect(adopt).toHaveBeenCalledWith("h1", record);
   });
 
+  it("puts one that has a place of its own there, at that place's size", async () => {
+    bridge.answer("history:resume", () => ({ session: record, history: {} as HistorySession }));
+    const { result, adopt } = setup();
+    const place = { grid: () => ({ cols: 80, rows: 24 }), adopt: vi.fn() };
+    await act(async () => void (await result.current.resumeOn("local", "c1", undefined, place)));
+    expect(bridge.invoked("history:resume")).toEqual([{ sessionId: "c1", cols: 80, rows: 24 }]);
+    expect(place.adopt).toHaveBeenCalledWith("local", record);
+    expect(adopt).not.toHaveBeenCalled();
+  });
+
   it("shows the session already running a conversation, which the host names in place of starting another, as one that came back", async () => {
     const running = { id: 3, status: "running" } as unknown as SessionRecord;
     bridge.answer("history:resume", () => ({ session: running, history: {} as HistorySession, alreadyRunning: true }));

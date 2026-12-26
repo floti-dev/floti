@@ -115,9 +115,9 @@ export interface Store<T> {
 }
 
 /** What a session is doing: `waiting` needs the user, and `pending` has handed back and waits on work of its own. */
-export type SessionState = 'working' | 'waiting' | 'pending' | 'idle' | 'error' | 'unknown'
+export type SessionState = 'working' | 'waiting' | 'pending' | 'idle' | 'error' | 'crashed' | 'unknown'
 
-/** One running session on one host. */
+/** One session on one host: a running one, or one that crashed. */
 export interface HostSession {
   /** The host's id for it, the `hostSessionId` its channels take. */
   readonly id: number
@@ -144,12 +144,24 @@ export interface HostSession {
   readonly progress?: number | undefined
   /** When it came to `state`, epoch ms, or null where its agent does not say. */
   readonly since: number | null
-  /** What a `waiting` session waits on, or an `error`'s message, in the agent's words. */
+  /** What a `waiting` session waits on, or an `error`'s message, in the agent's words. How a `crashed` one exited. */
   readonly detail: string | null
   /** The permission prompt a `waiting` session has open. Absent where the host does not know what it asks. */
   readonly prompt?: SessionPrompt | undefined
   /** How much of it the user's phones are told. Absent for a command, and where the host does not have it. */
   readonly notify?: SessionNotifyLevel | undefined
+  /** The conversation it was started in, which it can be resumed by. Absent in a list an older app kept. */
+  readonly conversationId?: string | null | undefined
+  /** The agent it was started as, or null for none. Absent in a list an older app kept. */
+  readonly agent?: string | null | undefined
+}
+
+/** A session that has ended, to be resumed. */
+export interface Resumable {
+  readonly sessionId: number
+  readonly conversationId: string
+  /** The agent it was started as, null for none, or undefined where that is not known. */
+  readonly agent: string | null | undefined
 }
 
 /** A host's running sessions. */
@@ -158,6 +170,11 @@ export interface HostSessions {
   readonly list: readonly HostSession[]
   /** When the host last said so, epoch ms, or null when it never has. */
   readonly asOf: number | null
+  /**
+   * Those whose program exited by itself with a failure, until they are
+   * resumed on any device or dismissed on this one. Absent for none.
+   */
+  readonly crashed?: readonly HostSession[] | undefined
   /**
    * The connection there is has given this list. Otherwise it is as last
    * known: from an earlier connection, or since a list that could not be read.
@@ -299,6 +316,10 @@ export interface HostRuntime {
   rename(sessionId: number, name: string): Promise<void>
   /** Chooses how much of a session the user's phones are told; null follows the host's default. Rejects with `RequestFailed`. */
   setNotify(sessionId: number, level: NotifyLevel | null): Promise<void>
+  /** Resumes the conversation of a session that has ended. Answers the session it goes on in. Rejects with `RequestFailed`. */
+  resume(session: Resumable, grid: { cols: number; rows: number }): Promise<number>
+  /** Puts a crashed session away, on this phone. */
+  dismiss(sessionId: number): void
   /** A page shows a plain terminal, which is told of as exited from here on. Answers what the page says as it goes. */
   holdTerminal(terminal: PlainTerminal): () => void
   /** Ends a plain terminal's shell and all that runs in it. Rejects with `RequestFailed`. */

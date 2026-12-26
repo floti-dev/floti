@@ -75,6 +75,11 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     return this.#view
   }
 
+  /** The agent's own id for it, or null while there is none or it is not known. It changes only with the view. */
+  get id(): string | null {
+    return this.#conversationId
+  }
+
   /** The block being shown as typed, or null. */
   get revealing(): Store<Revealing | null> {
     return this.#reveal.now

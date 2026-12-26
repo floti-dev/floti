@@ -62,6 +62,11 @@ pub fn waits_on(waiting_for: Option<&str>) -> String {
     }
 }
 
+/// What a session whose program exited with `code` has done.
+pub fn crashed(code: i32) -> String {
+    format!("Crashed with exit code {code}")
+}
+
 /// `/home/me/storefront` as `storefront`.
 pub fn last_name(path: &str) -> &str {
     let mut names = path.split(['/', '\\']).filter(|name| !name.is_empty());

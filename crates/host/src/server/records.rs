@@ -82,16 +82,16 @@ pub(crate) struct HostLedger {
     frozen: AtomicBool,
     next_seq: AtomicU64,
     exits: broadcast::Sender<ExitNotice>,
-    /// What each command child last printed, taken from its screen as it went
+    /// What each session last had on its screen, taken from it as it went
     /// ([`HostLedger::last_lines_of`]).
     last_lines: Mutex<KeptLines>,
 }
 
-/// The most command children whose last lines are kept: the oldest are let go
-/// first, so the host holds a bounded amount however many commands it runs.
-const KEPT_COMMANDS: usize = 256;
+/// The most sessions whose last lines are kept: the oldest are let go first,
+/// so the host holds a bounded amount however many it runs.
+const KEPT_SESSIONS: usize = 256;
 
-/// The last lines of the command children that have ended, newest last.
+/// The last lines of the sessions that have ended, newest last.
 #[derive(Default)]
 struct KeptLines {
     lines: HashMap<SessionId, Vec<String>>,
@@ -103,7 +103,7 @@ impl KeptLines {
         if self.lines.insert(id, lines).is_none() {
             self.order.push_back(id);
         }
-        while self.order.len() > KEPT_COMMANDS {
+        while self.order.len() > KEPT_SESSIONS {
             if let Some(oldest) = self.order.pop_front() {
                 self.lines.remove(&oldest);
             }
@@ -125,10 +125,10 @@ impl HostLedger {
         }
     }
 
-    /// The last lines session `id` printed, kept when it ended as a command
-    /// child, so that its parent can be told them and read them later, and a
-    /// client can show them (`session:lastLines`). Empty
-    /// for any other session, and for one the host no longer keeps.
+    /// The last lines on session `id`'s screen, kept when it ended, so that a
+    /// client can show them (`session:lastLines`), such as what an agent that
+    /// crashed printed. A command's parent is told them too, and may read them
+    /// later. Empty for one the host no longer keeps.
     pub fn last_lines_of(&self, id: SessionId) -> Vec<String> {
         self.last_lines
             .lock()
@@ -222,10 +222,8 @@ impl SessionLedger for HostLedger {
         written
     }
 
-    /// Only a command child's last lines are kept: no other session's screen
-    /// is read by anything.
     fn screen_ended(&self, id: SessionId, last_lines: Vec<String>) {
-        if last_lines.is_empty() || !self.runs_command(id) {
+        if last_lines.is_empty() {
             return;
         }
         self.last_lines

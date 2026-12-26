@@ -31,10 +31,11 @@ use floti_protocol::channels::sessions::{
     ClientMessageState, CloseSessionRequest, ConversationBefore, ConversationBeforeRequest,
     ConversationBlock, ConversationEvent, ConversationPicture, ConversationPictureRequest,
     ConversationSnapshot, ConversationState, EditChange, EffortLevel, EnqueueMessageRequest,
-    FileEdit, HostSessionKey, LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait,
-    PromptAnswer, RenameSessionRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
-    SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionFocus,
-    SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLaunch, SessionList,
+    FileEdit, HistoryRefresh, HistoryResume, HostSessionKey, LaunchChoices, LaunchSessionRequest,
+    LaunchedSession, MessageWait, PromptAnswer, RenameSessionRequest, ResumeSessionRequest,
+    SessionActivity, SessionActivityState, SessionAnswerPrompt, SessionCancelQueued, SessionClose,
+    SessionConversation, SessionEnqueue, SessionFocus, SessionFocusRequest, SessionInterrupt,
+    SessionInterruptRequest, SessionLastLines, SessionLastLinesRequest, SessionLaunch, SessionList,
     SessionMessages, SessionPicture, SessionPictureRequest, SessionRename, SessionSetNotify,
     SessionTasks, SetNotifyRequest, TodoItem, TodoState, ToolState,
 };
@@ -1224,7 +1225,9 @@ pub async fn told_on_a_phone<S: Subject>() {
 /// turn it wrote in ends without another message. Set to tell only when it
 /// needs its user, which every client then lists, the session takes back that
 /// it finished, ends its next turn unsaid and still says that it asks. While
-/// Floti was last used on a computer it says only what its user asked for.
+/// Floti was last used on a computer it says only what its user asked for. A
+/// crash of its program is told as something that needs them, until its
+/// conversation is resumed.
 pub async fn agent_notifies_its_user<S: Subject>() {
     let world = World::<S>::new();
     let host = world.host().await;
@@ -1313,6 +1316,45 @@ pub async fn agent_notifies_its_user<S: Subject>() {
     assert_eq!(
         next_told(&mut relay, &phones).await.1.kind,
         PushKind::NeedsYou
+    );
+    world.press(&session, "y").await;
+    assert_eq!(next_told(&mut relay, &phones).await.1.kind, PushKind::Gone);
+
+    // Its program crashes in the middle of a turn.
+    world.type_line(&session, "/busy hold").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Busy)).await;
+    world.type_line(&session, "/crash").await;
+    let (_, crashed) = next_told(&mut relay, &phones).await;
+    assert_eq!(
+        (crashed.session, crashed.kind, crashed.text.as_deref()),
+        (
+            session.id(),
+            PushKind::NeedsYou,
+            Some("Crashed with exit code 3")
+        )
+    );
+    let screen = watcher
+        .request::<SessionLastLines>(&SessionLastLinesRequest {
+            host_session_id: session.id(),
+        })
+        .await
+        .unwrap();
+    assert!(!screen.lines.is_empty(), "its last screen can be read");
+    // Its conversation runs again, and nobody needs to look at the crash.
+    watcher.request::<HistoryRefresh>(&()).await.unwrap();
+    watcher
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: session.record.conversation_id.clone().unwrap(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("the conversation resumes");
+    let (_, resumed) = next_told(&mut relay, &phones).await;
+    assert_eq!(
+        (resumed.session, resumed.kind),
+        (session.id(), PushKind::Gone)
     );
     host.stop(HostStopReason::Stop).await;
 }
