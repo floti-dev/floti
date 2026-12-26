@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { AppState, Platform, Pressable } from 'react-native'
+import { Icon } from '../components/Icon'
 import { Row } from '../components/Island'
 import { Text } from '../components/Text'
 import { Toggle } from '../components/Toggle'
@@ -7,7 +8,7 @@ import { useHosts, useStore } from '../hosts'
 import { notifying } from '../native/notifying'
 import { useAppNavigation } from '../navigation/types'
 import type { HostRuntime } from '../runtime/types'
-import { makeStyles, space, TOUCH } from '../theme'
+import { control, makeStyles, space, TOUCH } from '../theme'
 import { LEVEL_NAMES } from './levels'
 import { useHostLevels } from './useHostLevels'
 import { missingFrom } from './notifying'
@@ -28,7 +29,10 @@ export function Notifications() {
   const stuck = !state.on && missing !== null
   return (
     <>
-      <Toggle label="Notifications" on={state.on} disabled={stuck} onChange={(next) => void notifying.turn(next)} />
+      <Toggle
+        label="Notifications"
+        mark={<Icon name="bell" size={18} tone={stuck ? 'off' : 'fgMuted'} />}
+        on={state.on} disabled={stuck} onChange={(next) => void notifying.turn(next)} />
       {missing !== null && (
         <Pressable
           accessibilityRole={missing.press === null ? 'text' : 'button'}
@@ -36,9 +40,9 @@ export function Notifications() {
           onPress={() => notifying.putRight()}
           style={styles.missing}
         >
-          <Text size="meta" tone={missing.press === null ? 'fgSubtle' : 'warn'}>
+          <Text size="small" tone={missing.press === null ? 'fgMuted' : 'warn'}>
             {missing.says}
-            {missing.press !== null && <Text size="meta" tone="accentText">{` ${missing.press}`}</Text>}
+            {missing.press !== null && <Text size="small" tone="accentText">{` ${missing.press}`}</Text>}
           </Text>
         </Pressable>
       )}
@@ -57,12 +61,20 @@ function Levels({ host }: { host: HostRuntime }) {
   return (
     <Row
       title={`Sessions on ${name}`}
-      detail={LEVEL_NAMES[levels.level]}
+      inner
+      chooses
+      value={LEVEL_NAMES[levels.level]}
       onPress={() => navigation.navigate('HostLevels', { hostId: host.id })}
     />
   )
 }
 
 const useStyles = makeStyles(() => ({
-  missing: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: space.xl }
+  // It begins under the switch's name.
+  missing: {
+    minHeight: TOUCH,
+    justifyContent: 'center',
+    paddingLeft: space.xl + control.lead + control.leadGap,
+    paddingRight: space.xl
+  }
 }))

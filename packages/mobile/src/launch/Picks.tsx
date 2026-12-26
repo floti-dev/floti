@@ -2,22 +2,19 @@ import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { Icon } from '../components/Icon'
 import { Text } from '../components/Text'
-import { makeStyles, radius, space, TOUCH } from '../theme'
-
-/** Choices made each in a list of its own, in a well with a hairline between them. */
-export function Picks({ children }: { children: ReactNode }) {
-  return <View style={useStyles().picks}>{children}</View>
-}
+import { control, makeStyles, space } from '../theme'
 
 interface PickProps {
   label: string
   /** What is chosen, or null while it is not known. */
   value: string | null
-  /** Nothing in particular is chosen. */
-  none?: boolean
   mark?: ReactNode
-  /** Under the label: what is inside. */
-  detail?: string
+  /** Before the value: what is inside, or where it is. */
+  aside?: string | undefined
+  /** What a screen reader says for it, where that is more than its name and value. */
+  spoken?: string
+  /** At its end: a choice opens, it leads on, or a list is searched. */
+  glyph?: 'down' | 'chevron' | 'search'
   /** One of those another opened. */
   inner?: boolean
   /** Whether what it opens under it is open, for one that does. */
@@ -25,63 +22,71 @@ interface PickProps {
   onPress: () => void
 }
 
-export function Pick({ label, value, none = false, mark, detail, inner = false, open, onPress }: PickProps) {
+/** A row of a form: a choice made in a list of its own. */
+export function Pick({ label, value, mark, aside, spoken, glyph = 'down', inner = false, open, onPress }: PickProps) {
   const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={!value ? label : `${label}, ${value}`}
+      accessibilityLabel={spoken ?? (value ? `${label}, ${value}` : label)}
       accessibilityState={{ disabled: value === null, ...(open !== undefined && { expanded: open }) }}
       disabled={value === null}
       onPress={onPress}
       style={({ pressed }) => [styles.pick, inner && styles.inner, pressed && styles.pressed]}
     >
-      <View>
-        <Text size="secondary" tone="fgMuted">
-          {label}
-        </Text>
-        {detail !== undefined && (
-          <Text size="meta" tone="fgSubtle">
-            {detail}
+      <Text tone="fgMuted">{label}</Text>
+      <View style={styles.value}>
+        {aside !== undefined && (
+          <Text size="small" tone="fgMuted" numberOfLines={1} ellipsizeMode="head" style={styles.aside}>
+            {aside}
           </Text>
         )}
-      </View>
-      <View style={styles.value}>
         {mark}
-        <Text size="secondary" tone={none ? 'fgMuted' : 'fg'} numberOfLines={1} style={styles.text}>
+        <Text numberOfLines={1} style={styles.text}>
           {value ?? ''}
         </Text>
       </View>
       <View style={open && styles.open}>
-        <Icon name="chevron" size={16} tone="fgSubtle" />
+        <Icon name={glyph} size={16} tone="fgSubtle" />
       </View>
     </Pressable>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  picks: {
-    gap: 1,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    // It shows between the rows as their hairlines.
-    backgroundColor: colors.border,
-    overflow: 'hidden'
-  },
+/** A row of a form whose choice is made in the row itself. */
+export function PickHere({ label, children }: { label: string; children: ReactNode }) {
+  const styles = useStyles()
+  return (
+    <View style={styles.pick}>
+      <Text tone="fgMuted">{label}</Text>
+      <View style={[styles.value, styles.here]}>{children}</View>
+    </View>
+  )
+}
+
+const useStyles = makeStyles(({ fills }) => ({
   pick: {
-    minHeight: TOUCH + 2,
+    minHeight: control.formRow,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 6,
-    paddingLeft: 14,
-    paddingRight: 10,
-    backgroundColor: colors.surfaceSunken
+    gap: 6,
+    paddingHorizontal: space.xl
   },
-  inner: { paddingLeft: 28 },
-  pressed: { backgroundColor: colors.hover },
-  value: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.sm },
+  inner: { paddingLeft: space.xl + space.lg },
+  pressed: { backgroundColor: fills.plain },
+  value: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
+    paddingLeft: space.md
+  },
+  // The fill of its last part ends near the edge, and its word where the other rows' do.
+  here: { marginRight: -space.sm },
   text: { flexShrink: 1 },
+  // It gives way before the value does.
+  aside: { flexShrink: 20 },
   open: { transform: [{ rotate: '90deg' }] }
 }))

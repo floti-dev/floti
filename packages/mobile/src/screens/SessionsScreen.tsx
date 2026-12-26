@@ -5,12 +5,14 @@ import { Island, Section } from '../components/Island'
 import { HostRing } from '../components/Marks'
 import { TabPage } from '../components/Page'
 import { Notice } from '../components/ProblemCard'
+import { Search } from '../components/Search'
 import { ScanCode } from '../components/ScanCode'
 import { SessionRow } from '../components/SessionRow'
 import { Text } from '../components/Text'
 import { TryAgain } from '../components/TryAgain'
 import { useHosts, useHostsNow, useNow } from '../hosts'
-import { awayOf, clockTime, homeOf, isLive, type HomeRow, type HomeSection } from '../hosts/home'
+import { awayOf, clockTime, finding, homeOf, isLive, type HomeRow, type HomeSection } from '../hosts/home'
+import { commandInRow } from '../hosts/asking'
 import { explain } from '../hosts/problems'
 import { needsNewCode, onlyTheUserCanFix } from '../runtime/retries'
 import type { HostState } from '../runtime/types'
@@ -22,25 +24,41 @@ const TICK = 15_000
 
 /** The home: every session on every host, those that need the user first. */
 export function SessionsScreen() {
-  const styles = useStyles()
   const { colors } = useTheme()
   const hosts = useHosts()
   const hostsNow = useHostsNow()
   const now = useNow(TICK)
-  const home = useMemo(() => homeOf(hostsNow), [hostsNow])
+  const [typed, setTyped] = useState('')
+  const searching = typed.trim() !== ''
+  const all = useMemo(() => homeOf(hostsNow), [hostsNow])
+  const home = useMemo(() => (searching ? homeOf(finding(hostsNow, typed)) : all), [hostsNow, typed, searching, all])
+  // One whose only find is among those that need the user has nothing more to show.
+  const shown = searching ? home.hosts.filter((section) => section.rows.length > 0) : home.hosts
+  const any = hostsNow.some(({ sessions }) => sessions.list.length > 0)
   const [pulled, setPulled] = useState(false)
   const connecting = hostsNow.some(({ state }) => state.state === 'connecting')
   const names = useMemo(() => backendNames(hostsNow.map(({ state }) => state)), [hostsNow])
-  const rows = (each: readonly HomeRow[], namesHost: boolean) =>
-    each.map((row) => (
-      <SessionRow
-        key={`${row.host.id}/${row.session.id}`}
-        row={row}
-        backend={names.get(row.session.backend) ?? row.session.backend}
-        now={now}
-        namesHost={namesHost}
-      />
-    ))
+  // Rows come over one that is being answered, and move it.
+  let over = `${all.noNetwork} ${any} ${typed}`
+  let first = true
+  const rows = (each: readonly HomeRow[], needsYou: boolean) =>
+    each.map((row) => {
+      const asks = needsYou && { over, first }
+      if (needsYou) {
+        over += ` ${row.host.id}/${row.session.id}/${row.session.prompt?.id ?? ''}`
+        if (row.live && commandInRow(row.session.prompt) !== null) first = false
+      }
+      return (
+        <SessionRow
+          key={`${row.host.id}/${row.session.id}`}
+          row={row}
+          backend={names.get(row.session.backend) ?? row.session.backend}
+          now={now}
+          namesHost={needsYou}
+          {...asks}
+        />
+      )
+    })
   const reconnect = () => {
     // What is online is up to date already.
     for (const host of hosts.hosts.get()) host.retry()
@@ -60,23 +78,29 @@ export function SessionsScreen() {
         />
       }
     >
-      {home.noNetwork && (
+      {(any || searching) && <Search placeholder="Find session" value={typed} onChange={setTyped} />}
+      {all.noNetwork && (
         <Notice title="No network">
-          {home.asOf === null ? undefined : `Last updated ${clockTime(home.asOf, now)}.`}
+          {all.asOf === null ? undefined : `Last updated ${clockTime(all.asOf, now)}.`}
         </Notice>
       )}
       {home.needsYou.length > 0 && (
-        <Section title="Needs you" mark={<View style={[styles.needs, !home.needsYou.some(({ live }) => live) && styles.needed]} />}>
+        <Section title="Needs you" count={home.needsYou.length}>
           <Island>{rows(home.needsYou, true)}</Island>
         </Section>
       )}
-      {home.hosts.map((section) => (
+      {searching && home.hosts.length === 0 && (
+        <Text size="secondary" tone="fgMuted">
+          No match.
+        </Text>
+      )}
+      {shown.map((section) => (
         <Section
           key={section.now.host.id}
           title={section.now.host.name}
           mark={<HostRing state={section.now.state} />}
         >
-          {!home.noNetwork && <Away section={section} now={now} />}
+          {!all.noNetwork && <Away section={section} now={now} />}
           <Sessions section={section}>{rows(section.rows, false)}</Sessions>
         </Section>
       ))}
@@ -92,7 +116,7 @@ function Sessions({ section: { now, rows }, children }: { section: HomeSection; 
   const waiting = now.sessions.list.length > 0
   return (
     <Island>
-      <Text size="secondary" tone="fgSubtle" style={styles.empty}>
+      <Text size="secondary" tone="fgMuted" style={styles.empty}>
         {waiting ? 'No other sessions running.' : 'No sessions running.'}
       </Text>
     </Island>
@@ -139,9 +163,7 @@ function backendNames(states: readonly HostState[]): ReadonlyMap<string, string>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  needs: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warn },
-  needed: { opacity: 0.5 },
+const useStyles = makeStyles(() => ({
   empty: { paddingHorizontal: space.xl, paddingVertical: space.sm },
   offline: { gap: 10, paddingBottom: space.xs },
   actions: { flexDirection: 'row', gap: 10 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { HostSettingsPatch } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { Button } from '../components/Button'
+import { Button, Buttons } from '../components/Button'
 import { Island } from '../components/Island'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
@@ -23,7 +23,9 @@ export function HostLevelsSheet({ navigation, route }: PageProps<'HostLevels'>) 
   if (!runtime || !host || !state) {
     return (
       <Sheet title="This computer was removed">
-        <Button label="Close" onPress={() => navigation.goBack()} />
+        <Buttons>
+          <Button label="Close" onPress={() => navigation.goBack()} />
+        </Buttons>
       </Sheet>
     )
   }
@@ -45,7 +47,7 @@ export function HostLevelsSheet({ navigation, route }: PageProps<'HostLevels'>) 
         chosen={levels?.level ?? null}
         onChoose={(notifyDefault) => notifyDefault !== null && notifyDefault !== levels?.level && write({ notifyDefault })}
       />
-      <Text size="small" tone="fgSubtle">
+      <Text size="small" tone="fgMuted">
         Agents tell you when they finish only if set to Every response.
       </Text>
       <Island>
