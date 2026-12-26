@@ -18,6 +18,7 @@
 
 mod book;
 mod page;
+mod stopped;
 mod tailscale;
 
 #[cfg(test)]
@@ -26,6 +27,7 @@ mod tests;
 use std::ffi::OsString;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -43,6 +45,7 @@ use tokio::time::MissedTickBehavior;
 use super::{Caller, Feature, FeatureContext, ResourcesHandle};
 use crate::server::records::ExitNotice;
 use book::Book;
+use stopped::Stopped;
 pub use tailscale::{TailscaleAt, TailscaleProgram};
 
 /// How often the sessions' ports are looked at while sharing is on: a
@@ -170,12 +173,13 @@ pub(crate) struct Shares {
 
 impl Shares {
     /// Serves `shares:state`, does as the settings say, and follows every
-    /// change to them. Settings that cannot be read count as off. Call it
-    /// from inside a Tokio runtime.
+    /// change to them. Settings that cannot be read count as off. What is
+    /// stopped is kept in `data`. Call it from inside a Tokio runtime.
     pub fn serve(
         context: &FeatureContext,
         resources: ResourcesHandle,
         tailscale: TailscaleAt,
+        data: &Path,
     ) -> crate::Result<Self> {
         let events = Arc::clone(&context.events);
         events.serve_state::<SharesStateChanged, _>(&SharesState::default())?;
@@ -191,6 +195,7 @@ impl Shares {
                     log_line!("floti host: what it shares could not be told: {err}");
                 }
             }),
+            Stopped::load(data.join(stopped::FILE)),
             context.hosted.ledger().exits(),
         );
         let settings = &context.workspace.settings;
@@ -214,6 +219,7 @@ impl Shares {
         ports: Box<dyn Fn() -> Later<Vec<SessionResources>> + Send>,
         ask: Box<dyn Fn(SocketAddr, String) -> Later<page::Answer> + Send>,
         told: Told,
+        stopped: Stopped,
         exits: broadcast::Receiver<ExitNotice>,
     ) -> Self {
         let shown = Arc::new(Shown {
@@ -223,7 +229,7 @@ impl Shares {
         });
         let (on, watched) = watch::channel(false);
         let (asks, asked) = mpsc::unbounded_channel();
-        let book = Book::new(sharer, ports, ask, Arc::clone(&shown));
+        let book = Book::new(sharer, ports, ask, stopped, Arc::clone(&shown));
         let keeping = tokio::spawn(keep_shares(book, watched, asked, exits));
         Self {
             shown,

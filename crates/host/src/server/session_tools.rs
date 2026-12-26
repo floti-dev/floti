@@ -562,7 +562,7 @@ const SHARING_OFF: &str = "Sharing is off, and only the user can turn it on: Sha
 fn describe_link(became: ShareLink, port: u16) -> Result<String, String> {
     match became {
         ShareLink::Known(SharePhase::Shared, Some(address)) => Ok(format!(
-            "{address} opens port {port} on any device on the user's tailnet, until its server ends or share_stop. The first visit to this computer's address ever can take half a minute."
+            "{address} opens port {port} on any device on the user's tailnet, until its server ends or share_stop. The first visit can take half a minute."
         )),
         ShareLink::Known(SharePhase::Refused, _) => Err(format!(
             "Port {port} is not shared: its server refuses requests under this computer's tailnet name. Allow that name in the server's configuration (its allowed hosts) and restart it. Vite needs nothing changed when it runs in a session started after the user turned sharing on."

@@ -399,7 +399,7 @@ impl Features {
         let phones = added.phones().clone();
         features.push(Box::new(added));
         features.push(Box::new(push));
-        let shares = Shares::serve(&context, handle.clone(), tailscale)?;
+        let shares = Shares::serve(&context, handle.clone(), tailscale, &folders.data)?;
         features.push(Box::new(shares.clone()));
         Ok(Self {
             features,

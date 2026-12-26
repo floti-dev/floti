@@ -15,7 +15,9 @@ use tokio::net::TcpListener;
 
 use super::book::Book;
 use super::page::{self, Answer};
+use super::stopped::Stopped;
 use super::{Ask, Checked, Held, NotShared, ShareLink, Sharer, Shown, link_in, lock};
+use crate::testkit::TestDirs;
 
 const NAME: &str = "computer.example.ts.net";
 
@@ -23,8 +25,9 @@ const NAME: &str = "computer.example.ts.net";
 // The world a book is kept in
 // ---------------------------------------------------------------------------
 
-#[derive(Default)]
 struct World {
+    /// Where what is stopped is kept.
+    dirs: TestDirs,
     checked: Mutex<Option<Checked>>,
     checks: Mutex<u32>,
     /// What is shared now, by its address's port.
@@ -116,6 +119,7 @@ fn book(world: &Arc<World>) -> (Book, Arc<Shown>) {
                 .unwrap_or(Answer::Page);
             Box::pin(async move { answer })
         }),
+        Stopped::load(world.dirs.data.join(super::stopped::FILE)),
         Arc::clone(&shown),
     );
     (book, shown)
@@ -145,6 +149,23 @@ fn session(id: u64, servers: &[(u16, u32, &str)]) -> SessionResources {
 }
 
 impl World {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            dirs: TestDirs::new(),
+            checked: Mutex::default(),
+            checks: Mutex::default(),
+            shared: Arc::default(),
+            refuses: Mutex::default(),
+            busy: Mutex::default(),
+            ports: Mutex::default(),
+            passes: Mutex::default(),
+            answers: Mutex::default(),
+            asked: Mutex::default(),
+            told: Mutex::default(),
+            broken: Arc::default(),
+        })
+    }
+
     fn serve(&self, sessions: Vec<SessionResources>) {
         *lock(&self.ports) = sessions;
     }
@@ -191,7 +212,7 @@ fn at(port: u16) -> Option<String> {
 
 #[tokio::test]
 async fn a_page_is_shared_until_its_server_ends_and_is_asked_once() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "::1")])]);
     for _ in 0..4 {
@@ -229,7 +250,7 @@ async fn a_page_is_shared_until_its_server_ends_and_is_asked_once() {
 
 #[tokio::test]
 async fn ports_that_could_not_be_read_end_nothing_and_a_session_that_ended_ends_its_shares() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, _) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
     book.look().await;
@@ -246,7 +267,7 @@ async fn ports_that_could_not_be_read_end_nothing_and_a_session_that_ended_ends_
 
 #[tokio::test]
 async fn a_server_past_loopback_gets_another_port_as_its_own_is_open_to_the_tailnet_already() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     lock(&world.busy).insert(13000);
     world.serve(vec![
@@ -281,7 +302,7 @@ const USER: Option<ShareAsker> = Some(ShareAsker::User);
 
 #[tokio::test]
 async fn a_server_that_is_no_page_is_shared_while_somebody_asks_and_a_debugger_never() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.answer(8080, Answer::Other);
     world.answer(9222, Answer::Page);
@@ -331,7 +352,7 @@ async fn a_server_that_is_no_page_is_shared_while_somebody_asks_and_a_debugger_n
 
 #[tokio::test]
 async fn a_stopped_page_stays_so_past_its_servers_restart_until_it_is_asked_for() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
     book.ask(&ask(&[3], 5173, None)).await.unwrap();
@@ -343,13 +364,29 @@ async fn a_stopped_page_stays_so_past_its_servers_restart_until_it_is_asked_for(
     book.look().await;
     assert_eq!(seen(&shown), stopped);
     assert_eq!(world.shared(), []);
+
+    // Past the host's own restart, and sharing being switched off, too.
+    drop(book);
+    let (mut book, shown) = self::book(&world);
+    book.close().await;
+    book.look().await;
+    assert_eq!(seen(&shown), stopped);
     book.ask(&ask(&[3], 5173, USER)).await.unwrap();
-    assert_eq!(seen(&shown), [(3, 5173, SharePhase::Shared, at(5173))]);
+    let shared = [(3, 5173, SharePhase::Shared, at(5173))];
+    assert_eq!(seen(&shown), shared);
+
+    // It goes with its session.
+    book.ask(&ask(&[3], 5173, None)).await.unwrap();
+    world.serve(Vec::new());
+    book.look().await;
+    world.serve(vec![session(3, &[(5173, 42, "127.0.0.1")])]);
+    book.look().await;
+    assert_eq!(seen(&shown), shared);
 }
 
 #[tokio::test]
 async fn one_that_refuses_the_name_is_not_shared_and_is_asked_again_when_asked_for() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.answer(8080, Answer::Refuses);
     world.serve(vec![session(3, &[(8080, 40, "127.0.0.1")])]);
@@ -362,7 +399,7 @@ async fn one_that_refuses_the_name_is_not_shared_and_is_asked_again_when_asked_f
 
 #[tokio::test]
 async fn a_slow_server_asked_for_is_shared_after_its_tries_unless_it_may_be_a_debugger() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.answer(7000, Answer::NotYet);
     world.answer(8000, Answer::Silent);
@@ -392,7 +429,7 @@ async fn a_slow_server_asked_for_is_shared_after_its_tries_unless_it_may_be_a_de
 
 #[tokio::test]
 async fn a_server_that_does_not_answer_yet_is_asked_three_times_ever_further_apart() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.answer(5173, Answer::NotYet);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
@@ -410,7 +447,7 @@ async fn a_server_that_does_not_answer_yet_is_asked_three_times_ever_further_apa
 
 #[tokio::test]
 async fn a_port_the_user_shares_themselves_is_left_to_them() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     *lock(&world.checked) = Some(ready(&[5173, 13000]));
     world.serve(vec![session(
@@ -439,7 +476,7 @@ async fn a_port_the_user_shares_themselves_is_left_to_them() {
 
 #[tokio::test]
 async fn why_it_can_share_nothing_is_said_and_it_shares_again_once_that_is_put_right() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
     book.look().await;
@@ -478,7 +515,7 @@ async fn why_it_can_share_nothing_is_said_and_it_shares_again_once_that_is_put_r
 
 #[tokio::test]
 async fn one_that_failed_is_tried_again_and_one_that_broke_is_shared_again() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     *lock(&world.refuses) = vec![NotShared::This("no".into())];
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
@@ -498,7 +535,7 @@ async fn one_that_failed_is_tried_again_and_one_that_broke_is_shared_again() {
 
 #[tokio::test]
 async fn closed_it_shares_nothing_says_it_is_off_and_forgets_what_was_asked_of_it() {
-    let world = Arc::new(World::default());
+    let world = World::new();
     let (mut book, shown) = book(&world);
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
     book.look().await;

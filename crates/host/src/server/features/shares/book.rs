@@ -5,7 +5,7 @@
 //! shares what is to be shared. Everything timed is counted in looks, so a
 //! test steps them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
@@ -16,6 +16,7 @@ use floti_protocol::channels::shares::{
 use tokio::task::JoinSet;
 
 use super::page::Answer;
+use super::stopped::Stopped;
 use super::{Ask as Wish, Checked, Held, Later, NotShared, Sharer, Shown, lock};
 use crate::server::features::forwards::loopback_target;
 
@@ -35,7 +36,7 @@ const BESIDE: u32 = 10_000;
 const LOWEST: u32 = 10_000;
 
 /// A session's row id and a port of it.
-type Key = (u64, u16);
+pub(super) type Key = (u64, u16);
 
 type Ports = Box<dyn Fn() -> Later<Vec<SessionResources>> + Send>;
 type Ask = Box<dyn Fn(SocketAddr, String) -> Later<Answer> + Send>;
@@ -51,9 +52,8 @@ pub(super) struct Book {
     /// Looks until the sharer is checked again.
     check_in: u32,
     servers: BTreeMap<Key, Server>,
-    /// Ports not to be shared by themselves: stopped, for as long as their
-    /// session runs, so that a server started again is not shared again.
-    stopped: BTreeSet<Key>,
+    /// Ports not to be shared by themselves.
+    stopped: Stopped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,7 +161,13 @@ impl Server {
 }
 
 impl Book {
-    pub fn new(sharer: Arc<dyn Sharer>, ports: Ports, ask: Ask, shown: Arc<Shown>) -> Self {
+    pub fn new(
+        sharer: Arc<dyn Sharer>,
+        ports: Ports,
+        ask: Ask,
+        stopped: Stopped,
+        shown: Arc<Shown>,
+    ) -> Self {
         Self {
             sharer,
             ports,
@@ -171,7 +177,7 @@ impl Book {
             taken: Vec::new(),
             check_in: 0,
             servers: BTreeMap::new(),
-            stopped: BTreeSet::new(),
+            stopped,
         }
     }
 
@@ -184,7 +190,6 @@ impl Book {
         end(held).await;
         self.standing = Standing::Unchecked;
         self.taken.clear();
-        self.stopped.clear();
         self.check_in = 0;
         self.shown.show(SharesState::default(), None);
     }
@@ -203,9 +208,7 @@ impl Book {
             .map(|session| (*session, port))
             .find(|key| self.servers.contains_key(key))
             .ok_or_else(|| {
-                format!(
-                    "Nothing of this session listens on port {port} at an address of this computer's own."
-                )
+                format!("No server of this session listens on port {port} on localhost.")
             })?;
         let users = self.is_the_users(port);
         let server = self.servers.get_mut(&key).expect("just found");
@@ -249,7 +252,7 @@ impl Book {
             self.share().await;
         }
         if let Standing::Cannot(_) = self.standing {
-            self.end_where(|_, _| true).await;
+            self.end_where(|_| true).await;
         }
         self.tell();
     }
@@ -270,7 +273,7 @@ impl Book {
                 self.taken = taken;
                 if self.standing != Standing::Ready(name.clone()) {
                     // Under another name, each address is another.
-                    self.end_where(|_, _| true).await;
+                    self.end_where(|_| true).await;
                 }
                 Standing::Ready(name)
             }
@@ -284,7 +287,7 @@ impl Book {
         };
         // What the user serves at a port of ours is theirs from now on.
         let taken = self.taken.clone();
-        self.end_where(|_, server| {
+        self.end_where(|server| {
             server
                 .held
                 .as_ref()
@@ -306,8 +309,8 @@ impl Book {
     async fn settle(&mut self, pass: Vec<SessionResources>) {
         let mut seen: BTreeMap<Key, Seen> = BTreeMap::new();
         let mut unread: Vec<u64> = Vec::new();
-        self.stopped
-            .retain(|(session, _)| pass.iter().any(|running| running.id == *session));
+        let running: Vec<u64> = pass.iter().map(|session| session.id).collect();
+        self.stopped.keep(&running);
         for session in pass {
             match servers_of(&session) {
                 Some(servers) => {
@@ -387,16 +390,19 @@ impl Book {
 
     /// Shares what is to be shared and is not, and ends what is not to be.
     async fn share(&mut self) {
-        let stopped = self.stopped.clone();
-        self.end_where(|key, server| {
-            !server.wanted(stopped.contains(key))
-                || server.held.as_mut().is_some_and(|(_, held)| !held.alive())
-        })
-        .await;
+        let mut ended = Vec::new();
+        for (key, server) in &mut self.servers {
+            let stays = server.wanted(self.stopped.has(key))
+                && server.held.as_mut().is_some_and(|(_, held)| held.alive());
+            if !stays {
+                ended.extend(server.held.take());
+            }
+        }
+        end(ended).await;
         let wanted: Vec<Key> = self
             .servers
             .iter()
-            .filter(|(key, server)| server.held.is_none() && server.wanted(stopped.contains(key)))
+            .filter(|(key, server)| server.held.is_none() && server.wanted(self.stopped.has(key)))
             .map(|(key, _)| *key)
             .collect();
         for key in wanted {
@@ -468,10 +474,10 @@ impl Book {
     }
 
     /// Ends the shares `which` picks.
-    async fn end_where(&mut self, mut which: impl FnMut(&Key, &mut Server) -> bool) {
+    async fn end_where(&mut self, mut which: impl FnMut(&mut Server) -> bool) {
         let mut held = Vec::new();
-        for (key, server) in &mut self.servers {
-            if server.held.is_some() && which(key, server) {
+        for server in self.servers.values_mut() {
+            if server.held.is_some() && which(server) {
                 held.extend(server.held.take());
             }
         }
@@ -489,7 +495,7 @@ impl Book {
                 .iter()
                 .filter_map(|(key, server)| {
                     let (session, port) = key;
-                    let phase = server.phase(self.stopped.contains(key))?;
+                    let phase = server.phase(self.stopped.has(key))?;
                     if server.held.is_none() && self.is_the_users(*port) {
                         return None;
                     }

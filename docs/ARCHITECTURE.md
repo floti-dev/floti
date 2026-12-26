@@ -524,7 +524,9 @@ while the host's `sharePages` setting is on. The rules are in
   port would take that port from whoever opens it over the tailnet now.
 - `shares:state` is what is shared and what could be, whole on every change, and
   why nothing can be. `shares:ask` shares a port or stops. A stop holds for that
-  port while its session runs, a restarted server's too. A share names its source
+  port while its session runs, through a restart of the server or the host
+  (`shares.stopped.json` in the host's data folder). What was asked for lasts as
+  long as the server and the host. A share names its source
   and its scope, each one kind of several to come.
 - Servers check the name they are asked by. Vite answers under the computer's
   name with hot reload, by the variable sessions start with. webpack-dev-server
