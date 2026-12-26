@@ -1236,6 +1236,8 @@ pub async fn agent_notifies_its_user<S: Subject>() {
     let session = world
         .start(world.request(&world.project("notified"), "notified"))
         .await;
+    // A conversation with a prompt in it is one that can be resumed.
+    world.type_line(&session, "remember this").await;
     settles(&world, &session, &mut watcher).await;
     let mut phones = [Phone::register(&world, "0").await];
 
