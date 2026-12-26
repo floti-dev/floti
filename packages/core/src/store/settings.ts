@@ -204,7 +204,7 @@ function paneProblem(pane: unknown): string | null {
   if (typeof pane !== 'object' || pane === null || Array.isArray(pane)) {
     return `expected a pane, got ${describe(pane)}`
   }
-  const { kind, path, id, host, pterm } = pane as Record<string, unknown>
+  const { kind, path, id, host, pterm, startedAtMs } = pane as Record<string, unknown>
   // A tab of another host's names it; this PC's tabs, and every tab of a
   // layout written before there were other hosts, carry none.
   if (host !== undefined && !HOSTED_TAB_KINDS.has(kind as string)) {
@@ -225,6 +225,7 @@ function paneProblem(pane: unknown): string | null {
     if (typeof path !== 'string' || path.trim() === '') return `expected a terminal's folder, got ${describe(path)}`
     // The host's own id of the terminal, which is looked for there at the next start.
     if (!isFiniteNumber(pterm) || !Number.isInteger(pterm) || pterm < 0) return `expected a terminal's id, got ${describe(pterm)}`
+    if (!isFiniteNumber(startedAtMs)) return `expected when a terminal started, got ${describe(startedAtMs)}`
     return null
   }
   if (kind === 'settings' || kind === 'sessions') return null

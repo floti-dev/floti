@@ -103,6 +103,9 @@ describe('finding in a terminal', () => {
     await write(term, lines.join('\r\n'))
     const find = createTerminalFind(term)
 
+    // With nothing to draw the bar, as in a child's card, the key is not its.
+    expect(find.open()).toBe(false)
+    find.subscribe(() => undefined)
     expect(find.open()).toBe(true)
     // The newest first, and it stays in front while more of it is typed.
     find.search('err')
@@ -115,6 +118,13 @@ describe('finding in a terminal', () => {
     expect(find.results().at).toBe(2)
     find.search('nowhere')
     expect(find.results().count).toBe(0)
+
+    // Closed, no match stays selected for the next Ctrl+C to copy.
+    find.search('error')
+    expect(term.hasSelection()).toBe(true)
+    find.close()
+    expect(term.hasSelection()).toBe(false)
+    find.open()
 
     await write(term, '\x1b[?1049h')
     expect(find.asked()).toBe(0)

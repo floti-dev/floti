@@ -108,9 +108,14 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   that opened it and the programs its shell runs, read from the process table
   only while a client is subscribed. The desktop lists them in the sessions
   tree and names a terminal's tab by what runs in it (`app/plainTerminals.ts`).
-  A tab is saved with the host's id of its terminal and joins it again at the
-  next start, or goes when the host no longer has it. Closing a tab ends a
-  terminal this device opened and leaves one another device did running.
+  A host that starts anew uses its ids again, so a terminal is known by its id
+  and its start together: a tab is saved with both and joins its terminal again
+  at the next start, or goes when the host no longer has it. After a reconnect
+  a shell is carried on once the host's list has it, and is lost otherwise, as
+  on a host that cannot list its terminals (`app/host/terminals.ts`). A
+  project's page has a shell this window opened for it, never another device's.
+  Closing a tab ends a terminal this device opened and leaves any other, and
+  one nobody is known to have opened, running.
   Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
   (this PC's is `local`, End when absent; a remote host's is its id, Keep when
   absent). Quitting with sessions it would end asks first: End sessions and quit, Quit and
@@ -687,7 +692,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   position means nothing to the host's next process. The desktop's terminal has
   the size it is told and no other, taken in order with the output: what fits
   its pane is only reported (`drawnAt` in the renderer's `terminal.ts`). Another
-  device's size is drawn as it is, smaller where the pane has no room, with
+  device's size is drawn as it is, smaller where the pane has no room and
+  scrolled in the pane, from its last rows, where the smallest letters are too
+  large, with
   "Fit here" to take it back (`session:takeSize`, given back when the tab
   closes).
 - One client answers a program's queries (`answerer` in `session/live.rs`), as

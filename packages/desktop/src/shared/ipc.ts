@@ -1484,8 +1484,10 @@ export interface IpcRequests {
       /**
        * A terminal that is open on the host already, whichever device opened
        * it: it is drawn here too, and none is opened. Rejects when it has ended.
+       * Known by its number and when it started, as the host lists it: a host
+       * that starts anew uses its numbers again.
        */
-      join?: number
+      join?: { id: number; startedAtMs: number | null }
     }
     response: {
       id: number

@@ -40,6 +40,9 @@ vi.mock('@xterm/xterm', () => {
     open(): void {}
     onData(): void {}
     onBinary(): void {}
+    onRender(): { dispose: () => void } {
+      return { dispose: () => undefined }
+    }
     attachCustomKeyEventHandler(): void {}
     focus(): void {}
     resize(cols: number, rows: number): void {

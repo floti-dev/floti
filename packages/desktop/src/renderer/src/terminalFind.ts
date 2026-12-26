@@ -17,7 +17,11 @@ const NOTHING_FOUND: FindResults = { at: 0, count: 0 }
  * itself, so there the bar does not open, and one that is open closes.
  */
 export interface TerminalFind {
-  /** Opens the bar, or puts the keyboard in one that is open. False where there is no history to search. */
+  /**
+   * Opens the bar, or puts the keyboard in one that is open. False where there
+   * is no history to search, and where nothing draws a bar (`subscribe`), as in
+   * a child's card, which is too small for one.
+   */
   open(): boolean
   close(): void
   /** How often the bar was asked for since it last closed: 0 while it is closed. */
@@ -47,6 +51,8 @@ export function createTerminalFind(term: Terminal): TerminalFind {
   let search: SearchAddon | null = null
   let asked = 0
   let results = NOTHING_FOUND
+  /** Whether what is selected may be a match rather than the user's own selection. */
+  let selects = false
   const changed = (): void => {
     for (const listener of [...listeners]) listener()
   }
@@ -63,6 +69,9 @@ export function createTerminalFind(term: Terminal): TerminalFind {
   }
   const clear = (): void => {
     search?.clearDecorations()
+    // A match left selected would take the next Ctrl+C for a copy.
+    if (selects) term.clearSelection()
+    selects = false
     results = NOTHING_FOUND
   }
   const close = (): void => {
@@ -76,7 +85,7 @@ export function createTerminalFind(term: Terminal): TerminalFind {
   })
   return {
     open: () => {
-      if (term.buffer.active.type === 'alternate') return false
+      if (term.buffer.active.type === 'alternate' || listeners.size === 0) return false
       asked++
       changed()
       return true
@@ -86,6 +95,7 @@ export function createTerminalFind(term: Terminal): TerminalFind {
     results: () => results,
     search: (text) => {
       if (text !== '') {
+        selects = true
         addon().findPrevious(text, MATCHES)
         return
       }
@@ -94,6 +104,7 @@ export function createTerminalFind(term: Terminal): TerminalFind {
     },
     step: (text, step) => {
       if (text === '') return
+      selects = true
       if (step === 1) addon().findNext(text, MATCHES)
       else addon().findPrevious(text, MATCHES)
     },

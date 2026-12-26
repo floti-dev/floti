@@ -573,23 +573,52 @@ export function createTerminal(
   const drawLettersAt = (size: number): void => {
     if (term.options.fontSize !== size) term.options.fontSize = size
   }
-  /** The largest letters at which the size the terminal has fits the pane. */
-  const lettersToFit = (has: Grid, fits: Grid): void => {
-    let size = Math.floor(fontSize * Math.min(1, fits.cols / has.cols, fits.rows / has.rows))
-    for (; size > SMALLEST_LETTERS; size--) {
+  /** Whether even the smallest letters leave the terminal larger than the pane, which then scrolls over it. */
+  let cut = false
+  /** Whether the pane stays at the terminal's last rows, where its prompt is, until the user scrolls it up. */
+  let atBottom = true
+  const keepBottom = (): void => {
+    if (cut && atBottom) container.scrollTop = container.scrollHeight
+  }
+  const setCut = (now: boolean): void => {
+    if (now === cut) return
+    cut = now
+    atBottom = true
+    container.style.overflow = now ? 'auto' : ''
+    if (!now) container.scrollTop = 0
+  }
+  /** What fits the pane, measured without the scrollbars a cut terminal gives it. */
+  const roomInPane = (): Grid | undefined => {
+    if (!cut) return fit?.proposeDimensions()
+    const top = container.scrollTop
+    container.style.overflow = ''
+    const room = fit?.proposeDimensions()
+    container.style.overflow = 'auto'
+    container.scrollTop = top
+    return room
+  }
+  /** Draws the size the terminal has in the largest letters that fit it in the pane; false when none do. */
+  const lettersToFit = (has: Grid, fits: Grid): boolean => {
+    const largest = Math.floor(fontSize * Math.min(1, fits.cols / has.cols, fits.rows / has.rows))
+    for (let size = Math.max(largest, SMALLEST_LETTERS); size >= SMALLEST_LETTERS; size--) {
       drawLettersAt(size)
-      const room = fit?.proposeDimensions()
-      if (room === undefined || (room.cols >= has.cols && room.rows >= has.rows)) return
+      const room = roomInPane()
+      if (room === undefined || (room.cols >= has.cols && room.rows >= has.rows)) return true
     }
-    drawLettersAt(SMALLEST_LETTERS)
+    return false
   }
   /** Settles whose size the terminal has, and how large its letters are for it. */
   const settle = (): void => {
     if (told === null || own === null) return
     const now = answering === null && !sameGrid(told, own)
     if (shown()) {
-      if (now) lettersToFit(told, own)
-      else drawLettersAt(fontSize)
+      if (now) {
+        setCut(!lettersToFit(told, own))
+        keepBottom()
+      } else {
+        setCut(false)
+        drawLettersAt(fontSize)
+      }
     }
     if (now === away) return
     away = now
@@ -617,7 +646,7 @@ export function createTerminal(
     } else {
       // Measured at the letters' own size, whatever they are drawn at.
       drawLettersAt(fontSize)
-      own = fit.proposeDimensions() ?? own
+      own = roomInPane() ?? own
     }
     if (own === null) return
     // Brought back on screen, the pane says its size again if the terminal has another.
@@ -676,6 +705,27 @@ export function createTerminal(
   const links = attachLinks(term, container, hooks.openLink)
   const programCopies =
     opts.programClipboard === true ? attachProgramClipboard(term, container, hooks.writeClipboard) : null
+
+  const drawn = term.onRender(keepBottom)
+  container.addEventListener('scroll', () => {
+    if (cut) atBottom = container.scrollHeight - container.clientHeight - container.scrollTop < 2
+  })
+  // The wheel moves a cut terminal in its pane first, and goes on to the
+  // terminal once the pane is at its end.
+  container.addEventListener(
+    'wheel',
+    (e) => {
+      if (!cut || e.ctrlKey || e.shiftKey) return
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? container.clientHeight : 1
+      const end = container.scrollHeight - container.clientHeight
+      const to = Math.min(end, Math.max(0, container.scrollTop + e.deltaY * unit))
+      if (Math.abs(to - container.scrollTop) < 1) return
+      container.scrollTop = to
+      e.preventDefault()
+      e.stopPropagation()
+    },
+    { capture: true, passive: false }
+  )
 
   // Diagnostic only: records what a wheel event actually looked like by the
   // time it reached the pane, so a "scrolling does not work" result can name
@@ -746,6 +796,7 @@ export function createTerminal(
       links.dispose()
       programCopies?.dispose()
       scrollbar.dispose()
+      drawn.dispose()
       // Disposes the loaded addons with it, webgl's GL context included.
       term.dispose()
     }

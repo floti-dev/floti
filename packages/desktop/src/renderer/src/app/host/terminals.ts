@@ -1,4 +1,4 @@
-import { HostRefusedError, type HostConnection, type HostSubscription } from '../../../../shared/host/client'
+import { HostConnectionEnded, HostRefusedError, type HostConnection, type HostSubscription } from '../../../../shared/host/client'
 import type { PlainTerminal } from '../../../../shared/host/protocol'
 import type { TerminalStreams } from '../../../../shared/host/streams'
 import type { LocalEvents } from './events'
@@ -11,11 +11,16 @@ import type { HostAdapter } from './router'
  * connection, so a page that has just loaded draws the shell's screen as it is
  * and then streams.
  *
- * A folder's own shell is the host's to find again: it reattaches every open
- * of that folder to the one shell. A terminal tab has a shell of its own, which
- * outlives a reload of the page; the shells this window's tabs had are kept in
- * its session storage, which a reload keeps, and given back to the first asks
- * for their folder, one each, before any new shell is opened.
+ * Every shell this window opens is its own: a project's page has the one this
+ * window opened for that folder, never one another device or tab has there. The
+ * shells it had are kept in its session storage, which a reload keeps, and
+ * given back to the first asks for their folder, one each, before any new shell
+ * is opened.
+ *
+ * A host numbers its terminals from the start again when it starts anew, so a
+ * terminal is known by its number and when it started together. After a
+ * reconnect nothing is typed into one, sized or closed until the host's list
+ * has said it is the same.
  */
 
 /** Where the window keeps its terminal tabs' shells across a reload: its session storage. */
@@ -38,6 +43,10 @@ interface Shell {
   id: number
   path: string
   shell: string
+  /** A terminal tab's, rather than a project's page's. */
+  separate: boolean
+  /** When it started, as its host says it; null until it has, and where it cannot. */
+  startedAtMs: number | null
 }
 
 const SHELF_KEY_VERSION = 1
@@ -54,7 +63,10 @@ function readShelf(shelf: ShellShelf | null): Shell[] {
         shell !== null &&
         typeof (shell as Shell).id === 'number' &&
         typeof (shell as Shell).path === 'string' &&
-        typeof (shell as Shell).shell === 'string'
+        typeof (shell as Shell).shell === 'string' &&
+        typeof (shell as Shell).separate === 'boolean' &&
+        // One whose start was never known could be any shell with its number.
+        typeof (shell as Shell).startedAtMs === 'number'
     )
   } catch {
     return []
@@ -62,6 +74,15 @@ function readShelf(shelf: ShellShelf | null): Shell[] {
 }
 
 const samePath = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+/**
+ * Whether `now`, which a host lists after the window connected to it again, is
+ * the shell this window had under that number. A host lists no start only for
+ * one that ran on in a session keeper older than it, through its own start.
+ */
+const ranOn = (shell: Shell, now: PlainTerminal | undefined): boolean =>
+  now !== undefined &&
+  (now.startedAtMs === null ? samePath(now.folder, shell.path) : now.startedAtMs === shell.startedAtMs)
 
 /** The plain terminals open on one host, whichever device opened them. */
 export interface HostTerminals {
@@ -84,33 +105,37 @@ export type TerminalsAdapter = HostAdapter & {
 
 export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAdapter {
   const { link, streams } = deps
-  /** The shells this page shows, by id; `separate` ones are terminal tabs'. */
-  const open = new Map<number, Shell & { separate: boolean }>()
-  /** Terminal tabs' shells the last page had and this one has not asked for yet. */
+  /** The shells this page shows, by id. */
+  const open = new Map<number, Shell>()
+  /** The shells of the connection before, until this one's host has said which it still has. */
+  const unproven = new Map<number, Shell>()
+  /** The shells the last page had and this one has not asked for yet. */
   let waiting = readShelf(deps.shelf)
   let subscription: HostSubscription | null = null
-  /** Shells asked for while the host refused the window, each waiting for the next connection. */
-  let refusedWaiters: Array<(connection: HostConnection) => void> = []
+  /** Shells asked for while there was no host to ask, each waiting for the next connection. */
+  let hostWaiters: Array<(connection: HostConnection) => void> = []
 
   /**
    * The connection to open a shell on. While the host refuses this window's
    * protocol (a protocol-1.x host before Restart host to update replaces it),
    * a tab's shell waits for the host that connects next rather than failing:
    * the tab mounted once, and its shell is opened, or the folder's shell the
-   * keeper kept running is reattached, when the carried host connects.
+   * keeper kept running is joined, when the carried host connects. A tab
+   * (`waits`) waits the same way for a host that is not connected yet.
    */
-  const reached = (): Promise<HostConnection> =>
+  const reached = (waits: boolean): Promise<HostConnection> =>
     link.connection().catch((error: unknown) => {
-      if (!(error instanceof HostRefusedError)) throw error
+      if (!waits && !(error instanceof HostRefusedError)) throw error
+      const connection = deps.current()
+      if (connection !== null) return connection
       return new Promise<HostConnection>((resolve) => {
-        refusedWaiters.push(resolve)
+        hostWaiters.push(resolve)
       })
     })
 
   const keep = (): void => {
     if (deps.shelf === null) return
-    const separate = [...open.values()].filter((shell) => shell.separate)
-    const shells = [...separate, ...waiting].map(({ id, path, shell }) => ({ id, path, shell }))
+    const shells = [...open.values(), ...waiting]
     deps.shelf.write(JSON.stringify({ version: SHELF_KEY_VERSION, shells }))
   }
 
@@ -135,22 +160,25 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     listWaiters = []
     for (const resolve of waiters) resolve()
   }
-  let listSilent = false
+  /** Whether the host connected now has said what is open on it, or that it cannot. */
+  let listSaid = false
   const heardList = (): Promise<void> =>
-    listed.open !== null || listSilent ? Promise.resolve() : new Promise((resolve) => listWaiters.push(resolve))
+    listSaid ? Promise.resolve() : new Promise((resolve) => listWaiters.push(resolve))
 
   /** The terminals whose size the user took back here from another device, by the connection that asked. */
   const taken = new Map<number, HostConnection>()
 
-  const carry = (shell: Shell & { separate: boolean }): void => {
+  const carry = (shell: Shell): void => {
     open.set(shell.id, shell)
     list({ here: new Set(open.keys()) })
-    if (shell.separate) keep()
+    keep()
     streams.open('pterm:data', shell.id)
   }
 
   const drop = (id: number): void => {
     open.delete(id)
+    unproven.delete(id)
+    keep()
     taken.delete(id)
     list({ here: new Set(open.keys()) })
     sizes.delete(id)
@@ -160,54 +188,93 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
   const failed = (channel: string) => (error: unknown) =>
     deps.log(`host: ${channel} was not taken (${(error as Error).message})`)
 
+  const lose = (id: number): void => {
+    drop(id)
+    deps.events.tell('pterm:exit', { id, exitCode: null, lost: true })
+  }
+
+  /**
+   * Carries each shell of the connection before that the host still has, drawn
+   * from its redraw, and says the others are lost. A host that cannot list its
+   * terminals cannot say that a number is still the same shell.
+   */
+  const prove = (terminals: readonly PlainTerminal[] | null, connection: HostConnection): void => {
+    const shells = [...unproven.values()]
+    unproven.clear()
+    for (const shell of shells) {
+      const { id } = shell
+      if (!ranOn(shell, terminals?.find((terminal) => terminal.id === id))) {
+        lose(id)
+        continue
+      }
+      streams.open('pterm:data', id)
+      const size = sizes.get(id)
+      if (size !== undefined) connection.request('pterm:resize', { id, ...size }).catch(failed('pterm:resize'))
+    }
+  }
+
+  /** Keeps when each shell opened on this connection started, from the first list that says it. */
+  const learnStarts = (terminals: readonly PlainTerminal[]): void => {
+    let learnt = false
+    for (const { id, startedAtMs } of terminals) {
+      const shell = open.get(id)
+      if (shell === undefined || shell.startedAtMs !== null || startedAtMs === null) continue
+      open.set(id, { ...shell, startedAtMs })
+      learnt = true
+    }
+    if (learnt) keep()
+  }
+
   link.onConnected((connection) => {
     listing?.unsubscribe()
-    listSilent = false
+    listSaid = false
+    for (const shell of open.values()) {
+      streams.close('pterm:data', shell.id)
+      unproven.set(shell.id, shell)
+    }
     const { device } = connection.welcome
     const heard = (terminals: readonly PlainTerminal[]): void => {
+      prove(terminals, connection)
+      learnStarts(terminals)
       list({ open: terminals, device: device ?? null })
+      listSaid = true
       listHeard()
     }
     listing = connection.subscribe('pterm:list', {
       snapshot: heard,
       event: heard,
       error: (error) => {
-        listSilent = true
+        // The next connection's host is asked again.
+        if (error instanceof HostConnectionEnded) return
+        prove(null, connection)
+        list({ open: null })
+        listSaid = true
         listHeard()
         deps.log(`host: pterm:list ended (${error.message})`)
       }
     })
     subscription?.unsubscribe()
-    // Each shell is carried afresh on this connection, drawn from the host's redraw.
-    for (const id of open.keys()) {
-      streams.close('pterm:data', id)
-      streams.open('pterm:data', id)
-      const size = sizes.get(id)
-      if (size !== undefined) connection.request('pterm:resize', { id, ...size }).catch(failed('pterm:resize'))
-    }
     subscription = connection.subscribe('pterm:exit', {
       event: ({ id, exitCode }) => {
         if (waiting.some((shell) => shell.id === id)) {
           waiting = waiting.filter((shell) => shell.id !== id)
           keep()
         }
-        if (!open.has(id)) return
-        const separate = open.get(id)?.separate === true
+        if (!open.has(id) || unproven.has(id)) return
         drop(id)
-        if (separate) keep()
         deps.events.tell('pterm:exit', { id, exitCode })
       },
       error: (error) => deps.log(`host: pterm:exit ended (${error.message})`)
     })
-    const waiters = refusedWaiters
-    refusedWaiters = []
+    const waiters = hostWaiters
+    hostWaiters = []
     for (const resolve of waiters) resolve(connection)
   })
 
   // A host that went without a stop or a quit leaves its shells running in its
   // session keeper: each keeps its screen, takes no input while there is no
   // stream, and is carried again from the next host's redraw once the window
-  // reconnects (above). One the next host does not have is lost (`streamClosed`).
+  // reconnects and that host lists it (`prove`). One it does not is lost.
 
   /**
    * The host closed a shell's stream. With a reason, it would not carry it: the
@@ -217,11 +284,26 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
    */
   const streamClosed = (id: number, reason: string | null, connectionEnded: boolean): void => {
     if (connectionEnded || reason === null || !open.has(id)) return
-    const separate = open.get(id)?.separate === true
-    drop(id)
-    if (separate) keep()
-    deps.events.tell('pterm:exit', { id, exitCode: null, lost: true })
+    lose(id)
   }
+
+  /** A shell the last page had for `path` that the host still has, taken for this ask. */
+  const keptFor = async (path: string, separate: boolean): Promise<Shell | undefined> => {
+    const match = (): Shell | undefined =>
+      waiting.find((shell) => shell.separate === separate && samePath(shell.path, path))
+    if (match() === undefined) return undefined
+    await heardList()
+    waiting = waiting.filter(({ id, startedAtMs }) =>
+      listed.open?.some((terminal) => terminal.id === id && terminal.startedAtMs === startedAtMs)
+    )
+    const kept = match()
+    waiting = waiting.filter((shell) => shell !== kept)
+    return kept
+  }
+
+  /** The shell this window has open for the folder's own page. */
+  const ownOf = (path: string): Shell | undefined =>
+    [...open.values()].find((shell) => !shell.separate && shell.path === path)
 
   return {
     streamClosed,
@@ -235,44 +317,59 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
         const separate = request.separate === true
         // Every shell's stream is opened on the window's connection, so that is
         // reached before a kept shell is taken: two asks then take two shells.
-        const connection = await reached()
-        const { join } = request
+        const connection = await reached(separate)
+        const { path, join } = request
         if (join !== undefined) {
           await heardList()
-          const there = listed.open?.find((terminal) => terminal.id === join)
-          if (listed.open !== null && there === undefined) throw new Error('That terminal has ended.')
-          waiting = waiting.filter((shell) => shell.id !== join)
-          const shell = there?.shell ?? ''
-          carry({ id: join, path: request.path, shell, separate: true })
-          return { id: join, shell, requested: null, problem: null }
+          const there = listed.open?.find(
+            (terminal) => terminal.id === join.id && terminal.startedAtMs === join.startedAtMs
+          )
+          if (there === undefined) throw new Error('That terminal has ended.')
+          const { id, shell, startedAtMs } = there
+          waiting = waiting.filter((each) => each.id !== id)
+          carry({ id, path, shell, separate: true, startedAtMs })
+          return { id, shell, requested: null, problem: null }
         }
-        const kept = separate ? waiting.find((shell) => samePath(shell.path, request.path)) : undefined
+        if (!separate) {
+          if (unproven.size > 0) await heardList()
+          const own = ownOf(path)
+          if (own !== undefined) return { id: own.id, shell: own.shell, requested: null, problem: null }
+        }
+        const kept = await keptFor(path, separate)
         if (kept !== undefined) {
-          waiting = waiting.filter((shell) => shell !== kept)
-          carry({ ...kept, separate })
+          carry(kept)
           return { id: kept.id, shell: kept.shell, requested: null, problem: null }
         }
-        const asked = { path: request.path, cols: request.cols, rows: request.rows, shell: request.shell ?? null }
-        let opened = await connection.request('pterm:open', { ...asked, separate })
-        // A folder's own shell that a tab here has joined stays that tab's: one terminal is drawn in one place.
-        if (!separate && open.get(opened.id)?.separate === true) {
-          opened = await connection.request('pterm:open', { ...asked, separate: true })
-        }
-        carry({ id: opened.id, path: request.path, shell: opened.shell, separate })
+        // Always one of this window's own: asked for the folder's, a host answers
+        // whichever shell is open there, a phone's as well.
+        const opened = await connection.request('pterm:open', {
+          path,
+          cols: request.cols,
+          rows: request.rows,
+          shell: request.shell ?? null,
+          separate: true
+        })
+        carry({ id: opened.id, path, shell: opened.shell, separate, startedAtMs: null })
+        // Its host may have listed it before it answered.
+        if (listSaid) learnStarts(listed.open ?? [])
         return opened
       },
       'pterm:close': async ({ id, keep: leave }) => {
         const shell = open.get(id)
         if (shell === undefined) return
         const sized = taken.get(id)
+        const doubted = unproven.has(id)
         drop(id)
-        if (shell.separate) keep()
         if (leave === true) {
           // The size asked for here goes back with the tab: nothing here draws it any more.
           if (sized !== undefined && sized === deps.current()) {
             await sized.request('pterm:giveSize', { id }).catch(failed('pterm:giveSize'))
           }
           return
+        }
+        if (doubted) {
+          await heardList()
+          if (!ranOn(shell, listed.open?.find((terminal) => terminal.id === id))) return
         }
         await deps
           .current()
@@ -287,6 +384,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
       'pterm:resize': ({ id, cols, rows }) => {
         if (!open.has(id)) return
         sizes.set(id, { cols, rows })
+        if (unproven.has(id)) return
         deps
           .current()
           ?.request('pterm:resize', { id, cols, rows })
@@ -296,6 +394,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
         const connection = deps.current()
         if (connection === null || !open.has(id)) return
         sizes.set(id, { cols, rows })
+        if (unproven.has(id)) return
         taken.set(id, connection)
         connection.request('pterm:takeSize', { id, cols, rows }).catch(failed('pterm:takeSize'))
       }

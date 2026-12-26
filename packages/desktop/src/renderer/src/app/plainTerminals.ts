@@ -1,5 +1,5 @@
 import type { PaneLayout, TerminalRef } from '@floti/core/types'
-import { LOCAL_HOST_KEY } from '@floti/core/types'
+import { LOCAL_HOST_KEY, mapTerminals, paneId } from '@floti/core/types'
 import type { MenuEntry, TreeSession } from '@floti/ui'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
@@ -46,32 +46,65 @@ export function terminalName(terminal: PlainTerminal | undefined, folder: string
   return program === undefined ? folder : withoutExe(program)
 }
 
+/**
+ * Whether `ref` names `terminal`: its number and its start both, as a host that
+ * starts anew uses its numbers again. A start the host does not list is one
+ * the tab does not have either.
+ */
+const names = (ref: TerminalRef, terminal: PlainTerminal): boolean =>
+  ref.pterm === terminal.id && (ref.startedAtMs ?? null) === terminal.startedAtMs
+
+/** Whether a tab shows `terminal`: it names it, or has it drawn here while its start is not known to both. */
+const shows = (ref: TerminalRef, terminal: PlainTerminal, there: HostTerminals): boolean =>
+  names(ref, terminal) ||
+  (ref.pterm === terminal.id &&
+    (ref.startedAtMs === undefined || terminal.startedAtMs === null) &&
+    there.here.has(terminal.id))
+
 /** The terminal a tab shows, as its host lists it. */
-export const terminalOfTab = (
+export function terminalOfTab(
   ref: TerminalRef,
   all: ReadonlyMap<string, HostTerminals>
-): PlainTerminal | undefined =>
-  all.get(ref.host ?? LOCAL_HOST_KEY)?.open?.find((terminal) => terminal.id === ref.pterm)
-
-/** Whether another device opened `terminal`, which closing its tab here then leaves running. */
-export function openedElsewhere(terminal: PlainTerminal | undefined, device: string | null): boolean {
-  const by = terminal?.openedBy ?? null
-  return by !== null && (by.phone || (device !== null && by.fingerprint !== device))
+): PlainTerminal | undefined {
+  const there = all.get(ref.host ?? LOCAL_HOST_KEY)
+  return there?.open?.find((terminal) => shows(ref, terminal, there))
 }
 
-const sameFolder = (a: string, b: string, host: string): boolean =>
-  host === LOCAL_HOST_KEY ? a.toLowerCase() === b.toLowerCase() : a === b
+/**
+ * The layout with when each tab's terminal started, as its host lists it, for
+ * the tabs whose shell runs here (`runs`): only those are known to be the
+ * terminal that has their number now.
+ */
+export const learnStarts = (
+  layout: PaneLayout,
+  all: ReadonlyMap<string, HostTerminals>,
+  runs: (ref: TerminalRef) => boolean
+): PaneLayout =>
+  mapTerminals(layout, (ref) => {
+    const startedAtMs =
+      all.get(ref.host ?? LOCAL_HOST_KEY)?.open?.find((terminal) => terminal.id === ref.pterm)?.startedAtMs ?? null
+    return startedAtMs === null || startedAtMs === ref.startedAtMs || !runs(ref) ? ref : { ...ref, startedAtMs }
+  })
+
+/**
+ * Whether `terminal` is this device's own, which closing its tab here ends: its
+ * host says this device opened it, or, where the host cannot say who did, this
+ * window did (`byWindow`). Any other is left running.
+ */
+export function openedHere(terminal: PlainTerminal | undefined, device: string | null, byWindow: boolean): boolean {
+  const by = terminal?.openedBy ?? null
+  if (by === null) return byWindow
+  return !by.phone && (device === null ? byWindow : by.fingerprint === device)
+}
 
 /**
  * Whether a terminal tab that is not drawn yet, as after a restart, still has
- * its terminal: true until its host has said what is open there. The folder is
- * compared too, as a host that starts anew numbers its terminals from the start.
+ * its terminal: true until its host has said what is open there.
  */
 export function hasTerminal(ref: TerminalRef, all: ReadonlyMap<string, HostTerminals>): boolean {
   if (ref.pterm === undefined) return true
-  const host = ref.host ?? LOCAL_HOST_KEY
-  const there = all.get(host)?.open ?? null
-  return there === null || there.some((each) => each.id === ref.pterm && sameFolder(each.folder, ref.path, host))
+  const there = all.get(ref.host ?? LOCAL_HOST_KEY)?.open ?? null
+  return there === null || there.some((each) => names(ref, each))
 }
 
 /** The terminal tabs of a layout. */
@@ -80,6 +113,9 @@ export const terminalTabs = (layout: PaneLayout): TerminalRef[] =>
 
 /** A terminal with no tab here, as the tree names its row. */
 const ROW = 'pterm:'
+/** The terminal tab a tree row stands for, or undefined for any other row. */
+export const tabOfRow = (id: string, tabs: readonly TerminalRef[]): TerminalRef | undefined =>
+  tabs.find((ref) => paneId(ref) === id)
 /** The host's id of the terminal a tree row stands for, or null for any other row. */
 export const terminalOfRow = (id: string): number | null => (id.startsWith(ROW) ? Number(id.slice(ROW.length)) : null)
 
@@ -94,10 +130,11 @@ export function terminalRows(
   view: { folderName: (path: string) => string; shown: (tab: string) => TreeSession['shown'] }
 ): Array<{ folder: string; row: TreeSession }> {
   return (terminals?.open ?? []).flatMap((terminal) => {
-    const tab = tabs.find((ref) => ref.pterm === terminal.id)
-    if (tab === undefined && terminals?.here.has(terminal.id) === true) return []
-    const id = tab === undefined ? `${ROW}${String(terminal.id)}` : `terminal:${String(tab.id)}`
-    const from = openedElsewhere(terminal, terminals?.device ?? null) ? (terminal.openedBy?.name ?? '') : ''
+    const tab = tabs.find((ref) => terminals !== undefined && shows(ref, terminal, terminals))
+    const drawn = terminals?.here.has(terminal.id) === true
+    if (tab === undefined && drawn) return []
+    const id = tab === undefined ? `${ROW}${String(terminal.id)}` : paneId(tab)
+    const from = openedHere(terminal, terminals?.device ?? null, drawn) ? '' : (terminal.openedBy?.name ?? '')
     return [
       {
         folder: terminal.folder,

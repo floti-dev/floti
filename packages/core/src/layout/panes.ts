@@ -99,14 +99,17 @@ export interface AgentDraftRef {
 /**
  * A terminal tab: a plain shell in `path`, on the host by its id in the
  * `hosts` setting, absent for this PC's. `pterm` is the host's own id of the
- * terminal it shows, absent until it has one. Written down once it has: a host
- * that kept it running shows it in its tab again at the next start.
+ * terminal it shows, absent until it has one, and `startedAtMs` when that
+ * started, absent until the host has said it. The two together name a terminal:
+ * a host that starts anew uses its ids again. Written down once it has both: a
+ * host that kept it running shows it in its tab again at the next start.
  */
 export interface TerminalRef {
   kind: 'terminal'
   id: number
   path: string
   pterm?: number
+  startedAtMs?: number
   host?: string
 }
 
@@ -297,26 +300,33 @@ function hostlessPaneId(ref: PaneRef): string {
 export function isPersistable(ref: PaneRef): ref is SavedPane {
   return (
     ref.kind !== 'browser' &&
-    !(ref.kind === 'terminal' && ref.pterm === undefined) &&
+    !(ref.kind === 'terminal' && (ref.pterm === undefined || ref.startedAtMs === undefined)) &&
     ref.kind !== 'restore' &&
     ref.kind !== 'agent-draft' &&
     ref.kind !== 'conversation'
   )
 }
 
-/** The layout with terminal tab `id` showing the host's terminal `pterm`. */
-export function showTerminal(layout: PaneLayout, id: number, pterm: number): PaneLayout {
-  const shows = (ref: PaneRef): boolean => ref.kind === 'terminal' && ref.id === id && ref.pterm !== pterm
-  if (!layout.groups.some((group) => group.tabs.some(shows))) return layout
-  return {
-    ...layout,
-    groups: layout.groups.map((group) =>
-      group.tabs.some(shows)
-        ? { ...group, tabs: group.tabs.map((ref) => (shows(ref) ? ({ ...ref, pterm } as TerminalRef) : ref)) }
-        : group
-    )
-  }
+/** The layout with each terminal tab as `change` gives it, the same layout when it changes none. */
+export function mapTerminals(layout: PaneLayout, change: (ref: TerminalRef) => TerminalRef): PaneLayout {
+  let changed = false
+  const groups = layout.groups.map((group) => {
+    const tabs = group.tabs.map((ref) => (ref.kind === 'terminal' ? change(ref) : ref))
+    if (tabs.every((ref, at) => ref === group.tabs[at])) return group
+    changed = true
+    return { ...group, tabs }
+  })
+  return changed ? { ...layout, groups } : layout
 }
+
+/** The layout with terminal tab `id` showing the host's terminal `pterm`. */
+export const showTerminal = (layout: PaneLayout, id: number, pterm: number): PaneLayout =>
+  mapTerminals(layout, (ref) => {
+    if (ref.id !== id || ref.pterm === pterm) return ref
+    // Another terminal, whose start its host has yet to say.
+    const { startedAtMs: _, ...tab } = ref
+    return { ...tab, pterm }
+  })
 
 /** The tab in front of a group: its `activeId`, or the last tab if that is gone. */
 export function activeRef(group: PaneGroup): PaneRef | null {

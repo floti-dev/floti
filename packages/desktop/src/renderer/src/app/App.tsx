@@ -315,10 +315,13 @@ import { localHostNotice, useLocalHostUsable } from "./host/localHostUsable";
 import { useForwardedPorts } from "./useForwardedPorts";
 import { LOCAL_HOST_NAME } from "./host/sessions";
 import { ProjectColumn } from "./ProjectColumn";
+import type { PlainTerminal } from "../../../shared/host/protocol";
 import {
   END_TERMINAL,
   hasTerminal,
-  openedElsewhere,
+  learnStarts,
+  openedHere,
+  tabOfRow,
   terminalName,
   terminalOfRow,
   terminalOfTab,
@@ -328,7 +331,8 @@ import {
 } from "./plainTerminals";
 import {
   disposeShell,
-  getShell,
+  holdsShell,
+  openedByWindow,
   shellRuns,
   terminalShellKey,
 } from "./pterms";
@@ -1284,11 +1288,12 @@ export function App(): JSX.Element {
             : pluginsOn(host).get(plugin)?.tabs[tab] !== undefined,
       });
       if (remote !== undefined) return remote;
-      // One drawn here stays, ended or not; one from the last run is there
+      // One drawn here stays, ended or not, and while a new shell opens in
+      // place of a lost one; one from the last run is there
       // while its host still has its terminal.
       if (ref.kind === "terminal")
         return (
-          getShell(terminalShellKey(ref.id), hostOf(ref)) !== undefined ||
+          holdsShell(terminalShellKey(ref.id), hostOf(ref)) ||
           (hasTerminal(ref, plainTerminals) &&
             (!settingsLoaded ||
               hostOf(ref) === LOCAL_HOST_KEY ||
@@ -2099,7 +2104,7 @@ export function App(): JSX.Element {
    * A terminal tab in `path`: a plain shell, no `claude`. It lands where a
    * launched session would - the focused pane, the pane beside it, or `into`.
    * The id is this window's; the shell is opened when the tab first draws, or
-   * joined where `pterm` names one that is open on the host already.
+   * joined where `terminal` names one that is open on the host already.
    */
   const nextTerminalId = useRef(1);
   const terminalOpened = useCallback(
@@ -2107,13 +2112,21 @@ export function App(): JSX.Element {
       commit((current) => showTerminal(current, id, pterm)),
     [commit],
   );
+  // What a tab is saved by, once its host has listed the terminal it shows.
+  useEffect(() => {
+    commit((current) =>
+      learnStarts(current, plainTerminals, (ref) =>
+        shellRuns(terminalShellKey(ref.id), hostOf(ref)),
+      ),
+    );
+  }, [commit, open, plainTerminals]);
   const openTerminal = useCallback(
     (
       path: string,
       beside = false,
       into?: number,
       host: string = LOCAL_HOST_KEY,
-      pterm?: number,
+      terminal?: Pick<PlainTerminal, "id" | "startedAtMs">,
     ) => {
       // Tabs the last run left have ids of its own.
       const id = Math.max(
@@ -2125,7 +2138,10 @@ export function App(): JSX.Element {
         kind: "terminal",
         id,
         path,
-        ...(pterm === undefined ? {} : { pterm }),
+        ...(terminal === undefined ? {} : { pterm: terminal.id }),
+        ...(terminal?.startedAtMs == null
+          ? {}
+          : { startedAtMs: terminal.startedAtMs }),
         ...(host === LOCAL_HOST_KEY ? {} : { host }),
       };
       commit((current) =>
@@ -2970,12 +2986,13 @@ export function App(): JSX.Element {
       ) ?? null,
     [open],
   );
-  /** Whether another device opened the terminal a tab shows. */
+  /** Whether the terminal a tab shows is not this device's own: closing the tab leaves it running. */
   const isElsewhere = useCallback(
     (ref: TerminalRef): boolean =>
-      openedElsewhere(
+      !openedHere(
         terminalOfTab(ref, plainTerminals),
         plainTerminals.get(hostOf(ref))?.device ?? null,
+        openedByWindow(terminalShellKey(ref.id), hostOf(ref)),
       ),
     [plainTerminals],
   );
@@ -4498,7 +4515,7 @@ export function App(): JSX.Element {
   /** A plain terminal's row, pressed: its tab comes forward, or one opens here for it. False for any other row. */
   const openTreeTerminal = useCallback(
     (host: string, id: string): boolean => {
-      if (id.startsWith("terminal:")) {
+      if (tabOfRow(id, terminalTabs(open)) !== undefined) {
         focusTab(id);
         return true;
       }
@@ -4508,10 +4525,10 @@ export function App(): JSX.Element {
         .get(host)
         ?.open?.find((each) => each.id === pterm);
       if (there !== undefined)
-        openTerminal(there.folder, false, undefined, host, pterm);
+        openTerminal(there.folder, false, undefined, host, there);
       return true;
     },
-    [focusTab, openTerminal, plainTerminals],
+    [open, focusTab, openTerminal, plainTerminals],
   );
   const openTreeSession = useCallback(
     (id: string) => {
@@ -6441,6 +6458,7 @@ export function App(): JSX.Element {
                   id={ref.id}
                   path={ref.path}
                   pterm={ref.pterm}
+                  startedAtMs={ref.startedAtMs}
                   onOpened={terminalOpened}
                   active={isFront}
                   windowsBuild={
@@ -6451,6 +6469,7 @@ export function App(): JSX.Element {
                   {...(hostOf(ref) === LOCAL_HOST_KEY
                     ? {}
                     : { host: hostOf(ref), hostName: hostName(hostOf(ref)) })}
+                  hostLost={hostAway(hostOf(ref)) ?? undefined}
                 />
               </div>
             );

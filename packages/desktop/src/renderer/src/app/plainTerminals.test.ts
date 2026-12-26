@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { TerminalRef } from '@floti/core/types'
+import { paneId, type PaneLayout, type TerminalRef } from '@floti/core/types'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
-import { hasTerminal, openedElsewhere, terminalName, terminalOfRow, terminalRows } from './plainTerminals'
+import { hasTerminal, learnStarts, openedHere, tabOfRow, terminalName, terminalOfRow, terminalOfTab, terminalRows } from './plainTerminals'
 
 const terminal = (fields: Partial<PlainTerminal> = {}): PlainTerminal => ({
   id: 3,
@@ -16,7 +16,7 @@ const terminal = (fields: Partial<PlainTerminal> = {}): PlainTerminal => ({
 })
 const phone = { fingerprint: 'phone', name: 'Pixel', phone: true }
 const on = (open: PlainTerminal[] | null, here: number[] = []): HostTerminals => ({ open, here: new Set(here), device: 'mine' })
-const tab: TerminalRef = { kind: 'terminal', id: 1, path: 'C:\\work\\alpha', pterm: 3 }
+const tab: TerminalRef = { kind: 'terminal', id: 1, path: 'C:\\work\\alpha', pterm: 3, startedAtMs: 1 }
 
 describe('what a terminal is called', () => {
   it.each<[string, Partial<PlainTerminal>, string]>([
@@ -44,6 +44,19 @@ describe('the terminals in the sessions tree', () => {
     expect(terminalOfRow('pterm:4')).toBe(4)
     expect(terminalOfRow('terminal:1')).toBeNull()
   })
+
+  it('stand for the tab on their own host, which a press finds', () => {
+    const remote: TerminalRef = { ...tab, id: 8, host: 'h-build' }
+    const rows = terminalRows(on([terminal()], [3]), [remote], { ...view, shown: (id) => (id === paneId(remote) ? 'focused' : null) })
+    expect(rows.map(({ row }) => [row.id, row.shown])).toEqual([[paneId(remote), 'focused']])
+    expect(tabOfRow(rows[0]!.row.id, [tab, remote])).toBe(remote)
+    expect(tabOfRow('pterm:4', [tab, remote])).toBeUndefined()
+  })
+
+  it('are never taken for a tab’s that had their number before the host started anew', () => {
+    const rows = terminalRows(on([terminal({ startedAtMs: 9 })]), [tab], view)
+    expect(rows.map(({ row }) => row.id)).toEqual(['pterm:3'])
+  })
 })
 
 it('a saved tab keeps its place until its host says its terminal is not there', () => {
@@ -51,12 +64,32 @@ it('a saved tab keeps its place until its host says its terminal is not there', 
   expect(has(on(null))).toBe(true)
   expect(has(on([terminal()]))).toBe(true)
   expect(has(on([]))).toBe(false)
-  expect(has(on([terminal({ folder: 'C:\\work\\beta' })]))).toBe(false)
+  // The same number in the same folder, from after the host started anew or with no start to tell by.
+  expect(has(on([terminal({ startedAtMs: 9 })]))).toBe(false)
+  expect(has(on([terminal({ startedAtMs: null })]))).toBe(false)
+})
+
+it('a tab learns when its terminal started once its shell runs here, and is known by it from then on', () => {
+  const { startedAtMs: _, ...fresh } = tab
+  const layout: PaneLayout = { root: { group: 1 }, groups: [{ id: 1, tabs: [fresh], activeId: null }], focused: 1, nextId: 2, families: {} }
+  const all = new Map([['local', on([terminal({ startedAtMs: 9 })], [3])]])
+  expect(learnStarts(layout, all, () => false)).toBe(layout)
+  const learnt = learnStarts(layout, all, () => true)
+  expect(learnt.groups[0]?.tabs).toEqual([{ ...fresh, startedAtMs: 9 }])
+  expect(learnStarts(learnt, all, () => true)).toBe(learnt)
+  expect(terminalOfTab(fresh, all)?.id).toBe(3)
+  expect(terminalOfTab(tab, all)).toBeUndefined()
 })
 
 it('closing a tab ends what this device opened, and leaves what another did', () => {
-  expect(openedElsewhere(terminal(), 'mine')).toBe(false)
-  expect(openedElsewhere(terminal({ openedBy: phone }), 'mine')).toBe(true)
-  expect(openedElsewhere(terminal({ openedBy: null }), 'mine')).toBe(false)
-  expect(openedElsewhere(terminal({ openedBy: { ...phone, phone: false } }), 'mine')).toBe(true)
+  expect(openedHere(terminal(), 'mine', false)).toBe(true)
+  expect(openedHere(terminal({ openedBy: phone }), 'mine', true)).toBe(false)
+  expect(openedHere(terminal({ openedBy: { ...phone, phone: false } }), 'mine', true)).toBe(false)
+})
+
+it('closing a tab whose terminal nobody is known to have opened ends it only when this window did', () => {
+  expect(openedHere(terminal({ openedBy: null }), 'mine', false)).toBe(false)
+  expect(openedHere(undefined, 'mine', false)).toBe(false)
+  expect(openedHere(terminal(), null, false)).toBe(false)
+  expect(openedHere(terminal({ openedBy: null }), 'mine', true)).toBe(true)
 })

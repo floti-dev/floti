@@ -565,6 +565,38 @@ describe('fitting a terminal to its pane', () => {
       expect(h.onResize).toHaveBeenCalledTimes(1)
     })
 
+    it('keeps the bottom of a screen too tall for the smallest letters in view, and scrolls the pane to the rest', () => {
+      const { box, host } = shown()
+      let at = 0
+      Object.defineProperties(box, {
+        clientHeight: { value: 350 },
+        scrollHeight: { value: 625 },
+        scrollTop: { get: () => at, set: (to: number) => (at = Math.min(to, 625 - 350)) }
+      })
+      const wheel = (deltaY: number) => {
+        const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true })
+        host.term.element!.querySelector('.xterm-screen')!.dispatchEvent(event)
+        box.dispatchEvent(new Event('scroll'))
+        return event.defaultPrevented
+      }
+      // 100 rows of 6.25px, in 350px.
+      host.drawnAt(told(45, 100))
+      expect(host.term.options.fontSize).toBe(5)
+      expect([box.style.overflow, at]).toEqual(['auto', 275])
+
+      expect(wheel(-200)).toBe(true)
+      expect(at).toBe(75)
+      latest().draw(625)
+      expect(at).toBe(75)
+      // At the pane's end the wheel is the terminal's.
+      expect(wheel(400)).toBe(true)
+      expect(wheel(100)).toBe(false)
+      expect(at).toBe(275)
+
+      host.drawnAt(told(100, 20))
+      expect(box.style.overflow).toBe('')
+    })
+
     it('keeps its letters where the other device’s size fits the pane as it is', () => {
       const { host } = shown()
       host.drawnAt(told(45, 20))

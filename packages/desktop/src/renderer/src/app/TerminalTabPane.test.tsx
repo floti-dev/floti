@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bridge, tellGrid } from './bridge.testkit'
+import { bridge, remoteBridge, tellGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, Terminal } from './terminal.testkit'
 import { findInFocusedTerminal } from '../terminal'
 import { TerminalTabPane } from './TerminalTabPane'
@@ -42,11 +42,36 @@ afterEach(async () => {
 
 describe('TerminalTabPane', () => {
   it('joins the terminal it names, and tells which it shows', async () => {
-    bridge.answer('pterm:open', ({ join }) => ({ id: join ?? 0, shell: 'bash', requested: null, problem: null }))
+    bridge.answer('pterm:open', ({ join }) => ({ id: join?.id ?? 0, shell: 'bash', requested: null, problem: null }))
     const opened = vi.fn()
-    render(<TerminalTabPane id={1} path={ALPHA} pterm={7} onOpened={opened} active windowsBuild={null} />)
+    render(<TerminalTabPane id={1} path={ALPHA} pterm={7} startedAtMs={5} onOpened={opened} active windowsBuild={null} />)
     await waitFor(() => expect(opened).toHaveBeenCalledWith(1, 7))
-    expect(bridge.invoked('pterm:open')).toEqual([expect.objectContaining({ join: 7, separate: true })])
+    expect(bridge.invoked('pterm:open')).toEqual([expect.objectContaining({ join: { id: 7, startedAtMs: 5 }, separate: true })])
+  })
+
+  it('waits for its host under the banner a session has, with input off, and shows its terminal once the host comes', async () => {
+    let come: () => void = () => undefined
+    remoteBridge('h-build').answer(
+      'pterm:open',
+      ({ join }) =>
+        new Promise((resolve) => (come = () => resolve({ id: join?.id ?? 0, shell: 'bash', requested: null, problem: null })))
+    )
+    remoteBridge('h-build').answer('pterm:close', () => undefined)
+    const hostLost = { hostName: 'Build box', lastLine: null, tryLine: 'ssh build floti connect', onReconnect: vi.fn() }
+    const pane = (away: boolean) => (
+      <TerminalTabPane id={1} path="/a" pterm={7} startedAtMs={5} active windowsBuild={null} host="h-build" hostName="Build box" hostLost={away ? hostLost : undefined} />
+    )
+    const { container, rerender } = render(pane(true))
+    expect(screen.getByRole('status').textContent).toContain('Lost the connection to Build box.')
+    expect(container.querySelector('[data-terminal-waiting]')).not.toBeNull()
+
+    await act(async () => come())
+    const term = () => getShell(terminalShellKey(1), 'h-build')!.term as unknown as Terminal
+    await waitFor(() => expect(term().options.disableStdin).toBe(true))
+    rerender(pane(false))
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(term().options.disableStdin).toBe(false)
+    await disposeShell(terminalShellKey(1), 'h-build', true)
   })
 
   it('says when another device has its size, and takes it back on Fit here', async () => {
