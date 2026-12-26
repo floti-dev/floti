@@ -1,0 +1,8 @@
+{
+  "name": "@floti/local-page",
+  "version": "0.1.0",
+  "description": "A page of a session's own server, in the phone's browser over the app",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts"
+}

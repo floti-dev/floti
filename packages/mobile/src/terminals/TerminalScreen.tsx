@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader'
 import { useHost, useHostDetails, useHostState, useStore } from '../hosts'
 import { folderName } from '../hosts/home'
 import { type PageProps, type RootParams, useAppNavigation } from '../navigation/types'
+import { Links } from '../pages'
 import type { Host, HostRuntime, HostState } from '../runtime/types'
 import { Away } from '../session/Away'
 import { screenSince, useAwaySince, useLatest } from '../session/since'
@@ -75,17 +76,19 @@ function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedA
       {state.state !== 'online' && (
         <Away host={host} state={state} asOf={screenSince(screen, awaySince)} onRetry={() => runtime.retry()} />
       )}
-      <Terminal
-        host={runtime}
-        terminal={{ kind: 'plain', id }}
-        live={live}
-        gone={standing === 'closed'}
-        // Its number may be another terminal's until the host has said that it is not.
-        showing={live && focused}
-        agents={null}
-        messageBox={null}
-        onHeld={setScreen}
-      />
+      <Links host={runtime} sessionId={null}>
+        <Terminal
+          host={runtime}
+          terminal={{ kind: 'plain', id }}
+          live={live}
+          gone={standing === 'closed'}
+          // Its number may be another terminal's until the host has said that it is not.
+          showing={live && focused}
+          agents={null}
+          messageBox={null}
+          onHeld={setScreen}
+        />
+      </Links>
     </>
   )
 }

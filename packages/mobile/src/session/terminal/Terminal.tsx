@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AppState, BackHandler, Linking, useWindowDimensions, View } from 'react-native'
+import { AppState, BackHandler, useWindowDimensions, View } from 'react-native'
 import { useKeyboardHandler, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedProps, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -10,6 +10,7 @@ import { OnSheet } from '../../components/ground'
 import { useStore } from '../../hosts'
 import { terminalTextSize } from '../../native/storage'
 import { coreTerminal } from '../../native/terminals'
+import { useOpenLink } from '../../pages'
 import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { control, makeStyles, radius, useTheme } from '../../theme'
 import type { Agents } from '../agents'
@@ -75,6 +76,7 @@ interface TerminalProps {
  */
 export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
+  const openLink = useOpenLink()
   const inFront = useInFront()
   const { bottom, left, right } = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
@@ -212,7 +214,7 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
             onPaste={paste}
             onWheel={({ nativeEvent: { steps, col, row } }) => terminal.wheel({ steps, col, row })}
             onSelects={({ nativeEvent }) => setSelects(nativeEvent.on)}
-            onLink={({ nativeEvent }) => void Linking.openURL(nativeEvent.url).catch(() => {})}
+            onLink={({ nativeEvent }) => openLink(nativeEvent.url)}
             style={styles.terminal}
           />
         )}

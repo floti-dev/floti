@@ -15,6 +15,7 @@ import { PicturesContext } from '../pictures/context'
 import { useTakesPictures } from '../pictures/takes'
 import type { PageProps, RootParams } from '../navigation/types'
 import { useSeen } from '../notify/useSeen'
+import { Links } from '../pages'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion } from '../theme'
 import { Away } from './Away'
@@ -132,7 +133,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
           onRetry={() => runtime.retry()}
         />
       )}
-      <View style={styles.views}>
+      <Links host={runtime} sessionId={sessionId}>
         {!isCommand && (
           // It stays under the terminal, where the user left it.
           <View
@@ -198,7 +199,7 @@ function Session({ runtime, host, state, asked }: SessionProps) {
             </Animated.View>
           </View>
         )}
-      </View>
+      </Links>
     </FolderContext>
   )
 }

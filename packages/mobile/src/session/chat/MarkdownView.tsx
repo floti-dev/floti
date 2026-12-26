@@ -1,8 +1,9 @@
 import { memo, useMemo, useState } from 'react'
-import { Linking, Pressable, ScrollView, type TextStyle, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, type TextStyle, useWindowDimensions, View } from 'react-native'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { useCopy } from '../../components/useCopy'
+import { useOpenLink } from '../../pages'
 import { makeStyles, MONO, radius, space, type } from '../../theme'
 import { clip, type Limit } from './clip'
 import { CELL_EDGE, columnWidths } from './columns'
@@ -105,6 +106,7 @@ function Prose({ spans, selectable, heading = false, style }: ProseProps) {
 
 function SpanView({ span }: { span: Span }) {
   const styles = useStyles()
+  const openLink = useOpenLink()
   const { text, bold, italic, struck, code, href, opacity } = span
   if (!bold && !italic && !struck && !code && !href && opacity === undefined) return text
   return (
@@ -112,7 +114,7 @@ function SpanView({ span }: { span: Span }) {
       size={code ? 'small' : 'chat'}
       tone={href ? 'accentText' : 'fg'}
       accessibilityRole={href ? 'link' : undefined}
-      onPress={href ? () => void Linking.openURL(href).catch(() => {}) : undefined}
+      onPress={href ? () => openLink(href) : undefined}
       suppressHighlighting={!href}
       style={[
         styles.span,

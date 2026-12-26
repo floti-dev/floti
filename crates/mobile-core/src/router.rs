@@ -4,7 +4,7 @@
 //! messages.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use floti_protocol::message::{
     ErrorCode, ErrorReply, Event, Request, Snapshot, StreamClose, StreamData, StreamOpen,
@@ -14,7 +14,7 @@ use floti_protocol::{
     Catalogue, ChannelKind, CreditReceiver, DEFAULT_INITIAL_CREDIT, Delivery, EventCursor, Message,
     Outbox, Payload,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 use crate::error::RequestError;
 use crate::mailbox::{Receiver, Sender, mailbox};
@@ -89,6 +89,8 @@ struct Subscription {
 struct Stream {
     credit: CreditReceiver,
     incoming: Sender<Incoming>,
+    /// Told each time the host gives credit.
+    credited: Arc<Notify>,
 }
 
 #[derive(Default)]
@@ -220,6 +222,7 @@ impl Router {
             Stream {
                 credit: CreditReceiver::new(stream, DEFAULT_INITIAL_CREDIT),
                 incoming,
+                credited: Arc::default(),
             },
         );
         self.outbox.open_stream(stream, DEFAULT_INITIAL_CREDIT);
@@ -235,6 +238,17 @@ impl Router {
     /// stream has ended.
     pub fn write(&mut self, stream: u64, bytes: &[u8]) -> bool {
         self.streams.contains_key(&stream) && self.outbox.write(stream, bytes).is_ok()
+    }
+
+    /// What is told each time the host gives `stream` credit, while it is open.
+    pub fn credited(&self, stream: u64) -> Option<Arc<Notify>> {
+        let open = self.streams.get(&stream)?;
+        Some(Arc::clone(&open.credited))
+    }
+
+    /// How much of what was written to `stream` is still to go.
+    pub fn waiting(&self, stream: u64) -> usize {
+        self.outbox.stream(stream).map_or(0, |sender| sender.held())
     }
 
     /// The listener is done with `bytes` of `stream`: the host may send as
@@ -253,6 +267,12 @@ impl Router {
         let (gone, closed) = oneshot::channel();
         self.closing.push(Closing { stream, gone });
         Some(closed)
+    }
+
+    /// Ends `stream` now, without what is still to go.
+    pub fn abandon_stream(&mut self, stream: u64) {
+        let _ = self.outbox.discard(stream);
+        self.close_stream(stream);
     }
 
     /// The next message to send, or `None` until something changes.
@@ -293,6 +313,9 @@ impl Router {
             Message::StreamCredit(credit) => {
                 // An error is credit for a stream closed since.
                 let _ = self.outbox.grant(&credit);
+                if let Some(stream) = self.streams.get(&credit.stream) {
+                    stream.credited.notify_one();
+                }
             }
             Message::StreamClose(close) => self.stream_closed(close),
             _ => {}

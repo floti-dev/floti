@@ -593,6 +593,11 @@ impl Connection {
         matches!(*self.shared.lock(), Phase::Ready(_))
     }
 
+    /// What opens a stream on it. It does not keep the connection.
+    pub(crate) fn shared(&self) -> Weak<Shared> {
+        Arc::downgrade(&self.shared)
+    }
+
     /// [`request`](Self::request), for this crate.
     pub(crate) async fn ask<C: RequestChannel>(
         &self,
