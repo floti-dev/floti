@@ -19,7 +19,7 @@ use floti_host::platform::launcher::{self, ProgramLauncher};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, HostRun};
-use floti_host::session::ReportState;
+use floti_host::session::{ReportState, Screen, TermSize};
 use floti_host::testkit::pictures::png;
 use floti_host::testkit::{
     FAKE_AGENT_LOG_VAR, FakeAgent, FakeAntigravity, FakeCodex, OtherAgent, OtherAgentBackend,
@@ -2984,6 +2984,75 @@ async fn a_long_coloured_history_arrives_once_while_the_session_writes_on() {
     );
     assert_eq!(count(&bytes, b"\x1bc"), 1, "the screen was begun once");
     assert_eq!(count(&bytes, b"echo: meanwhile"), 1);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// Everything on the host's screen of `session` and above it, without its
+/// blanks, as a client that comes now is sent it.
+async fn all_text(endpoint: &Endpoint, session: u64) -> String {
+    const SCREEN: u64 = 1;
+    let mut client = TestClient::connect_phone(endpoint, TERMINAL).await;
+    client
+        .follow(SCREEN, session, TerminalFollow::default())
+        .await;
+    let (_, state) = client.next_state(SCREEN).await;
+    let fill = state.fill.expect("a screen comes first");
+    assert_eq!(fill.kind, TerminalFillKind::Whole);
+    let bytes = client
+        .read_stream_until(SCREEN, |bytes| bytes.len() as u64 >= fill.bytes)
+        .await;
+    let mut screen = Screen::new(TermSize::new(state.cols, state.rows));
+    screen.feed(&bytes);
+    screen.text(usize::MAX).concat().replace(' ', "")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_that_gets_taller_keeps_each_line_that_scrolled_off_once_and_in_order() {
+    const SCREEN: u64 = 1;
+    const LINES: u32 = 200;
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
+    let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
+    let session: SessionRecord = desk
+        .request::<SessionStart>(&start_request(&dirs.folder("a project")))
+        .await
+        .unwrap();
+    desk.attach(SCREEN, session.id).await;
+    paint(&mut desk, SCREEN, LINES).await;
+
+    let mut expected: String = (0..LINES)
+        .map(|n| format!("paint{n:05}{}", "word".repeat(10)))
+        .collect();
+    expected.push_str(&format!("painted{LINES}"));
+    // Taller, then narrower and wider with it: a painted line takes 61 columns.
+    for (cols, rows) in [(80, 36), (50, 44), (100, 52)] {
+        desk.request::<SessionResize>(&SessionResizeRequest {
+            id: session.id,
+            cols,
+            rows,
+        })
+        .await
+        .unwrap();
+        // What a pseudoconsole draws for the new size comes before what the
+        // program writes in it.
+        let settled = format!("settled at {rows}");
+        desk.type_into(SCREEN, format!("{settled}\r").as_bytes())
+            .await;
+        let echo = format!("echo: {settled}");
+        desk.read_stream_until(SCREEN, |bytes| find(bytes, echo.as_bytes(), 0).is_some())
+            .await;
+        let text = all_text(&endpoint, session.id).await;
+        let numbers: Vec<_> = text
+            .split("paint0")
+            .skip(1)
+            .filter_map(|line| line.get(..4)?.parse::<u32>().ok())
+            .collect();
+        let all: Vec<_> = (0..LINES).collect();
+        assert_eq!(numbers, all, "at {cols} by {rows}");
+        assert!(text.contains(&expected), "at {cols} by {rows}: {text}");
+    }
     host.stop(HostStopReason::Stop).await;
 }
 

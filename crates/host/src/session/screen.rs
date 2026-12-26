@@ -21,9 +21,11 @@ use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::{Processor, Timeout};
+use floti_screen_resize::Console;
 
 use super::redraw;
 use crate::history::index::clean_name;
+use crate::platform::startup;
 
 /// Lines of scrollback each screen keeps, as many as a client keeps by
 /// default.
@@ -109,11 +111,17 @@ pub struct Screen {
     title: Title,
     parser: Processor<Unsynchronised>,
     boundary: Boundary,
+    /// What the program runs in.
+    console: Console,
 }
 
 impl Screen {
-    /// An empty screen of `size`.
+    /// An empty screen of `size`, for a program on this computer.
     pub fn new(size: TermSize) -> Self {
+        Self::in_console(size, Console::of(startup::windows_build()))
+    }
+
+    fn in_console(size: TermSize, console: Console) -> Self {
         let config = Config {
             scrolling_history: SCROLLBACK_LINES,
             ..Config::default()
@@ -124,6 +132,7 @@ impl Screen {
             title,
             parser: Processor::new(),
             boundary: Boundary::default(),
+            console,
         }
     }
 
@@ -151,8 +160,9 @@ impl Screen {
         std::mem::take(&mut titled.changed)
     }
 
+    /// Has another size, its lines where the program's terminal has them.
     pub fn resize(&mut self, size: TermSize) {
-        self.term.resize(size);
+        floti_screen_resize::resize(&mut self.term, &size, self.console);
     }
 
     pub fn size(&self) -> TermSize {
@@ -407,6 +417,40 @@ mod title_tests {
         assert_eq!(screen.title(), None);
         screen.set_title(Some("from the keeper"));
         assert_eq!(screen.title().as_deref(), Some("from the keeper"));
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+
+    #[test]
+    fn a_taller_screen_takes_lines_out_of_the_scrollback_only_in_a_pty_and_redraws_as_it_is() {
+        let written: String = (1..=10).map(|n| format!("line {n}\r\n")).collect();
+        for (console, shown) in [
+            (
+                Console::Pty,
+                ["line 6", "line 7", "line 8", "line 9", "line 10", ""],
+            ),
+            (
+                Console::Pseudoconsole,
+                ["line 9", "line 10", "", "", "", ""],
+            ),
+        ] {
+            let mut screen = Screen::in_console(TermSize::new(20, 3), console);
+            screen.feed(written.as_bytes());
+            screen.resize(TermSize::new(20, 6));
+            assert_eq!(screen.text(0), shown);
+            assert_eq!(screen.last_lines(20).len(), 10);
+
+            let mut again = Screen::in_console(TermSize::new(20, 6), console);
+            again.feed(&screen.redraw());
+            assert_eq!(again.text(usize::MAX), screen.text(usize::MAX));
+            assert_eq!(
+                again.term().grid().cursor.point,
+                screen.term().grid().cursor.point
+            );
+        }
     }
 }
 

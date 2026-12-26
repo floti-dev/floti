@@ -13,7 +13,7 @@ use tokio::time::Instant;
 
 use super::held::{HELD, TerminalKey};
 use super::screens::{Ending, Terminal};
-use crate::connection::{RUNTIME, Shared, Stream};
+use crate::connection::{RUNTIME, Shared, Stream, console};
 use crate::error::ListenerError;
 use crate::listeners::joined;
 use crate::mailbox::{Receiver, Sender, mailbox};
@@ -155,6 +155,15 @@ impl Opening {
             }
         };
         self.terminal.write_by(self.feeder, Arc::new(outlet));
+        let console = console(connection.clone());
+        let (terminal, feeder) = (Arc::downgrade(&self.terminal), self.feeder);
+        RUNTIME.spawn(async move {
+            if let Some(console) = console.await
+                && let Some(terminal) = terminal.upgrade()
+            {
+                terminal.runs_in(feeder, console);
+            }
+        });
         let feed = Feed {
             terminal: self.terminal,
             feeder: self.feeder,
@@ -278,9 +287,12 @@ fn tell(listener: Arc<dyn TerminalListener>) -> Sender<Told> {
 mod tests {
     use std::time::Duration;
 
+    use floti_protocol::Message;
+    use floti_protocol::channels::workspace::{AppInfo, AppMode};
     use floti_protocol::message::{
-        TerminalFill, TerminalFillKind, TerminalPosition, TerminalState,
+        Response, TerminalFill, TerminalFillKind, TerminalPosition, TerminalState,
     };
+    use floti_screen_resize::Console;
     use tokio::sync::mpsc;
 
     use super::*;
@@ -347,6 +359,67 @@ mod tests {
         assert_eq!(told.recv().await, Some("ready"));
         sender.put(Incoming::Ended(StreamEnd::ConnectionClosed));
         assert_eq!(told.recv().await, Some("ended"));
+    }
+
+    /// What `done` answers, once it does.
+    async fn until<T>(mut done: impl FnMut() -> Option<T>) -> T {
+        let polled = async {
+            loop {
+                if let Some(done) = done() {
+                    return done;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let polled = tokio::time::timeout(Duration::from_secs(30), polled).await;
+        polled.expect("it never came")
+    }
+
+    #[tokio::test]
+    async fn a_terminal_learns_from_its_host_what_its_program_runs_in() {
+        let shared = Shared::opened();
+        let terminal = Arc::new(Terminal::new());
+        let (_sender, incoming) = mailbox();
+        let _stream = Opening::into(Arc::clone(&terminal)).read(
+            1,
+            incoming,
+            Arc::new(Tells(mpsc::unbounded_channel().0)),
+            Arc::downgrade(&shared),
+        );
+        let sent = || shared.with(|router| router.next_message()).flatten();
+        let asked = until(|| match sent() {
+            Some(Message::Request(asked)) => Some(asked),
+            _ => None,
+        })
+        .await;
+        assert_eq!(asked.channel, "app:info");
+        assert_eq!(terminal.console(), Console::Pty, "nothing is known yet");
+
+        let info = AppInfo {
+            version: "1.0.0".to_owned(),
+            mode: AppMode::Installed,
+            data_dir: String::new(),
+            db_file: String::new(),
+            log_file: String::new(),
+            desktop: false,
+            migrations: Vec::new(),
+            windows_build: Some(26_100),
+            home: String::new(),
+            releases_url: String::new(),
+        };
+        let answer = Message::Response(Response {
+            id: asked.id,
+            payload: to_payload(&info).unwrap(),
+        });
+        shared
+            .with(|router| router.receive(answer))
+            .unwrap()
+            .unwrap();
+        until(|| (terminal.console() == Console::Pseudoconsole).then_some(())).await;
+        // The next terminal over this connection is told without asking again.
+        let known = console(Arc::downgrade(&shared)).await;
+        assert_eq!(known, Some(Console::Pseudoconsole));
+        assert_eq!(sent(), None);
     }
 
     #[tokio::test]

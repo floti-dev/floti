@@ -11,10 +11,12 @@ use std::time::Duration;
 
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
 use floti_protocol::channels::host::HostPing;
+use floti_protocol::channels::workspace::ReadAppInfo;
 use floti_protocol::message::Welcome;
 use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
 use floti_protocol::{Message, Payload};
 use floti_route::Way;
+use floti_screen_resize::Console;
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
 use tokio::task::{AbortHandle, JoinHandle};
@@ -186,6 +188,8 @@ pub(crate) struct Shared {
     states: Sender<ConnectionState>,
     /// Counts whatever comes from the host.
     heard: AtomicU64,
+    /// What the programs on the host's computer run in, once it said.
+    console: OnceLock<Console>,
 }
 
 impl Shared {
@@ -197,8 +201,15 @@ impl Shared {
             outgoing: Notify::new(),
             states,
             heard: AtomicU64::new(0),
+            console: OnceLock::new(),
         };
         (shared, waiting)
+    }
+
+    /// One that is open, to a host that says nothing.
+    #[cfg(test)]
+    pub fn opened() -> Arc<Self> {
+        Arc::new(Self::new(Phase::Ready(Box::default())).0)
     }
 
     /// Tells the connection's listener. Called with the phase locked, so it is
@@ -260,6 +271,25 @@ impl Shared {
         }
         self.outgoing.notify_one();
     }
+}
+
+/// What the programs on the host's computer run in, asked of it once. `None`
+/// when it did not say. It keeps no connection while it waits.
+pub(crate) async fn console(connection: Weak<Shared>) -> Option<Console> {
+    let asked = {
+        let shared = connection.upgrade()?;
+        if let Some(console) = shared.console.get() {
+            return Some(*console);
+        }
+        shared.with(|router| router.request(ReadAppInfo::NAME.to_owned(), Payload::Null))?
+    };
+    let answer = asked.await.ok()?.ok()?;
+    let info: <ReadAppInfo as RequestChannel>::Response = from_payload(&answer).ok()?;
+    let console = Console::of(info.windows_build);
+    if let Some(shared) = connection.upgrade() {
+        let _ = shared.console.set(console);
+    }
+    Some(console)
 }
 
 /// What connecting takes, checked and ready to use.

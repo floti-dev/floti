@@ -44,6 +44,7 @@ examples/sample-plugin/  # every plugin surface; the plugin the E2E tests drive
 crates/
 ├── route/           # the way to a computer from anywhere, over iroh: both ends of it, used by the host and the phone app
 ├── push-open/       # opens a notification's sealed message, on Android and in an iPhone's extension
+├── screen-resize/   # gives a terminal's screen another size as its pseudoconsole or pty has it, for the host and the phone app alike
 ├── mobile-core/     # the phone app's SSH and protocol client, exposed to React Native through uniffi
 ├── floti-protocol/  # the host-client protocol; generates JSON Schema and TypeScript into generated/
 └── host/            # floti-host: the `floti` binary (`floti host`); per-OS code only in src/platform/*/{windows,macos,linux}.rs
