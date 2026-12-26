@@ -17,6 +17,7 @@ export function FindBar({
   at,
   count,
   lines = 0,
+  enter = 1,
   inputRef,
   onQueryChange,
   onStep,
@@ -29,6 +30,8 @@ export function FindBar({
   count: number
   /** How many lines there are to go to; only `line` reads it. */
   lines?: number
+  /** The way Enter goes, Shift+Enter the other: up (-1) where the newest text is at the bottom. */
+  enter?: 1 | -1
   inputRef: RefObject<HTMLInputElement | null>
   onQueryChange: (query: string) => void
   onStep: (delta: number) => void
@@ -36,6 +39,7 @@ export function FindBar({
   onClose: () => void
 }): JSX.Element {
   const [line, setLine] = useState('')
+  const keyOf = (step: 1 | -1): string => (step === enter ? 'Enter' : 'Shift+Enter')
 
   return (
     <div
@@ -54,7 +58,7 @@ export function FindBar({
           if (Number.isFinite(parsed)) onGoToLine?.(parsed)
           return
         }
-        onStep(event.shiftKey ? -1 : 1)
+        onStep(event.shiftKey ? -enter : enter)
       }}
     >
       {mode === 'find' ? (
@@ -78,7 +82,7 @@ export function FindBar({
             type="button"
             data-editor-find-prev
             aria-label="Previous match"
-            title="Previous match (Shift+Enter)"
+            title={`Previous match (${keyOf(-1)})`}
             onClick={() => onStep(-1)}
             className="grid size-5 place-items-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
           >
@@ -88,7 +92,7 @@ export function FindBar({
             type="button"
             data-editor-find-next
             aria-label="Next match"
-            title="Next match (Enter)"
+            title={`Next match (${keyOf(1)})`}
             onClick={() => onStep(1)}
             className="grid size-5 place-items-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
           >

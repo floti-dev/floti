@@ -181,6 +181,9 @@ function park(container: HTMLElement, pane: ShellPane): MountedShell {
   return described(pane)
 }
 
+/** The shells being opened, by registry key: a pane that asks for one meanwhile waits for it. */
+const opening = new Map<string, Promise<MountedShell | null>>()
+
 /**
  * The shell for `path`, created on first call, re-parented on later ones.
  * Async because the pty has to exist before there is an id to wire.
@@ -191,11 +194,29 @@ export async function mountShell(
   opts: MountShellOptions
 ): Promise<MountedShell | null> {
   const on = opts.host ?? LOCAL_HOST_KEY
-  const bridge = bridgeFor(on)
   const key = registryKey(opts.key ?? path, on)
+  for (let before = opening.get(key); before !== undefined; before = opening.get(key)) {
+    await before.catch(() => undefined)
+  }
   const existing = panes.get(key)
   if (existing) return park(container, existing)
+  const opened = openShell(path, container, opts, on, key)
+  opening.set(key, opened)
+  try {
+    return await opened
+  } finally {
+    opening.delete(key)
+  }
+}
 
+async function openShell(
+  path: string,
+  container: HTMLElement,
+  opts: MountShellOptions,
+  on: string,
+  key: string
+): Promise<MountedShell | null> {
+  const bridge = bridgeFor(on)
   hear(on)
   const opened = await bridge.invoke('pterm:open', {
     path,
@@ -207,12 +228,15 @@ export async function mountShell(
   })
   // The pane that asked may be gone by now - a tab closed, or a project
   // switched away from while the pty was opening. Parking into a box React has
-  // already dropped would take the shell out of whatever box is on screen.
-  if (!container.isConnected) return null
-  // Two panes racing for one path (a fast tab close-and-reopen): the second
-  // await lands after the first built the pane. Reattach rather than double up.
-  const raced = panes.get(key)
-  if (raced) return park(container, raced)
+  // already dropped would take the shell out of whatever box is on screen. A
+  // project's shell is found again by its folder; a tab's has no other way back,
+  // so it is let go: ended, or left running where it was only joined.
+  if (!container.isConnected) {
+    if (opts.key !== undefined) {
+      await bridge.invoke('pterm:close', { id: opened.id, ...(opts.join === undefined ? {} : { keep: true }) })
+    }
+    return null
+  }
 
   const element = document.createElement('div')
   element.style.width = '100%'

@@ -104,14 +104,16 @@ describe('finding in a terminal', () => {
     const find = createTerminalFind(term)
 
     expect(find.open()).toBe(true)
-    find.step('error', 1, true)
-    expect(find.results()).toEqual({ at: 0, count: 3 })
-    find.step('error', 1)
+    // The newest first, and it stays in front while more of it is typed.
+    find.search('err')
+    find.search('error')
+    expect(find.results()).toEqual({ at: 2, count: 3 })
+    find.step('error', -1)
     expect(find.results().at).toBe(1)
     expect(term.getSelectionPosition()?.start.y).toBe(10)
-    find.step('error', -1)
-    expect(find.results().at).toBe(0)
-    find.step('nowhere', 1, true)
+    find.step('error', 1)
+    expect(find.results().at).toBe(2)
+    find.search('nowhere')
     expect(find.results().count).toBe(0)
 
     await write(term, '\x1b[?1049h')

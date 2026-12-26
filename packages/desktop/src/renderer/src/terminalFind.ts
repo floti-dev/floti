@@ -23,8 +23,10 @@ export interface TerminalFind {
   /** How often the bar was asked for since it last closed: 0 while it is closed. */
   asked(): number
   results(): FindResults
-  /** Goes to the next match of `text`, or the one before. `typing` keeps to the match in front while it still fits. */
-  step(text: string, step: 1 | -1, typing?: boolean): void
+  /** Finds `text` as it is typed: its newest match, or the one in front while it still fits. */
+  search(text: string): void
+  /** Goes to the next match of `text` down, or the one before it up. */
+  step(text: string, step: 1 | -1): void
   /** Calls `listener` whenever `asked` or `results` changes; returns the stop. */
   subscribe(listener: () => void): () => void
   dispose(): void
@@ -82,13 +84,17 @@ export function createTerminalFind(term: Terminal): TerminalFind {
     close,
     asked: () => asked,
     results: () => results,
-    step: (text, step, typing = false) => {
-      if (text === '') {
-        clear()
-        changed()
+    search: (text) => {
+      if (text !== '') {
+        addon().findPrevious(text, MATCHES)
         return
       }
-      if (step === 1) addon().findNext(text, { ...MATCHES, incremental: typing })
+      clear()
+      changed()
+    },
+    step: (text, step) => {
+      if (text === '') return
+      if (step === 1) addon().findNext(text, MATCHES)
       else addon().findPrevious(text, MATCHES)
     },
     subscribe: (listener) => {

@@ -121,6 +121,24 @@ describe('terminal tabs', () => {
     expect(bridge.invoked('pterm:close')).toEqual([{ id: 31, keep: true }])
   })
 
+  it('start one shell however often their tab is drawn, and leave none running for a tab that is gone', async () => {
+    const key = terminalShellKey(4)
+    const pane = box()
+    const drawn = await Promise.all([mountShell(ALPHA, pane, { ...OPTS, key }), mountShell(ALPHA, pane, { ...OPTS, key })])
+    expect(bridge.invoked('pterm:open')).toHaveLength(1)
+    expect(drawn[0]?.host).toBe(drawn[1]?.host)
+    await disposeShell(key)
+
+    // Closed before its shell had opened: a new one is ended, one joined runs on.
+    for (const join of [undefined, 11]) {
+      const closed = box()
+      const opening = mountShell(ALPHA, closed, { ...OPTS, key, ...(join === undefined ? {} : { join }) })
+      closed.remove()
+      expect(await opening).toBeNull()
+    }
+    expect(bridge.invoked('pterm:close')).toEqual([{ id: 11 }, { id: 11 }, { id: 11, keep: true }])
+  })
+
   it('get a shell each, separate from the project’s, and end with their tab alone', async () => {
     let next = 20
     bridge.answer('pterm:open', () => ({ id: next++, shell: 'C:\\Shells\\pwsh.exe', requested: null, problem: null }))

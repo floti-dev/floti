@@ -62,10 +62,11 @@ function TerminalFindBar({ host, asked }: { host: TerminalHost; asked: number })
       query={query}
       at={results.at}
       count={results.count}
+      enter={-1}
       inputRef={inputRef}
       onQueryChange={(text) => {
         setQuery(text)
-        find.step(text, 1, true)
+        find.search(text)
       }}
       onStep={(delta) => find.step(query, delta < 0 ? -1 : 1)}
       onClose={close}
