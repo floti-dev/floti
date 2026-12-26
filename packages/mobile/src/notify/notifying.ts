@@ -120,7 +120,7 @@ export class Notifying {
 export function standing(sessions: readonly HostSession[]): { needsYou: number[]; finished: number[] } {
   const ids = (still: (session: HostSession) => boolean) => sessions.filter(still).map(({ id }) => id)
   return {
-    needsYou: ids(({ state }) => state === 'waiting' || state === 'unknown'),
+    needsYou: ids(({ state }) => state === 'waiting' || state === 'crashed' || state === 'unknown'),
     finished: ids(({ state }) => state !== 'working')
   }
 }

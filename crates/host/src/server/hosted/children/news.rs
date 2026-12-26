@@ -803,7 +803,6 @@ impl Hosted {
     pub(crate) fn child_ended(&self, child: SessionId) {
         let ended = rows::ended_of(&self.ledger.store(), child);
         let desk = &self.children.news;
-        let last_lines = self.ledger.last_lines_of(child);
         match ended {
             Ok(Some(ended)) => {
                 let facts = if let Some(by) = ended.stopped_by {
@@ -813,10 +812,15 @@ impl Hosted {
                         exit_code: None,
                     }
                 } else {
+                    // A command child's parent is told what it last printed
+                    // with its exit. An agent's screen is its user's to see.
+                    let last_lines = if ended.command {
+                        self.ledger.last_lines_of(child)
+                    } else {
+                        Vec::new()
+                    };
                     Facts {
                         state: Some(inbox::EXITED.to_owned()),
-                        // A command child's parent is told what it last
-                        // printed with its exit.
                         detail: (!last_lines.is_empty()).then(|| told_lines(&last_lines)),
                         exit_code: ended.exit_code,
                     }

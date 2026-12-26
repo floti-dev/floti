@@ -403,6 +403,11 @@ import { HOST_WORKSPACE_KEYS } from "../../../shared/host/records";
 import { focusByHost, stillTold } from "./focusByHost";
 import { useHistoryPalette } from "./useHistoryPalette";
 import { useStoppedGroup } from "./useStoppedGroup";
+import {
+  endedConversation,
+  type EndedConversation,
+  goOnInPlace,
+} from "./resumeEnded";
 import { useConversationResume } from "./useConversationResume";
 import { useArchiveStats } from "./useArchiveStats";
 import { secretChoicesOn, settingsHostFor } from "./settingsHost";
@@ -2969,6 +2974,18 @@ export function App(): JSX.Element {
    * Close tab, keep running: the tab goes and the session runs on, listed in the sessions pane as not open here. Nothing
    * is asked, because nothing ends.
    */
+  /** Ends and forgets a session on a host on another computer; false where the answer was no. */
+  const endRemoteSession = useCallback(
+    async (host: string, id: number): Promise<boolean> => {
+      const { closed } = await bridgeFor(host).invoke("session:close", { id });
+      if (!closed) return false;
+      disposeTerminal(id, host);
+      forgetThere(host, id);
+      return true;
+    },
+    [forgetThere],
+  );
+
   /**
    * A session's tab on a host on another computer. That host asks first,
    * naming itself, through the window's confirmation; the tab stays if the
@@ -2976,17 +2993,65 @@ export function App(): JSX.Element {
    */
   const closeRemoteSession = useCallback(
     (host: string, id: number) => {
-      void bridgeFor(host)
-        .invoke("session:close", { id })
-        .then(({ closed }) => {
-          if (!closed) return;
-          disposeTerminal(id, host);
-          forgetThere(host, id);
+      void endRemoteSession(host, id).then((closed) => {
+        if (closed)
           commit((current) => closeTab(current, paneId(sessionRef(id, host))));
-        });
+      });
     },
-    [forgetThere, commit],
+    [endRemoteSession, commit],
   );
+
+  /** What a session resumed from its bar came back without. */
+  const [resumeWarning, setResumeWarning] = useState<string | null>(null);
+  /**
+   * Resume in the bar of a session that ended: its conversation goes on in a
+   * new session in the same tab, sized for its pane, and the ended one is
+   * closed. The sentence a refusal gave, or null; null itself while another
+   * resume is in flight.
+   */
+  const resumeEnded = useCallback(
+    (host: string, ended: SessionRecord, conversation: EndedConversation) => {
+      const tab = paneId(sessionRef(ended.id, host));
+      const pane = open.groups.find((group) =>
+        group.tabs.some((ref) => paneId(ref) === tab),
+      );
+      return resumeOnce(tab, () =>
+        resumeConversation(host, conversation.id, conversation.agent, {
+          ended: ended.id,
+          warn: (warnings) => setResumeWarning(warnings.join(" ")),
+          grid: () =>
+            estimateGrid(bodyRefs.current.get(pane?.id ?? open.focused) ?? null),
+          adopt: (_, record) => {
+            const local = host === LOCAL_HOST_KEY;
+            goOnInPlace(host, ended.id, record, {
+              adopt: (resumed) =>
+                local
+                  ? sessionState.adopt(resumed)
+                  : adoptThere(host, resumed),
+              commit,
+              close: (id) =>
+                local ? sessionState.close(id) : endRemoteSession(host, id),
+            });
+          },
+        }),
+      );
+    },
+    [
+      open,
+      resumeOnce,
+      resumeConversation,
+      sessionState,
+      adoptThere,
+      commit,
+      endRemoteSession,
+    ],
+  );
+  /** What an ended session's pane is given for its Resume: nothing where there is no conversation to resume. */
+  const resumeOf = (host: string, session: SessionRecord) => {
+    const conversation = endedConversation(session);
+    if (conversation === null) return {};
+    return { onResume: () => resumeEnded(host, session, conversation) };
+  };
 
   const keepRunning = useCallback(
     (id: number, host: string = LOCAL_HOST_KEY) =>
@@ -6688,6 +6753,7 @@ export function App(): JSX.Element {
                     active={remoteFront}
                     windowsBuild={info?.windowsBuild ?? null}
                     onClose={(id) => closeRemoteSession(hostOf(ref), id)}
+                    {...resumeOf(hostOf(ref), there)}
                     hostLost={hostAway(hostOf(ref)) ?? undefined}
                   />
                 }
@@ -6718,6 +6784,7 @@ export function App(): JSX.Element {
                   active={isFront}
                   windowsBuild={info?.windowsBuild ?? null}
                   onClose={closeSession}
+                  {...resumeOf(LOCAL_HOST_KEY, session)}
                   hostGone={hostLink.lost !== null}
                   {...(session.status === "lost"
                     ? {
@@ -7477,13 +7544,19 @@ export function App(): JSX.Element {
                       failed: false,
                       dismiss: newSession.dismissWarning,
                     }
-                  : profileState.notice !== null
+                  : resumeWarning !== null
                     ? {
-                        text: profileState.notice,
+                        text: resumeWarning,
                         failed: false,
-                        dismiss: profileState.dismissNotice,
+                        dismiss: () => setResumeWarning(null),
                       }
-                    : null;
+                    : profileState.notice !== null
+                      ? {
+                          text: profileState.notice,
+                          failed: false,
+                          dismiss: profileState.dismissNotice,
+                        }
+                      : null;
 
   return (
     <AppShell

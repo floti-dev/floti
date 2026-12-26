@@ -1077,6 +1077,9 @@ impl Hosted {
     /// nobody chose for it: a child's conversation keeps the mode its parent
     /// held it to. The agent has to allow the conversation's backend.
     ///
+    /// A request that names the ended session it goes on from brings that one
+    /// back as it was launched, from its row ([`Hosted::reopen`]).
+    ///
     /// A conversation a running session already holds is not started a
     /// second time: the answer names that session (`already_running`), for
     /// the client to show instead.
@@ -1086,12 +1089,41 @@ impl Hosted {
         request: ResumeSessionRequest,
     ) -> std::result::Result<ResumedSession, String> {
         let _reopening = lock(&self.reopening);
-        let history = self.resumable(&request.session_id)?;
+        let ended = request
+            .session
+            .map(|session| self.ended_row(session))
+            .transpose()?;
+        let conversation = ended
+            .as_ref()
+            .and_then(|row| row.conversation_id.as_ref())
+            .unwrap_or(&request.session_id);
+        let history = self.resumable(conversation)?;
         if let Some(running) = self.running_with(&history.session_id)? {
             return Ok(ResumedSession {
                 session: running,
                 history,
                 already_running: true,
+                warnings: Vec::new(),
+            });
+        }
+        if let Some(row) = ended {
+            let launched = self.reopen(
+                &row,
+                &SessionToRestore {
+                    id: request.session.unwrap_or_default(),
+                    cols: request.cols,
+                    rows: request.rows,
+                    without_agent: false,
+                    without_profile: false,
+                },
+                "Resume it from History to have it back without its profile.",
+                client,
+            )?;
+            return Ok(ResumedSession {
+                session: launched.session,
+                history,
+                already_running: false,
+                warnings: launched.warnings,
             });
         }
         let backend = self.named_backend(&history.backend)?;
@@ -1148,13 +1180,31 @@ impl Hosted {
             session: launched.session,
             history,
             already_running: false,
+            warnings: Vec::new(),
         })
+    }
+
+    /// The row of `session`, which a request to bring it back names.
+    fn ended_row(&self, session: u64) -> std::result::Result<LostRow, String> {
+        let unknown = || "That session is not one that ended.".to_owned();
+        records::ended_row(
+            &self.ledger.store(),
+            session_id(session).ok_or_else(unknown)?,
+        )
+        .map_err(|err| err.to_string())?
+        .ok_or_else(unknown)
+    }
+
+    /// The sessions whose agent crashed and that were not resumed since
+    /// (`session:crashed`).
+    pub fn crashed(&self) -> std::result::Result<Vec<SessionRecord>, String> {
+        records::crashed_sessions(&self.ledger.store()).map_err(|err| err.to_string())
     }
 
     /// The running session whose row holds `conversation` now, if any: the
     /// one a reopening of that conversation shows instead of starting a
     /// second process on it.
-    fn running_with(
+    pub(crate) fn running_with(
         &self,
         conversation: &str,
     ) -> std::result::Result<Option<SessionRecord>, String> {
@@ -1956,7 +2006,12 @@ impl Hosted {
                     continue;
                 }
             }
-            match self.reopen(row, &wanted, client) {
+            match self.reopen(
+                row,
+                &wanted,
+                "Restore it without its profile to have it back.",
+                client,
+            ) {
                 Ok(launched) => result.restored.push(RestoredSession {
                     from: wanted.id,
                     launched,
@@ -1971,7 +2026,7 @@ impl Hosted {
         result
     }
 
-    /// A lost session reopened as it was launched: its row's folder, name,
+    /// A session that was lost or ended reopened as it was launched: its row's folder, name,
     /// profile, permission mode and agent, the agent composed from its file
     /// as it reads now ([`Hosted::reopen_as_agent`]), or left out when the
     /// person chose to restore it without (`without_agent`), which the offer
@@ -1979,11 +2034,12 @@ impl Hosted {
     /// since is said rather than refused; the conversation is still worth
     /// having back. A profile that cannot be read refuses it, unless the
     /// person chose to restore it without (`without_profile`), which the
-    /// offer leaves to them when it names that problem.
+    /// offer leaves to them when it names that problem; `otherwise` says how.
     fn reopen(
         &self,
         row: &LostRow,
         wanted: &SessionToRestore,
+        otherwise: &str,
         client: ClientId,
     ) -> std::result::Result<LaunchedSession, String> {
         let size = TermSize::new(wanted.cols, wanted.rows);
@@ -1994,7 +2050,7 @@ impl Hosted {
             None => None,
             Some(id) => records::read_profile(&self.ledger.store(), id).map_err(|err| {
                 format!(
-                    "Floti couldn’t read the profile this session started with ({err}). Restore it without its profile to have it back."
+                    "Floti couldn’t read the profile this session started with ({err}). {otherwise}"
                 )
             })?,
         };

@@ -457,7 +457,7 @@ fn executable_path_problem(path: &str) -> Option<String> {
 }
 
 /// The plain shell's backend id, which no agent CLI has.
-const PLAIN_BACKEND: &str = "shell";
+pub(crate) const PLAIN_BACKEND: &str = "shell";
 
 /// An agent backend's id: letters, digits, `.`, `_` and `-`, starting with a
 /// letter or digit, at most 64 long, as `BACKEND_ID_PATTERN` in

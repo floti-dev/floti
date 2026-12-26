@@ -2,9 +2,11 @@ import type {
   LiveSession,
   SessionActivity,
   SessionActivityState,
+  SessionEnding,
   SessionRecord,
   SessionsOverview
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { isCrash } from '../../../core/src/layout/crash'
 import { pendingSessions } from '../../../core/src/layout/pending'
 import type { HostSession, SessionState } from './types'
 
@@ -68,11 +70,34 @@ export function sessionsOf(
       since: sinceMs === null ? null : sinceMs + ahead,
       detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null,
       prompt: doing === 'waiting' ? now?.prompt : undefined,
-      ...(record.notify && { notify: record.notify })
+      ...(record.notify && { notify: record.notify }),
+      conversationId: now?.conversationId ?? record.conversationId,
+      agent: record.agent ?? null
     }
   })
   return parentsFirst(sessions)
 }
+
+/** What the host calls the program of a plain tab, which has no agent. */
+const PLAIN = 'shell'
+
+/** `session` as one that crashed, by how the host says it `ended`. Null for any other end, and for what has no agent. */
+export function crashOf(
+  session: HostSession,
+  ended: Pick<SessionEnding, 'status' | 'exitCode' | 'stopped' | 'endedBy' | 'endedAt'>,
+  ahead: number
+): HostSession | null {
+  if (session.command !== null || session.backend === PLAIN || !isCrash(ended)) return null
+  const { progress: _, prompt: __, ...rest } = session
+  return {
+    ...rest,
+    state: 'crashed',
+    since: ended.endedAt === null ? null : Date.parse(ended.endedAt) + ahead,
+    detail: exitedWith(ended.exitCode)
+  }
+}
+
+export const exitedWith = (code: number | null) => `Exited with code ${code}`
 
 /** What a session is called while the user has given it no name, as on the desktop: a child keeps its parent's name for it. */
 function ownTitleOf({ name, title, parentId }: SessionRecord): string {

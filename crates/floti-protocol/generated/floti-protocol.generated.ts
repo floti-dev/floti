@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 27 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 28 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -3988,7 +3988,8 @@ from: number, launched: LaunchedSession, };
 
 /**
  * Reopening a conversation: an id and a grid. The folder and the command are
- * decided by the host from its own index.
+ * decided by the host from its own index, or from the row of the ended session
+ * it names.
  */
 export type ResumeSessionRequest = { sessionId: string, 
 /**
@@ -3997,7 +3998,14 @@ export type ResumeSessionRequest = { sessionId: string,
  * was started as, and leaves it out for Resume without the agent. An
  * agent that is gone or cannot be loaded is refused, naming it.
  */
-agent?: string, cols: number, rows: number, };
+agent?: string, 
+/**
+ * The row id of the ended session it goes on from (protocol 4.28). It is
+ * brought back as that one was launched, from its row: the conversation
+ * it was in last, its name, profile, permission mode and agent, and
+ * `agent` is not read. Absent when a conversation is resumed from History.
+ */
+session?: number, cols: number, rows: number, };
 
 export type ResumedSession = { 
 /**
@@ -4014,7 +4022,12 @@ history: HistorySession,
  * (protocol 3.0): nothing was started, and `session` is that one, to
  * show instead. Absent when it was started.
  */
-alreadyRunning?: boolean, };
+alreadyRunning?: boolean, 
+/**
+ * What it came back without, such as a profile deleted since, each a
+ * sentence (protocol 4.28). Absent for nothing.
+ */
+warnings?: Array<string>, };
 
 /**
  * A scan root.
@@ -5771,6 +5784,7 @@ export interface RequestChannels {
   "session:close": { request: CloseSessionRequest; response: CloseSessionResult; capability: null };
   "session:commands": { request: HostSessionKey; response: Array<SessionCommand>; capability: null };
   "session:confirmed": { request: SessionConfirmAnswer; response: null; capability: null };
+  "session:crashed": { request: null; response: Array<SessionRecord>; capability: null };
   "session:endings": { request: SessionEndingsRequest; response: Array<SessionEnding>; capability: null };
   "session:enqueue": { request: EnqueueMessageRequest; response: EnqueuedMessage; capability: "terminal" };
   "session:focus": { request: SessionFocusRequest; response: null; capability: null };
@@ -6002,6 +6016,7 @@ export const CHANNELS = [
   { name: "session:confirm", kind: "event", capability: null },
   { name: "session:confirmed", kind: "request", capability: null },
   { name: "session:conversation", kind: "event", capability: null },
+  { name: "session:crashed", kind: "request", capability: null },
   { name: "session:data", kind: "stream", capability: "terminal" },
   { name: "session:endings", kind: "request", capability: null },
   { name: "session:enqueue", kind: "request", capability: "terminal" },

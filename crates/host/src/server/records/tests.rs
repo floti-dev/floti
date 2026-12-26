@@ -676,3 +676,85 @@ fn a_session_lost_while_the_restore_offer_is_read_leaves_the_store_to_the_reader
     let offered: Vec<_> = ledger.offer().iter().flatten().map(|row| row.id).collect();
     assert_eq!(offered, [id]);
 }
+
+#[test]
+fn the_crashed_sessions_are_the_newest_that_no_later_session_goes_on_from() {
+    let world = World::new();
+    let crash = |name: &str| {
+        let id = world.start(name, None);
+        world.store.finished(id, &exit(3)).unwrap();
+        id
+    };
+    let listed = || crashed_sessions(&world.store.lock().unwrap()).unwrap();
+    let ids = || -> Vec<i64> {
+        let listed = listed();
+        listed
+            .iter()
+            .map(|record| i64::try_from(record.id).unwrap())
+            .collect()
+    };
+    // The same conversation as another session's.
+    let goes_on = |id: SessionId, name: &str| {
+        world.execute(
+            &format!(
+                "UPDATE sessions SET claude_session_id = 'conversation-of-{name}' WHERE id = ?1"
+            ),
+            id,
+        );
+    };
+
+    // One that exits as done, one that was stopped, a command and a plain tab.
+    let done = world.start("done", None);
+    world.store.finished(done, &exit(0)).unwrap();
+    let stopped = world.start("stopped", None);
+    world.store.ending(stopped);
+    world.store.finished(stopped, &exit(3)).unwrap();
+    world.execute(
+        "UPDATE sessions SET command = 'pnpm test' WHERE id = ?1",
+        crash("command"),
+    );
+    world.execute(
+        "UPDATE sessions SET backend = 'shell' WHERE id = ?1",
+        crash("plain"),
+    );
+    world.execute(
+        "UPDATE sessions SET ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-8 days') WHERE id = ?1",
+        crash("long ago"),
+    );
+    assert_eq!(ids(), [0; 0]);
+
+    // One cleared since it started is told by the conversation it was in last.
+    let cleared = crash("cleared");
+    world.execute(
+        "UPDATE sessions SET last_claude_session_id = 'after' WHERE id = ?1",
+        cleared,
+    );
+    assert_eq!(ids(), [cleared.0]);
+    assert_eq!(listed()[0].conversation_id.as_deref(), Some("after"));
+    // Resuming what it was in before is no resume of it.
+    goes_on(crash("before"), "cleared");
+    assert_eq!(ids().len(), 2);
+
+    // Resumed, it is gone while that runs and after it ended, and what goes on
+    // from it is there if it crashes too.
+    let first = crash("first");
+    assert_eq!(ids()[0], first.0);
+    let second = world.start("second", None);
+    goes_on(second, "first");
+    assert_eq!(ids().len(), 2);
+    world.store.finished(second, &exit(0)).unwrap();
+    assert_eq!(ids().len(), 2);
+    let third = crash("third");
+    goes_on(third, "first");
+    assert_eq!((ids()[0], ids().len()), (third.0, 3));
+    // An older session that moved to it holds it, too.
+    world.execute(
+        "UPDATE sessions SET status = 'running', last_claude_session_id = 'conversation-of-first' \
+         WHERE id = ?1",
+        done,
+    );
+    assert_eq!(ids().len(), 2);
+
+    let newest: Vec<i64> = (0..25).map(|at| crash(&format!("many {at}")).0).collect();
+    assert_eq!(ids(), newest.into_iter().rev().take(20).collect::<Vec<_>>());
+}

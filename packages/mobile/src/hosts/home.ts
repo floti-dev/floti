@@ -36,7 +36,7 @@ export interface HomeSection {
 }
 
 export interface Home {
-  /** Every session waiting for the user, on every host, the newest first. */
+  /** Every session waiting for the user, and every one that crashed, on every host, the newest first. */
   readonly needsYou: readonly HomeRow[]
   /** The terminals whose program waits for the user. */
   readonly terminalsNeedYou: readonly TerminalInHome[]
@@ -58,10 +58,13 @@ export function needingYou(hosts: readonly HostNow[]): number {
     .filter(isLive)
     .map((now) => {
       const terminals = terminalsOf(now).filter(({ live }) => live)
-      return now.sessions.list.filter(({ state }) => state === 'waiting').length + terminals.filter(needs).length
+      return needingIn(now.sessions).length + terminals.filter(needs).length
     })
     .reduce((all, count) => all + count, 0)
 }
+
+/** Those of a host's sessions that need the user. */
+const needingIn = ({ list, crashed = [] }: HostSessions) => [...list.filter(({ state }) => state === 'waiting'), ...crashed]
 
 /** The hosts that have a session or a terminal whose names hold every word of `typed`, each with only those. All of them for no word. */
 export function finding(hosts: readonly HostNow[], typed: string): readonly HostNow[] {
@@ -72,25 +75,24 @@ export function finding(hosts: readonly HostNow[], typed: string): readonly Host
     return words.every((word) => text.includes(word))
   }
   return hosts.flatMap((now) => {
-    const sessions = now.sessions.list.filter(({ name, label, ownTitle, title, folder, branch }) =>
+    const isFound = ({ name, label, ownTitle, title, folder, branch }: HostSession) =>
       found(name, label, ownTitle, title, folderName(folder), branch, now.host.name)
-    )
+    const sessions = now.sessions.list.filter(isFound)
+    const crashed = now.sessions.crashed?.filter(isFound) ?? []
     const terminals = now.terminals.list.filter((terminal) =>
       found(terminalName(terminal), folderName(terminal.folder), now.host.name)
     )
-    if (sessions.length + terminals.length === 0) return []
-    return [{ ...now, sessions: { ...now.sessions, list: sessions }, terminals: { ...now.terminals, list: terminals } }]
+    if (sessions.length + crashed.length + terminals.length === 0) return []
+    return [{ ...now, sessions: { ...now.sessions, list: sessions, crashed }, terminals: { ...now.terminals, list: terminals } }]
   })
 }
 
 /** The home: what needs the user first, then each host's other sessions, each under the one that started it. */
 export function homeOf(hosts: readonly HostNow[]): Home {
   const needsYou = hosts.flatMap((now) =>
-    now.sessions.list
-      .filter(({ state }) => state === 'waiting')
-      .map((session): HomeRow => {
-        return { host: now.host, session, live: isLive(now), child: false, startedBy: session.parentName }
-      })
+    needingIn(now.sessions).map((session): HomeRow => {
+      return { host: now.host, session, live: isLive(now), child: false, startedBy: session.parentName }
+    })
   )
   const noNetwork =
     hosts.length > 0 &&

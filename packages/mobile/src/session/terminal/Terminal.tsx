@@ -58,6 +58,8 @@ interface TerminalProps {
   showing: boolean
   /** The host has it no more, which its stream may never have said. It is as one that ended. */
   gone?: boolean
+  /** What stands at its foot in place of the keys, for a session that has ended. */
+  foot?: ReactNode
   /** Who runs beside the session. */
   agents: Agents | null
   /** What writes a message in place of the keys, or null for a session that takes none. */
@@ -74,7 +76,7 @@ interface TerminalProps {
  * the keys. The session has the phone's size meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
-export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, agents, messageBox, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, foot: instead = null, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const openLink = useOpenLink()
   const inFront = useInFront()
@@ -101,11 +103,11 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
   const looking = showing && inFront && size !== null
   const [selects, setSelects] = useState(false)
   const [opened, setOpened] = useState(false)
-  const unfolded = opened && agents !== null && showing && !boxed
+  const unfolded = opened && agents !== null && showing && !boxed && !instead
   const own = useStore(barKeys)
   /** How high the sheet is with the keys on it. The terminal ends where it begins. */
   const foot = (agents ? control.strip : 0) + barHeight(own, low) + bottom
-  const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded ? 'agents' : 'keys', foot, bottom, low)
+  const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded || instead ? 'other' : 'keys', foot, bottom, low)
   const theme = useTheme()
   const colors = useMemo(() => terminalColors(theme), [theme])
   // Before its first row is drawn: a layout effect comes ahead of the view, which waits for the text's size.
@@ -218,10 +220,12 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
             style={styles.terminal}
           />
         )}
-        {ended && <Ended kind={kind} hasScreen={held !== null} />}
+        {ended && <Ended host={host} terminal={shown} held={held} says={!instead} />}
       </View>
       <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onFoot(nativeEvent.layout.height)}>
-        {boxed ? (
+        {instead ? (
+          instead
+        ) : boxed ? (
           messageBox(() => setWrites(false))
         ) : (
           <OnSheet value={true}>
@@ -252,10 +256,11 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
  * is once nothing moves, which a full-screen program is resized for. The message
  * box stands on the keyboard by itself, and covers as much as it is higher than
  * the sheet with its keys. Unfolded agents are looked at and folded again, so
- * they cover the terminal and no program is resized for them. Where the
+ * they cover the terminal and no program is resized for them, and nor is one
+ * that has ended. Where the
  * phone is `low` the keyboard goes over the sheet and does not lift it.
  */
-function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: number, low: boolean) {
+function useFootOver(shows: 'keys' | 'box' | 'other', foot: number, bottom: number, low: boolean) {
   const { height } = useReanimatedKeyboardAnimation()
   const [keyboard, setKeyboard] = useState(0)
   const [measured, setMeasured] = useState(0)

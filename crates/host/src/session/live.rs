@@ -1652,8 +1652,8 @@ impl Session {
             let _ = drained.recv_timeout(DRAIN);
         }
 
-        // The screen goes with the program; what a command child last printed
-        // is handed on first, for its parent to be told.
+        // The screen goes with the program; what it last said is handed on
+        // first.
         if let Some(shared) = self.host.upgrade() {
             let last_lines = lock(&self.state)
                 .screen

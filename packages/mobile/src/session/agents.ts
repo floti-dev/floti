@@ -145,7 +145,7 @@ export function rowSays(session: Pick<HostSession, 'state' | 'since' | 'progress
   const word = doingOf(session)
   if (command !== null) return word
   const time = since === null ? null : ago(since, now)
-  if (state === 'unknown' || state === 'error' || time === null) return word
+  if (state === 'unknown' || state === 'error' || state === 'crashed' || time === null) return word
   if (state === 'idle' || state === 'pending') return time === 'now' ? word : `${word} ${time}`
   return time
 }

@@ -14,6 +14,8 @@
 //! - *Message*, what its agent writes to the user itself ([`Rules::write`]).
 //!   It stands beside the others and none of them ends it. A runaway loop is
 //!   stopped at [`WRITES`].
+//! - *Needs you* again, when its program crashed ([`Rules::crashed`]). It
+//!   stands until the conversation runs in another session.
 //! - *Gone*, to the phones that were told, when it does something else or
 //!   ends.
 //!
@@ -127,6 +129,9 @@ pub trait Look {
     /// Which session it is; `None` for what nobody is told of, such as a
     /// command an agent runs.
     fn who(&self, session: u64) -> Option<Who>;
+    /// Whether what was said in `session`, which has ended, goes on in one
+    /// that runs.
+    fn resumed(&self, session: u64) -> bool;
 }
 
 /// What is to be done.
@@ -206,6 +211,11 @@ pub struct Rules {
     /// When the last pass was.
     looked: u64,
     marks: BTreeMap<u64, Mark>,
+    /// The sessions whose crash was told, until they are resumed.
+    crashed: BTreeMap<u64, Mark>,
+    /// The latest that a session which ended did anything, by the messages'
+    /// clock.
+    ended: u64,
     /// When each session's agent wrote to the user, as many as a limit looks
     /// back on.
     written: BTreeMap<u64, VecDeque<u64>>,
@@ -218,16 +228,30 @@ impl Rules {
         let first = self.started.is_none();
         let started = *self.started.get_or_insert(at);
         let running: BTreeSet<u64> = sessions.iter().map(|now| now.id).collect();
+        let ended = &mut self.ended;
         self.marks.retain(|id, mark| {
             let runs = running.contains(id);
             if !runs {
                 mark.stamp(at);
                 mark.over(&mut orders);
+                *ended = mark.at.max(*ended);
             }
             runs
         });
+        self.crashed.retain(|id, mark| {
+            let resumed = look.resumed(*id);
+            if resumed {
+                mark.stamp(at);
+                mark.over(&mut orders);
+            }
+            !resumed
+        });
         self.written.retain(|id, _| running.contains(id));
         for now in sessions {
+            // Read before it crashed.
+            if self.crashed.contains_key(&now.id) {
+                continue;
+            }
             let Some(mark) = self.marks.get_mut(&now.id) else {
                 let mut mark = Mark::new(now, self.looked, at);
                 mark.unseen = first && mark.now.doing.is_none();
@@ -278,11 +302,34 @@ impl Rules {
         orders
     }
 
+    /// `session`'s program exited by itself with `code`, a failure. A pass may
+    /// have found it gone already.
+    pub fn crashed(&mut self, session: u64, code: i32, at: u64, look: &dyn Look) -> Vec<Order> {
+        let mut orders = Vec::new();
+        let now = Now {
+            id: session,
+            doing: Some(Doing::Failing),
+            since: None,
+            prompt: None,
+            waiting_for: Some(words::crashed(code)),
+        };
+        let mut mark = match self.marks.remove(&session) {
+            Some(mark) => Mark { now, ..mark },
+            None => Mark::new(now, at, self.ended),
+        };
+        mark.stamp(at);
+        mark.tell(PushKind::NeedsYou, None, look, &mut orders);
+        if mark.told.is_some() {
+            self.crashed.insert(session, mark);
+        }
+        orders
+    }
+
     /// How much is told of some session changed: what is not wanted any more
     /// goes, and what was left out before is not told now.
     pub fn levels_changed(&mut self, at: u64, look: &dyn Look) -> Vec<Order> {
         let mut orders = Vec::new();
-        for mark in self.marks.values_mut() {
+        for mark in self.marks.values_mut().chain(self.crashed.values_mut()) {
             let Some(told) = &mark.told else { continue };
             if (look.who(mark.now.id)).is_none_or(|who| !who.tells(told.kind)) {
                 mark.stamp(at);
@@ -561,6 +608,7 @@ mod tests {
         /// Floti was last used on a computer.
         away: bool,
         who: Option<Who>,
+        resumed: bool,
         asked: RefCell<usize>,
     }
 
@@ -577,6 +625,10 @@ mod tests {
         fn who(&self, _session: u64) -> Option<Who> {
             *self.asked.borrow_mut() += 1;
             self.who.clone()
+        }
+
+        fn resumed(&self, _session: u64) -> bool {
+            self.resumed
         }
     }
 
@@ -595,6 +647,7 @@ mod tests {
                     level: NotifyLevel::Every,
                     read: true,
                 }),
+                resumed: false,
                 asked: RefCell::default(),
             };
             assert!(world.sees(now(doing, 1)).is_empty(), "told at the start");
@@ -625,6 +678,11 @@ mod tests {
             assert!(self.step(|rules, at, look| rules.tick(at, look)).is_empty());
             self.at = due;
             self.step(|rules, at, look| rules.tick(at, look))
+        }
+
+        /// The session's program exits by itself with `code`.
+        fn crashes(&mut self, code: i32) -> Vec<Said> {
+            self.step(|rules, at, look| rules.crashed(ID, code, at, look))
         }
 
         /// The user chooses `level`.
@@ -1039,6 +1097,63 @@ mod tests {
         // Not known for a moment is as it was.
         assert!(world.sees(now(None, 5)).is_empty());
         assert!(world.sees(asks("b", 4)).is_empty());
+    }
+
+    #[test]
+    fn a_crash_needs_the_user_until_the_conversation_is_resumed() {
+        let crashed = || needs_you("Crashed with exit code 3");
+        let mut world = World::new(Some(Doing::Working));
+        assert_eq!(world.crashes(3), crashed());
+        // A pass that had read it before, and those that find it gone.
+        assert!(world.sees(asks("a", 2)).is_empty());
+        assert!(world.passes(Vec::new()).is_empty());
+        world.resumed = true;
+        assert_eq!(world.passes(Vec::new()), gone());
+        assert!(world.passes(Vec::new()).is_empty());
+
+        // It takes the place of what was told before.
+        let mut world = World::new(Some(Doing::Working));
+        world.sees(asks("a", 2));
+        assert_eq!(world.crashes(3), crashed());
+        assert_eq!(world.level(NotifyLevel::Off), gone());
+    }
+
+    #[test]
+    fn a_crash_is_newer_than_the_end_a_pass_found_first() {
+        let mut world = World::new(Some(Doing::Working));
+        world.sees(asks("a", 2));
+        let at = world.at;
+        let mut rules = std::mem::take(&mut world.rules);
+        let mut orders = rules.observe(Vec::new(), at, &world);
+        orders.extend(rules.crashed(ID, 3, at, &world));
+        let times: Vec<_> = orders
+            .iter()
+            .filter_map(|order| match order {
+                Order::Tell { message, .. } => Some((message.kind, message.at_ms)),
+                Order::Read { .. } => None,
+            })
+            .collect();
+        let [(PushKind::Gone, gone), (PushKind::NeedsYou, crashed)] = times[..] else {
+            panic!("{times:?}");
+        };
+        assert!(gone < crashed, "{gone} {crashed}");
+    }
+
+    #[test]
+    fn a_crash_is_told_by_the_sessions_level_and_not_at_a_computer() {
+        let mut world = World::new(Some(Doing::Working));
+        world.level(NotifyLevel::NeedsMe);
+        assert_eq!(world.crashes(3).len(), 1);
+        let mut world = World::new(Some(Doing::Working));
+        world.level(NotifyLevel::Off);
+        assert!(world.crashes(3).is_empty());
+        let mut world = World::new(Some(Doing::Working));
+        world.away = true;
+        assert!(world.crashes(3).is_empty());
+        // And of a command nothing is told.
+        let mut world = World::new(Some(Doing::Working));
+        world.who = None;
+        assert!(world.crashes(3).is_empty());
     }
 
     #[test]

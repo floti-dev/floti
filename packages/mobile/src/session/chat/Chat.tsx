@@ -43,14 +43,12 @@ interface ChatProps {
   conversation: Conversation
   /** What stands under the last row. */
   foot: ReactNode
-  /** What the phone keeps for itself under it. */
-  bottom: number
   /** How many texts the user has sent: at each, it goes to its end. */
   sends: number
 }
 
 /** A conversation, from its end. It stays at the end as more comes, unless the user has scrolled up. */
-export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
+export function Chat({ conversation, foot, sends }: ChatProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { rows, earlier } = useStore(conversation.view)
@@ -265,7 +263,7 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
                 </View>
               }
               ListFooterComponent={<View style={styles.column}>{foot}</View>}
-              contentContainerStyle={[styles.content, { paddingBottom: space.lg + bottom }]}
+              contentContainerStyle={[styles.content, { paddingBottom: space.lg }]}
               style={placed ? styles.placed : styles.unplaced}
               accessibilityLabel="Conversation"
             />
@@ -274,7 +272,7 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
               <Animated.View
                 entering={reduced ? undefined : FadeInDown.duration(motion.quick).easing(EASE).withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] })}
                 exiting={reduced ? undefined : FadeOutDown.duration(motion.quick)}
-                style={[styles.jumpPlace, { bottom: space.md + bottom }]}
+                style={[styles.jumpPlace, { bottom: space.md }]}
                 pointerEvents="box-none"
               >
                 <Pressable

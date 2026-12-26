@@ -452,6 +452,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
       const resumed = await connection.request('history:resume', {
         sessionId: req.sessionId,
         ...(req.agent == null ? {} : { agent: req.agent }),
+        ...(req.session === undefined ? {} : { session: req.session }),
         cols: req.cols,
         rows: req.rows
       })

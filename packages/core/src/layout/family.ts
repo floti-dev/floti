@@ -1,4 +1,5 @@
 import type { EndedBy, SessionActivity } from '../types'
+import { isCrash } from './crash'
 import { isReportedState, type ReportedState } from './reported'
 
 /**
@@ -99,8 +100,7 @@ export function commandState(
   said?: string | null
 ): CommandState {
   if (session.status === 'running') return isReportedState(said) ? said : 'running'
-  if (session.stopped === true) return 'ended'
-  return session.exitCode !== undefined && session.exitCode !== null && session.exitCode !== 0 ? 'failed' : 'ended'
+  return isCrash(session) ? 'failed' : 'ended'
 }
 
 /** Whether a session is a command that ran and failed by itself: it exited with a code other than 0, and nobody stopped it. */

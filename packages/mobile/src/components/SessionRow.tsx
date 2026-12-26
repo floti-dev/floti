@@ -28,7 +28,7 @@ interface SessionRowProps {
 /** How long the phone vibrates when a held row is taken, in milliseconds: a light tap. */
 export const TAP = 12
 
-/** One session: what it is, where, and what it is doing. A tap opens it, and holding it opens its menu. */
+/** One session: what it is, where, and what it is doing. A tap opens it, and holding it opens its menu. One that crashed has none. */
 export const SessionRow = memo(function SessionRow({ row, backend, now, namesHost = false, over, first = false }: SessionRowProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
@@ -43,13 +43,14 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const runtime = useHost(host.id)
   const command = over !== undefined && live ? commandInRow(session.prompt) : null
   const openMenu = () => navigation.navigate('SessionMenu', { hostId: host.id, sessionId: session.id })
+  const hasMenu = session.state !== 'crashed'
   const line = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[session.name, session.title, backend, host.name, doing === doingOf(session) ? null : doingOf(session), doing, detail]
         .filter(Boolean)
         .join(', ')}
-      accessibilityActions={[{ name: 'longpress', label: 'Open the session’s menu' }]}
+      accessibilityActions={hasMenu ? [{ name: 'longpress', label: 'Open the session’s menu' }] : []}
       onAccessibilityAction={openMenu}
       onPress={() => {
         // The search's keyboard would stay up, and type into what opens.
@@ -57,6 +58,7 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
         navigation.navigate('Session', { hostId: host.id, sessionId: session.id })
       }}
       onLongPress={() => {
+        if (!hasMenu) return
         // An iPhone's own takes no length, and is far more than a tap.
         if (Platform.OS === 'android') Vibration.vibrate(TAP)
         openMenu()
@@ -118,7 +120,7 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
               </View>
             )}
             {command === null && detail !== null && (
-              <Text size="small" tone={session.state === 'error' ? 'danger' : 'fg'} numberOfLines={2}>
+              <Text size="small" tone={session.state === 'error' || session.state === 'crashed' ? 'danger' : 'fg'} numberOfLines={2}>
                 {detail}
               </Text>
             )}

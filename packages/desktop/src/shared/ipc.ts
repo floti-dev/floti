@@ -273,6 +273,8 @@ export interface ResumeSessionRequest {
    * the conversation was started as, or absent to resume it without.
    */
   agent?: string | null
+  /** The ended session it goes on from, which the host brings back as that one was launched. Absent from History. */
+  session?: number
   cols: number
   rows: number
 }
@@ -284,6 +286,8 @@ export interface ResumedSession {
   history: HistorySession
   /** True when a running session already holds this conversation: nothing was started, and `session` is that one, to show instead. */
   alreadyRunning?: boolean
+  /** What it came back without, such as a profile deleted since, each a sentence. Absent for nothing. */
+  warnings?: string[]
 }
 
 /**

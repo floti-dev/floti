@@ -10,15 +10,16 @@ const nothing = (): (() => void) => () => undefined
  * another device's size, with the way to take it back, and the find bar.
  *
  * Laid over rather than above it: a bar that took room would change the size
- * that fits the pane, which is the size being asked for.
+ * that fits the pane, which is the size being asked for. A session that has
+ * `ended` has no size to take back.
  */
-export function TerminalBars({ host }: { host: TerminalHost | null }): JSX.Element | null {
+export function TerminalBars({ host, ended = false }: { host: TerminalHost | null; ended?: boolean }): JSX.Element | null {
   const elsewhere = useSyncExternalStore(host?.onElsewhere ?? nothing, () => host?.elsewhere() ?? false)
   const asked = useSyncExternalStore(host?.find.subscribe ?? nothing, () => host?.find.asked() ?? 0)
   if (host === null) return null
   return (
     <>
-      {elsewhere && (
+      {elsewhere && !ended && (
         <div
           role="status"
           data-terminal-elsewhere

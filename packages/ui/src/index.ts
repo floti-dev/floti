@@ -250,7 +250,8 @@ export {
   SessionEndedBar,
   formatDuration,
   type SessionEndedBarProps,
-  type SessionLost
+  type SessionLost,
+  type SessionResume
 } from './components/SessionEndedBar'
 export {
   HistoryPalette,

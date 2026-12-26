@@ -82,7 +82,7 @@ it('a row says waiting or idle and for how long, and never waiting of one that n
   expect([says('idle'), says('idle', null)]).toEqual(['idle 10m', 'idle'])
   expect([says('waiting'), says('waiting', null)]).toEqual(['10m', 'needs you'])
   expect([says('working'), says('working', null)]).toEqual(['10m', 'working'])
-  expect([says('error'), says('unknown')]).toEqual(['error', 'running'])
+  expect([says('error'), says('crashed'), says('unknown')]).toEqual(['error', 'crashed', 'running'])
 })
 
 it('a command says what its program reports and how far it is, and is counted as one that works', () => {
