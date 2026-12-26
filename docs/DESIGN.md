@@ -1527,7 +1527,8 @@ screen. What agents read is written for them and is not held to this.
   their project to start beneath its name - the state's mark, the program's, the
   session's name in `text-body`, and one short word at the right in
   `text-meta`: "needs you" in `warn`, how long it has been working ("4m"),
-  "waiting", "idle", "ended". The name is in `text-soft`, and in `fg` on hover, for the session in
+  how long it has waited on work of its own ("waiting 10m", and "waiting" under a
+  minute), "idle", "ended". The name is in `text-soft`, and in `fg` on hover, for the session in
   front of the focused pane and for one that needs you; the word is in
   `fg-subtle` unless it is "needs you" or a failure in `danger`. The session in
   front of the focused pane has the chosen fill, the ones in front of the other

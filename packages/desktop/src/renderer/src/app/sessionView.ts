@@ -91,7 +91,7 @@ export function sessionNote(
     case 'busy':
       return since === null ? '' : shortAge(now - since)
     case 'pending':
-      return 'waiting'
+      return since === null || now - since < 60_000 ? 'waiting' : `waiting ${shortAge(now - since)}`
     case 'idle':
       return 'idle'
     case 'ended':

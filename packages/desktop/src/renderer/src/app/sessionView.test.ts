@@ -55,7 +55,14 @@ describe('the crumb of a session that handed control back', () => {
   it('says the word alone where no time is known', () => {
     expect(crumbStatus(session(), 'idle', null, now)).toEqual({ text: 'Idle', tone: 'subtle' })
     expect(crumbStatus(session(), 'pending', null, now).text).toBe('Waiting')
-    expect(sessionNote('pending', now - MINUTE, now)).toBe('waiting')
+  })
+
+  it('says in its row how long one has waited, once that is a minute, and only idle of one that is done', () => {
+    expect(sessionNote('pending', now - 10 * MINUTE, now)).toBe('waiting 10m')
+    expect(sessionNote('pending', now - MINUTE, now)).toBe('waiting 1m')
+    expect(sessionNote('pending', now - MINUTE + 1, now)).toBe('waiting')
+    expect(sessionNote('pending', null, now)).toBe('waiting')
+    expect(sessionNote('idle', now - 10 * MINUTE, now)).toBe('idle')
   })
 })
 
