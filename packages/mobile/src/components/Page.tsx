@@ -21,21 +21,24 @@ export function TabPage({ title, children, refreshControl }: TabPageProps) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   return (
-    <ScrollView
-      style={styles.fill}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      refreshControl={refreshControl}
-      contentContainerStyle={[styles.tab, { paddingTop: insets.top }]}
-    >
-      <View style={styles.head}>
-        <FlotiMark size={24} />
-        <Text size="large" accessibilityRole="header">
-          {title}
-        </Text>
-      </View>
-      <View style={styles.groups}>{children}</View>
-    </ScrollView>
+    // What scrolls stops under the clock.
+    <View style={[styles.fill, { paddingTop: insets.top }]}>
+      <ScrollView
+        style={styles.fill}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        refreshControl={refreshControl}
+        contentContainerStyle={styles.tab}
+      >
+        <View style={styles.head}>
+          <FlotiMark size={24} />
+          <Text size="large" accessibilityRole="header">
+            {title}
+          </Text>
+        </View>
+        <View style={styles.groups}>{children}</View>
+      </ScrollView>
+    </View>
   )
 }
 

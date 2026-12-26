@@ -92,14 +92,16 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
               )}
             </View>
             {!small && (
-              <Text size="small" tone="fgMuted" numberOfLines={1}>
-                {startedBy === null ? place : `for ${startedBy}`}
+              <View style={styles.where}>
+                <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.place}>
+                  {startedBy === null ? place : `for ${startedBy}`}
+                </Text>
                 {namesHost && (
-                  <Text size="small" tone={pressed ? 'fgMuted' : 'fgSubtle'}>
-                    {`  ${host.name}`}
+                  <Text size="small" tone={pressed ? 'fgMuted' : 'fgSubtle'} numberOfLines={1} style={styles.host}>
+                    {host.name}
                   </Text>
                 )}
-              </Text>
+              </View>
             )}
             {command !== null && session.prompt && (
               <View style={styles.asked}>
@@ -166,6 +168,10 @@ const useStyles = makeStyles(({ fills }) => ({
   names: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
   name: { flexShrink: 1 },
   title: { flex: 1, minWidth: 0 },
+  where: { flexDirection: 'row', gap: 9 },
+  place: { flexShrink: 1 },
+  // A long folder is cut before the computer's name is.
+  host: { flexShrink: 0, maxWidth: '60%' },
   asked: { gap: 5, paddingTop: space.sm },
   doing: { height: type.strong.lineHeight, flexDirection: 'row', alignItems: 'center', gap: 6 }
 }))

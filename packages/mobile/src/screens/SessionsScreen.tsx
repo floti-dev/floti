@@ -24,6 +24,7 @@ const TICK = 15_000
 
 /** The home: every session on every host, those that need the user first. */
 export function SessionsScreen() {
+  const styles = useStyles()
   const { colors } = useTheme()
   const hosts = useHosts()
   const hostsNow = useHostsNow()
@@ -78,7 +79,11 @@ export function SessionsScreen() {
         />
       }
     >
-      {(any || searching) && <Search placeholder="Find session" value={typed} onChange={setTyped} />}
+      {(any || searching) && (
+        <View style={styles.find}>
+          <Search placeholder="Find session" value={typed} onChange={setTyped} />
+        </View>
+      )}
       {all.noNetwork && (
         <Notice title="No network">
           {all.asOf === null ? undefined : `Last updated ${clockTime(all.asOf, now)}.`}
@@ -164,6 +169,8 @@ function backendNames(states: readonly HostState[]): ReadonlyMap<string, string>
 }
 
 const useStyles = makeStyles(() => ({
+  // It belongs to the title more than to what is under it.
+  find: { marginTop: -space.sm },
   empty: { paddingHorizontal: space.xl, paddingVertical: space.sm },
   offline: { gap: 10, paddingBottom: space.xs },
   actions: { flexDirection: 'row', gap: 10 }

@@ -84,7 +84,7 @@ export function Row({ title, detail, mark, children, value, chooses = false, inn
             </Text>
           )}
           <View style={styles.chevron}>
-            <Icon name={chooses ? 'down' : 'chevron'} size={16} tone={away ? 'off' : pressed ? 'fgMuted' : 'fgSubtle'} />
+            <Icon name={chooses ? 'collapse' : 'chevron'} size={16} tone={away ? 'off' : pressed ? 'fgMuted' : 'fgSubtle'} />
           </View>
         </>
       )}

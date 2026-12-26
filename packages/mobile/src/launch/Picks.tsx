@@ -14,7 +14,7 @@ interface PickProps {
   /** What a screen reader says for it, where that is more than its name and value. */
   spoken?: string
   /** At its end: a choice opens, it leads on, or a list is searched. */
-  glyph?: 'down' | 'chevron' | 'search'
+  glyph?: 'collapse' | 'chevron' | 'search'
   /** One of those another opened. */
   inner?: boolean
   /** Whether what it opens under it is open, for one that does. */
@@ -23,7 +23,7 @@ interface PickProps {
 }
 
 /** A row of a form: a choice made in a list of its own. */
-export function Pick({ label, value, mark, aside, spoken, glyph = 'down', inner = false, open, onPress }: PickProps) {
+export function Pick({ label, value, mark, aside, spoken, glyph = 'collapse', inner = false, open, onPress }: PickProps) {
   const styles = useStyles()
   return (
     <Pressable
@@ -37,7 +37,14 @@ export function Pick({ label, value, mark, aside, spoken, glyph = 'down', inner 
       <Text tone="fgMuted">{label}</Text>
       <View style={styles.value}>
         {aside !== undefined && (
-          <Text size="small" tone="fgMuted" numberOfLines={1} ellipsizeMode="head" style={styles.aside}>
+          <Text
+            size="small"
+            tone="fgMuted"
+            numberOfLines={1}
+            // The end of a path says the most; of a list, its start does.
+            ellipsizeMode={/[\\/]/.test(aside) ? 'head' : 'tail'}
+            style={styles.aside}
+          >
             {aside}
           </Text>
         )}

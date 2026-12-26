@@ -1,5 +1,5 @@
-import { use, useState } from 'react'
-import { TextInput, View } from 'react-native'
+import { type ComponentRef, use, useEffect, useRef, useState } from 'react'
+import { Keyboard, TextInput, View } from 'react-native'
 import { control, makeStyles, MONO, radius, space, TOUCH, type } from '../theme'
 import { OnSheet, useWellFill } from './ground'
 import { Icon } from './Icon'
@@ -20,6 +20,12 @@ export function Search({ label, placeholder, mono = false, value, onChange }: Se
   const ground = useWellFill()
   const onSheet = use(OnSheet)
   const [focused, setFocused] = useState(false)
+  const input = useRef<ComponentRef<typeof TextInput>>(null)
+  // Android's own back puts the keyboard away and leaves the field as if it were typed in.
+  useEffect(() => {
+    const listening = Keyboard.addListener('keyboardDidHide', () => input.current?.blur())
+    return () => listening.remove()
+  }, [])
   return (
     <View style={[styles.search, onSheet && styles.onSheet]}>
       <View
@@ -32,6 +38,7 @@ export function Search({ label, placeholder, mono = false, value, onChange }: Se
       />
       <Icon name="search" size={18} tone={onSheet ? 'fgSubtle' : 'fgMuted'} />
       <TextInput
+        ref={input}
         accessibilityLabel={label ?? placeholder}
         placeholder={placeholder}
         placeholderTextColor={(onSheet ? styles.placeholderOnSheet : styles.placeholder).color}
