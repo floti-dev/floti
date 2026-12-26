@@ -147,7 +147,7 @@ export function Terminal({ host, terminal, live, showing, agents, onHeld }: Term
           style={{ flex: 1, backgroundColor: colors.ground }}
           accessibilityLabel="Terminal"
         />
-        {ended && <Ended hasScreen={held !== null} />}
+        {ended && <Ended kind={terminal.kind} hasScreen={held !== null} />}
       </View>
       <OnSheet value={true}>
         <View style={[styles.sheet, { paddingBottom: bottom }]}>

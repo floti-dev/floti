@@ -213,7 +213,7 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, agents, 
             style={styles.terminal}
           />
         )}
-        {ended && <Ended hasScreen={held !== null} />}
+        {ended && <Ended kind={kind} hasScreen={held !== null} />}
       </View>
       <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onFoot(nativeEvent.layout.height)}>
         {boxed ? (

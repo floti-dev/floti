@@ -1816,12 +1816,19 @@ control is written; a component gets them through `makeStyles`.
   does not take the mouse, such as an editor, gets an arrow key for each row the
   finger goes. The session has the phone's size while its terminal is open, and
   its own again after. An iPhone has it on a web page.
-  On Android a tap opens the keyboard. The terminal slides up under it as far
+  On Android holding the text selects a word, and the finger goes on from there,
+  past the top or the foot too, where the text scrolls under it. The selection
+  has the theme's colour, the phone's own handles in the cursor's, and the
+  phone's own bar: Copy, Select all, Paste. What is written meanwhile moves
+  nothing, in a full-screen program either. A tap elsewhere, Back or a key lets
+  go of it. A tap on a web address opens that; other addresses are text.
+  Any other tap opens the keyboard. The terminal slides up under it as far
   as its cursor and last line need, and keeps its size; a full-screen program is
   resized, once. The cursor is solid while the terminal is typed in and hollow
   otherwise. Its ground runs on under the round corners of the sheet at the foot,
   which goes behind the phone's own bar and stands on the keyboard while that is
-  open.
+  open. Alone in the app the terminal turns with the phone: on its side the keys
+  are in one row. A screen reader has its rows one by one.
 - **The terminal's keys** are two rows of eight on that sheet, 48 to the touch,
   with no box at rest. The first is 1, 2, 3, y, n and esc in `fg`, which answer a
   prompt, and Enter, two columns wide in the strong fill. The second is the
