@@ -1,0 +1,457 @@
+//! Sharing through the Tailscale on this computer: `tailscale serve`, in the
+//! foreground.
+//!
+//! A foreground share is its command's: Tailscale takes it back as soon as
+//! the process is gone, however it went. The process ends with this host
+//! ([`ProcessTree::tie_tree`]), so nothing is left shared by a crash. It is
+//! never started with `--bg`, which keeps a share past the process and a
+//! restart of the computer.
+//!
+//! The command can exit well having shared nothing, and can wait for the user
+//! to turn something on in their account, so a share counts once
+//! `serve status --json` lists it. What it lists that is not ours is the
+//! user's own and is never touched. This computer's name and the tailnet's
+//! are never logged.
+
+use std::ffi::{OsStr, OsString};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::{Checked, Held, NotShared, Sharer, Target, lock};
+use crate::agent::ask::{Answer, Asked, ask};
+use crate::platform::folders::UserEnv;
+use crate::platform::launcher::{self, ProgramLauncher};
+use crate::platform::process_tree::{self, Ending, ProcessTree};
+
+/// The variable that names the `tailscale` a host shares with, in place of
+/// the one it finds.
+const PROGRAM_VAR: &str = "FLOTI_TAILSCALE";
+
+/// How long a question to Tailscale may take.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
+/// How long a command that has ended has for its output to close.
+const OUTPUT_GRACE: Duration = Duration::from_secs(1);
+
+const NOT_INSTALLED: &str = "Tailscale is not installed on this computer.";
+const NO_ANSWER: &str = "Tailscale did not answer.";
+const NOT_RUNNING: &str = "Tailscale is not running on this computer.";
+const SIGNED_OUT: &str = "Tailscale is signed out on this computer.";
+const OFF: &str = "Tailscale is off on this computer.";
+const NO_HTTPS: &str = "HTTPS is off in your tailnet. Turn it on in Tailscale’s DNS settings.";
+const NO_PERMISSION: &str =
+    "Tailscale does not let Floti share. Run: sudo tailscale set --operator=$USER";
+
+/// The `tailscale` to run, any arguments that go before its own, and
+/// variables it runs with besides this process's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TailscaleProgram {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    pub env: Vec<(OsString, OsString)>,
+}
+
+/// Where a host's Tailscale is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum TailscaleAt {
+    /// This host has none: what a test's host has unless it brings a fake.
+    #[default]
+    Nowhere,
+    /// Where it is installed, looked for each time, as the user may install
+    /// it while the host runs.
+    Installed,
+    /// This one.
+    Program(TailscaleProgram),
+}
+
+impl TailscaleAt {
+    /// The one `FLOTI_TAILSCALE` names, else the one installed.
+    pub fn from_env(env: &UserEnv) -> Self {
+        match env.var(PROGRAM_VAR) {
+            Some(program) => Self::Program(TailscaleProgram {
+                program: program.clone(),
+                args: Vec::new(),
+                env: Vec::new(),
+            }),
+            None => Self::Installed,
+        }
+    }
+
+    fn find(&self) -> Option<TailscaleProgram> {
+        match self {
+            Self::Nowhere => None,
+            Self::Program(program) => Some(program.clone()),
+            Self::Installed => installed().map(|program| TailscaleProgram {
+                program: program.into_os_string(),
+                args: Vec::new(),
+                env: Vec::new(),
+            }),
+        }
+    }
+}
+
+/// The installed `tailscale`: on `PATH`, else where its installers put it,
+/// which a host started at sign-in may not have on its `PATH`.
+fn installed() -> Option<PathBuf> {
+    let name = OsStr::new("tailscale");
+    launcher::Native.find(name).or_else(|| {
+        let own = std::env::var_os("ProgramFiles")
+            .map(|programs| Path::new(&programs).join("Tailscale").join("tailscale.exe"));
+        let bins = launcher::Native
+            .user_bin_folders(&std::env::home_dir().unwrap_or_default())
+            .into_iter()
+            .map(|folder| folder.join(name));
+        own.into_iter()
+            .chain(bins)
+            .chain([PathBuf::from(
+                "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+            )])
+            .find(|path| path.is_file())
+    })
+}
+
+pub(super) struct Tailscale {
+    at: TailscaleAt,
+}
+
+impl Tailscale {
+    pub fn new(at: TailscaleAt) -> Self {
+        Self { at }
+    }
+}
+
+impl TailscaleProgram {
+    fn words(&self, args: &[&str]) -> Vec<OsString> {
+        self.args
+            .iter()
+            .cloned()
+            .chain(args.iter().map(OsString::from))
+            .collect()
+    }
+
+    fn ask(&self, args: &[&str]) -> Asked {
+        ask(&self.program, &self.words(args), &self.env, ANSWERS_WITHIN)
+    }
+
+    /// What `serve status --json` says, or `None` when it could not be read.
+    fn served(&self) -> Option<Value> {
+        let answer = self.ask(&["serve", "status", "--json"]).answer()?;
+        answer
+            .succeeded
+            .then(|| serde_json::from_str(&answer.stdout).ok())?
+    }
+
+    /// Starts the command that shares `target` at `port`, the root of a tree
+    /// that ends with this host.
+    fn start(&self, port: u16, target: Target) -> std::io::Result<Serving> {
+        let serve = format!("--https={port}");
+        let target = target_word(target);
+        let program =
+            launcher::Native.resolve(&self.program, &self.words(&["serve", &serve, &target]));
+        let mut command = Command::new(&program.program);
+        command
+            .args(&program.args)
+            .envs(self.env.iter().map(|(name, value)| (name, value)))
+            .envs(program.env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        launcher::Native.windowless(&mut command);
+        process_tree::Native.prepare_root(&mut command);
+        let mut child = command.spawn()?;
+        process_tree::Native.tie_tree(child.id());
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let (reading, read) = mpsc::channel();
+        drain(child.stdout.take(), &said, reading.clone());
+        drain(child.stderr.take(), &said, reading);
+        Ok(Serving {
+            child,
+            said,
+            read,
+            ended: false,
+        })
+    }
+}
+
+impl Sharer for Tailscale {
+    fn check(&self, ours: &[u16]) -> Checked {
+        let Some(program) = self.at.find() else {
+            return Checked::Cannot(NOT_INSTALLED.to_owned());
+        };
+        let status = match program.ask(&["status", "--json", "--peers=false"]) {
+            Asked::Answered(answer) => answer,
+            Asked::TimedOut => return Checked::NoAnswer(NO_ANSWER.to_owned()),
+            Asked::NotStarted => return Checked::Cannot(NOT_INSTALLED.to_owned()),
+        };
+        let name = match name_in(&status) {
+            Ok(name) => name,
+            Err(why) => return Checked::Cannot(why.to_owned()),
+        };
+        match program.served() {
+            Some(served) => Checked::Ready {
+                name,
+                taken: ports_not_ours(&served, ours),
+            },
+            None => Checked::NoAnswer(NO_ANSWER.to_owned()),
+        }
+    }
+
+    fn start(
+        &self,
+        port: u16,
+        target: Target,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Box<dyn Held>, NotShared> {
+        let program = self
+            .at
+            .find()
+            .ok_or_else(|| NotShared::Nothing(NOT_INSTALLED.to_owned()))?;
+        // Read just before: Tailscale marks nobody's shares as theirs.
+        let before = program
+            .served()
+            .ok_or_else(|| NotShared::This("what is shared could not be read".to_owned()))?;
+        if ports_not_ours(&before, &[]).contains(&port) {
+            return Err(NotShared::Taken);
+        }
+        if !wanted() {
+            return Err(NotShared::This("it is not to be any more".to_owned()));
+        }
+        program
+            .start(port, target)
+            .map(|serving| Box::new(serving) as Box<dyn Held>)
+            .map_err(|err| NotShared::This(err.to_string()))
+    }
+
+    fn listed(&self) -> Option<Vec<u16>> {
+        Some(foreground_ports(&self.at.find()?.served()?))
+    }
+}
+
+/// The name this computer's shares stand under, from what `tailscale status`
+/// answered, or why there is none.
+fn name_in(status: &Answer) -> Result<String, &'static str> {
+    let Ok(said) = serde_json::from_str::<Value>(&status.stdout) else {
+        return Err(NOT_RUNNING);
+    };
+    match said["BackendState"].as_str() {
+        Some("Running") => {}
+        Some("NeedsLogin" | "NeedsMachineAuth") => return Err(SIGNED_OUT),
+        Some("Stopped") => return Err(OFF),
+        _ => return Err(NOT_RUNNING),
+    }
+    // The names it may have a certificate for: none with HTTPS off.
+    said["CertDomains"]
+        .as_array()
+        .and_then(|names| names.first())
+        .and_then(Value::as_str)
+        .map(|name| name.trim_end_matches('.').to_owned())
+        .ok_or(NO_HTTPS)
+}
+
+/// How `tailscale serve` is told of `target`. The certificate of a server on
+/// this computer's own loopback is taken as it is: it is made for localhost,
+/// if for anything.
+fn target_word(Target { at, secure }: Target) -> String {
+    let scheme = if secure { "https+insecure" } else { "http" };
+    format!("{scheme}://{at}")
+}
+
+/// The ports a part of `serve status --json` serves at.
+fn ports_of(part: &Value) -> impl Iterator<Item = u16> + '_ {
+    part["TCP"]
+        .as_object()
+        .into_iter()
+        .flat_map(|ports| ports.keys().filter_map(|port| port.parse().ok()))
+}
+
+/// The ports foreground commands serve at.
+fn foreground_ports(served: &Value) -> Vec<u16> {
+    served["Foreground"]
+        .as_object()
+        .into_iter()
+        .flat_map(|commands| commands.values().flat_map(ports_of))
+        .collect()
+}
+
+/// The ports served at by anything but the commands of ours: what is served
+/// in the background never is, whatever its port.
+fn ports_not_ours(served: &Value, ours: &[u16]) -> Vec<u16> {
+    ports_of(served)
+        .chain(
+            foreground_ports(served)
+                .into_iter()
+                .filter(|port| !ours.contains(port)),
+        )
+        .collect()
+}
+
+/// Why a command that ended, or went on without sharing, did not, from what
+/// it printed.
+fn why_not(said: &str) -> NotShared {
+    let said = said.to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    if says(&["access denied", "permission denied", "--operator"]) {
+        NotShared::Nothing(NO_PERMISSION.to_owned())
+    } else if says(&["not enabled on your tailnet", "enable https"]) {
+        NotShared::Nothing(NO_HTTPS.to_owned())
+    } else if says(&["already exists", "already in use"]) {
+        NotShared::Taken
+    } else {
+        // What it printed may name this computer, so it is not repeated.
+        NotShared::This("Tailscale did not list it".to_owned())
+    }
+}
+
+/// A command that shares, until it is dropped.
+struct Serving {
+    child: Child,
+    said: Arc<Mutex<Vec<u8>>>,
+    /// Closes once all it printed has been read.
+    read: mpsc::Receiver<()>,
+    /// Its process has been waited for: its id may be another's.
+    ended: bool,
+}
+
+impl Serving {
+    /// Ends it, and answers what it had printed.
+    fn end(&mut self) -> String {
+        if self.alive() {
+            let pid = self.child.id();
+            // A tree that has already ended is not an error.
+            let _ = process_tree::Native.end_tree(pid, Ending::Forced);
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            self.gone();
+        }
+        // Its output closes with it; what holds it open is not waited on.
+        let _ = self.read.recv_timeout(OUTPUT_GRACE);
+        String::from_utf8_lossy(&lock(&self.said)).into_owned()
+    }
+
+    fn gone(&mut self) {
+        self.ended = true;
+        process_tree::Native.untie_tree(self.child.id());
+    }
+}
+
+impl Held for Serving {
+    fn alive(&mut self) -> bool {
+        if !self.ended && !matches!(self.child.try_wait(), Ok(None)) {
+            self.gone();
+        }
+        !self.ended
+    }
+
+    fn why(&mut self) -> NotShared {
+        why_not(&self.end())
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// How much of what a command prints is kept: why it did not share is said
+/// at its start.
+const SAID_MAX: usize = 16 * 1024;
+
+/// Reads `pipe` to its end on a thread of its own, keeping its start.
+/// `reading` is let go of at its end.
+fn drain(
+    pipe: Option<impl Read + Send + 'static>,
+    said: &Arc<Mutex<Vec<u8>>>,
+    reading: mpsc::Sender<()>,
+) {
+    let Some(mut pipe) = pipe else { return };
+    let said = Arc::clone(said);
+    std::thread::spawn(move || {
+        let mut part = [0u8; 1024];
+        while let Ok(read @ 1..) = pipe.read(&mut part) {
+            let mut said = lock(&said);
+            let room = SAID_MAX.saturating_sub(said.len());
+            said.extend_from_slice(&part[..read.min(room)]);
+        }
+        drop(reading);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn name(status: &Value) -> Result<String, &'static str> {
+        name_in(&Answer {
+            succeeded: true,
+            code: Some(0),
+            stdout: status.to_string(),
+            stderr: String::new(),
+        })
+    }
+
+    #[test]
+    fn each_way_it_cannot_share_is_told_from_the_others() {
+        let running = |names: Value| json!({ "BackendState": "Running", "CertDomains": names });
+        assert_eq!(
+            name(&running(json!(["computer.example.ts.net"]))).as_deref(),
+            Ok("computer.example.ts.net")
+        );
+        assert_eq!(name(&running(Value::Null)), Err(NO_HTTPS));
+        assert_eq!(name(&running(json!([]))), Err(NO_HTTPS));
+        assert_eq!(
+            name(&json!({ "BackendState": "NeedsLogin" })),
+            Err(SIGNED_OUT)
+        );
+        assert_eq!(name(&json!({ "BackendState": "Stopped" })), Err(OFF));
+        assert_eq!(
+            name(&json!({ "BackendState": "NoState" })),
+            Err(NOT_RUNNING)
+        );
+        // No service to ask: a sentence on standard error alone.
+        assert_eq!(name(&json!("not a status")), Err(NOT_RUNNING));
+
+        assert_eq!(
+            why_not("error: Access denied: serve config denied\nUse 'sudo tailscale serve'"),
+            NotShared::Nothing(NO_PERMISSION.to_owned())
+        );
+        assert_eq!(
+            why_not("Serve is not enabled on your tailnet.\nTo enable, visit: https://login"),
+            NotShared::Nothing(NO_HTTPS.to_owned())
+        );
+        assert_eq!(
+            why_not("foreground listener already exists for port 5173"),
+            NotShared::Taken
+        );
+        assert!(matches!(why_not(""), NotShared::This(_)));
+    }
+
+    #[test]
+    fn a_server_that_speaks_tls_is_named_as_one_whatever_its_certificate() {
+        let at = "[::1]:5173".parse().unwrap();
+        let word = |secure| target_word(Target { at, secure });
+        assert_eq!(word(false), "http://[::1]:5173");
+        assert_eq!(word(true), "https+insecure://[::1]:5173");
+    }
+
+    #[test]
+    fn what_is_served_and_not_ours_is_the_users_in_the_background_at_our_port_too() {
+        let tcp = |port: &str| json!({ port: { "HTTPS": true } });
+        let served = json!({
+            "TCP": tcp("443"),
+            "Foreground": {
+                "a": { "TCP": tcp("5173") },
+                "b": { "TCP": tcp("8080") },
+            }
+        });
+        assert_eq!(ports_not_ours(&served, &[5173, 443]), [443, 8080]);
+        assert_eq!(foreground_ports(&served), [5173, 8080]);
+        assert!(ports_not_ours(&json!({}), &[]).is_empty());
+    }
+}

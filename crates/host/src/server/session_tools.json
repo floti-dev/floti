@@ -1,7 +1,7 @@
 {
   "name": "floti-sessions",
   "path": "/mcp/sessions",
-  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, and let you message another session Floti hosts. Looking is read-only, and no tool will ever return any part of another session’s conversation. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here reads, starts, stops, waits on or interrupts a session. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes.",
+  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, and let you message another session Floti hosts. Looking is read-only, and no tool will ever return any part of another session’s conversation. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here reads, starts, stops, waits on or interrupts a session. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, which opens on their other devices, call share_link.",
   "tools": [
     {
       "name": "sessions_list",
@@ -80,6 +80,36 @@
           }
         },
         "required": ["text"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "share_link",
+      "description": "Makes a link to a server you run, and answers with it: https://…, which opens it on the user's other devices and for anyone else on their tailnet. Use it when the user wants to see or try something on another device, asks for a link, or would look at a page better than read about it. Give the port your server listens on; a web page or an API, both work. If the port is shared already you get the link there is, so call it to look one up too: while the user has sharing on, Floti shares your web pages by itself. It covers servers of your own session and of your family (the session that started you, and your agents and commands), never another session's, and it never shares a debugger's port. The link lasts until the server ends or share_stop, so keep the server running. When there is no link the answer says why and what to change. Only the user can turn sharing on. If the user stopped a link themselves, make it again only when they ask.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "description": "The port your server listens on, on this computer."
+          }
+        },
+        "required": ["port"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "share_stop",
+      "description": "Ends the link to a server of your own session or family, by its port. The server goes on running, and it is not shared again until share_link or the user asks for it. A link ends by itself with its server, so call this only for a server that is to go on unshared.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "port": {
+            "type": "integer",
+            "description": "The port the server listens on, on this computer."
+          }
+        },
+        "required": ["port"],
         "additionalProperties": false
       }
     }

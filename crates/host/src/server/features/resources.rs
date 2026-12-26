@@ -36,6 +36,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use floti_protocol::Knowable;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::sessions::{
@@ -47,7 +48,7 @@ use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use super::{Caller, Feature, FeatureContext};
-use crate::platform::process_table::{self, ProcessSnapshot, ProcessTable};
+use crate::platform::process_table::{self, PortRow, ProcessSnapshot, ProcessTable};
 use crate::resources::session_resources;
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
@@ -90,7 +91,7 @@ struct State {
     ticking: Option<u64>,
     runs: u64,
     /// The pass running now, which a second ask joins.
-    in_flight: Option<watch::Receiver<Option<Vec<SessionResources>>>>,
+    in_flight: Option<watch::Receiver<Option<Pass>>>,
     /// The last pass's result, which `sessions:resources` holds.
     current: Vec<SessionResources>,
 }
@@ -99,6 +100,16 @@ impl State {
     fn looked_at(&self) -> bool {
         !self.watchers.is_empty() || self.asking > 0
     }
+}
+
+/// What a pass came to.
+#[derive(Debug, Clone)]
+pub(crate) struct Pass {
+    /// What every running hosted session is holding.
+    pub sessions: Vec<SessionResources>,
+    /// Every listener on the machine, whoever has it, or `None` when they
+    /// could not be read this time.
+    pub listening: Option<Arc<[PortRow]>>,
 }
 
 /// What the blocking half of a pass saw: the running sessions, and the
@@ -183,6 +194,11 @@ impl Passes {
     /// session-detail call needs it. It costs nothing afterwards: no pass
     /// runs for it once it has its answer.
     pub async fn one_pass(self: &Arc<Self>) -> Vec<SessionResources> {
+        self.one_look().await.sessions
+    }
+
+    /// [`Self::one_pass`], with the machine's listeners beside it.
+    pub async fn one_look(self: &Arc<Self>) -> Pass {
         struct Asking<'a>(&'a Passes);
         impl Drop for Asking<'_> {
             fn drop(&mut self) {
@@ -197,7 +213,7 @@ impl Passes {
 
     /// Starts a pass, or joins the one running; the future is its result.
     /// The pass runs whether or not the future is awaited.
-    fn pass(self: &Arc<Self>) -> impl Future<Output = Vec<SessionResources>> + use<> {
+    fn pass(self: &Arc<Self>) -> impl Future<Output = Pass> + use<> {
         let receiver = {
             let mut state = self.lock();
             if let Some(running) = &state.in_flight {
@@ -227,11 +243,12 @@ impl Passes {
                 .await
                 .ok()
                 .and_then(|landed| landed.clone());
-            landed.unwrap_or_else(|| {
-                passes
+            landed.unwrap_or_else(|| Pass {
+                sessions: passes
                     .upgrade()
                     .map(|passes| passes.current())
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                listening: None,
             })
         }
     }
@@ -248,16 +265,28 @@ impl Passes {
 
     /// A pass has landed: its result becomes the state, sent to subscribers
     /// when it differs from the last in anything but when it was read.
-    fn land(&self, seen: Option<Seen>) -> Vec<SessionResources> {
+    fn land(&self, seen: Option<Seen>) -> Pass {
         let mut state = self.lock();
         state.in_flight = None;
-        let next = match seen {
-            None => return state.current.clone(),
-            Some((_, None)) => Vec::new(),
-            Some((roots, Some(snapshot))) => roots
-                .iter()
-                .map(|root| session_resources(root.id, root.pid, &snapshot))
-                .collect(),
+        let (next, listening) = match seen {
+            None => {
+                return Pass {
+                    sessions: state.current.clone(),
+                    listening: None,
+                };
+            }
+            Some((_, None)) => (Vec::new(), Some(Arc::default())),
+            Some((roots, Some(snapshot))) => {
+                let held = roots
+                    .iter()
+                    .map(|root| session_resources(root.id, root.pid, &snapshot))
+                    .collect();
+                let listening = match snapshot.ports {
+                    Knowable::Known(rows) => Some(rows.into()),
+                    Knowable::Unknown => None,
+                };
+                (held, listening)
+            }
         };
         let moved = !same_but_for_time(&state.current, &next);
         // Replaced even when unchanged, so `at_ms` is the time of the pass
@@ -271,7 +300,10 @@ impl Passes {
         {
             log_line!("floti host: {err}");
         }
-        state.current.clone()
+        Pass {
+            sessions: state.current.clone(),
+            listening,
+        }
     }
 
     /// Whether the interval run `run` is still the current one.
@@ -327,6 +359,11 @@ impl ResourcesHandle {
     /// this ask; see [`Passes::one_pass`].
     pub async fn one_pass(&self) -> Vec<SessionResources> {
         self.0.one_pass().await
+    }
+
+    /// [`Self::one_pass`], with every listener of the machine beside it.
+    pub(crate) async fn one_look(&self) -> Pass {
+        self.0.one_look().await
     }
 }
 

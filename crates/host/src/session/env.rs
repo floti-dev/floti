@@ -150,6 +150,17 @@ pub fn session_env(
     env
 }
 
+/// `env` without the variables `set` already names.
+pub fn unless_set<'a>(
+    env: Vec<(OsString, OsString)>,
+    set: impl IntoIterator<Item = &'a OsString>,
+) -> Vec<(OsString, OsString)> {
+    let set: Vec<&OsString> = set.into_iter().collect();
+    env.into_iter()
+        .filter(|(name, _)| !set.iter().any(|set| same_name(set, name)))
+        .collect()
+}
+
 fn same_name(a: &OsStr, b: impl AsRef<OsStr>) -> bool {
     a.eq_ignore_ascii_case(b.as_ref())
 }
@@ -176,6 +187,17 @@ mod tests {
             .filter(|(existing, _)| same_name(existing, name))
             .map(|(_, value)| value.as_os_str())
             .collect()
+    }
+
+    #[test]
+    fn a_variable_the_user_has_set_is_not_set_again() {
+        let set = pairs(&[("path", "/bin"), ("VITE", "mine")]);
+        let own = pairs(&[("Vite", "ours"), ("OTHER", "ours")]);
+        // Names are compared as Windows compares them.
+        assert_eq!(
+            unless_set(own, set.iter().map(|(name, _)| name)),
+            pairs(&[("OTHER", "ours")])
+        );
     }
 
     #[test]

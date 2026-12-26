@@ -1999,6 +1999,12 @@ export interface AppSettings {
    * for it. The host keeps it, as it does the two below.
    */
   reachAnywhere: boolean
+  /**
+   * Whether this host shares its sessions' web pages on the user's tailnet
+   * (`crates/host/src/server/features/shares`). Off, it runs nothing for it
+   * and sets nothing in a session's environment. The host keeps it.
+   */
+  sharePages: boolean
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
   /** The URL of the user's own relay, or empty for the public ones. */
@@ -2336,6 +2342,7 @@ export const HOST_SETTING_KEYS = [
   'agentCommandsPerParent',
   'defaultBackend',
   'reachAnywhere',
+  'sharePages',
   'reachSshPort',
   'reachRelay',
   'pushRelay',
@@ -2408,6 +2415,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   transcriptArchiveMaxBytes: TRANSCRIPT_ARCHIVE_BYTES.default,
   updateCheck: true,
   reachAnywhere: false,
+  sharePages: false,
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
@@ -3327,3 +3335,23 @@ export interface SaveFolderAsTemplateResult extends TemplateWriteResult {
  * Code's entry, when this device's host settings are carried to its host.
  */
 export const LEGACY_CLAUDE_PATH_KEY = 'claudePath'
+
+/** How far the share of a server a session runs is, as its host says it. */
+export type SharePhase = 'private' | 'stopped' | 'debugger' | 'refused' | 'starting' | 'shared' | 'failed'
+
+/** A server a session runs, and its address on the user's tailnet while it has one. */
+export interface ServerShare {
+  /** The session's row id on its host. */
+  session: number
+  port: number
+  phase: SharePhase
+  address: string | null
+}
+
+/** What a host shares of its sessions' servers. */
+export interface SharesStatus {
+  on: boolean
+  /** Why it can share nothing, as one sentence, or null. */
+  problem: string | null
+  servers: readonly ServerShare[]
+}

@@ -46,6 +46,7 @@ import type {
   SavedPaneLayout,
   SessionActivityState,
   SessionRecord,
+  SharesStatus,
   SessionResources,
   SessionsOverview,
   TemplateDeleteResult,
@@ -1291,7 +1292,11 @@ export interface IpcRequests {
    * host also has a UDP port other computers can send to, so that your phone
    * can connect directly: it leads to this computer's own SSH server, only for
    * a phone that has the address the host gave it, and to the host itself, only
-   * for a phone you added with a code the host showed.
+   * for a phone you added with a code the host showed. With Share web pages
+   * on, which it is not until you turn it on, the Tailscale on that computer
+   * opens the web pages your sessions serve there, and any other server of
+   * theirs that you or an agent shares, to everyone on your tailnet, and the
+   * computer's name becomes public in certificate records.
    *
    * That is the whole network posture, and it is written identically here, in
    * the README, in docs/PACKAGING.md and in SPEC 5. If it moves again, all four
@@ -1332,6 +1337,11 @@ export interface IpcRequests {
    * find the nearest and joins that one, or only the one in `reachRelay`. Off,
    * there is no socket and no lookup. Asking for a code that adds a phone
    * (`phones:code`) turns it on.
+   *
+   * Sharing is the host's too (`crates/host/src/server/features/shares`):
+   * while its `sharePages` setting is on it runs the user's own `tailscale`,
+   * and Floti itself still listens nowhere but on loopback. Off, no command is
+   * run.
    *
    * Phones' notifications are the host's as well (`crates/host/src/push`):
    * while a phone is registered over `push:register`, each is posted to the
@@ -1592,6 +1602,9 @@ export interface IpcRequests {
 
   /** Gives the host another address to be reached by from anywhere; the one before ends for every phone that came by it. */
   'route:newAddress': { request: void; response: void }
+
+  /** Shares the server a session runs on `port`, whatever it serves, or stops. Rejects with why it was not. */
+  'shares:ask': { request: { session: number; port: number; share: boolean }; response: void }
 
   /**
    * A draft, tokenised for an editor's underlay.
@@ -2260,6 +2273,9 @@ export interface IpcEvents {
   /** How the host stands with being reached from anywhere, told at once and on every change; null while it does not say. */
   'route:state': RouteStatus | null
 
+  /** What the host shares of its sessions' servers, told at once and on every change; null while it does not say. */
+  'shares:state': SharesStatus | null
+
   /**
    * "This session is still running" - asked by main, answered by the renderer
    * on `session:confirmed`.
@@ -2553,6 +2569,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'archive:conversation': true,
   'archive:stats': true,
   'route:newAddress': true,
+  'shares:ask': true,
   'editor:highlight': true,
   'config:scopes': true,
   'config:tree': true,
@@ -2676,6 +2693,7 @@ export const EVENT_CHANNELS = Object.keys({
   'history:changed': true,
   'archive:changed': true,
   'route:state': true,
+  'shares:state': true,
   'content:artifactConsole': true,
   'term:create': true,
   'term:write': true,

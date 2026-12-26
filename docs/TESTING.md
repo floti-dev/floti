@@ -159,6 +159,8 @@ Key harness locations (internals and flags are documented in code comments):
   backends with `-E 'test(contract::) and test(/<scenario>/)'`.
 - `test/fake-ssh/` — fake `ssh.mjs`, `carry.mjs`, and `wsl.mjs` sharing
   `common.mjs` for remote/WSL tests without touching `~/.ssh` or real distros.
+- `test/fake-tailscale/` — a fake `tailscale.mjs`, given in `HostRun::tailscale`.
+  A test host is given none, so no test reaches the real one.
 - `packages/desktop/test/` — desktop test helpers (`world.ts`, `electron.ts`,
   `browser-electron.ts`, `electron-fixture.ts`, `hosted.ts`,
   `history-fixture.ts`, `overlay-world.ts`, `mcp-client.ts`, `self-signed.ts`).

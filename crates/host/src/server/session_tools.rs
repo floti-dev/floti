@@ -6,13 +6,15 @@
 //!
 //! **Awareness, the caller's own title, and peer messages.** Two sessions in
 //! one working tree is the failure this exists to prevent, and it is
-//! prevented by looking. A tool writes two things: the caller's own title
+//! prevented by looking. A tool writes three things: the caller's own title
 //! (`session_title`, and `floti session title` from its shell), on its own
 //! row, resolved from its token, so it reaches no other session; and a
 //! message to another live session the host runs (`sessions_send`, and
 //! `floti session send`), which waits in that session's queue and is typed
 //! as its next turn under a line naming the sender, by the same delivery and
 //! gates as a parent's message to its child (`hosted/children/peer.rs`).
+//! A third shares a server of the caller's own family on the user's tailnet,
+//! while the user has sharing on (`share_link`, `share_stop`).
 //! Nothing here reads another session's screen, starts, stops or
 //! interrupts one, or hands one work through anything but that text.
 //!
@@ -48,10 +50,11 @@ use std::sync::{Arc, LazyLock, OnceLock, Weak};
 use std::time::Duration;
 
 use floti_protocol::channels::sessions::{LiveSession, SessionResources, SessionsOverview};
+use floti_protocol::channels::shares::SharePhase;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::features::{ActivityHandle, ResourcesHandle};
+use super::features::{ActivityHandle, ResourcesHandle, ShareLink, Shares};
 use super::hosted::{Hosted, PeerSent, PeerState, SendPeer, WaitCut, session_id};
 use super::records;
 use crate::agent::transcript::parse_instant;
@@ -96,6 +99,8 @@ const SESSION_DETAIL: &str = "session_detail";
 const SESSION_TITLE: &str = "session_title";
 const SESSIONS_SEND: &str = "sessions_send";
 const NOTIFY_USER: &str = "notify_user";
+const SHARE_LINK: &str = "share_link";
+const SHARE_STOP: &str = "share_stop";
 
 /// The most characters `notify_user` takes: what a phone's notification shows
 /// whole at the usual text size.
@@ -112,6 +117,11 @@ pub(crate) const SEND_COMMAND: &str = "floti session send";
 
 /// The command that runs `notify_user` from a session's shell.
 pub(crate) const NOTIFY_COMMAND: &str = "floti session notify";
+
+/// The commands that run `share_link` and `share_stop` from a session's
+/// shell: two, so that each has an allow rule of its own.
+pub(crate) const SHARE_COMMAND: &str = "floti session share";
+pub(crate) const UNSHARE_COMMAND: &str = "floti session unshare";
 
 /// How long a send with `wait` holds for its text to be delivered, where the
 /// caller's agent waits in the background: the call is answered as a stream
@@ -138,6 +148,9 @@ pub(crate) type PassFuture<'a> = Pin<Box<dyn Future<Output = Vec<SessionResource
 /// What a peer send answers, as a future the world can box.
 pub(crate) type SendFuture<'a> =
     Pin<Box<dyn Future<Output = Result<PeerSent, String>> + Send + 'a>>;
+
+/// What became of a port that was asked for, as a future the world can box.
+pub(crate) type ShareFuture<'a> = Pin<Box<dyn Future<Output = ShareLink> + Send + 'a>>;
 
 /// What the tools read, from what the host already knows.
 pub(crate) trait SessionsWorld: Send + Sync + 'static {
@@ -167,6 +180,11 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// who `asked` for it or not, or says why it was not sent. Blocking: it
     /// reads the store.
     fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent>;
+
+    /// Shares what listens on `port` in the host's session `sender` or another
+    /// of its family (the session that started it all, and every one under
+    /// it), or with `on` false stops sharing it.
+    fn share(&self, sender: u64, port: u16, on: bool) -> ShareFuture<'_>;
 
     /// Whether a call by the host's session `sender` may hold, from its
     /// shell (`shell`) or its agent's own tool call: its agent waits in the
@@ -240,21 +258,31 @@ impl ToolFamily for SessionTools {
     /// `session_title` changes nothing but the caller's own row,
     /// `sessions_send` types only into a session that can take a turn, under
     /// a line naming the sender, and `notify_user` reaches nobody but the
-    /// user, as much as they want to hear, so each is allowed at launch, each
-    /// as a rule of its own, beside the tools that only look. A user's deny
+    /// user, as much as they want to hear. `share_link` shares only a server of
+    /// the caller's own family and only while the user has sharing on, and
+    /// `share_stop` ends that. So each is allowed at launch, each as a rule of
+    /// its own, beside the tools that only look. A user's deny
     /// rule for any of them still wins.
     fn allowed_tools(&self) -> Vec<String> {
         let mut allowed = crate::agent_tools::read_only_tools(&self.tools());
         allowed.push(SESSION_TITLE.to_owned());
         allowed.push(SESSIONS_SEND.to_owned());
         allowed.push(NOTIFY_USER.to_owned());
+        allowed.push(SHARE_LINK.to_owned());
+        allowed.push(SHARE_STOP.to_owned());
         allowed
     }
 
     fn allowed_commands(&self) -> Vec<String> {
-        [TITLE_COMMAND, SEND_COMMAND, NOTIFY_COMMAND]
-            .map(str::to_owned)
-            .to_vec()
+        [
+            TITLE_COMMAND,
+            SEND_COMMAND,
+            NOTIFY_COMMAND,
+            SHARE_COMMAND,
+            UNSHARE_COMMAND,
+        ]
+        .map(str::to_owned)
+        .to_vec()
     }
 
     /// A send that waits holds where the caller's agent waits in the
@@ -280,6 +308,8 @@ impl ToolFamily for SessionTools {
                 SESSION_TITLE => title(world, me, &arguments).await,
                 SESSIONS_SEND => send(world, me, caller.shell, &arguments).await,
                 NOTIFY_USER => notify(world, me, &arguments).await,
+                SHARE_LINK => share(world, me, &arguments, true).await,
+                SHARE_STOP => share(world, me, &arguments, false).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -494,6 +524,80 @@ fn describe_unsent(why: Unsent) -> String {
     }
 }
 
+/// `share_link` and `share_stop`: has the host share the server a session of
+/// the caller's family runs on a port, or stop, and says what became of it.
+async fn share(
+    world: Arc<dyn SessionsWorld>,
+    me: Option<u64>,
+    arguments: &JsonObject,
+    on: bool,
+) -> CallToolResult {
+    let Some(me) = me else {
+        return problem(NO_LIVE_SESSION);
+    };
+    let port = arguments
+        .get("port")
+        .and_then(Value::as_u64)
+        .and_then(|port| u16::try_from(port).ok())
+        .filter(|port| *port != 0);
+    let Some(port) = port else {
+        return problem("Give the port in port: the one your server listens on, 1 to 65535.");
+    };
+    let became = world.share(me, port, on).await;
+    let said = if on {
+        describe_link(became, port)
+    } else {
+        describe_stop(became, port)
+    };
+    match said {
+        Ok(said) => text(said),
+        Err(said) => problem(&said),
+    }
+}
+
+/// The answer while the user has sharing off.
+const SHARING_OFF: &str = "Sharing is off, and only the user can turn it on: Share web pages, in Settings > Hosts. Tell them so if they want this link.";
+
+/// The link an agent asked for, or why there is none and what it can change.
+fn describe_link(became: ShareLink, port: u16) -> Result<String, String> {
+    match became {
+        ShareLink::Known(SharePhase::Shared, Some(address)) => Ok(format!(
+            "{address} opens port {port} on any device on the user's tailnet, until its server ends or share_stop. The first visit can take half a minute."
+        )),
+        ShareLink::Known(SharePhase::Refused, _) => Err(format!(
+            "Port {port} is not shared: its server refuses requests under this computer's tailnet name. Allow that name in the server's configuration (its allowed hosts) and restart it. Vite needs nothing changed when it runs in a session started after the user turned sharing on."
+        )),
+        ShareLink::Known(SharePhase::Debugger, _) => Err(format!(
+            "Port {port} is a debugger's, which is never shared: whoever opens it can run code on this computer."
+        )),
+        ShareLink::Known(SharePhase::Failed, _) => Err(format!(
+            "Port {port} could not be shared. Floti tries again within a minute; ask again then."
+        )),
+        ShareLink::Known(..) => Err(format!(
+            "Port {port} has not answered yet. Ask again once its server is up."
+        )),
+        ShareLink::Unknown => Err(format!(
+            "Port {port} is not shared: its server ended meanwhile, or it is already shared outside Floti."
+        )),
+        ShareLink::Refused(why) => Err(why),
+        ShareLink::Off => Err(SHARING_OFF.to_owned()),
+        ShareLink::Problem(why) => Err(format!("Floti cannot share anything now. {why}")),
+    }
+}
+
+/// What a stop came to: with nothing shared there is nothing to stop.
+fn describe_stop(became: ShareLink, port: u16) -> Result<String, String> {
+    match became {
+        ShareLink::Refused(why) => Err(why),
+        ShareLink::Known(SharePhase::Shared, _) => {
+            Err(format!("Port {port} is still shared. Try again."))
+        }
+        ShareLink::Off | ShareLink::Problem(_) | ShareLink::Unknown | ShareLink::Known(..) => {
+            Ok(format!("Port {port} is not shared."))
+        }
+    }
+}
+
 /// `sessions_send`: the caller's text, under the line naming it, for the
 /// session whose number it gives; which session sends it comes from its token
 /// alone.
@@ -598,6 +702,7 @@ pub(crate) struct HostWorld {
     pub hosted: Weak<Hosted>,
     pub activity: ActivityHandle,
     pub resources: ResourcesHandle,
+    pub shares: Shares,
 }
 
 impl SessionsWorld for HostWorld {
@@ -658,6 +763,15 @@ impl SessionsWorld for HostWorld {
 
     fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent> {
         self.activity.push().write(sender, text, asked)
+    }
+
+    fn share(&self, sender: u64, port: u16, on: bool) -> ShareFuture<'_> {
+        let family = self
+            .hosted
+            .upgrade()
+            .map(|hosted| hosted.family_of(sender))
+            .unwrap_or_default();
+        Box::pin(async move { self.shares.link(family, port, on).await })
     }
 
     fn holds(&self, sender: u64, shell: bool) -> bool {

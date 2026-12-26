@@ -76,6 +76,7 @@ fn config(dirs: &TestDirs, endpoint: &Endpoint) -> HostConfig {
             wsl: None,
             config_read_only: false,
             updates: None,
+            tailscale: Default::default(),
         },
     }
 }

@@ -160,6 +160,7 @@ export {
   type SettingsHost
 } from './components/HostsSettings'
 export type { HostReach } from './components/HostReach'
+export type { HostSharing } from './components/HostSharing'
 export {
   DevicesSettings,
   type DevicesSettingsProps,
@@ -206,6 +207,7 @@ export { ChildMarkIcon, type ChildMarkView } from './components/ChildMark'
 export { AwayList, type AwayListProps, type AwayRowView, type AwayTone } from './components/AwayList'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
+export type { ServerLinksProps } from './components/ServerLinks'
 export { ChildPeek, type ChildPeekProps, type PeekScreenRoom, type PeekTone } from './components/ChildPeek'
 export {
   ChildHeader,

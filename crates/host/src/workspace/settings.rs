@@ -67,6 +67,7 @@ const REACH_RELAY: &str = "reachRelay";
 const PUSH_RELAY: &str = "pushRelay";
 const NOTIFY_DEFAULT: &str = "notifyDefault";
 const NOTIFY_FROM_COMPUTER: &str = "notifyFromComputer";
+const SHARE_PAGES: &str = "sharePages";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -107,6 +108,7 @@ pub fn defaults() -> HostSettings {
         push_relay: DEFAULT_PUSH_RELAY.to_owned(),
         notify_default: NotifyLevel::default(),
         notify_from_computer: false,
+        share_pages: false,
     }
 }
 
@@ -189,6 +191,9 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
     });
     take(NOTIFY_FROM_COMPUTER, &mut |text| {
         set(text, &mut settings.notify_from_computer)
+    });
+    take(SHARE_PAGES, &mut |text| {
+        set(text, &mut settings.share_pages)
     });
     // An id no backend could have keeps the default, as a value that does
     // not parse does.
@@ -612,6 +617,9 @@ pub fn write(
     }
     if let Some(value) = &patch.notify_from_computer {
         put(NOTIFY_FROM_COMPUTER, value);
+    }
+    if let Some(value) = &patch.share_pages {
+        put(SHARE_PAGES, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

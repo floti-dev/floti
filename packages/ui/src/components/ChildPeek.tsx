@@ -6,6 +6,7 @@ import { buttonClass } from './Button'
 import { ChildMarkIcon, type ChildMarkView } from './ChildMark'
 import { IconButton } from './IconButton'
 import { CloseIcon } from './icons'
+import { ServerLinks, type ServerLinksProps } from './ServerLinks'
 
 /** How the state's word is toned, beside its mark. */
 export type PeekTone = 'working' | 'needs' | 'idle' | 'danger' | 'neutral'
@@ -67,6 +68,8 @@ export interface ChildPeekProps {
   runsIn?: string | undefined
   /** What it last told its parent: its state ("done") and its words; null when it has told nothing. A command child has no report. */
   report: { state: string; text: string } | null
+  /** The servers it runs, with their links; absent while its host shares none. */
+  links?: ServerLinksProps | undefined
   /** It has ended: the peek says so, and has no Stop. Its screen is the last one the window kept. */
   ended?: boolean | undefined
   /** Whether any of its screen reached the window. An ended child that sent none has nothing for Open to show but its tab. */
@@ -153,6 +156,7 @@ export function ChildPeek({
   mode,
   runsIn,
   report,
+  links,
   ended = false,
   screenSeen = true,
   lastLines,
@@ -284,6 +288,7 @@ export function ChildPeek({
           </div>
         ))}
       </dl>
+      {links !== undefined && !ended && <ServerLinks {...links} />}
 
       <div
         ref={boxRef}

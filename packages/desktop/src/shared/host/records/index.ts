@@ -354,6 +354,8 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     agentCommandsPerParent: host.agentCommandsPerParent,
     defaultBackend: host.defaultBackend,
     reachAnywhere: host.reachAnywhere,
+    // One older than protocol 4.27 has no such setting.
+    sharePages: host.sharePages ?? false,
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
     pushRelay: host.pushRelay,
@@ -435,6 +437,7 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.agentCommandsPerParent !== undefined) kept.agentCommandsPerParent = patch.agentCommandsPerParent
   if (patch.defaultBackend !== undefined) kept.defaultBackend = patch.defaultBackend
   if (patch.reachAnywhere !== undefined) kept.reachAnywhere = patch.reachAnywhere
+  if (patch.sharePages !== undefined) kept.sharePages = patch.sharePages
   if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
   if (patch.pushRelay !== undefined) kept.pushRelay = patch.pushRelay

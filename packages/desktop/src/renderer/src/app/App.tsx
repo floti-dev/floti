@@ -115,6 +115,7 @@ import {
   type RailItemId,
   type RestoreOffer,
   type SavedPaneLayout,
+  type ServerShare,
   type SessionRecord,
   backendName,
   pendingSessions,
@@ -247,6 +248,7 @@ import {
   type LauncherHost,
   type HostChoice,
   type HostChoiceHost,
+  type HostSharing,
   AddHostDialog,
 } from "@floti/ui";
 import { sidebarOnTabClick, type SidebarView } from "./sidebarFor";
@@ -373,6 +375,7 @@ import {
 import {
   KEEP_RUNNING,
   notifyChoice,
+  serverChoice,
   sessionTabMenu,
 } from "./sessionTabMenu";
 import {
@@ -435,6 +438,7 @@ import { ShellWalkthrough } from "./setup/ShellWalkthrough";
 import { useWalkthroughHome } from "./setup/useWalkthroughHome";
 import { useWalkthroughReveal } from "./setup/useWalkthroughReveal";
 import { useHostReach } from "./useHostReach";
+import { serversOf, useShares } from "./useShares";
 import { useHostWorkspaces } from "./useHostWorkspaces";
 import { treeHostPhase } from "./treeHostPhase";
 import { HostProfiles } from "./HostProfiles";
@@ -3103,18 +3107,46 @@ export function App(): JSX.Element {
     },
     [commit],
   );
+  /** Why the last choice in a tab's menu, or a peek's link, was not done. */
+  const [menuError, setMenuError] = useState<string | null>(null);
+  /** What each connected host shares of its sessions' servers. */
+  const shares = useShares(
+    useMemo(() => [LOCAL_HOST_KEY, ...connectedHostIds], [connectedHostIds]),
+  );
+  /** The servers of a session and of those under it, with their links. */
+  const serversUnder = useCallback(
+    (host: string, id: number) =>
+      serversOf(
+        shares.get(host),
+        host === LOCAL_HOST_KEY
+          ? sessions
+          : (hostWork.byHost.get(host)?.sessions ?? []),
+        id,
+      ),
+    [shares, sessions, hostWork.byHost],
+  );
+  /** Has a host share a session's server, or stop. */
+  const askToShare = useCallback(
+    (host: string, { session, port }: ServerShare, share: boolean) => {
+      setMenuError(null);
+      void bridgeFor(host)
+        .invoke("shares:ask", { session, port, share })
+        .catch((error: unknown) => setMenuError(readable(error)));
+    },
+    [],
+  );
   const tabMenuFor = useCallback(
     (tab: string): MenuEntry[] => {
       const terminal = runningTerminalTab(tab);
       if (terminal !== null)
         return terminalTabMenu(isElsewhere(terminal));
       const ref = sessionTabRef(tab);
-      return ref === null ? [] : sessionTabMenu(sessionOfRef(ref));
+      return ref === null
+        ? []
+        : sessionTabMenu(sessionOfRef(ref), serversUnder(ref.host, ref.id));
     },
-    [sessionTabRef, sessionOfRef, runningTerminalTab, isElsewhere],
+    [sessionTabRef, sessionOfRef, runningTerminalTab, isElsewhere, serversUnder],
   );
-  /** Why the last choice in a tab's Notifications was not kept. */
-  const [notifyError, setNotifyError] = useState<string | null>(null);
   const setSessionNotify = sessionState.setNotify;
   const onTabMenu = useCallback(
     (tab: string, item: string) => {
@@ -3130,16 +3162,30 @@ export function App(): JSX.Element {
         keepRunning(ref.id, ref.host);
         return;
       }
+      const chosen = serverChoice(item);
+      if (chosen !== null) {
+        const server = serversUnder(ref.host, ref.id).find(
+          ({ session, port }) =>
+            session === chosen.session && port === chosen.port,
+        );
+        if (server === undefined) return;
+        const { address } = server;
+        if (chosen.act === "share" || chosen.act === "stop")
+          askToShare(ref.host, server, chosen.act === "share");
+        else if (address !== null && chosen.act === "open") openLink(address);
+        else if (address !== null) void copyCommand(address);
+        return;
+      }
       const level = notifyChoice(sessionOfRef(ref), item);
       if (level === undefined) return;
-      setNotifyError(null);
+      setMenuError(null);
       const kept =
         ref.host === LOCAL_HOST_KEY
           ? setSessionNotify(ref.id, level)
           : bridgeFor(ref.host)
               .invoke("session:setNotify", { session: ref.id, level })
               .then((record) => adoptThere(ref.host, record));
-      kept.catch((error: unknown) => setNotifyError(readable(error)));
+      kept.catch((error: unknown) => setMenuError(readable(error)));
     },
     [
       keepRunning,
@@ -3149,6 +3195,9 @@ export function App(): JSX.Element {
       sessionOfRef,
       setSessionNotify,
       adoptThere,
+      serversUnder,
+      askToShare,
+      openLink,
     ],
   );
 
@@ -4823,6 +4872,23 @@ export function App(): JSX.Element {
         ? settings
         : (hostWork.byHost.get(host)?.settings ?? null),
   );
+  /** Settings > Hosts: whether a host shares web pages; null while it does not say. */
+  const hostSharing = (host: string): HostSharing | null => {
+    const status = shares.get(host);
+    const kept =
+      host === LOCAL_HOST_KEY
+        ? settings
+        : (hostWork.byHost.get(host)?.settings ?? null);
+    if (status === undefined || kept === null) return null;
+    return {
+      on: kept.sharePages,
+      problem: status.problem,
+      onChange: (sharePages) =>
+        bridgeFor(host)
+          .invoke("settings:write", { sharePages })
+          .then(() => null, readable),
+    };
+  };
   /** Settings > Archive: what the archive on the host Settings shows holds. */
   const settingsArchiveStats = useArchiveStats(settingsHost);
   /**
@@ -5343,6 +5409,7 @@ export function App(): JSX.Element {
           placeScope,
         );
   const peekGrid = peek.target?.grid ?? null;
+  const peekedHost = peek.target?.host ?? LOCAL_HOST_KEY;
   const childPeek =
     peek.target !== null &&
     peekAt !== null &&
@@ -5359,6 +5426,12 @@ export function App(): JSX.Element {
         )}
         ended={peekedChild.status !== "running"}
         screenSeen={peek.target.screenSeen}
+        links={{
+          servers: serversUnder(peekedHost, peekedChild.id),
+          onOpen: openLink,
+          onCopy: copyCommand,
+          onShare: (server, share) => askToShare(peekedHost, server, share),
+        }}
         lastLines={
           isCommandChild(peekedChild) ? peek.target.lastLines : undefined
         }
@@ -6018,8 +6091,10 @@ export function App(): JSX.Element {
           quit: quitChoice(currentSettings, host.id),
           connection: remoteView[host.id]?.connection ?? null,
           reach: hostReach.get(host.id) ?? null,
+          sharing: hostSharing(host.id),
         }))}
         localReach={hostReach.get(LOCAL_HOST_KEY) ?? null}
+        localSharing={hostSharing(LOCAL_HOST_KEY)}
         onAddHost={() => setAddingHost(true)}
         // Forgets it on this device with its quit choice; nothing on it ends.
         onRemoveHost={(id) =>
@@ -7428,11 +7503,11 @@ export function App(): JSX.Element {
             failed: true,
             dismiss: () => setStopHostError(null),
           }
-        : notifyError !== null
+        : menuError !== null
           ? {
-              text: notifyError,
+              text: menuError,
               failed: true,
-              dismiss: () => setNotifyError(null),
+              dismiss: () => setMenuError(null),
             }
           : !newSession.open && newTab === null && newSession.error !== null
           ? {

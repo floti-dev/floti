@@ -26,6 +26,7 @@ import { Button } from './Button'
 import { Chip, type ChipTone } from './Chip'
 import { PlusIcon } from './icons'
 import { HostReachSettings, type HostReach } from './HostReach'
+import { HostSharingSettings, type HostSharing } from './HostSharing'
 import { Action, Divider, Group, Select } from './SettingsKit'
 
 /**
@@ -89,6 +90,8 @@ export interface SettingsHost {
   connection: RemoteHostConnection | null
   /** How its computer is reached from anywhere; null or absent for one that does not say. */
   reach?: HostReach | null | undefined
+  /** Whether it shares its sessions' web pages; null or absent for one that does not say. */
+  sharing?: HostSharing | null | undefined
 }
 
 export interface HostsSettingsProps {
@@ -109,6 +112,8 @@ export interface HostsSettingsProps {
   localHost?: { versions: LocalHostVersions; onRestart: () => void } | null | undefined
   /** How this PC is reached from anywhere; null or absent while its host does not say. */
   localReach?: HostReach | null | undefined
+  /** Whether This PC shares its sessions' web pages; null or absent while its host does not say. */
+  localSharing?: HostSharing | null | undefined
 }
 
 const CONNECTION_CHIP: Record<RemoteHostConnection['state'], { tone: ChipTone; label: string }> = {
@@ -135,7 +140,8 @@ export function HostsSettings({
   updateRequest = null,
   onReconnect,
   localHost = null,
-  localReach = null
+  localReach = null,
+  localSharing = null
 }: HostsSettingsProps): JSX.Element {
   return (
     <Group name="hosts" title="Hosts">
@@ -145,11 +151,12 @@ export function HostsSettings({
           <Divider />
         </>
       )}
-      {localReach !== null && (
+      {(localReach !== null || localSharing !== null) && (
         <>
-          <div data-settings-local-reach aria-label="Reaching This PC" role="group" className="py-2">
+          <div data-settings-local-reach aria-label="This PC" role="group" className="py-2">
             <span className="text-body text-fg">This PC</span>
-            <HostReachSettings name="This PC" reach={localReach} />
+            {localReach !== null && <HostReachSettings name="This PC" reach={localReach} />}
+            {localSharing !== null && <HostSharingSettings name="This PC" sharing={localSharing} />}
           </div>
           <Divider />
         </>
@@ -203,7 +210,7 @@ function HostRow({
   updateRequest: number | null
   onReconnect: ((id: string) => void) | undefined
 }): JSX.Element {
-  const { host, quit, connection, reach = null } = entry
+  const { host, quit, connection, reach = null, sharing = null } = entry
   const older = connection?.state === 'connected' && connection.olderThan !== undefined
   const chip =
     connection === null
@@ -289,6 +296,7 @@ function HostRow({
         </Action>
       </div>
       {reach !== null && <HostReachSettings name={host.name} reach={reach} />}
+      {sharing !== null && <HostSharingSettings name={host.name} sharing={sharing} />}
     </div>
   )
 }

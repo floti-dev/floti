@@ -365,6 +365,24 @@ fn the_default_agent_cli_is_claude_code_until_set_and_takes_any_agent_id_but_the
 }
 
 #[test]
+fn sharing_pages_is_off_until_turned_on() {
+    let world = World::new();
+    assert!(!world.stored().share_pages);
+    let written = world
+        .service
+        .write(&HostSettingsPatch {
+            share_pages: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(written.share_pages);
+    assert_eq!(world.stored(), written, "a later read finds what was kept");
+    world.told();
+    world.raw("sharePages", "\"yes\"");
+    assert_eq!(world.stored(), defaults());
+}
+
+#[test]
 fn being_reached_from_anywhere_is_off_until_turned_on_and_keeps_its_port_and_relay() {
     let world = World::new();
     let settings = world.stored();

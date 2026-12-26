@@ -175,6 +175,11 @@ pub struct HostSettings {
     /// sends none.
     #[serde(default)]
     pub notify_from_computer: bool,
+    /// Whether the web pages sessions serve get an address on the user's
+    /// tailnet (`shares:state`). A host before protocol 4.27 sends none, which
+    /// reads as off.
+    #[serde(default)]
+    pub share_pages: bool,
 }
 
 /// What an agents setting reads as when nobody has set it, and when a host
@@ -329,6 +334,9 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notify_from_computer: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub share_pages: Option<bool>,
 }
 
 /// What setup found for each agent backend the host can run.

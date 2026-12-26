@@ -148,6 +148,7 @@ describe('the settings table', () => {
         'scanRoots',
         'sessionAgents',
         'sessionMcp',
+        'sharePages',
         'updateCheck'
       ].sort()
     )
@@ -175,6 +176,8 @@ describe('the settings table', () => {
     expect(narrows('updateCheck', false, true)).toBe(false)
     expect(narrows('reachAnywhere', true, false)).toBe(true)
     expect(narrows('reachAnywhere', false, true)).toBe(false)
+    expect(narrows('sharePages', true, false)).toBe(true)
+    expect(narrows('sharePages', false, true)).toBe(false)
     expect(narrows('browserSearch', 'google', 'off')).toBe(true)
     expect(narrows('browserSearch', 'off', 'google')).toBe(false)
     expect(narrows('browserSearch', 'google', 'bing')).toBe(false)
