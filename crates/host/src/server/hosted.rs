@@ -29,10 +29,11 @@ use floti_protocol::channels::host::{DeviceSession, HostStopReason};
 use floti_protocol::channels::sessions::{
     AlreadyRunning, CloseSessionRequest, HistorySession, LaunchChoices, LaunchProfileRequest,
     LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
-    PtermOpenRequest, PtermOpened, RenameSessionRequest, RestorableSession, RestoreOffer,
-    RestoreSessionsRequest, RestoreSessionsResult, RestoredSession, ResumeSessionRequest,
-    ResumedSession, SessionEnding, SessionResizeRequest, SessionTakeSizeRequest, SessionToRestore,
-    SetNotifyRequest, StartSessionRequest, UnrestoredSession,
+    PtermOpenRequest, PtermOpened, PtermTakeSizeRequest, RenameSessionRequest, RestorableSession,
+    RestoreOffer, RestoreSessionsRequest, RestoreSessionsResult, RestoredSession,
+    ResumeSessionRequest, ResumedSession, SessionEnding, SessionResizeRequest,
+    SessionTakeSizeRequest, SessionToRestore, SetNotifyRequest, StartSessionRequest,
+    TerminalOpener, UnrestoredSession,
 };
 use floti_protocol::noise::PublicKey;
 use floti_protocol::{BackendId, Knowable, WorkspacePart};
@@ -182,15 +183,26 @@ impl Occupancy {
     }
 }
 
+/// The device behind a connection.
+#[derive(Debug, Clone)]
+struct Device {
+    /// The key the connection proved.
+    key: PublicKey,
+    /// What the client calls it in its `hello`.
+    name: String,
+    phone: bool,
+}
+
 /// The devices behind what the host is running.
 #[derive(Default)]
 struct Devices {
-    /// Each attached client's device: the key its connection proved.
-    clients: HashMap<ClientId, PublicKey>,
+    /// Each attached client's device.
+    clients: HashMap<ClientId, Device>,
     /// The fingerprint of the device that started each running session.
     sessions: HashMap<SessionId, String>,
-    /// The fingerprint of the device that opened each running plain
-    /// terminal.
+    /// The fingerprint of the computer that opened each running plain
+    /// terminal, whose quit ends it. One a phone opened has none: it runs
+    /// until it is closed or its shell exits.
     terminals: HashMap<SessionId, String>,
 }
 
@@ -202,7 +214,7 @@ impl Devices {
         };
         self.clients
             .iter()
-            .filter(|(other, key)| **other != client && *key == device)
+            .filter(|(other, theirs)| **other != client && theirs.key == device.key)
             .map(|(other, _)| *other)
             .collect()
     }
@@ -296,9 +308,12 @@ impl Hosted {
         })
     }
 
-    /// `client` has been welcomed, on a connection that proved `device`.
-    pub fn attach_client(&self, client: ClientId, device: PublicKey) {
-        lock(&self.devices).clients.insert(client, device);
+    /// `client` has been welcomed, on a connection that proved `key`, from the
+    /// device it calls `name`, a `phone` or a computer.
+    pub fn attach_client(&self, client: ClientId, key: PublicKey, name: String, phone: bool) {
+        lock(&self.devices)
+            .clients
+            .insert(client, Device { key, name, phone });
         self.settle();
     }
 
@@ -310,7 +325,10 @@ impl Hosted {
 
     /// The device `client`'s connection proved, while it is attached.
     pub fn device_of(&self, client: ClientId) -> Option<PublicKey> {
-        lock(&self.devices).clients.get(&client).copied()
+        lock(&self.devices)
+            .clients
+            .get(&client)
+            .map(|device| device.key)
     }
 
     /// The other connections attached now that `client`'s device made.
@@ -390,6 +408,7 @@ impl Hosted {
     }
 
     /// `device` is quitting on purpose: the plain terminals it opened end,
+    /// unless it is a phone,
     /// and with `end` so do the running sessions it started, each recorded
     /// as exited and its whole tree ended, as a plain stop ends them. What
     /// other devices started is left running. The ids of the sessions ended.
@@ -430,15 +449,26 @@ impl Hosted {
     }
 
     /// Opens a plain terminal for `client`, or reattaches to its folder's
-    /// own; a new one is counted as opened by `client`'s device.
+    /// own; a new one is counted as opened by `client`'s device, whose quit
+    /// ends it when that is a computer.
     pub fn open_terminal(
         &self,
         client: ClientId,
         request: PtermOpenRequest,
     ) -> std::result::Result<PtermOpened, String> {
-        let device = self.device_of(client).map(|device| device.fingerprint());
-        let opened = self.terminals.open(client, request, device.clone())?;
-        if let Some(device) = device
+        let opener = lock(&self.devices)
+            .clients
+            .get(&client)
+            .map(|device| TerminalOpener {
+                fingerprint: device.key.fingerprint(),
+                name: device.name.clone(),
+                phone: device.phone,
+            });
+        let opened = self.terminals.open(client, request, opener.clone())?;
+        if let Some(device) = opener
+            .filter(|opener| !opener.phone)
+            .map(|opener| opener.fingerprint)
+            && !self.phone_opened(opened.id)
             && let Ok(id) = i64::try_from(opened.id)
         {
             lock(&self.devices)
@@ -448,6 +478,18 @@ impl Hosted {
         }
         self.settle();
         Ok(opened)
+    }
+
+    /// Whether running plain terminal `id` was opened from a phone.
+    fn phone_opened(&self, id: u64) -> bool {
+        self.terminals.describe().iter().any(|told| {
+            told.terminal.id == id
+                && told
+                    .terminal
+                    .opened_by
+                    .as_ref()
+                    .is_some_and(|device| device.phone)
+        })
     }
 
     /// Gives the host the reader of the backends' records. Only the first
@@ -1395,6 +1437,7 @@ impl Hosted {
                     backend: backend.id().clone(),
                     origin,
                     opened_by: device.clone(),
+                    opened_as: None,
                 })?;
                 if let Some(device) = device {
                     lock(&self.devices).sessions.insert(session.id(), device);
@@ -1611,6 +1654,36 @@ impl Hosted {
         self.running(id)?
             .give_size(client, &self.others_of(client))
             .map_err(|err| err.to_string())
+    }
+
+    /// Plain terminal `request.id` takes the size `client` asks for, as a
+    /// session does ([`Self::take_size`]).
+    pub fn take_terminal_size(
+        &self,
+        client: ClientId,
+        request: PtermTakeSizeRequest,
+    ) -> std::result::Result<(), String> {
+        self.open_terminal_at(request.id)?
+            .take_size(
+                client,
+                TermSize::new(request.cols, request.rows),
+                &self.others_of(client),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    /// `client` gives back the size it asked for in plain terminal `id`.
+    pub fn give_terminal_size(&self, client: ClientId, id: u64) -> std::result::Result<(), String> {
+        self.open_terminal_at(id)?
+            .give_size(client, &self.others_of(client))
+            .map_err(|err| err.to_string())
+    }
+
+    /// Plain terminal `id`, while its shell runs.
+    pub fn open_terminal_at(&self, id: u64) -> std::result::Result<Arc<Session>, String> {
+        self.terminals
+            .get(id)
+            .ok_or_else(|| format!("Terminal {id} is not open on this host."))
     }
 
     /// `client`'s connection ended: no session or plain terminal keeps
@@ -2032,8 +2105,8 @@ impl Drop for Hosted {
 struct TakenBack {
     /// The sessions taken back.
     sessions: Vec<SessionId>,
-    /// The device each session and plain terminal taken back was started or
-    /// opened by, as its label in the keeper says, by fingerprint.
+    /// The device whose quit ends each session and plain terminal taken back,
+    /// as its label in the keeper says, by fingerprint.
     opened: Vec<(HeldKind, SessionId, String)>,
 }
 
@@ -2324,13 +2397,16 @@ mod tests {
 
     #[test]
     fn a_clients_others_are_the_connections_of_its_own_device() {
-        let phone = PublicKey::from_bytes([1; 32]);
-        let desktop = PublicKey::from_bytes([2; 32]);
+        let device = |key: u8, phone: bool| Device {
+            key: PublicKey::from_bytes([key; 32]),
+            name: "a device".to_owned(),
+            phone,
+        };
         let devices = Devices {
             clients: HashMap::from([
-                (ClientId(1), phone),
-                (ClientId(2), desktop),
-                (ClientId(3), phone),
+                (ClientId(1), device(1, true)),
+                (ClientId(2), device(2, false)),
+                (ClientId(3), device(1, true)),
             ]),
             ..Devices::default()
         };

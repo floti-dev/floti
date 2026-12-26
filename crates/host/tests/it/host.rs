@@ -1575,7 +1575,12 @@ async fn a_killed_floti_host_leaves_what_its_sessions_and_terminals_started_to_i
         .open_on(
             2,
             "pterm:data",
-            to_payload(&PtermStreamOpen { id: terminal.id }).unwrap(),
+            to_payload(&PtermStreamOpen {
+                id: terminal.id,
+                watch: false,
+                follow: None,
+            })
+            .unwrap(),
         )
         .await;
     client.type_into(2, b"/child\r/gui-child\r").await;

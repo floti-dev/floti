@@ -648,12 +648,10 @@ impl AgentBackend for OtherAgentBackend {
     /// by Ctrl-X: unlike Claude Code's CR, Escape and pause, so a test can
     /// show that the keys a send presses come from the adapter.
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(
-            b"\n",
-            Some(b"\x18"),
-            INPUT_PAUSE,
-            TURN_SHOWS_WITHIN,
-        ))
+        Some(
+            AgentInput::bracketed(b"\n", Some(b"\x18"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .with_commands('/'),
+        )
     }
 }
 

@@ -24,7 +24,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
-use super::wire::{FromKeeper, Label, Spawned, ToKeeper, WireExit, read_frame, write_frame};
+use super::wire::{
+    FromKeeper, HeldKind, Label, Spawned, ToKeeper, WireExit, read_frame, write_frame,
+};
 use super::{keeper_endpoint, keeper_link_version, keeper_version};
 use crate::agent::LaunchSpec;
 use crate::platform::process_tree::{self, ProcessTree};
@@ -133,6 +135,7 @@ impl Keeper {
                     origin: SessionOrigin::default(),
                     // The label the host sends next says whose it is.
                     opened_by: None,
+                    opened_as: None,
                 },
                 HOST,
             )
@@ -278,13 +281,19 @@ where
         // keeper that names no link version stands in for one from before
         // keepers told a status.
         let status = version.link.and_then(|_| program.reported_status());
+        let label = keeper.label(handle);
+        let title = label
+            .as_ref()
+            .filter(|label| label.kind == HeldKind::Terminal)
+            .and_then(|_| program.title());
         let _ = out.send(FromKeeper::held(
             handle,
-            keeper.label(handle),
+            label,
             program.pid(),
             attachment.size,
             attachment.redraw,
             status,
+            title,
         ));
         forwarders.push(forward(handle, attachment.output, out.clone()));
     }
@@ -299,13 +308,14 @@ where
         }
         let _ = out.send(FromKeeper::Held {
             handle,
-            label: keeper.label(handle),
+            label: keeper.label(handle).map(Box::new),
             pid: 0,
             cols: 0,
             rows: 0,
             redraw: ByteBuf::new(),
             exit: Some(WireExit::from(&exit)),
             status: None,
+            title: None,
         });
     }
     let _ = out.send(FromKeeper::Ready);
@@ -419,8 +429,9 @@ fn forward(handle: u64, mut output: Attached, out: UnboundedSender<FromKeeper>) 
                         bytes: ByteBuf::from(bytes.to_vec()),
                     });
                 }
-                // The host keeps the size; it told the keeper.
-                SessionOutput::Resized(_) => {}
+                // The host keeps the size; it told the keeper. It follows
+                // nothing here, so it is never told who answers.
+                SessionOutput::Resized(_) | SessionOutput::Answers(_) => {}
                 SessionOutput::Exited(exit) => {
                     let _ = out.send(FromKeeper::Exited {
                         handle,

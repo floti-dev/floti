@@ -483,7 +483,8 @@ fn a_stream_opened_by_a_2_0_client_is_not_a_watch_and_a_watch_is_only_said_when_
         from_v20,
         SessionStreamOpen {
             id: 12,
-            watch: false
+            watch: false,
+            follow: None,
         }
     );
     assert!(
@@ -496,6 +497,7 @@ fn a_stream_opened_by_a_2_0_client_is_not_a_watch_and_a_watch_is_only_said_when_
     let watching = SessionStreamOpen {
         id: 12,
         watch: true,
+        follow: None,
     };
     assert_eq!(
         serde_json::to_value(&watching).unwrap()["watch"],

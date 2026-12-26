@@ -1,7 +1,9 @@
 //! Streams have credit-based flow control, and one stream out of credit
 //! holds back nothing else.
 
-use floti_protocol::message::{Response, StreamCredit, StreamData};
+use floti_protocol::message::{
+    Response, StreamCredit, StreamData, TerminalHistory, TerminalPosition, TerminalState,
+};
 use floti_protocol::{
     Bytes, CreditReceiver, CreditSender, DEFAULT_INITIAL_CREDIT, FrameDecoder, Message, Outbox,
     Payload, ProtocolError, encode_frame,
@@ -260,4 +262,153 @@ fn data_credit_or_writes_for_a_stream_that_is_not_open_are_refused() {
         }),
         Err(ProtocolError::UnknownStream(2))
     );
+}
+
+fn state(stream: u64, cols: u16) -> TerminalState {
+    TerminalState {
+        stream,
+        position: TerminalPosition {
+            run: "a run".to_owned(),
+            offset: 0,
+        },
+        cols,
+        rows: 24,
+        answers: false,
+        fill: None,
+    }
+}
+
+/// What `outbox` may send now, each as a word: data as it is, a state as its
+/// width, a history in brackets with a full stop on its last piece.
+fn sent(outbox: &mut Outbox) -> Vec<String> {
+    let text = |bytes: &Bytes| String::from_utf8_lossy(&bytes.0).into_owned();
+    outbox
+        .drain()
+        .iter()
+        .map(|message| match message {
+            Message::StreamData(data) => text(&data.data),
+            Message::TerminalState(state) => state.cols.to_string(),
+            Message::TerminalHistory(history) => format!(
+                "[{}]{}",
+                text(&history.data),
+                if history.last { "." } else { "" }
+            ),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+fn grant(outbox: &mut Outbox, bytes: u64) {
+    outbox.grant(&StreamCredit { stream: 1, bytes }).unwrap();
+}
+
+#[test]
+fn a_terminals_states_are_sent_between_the_bytes_they_were_queued_between() {
+    let mut outbox = Outbox::new();
+    outbox.open_stream(1, 3);
+    let sender = outbox.sender(1).unwrap();
+    sender.write_state(state(1, 80));
+    sender.write_fill(b"fill");
+    sender.write(b"old");
+    sender.write_state(state(1, 40));
+    sender.write_state(state(1, 50));
+    sender.write(b"new");
+    assert_eq!(sent(&mut outbox), ["80", "fil"]);
+    // A state waits for the bytes before it, and then for no credit.
+    grant(&mut outbox, 4);
+    assert_eq!(sent(&mut outbox), ["lold", "40", "50"]);
+    assert!(!outbox.stream(1).unwrap().is_empty());
+    grant(&mut outbox, 9);
+    assert_eq!(sent(&mut outbox), ["new"]);
+    assert!(outbox.stream(1).unwrap().is_empty());
+}
+
+#[test]
+fn who_answers_changing_over_and_over_waits_as_one_state_and_each_size_as_its_own() {
+    let mut sender = CreditSender::new(1, 0);
+    sender.write(b"x");
+    for answers in [true, false].repeat(100) {
+        sender.write_state(TerminalState {
+            answers,
+            ..state(1, 80)
+        });
+    }
+    assert_eq!(sender.states_waiting(), 1);
+    sender.write_state(state(1, 40));
+    sender.write_state(state(1, 80));
+    assert_eq!(sender.states_waiting(), 3);
+    sender.grant(1);
+    assert!(matches!(
+        sender.next_message(1),
+        Some(Message::StreamData(_))
+    ));
+    let Some(Message::TerminalState(told)) = sender.next_message(1) else {
+        panic!("the state comes after the byte before it");
+    };
+    assert!(!told.answers, "the latest");
+}
+
+#[test]
+fn a_fill_waiting_for_credit_is_not_its_receiver_falling_behind() {
+    let mut outbox = Outbox::new();
+    outbox.open_stream(1, 2);
+    let sender = outbox.sender(1).unwrap();
+    sender.write_fill(b"\x1bc");
+    sender.write_fill(b"a long fill");
+    sender.write(b"live");
+    sender.write_history(b"a longer history".to_vec());
+    assert_eq!(sender.behind_by(), 4);
+    outbox.drain();
+    assert_eq!(outbox.stream(1).unwrap().behind_by(), 4);
+    grant(&mut outbox, 12);
+    outbox.drain();
+    let sender = outbox.sender(1).unwrap();
+    assert_eq!((sender.held(), sender.behind_by()), (3, 3));
+
+    sender.write_state(state(1, 80));
+    sender.discard();
+    assert!(sender.is_empty());
+    sender.write_fill(b"again");
+    assert_eq!(sender.behind_by(), 0);
+}
+
+#[test]
+fn a_history_waits_for_the_fill_then_takes_turns_with_the_output_on_the_streams_credit() {
+    let mut sender = CreditSender::new(1, 100);
+    sender.write_state(state(1, 80));
+    sender.write_fill(b"screen");
+    sender.write_history(b"history".to_vec());
+    sender.write(b"livelive");
+    let mut words = Vec::new();
+    while let Some(message) = sender.next_message(4) {
+        words.push(match message {
+            Message::StreamData(data) => String::from_utf8(data.data.0).unwrap(),
+            Message::TerminalHistory(history) => {
+                format!(
+                    "[{}]{}",
+                    String::from_utf8(history.data.0).unwrap(),
+                    if history.last { "." } else { "" }
+                )
+            }
+            _ => "state".to_owned(),
+        });
+    }
+    // The history begins only once the fill has all gone.
+    assert_eq!(
+        words,
+        ["state", "scre", "enli", "[hist]", "veli", "[ory].", "ve"]
+    );
+    assert_eq!(sender.credit(), 100 - 6 - 7 - 8);
+
+    let mut receiver = CreditReceiver::new(1, 5);
+    let piece = |len: usize| TerminalHistory {
+        stream: 1,
+        data: Bytes(vec![0; len]),
+        last: false,
+    };
+    receiver.accept_history(&piece(4)).unwrap();
+    assert!(matches!(
+        receiver.accept_history(&piece(2)),
+        Err(ProtocolError::CreditExceeded { credit: 1, .. })
+    ));
 }

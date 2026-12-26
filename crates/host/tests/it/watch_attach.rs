@@ -11,11 +11,13 @@ use floti_host::agent::AgentBackend;
 use floti_host::fake_agent;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs};
+use floti_protocol::channel::{StreamChannel, to_payload};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    SessionGiveSize, SessionGiveSizeRequest, SessionList, SessionResize, SessionResizeRequest,
-    SessionSize, SessionSizeRequest, SessionStart, SessionTakeSize, SessionTakeSizeRequest,
-    StartSessionRequest,
+    PtermGiveSize, PtermGiveSizeRequest, PtermOpen, PtermOpenRequest, PtermStreamOpen,
+    PtermTakeSize, PtermTakeSizeRequest, PtermTerminal, SessionGiveSize, SessionGiveSizeRequest,
+    SessionList, SessionResize, SessionResizeRequest, SessionSize, SessionSizeRequest,
+    SessionStart, SessionTakeSize, SessionTakeSizeRequest, StartSessionRequest, TerminalFollow,
 };
 
 const TERMINAL: &[&str] = &["terminal"];
@@ -232,5 +234,79 @@ async fn a_watching_client_takes_a_sessions_size_until_it_gives_it_back_or_its_c
     }
 
     drop(desk);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_terminal_is_watched_and_its_size_taken_and_given_back_as_a_sessions_is() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    // Two devices: a size one gives back is not kept by its own other client.
+    let mut phone = TestClient::connect_phone(&endpoint, TERMINAL).await;
+    let mut desk = TestClient::connect_as(&endpoint, "desk", TERMINAL).await;
+    let id = desk
+        .request::<PtermOpen>(&PtermOpenRequest {
+            path: dirs.folder("a project").to_string_lossy().into_owned(),
+            cols: 100,
+            rows: 30,
+            shell: Some(agent.exe().to_string_lossy().into_owned()),
+            separate: true,
+        })
+        .await
+        .unwrap()
+        .id;
+    let open = |watch: bool| {
+        to_payload(&PtermStreamOpen {
+            id,
+            watch,
+            follow: Some(TerminalFollow::default()),
+        })
+        .unwrap()
+    };
+    desk.open_on(1, PtermTerminal::NAME, open(false)).await;
+    phone.open_on(1, PtermTerminal::NAME, open(true)).await;
+    let (_, state) = phone.next_state(1).await;
+    assert_eq!((state.cols, state.rows), (100, 30));
+
+    // What a watcher types reaches nothing.
+    phone.type_into(1, b"from the watcher\r").await;
+    phone.wait_granted(1, 17).await;
+    desk.type_into(1, b"from the desk\r").await;
+    let bytes = phone
+        .read_stream_until(1, |bytes| text(bytes).contains("echo: from the desk"))
+        .await;
+    assert!(!text(&bytes).contains("from the watcher"));
+
+    let take = PtermTakeSizeRequest {
+        id,
+        cols: 45,
+        rows: 60,
+    };
+    phone.request::<PtermTakeSize>(&take).await.unwrap();
+    let (_, state) = phone.next_state(1).await;
+    assert_eq!((state.cols, state.rows), (45, 60));
+    phone
+        .request::<PtermGiveSize>(&PtermGiveSizeRequest { id })
+        .await
+        .unwrap();
+    let (_, state) = phone.next_state(1).await;
+    assert_eq!((state.cols, state.rows), (100, 30));
+
+    let refused = phone
+        .request::<PtermTakeSize>(&PtermTakeSizeRequest {
+            id: id + 100,
+            ..take
+        })
+        .await
+        .expect_err("no such terminal");
+    assert!(refused.message.contains("is not open"), "{refused:?}");
     host.stop(HostStopReason::Stop).await;
 }

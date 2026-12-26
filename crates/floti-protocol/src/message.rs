@@ -48,6 +48,8 @@ pub enum Message {
     RestartAsk(RestartAsk),
     Restart(Restart),
     RestartState(RestartState),
+    TerminalState(TerminalState),
+    TerminalHistory(TerminalHistory),
 }
 
 /// Sent in place of `hello`: asks the host what restarting it for an update
@@ -356,4 +358,82 @@ pub struct StreamClose {
     pub stream: u64,
     /// Why, when it did not end normally.
     pub reason: Option<String>,
+}
+
+/// A place in a terminal's output, for a client that follows it (protocol
+/// 4.23): what `follow.from` takes the stream up from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalPosition {
+    /// Names one host process's hold of the terminal. It means nothing else,
+    /// and is another after the host restarts.
+    pub run: String,
+    /// How much the program had written there, in bytes. A size change moves
+    /// it as well, so a client takes the offset each `terminalState` gives and
+    /// adds only the bytes it has applied since.
+    #[ts(type = "number")]
+    pub offset: u64,
+}
+
+/// Where a followed terminal stands, sent in order with its stream's data: it
+/// holds for the bytes after it. Sent first on the stream, whenever the
+/// terminal's size or `answers` changes, and when a client that fell behind is
+/// caught up. Only a stream opened with `follow` has any (protocol 4.23).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalState {
+    #[ts(type = "number")]
+    pub stream: u64,
+    /// Where the terminal is now, or once `fill` has been applied.
+    pub position: TerminalPosition,
+    pub cols: u16,
+    pub rows: u16,
+    /// Whether this client's terminal is the one that answers what the program
+    /// asks of its terminal (its cursor, its colours, what it is). Only what
+    /// comes live is to be answered, never what a fill or a history holds.
+    pub answers: bool,
+    /// What the next bytes are when they are not the program's next output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fill: Option<TerminalFill>,
+}
+
+/// The next `bytes` bytes of a followed stream, which bring the client's
+/// terminal to where the program's is. A fill ends whatever an earlier one
+/// began, its history included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalFill {
+    pub kind: TerminalFillKind,
+    #[ts(type = "number")]
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalFillKind {
+    /// Draws the whole terminal, its history included, in an empty one of the
+    /// size given.
+    Whole,
+    /// Draws the visible screen in an empty terminal of the size given. The
+    /// history follows in `terminalHistory`.
+    Screen,
+    /// What the program wrote since the position the client gave, for the
+    /// terminal it kept.
+    Missed,
+}
+
+/// A piece of what draws a followed terminal whole, as it was at the `screen`
+/// fill before it: it comes between the live output, and counts against the
+/// stream's credit as `streamData` does. Drawn in a second terminal of that
+/// fill's size, with everything the stream brought after the fill applied to
+/// it, it takes the place of the first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalHistory {
+    #[ts(type = "number")]
+    pub stream: u64,
+    pub data: Bytes,
+    /// Whether this is the last piece.
+    pub last: bool,
 }

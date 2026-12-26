@@ -398,6 +398,7 @@ async fn s1_a_bridge_with_nothing_pinned_learns_the_hosts_key_pins_it_once_prove
         params: to_payload(&SessionStreamOpen {
             id: session.id,
             watch: false,
+            follow: None,
         })
         .unwrap(),
     }));
@@ -591,6 +592,7 @@ async fn s15_closing_the_bridges_stdin_exits_0_and_the_host_ends_none_of_its_ses
         params: to_payload(&SessionStreamOpen {
             id: session.id,
             watch: false,
+            follow: None,
         })
         .unwrap(),
     }));

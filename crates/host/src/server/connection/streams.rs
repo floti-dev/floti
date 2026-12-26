@@ -3,11 +3,15 @@
 //! A terminal stream carries a session's screen, then its output. The
 //! session never waits for a client: its output reaches each attached client
 //! as it comes, and what a client has no credit for is held for it. A client
-//! that falls behind (what is held for one terminal passes
-//! [`BEHIND_LIMIT`]) has it dropped, and once it grants credit again it is
-//! attached afresh and sent a terminal reset ([`RESET`]) and the session's
-//! current screen, and streams on from there. Every other client's stream
-//! is its own, and gets every byte.
+//! that falls behind (the output held for one terminal passes
+//! [`BEHIND_LIMIT`], what is left of the screen it began with not counted, or
+//! what it is to be told of the terminal passes [`STATES_LIMIT`]) has
+//! it dropped, and once it grants credit again it is attached afresh and sent a
+//! terminal reset ([`RESET`]) and the session's current screen, and streams on
+//! from there. Every other client's stream is its own, and gets every byte.
+//!
+//! A client that follows the terminal is told where it stands ([`Shown`]) with
+//! the screen and at each change, in its place between the bytes.
 //!
 //! A socket stream carries one connection on the host's loopback: what the
 //! client sends is written to it, and the client is granted credit back once
@@ -23,7 +27,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use floti_protocol::DEFAULT_INITIAL_CREDIT;
+use floti_protocol::message::{TerminalFill, TerminalPosition, TerminalState};
+use floti_protocol::{CreditSender, DEFAULT_INITIAL_CREDIT};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::Semaphore;
@@ -31,11 +36,17 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 
 use super::super::features::StreamAttachment;
-use crate::session::{Session, SessionOutput};
+use crate::session::{Attachment, Session, SessionOutput, TermSize, position_step};
 
 /// How much one terminal stream may hold for a client that is not taking
 /// it before it is dropped: four times the credit a stream starts with.
 pub(super) const BEHIND_LIMIT: usize = 4 * DEFAULT_INITIAL_CREDIT as usize;
+
+/// How many sizes and answerers a client that follows a terminal may have
+/// waiting for the bytes before them: past that it has fallen behind. Each
+/// size is told in its place, since a terminal that skips one is laid out
+/// otherwise than the host's.
+pub(super) const STATES_LIMIT: usize = 64;
 
 /// What a client that fell behind is sent before the current screen: a full
 /// terminal reset (`ESC c`), so nothing of the screen it last drew is kept.
@@ -49,10 +60,16 @@ pub(super) enum Carried {
     /// A session's or plain terminal's screen and output.
     Terminal {
         session: Arc<Session>,
+        /// Which of the session's attachments feeds it
+        /// ([`Attachment::number`]).
+        attachment: u64,
         forward: JoinHandle<()>,
         /// The output held for the client was dropped: once it grants
         /// credit again it is sent the current screen.
         behind: bool,
+        /// Where the terminal stands after everything queued for the client,
+        /// when it follows it.
+        shown: Option<Shown>,
     },
     /// Waiting on the work that opens it. What the client sends meanwhile
     /// is kept, under its credit, for once it is open.
@@ -81,13 +98,70 @@ impl Carried {
         }
     }
 
-    /// The session it is a terminal of.
-    pub fn session(&self) -> Option<&Arc<Session>> {
+    /// The session it is a terminal of, and by which attachment.
+    pub fn terminal(&self) -> Option<(&Arc<Session>, u64)> {
         match self {
-            Self::Terminal { session, .. } => Some(session),
+            Self::Terminal {
+                session,
+                attachment,
+                ..
+            } => Some((session, *attachment)),
             _ => None,
         }
     }
+}
+
+/// Where a terminal stands, as a client that follows it is told.
+pub(super) struct Shown {
+    position: TerminalPosition,
+    size: TermSize,
+    answers: bool,
+}
+
+impl Shown {
+    fn state(&self, stream: u64, fill: Option<TerminalFill>) -> TerminalState {
+        TerminalState {
+            stream,
+            position: self.position.clone(),
+            cols: self.size.cols,
+            rows: self.size.rows,
+            answers: self.answers,
+            fill,
+        }
+    }
+
+    /// Moves past `output`; what the client is then told, when it is more than
+    /// bytes.
+    pub fn pass(&mut self, stream: u64, output: &SessionOutput) -> Option<TerminalState> {
+        self.position.offset += position_step(output);
+        match output {
+            SessionOutput::Data(_) | SessionOutput::Exited(_) => return None,
+            SessionOutput::Resized(size) => self.size = *size,
+            SessionOutput::Answers(answers) => self.answers = *answers,
+        }
+        Some(self.state(stream, None))
+    }
+}
+
+/// Queues what `attachment` begins with on its stream's `sender`, and where
+/// the terminal then stands, for a client that follows it.
+pub(super) fn begin(sender: &mut CreditSender, attachment: &mut Attachment) -> Option<Shown> {
+    let shown = attachment.view.take().map(|view| {
+        let shown = Shown {
+            position: view.position,
+            size: attachment.size,
+            answers: view.answers,
+        };
+        let fill = TerminalFill {
+            kind: view.fill,
+            bytes: attachment.redraw.len() as u64,
+        };
+        sender.write_state(shown.state(sender.stream(), Some(fill)));
+        sender.write_history(view.history.unwrap_or_default());
+        shown
+    });
+    sender.write_fill(&attachment.redraw);
+    shown
 }
 
 /// One thing a stream's task has for the connection.

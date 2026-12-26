@@ -909,6 +909,12 @@ pub struct SessionStreamOpen {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub watch: bool,
+    /// Tells the client of the terminal's size and place as they change, and
+    /// may take up from where it was (protocol 4.23). Absent, the stream is a
+    /// redraw and then output, with nothing told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub follow: Option<TerminalFollow>,
 }
 
 /// Which session's port a `sessions:port` stream connects to.

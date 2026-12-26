@@ -50,6 +50,8 @@
 //! with `fake dev server: <method> <path>`, a POST with its body, byte for
 //! byte. The child runs this program with `--fake-http=<port>`. `/flood <n>`
 //! writes `n` numbered lines (`flood 000000 ...`) at once, then `flood done`.
+//! `/paint <from> <to>` writes the numbered lines in that range (`paint 00000
+//! ...`), each word of them in a colour of its own, then `painted <to>`.
 //! It exits 0 when stdin ends.
 //!
 //! It, and every child it starts, exits 0 once the test process that owns it
@@ -278,6 +280,9 @@ fn main() {
             start_server(&mut record, port.trim().parse().unwrap_or(0));
         } else if let Some(lines) = line.strip_prefix("/flood") {
             flood(lines.trim().parse().unwrap_or(1000));
+        } else if let Some(range) = line.strip_prefix("/paint ") {
+            let (from, to) = range.split_once(' ').unwrap_or(("0", range));
+            paint(from.parse().unwrap_or(0), to.parse().unwrap_or(0));
         } else if line == "/size" {
             match terminal_size::Native.of_standard_output() {
                 Ok((cols, rows)) => write_out(format!("size: {cols}x{rows}\r\n").as_bytes()),
@@ -465,6 +470,26 @@ fn flood(lines: u32) {
         all.push_str(&format!("flood {n:06} {}\r\n", ".".repeat(50)));
     }
     all.push_str("flood done\r\n");
+    write_out(all.as_bytes());
+}
+
+/// Writes the lines numbered `from` up to `to`, each word in its own colour,
+/// then `painted <to>`.
+fn paint(from: u32, to: u32) {
+    let mut all = String::new();
+    for n in from..to {
+        all.push_str(&format!("paint {n:05}"));
+        for word in 0..10 {
+            all.push_str(&format!(
+                " \x1b[38;2;{};{};{}mword\x1b[0m",
+                100 + word,
+                100 + n % 100,
+                100 + n / 100
+            ));
+        }
+        all.push_str("\r\n");
+    }
+    all.push_str(&format!("painted {to}\r\n"));
     write_out(all.as_bytes());
 }
 

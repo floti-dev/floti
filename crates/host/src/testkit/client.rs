@@ -7,10 +7,10 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
-use floti_protocol::channels::sessions::{SessionStreamOpen, SessionTerminal};
+use floti_protocol::channels::sessions::{SessionStreamOpen, SessionTerminal, TerminalFollow};
 use floti_protocol::message::{
     ClientInfo, ClientKind, ErrorCode, ErrorReply, Hello, Request, Restart, RestartAsk,
-    RestartState, StreamCredit, StreamData, StreamOpen, Subscribe, Welcome,
+    RestartState, StreamCredit, StreamData, StreamOpen, Subscribe, TerminalState, Welcome,
 };
 use floti_protocol::{
     BackendId, Bytes, KeyedChannel, Message, PROTOCOL_VERSION, Payload, ProtocolVersion,
@@ -51,6 +51,11 @@ pub struct TestClient {
     pending: VecDeque<Message>,
     /// Every byte received on each stream.
     stream_bytes: HashMap<u64, Vec<u8>>,
+    /// What the host told of each terminal it follows, not yet taken, each
+    /// with how many bytes had come on the stream before it.
+    states: HashMap<u64, VecDeque<(usize, TerminalState)>>,
+    /// Each stream's terminal history so far, and whether that is all of it.
+    histories: HashMap<u64, (Vec<u8>, bool)>,
     /// Streams the host closed, and why.
     closed_streams: HashMap<u64, Option<String>>,
     /// Whether the host has closed the connection.
@@ -99,7 +104,20 @@ impl TestClient {
         capabilities: &[&str],
     ) -> Self {
         let connection = Self::handshake_when_answering(endpoint).await;
-        Self::over_speaking(connection, None, protocol, capabilities).await
+        Self::over_speaking(connection, None, ClientKind::Tui, protocol, capabilities).await
+    }
+
+    /// [`Self::connect`], as a phone.
+    pub async fn connect_phone(endpoint: &Endpoint, capabilities: &[&str]) -> Self {
+        let connection = Self::handshake_when_answering(endpoint).await;
+        Self::over_speaking(
+            connection,
+            None,
+            ClientKind::Phone,
+            PROTOCOL_VERSION,
+            capabilities,
+        )
+        .await
     }
 
     /// The handshake as the testkit's device, polled until the host at
@@ -204,13 +222,22 @@ impl TestClient {
         device_name: Option<&str>,
         capabilities: &[&str],
     ) -> Self {
-        Self::over_speaking(connection, device_name, PROTOCOL_VERSION, capabilities).await
+        Self::over_speaking(
+            connection,
+            device_name,
+            ClientKind::Tui,
+            PROTOCOL_VERSION,
+            capabilities,
+        )
+        .await
     }
 
-    /// [`Self::over_named`], saying `hello` at `protocol`.
+    /// [`Self::over_named`], saying `hello` at `protocol` as a client of
+    /// `kind`.
     async fn over_speaking(
         connection: Connection,
         device_name: Option<&str>,
+        kind: ClientKind,
         protocol: ProtocolVersion,
         capabilities: &[&str],
     ) -> Self {
@@ -219,6 +246,8 @@ impl TestClient {
             next_request: 1,
             pending: VecDeque::new(),
             stream_bytes: HashMap::new(),
+            states: HashMap::new(),
+            histories: HashMap::new(),
             closed_streams: HashMap::new(),
             ended: false,
             withholding: false,
@@ -239,7 +268,7 @@ impl TestClient {
                 protocol,
                 client: ClientInfo {
                     name: "floti host tests".to_owned(),
-                    kind: ClientKind::Tui,
+                    kind,
                     device_name: device_name.map(str::to_owned),
                 },
                 capabilities: capabilities.iter().map(|name| (*name).to_owned()).collect(),
@@ -469,8 +498,12 @@ impl TestClient {
         self.send(&Message::StreamOpen(StreamOpen {
             stream,
             channel: SessionTerminal::NAME.to_owned(),
-            params: to_payload(&SessionStreamOpen { id, watch: false })
-                .expect("encode stream params"),
+            params: to_payload(&SessionStreamOpen {
+                id,
+                watch: false,
+                follow: None,
+            })
+            .expect("encode stream params"),
         }))
         .await;
     }
@@ -481,10 +514,62 @@ impl TestClient {
         self.send(&Message::StreamOpen(StreamOpen {
             stream,
             channel: SessionTerminal::NAME.to_owned(),
-            params: to_payload(&SessionStreamOpen { id, watch: true })
-                .expect("encode stream params"),
+            params: to_payload(&SessionStreamOpen {
+                id,
+                watch: true,
+                follow: None,
+            })
+            .expect("encode stream params"),
         }))
         .await;
+    }
+
+    /// [`Self::attach`], following the terminal as `follow` says.
+    pub async fn follow(&mut self, stream: u64, id: u64, follow: TerminalFollow) {
+        let open = SessionStreamOpen {
+            id,
+            watch: false,
+            follow: Some(follow),
+        };
+        self.open_on(
+            stream,
+            SessionTerminal::NAME,
+            to_payload(&open).expect("encode stream params"),
+        )
+        .await;
+    }
+
+    /// The next thing the host tells of the terminal followed on `stream`,
+    /// with how many bytes came on the stream before it; panics when none
+    /// comes within [`PATIENCE`].
+    pub async fn next_state(&mut self, stream: u64) -> (usize, TerminalState) {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(state) = self.states.get_mut(&stream).and_then(VecDeque::pop_front) {
+                return state;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero() && self.pump(left).await,
+                "nothing was told of the terminal on stream {stream} within {PATIENCE:?}"
+            );
+        }
+    }
+
+    /// The whole history that follows the visible screen on `stream`, once its
+    /// last piece has come; panics when it does not within [`PATIENCE`].
+    pub async fn read_history(&mut self, stream: u64) -> Vec<u8> {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some((history, true)) = self.histories.get(&stream) {
+                return history.clone();
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero() && self.pump(left).await,
+                "the history on stream {stream} did not end within {PATIENCE:?}"
+            );
+        }
     }
 
     /// Types `bytes` into the session on `stream`.
@@ -639,15 +724,20 @@ impl TestClient {
                     .entry(data.stream)
                     .or_default()
                     .extend_from_slice(&data.data.0);
-                if self.withholding {
-                    *self.owed.entry(data.stream).or_default() += len;
-                } else {
-                    self.send(&Message::StreamCredit(StreamCredit {
-                        stream: data.stream,
-                        bytes: len,
-                    }))
-                    .await;
-                }
+                self.took(data.stream, len).await;
+            }
+            Message::TerminalState(state) => {
+                let before = self.stream_bytes(state.stream).len();
+                self.states
+                    .entry(state.stream)
+                    .or_default()
+                    .push_back((before, state));
+            }
+            Message::TerminalHistory(piece) => {
+                let (history, ended) = self.histories.entry(piece.stream).or_default();
+                history.extend_from_slice(&piece.data.0);
+                *ended = piece.last;
+                self.took(piece.stream, piece.data.0.len() as u64).await;
             }
             Message::StreamClose(close) => {
                 self.closed_streams.insert(close.stream, close.reason);
@@ -658,6 +748,17 @@ impl TestClient {
             other => self.pending.push_back(other),
         }
         true
+    }
+
+    /// Grants back the credit `len` bytes on `stream` took, or owes it while
+    /// withholding.
+    async fn took(&mut self, stream: u64, len: u64) {
+        if self.withholding {
+            *self.owed.entry(stream).or_default() += len;
+        } else {
+            self.send(&Message::StreamCredit(StreamCredit { stream, bytes: len }))
+                .await;
+        }
     }
 }
 
