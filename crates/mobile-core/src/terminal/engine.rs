@@ -11,12 +11,15 @@
 //! up and looked at after each step, as Okena does (`third-party/okena.txt`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use alacritty_terminal::event::VoidListener;
+use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
+
+use super::frame;
 
 /// Lines of history a screen keeps: as many as the host sends.
 const HISTORY: usize = 10_000;
@@ -61,8 +64,28 @@ impl Dimensions for Size {
     }
 }
 
+/// What the program asked of its terminal, in order.
+#[derive(Clone, Default)]
+pub(super) struct Asked(Arc<Mutex<Vec<Event>>>);
+
+impl EventListener for Asked {
+    fn send_event(&self, event: Event) {
+        // Its size in pixels and what was copied are no program's to know.
+        if matches!(event, Event::PtyWrite(_) | Event::ColorRequest(..)) {
+            self.all().push(event);
+        }
+    }
+}
+
+impl Asked {
+    fn all(&self) -> std::sync::MutexGuard<'_, Vec<Event>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 pub(super) struct Engine {
-    term: Term<VoidListener>,
+    term: Term<Asked>,
+    asked: Asked,
     parser: Processor,
     size: Size,
     /// Lines that have scrolled off the screen since it was made.
@@ -80,8 +103,10 @@ impl Engine {
             scrolling_history: HISTORY + ROOM,
             ..Config::default()
         };
+        let asked = Asked::default();
         Self {
-            term: Term::new(config, &size, VoidListener),
+            term: Term::new(config, &size, asked.clone()),
+            asked,
             parser: Processor::new(),
             size,
             above: 0,
@@ -90,7 +115,7 @@ impl Engine {
         }
     }
 
-    pub fn term(&self) -> &Term<VoidListener> {
+    pub fn term(&self) -> &Term<Asked> {
         &self.term
     }
 
@@ -115,6 +140,23 @@ impl Engine {
         self.park();
         self.parser.advance(&mut self.term, bytes);
         self.count();
+    }
+
+    /// What answers all that the program asked since this was last called.
+    pub fn answers(&mut self) -> Vec<u8> {
+        let asked = std::mem::take(&mut *self.asked.all());
+        let mut answers = Vec::new();
+        for event in asked {
+            match event {
+                Event::PtyWrite(answer) => answers.extend(answer.into_bytes()),
+                Event::ColorRequest(index, answer) => {
+                    let colour = frame::colour(self.term.colors(), index);
+                    answers.extend(answer(colour).into_bytes());
+                }
+                _ => {}
+            }
+        }
+        answers
     }
 
     /// When an update the program began and has not ended is to be shown as it

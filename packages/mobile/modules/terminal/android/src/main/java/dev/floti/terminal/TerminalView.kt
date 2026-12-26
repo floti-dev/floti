@@ -2,6 +2,7 @@ package dev.floti.terminal
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -96,6 +97,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       field = value
       if (value) {
         invalidate()
+        if (types) keyboard.ready()
       } else {
         stop()
         keyboard.close()
@@ -107,6 +109,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     set(value) {
       field = value
       if (!value) keyboard.close()
+      else if (showing) keyboard.ready()
     }
 
   /** How much of its foot is covered, in pixels, by the keyboard and the keys on it. */
@@ -370,6 +373,11 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 
   // ---- typing
+
+  override fun onConfigurationChanged(to: Configuration) {
+    super.onConfigurationChanged(to)
+    if (showing && types) keyboard.ready()
+  }
 
   override fun onCheckIsTextEditor() = types
 

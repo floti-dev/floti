@@ -1,19 +1,19 @@
 //! A terminal: the screen its views show, and the next one while the host
 //! sends it.
 //!
-//! Every stream begins with the host's redraw of the whole screen and its
-//! history, and the host sends another on the same stream after it fell behind.
-//! Each is read into a screen of its own and takes the shown one's place once
-//! it is whole, so nobody sees one being filled. It is whole where it saves the
-//! cursor, which the host does once the text is drawn. What never says so, such
-//! as a program that reset its own terminal, is shown once it goes quiet.
+//! The host says what each stretch of a stream's bytes is ([`TerminalState`]).
+//! What draws the terminal anew is read into a screen of its own and takes the
+//! shown one's place once all of it came, so nobody sees one being filled. The
+//! visible screen comes first and is shown without a history. That comes behind
+//! it, for a second screen, which is then brought up to what came since.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::TermMode;
+use floti_protocol::message::{TerminalFillKind, TerminalPosition, TerminalState};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -21,17 +21,6 @@ use super::engine::{Engine, STEP, Size};
 use super::frame;
 use super::held::{TerminalModes, TerminalWheel};
 use super::place::Spot;
-
-/// How long a stream's first screen may pause while it comes: longer than the
-/// way to a far host and back, which the host's credit waits for.
-const QUIET: Duration = Duration::from_secs(1);
-
-/// The same, and the longest wait in all, for a screen that begins in the
-/// middle of a stream: it is most likely a program's own reset.
-const QUIET_AGAIN: Duration = Duration::from_millis(300);
-const LONGEST_AGAIN: Duration = Duration::from_secs(3);
-
-const ESC: u8 = 0x1b;
 
 /// Tells a view there is something new to read. Called on any thread. It may
 /// read at once, and opens and closes no view.
@@ -50,48 +39,54 @@ pub(super) struct Terminal {
 #[derive(Default)]
 struct Screens {
     shown: Option<Engine>,
+    /// The program's screen, while the shown one is of before: someone reads
+    /// back in that, and stays there until this one's history is here.
+    behind: Option<Engine>,
     /// Where the view stands that is scrolled up, or was: the epoch and the
     /// line.
     stands: Option<(u64, i64)>,
-    coming: Option<Coming>,
+    filling: Option<Filling>,
+    history: Option<History>,
+    /// Where the program's screen stands, once what is being sent is here.
+    position: Option<TerminalPosition>,
+    /// Whether what the program asks of its terminal is answered here.
+    answers: bool,
     /// Whose bytes are taken. A stream closed with some on their way is not
     /// this any more.
     feeder: u64,
-    /// The last byte began an escape sequence.
-    escape: bool,
 }
 
-/// A screen the host is sending.
-struct Coming {
+/// Bytes that are not the program's next output, but bring a screen to where
+/// that goes on.
+struct Filling {
+    /// The new screen they draw, or `None` for the one there is, which missed
+    /// them.
+    new: Option<Engine>,
+    /// Whether the new one's history comes behind them.
+    history: bool,
+    left: u64,
+}
+
+/// The screen that is shown once the history is in it.
+struct History {
     engine: Engine,
-    /// It began in the middle of a stream.
-    again: bool,
-    began: Instant,
-    /// When something last came for it, or `None` before anything has.
-    last: Option<Instant>,
-    whole: bool,
+    /// What the stream brought since that history was the program's.
+    since: VecDeque<Since>,
 }
 
-impl Coming {
-    fn new(size: Size, again: bool) -> Self {
-        Self {
-            engine: Engine::new(size),
-            again,
-            began: Instant::now(),
-            last: None,
-            whole: false,
-        }
-    }
+enum Since {
+    /// At most a step of them.
+    Wrote(Vec<u8>),
+    Sized(Size),
+}
 
-    /// When it is shown, whole or not.
-    fn due(&self) -> Option<Instant> {
-        let last = self.last?;
-        Some(if self.again {
-            (last + QUIET_AGAIN).min(self.began + LONGEST_AGAIN)
-        } else {
-            last + QUIET
-        })
-    }
+/// What reading some bytes came to.
+#[derive(Debug, Default)]
+pub(super) struct Fed {
+    /// A screen that was being sent is shown now.
+    pub shows: bool,
+    /// What the program is to be answered.
+    pub answers: Vec<u8>,
 }
 
 struct Watching {
@@ -111,13 +106,6 @@ pub(super) enum Ending {
     BrokeOff,
 }
 
-/// What a sequence of the host's redraws does.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mark {
-    Reset,
-    CursorSaved,
-}
-
 impl Terminal {
     pub fn new() -> Self {
         Self {
@@ -128,117 +116,140 @@ impl Terminal {
         }
     }
 
-    /// Takes the bytes of `feeder` from here on, a stream that begins with a
-    /// screen of `size`.
-    pub fn begin(&self, feeder: u64, size: Size) {
+    /// Takes the bytes of `feeder` from here on, a stream yet to be opened.
+    /// Answers where the terminal stands, for the host to go on from, or
+    /// `None` when it is to be drawn anew.
+    pub fn begin(&self, feeder: u64) -> Option<TerminalPosition> {
         let mut screens = self.screens.lock();
+        screens.cut_short();
         screens.feeder = feeder;
-        screens.escape = false;
-        screens.coming = Some(Coming::new(size, false));
+        screens.answers = false;
+        screens.shown.as_ref()?;
+        screens.position.clone()
     }
 
-    /// Lays what there is out at `size`, unless another stream has begun.
-    pub fn resize(&self, feeder: u64, size: Size) {
+    /// Takes what the host says of the bytes to come. Answers whether a screen
+    /// is shown with it.
+    pub fn told(&self, feeder: u64, state: TerminalState) -> bool {
         let mut screens = self.screens.lock();
         if screens.feeder != feeder {
-            return;
+            return false;
         }
-        if let Some(coming) = &mut screens.coming {
-            coming.engine.resize(size);
-        }
-        screens.resize_shown(size);
+        let is_change = state.fill.is_none();
+        let shows = screens.told(state);
         drop(screens);
-        self.changed();
+        if shows || is_change {
+            self.changed();
+        }
+        shows
     }
 
-    /// Reads `bytes`. `more` is whether others wait behind them. Answers
-    /// whether the screen that was coming is shown now.
-    pub fn feed(&self, feeder: u64, bytes: &[u8], more: bool) -> bool {
+    /// Reads `bytes`.
+    pub fn feed(&self, feeder: u64, bytes: &[u8]) -> Fed {
+        let mut fed = Fed::default();
+        let mut changed = false;
         let mut rest = bytes;
         while !rest.is_empty() {
             let mut screens = self.screens.lock();
             if screens.feeder != feeder {
-                return false;
+                break;
             }
-            let read = screens.read(&rest[..rest.len().min(STEP)]);
+            let read = screens.read(&rest[..rest.len().min(STEP)], &mut fed);
             rest = &rest[read..];
+            changed |= screens.filling.is_none() && screens.behind.is_none();
         }
-        let mut screens = self.screens.lock();
-        let shows = screens.feeder == feeder
-            && !more
-            && screens.coming.as_ref().is_some_and(|coming| coming.whole);
-        if shows {
-            screens.show();
-        }
-        let changed = screens.coming.is_none();
-        drop(screens);
-        if changed {
+        if changed || fed.shows {
             self.changed();
         }
-        shows
+        fed
+    }
+
+    /// Reads a piece of the history. Answers whether the screen with it is
+    /// shown, which it is after the `last`.
+    pub fn read_history(&self, feeder: u64, bytes: &[u8], last: bool) -> bool {
+        for step in bytes.chunks(STEP) {
+            let mut screens = self.screens.lock();
+            if screens.feeder != feeder {
+                return false;
+            }
+            let Some(history) = &mut screens.history else {
+                return false;
+            };
+            history.engine.feed(step);
+            history.engine.answers();
+        }
+        if !last {
+            return false;
+        }
+        loop {
+            let mut screens = self.screens.lock();
+            if screens.feeder != feeder {
+                return false;
+            }
+            let Some(history) = &mut screens.history else {
+                return false;
+            };
+            if history.catch_up() {
+                continue;
+            }
+            if let Some(history) = screens.history.take() {
+                screens.show(history.engine);
+            }
+            drop(screens);
+            self.changed();
+            return true;
+        }
     }
 
     /// When [`settle`](Self::settle) has something to do.
     pub fn due(&self) -> Option<Instant> {
         let screens = self.screens.lock();
-        let coming = screens.coming.as_ref().and_then(Coming::due);
-        let target = match &screens.coming {
-            Some(coming) => Some(&coming.engine),
-            None => screens.shown.as_ref(),
-        };
-        let update = target.and_then(Engine::update_due).map(Instant::from_std);
-        [coming, update].into_iter().flatten().min()
+        let due = screens.current().and_then(Engine::update_due);
+        due.map(Instant::from_std)
     }
 
-    /// Shows what has waited long enough. Answers as [`feed`](Self::feed) does.
-    pub fn settle(&self, feeder: u64) -> bool {
+    /// Shows an update that has waited long enough for its end. Answers what
+    /// the program asked in it.
+    pub fn settle(&self, feeder: u64) -> Vec<u8> {
         let mut screens = self.screens.lock();
+        let mut answers = Vec::new();
         if screens.feeder != feeder {
-            return false;
+            return answers;
         }
+        let answered = screens.answers;
         let now = Instant::now();
-        let engine = screens.target();
-        if let Some(engine) = engine
-            && engine
-                .update_due()
-                .is_some_and(|due| Instant::from_std(due) <= now)
-        {
-            engine.end_update();
+        let late = screens.current_mut().filter(|engine| {
+            let due = engine.update_due().map(Instant::from_std);
+            due.is_some_and(|due| due <= now)
+        });
+        let Some(engine) = late else {
+            return answers;
+        };
+        engine.end_update();
+        let said = engine.answers();
+        if answered {
+            answers = said;
         }
-        let shows = screens
-            .coming
-            .as_ref()
-            .and_then(Coming::due)
-            .is_some_and(|due| due <= now);
-        if shows {
-            screens.show();
-        }
-        let changed = screens.coming.is_none();
         drop(screens);
-        if changed {
-            self.changed();
-        }
-        shows
+        self.changed();
+        answers
     }
 
-    /// Ends `feeder`'s stream. A screen that was coming is let go, unless all
-    /// of it came or there is none to keep. Answers as [`feed`](Self::feed)
-    /// does.
+    /// Ends `feeder`'s stream. What was still being sent is let go. Answers
+    /// whether another screen is shown for it.
     pub fn finish(&self, feeder: u64, ending: Ending) -> bool {
         let mut screens = self.screens.lock();
         if screens.feeder != feeder {
             return false;
         }
         screens.feeder = 0;
-        let begun = screens
-            .coming
-            .as_ref()
-            .is_some_and(|coming| coming.last.is_some());
-        let shows = begun && (ending == Ending::ByHost || screens.shown.is_none());
-        if shows {
-            screens.show();
+        // The program's last screen, which nothing takes the place of.
+        let last = screens.behind.take().filter(|_| ending == Ending::ByHost);
+        let shows = last.is_some();
+        if let Some(last) = last {
+            screens.show(last);
         }
-        screens.coming = None;
+        screens.cut_short();
         // Nobody waits for the rest of an update any more, and what came of it
         // is the last there is.
         let unfinished = screens
@@ -261,10 +272,10 @@ impl Terminal {
     /// What the program asked of the keys it is typed.
     pub fn modes(&self) -> TerminalModes {
         let screens = self.screens.lock();
-        let Some(shown) = &screens.shown else {
+        let Some(current) = screens.current() else {
             return TerminalModes::default();
         };
-        let mode = shown.term().mode();
+        let mode = current.term().mode();
         TerminalModes {
             application_arrows: mode.contains(TermMode::APP_CURSOR),
             bracketed_paste: mode.contains(TermMode::BRACKETED_PASTE),
@@ -280,6 +291,11 @@ impl Terminal {
         let shown = screens.shown.as_ref().map(Engine::epoch);
         if epoch == 0 {
             screens.stands = None;
+            if let Some(behind) = screens.behind.take() {
+                screens.shown = Some(behind);
+                drop(screens);
+                self.changed();
+            }
         } else if shown == Some(epoch) {
             screens.stands = Some((epoch, line));
         }
@@ -359,20 +375,143 @@ fn wheel(mode: TermMode) -> TerminalWheel {
     }
 }
 
+impl History {
+    /// Applies a step of what came since, and answers whether there was one.
+    fn catch_up(&mut self) -> bool {
+        match self.since.pop_front() {
+            None => return false,
+            Some(Since::Sized(size)) => self.engine.resize(size),
+            Some(Since::Wrote(bytes)) => self.engine.feed(&bytes),
+        }
+        // They were answered as they came.
+        self.engine.answers();
+        true
+    }
+}
+
 impl Screens {
-    fn target(&mut self) -> Option<&mut Engine> {
-        match &mut self.coming {
-            Some(coming) => Some(&mut coming.engine),
-            None => self.shown.as_mut(),
+    /// The program's screen.
+    fn current(&self) -> Option<&Engine> {
+        self.behind.as_ref().or(self.shown.as_ref())
+    }
+
+    fn current_mut(&mut self) -> Option<&mut Engine> {
+        self.behind.as_mut().or(self.shown.as_mut())
+    }
+
+    /// Lets go of what is still being sent. Without it nobody knows where the
+    /// terminal stands.
+    fn cut_short(&mut self) {
+        let filling = self.filling.take().is_some();
+        let history = self.history.take().is_some();
+        if filling || history {
+            self.position = None;
+        }
+        self.behind = None;
+    }
+
+    fn told(&mut self, state: TerminalState) -> bool {
+        let size = Size::new(state.cols, state.rows);
+        self.position = Some(state.position);
+        self.answers = state.answers;
+        let Some(fill) = state.fill else {
+            if let Some(history) = &mut self.history {
+                history.since.push_back(Since::Sized(size));
+            }
+            match &mut self.behind {
+                Some(behind) => behind.resize(size),
+                None => self.resize_shown(size),
+            }
+            return false;
+        };
+        self.history = None;
+        let new = (fill.kind != TerminalFillKind::Missed).then(|| Engine::new(size));
+        if new.is_some() {
+            self.behind = None;
+        }
+        self.filling = Some(Filling {
+            new,
+            history: fill.kind == TerminalFillKind::Screen,
+            left: fill.bytes,
+        });
+        fill.bytes == 0 && self.filled()
+    }
+
+    /// Reads from `bytes` what is of one kind, and answers how many that is.
+    fn read(&mut self, bytes: &[u8], fed: &mut Fed) -> usize {
+        let Some(mut filling) = self.filling.take() else {
+            self.write(bytes, fed);
+            return bytes.len();
+        };
+        let read = usize::try_from(filling.left).map_or(bytes.len(), |left| left.min(bytes.len()));
+        let engine = filling.new.as_mut().or(self.current_mut());
+        if let Some(engine) = engine {
+            engine.feed(&bytes[..read]);
+            // It was answered when the program wrote it.
+            engine.answers();
+        }
+        filling.left -= read as u64;
+        let whole = filling.left == 0;
+        self.filling = Some(filling);
+        if whole {
+            fed.shows |= self.filled();
+        }
+        read
+    }
+
+    /// Applies what the program wrote just now.
+    fn write(&mut self, bytes: &[u8], fed: &mut Fed) {
+        let answers = self.answers;
+        let Some(engine) = self.current_mut() else {
+            return;
+        };
+        engine.feed(bytes);
+        let said = engine.answers();
+        if answers {
+            fed.answers.extend(said);
+        }
+        if let Some(position) = &mut self.position {
+            position.offset += bytes.len() as u64;
+        }
+        if let Some(History { since, .. }) = &mut self.history {
+            match since.back_mut() {
+                Some(Since::Wrote(before)) if before.len() + bytes.len() <= STEP => {
+                    before.extend(bytes);
+                }
+                _ => since.push_back(Since::Wrote(bytes.to_vec())),
+            }
         }
     }
 
-    fn show(&mut self) {
-        if let Some(coming) = self.coming.take() {
-            let spot = self.spot();
-            self.shown = Some(coming.engine);
-            self.stand_at(spot);
+    /// All of a fill came. Answers whether it is shown.
+    fn filled(&mut self) -> bool {
+        let Some(Filling { new, history, .. }) = self.filling.take() else {
+            return false;
+        };
+        let Some(engine) = new else {
+            return true;
+        };
+        if history {
+            self.history = Some(History {
+                engine: Engine::new(engine.size()),
+                since: VecDeque::new(),
+            });
+            // The line someone reads is not on it.
+            let reads_back = self.shown.as_ref().is_some_and(|shown| !shown.alternate());
+            if reads_back && self.stood().is_some() {
+                self.behind = Some(engine);
+                return false;
+            }
         }
+        self.show(engine);
+        true
+    }
+
+    fn show(&mut self, engine: Engine) {
+        let spot = self.spot();
+        self.behind = None;
+        self.shown = Some(engine);
+        self.stand_at(spot);
     }
 
     fn resize_shown(&mut self, size: Size) {
@@ -404,65 +543,58 @@ impl Screens {
             self.stands = Some((shown.epoch(), spot.find(shown)));
         }
     }
-
-    /// Reads up to the next mark, and answers how many bytes that took.
-    fn read(&mut self, bytes: &[u8]) -> usize {
-        let (read, mark) = next_mark(self.escape, bytes);
-        if mark == Some(Mark::Reset) {
-            // The screen it resets stays until the new one is whole.
-            let size = self.target().map(|engine| engine.size());
-            let again = self.coming.as_ref().is_none_or(|coming| coming.again);
-            self.coming = size.map(|size| Coming::new(size, again));
-        } else if let Some(engine) = self.target() {
-            engine.feed(&bytes[..read]);
-        }
-        if let Some(coming) = &mut self.coming {
-            coming.last = Some(Instant::now());
-            coming.whole |= mark == Some(Mark::CursorSaved);
-        }
-        self.escape = mark.is_none() && bytes[read - 1] == ESC;
-        read
-    }
-}
-
-/// The first mark in `bytes`, and where it ends. With none it is all of them.
-/// `escape` is whether the byte before them was an escape. Nothing a program
-/// writes has one inside another sequence: an escape ends whatever it is in.
-fn next_mark(escape: bool, bytes: &[u8]) -> (usize, Option<Mark>) {
-    let mut escape = escape;
-    for (at, &byte) in bytes.iter().enumerate() {
-        if escape && matches!(byte, b'c' | b'7') {
-            let mark = if byte == b'c' {
-                Mark::Reset
-            } else {
-                Mark::CursorSaved
-            };
-            return (at + 1, Some(mark));
-        }
-        escape = byte == ESC;
-    }
-    (bytes.len(), None)
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicUsize;
 
+    use floti_protocol::message::TerminalFill;
+
     use super::super::frame::tests::Frame;
     use super::*;
 
     const STREAM: u64 = 1;
 
-    /// What a host sends first: a reset, the text, then the cursor saved and
-    /// put in its place.
-    fn redraw(text: &str) -> Vec<u8> {
-        format!("\x1bc{text}\x1b[1;1H\x1b7\x1b[2;1H").into_bytes()
+    /// What the host says before bytes: a fill of them, or with none a change.
+    fn state(cols: u16, offset: u64, fill: Option<(TerminalFillKind, usize)>) -> TerminalState {
+        TerminalState {
+            stream: 0,
+            position: TerminalPosition {
+                run: "one".to_owned(),
+                offset,
+            },
+            cols,
+            rows: 4,
+            answers: true,
+            fill: fill.map(|(kind, bytes)| TerminalFill {
+                kind,
+                bytes: bytes as u64,
+            }),
+        }
     }
 
-    fn begun() -> Terminal {
+    impl Terminal {
+        /// Has `feeder`'s stream draw all of it, 20 wide and 4 high.
+        pub fn drawn_by(&self, feeder: u64, text: &str) {
+            self.begin(feeder);
+            self.told(feeder, whole(text));
+            self.feed(feeder, text.as_bytes());
+        }
+    }
+
+    fn whole(text: &str) -> TerminalState {
+        state(20, 100, Some((TerminalFillKind::Whole, text.len())))
+    }
+
+    fn drawn(text: &str) -> Terminal {
         let terminal = Terminal::new();
-        terminal.begin(STREAM, Size::new(20, 4));
+        terminal.drawn_by(STREAM, text);
         terminal
+    }
+
+    fn lines(range: std::ops::Range<usize>) -> String {
+        range.map(|n| format!("line {n}\r\n")).collect()
     }
 
     fn top_line(terminal: &Terminal) -> Option<String> {
@@ -472,91 +604,174 @@ mod tests {
         frame.is_shown().then(|| frame.text(0))
     }
 
-    #[test]
-    fn a_screen_shows_once_all_of_it_came_however_it_was_cut() {
-        let bytes = redraw("one");
-        for cut in 1..bytes.len() {
-            let terminal = begun();
-            let first = terminal.feed(STREAM, &bytes[..cut], true);
-            assert!(!first && top_line(&terminal).is_none(), "{cut}");
-            assert!(terminal.feed(STREAM, &bytes[cut..], false), "{cut}");
-            assert_eq!(top_line(&terminal).as_deref(), Some("one"), "{cut}");
-        }
+    /// The line the view stands at.
+    fn stood(terminal: &Terminal) -> Option<String> {
+        let mut bytes = Vec::new();
+        terminal.read(0, 0, &mut bytes);
+        let line = Frame::of(&bytes).stood()?;
+        terminal.read(line, 1, &mut bytes);
+        Some(Frame::of(&bytes).text(0))
+    }
+
+    fn stand(terminal: &Terminal, line: i64) {
+        let epoch = terminal.screens.lock().shown.as_ref().unwrap().epoch();
+        terminal.stand(epoch, line);
+    }
+
+    /// Every line there is, down to the cursor's.
+    fn all(terminal: &Terminal) -> Vec<String> {
+        let screens = terminal.screens.lock();
+        let engine = screens.shown.as_ref().unwrap();
+        let lines = engine.above() + 4;
+        drop(screens);
+        let mut bytes = Vec::new();
+        terminal.read(0, u32::try_from(lines).unwrap(), &mut bytes);
+        let frame = Frame::of(&bytes);
+        let count = usize::try_from(lines).unwrap();
+        (0..count).map(|row| frame.text(row)).collect()
     }
 
     #[test]
-    fn the_old_screen_stays_until_the_next_is_whole() {
-        let terminal = begun();
-        terminal.feed(STREAM, &redraw("old"), false);
-        terminal.begin(2, Size::new(30, 4));
-        // What the closed stream still had on its way changes nothing.
-        assert!(!terminal.feed(STREAM, b"late", false));
-        assert!(!terminal.feed(2, b"\x1bcnew", false));
-        assert_eq!(top_line(&terminal).as_deref(), Some("old"));
-        assert!(terminal.feed(2, b"\x1b7", false));
-        assert_eq!(top_line(&terminal).as_deref(), Some("new"));
-        // The host fell behind and sends the screen again.
-        assert!(!terminal.feed(2, b"\x1bcagain", false));
-        assert_eq!(top_line(&terminal).as_deref(), Some("new"));
-        assert!(terminal.feed(2, b"\x1b7", false));
-        assert_eq!(top_line(&terminal).as_deref(), Some("again"));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_reset_that_is_no_redraw_shows_once_it_is_quiet_or_late() {
-        let terminal = begun();
-        assert!(terminal.due().is_none(), "nothing has come");
-        terminal.feed(STREAM, &redraw("old"), false);
-        terminal.feed(STREAM, b"\x1bcprompt", false);
-        let start = Instant::now();
-        tokio::time::sleep_until(terminal.due().unwrap()).await;
-        assert_eq!(start.elapsed(), QUIET_AGAIN);
-        assert!(terminal.settle(STREAM));
-        assert_eq!(top_line(&terminal).as_deref(), Some("prompt"));
-
-        terminal.feed(STREAM, b"\x1bc", false);
-        let start = Instant::now();
-        loop {
-            tokio::time::advance(QUIET_AGAIN / 2).await;
-            terminal.feed(STREAM, b".", false);
-            if terminal.settle(STREAM) {
-                break;
+    fn the_old_screen_stays_until_all_of_the_next_came_and_output_follows_it() {
+        let terminal = drawn("old");
+        let bytes = b"newer";
+        for cut in 1..=3 {
+            terminal.begin(2);
+            assert!(!terminal.told(2, whole("new")));
+            // What the closed stream still had on its way changes nothing.
+            assert!(!terminal.feed(STREAM, b"late").shows);
+            let first = terminal.feed(2, &bytes[..cut]).shows;
+            assert_eq!(first, cut == 3);
+            if !first {
+                assert_eq!(top_line(&terminal).as_deref(), Some("old"));
             }
+            assert_eq!(terminal.feed(2, &bytes[cut..]).shows, !first);
+            assert_eq!(top_line(&terminal).as_deref(), Some("newer"));
+            terminal.drawn_by(3, "old");
         }
-        assert_eq!(start.elapsed(), LONGEST_AGAIN);
     }
 
     #[test]
-    fn a_stream_that_ends_early_leaves_the_screen_there_was() {
+    fn a_program_that_resets_its_terminal_has_an_empty_one() {
+        let terminal = drawn("old");
+        terminal.feed(STREAM, b"\x1bcprompt");
+        assert_eq!(top_line(&terminal).as_deref(), Some("prompt"));
+    }
+
+    #[test]
+    fn the_history_comes_behind_the_screen_and_what_came_since_is_on_top() {
+        let terminal = Terminal::new();
+        terminal.begin(STREAM);
+        let screen = "line 7\r\nline 8\r\nline 9\r\n";
+        let fill = Some((TerminalFillKind::Screen, screen.len()));
+        terminal.told(STREAM, state(20, 50, fill));
+        assert!(terminal.feed(STREAM, screen.as_bytes()).shows);
+        assert_eq!(top_line(&terminal).as_deref(), Some("line 7"));
+
+        let history = lines(0..10);
+        let (one, two) = history.as_bytes().split_at(33);
+        terminal.feed(STREAM, b"wide");
+        assert!(!terminal.read_history(STREAM, one, false));
+        terminal.told(STREAM, state(30, 55, None));
+        terminal.feed(STREAM, b"r and more\r\n");
+        assert!(terminal.read_history(STREAM, two, true));
+        let mut expected: Vec<_> = (0..10).map(|n| format!("line {n}")).collect();
+        expected.extend(["wider and more".to_owned(), String::new()]);
+        assert_eq!(all(&terminal), expected);
+        assert_eq!(terminal.begin(2).unwrap().offset, 55 + 12);
+    }
+
+    #[test]
+    fn someone_who_reads_back_stays_there_until_the_history_is_here() {
+        let begun = || {
+            let terminal = drawn(&lines(0..40));
+            stand(&terminal, 12);
+            terminal.begin(2);
+            let fill = Some((TerminalFillKind::Screen, 6));
+            terminal.told(2, state(20, 50, fill));
+            assert!(!terminal.feed(2, b"screen\x1b[?1h").shows);
+            assert_eq!(stood(&terminal).as_deref(), Some("line 12"));
+            assert!(terminal.modes().application_arrows, "keys go to the new");
+            terminal
+        };
         let terminal = begun();
-        assert!(!terminal.finish(STREAM, Ending::ByHost), "it said nothing");
+        assert!(terminal.read_history(2, lines(5..90).as_bytes(), true));
+        assert_eq!(stood(&terminal).as_deref(), Some("line 12"));
+
+        let terminal = begun();
+        terminal.stand(0, 0);
+        assert_eq!(top_line(&terminal).as_deref(), Some("screen"));
+
+        let terminal = begun();
+        assert!(
+            terminal.finish(2, Ending::ByHost),
+            "it is the last there is"
+        );
+        assert_eq!(top_line(&terminal).as_deref(), Some("screen"));
+    }
+
+    #[test]
+    fn it_goes_on_from_where_it_stands_with_what_it_missed() {
+        let terminal = drawn("one ");
+        terminal.feed(STREAM, b"two\x1b[1");
+        terminal.finish(STREAM, Ending::BrokeOff);
+        assert_eq!(terminal.begin(2).unwrap().offset, 100 + 6);
+        let fill = Some((TerminalFillKind::Missed, 6));
+        terminal.told(2, state(20, 112, fill));
+        // The sequence that was cut goes on.
+        assert!(terminal.feed(2, b"Gthree!").shows);
+        assert_eq!(top_line(&terminal).as_deref(), Some("three!o"));
+        assert_eq!(terminal.begin(3).unwrap().offset, 113);
+        let fill = Some((TerminalFillKind::Missed, 0));
+        assert!(terminal.told(3, state(20, 113, fill)), "it missed nothing");
+    }
+
+    #[test]
+    fn one_that_is_not_whole_is_drawn_anew() {
+        let terminal = Terminal::new();
+        assert_eq!(terminal.begin(STREAM), None);
+        terminal.told(STREAM, whole("text"));
+        terminal.feed(STREAM, b"te");
+        assert_eq!(terminal.begin(2), None);
         assert!(!terminal.is_shown());
-        terminal.begin(2, Size::new(20, 4));
-        terminal.feed(2, b"\x1bcpart", false);
-        assert!(terminal.finish(2, Ending::BrokeOff), "there is no other");
-        terminal.begin(3, Size::new(20, 4));
-        terminal.feed(3, b"\x1bcless", false);
-        assert!(!terminal.finish(3, Ending::BrokeOff));
-        assert_eq!(top_line(&terminal).as_deref(), Some("part"));
-        terminal.begin(4, Size::new(20, 4));
-        terminal.feed(4, b"\x1bclast", false);
-        assert!(terminal.finish(4, Ending::ByHost));
-        assert_eq!(top_line(&terminal).as_deref(), Some("last"));
+        terminal.told(2, state(20, 1, Some((TerminalFillKind::Screen, 1))));
+        terminal.feed(2, b"s");
+        terminal.finish(2, Ending::BrokeOff);
+        assert_eq!(terminal.begin(3), None, "its history never came");
+        assert!(terminal.is_shown());
+    }
+
+    #[test]
+    fn only_what_comes_live_is_answered_and_only_by_the_one_that_is_to() {
+        let ask = "\x1b[6n";
+        let terminal = Terminal::new();
+        terminal.begin(STREAM);
+        terminal.told(STREAM, whole(ask));
+        assert_eq!(terminal.feed(STREAM, ask.as_bytes()).answers, b"");
+        let asks = b"\x1b[6n\x1b]11;?\x07";
+        let answers = b"\x1b[1;1R\x1b]11;rgb:";
+        assert!(terminal.feed(STREAM, asks).answers.starts_with(answers));
+        let silent = TerminalState {
+            answers: false,
+            ..state(20, 9, None)
+        };
+        terminal.told(STREAM, silent);
+        assert_eq!(terminal.feed(STREAM, asks).answers, b"");
     }
 
     #[test]
     fn an_update_a_closed_stream_left_unfinished_is_shown() {
-        let terminal = begun();
-        terminal.feed(STREAM, &redraw("old"), false);
-        terminal.feed(STREAM, b"\x1b[?2026h\x1b[1;1Hnew", false);
+        let terminal = drawn("old");
+        terminal.feed(STREAM, b"\x1b[?2026h\x1b[1;1Hnew");
         assert_eq!(top_line(&terminal).as_deref(), Some("old"));
+        assert!(terminal.due().is_some());
         assert!(!terminal.finish(STREAM, Ending::BrokeOff));
         assert_eq!(top_line(&terminal).as_deref(), Some("new"));
     }
 
     #[test]
     fn a_view_is_woken_once_for_each_time_it_reads() {
-        let terminal = begun();
+        let terminal = Terminal::new();
         let woken = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&woken);
         let armed = terminal.watch(
@@ -565,13 +780,15 @@ mod tests {
                 count.fetch_add(1, Ordering::Relaxed);
             }),
         );
-        terminal.feed(STREAM, b"\x1bcnot yet", false);
+        terminal.begin(STREAM);
+        terminal.told(STREAM, whole("text"));
+        terminal.feed(STREAM, b"te");
         assert_eq!(woken.load(Ordering::Relaxed), 0);
-        terminal.feed(STREAM, b"\x1b7", false);
-        terminal.feed(STREAM, b"more", false);
+        terminal.feed(STREAM, b"xt");
+        terminal.feed(STREAM, b"more");
         assert_eq!(woken.load(Ordering::Relaxed), 1);
         armed.store(true, Ordering::Release);
-        terminal.feed(STREAM, b"more", false);
+        terminal.feed(STREAM, b"more");
         assert_eq!(woken.load(Ordering::Relaxed), 2);
         terminal.unwatch(7);
         assert!(!terminal.is_watched());
@@ -579,9 +796,9 @@ mod tests {
 
     #[test]
     fn keys_follow_the_program() {
-        let terminal = begun();
-        assert_eq!(terminal.modes(), TerminalModes::default());
-        terminal.feed(STREAM, b"\x1bc\x1b7\x1b[?1h\x1b[?2004h", false);
+        assert_eq!(Terminal::new().modes(), TerminalModes::default());
+        let terminal = drawn("");
+        terminal.feed(STREAM, b"\x1b[?1h\x1b[?2004h");
         let all = TerminalModes {
             application_arrows: true,
             bracketed_paste: true,
@@ -592,8 +809,7 @@ mod tests {
 
     #[test]
     fn the_wheel_goes_to_a_full_screen_program_as_it_asked() {
-        let terminal = begun();
-        terminal.feed(STREAM, b"\x1bc\x1b7", false);
+        let terminal = drawn("");
         for (asks, wheel) in [
             ("\x1b[?1000h\x1b[?1006h", TerminalWheel::Ignored),
             ("\x1b[?1049h", TerminalWheel::Sgr),
@@ -602,32 +818,22 @@ mod tests {
             ("\x1b[?1000l", TerminalWheel::Arrows),
             ("\x1b[?1007l", TerminalWheel::Ignored),
         ] {
-            terminal.feed(STREAM, asks.as_bytes(), false);
+            terminal.feed(STREAM, asks.as_bytes());
             assert_eq!(terminal.modes().wheel, wheel, "{asks:?}");
         }
     }
 
     #[test]
     fn a_view_stands_at_its_text_over_a_new_size_and_the_next_stream() {
-        let stood = |terminal: &Terminal| {
-            let mut bytes = Vec::new();
-            terminal.read(0, 0, &mut bytes);
-            let line = Frame::of(&bytes).stood()?;
-            terminal.read(line, 1, &mut bytes);
-            Some(Frame::of(&bytes).text(0))
-        };
-        let lines = |to| (0..to).map(|n| format!("line {n}\r\n")).collect::<String>();
-        let terminal = begun();
-        terminal.feed(STREAM, &redraw(&lines(40)), false);
+        let terminal = drawn(&lines(0..40));
         assert_eq!(stood(&terminal), None);
         let epoch = terminal.screens.lock().shown.as_ref().unwrap().epoch();
         terminal.stand(epoch, 12);
-        terminal.resize(STREAM, Size::new(5, 4));
+        terminal.told(STREAM, state(5, 101, None));
         assert_eq!(stood(&terminal).as_deref(), Some("line"));
         // What is said of numbers that are no more changes nothing.
         terminal.stand(epoch, 30);
-        terminal.begin(2, Size::new(20, 4));
-        terminal.feed(2, &redraw(&lines(90)), false);
+        terminal.drawn_by(2, &lines(0..90));
         assert_eq!(stood(&terminal).as_deref(), Some("line 12"));
         terminal.stand(0, 0);
         assert_eq!(stood(&terminal), None);

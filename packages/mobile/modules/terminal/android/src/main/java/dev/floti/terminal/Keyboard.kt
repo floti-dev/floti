@@ -62,9 +62,17 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
   /** Whether what is typed goes to the view: the phone's keyboard is up for it, or another is plugged in. */
   fun isOn(): Boolean {
     if (!view.isFocused) return false
+    return isPlugged() || ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+  }
+
+  /** One that is plugged in types without a tap first. */
+  fun ready() {
+    if (isPlugged() && !view.isFocused) view.requestFocus()
+  }
+
+  private fun isPlugged(): Boolean {
     val keys = view.resources.configuration
-    if (keys.keyboard == Configuration.KEYBOARD_QWERTY && keys.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO) return true
-    return ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    return keys.keyboard == Configuration.KEYBOARD_QWERTY && keys.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
   }
 
   /** Something else was typed, so the keyboard begins anew. */

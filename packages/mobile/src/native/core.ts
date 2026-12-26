@@ -219,15 +219,11 @@ class CoreLink implements Link {
     try {
       const stream = this.#made().openTerminal(keyOf(this.host.id, terminal), channel, JSON.stringify(params), {
         shown: async () => reader.shown(),
-        wrote: async () => reader.wrote(),
+        sized: async (cols, rows) => reader.sized({ cols, rows }),
         letGo: async () => reader.letGo(),
         ended: async (end) => reader.ended(endOf(end))
       })
-      return {
-        write: (bytes) => stream.write(buffer(bytes)),
-        resize: ({ cols, rows }) => stream.resize(cols, rows),
-        close: () => stream.close()
-      }
+      return { write: (bytes) => stream.write(buffer(bytes)), close: () => stream.close() }
     } catch (error) {
       throw requestFailed(error)
     }

@@ -178,7 +178,6 @@ pub unsafe extern "C" fn floti_terminal_close(view: *mut View) {
 mod tests {
     use std::sync::atomic::{AtomicPtr, AtomicUsize};
 
-    use super::super::engine::Size;
     use super::super::frame::HEAD;
     use super::super::frame::tests::Frame;
     use super::*;
@@ -209,8 +208,7 @@ mod tests {
             assert!(!Frame::of(&frame).is_shown());
 
             let terminal = HELD.of(key);
-            terminal.begin(1, Size::new(10, 2));
-            terminal.feed(1, b"\x1bchello\x1b7", false);
+            terminal.drawn_by(1, "hello");
             assert_eq!(woken.load(Ordering::Relaxed), 1);
             // One that is too large is asked for again with more room.
             let needs = read(0, &mut []);
@@ -255,9 +253,8 @@ mod tests {
             kind: TerminalKind::Session,
             id: 1,
         });
-        terminal.begin(1, Size::new(10, 2));
-        terminal.feed(1, b"\x1bchello\x1b7", false);
-        terminal.feed(1, b"more", false);
+        terminal.drawn_by(1, "hello");
+        terminal.feed(1, b"more");
         assert_eq!(reader.reads.load(Ordering::Relaxed), 2);
         // SAFETY: it is open, and not used again.
         unsafe { floti_terminal_close(view) };

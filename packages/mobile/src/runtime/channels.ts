@@ -1,4 +1,4 @@
-import type { Link, LinkReader, LinkStream, LinkTerminal } from './ports'
+import type { Link, LinkReader, LinkStream } from './ports'
 import {
   type ChannelListener,
   type EventChannel,
@@ -7,8 +7,7 @@ import {
   type StreamListener,
   type Subscription,
   type TerminalId,
-  type TerminalListener,
-  type TerminalStream
+  type TerminalListener
 } from './types'
 
 interface Following {
@@ -21,11 +20,11 @@ interface Following {
   stop: (() => void) | null
 }
 
-interface Reading<S extends LinkStream = LinkStream> {
+interface Reading {
   readonly listener: Pick<StreamListener, 'opened' | 'ended'>
   /** Opens it on a link. `current` is whether what comes by it is still wanted. */
-  readonly open: (link: Link, current: () => boolean, ended: LinkReader['ended']) => S
-  stream: S | null
+  readonly open: (link: Link, current: () => boolean, ended: LinkReader['ended']) => LinkStream
+  stream: LinkStream | null
 }
 
 /** What is followed and read on a host, begun again on each link it gets. */
@@ -68,15 +67,17 @@ export class Channels {
   }
 
   /** Has the core read a stream into its terminal `terminal`. */
-  readTerminal(terminal: TerminalId, channel: string, params: unknown, listener: TerminalListener): TerminalStream {
-    const reading: Reading<LinkTerminal> = {
+  readTerminal(terminal: TerminalId, channel: string, params: unknown, listener: TerminalListener): Stream {
+    const reading: Reading = {
       listener,
       open: (link, current, ended) =>
         link.openTerminal(terminal, channel, params, {
           shown: () => {
             if (current()) listener.shown()
           },
-          wrote: () => (current() ? listener.wrote() : undefined),
+          sized: (size) => {
+            if (current()) listener.sized(size)
+          },
           letGo: () => {
             if (!current()) return
             this.#finish(reading)
@@ -86,7 +87,7 @@ export class Channels {
         }),
       stream: null
     }
-    return { ...this.#begin(reading), resize: (size) => reading.stream?.resize(size) }
+    return this.#begin(reading)
   }
 
   #begin(reading: Reading): Stream {

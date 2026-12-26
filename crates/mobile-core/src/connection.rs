@@ -462,9 +462,9 @@ impl Connection {
     }
 
     /// Opens a stream on `channel`, on what `params_json` names, whose bytes go
-    /// into the terminal of `key` and not to the app. It reads nothing until it
-    /// is told the size, by [`TerminalStream::resize`]. The screen the terminal
-    /// had stays until this stream's is whole.
+    /// into the terminal of `key` and not to the app. The host goes on from
+    /// where the terminal stands if it can. If not, the screen it had stays
+    /// until this stream's is here.
     pub fn open_terminal(
         &self,
         key: TerminalKey,
@@ -472,15 +472,15 @@ impl Connection {
         params_json: String,
         listener: Arc<dyn TerminalListener>,
     ) -> Result<Arc<TerminalStream>, RequestError> {
-        let params = from_json(&params_json).map_err(bad_payload)?;
+        let mut params = from_json(&params_json).map_err(bad_payload)?;
+        let opening = terminal::Opening::of(key);
+        opening.follow_in(&mut params).map_err(bad_payload)?;
         let (stream, incoming) = self
             .shared
             .with(|router| router.open_stream(channel, params))
             .ok_or(RequestError::Closed)??;
         let connection = Arc::downgrade(&self.shared);
-        Ok(terminal::follow(
-            key, stream, incoming, listener, connection,
-        ))
+        Ok(opening.read(stream, incoming, listener, connection))
     }
 
     /// Whether the host still answers, within `timeout_ms`: one small round

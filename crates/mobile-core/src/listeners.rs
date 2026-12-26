@@ -154,6 +154,8 @@ pub(crate) async fn serve_stream(
     while let Some(next) = incoming.next().await {
         let bytes = match next {
             Incoming::Data(bytes) => bytes,
+            // Only what is opened to follow a terminal is told these.
+            Incoming::State(_) | Incoming::History(_) => continue,
             Incoming::Ended(reason) => {
                 let _ = listener.ended(reason).await;
                 return;

@@ -122,7 +122,6 @@ export class FakeLink implements Link {
     params: unknown
     reader: LinkTerminalReader
     written: number[]
-    sizes: unknown[]
     closed: boolean
   }[] = []
   readonly asked: { channel: string; payload: unknown; answer: (response: unknown) => void; fail: (error: Error) => void }[] = []
@@ -187,14 +186,13 @@ export class FakeLink implements Link {
   }
 
   openTerminal(terminal: TerminalId, _channel: string, params: unknown, reader: LinkTerminalReader) {
-    const opened = { terminal, params, reader, written: [] as number[], sizes: [] as unknown[], closed: false }
+    const opened = { terminal, params, reader, written: [] as number[], closed: false }
     this.terminals.push(opened)
     return {
       write: (bytes: Uint8Array) => {
         opened.written.push(...bytes)
         return true
       },
-      resize: (size: unknown) => void opened.sizes.push(size),
       close: () => {
         opened.closed = true
       }

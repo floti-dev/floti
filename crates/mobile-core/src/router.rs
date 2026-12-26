@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use floti_protocol::message::{
     ErrorCode, ErrorReply, Event, Request, Snapshot, StreamClose, StreamData, StreamOpen,
-    Subscribe, SubscriptionError, Unsubscribe,
+    Subscribe, SubscriptionError, TerminalHistory, TerminalState, Unsubscribe,
 };
 use floti_protocol::{
     Catalogue, ChannelKind, CreditReceiver, DEFAULT_INITIAL_CREDIT, Delivery, EventCursor, Message,
@@ -54,6 +54,10 @@ pub enum SubscriptionEnd {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Incoming {
     Data(Vec<u8>),
+    /// Where a followed terminal stands, before the data it holds for.
+    State(TerminalState),
+    /// A piece of a followed terminal's history.
+    History(TerminalHistory),
     Ended(StreamEnd),
 }
 
@@ -270,6 +274,12 @@ impl Router {
             Message::Event(event) => self.event(event),
             Message::SubscriptionError(error) => self.not_started(error),
             Message::StreamData(data) => return self.data(data),
+            Message::TerminalState(state) => {
+                if let Some(stream) = self.streams.get_mut(&state.stream) {
+                    stream.incoming.put(Incoming::State(state));
+                }
+            }
+            Message::TerminalHistory(history) => return self.history(history),
             Message::StreamCredit(credit) => {
                 // An error is credit for a stream closed since.
                 let _ = self.outbox.grant(&credit);
@@ -333,6 +343,15 @@ impl Router {
         if let Some(stream) = self.streams.get_mut(&data.stream) {
             stream.credit.accept(&data).map_err(|err| err.to_string())?;
             stream.incoming.put(Incoming::Data(data.data.0));
+        }
+        Ok(())
+    }
+
+    fn history(&mut self, history: TerminalHistory) -> Result<(), String> {
+        if let Some(stream) = self.streams.get_mut(&history.stream) {
+            let accepted = stream.credit.accept_history(&history);
+            accepted.map_err(|err| err.to_string())?;
+            stream.incoming.put(Incoming::History(history));
         }
         Ok(())
     }

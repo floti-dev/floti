@@ -4,10 +4,10 @@ import {
   type HostRuntime,
   RequestFailed,
   type Store,
-  type TerminalListener,
-  type TerminalStream
+  type Stream,
+  type TerminalListener
 } from '../../runtime/types'
-import { type Grid, type Held, RESIZED_MS, same, UNSAID } from './size'
+import { type Grid, type Held, same } from './size'
 import { pastedAs, type Stroke, typedBy } from './strokes'
 import { type Modes, type Wheel, wheeledBy } from './wheel'
 
@@ -27,6 +27,8 @@ interface Asked {
   readonly on: object
   /** `lost`: no answer came. */
   standing: 'asking' | 'taken' | 'lost'
+  /** Whether the terminal has had it since. */
+  seen: boolean
 }
 
 const encoder = new TextEncoder()
@@ -76,17 +78,16 @@ export class LiveTerminal {
   #room: Grid | null = null
   /** The size the host was last asked for here, until it is given back. */
   #asked: Asked | null = null
-  #stream: TerminalStream | null = null
+  #stream: Stream | null = null
   /** Whose news is heard: the stream's there is, or that is being opened. */
   #listener: TerminalListener | null = null
-  /** The size the core draws it at, or null until the stream was told. */
+  /** The size the session has, or null until the stream said. */
   #grid: Grid | null = null
   /** Whether keys went by this stream, whose size the session keeps until it is closed. */
   #typed = false
   #keys: Pressed[] = []
   /** The host ended it: it is not followed again before the app comes back to the front. */
   #over = false
-  #waiting: (() => void) | null = null
   /** Counts the times it was left, so that what was to follow is not done after. */
   #leavings = 0
 
@@ -125,12 +126,14 @@ export class LiveTerminal {
       return
     }
     this.#keys = []
-    if (this.#asked || this.#typed) this.#giveBack()
+    if (this.#typed) this.#giveBack()
+    else void this.#give()
   }
 
   /** What fits on the phone, which changes with the view and its text. */
   roomFor(grid: Grid): void {
-    if (same(grid, this.#room)) return
+    // What says that the host is away takes some of the room, and goes as it is back.
+    if (same(grid, this.#room) || (this.#room && !this.#connection())) return
     this.#room = grid
     if (this.#showing && this.#fits.get()) this.#lay()
   }
@@ -145,8 +148,11 @@ export class LiveTerminal {
 
   /** Scrolls a full-screen program. It is nobody typing: the session keeps its size, and what cannot go now is dropped. */
   wheel(wheel: Wheel): void {
-    const bytes = wheeledBy(wheel, this.#core.modes())
-    if (this.#showing && !this.#over && bytes.length > 0) this.#stream?.write(bytes)
+    const modes = this.#core.modes()
+    const bytes = wheeledBy(wheel, modes)
+    if (!this.#showing || this.#over || bytes.length === 0) return
+    // The host takes any report but this one for keys.
+    if (this.#stream?.write(bytes) && modes.wheel !== 'sgr') this.#typed = true
   }
 
   /** Types `text`. The session is laid out for the phone first, as whoever typed last has its size. */
@@ -205,20 +211,14 @@ export class LiveTerminal {
       if (before.standing !== 'asking') this.#laid()
       return
     }
-    const asked: Asked = { grid, on, standing: 'asking' }
+    const asked: Asked = { grid, on, standing: 'asking', seen: same(grid, this.#grid) }
     this.#asked = asked
-    if (this.#stream && this.#grid) {
-      // First, as the session draws itself for its new size before the answer is here.
-      this.#grid = grid
-      this.#stream.resize(grid)
-    } else {
-      // It would begin with a screen of the size before.
-      this.#stop()
-    }
+    // Without a stream it waits for the answer: it would begin with a screen of the size before.
     void this.#host.request('session:takeSize', { hostSessionId: this.#session, ...grid }).then(
       () => {
         asked.standing = 'taken'
         if (this.#asked === asked) this.#laid()
+        this.#hear()
       },
       (error: unknown) => {
         asked.standing = 'lost'
@@ -231,7 +231,7 @@ export class LiveTerminal {
         this.#asked = null
         this.#canFit = false
         this.#fits.set(false)
-        this.#listen()
+        if (!this.#stream) this.#listen()
         this.#flush()
       }
     )
@@ -291,7 +291,6 @@ export class LiveTerminal {
   }
 
   #stop(): void {
-    this.#waiting?.()
     const stream = this.#stream
     this.#forget()
     stream?.close()
@@ -313,42 +312,30 @@ export class LiveTerminal {
 
   #newListener(): TerminalListener {
     let openings = 0
-    const isOver = (opening: number) => opening !== openings || this.#listener !== listener
     const listener: TerminalListener = {
       opened: () => {
-        const opening = ++openings
+        openings++
         this.#grid = null
         this.#typed = false
         // On a new connection it waits to be looked at.
-        if (opening > 1 && !this.#showing) {
+        if (openings > 1 && !this.#showing) {
           this.#stop()
           return
         }
         if (this.#showing && this.#fits.get() && this.#asked?.on !== this.#connection()) {
           this.#stop()
           this.#lay()
-          return
         }
-        void this.#askGrid().then((grid) => {
-          if (isOver(opening)) return
-          this.#wasTakenBack(grid)
-          this.#grid = grid ?? this.#asked?.grid ?? UNSAID
-          this.#stream?.resize(this.#grid)
-        })
       },
       shown: () => {
         if (this.#listener !== listener) return
         this.#ended.set(false)
         this.#held.set({ until: null })
       },
-      wrote: async () => {
-        const opening = openings
-        await this.#wait(RESIZED_MS)
-        if (isOver(opening) || this.#ended.get()) return
-        // The host tells nobody that a session was resized, but one that was draws itself again.
-        const grid = await this.#askGrid()
-        if (isOver(opening) || !grid || !this.#grid || this.#asked?.standing === 'asking') return
-        if (this.#wasTakenBack(grid) || !same(grid, this.#grid)) this.#listen()
+      sized: (grid) => {
+        if (this.#listener !== listener) return
+        this.#grid = grid
+        this.#hear()
       },
       ended: () => {
         if (this.#listener !== listener) return
@@ -367,33 +354,16 @@ export class LiveTerminal {
     return listener
   }
 
-  /** Resolves after `ms`, or once it is followed no more. */
-  #wait(ms: number): Promise<void> {
-    this.#waiting?.()
-    return new Promise((resolve) => {
-      const done = () => {
-        this.#waiting = null
-        resolve()
-      }
-      const callOff = this.#clock.after(ms, done)
-      this.#waiting = () => {
-        callOff()
-        done()
-      }
-    })
-  }
-
-  /** Whether the session has another size than it was given here: someone typed elsewhere. */
-  #wasTakenBack(grid: Grid | null): boolean {
+  /** Learns from the size there is whether someone typed elsewhere since the session was laid out for the phone. */
+  #hear(): void {
     const asked = this.#asked
-    if (asked?.standing !== 'taken' || asked.on !== this.#connection() || !grid || same(grid, asked.grid)) return false
-    this.#asked = null
-    this.#fits.set(false)
-    return true
-  }
-
-  #askGrid(): Promise<Grid | null> {
-    return this.#host.request('session:size', { id: this.#session }).catch(() => null)
+    if (!asked || !this.#grid) return
+    if (same(asked.grid, this.#grid)) {
+      asked.seen = true
+    } else if (asked.seen && asked.standing === 'taken') {
+      this.#asked = null
+      this.#fits.set(false)
+    }
   }
 }
 
