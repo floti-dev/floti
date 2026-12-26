@@ -1,5 +1,5 @@
 import { Pressable, View } from 'react-native'
-import { control, makeStyles, radius, TOUCH } from '../theme'
+import { control, makeStyles, radius } from '../theme'
 import { Icon, type IconName } from './Icon'
 
 interface IconButtonProps {
@@ -33,7 +33,7 @@ export function IconButton({ icon, label, disabled = false, onPress }: IconButto
 }
 
 const useStyles = makeStyles(({ fills }) => ({
-  button: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
+  button: { width: control.touch, height: control.touch, alignItems: 'center', justifyContent: 'center' },
   ground: {
     position: 'absolute',
     ...control.glyph,

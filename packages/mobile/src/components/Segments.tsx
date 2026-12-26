@@ -28,7 +28,7 @@ export function Segments({ label, options, chosen, disabled = false, onChoose }:
             accessibilityState={{ checked: isChosen, disabled }}
             disabled={disabled}
             onPress={() => onChoose(id)}
-            style={styles.part}
+            style={[styles.part, icon && styles.glyphPart]}
           >
             {({ pressed }) => {
               const tone = disabled ? 'off' : isChosen ? 'fg' : 'fgMuted'
@@ -56,6 +56,7 @@ export function Segments({ label, options, chosen, disabled = false, onChoose }:
 const useStyles = makeStyles(({ fills }) => ({
   row: { flexDirection: 'row' },
   part: { minWidth: TOUCH, height: TOUCH, flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
+  glyphPart: { minWidth: control.touch, height: control.touch },
   fill: { height: control.glyph.height, justifyContent: 'center', alignItems: 'center', borderRadius: radius.segment },
   word: { paddingHorizontal: 13 },
   glyph: { width: control.glyph.width },

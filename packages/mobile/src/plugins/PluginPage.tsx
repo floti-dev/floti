@@ -7,6 +7,7 @@ import { clock } from '../session/clock'
 import { useTheme } from '../theme'
 import type { PageAddress } from './address'
 import { PageCalls, type Params } from './calls'
+import { readFace } from './faces'
 import { outerPage, pluginOrigin } from './origin'
 import type { HostPlugins } from './plugins'
 import { BRIDGE, PRIMITIVES } from './runtime.generated'
@@ -118,7 +119,7 @@ export function PluginPage(props: PluginPageProps) {
     const files = plugins.files(plugin)
     const served = await serve(
       asked,
-      { bridge: BRIDGE, primitives: PRIMITIVES },
+      { bridge: BRIDGE, primitives: PRIMITIVES, face: readFace },
       () => pageTheme(themeNow.current),
       (file) => files.read(file, contentHash)
     ).catch(() => refusal(500, 'Floti could not read this file'))

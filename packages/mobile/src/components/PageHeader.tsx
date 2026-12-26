@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { makeStyles, space } from '../theme'
+import { control, makeStyles } from '../theme'
 import { IconButton } from './IconButton'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
@@ -43,6 +43,6 @@ export function PageHeader({ title, detail, children }: PageHeaderProps) {
 
 const useStyles = makeStyles(() => ({
   // Back is as wide as brings the title to where a row's name begins.
-  bar: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingRight: space.xs },
-  titles: { flex: 1, minWidth: 0 }
+  bar: { minHeight: control.header, flexDirection: 'row', alignItems: 'center', paddingLeft: 2, paddingRight: 6 },
+  titles: { flex: 1, minWidth: 0, paddingLeft: 2 }
 }))

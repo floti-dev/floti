@@ -139,7 +139,7 @@ export const type = {
   title: { ...SANS, fontSize: 18, lineHeight: 24, fontWeight: 600, letterSpacing: -0.29 },
   /** A pushed page's title. */
   heading: { ...SANS, fontSize: 16, lineHeight: 20, fontWeight: 600, letterSpacing: -0.19 },
-  body: { ...SANS, fontSize: 16, lineHeight: 22, fontWeight: 400, letterSpacing: -0.13 },
+  body: { ...SANS, fontSize: 16, lineHeight: 21, fontWeight: 400, letterSpacing: -0.13 },
   /** A name. */
   strong: { ...SANS, fontSize: 16, lineHeight: 22, fontWeight: 500, letterSpacing: -0.16 },
   button: { ...SANS, fontSize: 15.5, lineHeight: 20, fontWeight: 500, letterSpacing: -0.09 },
@@ -175,17 +175,20 @@ export const radius = {
   pill: 999
 } as const
 
-/** The least a control is to the touch, whatever size it is drawn at. */
+/** The least a control that stands alone is to the touch, whatever size it is drawn at. */
 export const TOUCH = 48
 
 /** How large controls are drawn, in dp. */
 export const control = {
+  /** The least anything is to the touch: a glyph in a header, a key, a row of a list. */
+  touch: 44,
   button: 46,
   smallButton: 40,
   /** The fill of a glyph to press, and a segment's height. */
   glyph: { width: 40, height: 34 },
   field: 52,
   row: 52,
+  header: 52,
   /** A row of two lines. */
   tallRow: 58,
   tab: { width: 70, height: TOUCH },

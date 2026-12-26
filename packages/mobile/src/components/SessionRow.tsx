@@ -4,7 +4,7 @@ import { waitsOnLine } from '../../../core/src/attention/waits'
 import { ago, folderName, type HomeRow } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
 import { wantsLine } from '../session/prompt'
-import { control, makeStyles, space, TOUCH, type } from '../theme'
+import { control, makeStyles, space, type } from '../theme'
 import { BackendMark, Icon } from './Icon'
 import { StateDot } from './Marks'
 import { Text } from './Text'
@@ -125,7 +125,7 @@ function spoken({ state }: HostSession): string {
 const useStyles = makeStyles(({ fills }) => ({
   row: { flexDirection: 'row', gap: control.leadGap, paddingHorizontal: space.xl, paddingVertical: space.sm },
   // Its mark stands where the name over it begins.
-  child: { minHeight: TOUCH, paddingLeft: space.xl + control.lead + control.leadGap, paddingVertical: 13 },
+  child: { minHeight: control.touch, paddingLeft: space.xl + control.lead + control.leadGap, paddingVertical: 11 },
   away: { opacity: 0.5 },
   pressed: { backgroundColor: fills.plain },
   // Each mark is as high as the line it stands before.

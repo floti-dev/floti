@@ -15,7 +15,40 @@ export interface Served {
 export interface Runtime {
   readonly bridge: string
   readonly primitives: string
+  readonly face: (name: FaceName) => Promise<Uint8Array>
 }
+
+/** The app's type, by the file each weight of it is served as. */
+const FACES = {
+  'geist-400.ttf': { family: 'Geist', weight: 400 },
+  'geist-500.ttf': { family: 'Geist', weight: 500 },
+  'geist-600.ttf': { family: 'Geist', weight: 600 },
+  'geist-mono-400.ttf': { family: 'Geist Mono', weight: 400 },
+  'geist-mono-500.ttf': { family: 'Geist Mono', weight: 500 }
+} as const
+
+export type FaceName = keyof typeof FACES
+
+const isFace = (name: string): name is FaceName => Object.hasOwn(FACES, name)
+
+/**
+ * After the primitives and in their layer: a page that names no font of its own
+ * is set in the app's, and one that does keeps it.
+ */
+const TYPE = `
+${Object.entries(FACES)
+  .map(
+    ([file, { family, weight }]) =>
+      `@font-face { font-family: '${family}'; font-weight: ${weight}; font-display: block; src: url('/__floti/${file}') format('truetype'); }`
+  )
+  .join('\n')}
+@layer floti {
+  :root {
+    --floti-font-sans: 'Geist', system-ui, sans-serif;
+    --floti-font-mono: 'Geist Mono', ui-monospace, monospace;
+  }
+}
+`
 
 const RUNTIME = '/__floti/'
 
@@ -68,7 +101,8 @@ export async function serve(
   if (asked.startsWith(RUNTIME)) {
     const name = asked.slice(RUNTIME.length)
     if (name === 'bridge.js') return { status: 200, contentType: TYPES['js'] ?? '', body: text.encode(runtime.bridge) }
-    if (name === 'floti.css') return { status: 200, contentType: TYPES['css'] ?? '', body: text.encode(runtime.primitives) }
+    if (name === 'floti.css') return { status: 200, contentType: TYPES['css'] ?? '', body: text.encode(runtime.primitives + TYPE) }
+    if (isFace(name)) return { status: 200, contentType: 'font/ttf', body: await runtime.face(name) }
     return refusal(404, 'Not found')
   }
   const path = fileOf(asked)

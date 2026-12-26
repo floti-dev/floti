@@ -80,9 +80,10 @@ describe('the shared controls', () => {
     expect(source.match(/#[0-9a-f]{3,8}\b|rgba?\(|(?:fontSize|lineHeight|border\w*Radius): *[\d.]+/gi)).toBeNull()
   })
 
-  it('are at least a finger high wherever nothing reaches past them', () => {
+  it('are no smaller to the touch than the least a control may be', () => {
     for (const size of [control.field, control.row, control.tallRow, control.tab.height]) {
       expect(size).toBeGreaterThanOrEqual(TOUCH)
     }
+    expect(control.touch).toBeGreaterThanOrEqual(44)
   })
 })

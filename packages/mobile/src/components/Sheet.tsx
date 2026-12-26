@@ -50,6 +50,6 @@ const useStyles = makeStyles(() => ({
   head: { flexDirection: 'row', alignItems: 'center' },
   headMark: { gap: space.md },
   // The arrow's own room to the touch reaches past what is under it.
-  headBack: { marginLeft: -14, marginVertical: -13 },
+  headBack: { marginLeft: -space.md, marginVertical: -10 },
   title: { flex: 1 }
 }))

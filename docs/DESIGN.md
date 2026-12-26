@@ -1663,7 +1663,8 @@ or a corner of a shared control is written; a component gets them through
 - **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a
   button and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing on the phone
   sets it.
-- **Touch.** Whatever size a control is drawn at, it is 48 to the touch. A
+- **Touch.** A control that stands alone is 48 to the touch, whatever size it is
+  drawn at; a glyph in a header, a key and a row of a list are never under 44. A
   button is 46 high, a small one 40 and a segment 34, with their touch area
   reaching past them; a field and a row are 52, and a row of two lines 58.
 - **Icons** are one set on a grid of 20 (`components/glyphs.ts`), one line of 1.5
@@ -1780,7 +1781,8 @@ or a corner of a shared control is written; a component gets them through
 - **A plugin's page** has the screen under Floti's header, which says "Plugin ·
   Host" and has at most two of the page's own actions; more go in its menu, over
   Reload page and Add to home screen. Until the page has painted, the canvas is
-  there, with a spinner once it is late. One opened from the phone's copy stands
+  there, with a spinner once it is late. It has the roles as `fitWords` leaves
+  them, and is set in Geist where it names no font of its own. One opened from the phone's copy stands
   under the line that its host is away, which says so. A page that stopped or
   did not load says which, with Reload.
 - **What a plugin asks for** is a sheet in Floti's words, with the plugin's icon

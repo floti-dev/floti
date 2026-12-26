@@ -13,7 +13,7 @@ const page = (contents: string, contentType = 'text/plain'): Served => ({
   contentType,
   body: new TextEncoder().encode(contents)
 })
-const RUNTIME = { bridge: 'the bridge', primitives: 'the styles' }
+const RUNTIME = { bridge: 'the bridge', primitives: 'the styles', face: async (name: string) => new TextEncoder().encode(name) }
 
 function ask(path: string, files: Record<string, Served> = {}) {
   const read: string[] = []
@@ -27,9 +27,18 @@ function ask(path: string, files: Record<string, Served> = {}) {
 describe('what a page is served', () => {
   it("is the app's own bridge and styles, and nothing else under their folder", async () => {
     expect(text((await ask('/__floti/bridge.js')).served)).toBe('the bridge')
-    expect(text((await ask('/__floti/floti.css')).served)).toBe('the styles')
+    expect(text((await ask('/__floti/floti.css')).served)).toMatch(/^the styles/)
     const { served, read } = await ask('/__floti/other.js')
     expect([served.status, read]).toEqual([404, []])
+  })
+
+  it("is the app's type, each file its styles name", async () => {
+    const files = [...text((await ask('/__floti/floti.css')).served).matchAll(/url\('([^']+)'\)/g)].map(([, file]) => file ?? '')
+    expect(files).toHaveLength(5)
+    for (const file of files) {
+      const { served, read } = await ask(file)
+      expect([served.status, served.contentType, text(served), read]).toEqual([200, 'font/ttf', file.replace('/__floti/', ''), []])
+    }
   })
 
   it("is the plugin's file, by its decoded path and its extension's type", async () => {
