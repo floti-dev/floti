@@ -6,16 +6,18 @@ import type { HostAdapter } from './router'
 
 /**
  * What a host shares of its sessions' servers on the user's tailnet
- * (`crates/host/src/server/features/shares`), and the asks to share a port or
+ * or by a public link (`crates/host/src/server/features/shares`), and the asks to share a port or
  * to stop. The switch itself is the host's `sharePages` setting. A host of an
  * earlier minor version does not serve the channel, and neither does one that
  * is not connected; both read null.
  */
 
 function statusOf({ on, problem, shares }: P.SharesState): SharesStatus {
-  const servers = shares.flatMap(({ source, phase, address }): ServerShare[] =>
+  const servers = shares.flatMap(({ source, phase, address, public: link }): ServerShare[] =>
     // A newer host may share more than ports.
-    source.kind === 'sessionPort' ? [{ session: source.session, port: source.port, phase, address }] : []
+    source.kind === 'sessionPort'
+      ? [{ session: source.session, port: source.port, phase, address, ...(link === undefined ? {} : { public: link }) }]
+      : []
   )
   return { on, problem, servers }
 }

@@ -6,7 +6,7 @@ import { HostSharingSettings } from './HostSharing'
 it('says who can open a page and that the name becomes public, and switches it on', async () => {
   const onChange = vi.fn(async () => 'The disk is full.')
   render(<HostSharingSettings name="build-box" sharing={{ on: false, problem: null, onChange }} />)
-  expect(screen.getByText(/Anyone on your tailnet can open them, and agents can make links/).textContent).toContain(
+  expect(screen.getByText(/Anyone on your tailnet can open them. You and agents can also make public links/).textContent).toContain(
     'name becomes public'
   )
   await userEvent.click(screen.getByRole('switch', { name: 'Share web pages, on build-box' }))

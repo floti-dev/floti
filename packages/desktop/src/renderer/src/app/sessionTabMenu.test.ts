@@ -56,8 +56,38 @@ describe('a session tab’s menu', () => {
       ['server:share:9:8081', 'Share port 8081', 'Refuses its link', false],
       ['server:share:9:8082', 'Share port 8082', 'Sharing…', true]
     ])
-    expect(serverChoice('server:stop:9:5173')).toEqual({ act: 'stop', session: 9, port: 5173 })
+    expect(serverChoice('server:stop:9:5173')).toEqual({ act: 'stop', isPublic: false, session: 9, port: 5173 })
     expect(serverChoice(KEEP_RUNNING)).toBeNull()
+  })
+
+  it('marks a public link as public, and offers one where the host makes them', () => {
+    const none = { phase: 'failed', address: null, problem: 'Off.', allowAt: null, settling: false } as const
+    const menu = sessionTabMenu(running(), [
+      {
+        session: 9,
+        port: 5173,
+        phase: 'shared',
+        address: 'https://computer.example.ts.net:5173',
+        public: { ...none, phase: 'shared', address: 'https://computer.example.ts.net' }
+      },
+      { session: 9, port: 8080, phase: 'private', address: null, public: null },
+      { session: 9, port: 8081, phase: 'shared', address: 'https://a', public: { ...none, allowAt: 'https://b' } }
+    ])
+    const labels = menu.flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]))
+    expect(labels).toEqual([
+      'Close tab, keep running',
+      'Port 5173',
+      ...['Open link', 'Copy link', 'Stop sharing'],
+      'Port 5173, public',
+      ...['Open link', 'Copy link', 'Stop sharing'],
+      'Port 8081',
+      ...['Open link', 'Copy link', 'Stop sharing'],
+      'Share port 8080',
+      'Share port 8080 publicly',
+      'Share port 8081 publicly',
+      'Allow public links in Tailscale'
+    ])
+    expect(serverChoice('public:stop:9:5173')).toEqual({ act: 'stop', isPublic: true, session: 9, port: 5173 })
   })
 
   it('chooses a level of the session’s own, or the default to follow it again', () => {

@@ -8,17 +8,20 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use floti_protocol::channels::sessions::{SessionPort, SessionResources};
 use floti_protocol::channels::shares::{
-    ShareAsker, SharePhase, ShareScope, ShareSource, SharesState,
+    PublicLink, ShareAsker, SharePhase, ShareScope, ShareSource, SharesState,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, broadcast};
 use tokio_rustls::TlsAcceptor;
 
 use super::book::Book;
 use super::page::{self, Answer, Found};
 use super::stopped::Stopped;
-use super::{Ask, Checked, Held, NotShared, ShareLink, Sharer, Shown, Target, link_in, lock};
+use super::{
+    Ask, Checked, Held, NotShared, PublicPorts, Reach, ShareLink, Sharer, Shares, Shown, Target,
+    Want, link_in, lock,
+};
 use crate::platform::process_table::PortRow;
 use crate::server::features::resources::Pass;
 use crate::testkit::{TestDirs, tls_config};
@@ -36,11 +39,14 @@ struct World {
     checks: Mutex<u32>,
     /// What is shared now, by its address's port.
     shared: Arc<Mutex<BTreeMap<u16, Target>>>,
+    /// Which of them anybody can open.
+    public: Mutex<BTreeSet<u16>>,
     /// How many shares were started.
     started: Mutex<u32>,
     /// What the next shares come to, instead of being shared.
     refuses: Mutex<Vec<NotShared>>,
-    /// While set, the next start waits until this closes.
+    /// While set, the next start, or question of public links, waits until
+    /// this closes.
     gate: Mutex<Option<mpsc::Receiver<()>>>,
     /// Told when a start waits.
     waits: Notify,
@@ -89,7 +95,8 @@ impl Drop for Share {
 impl Sharer for World {
     fn check(&self, ours: &[u16]) -> Checked {
         *lock(&self.checks) += 1;
-        assert_eq!(ours, lock(&self.shared).keys().copied().collect::<Vec<_>>());
+        let ours: BTreeSet<u16> = ours.iter().copied().collect();
+        assert_eq!(ours, lock(&self.shared).keys().copied().collect());
         lock(&self.checked).clone().unwrap_or_else(|| ready(&[]))
     }
 
@@ -97,6 +104,7 @@ impl Sharer for World {
         &self,
         port: u16,
         target: Target,
+        reach: Reach,
         wanted: &dyn Fn() -> bool,
     ) -> Result<Box<dyn Held>, NotShared> {
         if let Some(why) = lock(&self.refuses).pop() {
@@ -113,6 +121,10 @@ impl Sharer for World {
         }
         let before = lock(&self.shared).insert(port, target);
         assert_eq!(before, None, "port {port} was already shared");
+        match reach {
+            Reach::Tailnet => lock(&self.public).remove(&port),
+            Reach::Public => lock(&self.public).insert(port),
+        };
         *lock(&self.started) += 1;
         Ok(Box::new(Share {
             port,
@@ -121,9 +133,27 @@ impl Sharer for World {
         }))
     }
 
-    fn listed(&self) -> Option<Vec<u16>> {
+    fn listed(&self) -> Option<Vec<(u16, Reach)>> {
         let listed = !self.unlisted.load(Ordering::SeqCst);
-        listed.then(|| lock(&self.shared).keys().copied().collect())
+        let public = lock(&self.public).clone();
+        let reach = |port: &u16| {
+            let reach = if public.contains(port) {
+                Reach::Public
+            } else {
+                Reach::Tailnet
+            };
+            (*port, reach)
+        };
+        listed.then(|| lock(&self.shared).keys().map(reach).collect())
+    }
+
+    fn public(&self) -> PublicPorts {
+        let gate = lock(&self.gate).take();
+        if let Some(gate) = gate {
+            self.waits.notify_one();
+            let _ = gate.recv();
+        }
+        PublicPorts::Allowed(vec![443, 8443, 10000])
     }
 }
 
@@ -230,6 +260,7 @@ impl World {
             checks: Mutex::default(),
             shared: Arc::default(),
             refuses: Mutex::default(),
+            public: Mutex::default(),
             started: Mutex::default(),
             gate: Mutex::default(),
             waits: Notify::new(),
@@ -539,8 +570,38 @@ fn ask(sessions: &[u64], port: u16, share: Option<ShareAsker>) -> Ask {
     Ask {
         sessions: sessions.to_vec(),
         port,
-        share,
+        want: share.map_or(Want::Stop(None), Want::Share),
     }
+}
+
+/// An ask for a public link, which may be made at the three ports there are.
+fn publish(port: u16) -> Ask {
+    let ports = PublicPorts::Allowed(vec![443, 8443, 10000]);
+    Ask {
+        want: Want::Publish(ShareAsker::Agent, ports),
+        ..ask(&[3], port, None)
+    }
+}
+
+fn stop_public(port: u16) -> Ask {
+    Ask {
+        want: Want::Stop(Some(Reach::Public)),
+        ..ask(&[3], port, None)
+    }
+}
+
+/// The public link clients see of each port that has one: how far it is,
+/// where it opens and why not.
+fn public(shown: &Shown) -> Vec<(u16, SharePhase, Option<String>, Option<String>)> {
+    let shares = lock(&shown.state).shares.clone();
+    shares
+        .into_iter()
+        .filter_map(|share| {
+            let ShareSource::SessionPort { port, .. } = share.source;
+            let link = share.public?;
+            Some((port, link.phase, link.address, link.problem))
+        })
+        .collect()
 }
 
 const AGENT: Option<ShareAsker> = Some(ShareAsker::Agent);
@@ -801,6 +862,204 @@ async fn closed_it_shares_nothing_says_it_is_off_and_forgets_what_was_asked_of_i
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_public_link_is_made_only_when_asked_for_and_stands_beside_the_one_on_the_tailnet() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    world.answer(8080, Answer::Other);
+    let on = |port| (port, 40, "127.0.0.1");
+    world.serve(vec![session(3, &[on(5173), on(5174), on(5175), on(8080)])]);
+    for _ in 0..4 {
+        step(&mut book).await;
+    }
+    assert_eq!(public(&shown), []);
+
+    let up = |port, address: &str| (port, SharePhase::Shared, Some(address.to_owned()), None);
+    let first = format!("https://{NAME}");
+    wish(&mut book, &publish(5173)).await.unwrap();
+    // One that is no page is public alone.
+    wish(&mut book, &publish(8080)).await.unwrap();
+    let stands = [up(5173, &first), up(8080, &at(8443).unwrap())];
+    assert_eq!(public(&shown), stands);
+    assert_eq!(seen(&shown)[0], (3, 5173, SharePhase::Shared, at(5173)));
+    assert_eq!(seen(&shown)[3], (3, 8080, SharePhase::Private, None));
+    assert_eq!(world.shared()[0], (443, "127.0.0.1:5173".to_owned()));
+
+    // New, it may not open yet.
+    let settling = || {
+        let shares = lock(&shown.state).shares.clone();
+        shares[0].public.as_ref().unwrap().settling
+    };
+    assert!(settling());
+    for _ in 0..16 {
+        step(&mut book).await;
+    }
+    assert!(!settling());
+
+    // There is room for three.
+    wish(&mut book, &publish(5174)).await.unwrap();
+    wish(&mut book, &publish(5175)).await.unwrap();
+    let full = public(&shown);
+    assert_eq!(full[1], up(5174, &at(10000).unwrap()));
+    assert_eq!((full[2].0, full[2].1), (5175, SharePhase::Failed));
+    assert!(full[2].3.as_ref().unwrap().contains("in use"), "{full:?}");
+
+    // Each link is stopped by itself, and both by who knows of one.
+    wish(&mut book, &stop_public(5173)).await.unwrap();
+    assert_eq!(seen(&shown)[0], (3, 5173, SharePhase::Shared, at(5173)));
+    assert_eq!(public(&shown).len(), 3);
+    let tailnet = Ask {
+        want: Want::Stop(Some(Reach::Tailnet)),
+        ..ask(&[3], 5174, None)
+    };
+    wish(&mut book, &tailnet).await.unwrap();
+    assert_eq!(seen(&shown)[1], (3, 5174, SharePhase::Stopped, None));
+    assert_eq!(public(&shown)[0], up(5174, &at(10000).unwrap()));
+    wish(&mut book, &ask(&[3], 5174, None)).await.unwrap();
+    wish(&mut book, &ask(&[3], 8080, None)).await.unwrap();
+    assert_eq!(world.shared().len(), 2, "5173 and 5175 on the tailnet");
+}
+
+#[tokio::test(start_paused = true)]
+async fn whatever_ends_a_public_link_it_does_not_come_back_by_itself() {
+    let page = |pid| vec![session(3, &[(5173, pid, "0.0.0.0")])];
+    type Change = fn(&World, bool);
+    let causes: [(&str, Change); 5] = [
+        ("its command ended", |world, now| {
+            world.broken.store(now, Ordering::SeqCst);
+        }),
+        ("another program answers", |world, now| {
+            *lock(&world.others) = if now {
+                vec![listener(900, 5173, "127.0.0.1")]
+            } else {
+                Vec::new()
+            };
+        }),
+        ("the ports cannot be read", |world, now| {
+            world.stuck.store(now, Ordering::SeqCst);
+        }),
+        ("the user took its port", |world, now| {
+            *lock(&world.checked) = now.then(|| ready(&[443]));
+        }),
+        ("nothing can be shared", |world, now| {
+            *lock(&world.checked) = now.then(|| Checked::Cannot("It is off.".into()));
+        }),
+    ];
+    for (cause, change) in causes {
+        let world = World::new();
+        let (mut book, shown) = book(&world);
+        world.serve(page(40));
+        wish(&mut book, &publish(5173)).await.unwrap();
+        assert_eq!(world.shared().len(), 2, "{cause}");
+        change(&world, true);
+        for _ in 0..20 {
+            step(&mut book).await;
+        }
+        change(&world, false);
+        for _ in 0..20 {
+            step(&mut book).await;
+        }
+        // The one on the tailnet is back, and it alone.
+        assert_eq!(world.shared().len(), 1, "{cause}");
+        assert_eq!(seen(&shown)[0].2, SharePhase::Shared, "{cause}");
+        assert_eq!(public(&shown)[0].1, SharePhase::Failed, "{cause}");
+        wish(&mut book, &publish(5173)).await.unwrap();
+        assert_eq!(public(&shown)[0].1, SharePhase::Shared, "{cause}");
+    }
+
+    // Its server started again, and sharing switched off and on.
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    world.serve(page(40));
+    wish(&mut book, &publish(5173)).await.unwrap();
+    world.serve(page(41));
+    step(&mut book).await;
+    assert_eq!(world.shared().len(), 1);
+    assert_eq!(public(&shown), []);
+    wish(&mut book, &publish(5173)).await.unwrap();
+    book.close().await;
+    assert_eq!(world.shared(), []);
+    step(&mut book).await;
+    assert_eq!(public(&shown), []);
+}
+
+#[tokio::test]
+async fn a_stop_while_tailscale_is_asked_for_a_public_link_is_a_stop_of_that_too() {
+    let world = World::new();
+    let (_exits, exited) = broadcast::channel(1);
+    let shares = Shares::keep(
+        Arc::clone(&world) as Arc<dyn Sharer>,
+        Box::new(|| Box::pin(std::future::pending())),
+        Box::new(|_, _| Box::pin(std::future::pending())),
+        Box::new(|_| {}),
+        Stopped::load(world.dirs.data.join(super::stopped::FILE)),
+        exited,
+    );
+    let publish = || shares.publish(ShareAsker::User, 5173);
+    let unknown = |want: &Want| matches!(want, Want::Publish(_, PublicPorts::Unknown(_)));
+    assert!(unknown(&publish().await), "it is off");
+    shares.on.send_replace(true);
+    assert!(!unknown(&publish().await));
+    let stops: [&dyn Fn(); 2] = [&|| drop(shares.ask(ask(&[3], 5173, None))), &|| {
+        shares.on.send_replace(false);
+    }];
+    for stop in stops {
+        let gate = world.hold_the_next_start();
+        let (want, ()) = tokio::join!(publish(), async {
+            world.waits.notified().await;
+            // The stop of another port is not one of this.
+            drop(shares.ask(ask(&[3], 8080, None)));
+            stop();
+        });
+        assert!(unknown(&want));
+        drop(gate);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn why_there_is_no_public_link_is_said_and_the_users_own_are_left_alone() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    world.answer(9229, Answer::Debugger);
+    world.answer(8080, Answer::Refuses);
+    let on = |port| (port, 40, "127.0.0.1");
+    world.serve(vec![session(3, &[on(5173), on(8080), on(9229)])]);
+    step(&mut book).await;
+
+    let refused = wish(&mut book, &publish(9229)).await.unwrap_err();
+    assert!(refused.contains("a debugger's"), "{refused}");
+    wish(&mut book, &publish(8080)).await.unwrap();
+    assert_eq!(public(&shown), [(8080, SharePhase::Refused, None, None)]);
+
+    // Where the account does not let them be made, with the page that does.
+    let off = Ask {
+        want: Want::Publish(
+            ShareAsker::User,
+            PublicPorts::NotAllowed(Some("https://a/allow".into())),
+        ),
+        ..ask(&[3], 5173, None)
+    };
+    wish(&mut book, &off).await.unwrap();
+    let share = lock(&shown.state).shares[0].clone();
+    let link = share.public.unwrap();
+    assert_eq!(link.allow_at.as_deref(), Some("https://a/allow"));
+    assert!(link.problem.unwrap().contains("off in your tailnet"));
+    assert_eq!(world.shared().len(), 1, "on the tailnet");
+
+    // Tailscale already serves the first port for the user, and a program is
+    // reached at the second from elsewhere. One on loopback is in nobody's way.
+    *lock(&world.checked) = Some(ready(&[443]));
+    *lock(&world.others) = vec![
+        listener(900, 8443, "0.0.0.0"),
+        listener(901, 10000, "127.0.0.1"),
+    ];
+    for _ in 0..20 {
+        step(&mut book).await;
+    }
+    wish(&mut book, &publish(5173)).await.unwrap();
+    assert_eq!(public(&shown)[0].2, at(10000));
+}
+
 #[test]
 fn an_agent_is_told_of_a_port_only_in_the_sessions_it_may_ask_about() {
     let share =
@@ -810,6 +1069,7 @@ fn an_agent_is_told_of_a_port_only_in_the_sessions_it_may_ask_about() {
             phase,
             address: address.map(str::to_owned),
             asked_by: None,
+            public: None,
         };
     let state = SharesState {
         on: true,
@@ -820,21 +1080,54 @@ fn an_agent_is_told_of_a_port_only_in_the_sessions_it_may_ask_about() {
         ],
     };
     assert_eq!(
-        link_in(&state, &[2, 3], 5173),
+        link_in(&state, &[2, 3], 5173, Reach::Tailnet),
         ShareLink::Known(SharePhase::Shared, Some("https://a:5173".into()))
     );
-    assert_eq!(link_in(&state, &[4], 5173), ShareLink::Unknown);
     assert_eq!(
-        link_in(&state, &[4], 9229),
+        link_in(&state, &[4], 5173, Reach::Tailnet),
+        ShareLink::Unknown
+    );
+    assert_eq!(
+        link_in(&state, &[4], 9229, Reach::Tailnet),
         ShareLink::Known(SharePhase::Private, None)
     );
-    assert_eq!(link_in(&SharesState::default(), &[3], 5173), ShareLink::Off);
+    assert_eq!(
+        link_in(&SharesState::default(), &[3], 5173, Reach::Tailnet),
+        ShareLink::Off
+    );
+    let mut public = state.clone();
+    let link = PublicLink {
+        phase: SharePhase::Shared,
+        address: Some("https://a".into()),
+        asked_by: ShareAsker::Agent,
+        problem: None,
+        allow_at: None,
+        settling: true,
+    };
+    let of = |state: &SharesState| link_in(state, &[3], 5173, Reach::Public);
+    assert_eq!(of(&public), ShareLink::Unknown);
+    public.shares[0].public = Some(link.clone());
+    assert_eq!(
+        of(&public),
+        ShareLink::Known(SharePhase::Shared, Some("https://a".into()))
+    );
+    public.shares[0].public = Some(PublicLink {
+        phase: SharePhase::Failed,
+        address: None,
+        problem: Some("They are off.".into()),
+        allow_at: Some("https://b".into()),
+        ..link
+    });
+    assert_eq!(
+        of(&public),
+        ShareLink::Refused("They are off. The user can allow them at https://b".into())
+    );
     let problem = SharesState {
         problem: Some("It is off.".into()),
         ..state
     };
     assert_eq!(
-        link_in(&problem, &[3], 5173),
+        link_in(&problem, &[3], 5173, Reach::Tailnet),
         ShareLink::Problem("It is off.".into())
     );
 }

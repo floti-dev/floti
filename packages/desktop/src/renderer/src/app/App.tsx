@@ -3073,12 +3073,17 @@ export function App(): JSX.Element {
       ),
     [shares, sessions, hostWork.byHost],
   );
-  /** Has a host share a session's server, or stop. */
+  /** Has a host share a session's server, on the tailnet or by a public link, or stop. */
   const askToShare = useCallback(
-    (host: string, { session, port }: ServerShare, share: boolean) => {
+    (
+      host: string,
+      { session, port }: ServerShare,
+      share: boolean,
+      isPublic: boolean,
+    ) => {
       setMenuError(null);
       void bridgeFor(host)
-        .invoke("shares:ask", { session, port, share })
+        .invoke("shares:ask", { session, port, share, public: isPublic })
         .catch((error: unknown) => setMenuError(readable(error)));
     },
     [],
@@ -3117,10 +3122,20 @@ export function App(): JSX.Element {
             session === chosen.session && port === chosen.port,
         );
         if (server === undefined) return;
-        const { address } = server;
+        const { address } = chosen.isPublic
+          ? (server.public ?? { address: null })
+          : server;
         if (chosen.act === "share" || chosen.act === "stop")
-          askToShare(ref.host, server, chosen.act === "share");
-        else if (address !== null && chosen.act === "open") openLink(address);
+          askToShare(
+            ref.host,
+            server,
+            chosen.act === "share",
+            chosen.isPublic,
+          );
+        else if (chosen.act === "allow") {
+          const page = server.public?.allowAt ?? null;
+          if (page !== null) openLink(page);
+        } else if (address !== null && chosen.act === "open") openLink(address);
         else if (address !== null) void copyCommand(address);
         return;
       }
@@ -5378,7 +5393,8 @@ export function App(): JSX.Element {
           servers: serversUnder(peekedHost, peekedChild.id),
           onOpen: openLink,
           onCopy: copyCommand,
-          onShare: (server, share) => askToShare(peekedHost, server, share),
+          onShare: (server, share, isPublic) =>
+            askToShare(peekedHost, server, share, isPublic),
         }}
         lastLines={
           isCommandChild(peekedChild) ? peek.target.lastLines : undefined

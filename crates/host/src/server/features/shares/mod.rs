@@ -8,6 +8,10 @@
 //! is shared when the user asks for its port from a client, or an agent of the
 //! session's family by its tool. A debugger's port never is.
 //!
+//! A server can have a public link beside that one, which anybody on the
+//! internet can open. It is only ever asked for, by the user or an agent, and
+//! whatever ends it, it does not come back until it is asked for again.
+//!
 //! What is shared, and when, is [`Book`]'s to decide, on facts from three
 //! places: the sessions' ports (the processes-and-ports pass), what a port
 //! answers ([`page`]) and a [`Sharer`], which does the sharing. Tailscale
@@ -34,7 +38,7 @@ use std::time::Duration;
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::shares::{
-    Share, ShareAsker, SharePhase, ShareSource, SharesAsk, SharesAskRequest, SharesState,
+    ShareAsker, SharePhase, ShareSource, SharesAsk, SharesAskRequest, SharesState,
     SharesStateChanged,
 };
 use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
@@ -78,12 +82,38 @@ trait Sharer: Send + Sync {
         &self,
         port: u16,
         target: Target,
+        reach: Reach,
         wanted: &dyn Fn() -> bool,
     ) -> Result<Box<dyn Held>, NotShared>;
 
-    /// The ports what was started is shared at now, or `None` when that
-    /// cannot be read.
-    fn listed(&self) -> Option<Vec<u16>>;
+    /// The ports what was started is shared at now, and for whom, or `None`
+    /// when that cannot be read.
+    fn listed(&self) -> Option<Vec<(u16, Reach)>>;
+
+    /// Whether the user's account lets this computer make public links.
+    fn public(&self) -> PublicPorts;
+}
+
+/// Who a link opens for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Tailnet,
+    Public,
+}
+
+impl Reach {
+    const BOTH: [Self; 2] = [Self::Tailnet, Self::Public];
+}
+
+/// Where this computer may make public links.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PublicPorts {
+    /// At these ports.
+    Allowed(Vec<u16>),
+    /// Nowhere, and the page where the user can allow it, when it is known.
+    NotAllowed(Option<String>),
+    /// It did not say, as one sentence.
+    Unknown(String),
 }
 
 /// Something started, shared until it is dropped, which blocks until it has
@@ -133,8 +163,29 @@ struct Ask {
     /// The sessions it may be of, the first that has the port coming first.
     sessions: Vec<u64>,
     port: u16,
-    /// For whom, or nobody to stop.
-    share: Option<ShareAsker>,
+    want: Want,
+}
+
+/// What is wanted of a port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Want {
+    /// A link on the tailnet, for whom.
+    Share(ShareAsker),
+    /// A public link, for whom, where they may be made.
+    Publish(ShareAsker, PublicPorts),
+    /// The end of one of its links, or of both.
+    Stop(Option<Reach>),
+}
+
+/// What an agent wants of a port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LinkWish {
+    /// A link on the tailnet.
+    Tailnet,
+    /// A link for anybody.
+    Public,
+    /// The end of every link it has.
+    Stop,
 }
 
 /// What became of a port an agent asked to share, or to stop sharing.
@@ -178,12 +229,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Shown {
     /// Waits until `port` of one of `sessions` is no longer on its way to
     /// being shared.
-    async fn settled(&self, sessions: &[u64], port: u16) {
+    async fn settled(&self, sessions: &[u64], port: u16, reach: Reach) {
         loop {
             let moved = self.moved.notified();
             tokio::pin!(moved);
             moved.as_mut().enable();
-            let now = link_in(&lock(&self.state), sessions, port);
+            let now = link_in(&lock(&self.state), sessions, port, reach);
             if !matches!(now, ShareLink::Known(SharePhase::Starting, _)) {
                 return;
             }
@@ -206,8 +257,11 @@ impl Shown {
 #[derive(Clone)]
 pub(crate) struct Shares {
     shown: Arc<Shown>,
+    sharer: Arc<dyn Sharer>,
     on: watch::Sender<bool>,
     asks: mpsc::UnboundedSender<Asked>,
+    /// The port of each stop that ends a public link.
+    stops: broadcast::Sender<u16>,
     keeping: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
@@ -270,29 +324,37 @@ impl Shares {
         });
         let (on, watched) = watch::channel(false);
         let (asks, asked) = mpsc::unbounded_channel();
-        let book = Book::new(sharer, ports, ask, stopped, Arc::clone(&shown));
+        let book = Book::new(Arc::clone(&sharer), ports, ask, stopped, Arc::clone(&shown));
         let keeping = tokio::spawn(keep_shares(book, watched, asked, exits));
         Self {
             shown,
+            sharer,
             on,
             asks,
+            stops: broadcast::Sender::new(16),
             keeping: Arc::new(Mutex::new(Some(keeping))),
         }
     }
 
-    /// Shares `port` of one of `sessions` for an agent, or stops sharing it,
-    /// and what became of it.
-    pub async fn link(&self, sessions: Vec<u64>, port: u16, share: bool) -> ShareLink {
+    /// Does what an agent wants of `port` of one of `sessions`, and what
+    /// became of it.
+    pub async fn link(&self, sessions: Vec<u64>, port: u16, wish: LinkWish) -> ShareLink {
+        let (want, reach) = match wish {
+            LinkWish::Tailnet => (Want::Share(ShareAsker::Agent), Reach::Tailnet),
+            LinkWish::Public => (self.publish(ShareAsker::Agent, port).await, Reach::Public),
+            LinkWish::Stop => (Want::Stop(None), Reach::Tailnet),
+        };
         let asked = self
             .ask(Ask {
                 sessions: sessions.clone(),
                 port,
-                share: share.then_some(ShareAsker::Agent),
+                want,
             })
             .await;
-        if share && asked.is_ok() {
+        if wish != LinkWish::Stop && asked.is_ok() {
             // Or as far as it is by then.
-            let _ = tokio::time::timeout(SETTLES_WITHIN, self.shown.settled(&sessions, port)).await;
+            let settled = self.shown.settled(&sessions, port, reach);
+            let _ = tokio::time::timeout(SETTLES_WITHIN, settled).await;
         }
         let state = lock(&self.shown.state);
         if !*self.on.borrow() {
@@ -300,13 +362,55 @@ impl Shares {
         }
         match asked {
             Err(why) if state.problem.is_none() => ShareLink::Refused(why),
-            _ => link_in(&state, &sessions, port),
+            _ => match link_in(&state, &sessions, port, reach) {
+                // What has a public link still is not stopped.
+                on_the_tailnet if wish == LinkWish::Stop => {
+                    match link_in(&state, &sessions, port, Reach::Public) {
+                        up @ ShareLink::Known(SharePhase::Shared, _) => up,
+                        _ => on_the_tailnet,
+                    }
+                }
+                became => became,
+            },
         }
+    }
+
+    /// The ask for a public link of `port`, with where one may be made as it is
+    /// now: the user may just have allowed it. Asked here, so that the task
+    /// goes on looking after what is shared meanwhile. Off, nothing is run, and
+    /// a stop that comes meanwhile is a stop of this too.
+    async fn publish(&self, by: ShareAsker, port: u16) -> Want {
+        let mut stops = self.stops.subscribe();
+        let mut on = self.on.subscribe();
+        if !*on.borrow_and_update() {
+            return Want::Publish(by, PublicPorts::Unknown(IS_OFF.to_owned()));
+        }
+        let stopped = async {
+            loop {
+                tokio::select! {
+                    _ = on.changed() => return,
+                    stop = stops.recv() => if stop.is_err() || stop == Ok(port) { return },
+                }
+            }
+        };
+        let sharer = Arc::clone(&self.sharer);
+        let ports = tokio::select! {
+            biased;
+            () = stopped => PublicPorts::Unknown("It was stopped meanwhile.".to_owned()),
+            ports = tokio::task::spawn_blocking(move || sharer.public()) => {
+                ports.unwrap_or_else(|err| PublicPorts::Unknown(err.to_string()))
+            }
+        };
+        Want::Publish(by, ports)
     }
 
     /// Has the task do `ask`, and what it says once it has.
     fn ask(&self, ask: Ask) -> impl Future<Output = Result<(), String>> + Send + use<> {
         let (done, answer) = oneshot::channel();
+        if let Want::Stop(None | Some(Reach::Public)) = ask.want {
+            // Nobody may be waiting for one.
+            let _ = self.stops.send(ask.port);
+        }
         // A task that is gone drops `done`, which the wait then says.
         let _ = self.asks.send((ask, done));
         async move {
@@ -336,7 +440,8 @@ impl Shares {
     }
 }
 
-fn link_in(state: &SharesState, sessions: &[u64], port: u16) -> ShareLink {
+/// How far the link of `port` that opens for `reach` is.
+fn link_in(state: &SharesState, sessions: &[u64], port: u16, reach: Reach) -> ShareLink {
     if !state.on {
         return ShareLink::Off;
     }
@@ -344,20 +449,31 @@ fn link_in(state: &SharesState, sessions: &[u64], port: u16) -> ShareLink {
         return ShareLink::Problem(problem.clone());
     }
     // In the order of the sessions, as the ask itself went.
-    sessions
-        .iter()
-        .find_map(|session| {
-            state.shares.iter().find(|share| {
-                share.source
-                    == ShareSource::SessionPort {
-                        session: *session,
-                        port,
-                    }
-            })
+    let share = sessions.iter().find_map(|session| {
+        state.shares.iter().find(|share| {
+            share.source
+                == ShareSource::SessionPort {
+                    session: *session,
+                    port,
+                }
         })
-        .map_or(ShareLink::Unknown, |Share { phase, address, .. }| {
-            ShareLink::Known(*phase, address.clone())
-        })
+    });
+    let Some(share) = share else {
+        return ShareLink::Unknown;
+    };
+    if reach == Reach::Tailnet {
+        return ShareLink::Known(share.phase, share.address.clone());
+    }
+    let Some(public) = &share.public else {
+        return ShareLink::Unknown;
+    };
+    match (&public.problem, &public.allow_at) {
+        (Some(problem), Some(page)) => {
+            ShareLink::Refused(format!("{problem} The user can allow them at {page}"))
+        }
+        (Some(problem), None) => ShareLink::Refused(problem.clone()),
+        (None, _) => ShareLink::Known(public.phase, public.address.clone()),
+    }
 }
 
 /// What the shares are kept by, one after the other.
@@ -437,12 +553,26 @@ impl Feature for Shares {
                  session,
                  port,
                  share,
+                 public,
              }| {
-                Ok(Box::pin(self.ask(Ask {
-                    sessions: vec![session],
-                    port,
-                    share: share.then_some(ShareAsker::User),
-                })))
+                let shares = self.clone();
+                Ok(Box::pin(async move {
+                    let want = match (share, public) {
+                        (true, Some(true)) => shares.publish(ShareAsker::User, port).await,
+                        (true, _) => Want::Share(ShareAsker::User),
+                        (false, Some(true)) => Want::Stop(Some(Reach::Public)),
+                        (false, Some(false)) => Want::Stop(Some(Reach::Tailnet)),
+                        (false, None) => Want::Stop(None),
+                    };
+                    let sessions = vec![session];
+                    shares
+                        .ask(Ask {
+                            sessions,
+                            port,
+                            want,
+                        })
+                        .await
+                }))
             },
         );
     }

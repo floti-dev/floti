@@ -28,8 +28,12 @@ it('tells what a host shares of its sessions’ servers, asks for one, and says 
   connection.push('shares:state', {
     on: true,
     problem: null,
-    // The second is of a kind a later host may have.
-    shares: [share({ kind: 'sessionPort', session: 3, port: 5173 }), share({ kind: 'storedPage', page: 1 })]
+    // The first is as a host before public links tells it, and the last of a kind a later host may have.
+    shares: [
+      share({ kind: 'sessionPort', session: 3, port: 5173 }),
+      share({ kind: 'sessionPort', session: 3, port: 5174 }, { public: null }),
+      share({ kind: 'storedPage', page: 1 })
+    ]
   })
   expect(told).toEqual([
     null,
@@ -37,12 +41,15 @@ it('tells what a host shares of its sessions’ servers, asks for one, and says 
     {
       on: true,
       problem: null,
-      servers: [{ session: 3, port: 5173, phase: 'shared', address: 'https://computer.example.ts.net:5173' }]
+      servers: [
+        { session: 3, port: 5173, phase: 'shared', address: 'https://computer.example.ts.net:5173' },
+        { session: 3, port: 5174, phase: 'shared', address: 'https://computer.example.ts.net:5173', public: null }
+      ]
     }
   ])
 
-  await adapter.requests?.['shares:ask']?.({ session: 3, port: 9000, share: true })
-  expect(asked).toEqual([{ session: 3, port: 9000, share: true }])
+  await adapter.requests?.['shares:ask']?.({ session: 3, port: 9000, share: true, public: true })
+  expect(asked).toEqual([{ session: 3, port: 9000, share: true, public: true }])
   connection.subscriptions.get('shares:state')?.error?.(new Error('the host restarted'))
   expect(told.at(-1)).toBeNull()
 })

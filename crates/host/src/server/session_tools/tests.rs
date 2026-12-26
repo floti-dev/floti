@@ -24,7 +24,7 @@ struct World {
     unsent: Mutex<Option<Unsent>>,
     /// What each share comes to, and every one asked for.
     becomes: Mutex<ShareLink>,
-    shared: Mutex<Vec<(u64, u16, bool)>>,
+    shared: Mutex<Vec<(u64, u16, LinkWish)>>,
 }
 
 impl World {
@@ -142,8 +142,8 @@ impl SessionsWorld for World {
         Ok(())
     }
 
-    fn share(&self, sender: u64, port: u16, on: bool) -> ShareFuture<'_> {
-        lock(&self.shared).push((sender, port, on));
+    fn share(&self, sender: u64, port: u16, wish: LinkWish) -> ShareFuture<'_> {
+        lock(&self.shared).push((sender, port, wish));
         let became = lock(&self.becomes).clone();
         Box::pin(async move { became })
     }
@@ -663,8 +663,39 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
             ask(&tools, Some(7), tool, json!({ "port": 5173, "session": 9 })).await;
         assert!(is_error == failed && text.contains(says), "{tool}: {text}");
         let asked = lock(&world.shared).pop();
-        assert_eq!(asked, Some((7, 5173, tool == SHARE_LINK)));
+        let wish = if tool == SHARE_LINK {
+            LinkWish::Tailnet
+        } else {
+            LinkWish::Stop
+        };
+        assert_eq!(asked, Some((7, 5173, wish)));
     }
+    // A public link is one the agent has to say is public.
+    let public = json!({ "port": 5173, "public": true });
+    for (became, failed, says) in [
+        (
+            ShareLink::Known(SharePhase::Shared, Some("https://a".into())),
+            false,
+            "anyone with the link can open it",
+        ),
+        (known(SharePhase::Refused), true, "its allowed hosts"),
+        (known(SharePhase::Failed), true, "Ask again to try"),
+        (known(SharePhase::Debugger), true, "never shared"),
+        (ShareLink::Off, true, "only the user can turn it on"),
+        (
+            ShareLink::Refused("See https://b".into()),
+            true,
+            "https://b",
+        ),
+    ] {
+        *lock(&world.becomes) = became;
+        let (is_error, text) = ask(&tools, Some(7), SHARE_LINK, public.clone()).await;
+        assert!(is_error == failed && text.contains(says), "{text}");
+        assert_eq!(lock(&world.shared).pop(), Some((7, 5173, LinkWish::Public)));
+    }
+    let unclear = json!({ "port": 5173, "public": "yes" });
+    let (failed, text) = ask(&tools, Some(7), SHARE_LINK, unclear).await;
+    assert!(failed && text.contains("true or false"), "{text}");
     lock(&world.shared).clear();
     for arguments in [json!({}), json!({ "port": 0 }), json!({ "port": 70000 })] {
         let (failed, text) = ask(&tools, Some(7), SHARE_LINK, arguments).await;

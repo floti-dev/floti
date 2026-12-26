@@ -158,6 +158,9 @@ the host showed. With Share web pages on, which it is not until you turn it on,
 the Tailscale on that computer opens the web pages your sessions serve there,
 and any other server of theirs that you or an agent shares, to everyone on your
 tailnet, and the computer's name becomes public in certificate records.
+Nothing is public by itself: a public link is made only when you or an agent
+asks for one, and anyone on the internet who has it can open that server until
+it ends.
 
 Floti never reads your Claude Code, Codex, Antigravity or GitHub credentials. The details are in
 [docs/SECURITY.md](docs/SECURITY.md).

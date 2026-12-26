@@ -14,7 +14,8 @@
 //! as its next turn under a line naming the sender, by the same delivery and
 //! gates as a parent's message to its child (`hosted/children/peer.rs`).
 //! A third shares a server of the caller's own family on the user's tailnet,
-//! while the user has sharing on (`share_link`, `share_stop`).
+//! while the user has sharing on, or for anybody when a public link is asked
+//! for (`share_link`, `share_stop`).
 //! Nothing here reads another session's screen, starts, stops or
 //! interrupts one, or hands one work through anything but that text.
 //!
@@ -54,7 +55,7 @@ use floti_protocol::channels::shares::SharePhase;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::features::{ActivityHandle, ResourcesHandle, ShareLink, Shares};
+use super::features::{ActivityHandle, LinkWish, ResourcesHandle, ShareLink, Shares};
 use super::hosted::{Hosted, PeerSent, PeerState, SendPeer, WaitCut, session_id};
 use super::records;
 use crate::agent::transcript::parse_instant;
@@ -183,8 +184,8 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
 
     /// Shares what listens on `port` in the host's session `sender` or another
     /// of its family (the session that started it all, and every one under
-    /// it), or with `on` false stops sharing it.
-    fn share(&self, sender: u64, port: u16, on: bool) -> ShareFuture<'_>;
+    /// it), for whom `wish` says, or stops sharing it.
+    fn share(&self, sender: u64, port: u16, wish: LinkWish) -> ShareFuture<'_>;
 
     /// Whether a call by the host's session `sender` may hold, from its
     /// shell (`shell`) or its agent's own tool call: its agent waits in the
@@ -543,11 +544,21 @@ async fn share(
     let Some(port) = port else {
         return problem("Give the port in port: the one your server listens on, 1 to 65535.");
     };
-    let became = world.share(me, port, on).await;
-    let said = if on {
-        describe_link(became, port)
-    } else {
-        describe_stop(became, port)
+    let public = match arguments.get("public") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(public)) => *public,
+        Some(_) => return problem("Give public as true or false."),
+    };
+    let wish = match (on, public) {
+        (false, _) => LinkWish::Stop,
+        (true, false) => LinkWish::Tailnet,
+        (true, true) => LinkWish::Public,
+    };
+    let became = world.share(me, port, wish).await;
+    let said = match wish {
+        LinkWish::Tailnet => describe_link(became, port),
+        LinkWish::Public => describe_public_link(became, port),
+        LinkWish::Stop => describe_stop(became, port),
     };
     match said {
         Ok(said) => text(said),
@@ -582,6 +593,26 @@ fn describe_link(became: ShareLink, port: u16) -> Result<String, String> {
         ShareLink::Refused(why) => Err(why),
         ShareLink::Off => Err(SHARING_OFF.to_owned()),
         ShareLink::Problem(why) => Err(format!("Floti cannot share anything now. {why}")),
+    }
+}
+
+/// The public link an agent asked for, or why there is none and what it can
+/// change.
+fn describe_public_link(became: ShareLink, port: u16) -> Result<String, String> {
+    match became {
+        ShareLink::Known(SharePhase::Shared, Some(address)) => Ok(format!(
+            "{address} opens port {port} for anyone on the internet who has the link, until its server ends or share_stop. Say in your answer that anyone with the link can open it, and that it can take up to a minute to open the first time."
+        )),
+        ShareLink::Known(SharePhase::Failed, _) => Err(format!(
+            "Port {port} could not be made public. Ask again to try once more."
+        )),
+        ShareLink::Known(SharePhase::Refused, _) => Err(format!(
+            "Port {port} is not public: its server refuses requests under this computer's name. Allow that name in the server's configuration (its allowed hosts), restart it and ask again. Vite needs nothing changed when it runs in a session started after the user turned sharing on."
+        )),
+        ShareLink::Unknown => Err(format!(
+            "Port {port} is not public: its server ended meanwhile."
+        )),
+        became => describe_link(became, port),
     }
 }
 
@@ -765,13 +796,13 @@ impl SessionsWorld for HostWorld {
         self.activity.push().write(sender, text, asked)
     }
 
-    fn share(&self, sender: u64, port: u16, on: bool) -> ShareFuture<'_> {
+    fn share(&self, sender: u64, port: u16, wish: LinkWish) -> ShareFuture<'_> {
         let family = self
             .hosted
             .upgrade()
             .map(|hosted| hosted.family_of(sender))
             .unwrap_or_default();
-        Box::pin(async move { self.shares.link(family, port, on).await })
+        Box::pin(async move { self.shares.link(family, port, wish).await })
     }
 
     fn holds(&self, sender: u64, shell: bool) -> bool {

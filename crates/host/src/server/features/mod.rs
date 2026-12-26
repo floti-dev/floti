@@ -50,7 +50,7 @@
 //! - [`push`]: the phones told of their sessions while they are not connected
 //!   (`push:register`, `push:unregister`).
 //! - [`shares`]: the web pages sessions serve, shared on the user's tailnet
-//!   (`shares:state`, `shares:ask`).
+//!   or by a public link (`shares:state`, `shares:ask`).
 
 mod agent_browser;
 mod agent_desktop;
@@ -110,7 +110,7 @@ pub(crate) use agent_desktop::{DesktopCaller, DesktopRelay};
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
-pub(crate) use shares::{ShareLink, Shares};
+pub(crate) use shares::{LinkWish, ShareLink, Shares};
 pub use shares::{TailscaleAt, TailscaleProgram};
 pub(crate) use update::Updates;
 pub(crate) use workspace::WorkspaceContext;

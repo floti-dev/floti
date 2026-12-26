@@ -12,8 +12,8 @@ export const KEEP_RUNNING = 'keep-running'
 
 const NOTIFY = 'notify:'
 
-/** What a server's rows in the menu do with it. */
-export type ShareAct = 'open' | 'copy' | 'stop' | 'share'
+/** What a server's rows in the menu do with one of its links. `allow` opens the page where public links are allowed. */
+export type ShareAct = 'open' | 'copy' | 'stop' | 'share' | 'allow'
 
 /** Why a server that is not shared is not, beside its Share row. */
 const NOT_SHARED: Partial<Record<ServerShare['phase'], string>> = {
@@ -22,35 +22,49 @@ const NOT_SHARED: Partial<Record<ServerShare['phase'], string>> = {
   failed: 'Failed'
 }
 
-/** The menu's rows for one server: its link's, or the one that shares it. */
-function serverRows({ session, port, phase, address }: ServerShare): MenuEntry[] {
-  const id = (act: ShareAct): string => `server:${act}:${String(session)}:${String(port)}`
-  const name = `port ${String(port)}`
-  if (address !== null) {
-    return [
-      { kind: 'separator', id: `${id('open')}:separator` },
-      { kind: 'heading', id: `${id('open')}:heading`, label: `Port ${String(port)}` },
-      { kind: 'item', id: id('open'), label: 'Open link' },
-      { kind: 'item', id: id('copy'), label: 'Copy link' },
-      { kind: 'item', id: id('stop'), label: 'Stop sharing' }
-    ]
-  }
-  const hint = NOT_SHARED[phase]
+const idOf = (act: ShareAct, { session, port }: ServerShare, isPublic: boolean): string =>
+  `${isPublic ? 'public' : 'server'}:${act}:${String(session)}:${String(port)}`
+
+/** The rows of a link that is up. */
+function linkRows(server: ServerShare, isPublic: boolean): MenuEntry[] {
+  const id = (act: ShareAct): string => idOf(act, server, isPublic)
   return [
-    {
-      kind: 'item',
-      id: id('share'),
-      label: `Share ${name}`,
-      disabled: phase === 'starting',
-      ...(hint === undefined ? {} : { hint, hintSans: true })
-    }
+    { kind: 'separator', id: `${id('open')}:separator` },
+    { kind: 'heading', id: `${id('open')}:heading`, label: `Port ${String(server.port)}${isPublic ? ', public' : ''}` },
+    { kind: 'item', id: id('open'), label: 'Open link' },
+    { kind: 'item', id: id('copy'), label: 'Copy link' },
+    { kind: 'item', id: id('stop'), label: 'Stop sharing' }
   ]
 }
 
-/** What the menu's row `item` does with which server, or null for another row. */
-export function serverChoice(item: string): { act: ShareAct; session: number; port: number } | null {
-  const [, act, session, port] = /^server:(open|copy|stop|share):(\d+):(\d+)$/.exec(item) ?? []
-  return act === undefined ? null : { act: act as ShareAct, session: Number(session), port: Number(port) }
+/** The rows that share a server where it has no link yet. */
+function shareRows(server: ServerShare): MenuEntry[] {
+  const { port, phase, address, public: link } = server
+  const row = (isPublic: boolean, at: ServerShare['phase'] | undefined): MenuEntry => {
+    const hint = at === undefined ? undefined : NOT_SHARED[at]
+    return {
+      kind: 'item',
+      id: idOf('share', server, isPublic),
+      label: `Share port ${String(port)}${isPublic ? ' publicly' : ''}`,
+      disabled: at === 'starting',
+      ...(hint === undefined ? {} : { hint, hintSans: true })
+    }
+  }
+  return [
+    ...(address === null ? [row(false, phase)] : []),
+    ...(link === undefined || (link !== null && link.address !== null) ? [] : [row(true, link?.phase)]),
+    ...(link?.allowAt == null
+      ? []
+      : [{ kind: 'item', id: idOf('allow', server, true), label: 'Allow public links in Tailscale' } as const])
+  ]
+}
+
+/** What the menu's row `item` does with which server's link, or null for another row. */
+export function serverChoice(item: string): { act: ShareAct; isPublic: boolean; session: number; port: number } | null {
+  const [, link, act, session, port] = /^(server|public):(open|copy|stop|share|allow):(\d+):(\d+)$/.exec(item) ?? []
+  return act === undefined
+    ? null
+    : { act: act as ShareAct, isPublic: link === 'public', session: Number(session), port: Number(port) }
 }
 
 /**
@@ -60,13 +74,16 @@ export function serverChoice(item: string): { act: ShareAct; session: number; po
  */
 export function sessionTabMenu(record: SessionRecord | undefined, servers: readonly ServerShare[] = []): MenuEntry[] {
   if (record?.status !== 'running') return []
-  const shared = servers.filter(({ address }) => address !== null)
-  const others = servers.filter(({ address }) => address === null)
+  const links = servers.flatMap((server) => [
+    ...(server.address === null ? [] : linkRows(server, false)),
+    ...(server.public?.address == null ? [] : linkRows(server, true))
+  ])
+  const others = servers.flatMap(shareRows)
   const entries: MenuEntry[] = [
     { kind: 'item', id: KEEP_RUNNING, label: 'Close tab, keep running' },
-    ...shared.flatMap(serverRows),
+    ...links,
     ...(others.length === 0 ? [] : [{ kind: 'separator', id: 'server-separator' } as const]),
-    ...others.flatMap(serverRows)
+    ...others
   ]
   const { notify } = record
   if (notify === undefined) return entries

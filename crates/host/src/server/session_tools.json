@@ -85,13 +85,17 @@
     },
     {
       "name": "share_link",
-      "description": "Makes a link to a server you run, and answers with it: https://…, which opens it on the user's other devices and for anyone else on their tailnet. Use it when the user wants to see or try something on another device, asks for a link, or would look at a page better than read about it. Give the port your server listens on; a web page or an API, both work. If the port is shared already you get the link there is, so call it to look one up too: while the user has sharing on, Floti shares your web pages by itself. It covers servers of your own session and of your family (the session that started you, and your agents and commands), never another session's, and it never shares a debugger's port. The link lasts until the server ends or share_stop, so keep the server running. When there is no link the answer says why and what to change. Only the user can turn sharing on. If the user stopped a link themselves, make it again only when they ask.",
+      "description": "Makes a link to a server you run, and answers with it: https://…, which opens it on the user's other devices and for anyone else on their tailnet. Use it when the user wants to see or try something on another device, asks for a link, or would look at a page better than read about it. With public true the link opens for anyone on the internet who has it, no tailnet or sign-in needed: use that when the user wants somebody outside their tailnet to open the page, such as a client or a friend, and say in your answer that anyone with the link can open it. Never make a public link they did not ask for. Give the port your server listens on; a web page or an API, both work. If the port is shared already you get the link there is, so call it to look one up too: while the user has sharing on, Floti shares your web pages by itself. It covers servers of your own session and of your family (the session that started you, and your agents and commands), never another session's, and it never shares a debugger's port. The link lasts until the server ends or share_stop, so keep the server running. When there is no link the answer says why and what to change. Only the user can turn sharing on. If the user stopped a link themselves, make it again only when they ask.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "port": {
             "type": "integer",
             "description": "The port your server listens on, on this computer."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "True for a link anyone on the internet can open. Default false: the user's own devices and tailnet."
           }
         },
         "required": ["port"],
@@ -100,7 +104,7 @@
     },
     {
       "name": "share_stop",
-      "description": "Ends the link to a server of your own session or family, by its port. The server goes on running, and it is not shared again until share_link or the user asks for it. A link ends by itself with its server, so call this only for a server that is to go on unshared.",
+      "description": "Ends the link to a server of your own session or family, by its port, and its public link with it. The server goes on running, and it is not shared again until share_link or the user asks for it. A link ends by itself with its server, so call this only for a server that is to go on unshared.",
       "inputSchema": {
         "type": "object",
         "properties": {

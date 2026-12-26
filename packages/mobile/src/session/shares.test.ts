@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Share, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { HostSession } from '../runtime/types'
-import { serversOf } from './shares'
+import { serversOf, wordOf } from './shares'
 
 const share = (session: number, port: number, phase: Share['phase'], address: string | null = null): Share => ({
   source: { kind: 'sessionPort', session, port },
@@ -31,4 +31,12 @@ it('finds the servers of a session and of those under it, by port, without a deb
   ])
   expect(serversOf(state, sessions, 3).map(({ port }) => port)).toEqual([8080])
   expect(serversOf(null, sessions, 1)).toEqual([])
+})
+
+it('says that a server is public, whatever its link on the tailnet is', () => {
+  const link = { phase: 'shared', address: 'https://a', askedBy: 'agent', problem: null, allowAt: null, settling: false } as const
+  const server = { session: 1, port: 80, phase: 'stopped', address: null } as const
+  expect(wordOf({ ...server, public: link })).toBe('Public')
+  expect(wordOf({ ...server, public: { ...link, phase: 'starting', address: null } })).toBe('Not shared')
+  expect(wordOf(server)).toBe('Not shared')
 })

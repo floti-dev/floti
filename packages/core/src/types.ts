@@ -3345,6 +3345,21 @@ export interface ServerShare {
   port: number
   phase: SharePhase
   address: string | null
+  /** Its public link, or null while nobody asked for one. Absent from a host before protocol 4.28, which makes none. */
+  public?: PublicLink | null
+}
+
+/** A link that opens a server for anyone on the internet who has it, beside the one on the tailnet. */
+export interface PublicLink {
+  /** `starting`, `shared`, or why there is none: `failed`, `refused` or `debugger`. */
+  phase: SharePhase
+  address: string | null
+  /** Why it failed, as one sentence, or null. */
+  problem: string | null
+  /** The page where the user can allow public links, when they are not. */
+  allowAt: string | null
+  /** So new that it may not open yet: its name takes up to a minute to be known. */
+  settling: boolean
 }
 
 /** What a host shares of its sessions' servers. */

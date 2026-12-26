@@ -170,6 +170,7 @@ async fn a_page_has_an_address_while_sharing_is_on_and_nothing_runs_for_it_while
             session: session.id,
             port,
             share: true,
+            public: None,
         })
         .await
         .unwrap_err();
@@ -268,6 +269,80 @@ async fn a_stopped_host_leaves_nothing_shared_and_why_it_cannot_share_is_told() 
     let session = start_session(&mut client, &dirs.folder("a project")).await;
     let port = serve_in(&mut client, SCREEN, session.id).await;
     address_of(&mut client, session.id, port).await;
+    host.stop(HostStopReason::Stop).await;
+    eventually("nothing to be shared", || {
+        (listed(&dirs) == json!({})).then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_public_link_is_a_command_of_its_own_and_where_none_may_be_made_the_page_to_allow_it() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let config = config(&dirs, &agent);
+    let endpoint = config.endpoint.clone();
+    stands(&dirs, &json!({ "funnel": false }));
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    client.subscribe_quietly(SHARES, "shares:state").await;
+    share_pages(&mut client, true).await;
+    let session = start_session(&mut client, &dirs.folder("a project")).await;
+    let port = serve_in(&mut client, SCREEN, session.id).await;
+    address_of(&mut client, session.id, port).await;
+    let ask = |share| SharesAskRequest {
+        session: session.id,
+        port,
+        share,
+        public: Some(true),
+    };
+    let link = |state: &SharesState| state.shares.first().and_then(|share| share.public.clone());
+
+    client.request::<SharesAsk>(&ask(true)).await.unwrap();
+    let state = client
+        .event_on(SHARES, "where to allow it", |state: &SharesState| {
+            link(state).is_some()
+        })
+        .await;
+    assert_eq!(
+        link(&state).unwrap().allow_at.as_deref(),
+        Some("https://login.tailscale.com/f/funnel?node=n1")
+    );
+
+    stands(&dirs, &json!({}));
+    client.request::<SharesAsk>(&ask(true)).await.unwrap();
+    let state = client
+        .event_on(SHARES, "the public link", |state: &SharesState| {
+            link(state).is_some_and(|link| link.address.is_some())
+        })
+        .await;
+    assert_eq!(
+        link(&state).unwrap().address,
+        Some(format!("https://{NAME}"))
+    );
+    let made = runs(&dirs).into_iter().rfind(|args| args[0] == "funnel");
+    assert_eq!(
+        made.unwrap(),
+        [
+            "funnel",
+            "--yes",
+            "--https=443",
+            &format!("http://127.0.0.1:{port}")
+        ]
+    );
+
+    // Its own stop leaves the one on the tailnet, and the host's stop none.
+    client.request::<SharesAsk>(&ask(false)).await.unwrap();
+    let left = listed(&dirs);
+    let left: Vec<&Value> = left["Foreground"].as_object().unwrap().values().collect();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["AllowFunnel"], Value::Null);
+    client.request::<SharesAsk>(&ask(true)).await.unwrap();
+    client
+        .event_on(SHARES, "the public link again", |state: &SharesState| {
+            link(state).is_some_and(|link| link.address.is_some())
+        })
+        .await;
     host.stop(HostStopReason::Stop).await;
     eventually("nothing to be shared", || {
         (listed(&dirs) == json!({})).then_some(())

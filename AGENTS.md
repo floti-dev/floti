@@ -311,7 +311,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 - `share_link` and `share_stop` reach only ports of the caller's own family,
   and only while the user has `sharePages` on. A debugger's port is never
   shared, whoever asks, and nothing shared outlives the host: a share is a
-  foreground command tied to it, never `--bg`.
+  foreground command tied to it, never `--bg`. A public link is made only when
+  the user or an agent asks for it, never by itself, and never made again
+  after it ends.
 - What the user said about when to notify them comes before any rule in
   `notify_user`'s description. No tool reads or sets a session's notification
   level, and none says which phone was told or whether it was read.

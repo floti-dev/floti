@@ -5,13 +5,15 @@
 //   serve status --json                 what is shared: the user's own, and
 //                                       each foreground command that runs
 //   serve --https=<port> <target>       shares until the process ends
+//   funnel --yes --https=<port> <target>   the same, for anybody
 //
 // FAKE_TAILSCALE_DIR names its folder:
 //
-//   state.json   { backendState, certDomains, serve, refuses }, each optional:
+//   state.json   { backendState, certDomains, serve, refuses, funnel }, each optional:
 //                `serve` is the user's own configuration, and `refuses` has a
 //                share print that text and end (`code`) or, with no code, go
-//                on having shared nothing
+//                on having shared nothing; `funnel` is false where the
+//                account does not let public links be made
 //   runs.jsonl   every run's arguments, a line each
 //   <pid>.fg     a foreground command and what it shares
 //
@@ -40,34 +42,47 @@ function alive(pid) {
   }
 }
 
-const served = (port, target) => ({
+const funnel = state.funnel !== false
+const served = (port, target, open) => ({
   TCP: { [port]: { HTTPS: true } },
+  ...(open ? { AllowFunnel: { [`${NAME}:${port}`]: true } } : {}),
   Web: { [`${NAME}:${port}`]: { Handlers: { '/': { Proxy: target } } } }
 })
 
 if (args[0] === 'status') {
   print({
     BackendState: state.backendState ?? 'Running',
-    CertDomains: state.certDomains === undefined ? [NAME] : state.certDomains
+    CertDomains: state.certDomains === undefined ? [NAME] : state.certDomains,
+    Self: {
+      CapMap: funnel ? { funnel: null, 'https://tailscale.com/cap/funnel-ports?ports=443,8443,10000': null } : {}
+    }
   })
 } else if (args[0] === 'serve' && args[1] === 'status') {
   const foreground = {}
   for (const file of readdirSync(dir)) {
     const pid = /^(\d+)\.fg$/.exec(file)?.[1]
     if (pid !== undefined && alive(Number(pid))) {
-      const { port, target } = JSON.parse(readFileSync(join(dir, file), 'utf8'))
-      foreground[pid] = served(port, target)
+      const { port, target, open } = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+      foreground[pid] = served(port, target, open)
     }
   }
   print({ ...(state.serve ?? {}), ...(Object.keys(foreground).length === 0 ? {} : { Foreground: foreground }) })
-} else if (args[0] === 'serve' && args.length === 3 && args[1].startsWith('--https=')) {
-  const port = Number(args[1].slice('--https='.length))
-  if (state.refuses !== undefined) {
+} else if (
+  (args[0] === 'serve' && args.length === 3 && args[1].startsWith('--https=')) ||
+  (args[0] === 'funnel' && args.length === 4 && args[1] === '--yes' && args[2].startsWith('--https='))
+) {
+  const open = args[0] === 'funnel'
+  const [at, target] = args.slice(-2)
+  const port = Number(at.slice('--https='.length))
+  if (open && !funnel) {
+    print('Funnel is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/funnel?node=n1\n')
+  } else if (state.refuses !== undefined) {
     process.stderr.write(`${state.refuses.says}\n`)
     if (state.refuses.code !== undefined) process.exit(state.refuses.code)
   } else {
-    writeFileSync(join(dir, `${process.pid}.fg`), JSON.stringify({ port, target: args[2] }))
-    print(`Available within your tailnet:\n\nhttps://${NAME}:${port}/\n|-- proxy ${args[2]}\n\nPress Ctrl+C to exit.`)
+    writeFileSync(join(dir, `${process.pid}.fg`), JSON.stringify({ port, target, open }))
+    const to = open ? 'on the internet' : 'within your tailnet'
+    print(`Available ${to}:\n\nhttps://${NAME}:${port}/\n|-- proxy ${target}\n\nPress Ctrl+C to exit.`)
   }
   setInterval(() => {
     if (!existsSync(dir)) process.exit(0)

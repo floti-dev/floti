@@ -9871,6 +9871,50 @@
       ],
       "type": "object"
     },
+    "PublicLink": {
+      "description": "A link that opens a server for anybody on the internet who has it. It is\nonly ever asked for, and once ended it is not made again by itself.",
+      "properties": {
+        "address": {
+          "description": "Where it opens, while it is shared; null otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allowAt": {
+          "description": "The page where the user can allow public links, when they are not.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "askedBy": {
+          "$ref": "#/$defs/ShareAsker",
+          "description": "Who asked for it."
+        },
+        "phase": {
+          "$ref": "#/$defs/SharePhase",
+          "description": "`starting`, `shared`, or why it ended or never was: `failed`,\n`refused` or `debugger`."
+        },
+        "problem": {
+          "description": "Why it failed, as one sentence, or null when there is no more to say.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settling": {
+          "description": "Whether it is so new that it may not open yet: its name takes up to a\nminute to be known everywhere.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "phase",
+        "askedBy",
+        "settling"
+      ],
+      "type": "object"
+    },
     "PushAddress": {
       "description": "A phone's address at its push service. Whoever has it can send the phone\nmessages it cannot open, so it is never logged or shown: its `Debug` says\nonly its kind. Added in 4.21.",
       "properties": {
@@ -12043,6 +12087,18 @@
         "phase": {
           "$ref": "#/$defs/SharePhase"
         },
+        "public": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its public link, beside the one on the tailnet: null while nobody has\nasked for one, and absent from a host before protocol 4.28, which\nmakes none."
+        },
         "scope": {
           "$ref": "#/$defs/ShareScope"
         },
@@ -12180,6 +12236,13 @@
           "maximum": 65535,
           "minimum": 0,
           "type": "integer"
+        },
+        "public": {
+          "description": "Whether its public link is meant, or the one on the tailnet. Absent,\nas from a client before protocol 4.28, a share is on the tailnet and a\nstop ends both.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "session": {
           "description": "The session's row id.",
@@ -16460,5 +16523,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.27"
+  "x-protocolVersion": "4.28"
 }
