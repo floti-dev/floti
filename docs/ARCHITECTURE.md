@@ -573,7 +573,10 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   (`session:data` opened with `watch`), which takes no keys and no size, so a
   peek never types into the child or resizes it; it is drawn at the grid the
   host reports (`session:size`); its Open as tab is the attach above and
-  closes the peek. Closing a running session's tab asks first, naming its
+  closes the peek. A command that ended with none of its screen sent to the
+  window has its last lines there, read once from the host
+  (`session:lastLines`, protocol 4.24), which keeps the last 40 in memory for
+  its parent. A client reads them; no agent tool does. Closing a running session's tab asks first, naming its
   host, which the window names, and the children that end with it and any
   started to outlive it; its button counts what it ends (End 4 sessions).
   Close tab, keep running in the tab's menu ends nothing, and puts a child

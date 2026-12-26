@@ -85,6 +85,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<SessionRemove>()
         .request::<SessionResize>()
         .request::<SessionSize>()
+        .request::<SessionLastLines>()
         .request::<SessionTakeSize>()
         .request::<SessionGiveSize>()
         .request::<SessionInterrupt>()
@@ -218,6 +219,15 @@ request_channel! {
     /// stream carries at the size it was drawn at. Fails with a sentence when
     /// the session is not running. Added in 2.1.
     SessionSize = "session:size", SessionSizeRequest => SessionSizeResult
+}
+
+request_channel! {
+    /// What a command a session ran last printed, once it has ended: its
+    /// screen went with it, and the host keeps its last lines. None for a
+    /// command that printed nothing, one that ended before the host last
+    /// started, one still running, and a session that is not a command. Added
+    /// in 4.24.
+    SessionLastLines = "session:lastLines", SessionLastLinesRequest => SessionLastLinesResult
 }
 
 request_channel! {
@@ -772,6 +782,20 @@ pub struct SessionSizeRequest {
 pub struct SessionSizeResult {
     pub cols: u16,
     pub rows: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLastLinesRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLastLinesResult {
+    /// Plain text, the oldest first, at most 40.
+    pub lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

@@ -470,6 +470,19 @@ describe('sessions over the window’s own connection', () => {
       expect(heard).toEqual(['100x30', 'wide', '45x50', 'narrow'])
     })
 
+    it('reads what an ended command last printed, and none from a host that cannot say', async () => {
+      const { adapters, connection } = world()
+      connection.answer('session:lastLines', () => ({ lines: ['1 failed', 'exit 1'] }))
+      expect(await adapters.lastLines(8)).toEqual(['1 failed', 'exit 1'])
+      expect(connection.payloads('session:lastLines')).toEqual([{ hostSessionId: 8 }])
+
+      const { adapters: older, connection: old } = world()
+      old.answer('session:lastLines', () => {
+        throw new Error('Floti protocol 4.23 has no channel `session:lastLines`.')
+      })
+      expect(await older.lastLines(8)).toEqual([])
+    })
+
     it('says so when there is no connection to watch on, and opens no stream', async () => {
       const { adapters } = world({ connection: null })
       const ended: Array<string | null> = []

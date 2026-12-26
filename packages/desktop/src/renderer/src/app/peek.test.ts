@@ -12,7 +12,12 @@ import { describe, expect, it } from 'vitest'
 import { CHILD_GRID, REPLAY_LIMIT, createPeek, openChildTab, type PeekDeps } from './peek'
 
 /** A host's watch-only streams as the store opens them: what was opened, and the way to push bytes or end one. */
-function world(options: { stop?: (host: string, id: number) => Promise<boolean> } = {}) {
+function world(
+  options: {
+    stop?: (host: string, id: number) => Promise<boolean>
+    lastLines?: (host: string, id: number) => Promise<readonly string[]>
+  } = {}
+) {
   const opened: Array<{
     host: string
     id: number
@@ -32,6 +37,7 @@ function world(options: { stop?: (host: string, id: number) => Promise<boolean> 
         stream.closedHere = true
       }
     },
+    lastLines: options.lastLines ?? (() => Promise.resolve([])),
     stop: (host, id) => {
       stops.push({ host, id })
       return (options.stop ?? (() => Promise.resolve(true)))(host, id)
@@ -50,7 +56,7 @@ describe('the peek', () => {
   it('S1: opens on a child from its row and watches only that child, on a stream of its own', () => {
     const { store, opened } = world()
     store.open(LOCAL_HOST_KEY, 8, { kind: 'row' })
-    expect(store.get()).toEqual({ host: LOCAL_HOST_KEY, id: 8, anchor: { kind: 'row' }, grid: null, screenSeen: false })
+    expect(store.get()).toEqual({ host: LOCAL_HOST_KEY, id: 8, anchor: { kind: 'row' }, grid: null, screenSeen: false, lastLines: null })
     expect(opened.map(({ host, id }) => ({ host, id }))).toEqual([{ host: LOCAL_HOST_KEY, id: 8 }])
   })
 
@@ -143,10 +149,10 @@ describe('the peek', () => {
     for (const place of ['tab', 'card', 'header'] as const) {
       const { store } = world()
       store.open(LOCAL_HOST_KEY, 8, { kind: 'row' })
-      store.reconcile({ place: 'nowhere', running: true })
-      store.reconcile({ place: 'chip', running: true })
+      store.reconcile({ place: 'nowhere', running: true, command: false })
+      store.reconcile({ place: 'chip', running: true, command: false })
       expect(store.get()).not.toBeNull()
-      store.reconcile({ place, running: true })
+      store.reconcile({ place, running: true, command: false })
       expect(store.get()).toBeNull()
     }
   })
@@ -154,9 +160,9 @@ describe('the peek', () => {
   it('stays when its child ends, and closes when it is no longer listed', () => {
     const ended = world()
     ended.store.open(LOCAL_HOST_KEY, 8, { kind: 'row' })
-    ended.store.reconcile({ place: 'chip', running: false })
+    ended.store.reconcile({ place: 'chip', running: false, command: false })
     expect(ended.store.get()).not.toBeNull()
-    ended.store.reconcile({ place: 'card', running: false })
+    ended.store.reconcile({ place: 'card', running: false, command: false })
     expect(ended.store.get()).toBeNull()
     const gone = world()
     gone.store.open(LOCAL_HOST_KEY, 8, { kind: 'row' })
@@ -196,6 +202,46 @@ describe('the peek', () => {
     opened[0]?.data('b')
     expect(store.get()?.screenSeen).toBe(true)
     expect(told).toBe(1)
+  })
+
+  it('asks the host once for the last lines of a command that ended with none of its screen sent here', async () => {
+    const asked: Array<[string, number]> = []
+    const { store } = world({
+      lastLines: (host, id) => {
+        asked.push([host, id])
+        return Promise.resolve(['1 failed'])
+      }
+    })
+    store.open('devbox', 8, { kind: 'chip', parentId: 3 })
+    store.reconcile({ place: 'chip', running: true, command: true })
+    expect(asked).toEqual([])
+    store.reconcile({ place: 'chip', running: false, command: true })
+    store.reconcile({ place: 'chip', running: false, command: true })
+    await Promise.resolve()
+    expect(asked).toEqual([['devbox', 8]])
+    expect(store.get()?.lastLines).toEqual(['1 failed'])
+  })
+
+  it('asks for no lines of an agent, nor of a command whose screen it has', () => {
+    let asked = 0
+    const { store, opened } = world({ lastLines: () => (asked++, Promise.resolve([])) })
+    store.open(LOCAL_HOST_KEY, 8, { kind: 'row' })
+    store.reconcile({ place: 'nowhere', running: false, command: false })
+    store.open(LOCAL_HOST_KEY, 9, { kind: 'row' })
+    opened[1]?.data('screen')
+    store.reconcile({ place: 'nowhere', running: false, command: true })
+    expect(asked).toBe(0)
+  })
+
+  it('drops lines that come once another child is peeked', async () => {
+    let answer: (lines: readonly string[]) => void = () => undefined
+    const { store } = world({ lastLines: () => new Promise((resolve) => (answer = resolve)) })
+    store.open(LOCAL_HOST_KEY, 8, { kind: 'row' })
+    store.reconcile({ place: 'nowhere', running: false, command: true })
+    store.open(LOCAL_HOST_KEY, 9, { kind: 'row' })
+    answer(['of the first'])
+    await Promise.resolve()
+    expect(store.get()).toMatchObject({ id: 9, lastLines: null })
   })
 
   it('S6: Open gives the child a tab and closes the peek and its stream', () => {

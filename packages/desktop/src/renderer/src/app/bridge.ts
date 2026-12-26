@@ -194,6 +194,10 @@ export const hostSessionPeek = (
   handlers: Parameters<HostBridge['sessions']['peek']>[1]
 ): (() => void) => hostBridges.hostBridge(host).sessions.peek(id, handlers)
 
+/** What an ended command of one host last printed (`lastLines` in `host/sessions.ts`). */
+export const hostSessionLastLines = (host: string, id: number): Promise<readonly string[]> =>
+  hostBridges.hostBridge(host).sessions.lastLines(id)
+
 /** The notices standing on a host and the list While you were away holds (`host/notices.ts`). */
 export const hostNotices = (host: string): HostBridge['notices'] => hostBridges.hostBridge(host).notices
 

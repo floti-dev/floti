@@ -138,6 +138,13 @@ export type SessionsAdapters = HostAdapter[] & {
    * the returned function closes it from here and then says nothing.
    */
   peek(id: number, handlers: PeekHandlers): () => void
+  /**
+   * What command child `id` last printed, once it has ended
+   * (`session:lastLines`, protocol 4.24), the oldest line first. None when it
+   * printed nothing, when the host no longer keeps it, and when the host cannot
+   * say.
+   */
+  lastLines(id: number): Promise<readonly string[]>
 }
 
 /** What a watch-only stream tells the window. */
@@ -797,6 +804,13 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       gridListeners.add(listener)
       return () => gridListeners.delete(listener)
     },
+    lastLines: (id: number) =>
+      host()
+        .then((connection) => connection.request('session:lastLines', { hostSessionId: id }))
+        .then(
+          ({ lines }) => lines,
+          () => []
+        ),
     peek: (id: number, handlers: PeekHandlers) => {
       const connection = current
       if (connection === null) {

@@ -1302,11 +1302,12 @@ screen. What agents read is written for them and is not held to this.
   never stretched so the text stays sharp, in a box as high as those rows up to
   its cap (the larger of 150px and what fits in the window under the peek's
   other parts, at most 360px; 150px while there is no screen yet), with no
-  cursor; its last report on `fill-faint` at
+  cursor. A command peeked while it runs has the box at that cap from the
+  start, and keeps it when it ends, so Stop and Open never move as it prints. Then its last report on `fill-faint` at
   `rounded-field`, under a "Last report · done" label in `text-label`; and the foot: "Open it as a tab to type." in
   `fg-subtle`, Stop in `danger` (it closes the peek and asks, as stopping any session does), and Open as tab as the main button. A running child out of its parent's family view, closed or a command never opened, also has **Open** after Open as tab, which is the main button while Open as tab is an ordinary one: it closes the peek and puts the child in its card, and the foot reads "Open it to type." Open never gives a child a tab; only Open as tab does, and there is no Open where the tab draws no family view. A
   child that has ended gets a peek too: its word says how it ended ("stopped", "ended", or "exited 0" for a command), its screen is
-  the last one this window received, with "Session ended. No output to show." in its place when it ended before any reached this window, and there is no Stop. The Permissions row says the mode in lower case ("ask first").
+  the last one this window received, with "Session ended. No output to show." in its place when it ended before any reached this window, and there is no Stop. A command in that case shows its last lines instead (its host keeps 40): plain mono text at 11px in `terminal-fg`, wrapped to the box and scrolled to the end, over "Session ended."; one that left none, or whose host is too old to give them, says there is no output. The Permissions row says the mode in lower case ("ask first").
 
   **A child that needs a person has a toast, and a window that connects to a
   host has While you were away, which lists the standing notices this device

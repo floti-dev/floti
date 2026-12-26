@@ -178,6 +178,22 @@ describe('the peek', () => {
       expect(screen.getByTestId('screen')).toBeTruthy()
     })
 
+    it('has the box at its cap from the start for a running command, before its screen and after its end', () => {
+      layOut()
+      vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1200)
+      const height = (): string | undefined =>
+        screen.getByRole('dialog').querySelector<HTMLElement>('[data-peek-screen]')?.style.height
+      const view = render(<ChildPeek {...peek({ command: 'pnpm dev', screen: null })} />)
+      expect(height()).toBe('360px')
+      view.rerender(<ChildPeek {...peek({ command: 'pnpm dev' })} />)
+      expect(height()).toBe('360px')
+      view.rerender(<ChildPeek {...peek({ command: 'pnpm dev', ended: true })} />)
+      expect(height()).toBe('360px')
+      view.unmount()
+      render(<ChildPeek {...peek()} />)
+      expect(height()).toBe('')
+    })
+
     it('is capped at 360px in a tall window', () => {
       layOut()
       vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1200)
@@ -203,6 +219,34 @@ describe('the peek', () => {
     render(<ChildPeek {...peek({ ended: true, screenSeen: false })} />)
     expect(screen.getByText('Session ended. No output to show.')).toBeTruthy()
     expect(screen.queryByText('Session ended. Open the tab to see its last screen.')).toBeNull()
+  })
+
+  describe('an ended command whose screen never reached this window', () => {
+    const ended = { command: 'pnpm test', ended: true, screenSeen: false } as const
+
+    it('shows its last lines as text, scrolled to the end, in place of the screen', () => {
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+      render(<ChildPeek {...peek({ ...ended, lastLines: ['1 failed', '', 'exit 1'] })} />)
+      const lines = screen.getByRole('dialog').querySelector<HTMLElement>('[data-peek-lines]')
+      expect(lines?.textContent).toBe('1 failed\n\nexit 1')
+      expect(lines?.scrollTop).toBe(900)
+      expect(screen.queryByTestId('screen')).toBeNull()
+      expect(screen.getByText('Session ended.')).toBeTruthy()
+      vi.restoreAllMocks()
+    })
+
+    it('says there is no output only once its host has answered with none', () => {
+      const view = render(<ChildPeek {...peek({ ...ended, lastLines: null })} />)
+      expect(screen.getByText('Session ended.')).toBeTruthy()
+      view.rerender(<ChildPeek {...peek({ ...ended, lastLines: [] })} />)
+      expect(screen.getByText('Session ended. No output to show.')).toBeTruthy()
+    })
+
+    it('keeps the screen where the window had it', () => {
+      render(<ChildPeek {...peek({ ...ended, screenSeen: true, lastLines: ['exit 1'] })} />)
+      expect(screen.getByTestId('screen')).toBeTruthy()
+      expect(screen.queryByText('exit 1')).toBeNull()
+    })
   })
 
   it('S2: is an overlay while it is mounted, so a browser view stands down for it', () => {

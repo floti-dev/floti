@@ -33,6 +33,7 @@ import {
   groupById,
   hostOf,
   isChild,
+  isCommandChild,
   isLoopbackUrl,
   isSessionOn,
   isProjectPinned,
@@ -301,6 +302,7 @@ import {
   eachHostBridge,
   desktop,
   desktopTools,
+  hostSessionLastLines,
   hostSessionPeek,
   hostSessionTabs,
   hostState,
@@ -4331,6 +4333,7 @@ export function App(): JSX.Element {
    */
   const peek = usePeek({
     watch: hostSessionPeek,
+    lastLines: hostSessionLastLines,
     stop: stopChild,
     openTab: (host, id) => {
       const child = sessionsByHost.get(host)?.find((each) => each.id === id);
@@ -4349,6 +4352,7 @@ export function App(): JSX.Element {
         : {
             place: childPlace(open, there, host, id, placeScope),
             running: child.status === "running",
+            command: isCommandChild(child),
           };
     },
   });
@@ -5254,6 +5258,9 @@ export function App(): JSX.Element {
         )}
         ended={peekedChild.status !== "running"}
         screenSeen={peek.target.screenSeen}
+        lastLines={
+          isCommandChild(peekedChild) ? peek.target.lastLines : undefined
+        }
         screen={
           peekGrid === null
             ? null

@@ -44,8 +44,9 @@ use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, HistoryResume, RemoveSessionsRequest,
     RestoreSessionsRequest, ResumeSessionRequest, SessionActivity, SessionActivityState,
     SessionClose, SessionConfirmAnswer, SessionConfirmRequest, SessionConfirmed, SessionExit,
-    SessionFocus, SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionList,
-    SessionRemove, SessionRestore, SessionStart, SessionToRestore, StartSessionRequest,
+    SessionFocus, SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLastLines,
+    SessionLastLinesRequest, SessionList, SessionRemove, SessionRestore, SessionStart,
+    SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{
     HostSettings, HostSettingsPatch, SettingsChanged, WriteSettings,
@@ -5814,6 +5815,17 @@ async fn a_parent_reads_a_command_childs_recent_output_while_it_runs_and_its_las
         assert_eq!(strings(&news["lastLines"]), kept, "{backend}");
         let by_command = world.shell(&parent, "floti agent read finished").await;
         assert_eq!(printed(&by_command), kept.join("\n"), "{backend}");
+        // A client is given them too, and nothing of a command still running.
+        let mut client = world.client().await;
+        for (id, lines) in [(finished, kept), (serving.id, Vec::new())] {
+            let given = client
+                .request::<SessionLastLines>(&SessionLastLinesRequest {
+                    host_session_id: id,
+                })
+                .await
+                .unwrap();
+            assert_eq!(given.lines, lines, "{backend}");
+        }
 
         parent.stop("serving").await.done();
         ended_row(&world, serving.id).await;

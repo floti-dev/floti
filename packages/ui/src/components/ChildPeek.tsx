@@ -72,6 +72,11 @@ export interface ChildPeekProps {
   /** Whether any of its screen reached the window. An ended child that sent none has nothing for Open to show but its tab. */
   screenSeen?: boolean | undefined
   /**
+   * What an ended command last printed, drawn where none of its screen reached
+   * the window. Null while its host is asked, and absent for an agent child.
+   */
+  lastLines?: readonly string[] | null | undefined
+  /**
    * The child's screen, live and read-only, drawn in the room its box has:
    * across the box's width, and as high as it needs up to the box's cap, which
    * the box's height then follows. Null while there is no screen to draw yet,
@@ -95,6 +100,24 @@ export interface ChildPeekProps {
   onOpen?: (() => void) | undefined
 }
 
+/** A command's last lines as plain text, scrolled to the end, as high as they are up to the room's cap. */
+function LastLines({ lines, room }: { lines: readonly string[]; room: PeekScreenRoom }): JSX.Element {
+  const ref = useRef<HTMLPreElement>(null)
+  useLayoutEffect(() => {
+    if (ref.current !== null) ref.current.scrollTop = ref.current.scrollHeight
+  }, [lines, room])
+  return (
+    <pre
+      ref={ref}
+      data-peek-lines
+      style={{ maxHeight: room.maxHeight }}
+      className="m-0 overflow-y-auto font-mono text-[11px] leading-[1.35] break-words whitespace-pre-wrap text-terminal-fg select-text"
+    >
+      {lines.join('\n')}
+    </pre>
+  )
+}
+
 /**
  * The peek: a popover beside the row, or under the crumb chip, it was opened
  * from, for a child that has nowhere on screen here. It shows the
@@ -106,7 +129,9 @@ export interface ChildPeekProps {
  *
  * The screen box spans the peek's width, and its height follows the screen
  * drawn in it up to its cap ({@link peekScreenCap}), which it measures from the
- * window and the peek's other parts and hands the screen as its room.
+ * window and the peek's other parts and hands the screen as its room. A command
+ * peeked while it runs has the box at its cap from the start, so the buttons
+ * under it hold still as it prints.
  *
  * It is an overlay (`usePopup`), so a browser tab's native view stands down for
  * it; Escape and its close button close it, and so does a press outside it. Stop
@@ -130,6 +155,7 @@ export function ChildPeek({
   report,
   ended = false,
   screenSeen = true,
+  lastLines,
   screen,
   at,
   anchorRef,
@@ -144,6 +170,10 @@ export function ChildPeek({
   const titleId = useId()
   const place = usePopup({ ref, at, anchorRef, onDismiss: onClose })
   const [room, setRoom] = useState<PeekScreenRoom | null>(null)
+  const [cap, setCap] = useState<number | null>(null)
+  // Kept once the command ends, so its end moves nothing either.
+  const [holdsCap] = useState(command !== undefined && !ended)
+  const lines = ended && !screenSeen && lastLines != null && lastLines.length > 0 ? lastLines : null
 
   // The screen's room: the box's inner width, and its cap less its edges. Read
   // again whenever the peek or the box changes size, as when a report arrives;
@@ -158,6 +188,7 @@ export function ChildPeek({
       const edges = box.offsetHeight - box.clientHeight + px(style.paddingTop) + px(style.paddingBottom)
       const cap = peekScreenCap(window.innerHeight, peek.offsetHeight - box.offsetHeight)
       const maxHeight = Math.max(0, cap - edges)
+      setCap(cap)
       setRoom((last) => (last?.width === width && last.maxHeight === maxHeight ? last : { width, maxHeight }))
     }
     measure()
@@ -257,12 +288,13 @@ export function ChildPeek({
       <div
         ref={boxRef}
         data-peek-screen
+        style={holdsCap && cap !== null ? { height: cap } : undefined}
         className={cn(
           'relative mx-3.5 overflow-hidden rounded-raised border border-border bg-terminal px-2.5 py-[9px]',
-          screen === null && 'h-[150px]'
+          screen === null && lines === null && 'h-[150px]'
         )}
       >
-        {screen !== null && room !== null && screen(room)}
+        {room !== null && (lines !== null ? <LastLines lines={lines} room={room} /> : screen?.(room))}
       </div>
 
       {report !== null && command === undefined && (
@@ -282,7 +314,9 @@ export function ChildPeek({
           {ended
             ? screenSeen
               ? 'Session ended. Open the tab to see its last screen.'
-              : 'Session ended. No output to show.'
+              : lines !== null || lastLines === null
+                ? 'Session ended.'
+                : 'Session ended. No output to show.'
             : onOpen === undefined
               ? 'Open it as a tab to type.'
               : 'Open it to type.'}

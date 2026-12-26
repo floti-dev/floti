@@ -25,6 +25,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
  * The host says the grid the child's terminal has before the stream starts, and
  * the screen is drawn at that grid. A child that has ended keeps its peek, with
  * the last screen the window was sent; the stream ending is not the peek's end.
+ * A command that ended with none of its screen sent here has its last lines
+ * instead, which its host keeps and is asked for once.
  * It closes by itself when its child is shown here (it has a tab, or its
  * parent's family view holds it as a card or a header), and when its child is
  * gone.
@@ -54,6 +56,15 @@ export interface PeekTarget {
   grid: PeekGrid | null
   /** Whether any of the child's screen has reached the window: a child that ended before this window saw it sends none. */
   screenSeen: boolean
+  /** What an ended command last printed, for one whose screen never reached the window; null until its host has answered. */
+  lastLines: readonly string[] | null
+}
+
+/** What the peek reads of its child: where it is on screen here, whether it runs, and whether it is a command. */
+export interface PeekedState {
+  place: ChildPlace
+  running: boolean
+  command: boolean
 }
 
 /** What the store needs of the window. */
@@ -68,6 +79,8 @@ export interface PeekDeps {
       closed: (reason: string | null) => void
     }
   ) => () => void
+  /** What an ended command last printed; none when its host has none or cannot say (`lastLines` in `host/sessions.ts`). */
+  lastLines: (host: string, id: number) => Promise<readonly string[]>
   /**
    * Asks whether to end the session, as stopping any running session asks,
    * and ends it when agreed. True when it ended, false when the user kept it
@@ -103,9 +116,10 @@ export interface PeekStore {
   setDeps(next: PeekDeps): void
   /**
    * Says where the peeked child is on screen now. Closes the peek when it is
-   * shown here or is gone. One that has ended stays, with its last screen.
+   * shown here or is gone. One that has ended stays, with its last screen, or
+   * a command's last lines where none of it reached the window.
    */
-  reconcile(state: { place: ChildPlace; running: boolean } | null): void
+  reconcile(state: PeekedState | null): void
 }
 
 const sameAnchor = (a: PeekAnchor, b: PeekAnchor): boolean =>
@@ -118,6 +132,7 @@ export function createPeek(initial: PeekDeps): PeekStore {
   let sink: ((text: string) => void) | null = null
   let kept: string[] = []
   let keptLength = 0
+  let askedLines = false
   const listeners = new Set<() => void>()
   const changed = (): void => {
     for (const listener of [...listeners]) listener()
@@ -129,6 +144,7 @@ export function createPeek(initial: PeekDeps): PeekStore {
     stopWatching = null
     kept = []
     keptLength = 0
+    askedLines = false
     target = null
     if (ending !== null) deps.closed(ending.host, ending.id)
   }
@@ -142,6 +158,17 @@ export function createPeek(initial: PeekDeps): PeekStore {
     }
     while (keptLength > REPLAY_LIMIT && kept.length > 1) keptLength -= kept.shift()!.length
     sink?.(text)
+  }
+
+  const askLines = (): void => {
+    const of = target
+    if (of === null || of.screenSeen || askedLines) return
+    askedLines = true
+    void deps.lastLines(of.host, of.id).then((lastLines) => {
+      if (target === null || target.host !== of.host || target.id !== of.id) return
+      target = { ...target, lastLines }
+      changed()
+    })
   }
 
   const store: PeekStore = {
@@ -161,7 +188,7 @@ export function createPeek(initial: PeekDeps): PeekStore {
         return
       }
       end()
-      const mine: PeekTarget = { host, id, anchor, grid: null, screenSeen: false }
+      const mine: PeekTarget = { host, id, anchor, grid: null, screenSeen: false, lastLines: null }
       target = mine
       const close = deps.watch(host, id, {
         size: (grid) => {
@@ -222,6 +249,7 @@ export function createPeek(initial: PeekDeps): PeekStore {
     reconcile(state) {
       if (target === null) return
       if (state === null || (state.place !== 'nowhere' && state.place !== 'chip')) store.close()
+      else if (state.command && !state.running) askLines()
     }
   }
   return store
@@ -247,7 +275,7 @@ export function openChildTab(layout: PaneLayout, host: string, child: Pick<Sessi
 /** What the window gives the peek hook. */
 export interface UsePeekDeps extends PeekDeps {
   /** Where the child of the open peek is on screen now, or null when it is not listed. */
-  stateOf: (host: string, id: number) => { place: ChildPlace; running: boolean } | null
+  stateOf: (host: string, id: number) => PeekedState | null
 }
 
 /** The peek as a hook: its target, and the store the view draws and presses through. */
@@ -260,10 +288,13 @@ export function usePeek(deps: UsePeekDeps): { target: PeekTarget | null; store: 
   const state = target === null ? null : deps.stateOf(target.host, target.id)
   const place = state?.place
   const running = state?.running
+  const command = state?.command
   useEffect(() => {
     if (target === null) return
-    store.reconcile(place === undefined || running === undefined ? null : { place, running })
-  }, [store, target, place, running])
+    store.reconcile(
+      place === undefined || running === undefined || command === undefined ? null : { place, running, command }
+    )
+  }, [store, target, place, running, command])
   useEffect(() => () => store.close(), [store])
   return { target, store }
 }
