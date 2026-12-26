@@ -144,7 +144,7 @@ export function KeyScreen() {
 }
 
 const useStyles = makeStyles(() => ({
-  standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 14 },
+  standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, paddingVertical: 14 },
   words: { flex: 1, gap: 2 },
   sheet: { gap: space.md, paddingHorizontal: space.xl, paddingTop: space.xl },
   actions: { gap: 10, paddingTop: space.xs }

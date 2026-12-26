@@ -28,7 +28,7 @@ export function PageHeader({ title, detail, children }: PageHeaderProps) {
             {title}
           </Text>
           {typeof detail === 'string' ? (
-            <Text size="meta" tone="fgSubtle" mono numberOfLines={1}>
+            <Text size="meta" tone="fgMuted" mono numberOfLines={1}>
               {detail}
             </Text>
           ) : (
@@ -42,6 +42,7 @@ export function PageHeader({ title, detail, children }: PageHeaderProps) {
 }
 
 const useStyles = makeStyles(() => ({
-  bar: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: space.xs },
+  // Back is as wide as brings the title to where a row's name begins.
+  bar: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingRight: space.xs },
   titles: { flex: 1, minWidth: 0 }
 }))

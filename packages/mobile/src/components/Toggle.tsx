@@ -1,16 +1,19 @@
+import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
-import { makeStyles, space, TOUCH } from '../theme'
+import { control, makeStyles, radius, space } from '../theme'
 import { Text } from './Text'
 
 interface ToggleProps {
   label: string
+  /** What stands before the label. */
+  mark?: ReactNode
   on: boolean
   disabled?: boolean
   onChange: (on: boolean) => void
 }
 
 /** Something that is on or off, its name at the left and its switch at the right. */
-export function Toggle({ label, on, disabled = false, onChange }: ToggleProps) {
+export function Toggle({ label, mark, on, disabled = false, onChange }: ToggleProps) {
   const styles = useStyles()
   return (
     <Pressable
@@ -19,40 +22,41 @@ export function Toggle({ label, on, disabled = false, onChange }: ToggleProps) {
       accessibilityState={{ checked: on, disabled }}
       disabled={disabled}
       onPress={() => onChange(!on)}
-      style={[styles.row, disabled && styles.off]}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <Text size="secondary" tone={on ? 'fg' : 'fgMuted'} style={styles.label}>
+      {mark !== undefined && <View style={styles.lead}>{mark}</View>}
+      <Text tone={disabled ? 'off' : 'fg'} style={styles.label}>
         {label}
       </Text>
-      <View style={[styles.track, on && styles.on]}>
+      {/* A view of its own each time: Android drops the corners of a ground that changes. */}
+      <View key={on ? 'on' : 'off'} style={[styles.track, on && styles.on, disabled && styles.off]}>
         <View style={[styles.knob, on && styles.knobOn]} />
       </View>
     </Pressable>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   row: {
-    minHeight: TOUCH,
+    minHeight: control.row,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.md,
-    paddingHorizontal: space.lg
+    gap: control.leadGap,
+    paddingHorizontal: space.xl
   },
-  label: { flexShrink: 1 },
-  off: { opacity: 0.4 },
+  pressed: { backgroundColor: fills.plain },
+  lead: { width: control.lead, alignItems: 'center' },
+  label: { flex: 1 },
+  off: { opacity: 0.38 },
   track: {
-    width: 40,
-    height: 24,
+    ...control.track,
     justifyContent: 'center',
-    paddingHorizontal: 4,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceSunken
+    alignItems: 'flex-start',
+    paddingHorizontal: space.xs,
+    borderRadius: radius.pill,
+    backgroundColor: fills.strong
   },
-  on: { alignItems: 'flex-end', borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  knob: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.fgSubtle },
-  knobOn: { backgroundColor: colors.accentText }
+  on: { alignItems: 'flex-end', backgroundColor: colors.accent },
+  knob: { width: control.knob, height: control.knob, borderRadius: radius.pill, backgroundColor: colors.fgMuted },
+  knobOn: { backgroundColor: colors.accentFg }
 }))

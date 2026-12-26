@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { type RefreshControlProps, ScrollView, View } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { makeStyles, space, TOUCH } from '../theme'
+import { makeStyles, space } from '../theme'
+import { FlotiMark } from './Icon'
 import { Text } from './Text'
 
 /** The widest a page's content goes, on a tablet or a phone on its side. */
@@ -12,30 +13,26 @@ interface TabPageProps {
   title: string
   children: ReactNode
   refreshControl?: React.ReactElement<RefreshControlProps>
-  /** The tab's one action, which stays at its foot over what scrolls. */
-  action?: ReactNode
 }
 
 /** A tab: its large title, and its groups under it. */
-export function TabPage({ title, children, refreshControl, action }: TabPageProps) {
+export function TabPage({ title, children, refreshControl }: TabPageProps) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   return (
-    <View style={styles.fill}>
-      <ScrollView
-        refreshControl={refreshControl}
-        contentContainerStyle={[
-          styles.tab,
-          { paddingTop: insets.top + space.md, paddingBottom: action ? TOUCH + 2 * space.xxl : space.xxl }
-        ]}
-      >
-        <Text size="large" accessibilityRole="header" style={styles.large}>
+    <ScrollView
+      style={styles.fill}
+      refreshControl={refreshControl}
+      contentContainerStyle={[styles.tab, { paddingTop: insets.top }]}
+    >
+      <View style={styles.head}>
+        <FlotiMark size={24} />
+        <Text size="large" accessibilityRole="header">
           {title}
         </Text>
-        <View style={styles.groups}>{children}</View>
-      </ScrollView>
-      {action && <View style={styles.action}>{action}</View>}
-    </View>
+      </View>
+      <View style={styles.groups}>{children}</View>
+    </ScrollView>
   )
 }
 
@@ -70,11 +67,10 @@ const useStyles = makeStyles(({ colors }) => {
   const column = { width: '100%', maxWidth: WIDEST, alignSelf: 'center' } as const
   return {
     fill: { flex: 1 },
-    tab: column,
-    action: { position: 'absolute', right: space.lg, bottom: space.lg },
-    large: { paddingHorizontal: space.xl, paddingBottom: 18 },
-    groups: { paddingHorizontal: space.lg, gap: 22 },
-    body: { ...column, paddingHorizontal: space.lg, paddingTop: space.md, gap: 22 },
+    tab: { ...column, paddingBottom: space.xxl },
+    head: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: space.xl },
+    groups: { paddingHorizontal: space.xl, paddingTop: 14, gap: 18 },
+    body: { ...column, paddingHorizontal: space.xl, paddingTop: space.md, gap: 22 },
     centered: { flexGrow: 1, justifyContent: 'center' },
     foot: { ...column, gap: 10, paddingHorizontal: space.lg, paddingTop: space.md, backgroundColor: colors.bg }
   }

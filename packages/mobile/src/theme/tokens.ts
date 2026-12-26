@@ -1,9 +1,11 @@
 import { formatColor, parseColor, withAlpha } from '../../../core/src/theme/color'
 import {
   BUILTIN_THEMES,
-  DEFAULT_THEME_ID,
+  fitMark,
+  fitWords,
   type ThemeKind,
-  type ThemeToken
+  type ThemeToken,
+  type ThemeTokens
 } from '../../../core/src/theme/themes'
 
 type CamelCase<T extends string> = T extends `${infer Head}-${infer Tail}` ? `${Head}${Capitalize<CamelCase<Tail>>}` : T
@@ -20,25 +22,103 @@ export interface Tints {
   readonly done: string
 }
 
-export interface Theme {
-  readonly kind: ThemeKind
-  readonly colors: Colors
-  readonly tints: Tints
+/**
+ * What a control is filled with, laid over whatever it stands on (DESIGN.md,
+ * "The phone"). At rest most have none: a fill says main, chosen, held or
+ * pressed.
+ */
+export interface Fills {
+  /** A field on the page itself, and a disabled button that has a fill. */
+  readonly faint: string
+  /** An ordinary button, the user's own message, and anything without a fill while it is pressed. */
+  readonly plain: string
+  /** The Enter key, and the track of a switch that is off. */
+  readonly strong: string
+  /** An ordinary button or Enter while it is pressed. */
+  readonly pressed: string
+  /** The chosen view, tab, session or segment. */
+  readonly chosen: string
+  readonly chosenPressed: string
+  /** The one main action, and a key that is held. Its letters are `bg`. */
+  readonly main: string
+  readonly mainPressed: string
+  /** A field on a sheet. */
+  readonly sunken: string
 }
 
-/** Floti's own dark and light themes, as the desktop has them. */
-export const THEMES: Readonly<Record<ThemeKind, Theme>> = { dark: themeOf('dark'), light: themeOf('light') }
+/** Every colour letters and glyphs are drawn in: a role, or a share of `fg`. */
+export type Tones = Colors & {
+  /** The user's own keys, and code. */
+  readonly soft: string
+  /** What is disabled. */
+  readonly off: string
+}
+export type Tone = keyof Tones
 
-function themeOf(kind: ThemeKind): Theme {
-  const theme = BUILTIN_THEMES.find(({ id }) => id === DEFAULT_THEME_ID[kind])
-  if (!theme) throw new Error(`Floti ships no ${kind} theme`)
-  const colors = Object.entries(theme.tokens).map(([token, color]) => [
-    token.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()),
-    color
-  ])
-  const { success, danger } = theme.tokens
-  const tints = { added: tint(success, 0.11), removed: tint(danger, 0.11), done: tint(success, 0.7) }
-  return { kind, colors: Object.fromEntries(colors) as Colors, tints }
+export interface Theme {
+  readonly id: string
+  readonly kind: ThemeKind
+  /** The roles by the names a plugin's page knows them by. */
+  readonly roles: ThemeTokens
+  readonly colors: Colors
+  readonly tones: Tones
+  readonly tints: Tints
+  readonly fills: Fills
+  /** The colour of a program's own mark, by its backend's id. One that is not here takes `fg`. */
+  readonly marks: ReadonlyMap<string, string>
+}
+
+/** What the phone is drawn in, whether it is in its own light or dark. */
+export const PHONE_THEME = 'black'
+
+/** The programs' own colours, before a theme moves them to where they can be seen on it. */
+const MARKS = [
+  ['claude-code', '#d97757'],
+  ['antigravity', '#7ea6e8']
+] as const
+
+/** Floti's built-in themes by their ids, as the phone draws them. */
+export const THEMES: ReadonlyMap<string, Theme> = new Map(
+  BUILTIN_THEMES.map(({ id, kind, tokens }) => [id, themeOf(id, kind, tokens)])
+)
+
+/** The theme of that id, or the phone's own where there is none. */
+export function themeBy(id: string): Theme {
+  const theme = THEMES.get(id) ?? THEMES.get(PHONE_THEME)
+  if (!theme) throw new Error(`Floti ships no theme ${PHONE_THEME}`)
+  return theme
+}
+
+function themeOf(id: string, kind: ThemeKind, tokens: ThemeTokens): Theme {
+  // Words stand on the page itself here, and not only on an island.
+  const roles = fitWords(tokens)
+  const colors = Object.fromEntries(
+    Object.entries(roles).map(([token, color]) => [
+      token.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()),
+      color
+    ])
+  ) as Colors
+  const { fg, success, danger } = colors
+  return {
+    id,
+    kind,
+    roles,
+    colors,
+    tones: { ...colors, soft: tint(fg, 0.82), off: tint(fg, 0.38) },
+    tints: { added: tint(success, 0.11), removed: tint(danger, 0.11), done: tint(success, 0.7) },
+    fills: {
+      faint: tint(fg, 0.055),
+      plain: tint(fg, 0.085),
+      strong: tint(fg, 0.15),
+      pressed: tint(fg, 0.22),
+      chosen: colors.accentSoft,
+      chosenPressed: colors.accentSoftHover,
+      main: fg,
+      mainPressed: tint(fg, 0.82),
+      sunken: colors.surfaceSunken
+    },
+    marks: new Map(MARKS.map(([backend, color]) => [backend, fitMark(roles, color)]))
+  }
 }
 
 function tint(color: string, strength: number): string {
@@ -47,40 +127,77 @@ function tint(color: string, strength: number): string {
   return formatColor(withAlpha(parsed, strength))
 }
 
-const SANS = { fontFamily: 'Inter', fontVariant: ['tabular-nums' as const] }
+const SANS = { fontFamily: 'Geist', fontVariant: ['tabular-nums' as const] }
 
-/** The phone's type (DESIGN.md, "The phone"). Nothing is heavier than 500 but `label`. */
+/** The phone's type (DESIGN.md, "The phone"). Only a title is heavier than 500. */
 export const type = {
   /** The name on the first run's page. */
-  hero: { ...SANS, fontSize: 28, lineHeight: 34, fontWeight: 500, letterSpacing: -0.28 },
+  hero: { ...SANS, fontSize: 28, lineHeight: 34, fontWeight: 600, letterSpacing: -0.67 },
   /** A tab's title. */
-  large: { ...SANS, fontSize: 26, lineHeight: 32, fontWeight: 500, letterSpacing: -0.26 },
-  title: { ...SANS, fontSize: 22, lineHeight: 28, fontWeight: 500, letterSpacing: -0.22 },
-  /** A pushed page's title, and a sheet's. */
-  heading: { ...SANS, fontSize: 17, lineHeight: 22, fontWeight: 500 },
-  body: { ...SANS, fontSize: 15, lineHeight: 22, fontWeight: 400 },
-  /** A name, or a button that is the page's one action. */
-  strong: { ...SANS, fontSize: 15, lineHeight: 22, fontWeight: 500 },
-  secondary: { ...SANS, fontSize: 14, lineHeight: 20, fontWeight: 400 },
-  small: { ...SANS, fontSize: 13, lineHeight: 18, fontWeight: 400 },
-  meta: { ...SANS, fontSize: 12, lineHeight: 17, fontWeight: 400 },
-  /** Over a group, in capitals. */
-  label: { ...SANS, fontSize: 11, lineHeight: 16, fontWeight: 600, letterSpacing: 0.77, textTransform: 'uppercase' }
+  large: { ...SANS, fontSize: 25, lineHeight: 32, fontWeight: 600, letterSpacing: -0.6 },
+  /** A sheet's title. */
+  title: { ...SANS, fontSize: 18, lineHeight: 24, fontWeight: 600, letterSpacing: -0.29 },
+  /** A pushed page's title. */
+  heading: { ...SANS, fontSize: 16, lineHeight: 20, fontWeight: 600, letterSpacing: -0.19 },
+  body: { ...SANS, fontSize: 16, lineHeight: 22, fontWeight: 400, letterSpacing: -0.13 },
+  /** A name. */
+  strong: { ...SANS, fontSize: 16, lineHeight: 22, fontWeight: 500, letterSpacing: -0.16 },
+  button: { ...SANS, fontSize: 15.5, lineHeight: 20, fontWeight: 500, letterSpacing: -0.09 },
+  secondary: { ...SANS, fontSize: 14.5, lineHeight: 20, fontWeight: 400, letterSpacing: -0.06 },
+  small: { ...SANS, fontSize: 13.5, lineHeight: 18, fontWeight: 400, letterSpacing: -0.04 },
+  meta: { ...SANS, fontSize: 12.5, lineHeight: 16, fontWeight: 400 },
+  /** Over a group. */
+  label: { ...SANS, fontSize: 13.5, lineHeight: 18, fontWeight: 500, letterSpacing: -0.04 },
+  /** Under a tab's glyph. */
+  tab: { ...SANS, fontSize: 11.5, lineHeight: 13, fontWeight: 500 }
 } as const
 
 export type TypeSize = keyof typeof type
 
-/** Machine data: a path, a branch, a key, a command. */
-export const MONO = 'Cascadia Mono'
+/** Machine data: a path, a branch, a key, a command. The terminal has a font of its own. */
+export const MONO = 'Geist Mono'
 
-/** Spacing, in dp. */
+/** Spacing, in dp. `xl` is where a page's text begins, from its edge. */
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const
 
-/** Corners: an island and what is in it, and one more for a control or a sheet. */
-export const radius = { island: 8, well: 9, pill: 999 } as const
+/** Corners. */
+export const radius = {
+  /** The fill of a chosen segment. */
+  segment: 10,
+  /** The fill of a glyph or a row, and what a page sets apart. */
+  island: 12,
+  /** A button, and a chosen tab. */
+  well: 13,
+  /** A field, and a block of text to copy. */
+  field: 16,
+  /** The top of a sheet, and of the tab bar. */
+  sheet: 22,
+  pill: 999
+} as const
 
 /** The least a control is to the touch, whatever size it is drawn at. */
 export const TOUCH = 48
+
+/** How large controls are drawn, in dp. */
+export const control = {
+  button: 46,
+  smallButton: 40,
+  /** The fill of a glyph to press. */
+  glyph: 44,
+  segment: 34,
+  field: 52,
+  row: 52,
+  /** A row of two lines. */
+  tallRow: 58,
+  tab: { width: 70, height: TOUCH },
+  track: { width: 46, height: 28 },
+  knob: 20,
+  /** The column of a row's mark: with the gap after it, names begin at 48. */
+  lead: 18,
+  leadGap: 10,
+  /** Around a field while it is written in. */
+  line: 1.5
+} as const
 
 /** How long things move, in ms, and how: transform and opacity only. */
 export const motion = {

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { View } from 'react-native'
 import { explain } from '../hosts/problems'
 import type { Host, HostProblem } from '../runtime/types'
-import { makeStyles, radius, space } from '../theme'
+import { control, makeStyles, space } from '../theme'
 import { Button } from './Button'
 import { CopyBlock } from './CopyBlock'
 import { Details } from './Details'
@@ -28,7 +28,9 @@ export function ProblemCard({ problem, host, retries, children }: ProblemCardPro
   return (
     <View style={styles.card} accessibilityLiveRegion="polite">
       <View style={styles.head}>
-        <Icon name="offline" tone="warn" />
+        <View style={styles.lead}>
+          <Icon name="offline" tone="warn" />
+        </View>
         <View style={styles.text}>
           <Text size="strong">{title}</Text>
           {todo !== undefined && (
@@ -58,7 +60,9 @@ export function Notice({ title, children }: { title: string; children?: ReactNod
   return (
     <View style={styles.card} accessibilityLiveRegion="polite">
       <View style={styles.head}>
-        <Icon name="offline" tone="warn" />
+        <View style={styles.lead}>
+          <Icon name="offline" tone="warn" />
+        </View>
         <View style={styles.text}>
           <Text size="strong">{title}</Text>
           {children !== undefined && (
@@ -72,17 +76,10 @@ export function Notice({ title, children }: { title: string; children?: ReactNod
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  card: {
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: 14,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.island
-  },
-  head: { flexDirection: 'row', gap: space.md },
+const useStyles = makeStyles(() => ({
+  card: { gap: space.md },
+  head: { flexDirection: 'row', gap: control.leadGap },
+  lead: { width: control.lead, alignItems: 'center', paddingTop: 1 },
   text: { flex: 1, minWidth: 0, gap: 3 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }
 }))

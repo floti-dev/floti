@@ -2,14 +2,17 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs'
 import { Pressable, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon, type IconName } from '../components/Icon'
+import { StateDot } from '../components/Marks'
 import { Text } from '../components/Text'
 import { useHostsNow } from '../hosts'
 import { isLive } from '../hosts/home'
-import { makeStyles, space, TOUCH, type } from '../theme'
+import { NewSessionButton } from '../screens/NewSessionButton'
+import { control, makeStyles, radius, space } from '../theme'
 import type { TabParams } from './types'
 
 const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Plugins: 'plug', Settings: 'gear' }
 
+/** The sheet at the foot of the three tabs: the tabs, and at its right what the sessions' one does. */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
@@ -18,63 +21,81 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
     .filter(isLive)
     .flatMap(({ sessions }) => sessions.list.filter(({ state }) => state === 'waiting')).length
   return (
-    <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(space.sm, bottom) }]}>
-      {state.routes.map((route, index) => {
-        const name = route.name as keyof TabParams
-        const chosen = index === state.index
-        const needsYou = name === 'Sessions' && waiting > 0
-        const press = () => {
-          const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
-          if (!chosen && !event.defaultPrevented) navigation.navigate(route.name)
-        }
-        return (
-          <Pressable
-            key={route.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: chosen }}
-            accessibilityLabel={needsYou ? `${name}, ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : name}
-            onPress={press}
-            style={styles.tab}
-          >
-            {/* A view of its own each time: Android drops the corners of a ground that changes. */}
-            <View key={chosen ? 'chosen' : 'other'} style={[styles.pill, chosen && styles.chosen]}>
-              <Icon name={ICONS[name]} tone={chosen ? 'accentText' : 'fgSubtle'} />
-              {needsYou && <View style={styles.dot} />}
-            </View>
-            <Text size="meta" tone={chosen ? 'fg' : 'fgSubtle'} style={chosen && { fontWeight: type.strong.fontWeight }}>
-              {name}
-            </Text>
-          </Pressable>
-        )
-      })}
+    <View style={[styles.bar, { paddingBottom: space.sm + bottom }]}>
+      <View accessibilityRole="tablist" style={styles.tabs}>
+        {state.routes.map((route, index) => {
+          const name = route.name as keyof TabParams
+          const chosen = index === state.index
+          const needsYou = name === 'Sessions' && waiting > 0
+          const press = () => {
+            const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
+            if (!chosen && !event.defaultPrevented) navigation.navigate(route.name)
+          }
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: chosen }}
+              accessibilityLabel={needsYou ? `${name}, ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : name}
+              onPress={press}
+              style={styles.tab}
+            >
+              {({ pressed }) => {
+                const fill = chosen ? (pressed ? 'chosenPressed' : 'chosen') : pressed ? 'pressed' : 'none'
+                const tone = chosen || pressed ? 'fg' : 'fgMuted'
+                return (
+                  <>
+                    {/* A view of its own for each fill: Android drops the corners of a ground that changes. */}
+                    <View key={fill} style={[styles.fill, styles[fill]]} />
+                    <View>
+                      <Icon name={ICONS[name]} tone={tone} />
+                      {needsYou && (
+                        <View style={styles.dot}>
+                          <StateDot session={{ state: 'waiting' }} />
+                        </View>
+                      )}
+                    </View>
+                    <Text size="tab" tone={tone} numberOfLines={1}>
+                      {name}
+                    </Text>
+                  </>
+                )
+              }}
+            </Pressable>
+          )
+        })}
+      </View>
+      {state.routes[state.index]?.name === 'Sessions' && <NewSessionButton />}
     </View>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   bar: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
     paddingTop: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.bg
+    paddingLeft: 10,
+    paddingRight: space.lg,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    backgroundColor: colors.surface
   },
-  tab: { flex: 1, minHeight: TOUCH, alignItems: 'center', gap: space.xs },
-  pill: {
-    width: 56,
-    height: 30,
+  tabs: { flex: 1, flexDirection: 'row' },
+  tab: {
+    flex: 1,
+    maxWidth: control.tab.width,
+    minHeight: control.tab.height,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 15
+    gap: 3
   },
-  chosen: { backgroundColor: colors.accentSoft },
-  dot: {
-    position: 'absolute',
-    top: 3,
-    right: 14,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.warn
-  }
+  fill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: radius.well },
+  none: {},
+  pressed: { backgroundColor: fills.plain },
+  chosen: { backgroundColor: fills.chosen },
+  chosenPressed: { backgroundColor: fills.chosenPressed },
+  dot: { position: 'absolute', top: -4, right: -7 }
 }))

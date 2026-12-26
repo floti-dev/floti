@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { androidOrigin, iosOrigin, linkTo, pathOf, readLink } from './address'
 import { refusal, serve, type Served, withRuntime } from './serve'
+import { PHONE_THEME, themeBy } from '../theme/tokens'
 import { pageTheme } from './theme'
 import { build, OUTPUT } from './wrapper/build.mjs'
 
@@ -16,7 +17,7 @@ const RUNTIME = { bridge: 'the bridge', primitives: 'the styles' }
 
 function ask(path: string, files: Record<string, Served> = {}) {
   const read: string[] = []
-  const answer = serve(path, RUNTIME, () => pageTheme('dark'), async (file) => {
+  const answer = serve(path, RUNTIME, () => pageTheme(themeBy(PHONE_THEME)), async (file) => {
     read.push(file)
     return files[file] ?? refusal(404, 'Not found')
   })

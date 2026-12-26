@@ -1,5 +1,5 @@
-import { Pressable } from 'react-native'
-import { makeStyles, radius, space, TOUCH } from '../theme'
+import { Pressable, View } from 'react-native'
+import { control, makeStyles, space } from '../theme'
 import { Icon, type IconName } from './Icon'
 import { Text } from './Text'
 
@@ -13,7 +13,7 @@ interface MenuItemProps {
   onPress: () => void
 }
 
-/** One thing a menu's sheet does. */
+/** One thing a menu's sheet does. It runs from edge to edge of the sheet. */
 export function MenuItem({ icon, label, value, tone = 'fg', off = false, onPress }: MenuItemProps) {
   const styles = useStyles()
   return (
@@ -22,12 +22,14 @@ export function MenuItem({ icon, label, value, tone = 'fg', off = false, onPress
       accessibilityState={{ disabled: off }}
       disabled={off}
       onPress={onPress}
-      style={({ pressed }) => [styles.item, off && styles.off, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.item, pressed && styles.pressed]}
     >
-      <Icon name={icon} tone={tone} />
-      <Text tone={tone}>{label}</Text>
+      <View style={styles.lead}>
+        <Icon name={icon} tone={off ? 'off' : tone === 'fg' ? 'fgMuted' : tone} />
+      </View>
+      <Text tone={off ? 'off' : tone}>{label}</Text>
       {value !== undefined && (
-        <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.value}>
+        <Text size="secondary" tone={off ? 'off' : 'fgMuted'} numberOfLines={1} style={styles.value}>
           {value}
         </Text>
       )}
@@ -35,17 +37,16 @@ export function MenuItem({ icon, label, value, tone = 'fg', off = false, onPress
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ fills }) => ({
   item: {
-    minHeight: TOUCH,
+    minHeight: control.row,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.md,
-    borderRadius: radius.island,
-    overflow: 'hidden'
+    gap: control.leadGap,
+    marginHorizontal: -space.xl,
+    paddingHorizontal: space.xl
   },
-  value: { flex: 1, textAlign: 'right' },
-  off: { opacity: 0.4 },
-  pressed: { backgroundColor: colors.hover }
+  pressed: { backgroundColor: fills.plain },
+  lead: { width: control.lead, alignItems: 'center' },
+  value: { flex: 1, textAlign: 'right' }
 }))

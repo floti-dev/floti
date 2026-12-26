@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Platform, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { makeStyles, space } from '../theme'
+import { OnSheet } from './ground'
 import { IconButton } from './IconButton'
 import { Text } from './Text'
 
@@ -22,23 +23,25 @@ export function Sheet({ title, detail, mark, onBack, children }: SheetProps) {
   // An iPhone makes the sheet that much higher itself.
   const clear = Platform.OS === 'ios' ? 0 : bottom
   return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(space.xl, clear + space.md) }]}>
-      <View style={[styles.head, mark != null && styles.headMark, onBack && styles.headBack]}>
-        {onBack && <IconButton icon="back" label="Back" onPress={onBack} />}
-        {mark}
-        <View style={styles.title}>
-          <Text size="heading" accessibilityRole="header">
-            {title}
-          </Text>
-          {detail !== undefined && (
-            <Text size="small" tone="fgSubtle">
-              {detail}
+    <OnSheet value={true}>
+      <View style={[styles.sheet, { paddingBottom: Math.max(space.xl, clear + space.md) }]}>
+        <View style={[styles.head, mark != null && styles.headMark, onBack && styles.headBack]}>
+          {onBack && <IconButton icon="back" label="Back" onPress={onBack} />}
+          {mark}
+          <View style={styles.title}>
+            <Text size="title" accessibilityRole="header">
+              {title}
             </Text>
-          )}
+            {detail !== undefined && (
+              <Text size="small" tone="fgMuted">
+                {detail}
+              </Text>
+            )}
+          </View>
         </View>
+        {children}
       </View>
-      {children}
-    </View>
+    </OnSheet>
   )
 }
 

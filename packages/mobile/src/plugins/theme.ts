@@ -1,5 +1,5 @@
-import { BUILTIN_THEMES, DEFAULT_THEME_ID, type ThemeKind, type ThemeToken } from '../../../core/src/theme/themes'
-import { radius } from '../theme/tokens'
+import type { ThemeKind, ThemeToken } from '../../../core/src/theme/themes'
+import { radius, type Theme } from '../theme/tokens'
 
 /** The theme as a plugin's page is told it (the SDK's `FlotiTheme`). */
 export interface FlotiTheme {
@@ -9,8 +9,7 @@ export interface FlotiTheme {
   readonly density: 'comfortable' | 'compact'
 }
 
-export function pageTheme(kind: ThemeKind): FlotiTheme {
-  const theme = BUILTIN_THEMES.find(({ id }) => id === DEFAULT_THEME_ID[kind])
-  if (!theme) throw new Error(`Floti ships no ${kind} theme`)
-  return { kind, tokens: theme.tokens, radius: radius.island, density: 'comfortable' }
+/** What the phone is drawn in, for a page to be drawn in too. */
+export function pageTheme({ kind, roles }: Theme): FlotiTheme {
+  return { kind, tokens: roles, radius: radius.island, density: 'comfortable' }
 }

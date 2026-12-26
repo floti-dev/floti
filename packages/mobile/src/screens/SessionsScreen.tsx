@@ -16,7 +16,6 @@ import { needsNewCode, onlyTheUserCanFix } from '../runtime/retries'
 import type { HostState } from '../runtime/types'
 import { makeStyles, space, useTheme } from '../theme'
 import { useAppNavigation } from '../navigation/types'
-import { NewSessionButton } from './NewSessionButton'
 
 /** How often the times on the page move. */
 const TICK = 15_000
@@ -51,7 +50,6 @@ export function SessionsScreen() {
   return (
     <TabPage
       title="Sessions"
-      action={<NewSessionButton />}
       refreshControl={
         <RefreshControl
           refreshing={pulled && connecting}
@@ -116,7 +114,7 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
     const online = state.state === 'online'
     const comingBack = known ? (online ? 'Updating…' : 'Reconnecting…') : online ? 'Loading sessions…' : 'Connecting…'
     return (
-      <Text size="small" tone="fgMuted" style={styles.away}>
+      <Text size="small" tone="fgMuted">
         {comingBack + from}
       </Text>
     )
@@ -124,7 +122,7 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
   const what = onlyTheUserCanFix(away) ? explain(away, host.host).title : 'Offline'
   return (
     <View style={styles.offline}>
-      <Text size="small" tone="fgMuted" style={styles.away}>
+      <Text size="small" tone="fgMuted">
         {`${what}.${from}`}
       </Text>
       <View style={styles.actions}>
@@ -144,8 +142,7 @@ function backendNames(states: readonly HostState[]): ReadonlyMap<string, string>
 const useStyles = makeStyles(({ colors }) => ({
   needs: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warn },
   needed: { opacity: 0.5 },
-  empty: { padding: space.lg },
-  away: { paddingHorizontal: space.xs },
+  empty: { paddingHorizontal: space.xl, paddingVertical: space.sm },
   offline: { gap: 10, paddingBottom: space.xs },
-  actions: { flexDirection: 'row', gap: 10, paddingHorizontal: space.xs }
+  actions: { flexDirection: 'row', gap: 10 }
 }))

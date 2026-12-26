@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { AppState, Platform, Pressable, View } from 'react-native'
+import { AppState, Platform, Pressable } from 'react-native'
 import { Row } from '../components/Island'
 import { Text } from '../components/Text'
 import { Toggle } from '../components/Toggle'
@@ -49,25 +49,21 @@ export function Notifications() {
 
 /** What one computer tells by default, which a tap changes. Nothing for one that is away or has no levels. */
 function Levels({ host }: { host: HostRuntime }) {
-  const styles = useStyles()
   const navigation = useAppNavigation()
   const { name } = useStore(host.host)
   const online = useStore(host.state).state === 'online'
   const levels = useHostLevels(host)
   if (!online || !levels) return null
   return (
-    <View style={styles.levels}>
-      <Row
-        title={`Sessions on ${name}`}
-        detail={LEVEL_NAMES[levels.level]}
-        words
-        onPress={() => navigation.navigate('HostLevels', { hostId: host.id })}
-      />
-    </View>
+    <Row
+      title={`Sessions on ${name}`}
+      detail={LEVEL_NAMES[levels.level]}
+      words
+      onPress={() => navigation.navigate('HostLevels', { hostId: host.id })}
+    />
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  levels: { borderTopWidth: 1, borderTopColor: colors.border },
-  missing: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: space.lg }
+const useStyles = makeStyles(() => ({
+  missing: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: space.xl }
 }))

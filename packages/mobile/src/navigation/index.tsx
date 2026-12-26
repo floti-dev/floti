@@ -62,7 +62,7 @@ export function Navigation() {
     presentation: 'formSheet',
     animation: reducedMotion ? 'none' : 'slide_from_bottom',
     sheetAllowedDetents: 'fitToContents',
-    sheetCornerRadius: radius.well,
+    sheetCornerRadius: radius.sheet,
     contentStyle: { backgroundColor: theme.colors.surface }
   }
   return (

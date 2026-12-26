@@ -71,7 +71,7 @@ export function Anywhere({ host }: { host: HostRuntime }) {
 }
 
 const useStyles = makeStyles(() => ({
-  line: { paddingHorizontal: space.lg, paddingBottom: space.md },
-  failure: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
-  address: { paddingHorizontal: space.lg, paddingVertical: space.md }
+  line: { paddingHorizontal: space.xl, paddingBottom: space.md },
+  failure: { gap: space.sm, paddingHorizontal: space.xl, paddingBottom: space.md },
+  address: { paddingHorizontal: space.xl, paddingVertical: space.md }
 }))

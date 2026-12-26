@@ -1,33 +1,22 @@
-import { Children, Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
-import { makeStyles, radius, space } from '../theme'
+import { control, makeStyles, space } from '../theme'
 import { Icon } from './Icon'
 import { Text } from './Text'
 
-/** A raised group with a hairline edge, and a hairline between its rows. */
+/** Rows that belong together. They run from edge to edge of the page or the sheet, and stand on it with no box. */
 export function Island({ children }: { children: ReactNode }) {
-  const styles = useStyles()
-  return (
-    <View style={styles.island}>
-      {Children.toArray(children).map((child, index) => (
-        // The rows are the island's own and keep their places.
-        <Fragment key={index}>
-          {index > 0 && <View style={styles.line} />}
-          {child}
-        </Fragment>
-      ))}
-    </View>
-  )
+  return <View style={useStyles().island}>{children}</View>
 }
 
-/** A group of a page under its name in capitals. `mark` stands before the name. */
+/** A group of a page under its name. `mark` stands before the name. */
 export function Section({ title, mark, children }: { title: string; mark?: ReactNode; children: ReactNode }) {
   const styles = useStyles()
   return (
     <View style={styles.section}>
       <View style={styles.title}>
         {mark}
-        <Text size="label" tone="fgSubtle" numberOfLines={1} accessibilityRole="header" style={styles.name}>
+        <Text size="label" tone="fgMuted" numberOfLines={1} accessibilityRole="header" style={styles.name}>
           {title}
         </Text>
       </View>
@@ -54,19 +43,21 @@ export function Row({ title, detail, words = false, mark, children, onPress }: R
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, detail !== undefined && styles.tall, pressed && styles.pressed]}
     >
-      {mark}
+      {mark !== undefined && <View style={styles.lead}>{mark}</View>}
       <View style={styles.text}>
         <Text numberOfLines={1}>{title}</Text>
         {detail !== undefined && (
-          <Text size="meta" tone="fgSubtle" mono={!words} numberOfLines={1}>
+          <Text size="small" tone="fgMuted" mono={!words} numberOfLines={1}>
             {detail}
           </Text>
         )}
       </View>
       {children}
-      <Icon name="chevron" size={16} tone="fgSubtle" />
+      <View style={styles.chevron}>
+        <Icon name="chevron" size={16} tone="fgSubtle" />
+      </View>
     </Pressable>
   )
 }
@@ -86,36 +77,32 @@ export function Fact({ label, value }: { label: string; value: string }) {
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  island: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    overflow: 'hidden'
-  },
-  line: { height: 1, backgroundColor: colors.border },
-  section: { gap: 10 },
-  title: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.xs },
+const useStyles = makeStyles(({ fills }) => ({
+  island: { marginHorizontal: -space.xl },
+  section: { gap: 6 },
+  title: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   name: { flexShrink: 1 },
   row: {
-    minHeight: 58,
+    minHeight: control.row,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
+    gap: control.leadGap,
     paddingVertical: space.sm,
-    paddingLeft: space.lg,
-    paddingRight: space.md
+    paddingHorizontal: space.xl
   },
-  pressed: { backgroundColor: colors.hover },
+  tall: { minHeight: control.tallRow },
+  pressed: { backgroundColor: fills.plain },
+  lead: { width: control.lead, alignItems: 'center' },
   text: { flex: 1, minWidth: 0 },
+  // Its point ends where the page's text does.
+  chevron: { marginRight: -3 },
   fact: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
     gap: space.lg,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md
+    paddingHorizontal: space.xl,
+    paddingVertical: 10
   },
   value: { flexShrink: 1, textAlign: 'right' }
 }))

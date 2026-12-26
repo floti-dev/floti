@@ -1,57 +1,66 @@
 import { Pressable, View } from 'react-native'
-import { makeStyles, radius } from '../theme'
+import { control, makeStyles, radius, TOUCH } from '../theme'
+import { Icon, type IconName } from './Icon'
 import { Text } from './Text'
 
 interface SegmentsProps {
   /** What is chosen, for a screen reader. */
   label: string
-  options: readonly { readonly id: string; readonly name: string }[]
+  /** One with an icon shows that in place of its name. */
+  options: readonly { readonly id: string; readonly name: string; readonly icon?: IconName }[]
   chosen: string | null
+  disabled?: boolean
   onChoose: (id: string) => void
 }
 
-/** A choice of two or three, side by side in a well. */
-export function Segments({ label, options, chosen, onChoose }: SegmentsProps) {
+/** A choice of two or three, side by side. Only the chosen one has a fill. */
+export function Segments({ label, options, chosen, disabled = false, onChoose }: SegmentsProps) {
   const styles = useStyles()
   return (
-    <View style={styles.well} accessibilityRole="radiogroup" accessibilityLabel={label}>
-      {options.map(({ id, name }) => (
-        <Pressable
-          key={id}
-          accessibilityRole="radio"
-          accessibilityState={{ checked: id === chosen }}
-          onPress={() => onChoose(id)}
-          hitSlop={{ top: 4, bottom: 4 }}
-          style={[styles.part, id === chosen && styles.chosen]}
-        >
-          <Text size="secondary" tone={id === chosen ? 'fg' : 'fgMuted'} numberOfLines={1}>
-            {name}
-          </Text>
-        </Pressable>
-      ))}
+    <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {options.map(({ id, name, icon }) => {
+        const isChosen = id === chosen
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole="radio"
+            accessibilityLabel={name}
+            accessibilityState={{ checked: isChosen, disabled }}
+            disabled={disabled}
+            onPress={() => onChoose(id)}
+            style={styles.part}
+          >
+            {({ pressed }) => {
+              const tone = disabled ? 'off' : isChosen || pressed ? 'fg' : 'fgSubtle'
+              const fill = isChosen ? (pressed ? 'chosenPressed' : 'chosen') : pressed ? 'pressed' : 'none'
+              return (
+                // A view of its own for each fill: Android drops the corners of a ground that changes.
+                <View key={fill} style={[styles.fill, icon ? styles.glyph : styles.word, styles[fill]]}>
+                  {icon ? (
+                    <Icon name={icon} tone={tone} />
+                  ) : (
+                    <Text size="button" tone={tone} numberOfLines={1}>
+                      {name}
+                    </Text>
+                  )}
+                </View>
+              )
+            }}
+          </Pressable>
+        )
+      })}
     </View>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  well: {
-    flexDirection: 'row',
-    gap: 2,
-    padding: 2,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceSunken
-  },
-  part: {
-    flex: 1,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    borderRadius: radius.island
-  },
-  chosen: { backgroundColor: colors.surfaceRaised, borderColor: colors.borderStrong }
+const useStyles = makeStyles(({ fills }) => ({
+  row: { flexDirection: 'row' },
+  part: { minWidth: TOUCH, height: TOUCH, flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
+  fill: { height: control.segment, justifyContent: 'center', alignItems: 'center', borderRadius: radius.segment },
+  word: { paddingHorizontal: 13 },
+  glyph: { width: 40 },
+  none: {},
+  pressed: { backgroundColor: fills.plain },
+  chosen: { backgroundColor: fills.chosen },
+  chosenPressed: { backgroundColor: fills.chosenPressed }
 }))

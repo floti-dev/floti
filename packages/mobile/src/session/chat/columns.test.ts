@@ -6,10 +6,10 @@ const width = (text: string, scale = 1, code?: true) =>
 
 describe('a table’s columns', () => {
   it('have room for a file name in one line, at any text size', () => {
-    // Cascadia Mono at 13 is 7.62 wide.
+    // Geist Mono at 13 is 7.8 wide.
     const name = 'payment-provider.ts'
-    expect(width(name, 1, true)).toBeGreaterThanOrEqual(name.length * 7.62 + 2 * CELL_EDGE)
-    expect(width(name, 1.5, true)).toBeGreaterThanOrEqual(name.length * 7.62 * 1.5 + 2 * CELL_EDGE)
+    expect(width(name, 1, true)).toBeGreaterThanOrEqual(name.length * 7.8 + 2 * CELL_EDGE)
+    expect(width(name, 1.5, true)).toBeGreaterThanOrEqual(name.length * 7.8 * 1.5 + 2 * CELL_EDGE)
   })
 
   it('wrap a long cell between its words, and grow for a long word only so far', () => {

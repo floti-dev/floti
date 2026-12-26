@@ -40,13 +40,13 @@ export function PluginPage(props: PluginPageProps) {
   const { ref, plugins, address, path, title, params, contentHash, focused } = props
   const { hostId, plugin, surface, name } = address
   const navigation = useAppNavigation()
-  const { kind } = useTheme()
+  const theme = useTheme()
   const view = useRef<PluginPageHandle>(null)
   const latest = useRef(props)
-  const themeKind = useRef(kind)
+  const themeNow = useRef(theme)
   useEffect(() => {
     latest.current = props
-    themeKind.current = kind
+    themeNow.current = theme
   })
   const visible = useInFront() && focused
 
@@ -81,7 +81,7 @@ export function PluginPage(props: PluginPageProps) {
     [plugins, plugin, calls, send]
   )
   useImperativeHandle(ref, () => ({ event: (event, data) => send({ t: 'event', name: event, data }) }), [send])
-  useEffect(() => send({ t: 'event', name: 'theme', data: pageTheme(kind) }), [send, kind])
+  useEffect(() => send({ t: 'event', name: 'theme', data: pageTheme(theme) }), [send, theme])
   useEffect(() => send({ t: 'event', name: 'visibility', data: visible }), [send, visible])
   useAsks(plugins, plugin, calls, visible)
 
@@ -100,7 +100,7 @@ export function PluginPage(props: PluginPageProps) {
             url: `${origin}${path}`,
             title,
             context: { plugin, surface, name, params },
-            theme: pageTheme(themeKind.current),
+            theme: pageTheme(themeNow.current),
             visible
           })
         case 'page':
@@ -119,7 +119,7 @@ export function PluginPage(props: PluginPageProps) {
     const served = await serve(
       asked,
       { bridge: BRIDGE, primitives: PRIMITIVES },
-      () => pageTheme(themeKind.current),
+      () => pageTheme(themeNow.current),
       (file) => files.read(file, contentHash)
     ).catch(() => refusal(500, 'Floti could not read this file'))
     await view.current?.answer(id, served.status, served.contentType, served.body)

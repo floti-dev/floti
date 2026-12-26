@@ -72,7 +72,7 @@ function Line({ of: { label, name }, children }: { of: BarKey; children: ReactNo
 
 const useStyles = makeStyles(({ colors }) => ({
   // Its row has room at its sides that the sheet has already.
-  toggle: { marginHorizontal: -space.lg },
+  toggle: { marginHorizontal: -space.xl },
   line: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center' },
   key: {
     minWidth: 40,

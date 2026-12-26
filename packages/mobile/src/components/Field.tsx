@@ -1,6 +1,7 @@
 import { type ComponentRef, type ReactNode, type Ref, useState } from 'react'
 import { TextInput, type TextInputProps, View } from 'react-native'
-import { makeStyles, MONO, radius, TOUCH, type } from '../theme'
+import { control, makeStyles, MONO, radius, space, TOUCH, type } from '../theme'
+import { useWellFill } from './ground'
 import { Text } from './Text'
 
 interface FieldProps extends TextInputProps {
@@ -18,17 +19,22 @@ interface FieldProps extends TextInputProps {
 /** A line of text to type, under its name. */
 export function Field({ label, error, mono = false, trailing, revealed = null, ...input }: FieldProps) {
   const styles = useStyles()
+  const ground = useWellFill()
+  const off = input.editable === false
   const [focused, setFocused] = useState(false)
   return (
     <View style={styles.field}>
-      <Text size="small" tone="fgMuted">
+      <Text size="label" tone="fgMuted">
         {label}
       </Text>
       <View>
         <TextInput
           accessibilityLabel={label}
           accessibilityHint={error ?? undefined}
-          placeholderTextColor={styles.placeholder.color}
+          placeholderTextColor={off ? styles.off.color : styles.placeholder.color}
+          cursorColor={styles.caret.color}
+          selectionHandleColor={styles.caret.color}
+          selectionColor={styles.selected.color}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           // It would stand among the dots.
@@ -36,6 +42,8 @@ export function Field({ label, error, mono = false, trailing, revealed = null, .
           {...input}
           style={[
             styles.input,
+            { backgroundColor: ground },
+            off && styles.off,
             mono && styles.mono,
             trailing != null && styles.short,
             revealed !== null && styles.covered,
@@ -62,26 +70,29 @@ export function Field({ label, error, mono = false, trailing, revealed = null, .
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, tones }) => ({
   field: { gap: 7 },
   input: {
-    minHeight: TOUCH,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceSunken,
+    minHeight: control.field,
+    paddingHorizontal: space.lg - control.line,
+    // Always there, so that nothing moves when it is seen.
+    borderWidth: control.line,
+    borderColor: 'transparent',
+    borderRadius: radius.field,
     color: colors.fg,
     fontFamily: type.body.fontFamily,
-    fontSize: 16
+    fontSize: type.body.fontSize
   },
-  mono: { fontFamily: MONO, fontSize: 15 },
+  mono: { fontFamily: MONO, fontSize: type.button.fontSize },
   short: { paddingRight: TOUCH },
   covered: { color: 'transparent' },
-  revealed: { position: 'absolute', left: 15, right: TOUCH, top: 0, bottom: 0, justifyContent: 'center' },
-  value: { fontSize: 16 },
-  trailing: { position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center' },
+  revealed: { position: 'absolute', left: space.lg, right: TOUCH, top: 0, bottom: 0, justifyContent: 'center' },
+  value: { fontSize: type.body.fontSize },
+  trailing: { position: 'absolute', right: 2, top: 0, bottom: 0, justifyContent: 'center' },
   focused: { borderColor: colors.accent },
   wrong: { borderColor: colors.danger },
-  placeholder: { color: colors.fgSubtle }
+  placeholder: { color: colors.fgSubtle },
+  off: { color: tones.off },
+  caret: { color: colors.accent },
+  selected: { color: colors.accentSoftHover }
 }))
