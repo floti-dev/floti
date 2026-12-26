@@ -149,6 +149,8 @@ fn offline_there_is_no_catalog_and_the_levels_are_left_to_agy() {
     assert_eq!(backend.efforts(), EffortLevel::ladder());
 }
 
+/// An agy a loaded machine had not started by the bound never hung, so it is
+/// asked again with twice the time until one has.
 #[test]
 fn a_catalog_agy_never_answers_is_given_up_at_the_bound_with_its_whole_tree_ended() {
     use crate::platform::process_tree::{Native, ProcessTree};
@@ -156,20 +158,23 @@ fn a_catalog_agy_never_answers_is_given_up_at_the_bound_with_its_whole_tree_ende
     let dirs = TestDirs::new();
     let agy = FakeAntigravity::install(&dirs);
     agy.hang_on_catalog();
-    let backend = AntigravityBackend::new(AntigravitySettings {
-        ask_within: Duration::from_secs(1),
-        ..agy.settings()
-    });
-    // The descriptor is made at once, with no model yet.
-    assert!(backend.capabilities().models.is_empty());
-    assert_eq!(backend.catalog(), None);
-    if let Some(pids) = agy.hung_pids() {
-        polled("the hung read's tree ended", || {
-            pids.iter()
-                .all(|pid| Native.is_alive(*pid) == Knowable::Known(false))
-                .then_some(())
+    let mut within = Duration::from_secs(1);
+    let pids = polled("a read that hung before its bound", || {
+        let backend = AntigravityBackend::new(AntigravitySettings {
+            ask_within: within,
+            ..agy.settings()
         });
-    }
+        within *= 2;
+        // The descriptor is made at once, with no model yet.
+        assert!(backend.capabilities().models.is_empty());
+        assert_eq!(backend.catalog(), None);
+        agy.hung_pids()
+    });
+    polled("the hung read's tree ended", || {
+        pids.iter()
+            .all(|pid| Native.is_alive(*pid) == Knowable::Known(false))
+            .then_some(())
+    });
 }
 
 #[test]
