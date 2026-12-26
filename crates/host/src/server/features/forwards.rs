@@ -77,7 +77,7 @@ impl Feature for Forwards {
     fn requests<'a>(&'a self, _caller: Caller, _router: &mut Router<'a>) {}
 
     fn streams<'a>(&'a self, streams: &mut Streams<'a>) {
-        streams.handle_later::<SessionPortForward>(|_client, open| {
+        streams.handle_later::<SessionPortForward>(|_viewer, open| {
             Box::pin(Arc::clone(&self.inner).open(open))
         });
     }

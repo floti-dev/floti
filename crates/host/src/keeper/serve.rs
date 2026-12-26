@@ -419,8 +419,9 @@ fn forward(handle: u64, mut output: Attached, out: UnboundedSender<FromKeeper>) 
                         bytes: ByteBuf::from(bytes.to_vec()),
                     });
                 }
-                // The host keeps the size; it told the keeper.
-                SessionOutput::Resized(_) => {}
+                // The host keeps the size; it told the keeper. It follows
+                // nothing here, so it is never told who answers.
+                SessionOutput::Resized(_) | SessionOutput::Answers(_) => {}
                 SessionOutput::Exited(exit) => {
                     let _ = out.send(FromKeeper::Exited {
                         handle,

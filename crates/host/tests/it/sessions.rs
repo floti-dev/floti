@@ -38,10 +38,12 @@ use floti_protocol::channels::sessions::{
     SessionActivity, SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmKind,
     SessionConfirmRequest, SessionConfirmed, SessionEnqueue, SessionExit, SessionFocus,
     SessionFocusRequest, SessionLaunch, SessionList, SessionMessages, SessionNotify,
-    SessionOpenBackground, SessionPicture, SessionPictureRequest, SessionRename, SessionStart,
-    SessionStopBackground, SessionsOverview, StartSessionRequest,
+    SessionOpenBackground, SessionPicture, SessionPictureRequest, SessionRename, SessionResize,
+    SessionResizeRequest, SessionStart, SessionStopBackground, SessionsOverview,
+    StartSessionRequest, TerminalFollow,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, ReadSetupStatus, WriteSettings};
+use floti_protocol::message::{TerminalFillKind, TerminalPosition};
 use floti_protocol::{BackendId, Bytes, Knowable, Message};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1563,9 +1565,21 @@ async fn a_plain_terminal_runs_a_shell_in_its_folder_on_the_stream_and_says_when
         .open_on(
             11,
             "pterm:data",
-            floti_protocol::channel::to_payload(&PtermStreamOpen { id: opened.id }).unwrap(),
+            floti_protocol::channel::to_payload(&PtermStreamOpen {
+                id: opened.id,
+                follow: Some(TerminalFollow::default()),
+            })
+            .unwrap(),
         )
         .await;
+    // It is followed as a session is.
+    let (_, state) = client.next_state(11).await;
+    assert_eq!((state.cols, state.rows), (80, 24));
+    assert!(state.answers);
+    assert_eq!(
+        state.fill.map(|fill| fill.kind),
+        Some(TerminalFillKind::Whole)
+    );
     client
         .request::<PtermResize>(&PtermResizeRequest {
             id: opened.id,
@@ -1574,6 +1588,8 @@ async fn a_plain_terminal_runs_a_shell_in_its_folder_on_the_stream_and_says_when
         })
         .await
         .expect("the resize lands");
+    let (_, state) = client.next_state(11).await;
+    assert_eq!((state.cols, state.rows, state.fill), (120, 40, None));
     // `mkdir` does the same in every shell, and its mark has no encoding: a
     // redirect in Windows PowerShell writes UTF-16.
     client.type_into(11, b"mkdir floti-was-here\r").await;
@@ -2786,6 +2802,13 @@ async fn s10_a_client_that_falls_behind_skips_to_the_current_screen_while_the_se
     let mut watcher = TestClient::connect(&endpoint, TERMINAL).await;
     let mut slow = TestClient::connect(&endpoint, TERMINAL).await;
     slow.withhold_credit();
+    // As slow, and following the terminal.
+    let mut follower = TestClient::connect(&endpoint, TERMINAL).await;
+    follower.withhold_credit();
+    follower
+        .follow(SCREEN, session.id, TerminalFollow::default())
+        .await;
+    let (_, begun) = follower.next_state(SCREEN).await;
     // Each is attached before anything is typed: its screen comes first, and
     // a client attached after the echo would have it in that screen rather
     // than in its output, and not the same bytes as the others.
@@ -2861,6 +2884,25 @@ async fn s10_a_client_that_falls_behind_skips_to_the_current_screen_while_the_se
             .await;
     }
 
+    // The one that follows is told its terminal starts over, and is given it
+    // once.
+    follower.grant_withheld().await;
+    let (at, state, fill) = loop {
+        // It was told as well when the typist's terminal took over answering.
+        let (at, state) = follower.next_state(SCREEN).await;
+        if let Some(fill) = state.fill {
+            break (at, state, fill);
+        }
+    };
+    assert_eq!(fill.kind, TerminalFillKind::Whole);
+    assert_eq!(state.position.run, begun.position.run);
+    assert!(state.position.offset > begun.position.offset + 1024 * 1024);
+    let bytes = follower
+        .read_stream_until(SCREEN, |bytes| find(bytes, b"echo: after", at).is_some())
+        .await;
+    assert!(bytes[at..].starts_with(b"\x1bc"));
+    assert_eq!(count(&bytes[at..], b"\x1bc"), 1);
+
     // It skipped what it fell behind on; the other clients got every byte,
     // the same bytes.
     let typed = typist.stream_bytes(SCREEN);
@@ -2884,5 +2926,156 @@ async fn s10_a_client_that_falls_behind_skips_to_the_current_screen_while_the_se
         })
         .await
         .unwrap();
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// Has the session `typist` has open on `stream` print `lines` coloured lines,
+/// in pieces a client that reads keeps up with.
+async fn paint(typist: &mut TestClient, stream: u64, lines: u32) {
+    for from in (0..lines).step_by(1_000) {
+        let to = (from + 1_000).min(lines);
+        let had = typist.stream_bytes(stream).len();
+        typist
+            .type_into(stream, format!("/paint {from} {to}\r").as_bytes())
+            .await;
+        let done = format!("painted {to}");
+        while find(typist.stream_bytes(stream), done.as_bytes(), had).is_none() {
+            typist.read_more(stream).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_coloured_history_arrives_once_while_the_session_writes_on() {
+    const SCREEN: u64 = 1;
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
+    let mut typist = TestClient::connect(&endpoint, TERMINAL).await;
+    let session: SessionRecord = typist
+        .request::<SessionStart>(&start_request(&dirs.folder("a project")))
+        .await
+        .unwrap();
+    typist.attach(SCREEN, session.id).await;
+    paint(&mut typist, SCREEN, 10_000).await;
+
+    // A client on a slow link has had only its first credit's worth of the
+    // screen when the session writes more.
+    let mut slow = TestClient::connect(&endpoint, TERMINAL).await;
+    slow.withhold_credit();
+    slow.attach(SCREEN, session.id).await;
+    slow.read_stream_until(SCREEN, |bytes| bytes.len() >= 200 * 1024)
+        .await;
+    typist.type_into(SCREEN, b"meanwhile\r").await;
+    typist
+        .read_stream_until(SCREEN, |bytes| find(bytes, b"echo: meanwhile", 0).is_some())
+        .await;
+    slow.grant_withheld().await;
+    typist.type_into(SCREEN, b"after\r").await;
+    let bytes = slow
+        .read_stream_until(SCREEN, |bytes| find(bytes, b"echo: after", 0).is_some())
+        .await;
+    assert!(
+        bytes.len() > 1024 * 1024 + 256 * 1024,
+        "the screen is more than the host holds for a client: {} bytes",
+        bytes.len()
+    );
+    assert_eq!(count(&bytes, b"\x1bc"), 1, "the screen was begun once");
+    assert_eq!(count(&bytes, b"echo: meanwhile"), 1);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_follows_is_told_the_size_and_who_answers_and_takes_up_where_it_left() {
+    const SCREEN: u64 = 1;
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
+    let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
+    let session: SessionRecord = desk
+        .request::<SessionStart>(&start_request(&dirs.folder("a project")))
+        .await
+        .unwrap();
+    desk.attach(SCREEN, session.id).await;
+    paint(&mut desk, SCREEN, 200).await;
+
+    // The visible screen, then the history it left out.
+    let mut phone = TestClient::connect_phone(&endpoint, TERMINAL).await;
+    let screen_first = TerminalFollow {
+        from: None,
+        screen_first: true,
+    };
+    phone.follow(SCREEN, session.id, screen_first.clone()).await;
+    let (_, state) = phone.next_state(SCREEN).await;
+    let fill = state.fill.expect("a screen comes first");
+    assert_eq!(fill.kind, TerminalFillKind::Screen);
+    assert!(!state.answers, "the computer's terminal answers");
+    let history = phone.read_history(SCREEN).await;
+    let screen = &phone.stream_bytes(SCREEN)[..usize::try_from(fill.bytes).unwrap()];
+    assert!(find(screen, b"paint 00199", 0).is_some());
+    assert!(find(screen, b"paint 00000", 0).is_none());
+    assert!(find(&history, b"paint 00000", 0).is_some());
+    assert!(find(&history, b"paint 00199", 0).is_some());
+
+    // The computer changes the size, then goes.
+    desk.request::<SessionResize>(&SessionResizeRequest {
+        id: session.id,
+        cols: 100,
+        rows: 30,
+    })
+    .await
+    .unwrap();
+    let (_, state) = phone.next_state(SCREEN).await;
+    assert_eq!((state.cols, state.rows, state.fill), (100, 30, None));
+    desk.type_into(SCREEN, b"settled\r").await;
+    phone
+        .read_stream_until(SCREEN, |bytes| find(bytes, b"echo: settled", 0).is_some())
+        .await;
+    drop(desk);
+    let (at, state) = phone.next_state(SCREEN).await;
+    assert!(state.answers, "only the phone is left to answer");
+    assert_eq!((state.cols, state.rows, state.fill), (100, 30, None));
+
+    // Its connection ends, and the session writes on.
+    let left = TerminalPosition {
+        offset: state.position.offset + (phone.stream_bytes(SCREEN).len() - at) as u64,
+        run: state.position.run,
+    };
+    drop(phone);
+    let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
+    desk.attach(SCREEN, session.id).await;
+    desk.type_into(SCREEN, b"away\r").await;
+    desk.read_stream_until(SCREEN, |bytes| find(bytes, b"echo: away", 0).is_some())
+        .await;
+
+    let mut phone = TestClient::connect_phone(&endpoint, TERMINAL).await;
+    let from = |position: TerminalPosition| TerminalFollow {
+        from: Some(position),
+        ..screen_first.clone()
+    };
+    phone.follow(SCREEN, session.id, from(left.clone())).await;
+    let (_, state) = phone.next_state(SCREEN).await;
+    let fill = state.fill.expect("what it missed comes first");
+    assert_eq!(fill.kind, TerminalFillKind::Missed);
+    assert_eq!(state.position.offset, left.offset + fill.bytes);
+    let missed = phone
+        .read_stream_until(SCREEN, |bytes| bytes.len() as u64 >= fill.bytes)
+        .await;
+    assert!(find(&missed, b"echo: away", 0).is_some());
+    assert!(find(&missed, b"paint", 0).is_none(), "none of it again");
+
+    // A place in another run is nobody's here.
+    let elsewhere = TerminalPosition {
+        run: "another run".to_owned(),
+        ..left
+    };
+    phone.follow(2, session.id, from(elsewhere)).await;
+    let (_, state) = phone.next_state(2).await;
+    assert_eq!(
+        state.fill.map(|fill| fill.kind),
+        Some(TerminalFillKind::Screen)
+    );
     host.stop(HostStopReason::Stop).await;
 }

@@ -246,7 +246,11 @@ async fn fake_terminal(
         .open_on(
             stream,
             "pterm:data",
-            to_payload(&PtermStreamOpen { id: opened.id }).unwrap(),
+            to_payload(&PtermStreamOpen {
+                id: opened.id,
+                follow: None,
+            })
+            .unwrap(),
         )
         .await;
     opened.id

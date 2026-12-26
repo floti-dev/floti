@@ -27,6 +27,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use floti_protocol::BackendId;
+use floti_protocol::channels::sessions::TerminalFollow;
+use floti_protocol::message::{TerminalFillKind, TerminalPosition};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -37,6 +39,7 @@ use super::person::{holds_the_mouse, is_a_person_typing};
 use super::report::{BlockedKind, ProgramStatus, ReportState, ReportedStatus};
 use super::screen::{Screen, TermSize};
 use super::sizes::Sizes;
+use super::track::Track;
 use super::turn_signs::TurnSigns;
 use crate::agent::LaunchSpec;
 use crate::agent::launch_folder::{read_report, remove_launch_folder, write_report};
@@ -99,6 +102,9 @@ pub enum SessionOutput {
     Data(Arc<[u8]>),
     /// The session now has this size: a client typed at another size.
     Resized(TermSize),
+    /// From here on this client's terminal answers the program's queries, or
+    /// no longer does. Only a client that follows the session is told.
+    Answers(bool),
     /// The program exited. Nothing follows.
     Exited(SessionExit),
 }
@@ -121,6 +127,34 @@ pub struct Attachment {
     pub size: TermSize,
     /// Everything after the screen.
     pub output: UnboundedReceiver<SessionOutput>,
+    /// What a client that follows the session is told beside it.
+    pub view: Option<View>,
+}
+
+/// What a client that follows a session is told as it attaches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    /// Where the terminal is once the redraw is applied.
+    pub position: TerminalPosition,
+    /// What the redraw is.
+    pub fill: TerminalFillKind,
+    /// The whole redraw as of `position`, when the redraw is the visible
+    /// screen alone.
+    pub history: Option<Vec<u8>>,
+    /// Whether this client's terminal answers the program's queries.
+    pub answers: bool,
+}
+
+/// How a client attaches.
+#[derive(Debug, Clone, Default)]
+pub struct Attaching {
+    /// To watch only ([`Session::watch`]).
+    pub watching: bool,
+    /// It is a phone, which answers the program's queries only when told to,
+    /// and is told to only when no computer is attached to type.
+    pub phone: bool,
+    /// It follows the session, and from where.
+    pub follow: Option<TerminalFollow>,
 }
 
 /// A session to start.
@@ -315,6 +349,8 @@ impl SessionHost {
                 exit: None,
                 status: ProgramStatus::from_kept(status),
                 opening: None,
+                track: Track::new(),
+                attached: 0,
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
@@ -412,6 +448,8 @@ impl SessionHost {
                 exit: None,
                 status: ProgramStatus::default(),
                 opening: Some(Vec::new()),
+                track: Track::new(),
+                attached: 0,
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
@@ -522,6 +560,8 @@ impl SessionHost {
                 status: ProgramStatus::default(),
                 // The keeper answers a request that opens the output.
                 opening: None,
+                track: Track::new(),
+                attached: 0,
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
@@ -723,6 +763,10 @@ struct State {
     /// The output so far, until it is known whether it opens with a cursor
     /// position request ([`Session::opening_request`]).
     opening: Option<Vec<u8>>,
+    /// Where its output stands, for the clients that follow it.
+    track: Track,
+    /// Counts the clients attached, to tell which was first.
+    attached: u64,
 }
 
 struct Attached {
@@ -730,6 +774,45 @@ struct Attached {
     /// Attached to watch: its input and the size its terminal reports reach
     /// nothing. It may still ask for one ([`Session::take_size`]).
     watching: bool,
+    phone: bool,
+    /// How it follows the session, less where from.
+    follow: Option<TerminalFollow>,
+    /// Which to attach it was, of the clients attached now: one that turns
+    /// from watching to typing comes after those that type already.
+    order: u64,
+    /// Whether its terminal is the one that answers the program's queries.
+    answers: bool,
+}
+
+/// The one client whose terminal answers what the program asks of its
+/// terminal: two answers would be read as keys typed. Only one attached to
+/// type can answer. A computer comes before a phone, and the first attached
+/// before the others. A client that does not follow is never told, so a
+/// computer that does not is taken to answer by itself, as each does, and
+/// comes before all; a phone that does not answers nothing, and is passed over.
+fn answerer(clients: &BTreeMap<ClientId, Attached>) -> Option<ClientId> {
+    clients
+        .iter()
+        .filter(|(_, client)| !client.watching && (!client.phone || client.follow.is_some()))
+        .min_by_key(|(_, client)| (client.phone, client.follow.is_some(), client.order))
+        .map(|(id, _)| *id)
+}
+
+/// Settles which client answers, telling those that follow and find it
+/// changed, but for `attaching`, whose attachment says it.
+fn settle_answerer(clients: &mut BTreeMap<ClientId, Attached>, attaching: Option<ClientId>) {
+    let named = answerer(clients);
+    for (id, client) in clients {
+        let answers = named == Some(*id);
+        if client.answers != answers {
+            client.answers = answers;
+            if client.follow.is_some() && attaching != Some(*id) {
+                // One that has stopped listening is let go of by the next
+                // output.
+                let _ = client.output.send(SessionOutput::Answers(answers));
+            }
+        }
+    }
 }
 
 impl Session {
@@ -780,7 +863,7 @@ impl Session {
     /// does, and so does a terminal reporting its size before anyone has
     /// typed ([`Session::resize`]).
     pub fn attach(&self, client: ClientId, size: TermSize) -> Result<Attachment> {
-        self.attach_as(client, size, false)
+        self.attach_sized(client, size, Attaching::default())
     }
 
     /// Attaches `client` to watch only: it is sent the current screen and
@@ -790,26 +873,47 @@ impl Session {
     /// asks for does ([`Session::take_size`]). Attaching `client` any other
     /// way replaces this, as attaching again always does.
     pub fn watch(&self, client: ClientId) -> Result<Attachment> {
+        self.attach_as(
+            client,
+            Attaching {
+                watching: true,
+                ..Attaching::default()
+            },
+        )
+    }
+
+    /// Attaches `client` in the way `how` says, at the session's own size.
+    ///
+    /// One that follows is sent what it missed in place of the screen when it
+    /// says where it stood and that is all known, and otherwise the screen,
+    /// with its history after it when it asks for that.
+    pub fn attach_as(&self, client: ClientId, how: Attaching) -> Result<Attachment> {
         let size = self.size();
-        self.attach_as(client, size, true)
+        self.attach_sized(client, size, how)
     }
 
     /// Attaches `client` afresh the way it is attached now: a watcher stays
     /// one, anyone else is attached to type. For a stream that fell behind
     /// and is caught up.
     pub fn reattach(&self, client: ClientId) -> Result<Attachment> {
-        let (size, watching) = {
-            let state = lock(&self.state);
-            let watching = state
-                .clients
-                .get(&client)
-                .is_some_and(|attached| attached.watching);
-            (state.size, watching)
-        };
-        self.attach_as(client, size, watching)
+        let how = lock(&self.state)
+            .clients
+            .get(&client)
+            .map(|attached| Attaching {
+                watching: attached.watching,
+                phone: attached.phone,
+                follow: attached.follow.clone(),
+            })
+            .unwrap_or_default();
+        self.attach_as(client, how)
     }
 
-    fn attach_as(&self, client: ClientId, size: TermSize, watching: bool) -> Result<Attachment> {
+    fn attach_sized(&self, client: ClientId, size: TermSize, how: Attaching) -> Result<Attachment> {
+        let Attaching {
+            watching,
+            phone,
+            follow,
+        } = how;
         let mut state = lock(&self.state);
         if state.screen.is_none() {
             return Err(self.has_ended());
@@ -821,17 +925,63 @@ impl Session {
         } else {
             state.sizes.attach(client, size);
         }
-        let session_size = state.size;
+        let state = &mut *state;
         let Some(screen) = state.screen.as_mut() else {
             return Err(self.has_ended());
         };
-        let redraw = screen.redraw();
+        let missed = follow
+            .as_ref()
+            .and_then(|follow| follow.from.as_ref())
+            .and_then(|from| state.track.since(from));
+        let screen_first = follow.as_ref().is_some_and(|follow| follow.screen_first);
+        let (fill, redraw, history) = match missed {
+            Some(missed) => (TerminalFillKind::Missed, missed, None),
+            None => match screen_first.then(|| screen.redraw_screen()).flatten() {
+                Some(visible) => (TerminalFillKind::Screen, visible, Some(screen.redraw())),
+                None => (TerminalFillKind::Whole, screen.redraw(), None),
+            },
+        };
+        state.attached += 1;
+        let order = state
+            .clients
+            .get(&client)
+            .filter(|attached| attached.watching == watching)
+            .map_or(state.attached, |attached| attached.order);
         let (output, receiver) = unbounded_channel();
-        state.clients.insert(client, Attached { output, watching });
+        let follows = follow.is_some();
+        state.clients.insert(
+            client,
+            Attached {
+                output,
+                watching,
+                phone,
+                // Where it stood is said once, as it attaches.
+                follow: follow.map(|follow| TerminalFollow {
+                    from: None,
+                    ..follow
+                }),
+                order,
+                answers: false,
+            },
+        );
+        settle_answerer(&mut state.clients, Some(client));
+        let view = follows.then(|| {
+            state.track.keep();
+            View {
+                position: state.track.position(),
+                fill,
+                history,
+                answers: state
+                    .clients
+                    .get(&client)
+                    .is_some_and(|attached| attached.answers),
+            }
+        });
         Ok(Attachment {
             redraw,
-            size: session_size,
+            size: state.size,
             output: receiver,
+            view,
         })
     }
 
@@ -845,6 +995,7 @@ impl Session {
     pub fn detach(&self, client: ClientId) {
         let mut state = lock(&self.state);
         state.clients.remove(&client);
+        settle_answerer(&mut state.clients, None);
         state.sizes.detach(client);
         self.settle_size_or_log(&mut state);
     }
@@ -854,6 +1005,7 @@ impl Session {
     pub fn client_left(&self, client: ClientId) {
         let mut state = lock(&self.state);
         state.clients.remove(&client);
+        settle_answerer(&mut state.clients, None);
         state.sizes.leave(client);
         self.settle_size_or_log(&mut state);
     }
@@ -907,7 +1059,9 @@ impl Session {
 
     /// Sends the keys `client` typed to the program, first giving the
     /// session that client's size. What its terminal answers the program with
-    /// by itself leaves a size another client asked for as it is.
+    /// by itself leaves a size another client asked for as it is, and a
+    /// phone's takes no size at all: looking at a session on a phone never
+    /// resizes it.
     pub fn input(&self, client: ClientId, bytes: &[u8]) -> Result<()> {
         let person = is_a_person_typing(bytes);
         if person {
@@ -918,14 +1072,16 @@ impl Session {
             if state.exit.is_some() {
                 return Err(self.has_ended());
             }
-            if state
+            let (watching, phone) = state
                 .clients
                 .get(&client)
-                .is_some_and(|attached| attached.watching)
-            {
+                .map_or((false, false), |attached| {
+                    (attached.watching, attached.phone)
+                });
+            if watching {
                 return Ok(());
             }
-            if state.sizes.typed(client, person) {
+            if (person || !phone) && state.sizes.typed(client, person) {
                 self.settle_size(&mut state)?;
             }
         }
@@ -1397,9 +1553,10 @@ fn word_of(status: &ReportedStatus) -> (ReportState, Option<BlockedKind>) {
     (status.report.state, status.report.kind)
 }
 
-/// Sends `output` to every attached client, letting go of any that has
-/// stopped listening.
+/// Sends `output` to every attached client and moves the terminal's position
+/// past it, letting go of any client that has stopped listening.
 fn broadcast(state: &mut State, output: SessionOutput) {
+    state.track.pass(&output);
     state
         .clients
         .retain(|_, attached| attached.output.send(output.clone()).is_ok());

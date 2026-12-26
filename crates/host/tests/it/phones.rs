@@ -362,7 +362,11 @@ async fn a_plain_terminal_may_run_floti_phone() {
         .await
         .unwrap();
     assert_eq!(opened.problem, None);
-    let stream = to_payload(&PtermStreamOpen { id: opened.id }).unwrap();
+    let stream = to_payload(&PtermStreamOpen {
+        id: opened.id,
+        follow: None,
+    })
+    .unwrap();
     client.open_on(11, "pterm:data", stream).await;
     client.type_into(11, b"floti phone remove nobody\r").await;
     client

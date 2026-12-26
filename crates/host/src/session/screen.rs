@@ -161,6 +161,14 @@ impl Screen {
         bytes
     }
 
+    /// [`Self::redraw`] without the scrollback, for a client that draws the
+    /// visible screen first; `None` when there is no scrollback to leave out.
+    pub fn redraw_screen(&mut self) -> Option<Vec<u8>> {
+        let mut bytes = redraw::redraw_screen(&mut self.term)?;
+        bytes.extend_from_slice(self.boundary.unfinished());
+        Some(bytes)
+    }
+
     #[cfg(test)]
     pub(crate) fn term(&self) -> &Term<VoidListener> {
         &self.term

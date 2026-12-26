@@ -81,9 +81,9 @@ use floti_protocol::noise::{
     KeyPair, NoiseError, Opener, PublicKey, Responder, ResponderStep, Sealer, Transport,
 };
 use floti_protocol::{
-    CapabilitySet, ClientChannels, CreditReceiver, DEFAULT_INITIAL_CREDIT, FrameDecoder,
-    HostIdentity, Message, Outbox, Payload, ProtocolError, ProtocolVersion, UpdateSide,
-    encode_frame,
+    CapabilitySet, ClientChannels, CreditReceiver, CreditSender, DEFAULT_INITIAL_CREDIT,
+    FrameDecoder, HostIdentity, Message, Outbox, Payload, ProtocolError, ProtocolVersion,
+    UpdateSide, encode_frame,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -92,7 +92,7 @@ use tokio::task::JoinSet;
 use super::attached::{Attached, Attachment};
 use super::events::{Publication, Start};
 use super::features::{
-    BlockingRoutes, Caller, Earlier, Features, InFlight, StreamAttachment, StreamOpening,
+    BlockingRoutes, Caller, Earlier, Features, InFlight, StreamAttachment, StreamOpening, Viewer,
 };
 use super::hosted::Hosted;
 use super::stopper::ReservedStop;
@@ -370,6 +370,7 @@ pub(crate) async fn serve(
         decoder: FrameDecoder::new(),
         client,
         protocol: identity.protocol,
+        phone: false,
         device,
         away,
         features: context.features,
@@ -814,6 +815,8 @@ struct Connection {
     /// The protocol version its `hello` agreed: answers leave out what that
     /// version cannot read.
     protocol: ProtocolVersion,
+    /// Whether its `hello` said it is a phone.
+    phone: bool,
     /// The key its device proved.
     device: PublicKey,
     /// Whether it reached the host from another computer.
@@ -979,6 +982,7 @@ impl Connection {
                 return None;
             }
         };
+        self.phone = hello.client.kind == ClientKind::Phone;
         let (mut answer, capabilities) = identity.answer(&hello);
         if let Message::Welcome(welcome) = &mut answer {
             welcome.away = self.away;
@@ -1354,10 +1358,14 @@ impl Connection {
         self.close_stream(open.stream, None, false);
         let stream = open.stream;
         let features = Arc::clone(&self.features);
-        let Some(opening) = features
-            .streams()
-            .open(decl.name(), self.client, &open.params)
-        else {
+        let Some(opening) = features.streams().open(
+            decl.name(),
+            Viewer {
+                client: self.client,
+                phone: self.phone,
+            },
+            &open.params,
+        ) else {
             return self.outbox.push(refuse(format!(
                 "This host does not serve `{}`.",
                 decl.name()
@@ -1413,8 +1421,12 @@ impl Connection {
     ) {
         self.outbox.open_stream(stream, DEFAULT_INITIAL_CREDIT);
         let carried = match attachment {
-            StreamAttachment::Terminal(terminal) => {
-                let _ = self.outbox.write(stream, &terminal.redraw);
+            StreamAttachment::Terminal(mut terminal) => {
+                let shown = self
+                    .outbox
+                    .sender(stream)
+                    .ok()
+                    .and_then(|sender| streams::begin(sender, &mut terminal.attachment));
                 if !sent.is_empty() {
                     let _ = terminal.session.input(self.client, &sent);
                     let credit = input.grant(sent.len() as u64);
@@ -1422,8 +1434,14 @@ impl Connection {
                 }
                 Carried::Terminal {
                     session: terminal.session,
-                    forward: streams::forward_output(stream, token, terminal.output, feed.clone()),
+                    forward: streams::forward_output(
+                        stream,
+                        token,
+                        terminal.attachment.output,
+                        feed.clone(),
+                    ),
                     behind: false,
+                    shown,
                 }
             }
             StreamAttachment::Socket(socket) => {
@@ -1514,7 +1532,9 @@ impl Connection {
     }
 
     /// Catches a terminal stream that fell behind up: it is attached afresh
-    /// and sent a reset and the session's current screen, then streams on.
+    /// and sent a reset and the session's current screen, then streams on. A
+    /// client that follows it is told so with the screen, whose first byte is
+    /// a reset already.
     fn catch_up(&mut self, stream: u64, feed: &mpsc::UnboundedSender<Feed>) {
         let token = self.next_token();
         let client = self.client;
@@ -1525,6 +1545,7 @@ impl Connection {
             session,
             forward,
             behind,
+            shown,
         } = &mut open.carried
         else {
             return;
@@ -1532,14 +1553,18 @@ impl Connection {
         // Attaching again replaces the attachment it fell behind on, whose
         // output stops with it. A watcher stays one.
         match session.reattach(client) {
-            Ok(attachment) => {
+            Ok(mut attachment) => {
                 forward.abort();
+                if let Ok(sender) = self.outbox.sender(stream) {
+                    sender.discard();
+                    if attachment.view.is_none() {
+                        sender.write_fill(RESET);
+                    }
+                    *shown = streams::begin(sender, &mut attachment);
+                }
                 *forward = streams::forward_output(stream, token, attachment.output, feed.clone());
                 *behind = false;
                 open.token = token;
-                let _ = self.outbox.discard(stream);
-                let _ = self.outbox.write(stream, RESET);
-                let _ = self.outbox.write(stream, &attachment.redraw);
             }
             // The session has ended since: the stream closes as an ended
             // session's does.
@@ -1604,30 +1629,36 @@ impl Connection {
 
     fn session_output(&mut self, stream: u64, output: SessionOutput) {
         let Some(OpenStream {
-            carried: Carried::Terminal { behind, .. },
+            carried: Carried::Terminal { behind, shown, .. },
             ..
         }) = self.streams.get_mut(&stream)
         else {
             return;
         };
+        let Ok(sender) = self.outbox.sender(stream) else {
+            return;
+        };
         match output {
             // A client that fell behind is sent nothing until it has caught
             // up: the screen it is then sent already holds this.
-            SessionOutput::Data(_) if *behind => {}
-            SessionOutput::Data(bytes) => {
-                let _ = self.outbox.write(stream, &bytes);
-                if self
-                    .outbox
-                    .stream(stream)
-                    .is_some_and(|sender| sender.held() > BEHIND_LIMIT)
-                {
-                    let _ = self.outbox.discard(stream);
+            SessionOutput::Data(_) | SessionOutput::Resized(_) | SessionOutput::Answers(_)
+                if *behind => {}
+            SessionOutput::Data(ref bytes) => {
+                if let Some(shown) = shown {
+                    shown.pass(stream, &output);
+                }
+                sender.write(bytes);
+                if sender.behind_by() > BEHIND_LIMIT {
+                    sender.discard();
                     *behind = true;
                 }
             }
-            // The protocol has no message for a size change yet; the client
-            // that typed set it and already knows.
-            SessionOutput::Resized(_) => {}
+            // Said only to a client that follows the terminal.
+            SessionOutput::Resized(_) | SessionOutput::Answers(_) => {
+                if let Some(state) = shown.as_mut().and_then(|shown| shown.pass(stream, &output)) {
+                    sender.write_state(state);
+                }
+            }
             // Closed once the output before it has gone; the exit code
             // travels on `session:exit`.
             SessionOutput::Exited(_) => {
@@ -1678,7 +1709,7 @@ impl Connection {
                 .filter(|stream| {
                     self.outbox
                         .stream(*stream)
-                        .is_none_or(|sender| sender.held() == 0)
+                        .is_none_or(CreditSender::is_empty)
                 })
                 .collect();
             if drained.is_empty() {

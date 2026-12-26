@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 22 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 23 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2746,7 +2746,7 @@ export type LocateBackendRequest = { backend: BackendId, path: string, };
 
 export type McpScope = "local" | "user" | "project";
 
-export type Message = { "type": "hello" } & Hello | { "type": "welcome" } & Welcome | { "type": "refused" } & Refused | { "type": "request" } & Request | { "type": "response" } & Response | { "type": "error" } & ErrorReply | { "type": "subscribe" } & Subscribe | { "type": "unsubscribe" } & Unsubscribe | { "type": "subscriptionError" } & SubscriptionError | { "type": "snapshot" } & Snapshot | { "type": "event" } & Event | { "type": "streamOpen" } & StreamOpen | { "type": "streamData" } & StreamData | { "type": "streamCredit" } & StreamCredit | { "type": "streamClose" } & StreamClose | { "type": "restartAsk" } & RestartAsk | { "type": "restart" } & Restart | { "type": "restartState" } & RestartState;
+export type Message = { "type": "hello" } & Hello | { "type": "welcome" } & Welcome | { "type": "refused" } & Refused | { "type": "request" } & Request | { "type": "response" } & Response | { "type": "error" } & ErrorReply | { "type": "subscribe" } & Subscribe | { "type": "unsubscribe" } & Unsubscribe | { "type": "subscriptionError" } & SubscriptionError | { "type": "snapshot" } & Snapshot | { "type": "event" } & Event | { "type": "streamOpen" } & StreamOpen | { "type": "streamData" } & StreamData | { "type": "streamCredit" } & StreamCredit | { "type": "streamClose" } & StreamClose | { "type": "restartAsk" } & RestartAsk | { "type": "restart" } & Restart | { "type": "restartState" } & RestartState | { "type": "terminalState" } & TerminalState | { "type": "terminalHistory" } & TerminalHistory;
 
 /**
  * Why a queued message waits.
@@ -3596,7 +3596,13 @@ export type PtermResizeRequest = { id: number, cols: number, rows: number, };
 /**
  * Which plain terminal a `pterm:data` stream carries.
  */
-export type PtermStreamOpen = { id: number, };
+export type PtermStreamOpen = { id: number, 
+/**
+ * Tells the client of the terminal's size and place as they change, and
+ * may take up from where it was (protocol 4.23). Absent, the stream is a
+ * redraw and then output, with nothing told.
+ */
+follow?: TerminalFollow, };
 
 /**
  * A phone's address at its push service. Whoever has it can send the phone
@@ -4512,7 +4518,13 @@ export type SessionStreamOpen = { id: number,
  * current screen and its live output. Absent reads false, as it does
  * from a client before protocol 2.1.
  */
-watch?: boolean, };
+watch?: boolean, 
+/**
+ * Tells the client of the terminal's size and place as they change, and
+ * may take up from where it was (protocol 4.23). Absent, the stream is a
+ * redraw and then output, with nothing told.
+ */
+follow?: TerminalFollow, };
 
 export type SessionTakeSizeRequest = { hostSessionId: number, cols: number, rows: number, };
 
@@ -4912,6 +4924,88 @@ template: string | null,
  * What went wrong, as sentences.
  */
 problems: Array<string>, };
+
+/**
+ * The next `bytes` bytes of a followed stream, which bring the client's
+ * terminal to where the program's is. A fill ends whatever an earlier one
+ * began, its history included.
+ */
+export type TerminalFill = { kind: TerminalFillKind, bytes: number, };
+
+export type TerminalFillKind = "whole" | "screen" | "missed";
+
+/**
+ * How a client follows a session's or plain terminal's stream: it is sent a
+ * `terminalState` first, and again whenever the size changes or which client
+ * answers the program does (protocol 4.23). A host before it ignores this,
+ * and sends no `terminalState`.
+ */
+export type TerminalFollow = { 
+/**
+ * Where the terminal the client kept stands. The host sends only what it
+ * missed when it holds all of it and the size has not changed since, and
+ * a full redraw otherwise. Left out by a client whose terminal is not
+ * whole: a fill or a history cut short, or another size than the last
+ * one told.
+ */
+from?: TerminalPosition, 
+/**
+ * Sends the visible screen before the history, where there is a full
+ * redraw to send. Absent reads false.
+ */
+screenFirst?: boolean, };
+
+/**
+ * A piece of what draws a followed terminal whole, as it was at the `screen`
+ * fill before it: it comes between the live output, and counts against the
+ * stream's credit as `streamData` does. Drawn in a second terminal of that
+ * fill's size, with everything the stream brought after the fill applied to
+ * it, it takes the place of the first.
+ */
+export type TerminalHistory = { stream: number, data: Uint8Array, 
+/**
+ * Whether this is the last piece.
+ */
+last: boolean, };
+
+/**
+ * A place in a terminal's output, for a client that follows it (protocol
+ * 4.23): what `follow.from` takes the stream up from.
+ */
+export type TerminalPosition = { 
+/**
+ * Names one host process's hold of the terminal. It means nothing else,
+ * and is another after the host restarts.
+ */
+run: string, 
+/**
+ * How much the program had written there, in bytes. A size change moves
+ * it as well, so a client takes the offset each `terminalState` gives and
+ * adds only the bytes it has applied since.
+ */
+offset: number, };
+
+/**
+ * Where a followed terminal stands, sent in order with its stream's data: it
+ * holds for the bytes after it. Sent first on the stream, whenever the
+ * terminal's size or `answers` changes, and when a client that fell behind is
+ * caught up. Only a stream opened with `follow` has any (protocol 4.23).
+ */
+export type TerminalState = { stream: number, 
+/**
+ * Where the terminal is now, or once `fill` has been applied.
+ */
+position: TerminalPosition, cols: number, rows: number, 
+/**
+ * Whether this client's terminal is the one that answers what the program
+ * asks of its terminal (its cursor, its colours, what it is). Only what
+ * comes live is to be answered, never what a fill or a history holds.
+ */
+answers: boolean, 
+/**
+ * What the next bytes are when they are not the program's next output.
+ */
+fill?: TerminalFill, };
 
 /**
  * The versions of a backend this host was tested against, inclusive.

@@ -18,7 +18,9 @@ use crate::channels::common::{
     ChildReport, EndedBy, LaunchedAs, SessionNotifyLevel, SessionStatus,
 };
 use crate::frame::{FrameDecoder, encode_frame};
-use crate::message::{Event, Message, Request, Response, Snapshot, StreamData, StreamOpen};
+use crate::message::{
+    Event, Message, Request, Response, Snapshot, StreamData, StreamOpen, TerminalPosition,
+};
 
 const EVENT: ChannelKind = ChannelKind::Event { snapshot: false };
 const STATE: ChannelKind = ChannelKind::Event { snapshot: true };
@@ -441,12 +443,23 @@ fn a_sessions_and_a_plain_terminals_input_and_output_travel_as_byte_streams() {
     stream::<SessionTerminal>(SessionStreamOpen {
         id: 12,
         watch: false,
+        follow: None,
     });
     stream::<SessionTerminal>(SessionStreamOpen {
         id: 12,
         watch: true,
+        follow: Some(TerminalFollow {
+            from: Some(TerminalPosition {
+                run: "0123456789abcdef".to_owned(),
+                offset: 70_000,
+            }),
+            screen_first: true,
+        }),
     });
-    stream::<PtermTerminal>(PtermStreamOpen { id: 3 });
+    stream::<PtermTerminal>(PtermStreamOpen {
+        id: 3,
+        follow: Some(TerminalFollow::default()),
+    });
     stream::<SessionPortForward>(SessionPortOpen { id: 12, port: 5173 });
 
     // Output with invalid UTF-8 and a split escape sequence, then a keystroke

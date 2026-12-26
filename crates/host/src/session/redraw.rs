@@ -26,18 +26,33 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, CursorStyle, NamedColor,
 /// borrowed mutably only to reach the primary screen behind the alternate
 /// one.
 pub(super) fn redraw<T: EventListener>(term: &mut Term<T>) -> Vec<u8> {
+    draw(term, true)
+}
+
+/// The bytes that draw `term` again without the scrollback of its primary
+/// screen, or `None` when it has none and [`redraw`] is that already.
+pub(super) fn redraw_screen<T: EventListener>(term: &mut Term<T>) -> Option<Vec<u8>> {
+    let scrolled = if term.mode().contains(TermMode::ALT_SCREEN) {
+        primary_grid(term).history_size()
+    } else {
+        term.grid().history_size()
+    };
+    (scrolled > 0).then(|| draw(term, false))
+}
+
+fn draw<T: EventListener>(term: &mut Term<T>, with_history: bool) -> Vec<u8> {
     let mut out = Writer::default();
     out.raw(b"\x1bc");
     out.palette(term.colors());
     if term.mode().contains(TermMode::ALT_SCREEN) {
         let primary = primary_grid(term);
-        out.grid(&primary, true);
+        out.grid(&primary, with_history);
         out.cursor(&primary);
         // The alternate screen starts with the primary one's cursor.
         out.raw(b"\x1b[?1049h\x1b[H");
         out.grid(term.grid(), false);
     } else {
-        out.grid(term.grid(), true);
+        out.grid(term.grid(), with_history);
     }
     out.modes(*term.mode());
     out.cursor_style(term.cursor_style());

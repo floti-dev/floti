@@ -455,6 +455,7 @@ async fn list_attach_and_type(bridge: &mut Bridge, project: &Path) -> SessionRec
         params: to_payload(&SessionStreamOpen {
             id: session.id,
             watch: false,
+            follow: None,
         })
         .unwrap(),
     }));
@@ -1929,7 +1930,12 @@ impl Bridge {
         self.send(&Message::StreamOpen(StreamOpen {
             stream,
             channel: SessionTerminal::NAME.to_owned(),
-            params: to_payload(&SessionStreamOpen { id, watch: false }).unwrap(),
+            params: to_payload(&SessionStreamOpen {
+                id,
+                watch: false,
+                follow: None,
+            })
+            .unwrap(),
         }));
         self.read_stream_until(stream, shows).await
     }

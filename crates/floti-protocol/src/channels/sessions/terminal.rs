@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::channel::Catalogue;
+use crate::message::TerminalPosition;
 
 pub(super) fn declare(catalogue: &mut Catalogue) {
     catalogue
@@ -133,6 +134,34 @@ pub struct PtermExited {
 pub struct PtermStreamOpen {
     #[ts(type = "number")]
     pub id: u64,
+    /// Tells the client of the terminal's size and place as they change, and
+    /// may take up from where it was (protocol 4.23). Absent, the stream is a
+    /// redraw and then output, with nothing told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub follow: Option<TerminalFollow>,
+}
+
+/// How a client follows a session's or plain terminal's stream: it is sent a
+/// `terminalState` first, and again whenever the size changes or which client
+/// answers the program does (protocol 4.23). A host before it ignores this,
+/// and sends no `terminalState`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalFollow {
+    /// Where the terminal the client kept stands. The host sends only what it
+    /// missed when it holds all of it and the size has not changed since, and
+    /// a full redraw otherwise. Left out by a client whose terminal is not
+    /// whole: a fill or a history cut short, or another size than the last
+    /// one told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from: Option<TerminalPosition>,
+    /// Sends the visible screen before the history, where there is a full
+    /// redraw to send. Absent reads false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub screen_first: bool,
 }
 
 /// A shell found on the host's machine.
