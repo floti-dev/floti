@@ -11,6 +11,7 @@ use jni::refs::Global;
 use jni::sys::{jdouble, jint, jlong};
 use jni::{Env, EnvUnowned, JavaVM, jni_mangle, jni_sig, jni_str};
 
+use super::frame::Look;
 use super::held::TerminalKey;
 use super::view::{View, kind_of};
 
@@ -168,6 +169,27 @@ pub fn leave<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>, view: 
         if let Some(view) = unsafe { (view as *const View).as_ref() } {
             view.terminal().leave();
         }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Says what nobody coloured looks like, as `floti_terminal_look` does.
+#[jni_mangle("dev.floti.terminal.Core")]
+pub fn look<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ground: jint,
+    text: jint,
+    cursor: jint,
+) {
+    env.with_env(|_env| -> JniResult<()> {
+        Look {
+            ground: ground.cast_unsigned(),
+            text: text.cast_unsigned(),
+            cursor: cursor.cast_unsigned(),
+        }
+        .wear();
         Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>();

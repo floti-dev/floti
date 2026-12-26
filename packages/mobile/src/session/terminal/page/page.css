@@ -1,4 +1,4 @@
-html, body { margin: 0; height: 100%; overflow: hidden; background: #11121a; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
 #view, #touch { position: fixed; inset: 0; overflow: hidden; }
 #sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 /* Over the terminal, which is never touched: xterm would take the keyboard. */

@@ -21,6 +21,7 @@ import { Attached } from '../../pictures/Attached'
 import { calledOf } from '../../hosts/home'
 import type { HostRuntime, HostSession } from '../../runtime/types'
 import { control, makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
+import { Agents } from '../AgentsLine'
 import { clock } from '../clock'
 import { Answering, stateOf } from './answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from './commands'
@@ -91,8 +92,8 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
   }
   return (
     <OnSheet value={true}>
-      {/* What stands over the message box for the whole session goes in the sheet before the column. */}
       <View style={styles.sheet}>
+        <Agents host={host} sessionId={sessionId} />
         <View style={styles.column}>
           {!onClose && live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
           {card && (

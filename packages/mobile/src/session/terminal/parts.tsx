@@ -2,10 +2,7 @@ import { useEffect, useState } from 'react'
 import { AppState, StyleSheet, View } from 'react-native'
 import { Text } from '../../components/Text'
 import { fitToPhone } from '../../native/storage'
-import { makeStyles, space } from '../../theme'
-
-/** The terminal's ground is its own in every theme (DESIGN.md, "Foreign-ground islands"). */
-export const GROUND = '#11121a'
+import { makeStyles, radius, space } from '../../theme'
 
 let fit: Promise<boolean> | null = null
 
@@ -65,11 +62,11 @@ const useStyles = makeStyles(({ colors }) => ({
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: 0,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    backgroundColor: colors.surfaceRaised,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderStrong
+    // On under the corners of the sheet at the foot.
+    bottom: -radius.sheet,
+    paddingHorizontal: space.xl,
+    paddingTop: space.md,
+    paddingBottom: space.md + radius.sheet,
+    backgroundColor: colors.bg
   }
 }))

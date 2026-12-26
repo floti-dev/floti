@@ -1,20 +1,22 @@
+import type { IconName } from '../../components/glyphs'
+
 /** The keys under the terminal, those that answer a prompt first. */
 export const KEYS = [
   { id: '1', label: '1', name: '1' },
   { id: '2', label: '2', name: '2' },
   { id: '3', label: '3', name: '3' },
-  { id: 'enter', label: '⏎', name: 'Enter' },
-  { id: 'up', label: '↑', name: 'Up' },
-  { id: 'down', label: '↓', name: 'Down' },
+  { id: 'enter', label: '⏎', icon: 'enter', name: 'Enter' },
+  { id: 'up', label: '↑', icon: 'up', name: 'Up' },
+  { id: 'down', label: '↓', icon: 'down', name: 'Down' },
   { id: 'escape', label: 'esc', name: 'Escape' },
   { id: 'y', label: 'y', name: 'Y' },
   { id: 'n', label: 'n', name: 'N' },
   { id: 'tab', label: 'tab', name: 'Tab' },
-  { id: 'backtab', label: 'shift tab', name: 'Shift Tab' },
-  { id: 'left', label: '←', name: 'Left' },
-  { id: 'right', label: '→', name: 'Right' },
+  { id: 'backtab', label: 'shift tab', icon: 'backtab', name: 'Shift Tab' },
+  { id: 'left', label: '←', icon: 'left', name: 'Left' },
+  { id: 'right', label: '→', icon: 'right', name: 'Right' },
   { id: 'interrupt', label: '^C', name: 'Control C' }
-] as const
+] as const satisfies readonly { id: string; label: string; icon?: IconName; name: string }[]
 
 export type KeyId = (typeof KEYS)[number]['id']
 

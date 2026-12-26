@@ -14,6 +14,8 @@ class TerminalModule : Module() {
       Unit
     }.runOnQueue(Queues.MAIN)
 
+    Function("wear") { ground: Int, text: Int, cursor: Int -> Core.look(ground, text, cursor) }
+
     View(TerminalView::class) {
       Events("onRoom", "onTextSize", "onTyped", "onPaste", "onWheel")
 

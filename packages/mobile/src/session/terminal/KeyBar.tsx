@@ -1,29 +1,43 @@
-import { useEffect, useRef, useState } from 'react'
-import { type GestureResponderEvent, Pressable, ScrollView, View } from 'react-native'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type GestureResponderEvent, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { tick } from '../../../modules/terminal/src'
-import { Icon, type IconName } from '../../components/Icon'
-import { Text } from '../../components/Text'
+import { Icon } from '../../components/Icon'
 import { useStore } from '../../hosts'
 import { useAppNavigation } from '../../navigation/types'
-import { makeStyles, radius, space, TOUCH } from '../../theme'
+import { control, makeStyles, radius, space, type Tone } from '../../theme'
 import { clock } from '../clock'
-import { ANSWERS, type BarKey, heldBy, keysOf } from './bar'
+import { ANSWERS, type BarKey, heldBy, keysOf, pagesOf } from './bar'
+import { KeyFace } from './KeyFace'
 import type { Modifiers } from './modifiers'
 import { type Direction, Stick } from './stick'
 import type { Stroke } from './strokes'
 import { barKeys } from './typing'
 
-const GAP = 6
+/** Over the first row. */
+const TOP = 6
+/** How high the row of dots is, and nothing where there is one page. */
+const DOTS = 14
 
-/** How high the bar is, over what the phone keeps for itself at its foot. */
-export const BAR_HEIGHT = 2 * TOUCH + 3 * GAP + 1
+/** The keys of a full row. */
+const COLUMNS = 8
+/** Those of the user's own that are in sight at once. */
+const PAGE = 6
+
+/** How high the keys are, with these of the user's own. */
+export const barHeight = (own: readonly string[]) =>
+  TOP + 2 * control.key.touch + (pagesOf(keysWith(own), PAGE).length > 1 ? DOTS : 0)
+
+/** What opens the page they are arranged on comes after the last of them. */
+const ARRANGE = { id: 'arrange', label: '', icon: 'arrange', name: 'Arrange keys', does: 'arrange' } as const satisfies BarKey
+const keysWith = (own: readonly string[]): readonly BarKey[] => [...keysOf(own), ARRANGE]
 
 interface KeyBarProps {
   /** Whether the session can be typed into now. */
   live: boolean
   modifiers: Modifiers
+  /** Whether something of the sheet stands over them. */
+  under: boolean
   onStroke: (stroke: Stroke) => void
   onPaste: () => void
   /** Opens the message box, where the session takes messages. */
@@ -31,41 +45,100 @@ interface KeyBarProps {
 }
 
 /** The keys a terminal needs that a phone's keyboard has not: those that answer a prompt, and the user's own under them. */
-export function KeyBar({ live, modifiers, onStroke, onPaste, onMessage }: KeyBarProps) {
+export function KeyBar({ live, modifiers, under, onStroke, onPaste, onMessage }: KeyBarProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const { bottom } = useSafeAreaInsets()
   const own = useStore(barKeys)
   const standings = useStore(modifiers.standings)
   useEffect(() => modifiers.keep(heldBy(own)), [modifiers, own])
   const press = ({ does }: BarKey) => {
     if (does === 'paste') onPaste()
+    else if (does === 'arrange') navigation.navigate('TerminalKeys')
+    else if (does === 'message') onMessage?.()
     else if ('holds' in does) modifiers.tap(does.holds)
     else onStroke(does)
   }
-  const drawn = (key: BarKey, fills = false) => {
+  const drawn = (key: BarKey) => {
     const standing = typeof key.does === 'object' && 'holds' in key.does ? standings[key.does.holds] : null
     return (
-      <Key key={key.id} of={key} fills={fills} live={live} held={standing !== null && standing !== 'off'} locked={standing === 'locked'} onPress={press} />
+      <Key
+        key={key.id}
+        of={key}
+        // Its page is the app's own, and opens whatever the session does.
+        live={live || key.does === 'arrange'}
+        held={standing !== null && standing !== 'off'}
+        locked={standing === 'locked'}
+        onPress={press}
+      />
     )
   }
   return (
-    <View style={[styles.bar, { paddingBottom: bottom + GAP }]}>
-      <View style={styles.row}>{ANSWERS.map((key) => drawn(key, true))}</View>
+    <View style={styles.bar}>
+      {under && <View style={styles.edge} />}
       <View style={styles.row}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="always"
-          style={styles.own}
-          contentContainerStyle={styles.keys}
-        >
-          {keysOf(own).map((key) => drawn(key))}
-          <IconKey icon="gear" label="Arrange keys" onPress={() => navigation.navigate('TerminalKeys')} />
-        </ScrollView>
-        <Arrows live={live} onStep={(key) => onStroke({ key })} />
-        {onMessage && <IconKey icon="pencil" label="Write a message" live={live} onPress={onMessage} />}
+        {ANSWERS.map((key) => (
+          <View key={key.id} style={key.id === 'enter' ? styles.double : styles.single}>
+            {/* Between the numbers, the letters and esc. */}
+            {(key.id === 'y' || key.id === 'escape') && <View style={styles.between} />}
+            {drawn(key)}
+          </View>
+        ))}
       </View>
+      <View style={styles.row}>
+        <Pages keys={keysWith(own)} draw={drawn} wide={onMessage ? PAGE : COLUMNS - 1} />
+        <Arrows live={live} onStep={(key) => onStroke({ key })} />
+        {onMessage && drawn(MESSAGE)}
+      </View>
+    </View>
+  )
+}
+
+const MESSAGE: BarKey = { id: 'message', label: '', icon: 'pencil', name: 'Write a message', does: 'message' }
+
+interface PagesProps {
+  keys: readonly BarKey[]
+  draw: (key: BarKey) => ReactNode
+  /** How many of the row's columns they have. */
+  wide: number
+}
+
+/** The user's own keys, a page at a time, with a dot for each page where there are several. */
+function Pages({ keys, draw, wide }: PagesProps) {
+  const styles = useStyles()
+  const { width: screen } = useWindowDimensions()
+  const [measured, setMeasured] = useState<number | null>(null)
+  const [at, setAt] = useState(0)
+  const width = measured ?? ((screen - 2 * space.sm) * wide) / COLUMNS
+  const pages = pagesOf(keys, PAGE)
+  const last = pages.length - 1
+  return (
+    <View style={{ flex: wide }}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        overScrollMode="never"
+        keyboardShouldPersistTaps="always"
+        scrollEventThrottle={32}
+        onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}
+        onScroll={({ nativeEvent }) => setAt(Math.round(nativeEvent.contentOffset.x / width))}
+      >
+        {pages.map((page, index) => (
+          <View key={index} style={[styles.page, { width }]}>
+            {page.map(draw)}
+            {/* The last page's keys are no wider for being few. */}
+            {page.length < PAGE && <View style={{ flex: PAGE - page.length }} />}
+          </View>
+        ))}
+      </ScrollView>
+      {last > 0 && (
+        // In the middle of the whole row, and not of the pages.
+        <View style={[styles.dots, { width: screen }]} pointerEvents="none">
+          {pages.map((_, index) => (
+            <View key={index} style={[styles.dot, index === Math.min(at, last) && styles.here]} />
+          ))}
+        </View>
+      )}
     </View>
   )
 }
@@ -76,15 +149,13 @@ const REPEATS_MS = 55
 
 interface KeyProps {
   of: BarKey
-  /** Whether it shares its row's width. */
-  fills: boolean
   live: boolean
   held: boolean
   locked: boolean
   onPress: (key: BarKey) => void
 }
 
-function Key({ of, fills, live, held, locked, onPress }: KeyProps) {
+function Key({ of, live, held, locked, onPress }: KeyProps) {
   const styles = useStyles()
   const callOff = useRef<(() => void) | null>(null)
   const press = useRef(onPress)
@@ -103,55 +174,60 @@ function Key({ of, fills, live, held, locked, onPress }: KeyProps) {
     press.current(of)
     callOff.current = clock.after(REPEATS_MS, goOn)
   }
+  const enters = of.id === 'enter'
+  const answers = enters || ANSWERS.includes(of)
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={of.name}
+      accessibilityLabel={locked ? `${of.name}, locked` : of.name}
       accessibilityState={{ disabled: !live, selected: held }}
       disabled={!live}
       onPress={() => onPress(of)}
       onPressOut={stop}
       {...(of.repeats && { onLongPress: goOn, delayLongPress: REPEATS_AFTER_MS })}
-      style={({ pressed }) => [
-        styles.key,
-        fills && styles.fills,
-        held && styles.held,
-        pressed && styles.pressed,
-        !live && styles.off
-      ]}
+      style={styles.key}
     >
-      <Text mono size="secondary" tone={held ? 'accentText' : 'fg'} style={locked && styles.locked}>
-        {of.label}
-      </Text>
+      {({ pressed }) => {
+        const tone = !live ? 'off' : held ? 'bg' : answers ? 'fg' : 'soft'
+        const fill = held
+          ? pressed
+            ? 'heldPressed'
+            : 'held'
+          : enters
+            ? !live
+              ? 'enterOff'
+              : pressed
+                ? 'enterPressed'
+                : 'enter'
+            : pressed
+              ? 'pressed'
+              : 'none'
+        return (
+          <Cap fill={fill} wide={enters}>
+            <KeyFace label={of.label} icon={of.icon} tone={tone} />
+            {locked && <View style={styles.lock} />}
+          </Cap>
+        )
+      }}
     </Pressable>
   )
 }
 
-interface IconKeyProps {
-  icon: IconName
-  label: string
-  live?: boolean
-  onPress: () => void
-}
+type Fill = 'none' | 'pressed' | 'enter' | 'enterPressed' | 'enterOff' | 'held' | 'heldPressed'
 
-function IconKey({ icon, label, live = true, onPress }: IconKeyProps) {
+function Cap({ fill, wide = false, children }: { fill: Fill; wide?: boolean; children: ReactNode }) {
   const styles = useStyles()
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !live }}
-      disabled={!live}
-      onPress={onPress}
-      style={({ pressed }) => [styles.key, pressed && styles.pressed, !live && styles.off]}
-    >
-      <Icon name={icon} size={18} tone="fgMuted" />
-    </Pressable>
+    <View style={[styles.cap, wide && styles.wide]}>
+      {/* One of its own for each fill: Android drops the corners of a ground that changes. */}
+      <View key={fill} style={[styles.ground, styles[fill]]} />
+      {children}
+    </View>
   )
 }
 
 /** How far its mark follows the finger, in dp. */
-const REACH = 9
+const REACH = 4
 
 /** One key for the four arrows, to hold and slide. */
 function Arrows({ live, onStep }: { live: boolean; onStep: (direction: Direction) => void }) {
@@ -192,6 +268,7 @@ function Arrows({ live, onStep }: { live: boolean; onStep: (direction: Direction
     x.set(dx * reach)
     y.set(dy * reach)
   }
+  const tone: Tone = !live ? 'off' : held ? 'fg' : 'soft'
   return (
     <View
       accessible
@@ -208,11 +285,13 @@ function Arrows({ live, onStep }: { live: boolean; onStep: (direction: Direction
       onResponderRelease={end}
       onResponderTerminate={end}
       onResponderTerminationRequest={() => false}
-      style={[styles.key, held && styles.held, !live && styles.off]}
+      style={styles.key}
     >
-      <Animated.View style={follows}>
-        <Icon name="arrows" size={20} tone={held ? 'accentText' : 'fg'} />
-      </Animated.View>
+      <Cap fill={held ? 'pressed' : 'none'}>
+        <Animated.View style={follows}>
+          <Icon name="arrows" size={24} tone={tone} />
+        </Animated.View>
+      </Cap>
     </View>
   )
 }
@@ -224,25 +303,34 @@ const ARROW_ACTIONS = [
   { name: 'right', label: 'Right' }
 ]
 
-const useStyles = makeStyles(({ colors }) => ({
-  bar: { gap: GAP, paddingTop: GAP, backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border },
-  row: { flexDirection: 'row', gap: GAP, paddingHorizontal: space.sm },
-  own: { flex: 1 },
-  keys: { gap: GAP },
-  key: {
-    minWidth: TOUCH,
-    height: TOUCH,
+const useStyles = makeStyles(({ colors, fills, tones }) => ({
+  bar: { paddingTop: TOP, paddingHorizontal: space.sm },
+  edge: { position: 'absolute', top: 0, left: space.xl, right: space.xl, height: 1, backgroundColor: colors.border },
+  row: { flexDirection: 'row' },
+  single: { flex: 1, flexDirection: 'row' },
+  double: { flex: 2, flexDirection: 'row' },
+  between: { position: 'absolute', left: 0, top: 15, width: 1, height: 18, backgroundColor: colors.border },
+  page: { flexDirection: 'row' },
+  dots: {
+    height: DOTS,
+    marginLeft: -space.sm,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    backgroundColor: colors.surfaceRaised
+    gap: 5
   },
-  fills: { flex: 1, minWidth: 0, paddingHorizontal: 0 },
-  held: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  locked: { textDecorationLine: 'underline' },
-  pressed: { backgroundColor: colors.hover },
-  off: { opacity: 0.4 }
+  dot: { width: 4, height: 4, borderRadius: radius.pill, backgroundColor: tones.off },
+  here: { backgroundColor: colors.fg },
+  key: { flex: 1, height: control.key.touch, alignItems: 'center', justifyContent: 'center' },
+  cap: { minWidth: control.key.height, height: control.key.height, alignItems: 'center', justifyContent: 'center' },
+  wide: { alignSelf: 'stretch', marginHorizontal: 3 },
+  ground: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: radius.key },
+  none: {},
+  pressed: { backgroundColor: fills.plain },
+  enter: { backgroundColor: fills.strong },
+  enterPressed: { backgroundColor: fills.pressed },
+  enterOff: { backgroundColor: fills.faint },
+  held: { backgroundColor: fills.main },
+  heldPressed: { backgroundColor: fills.mainPressed },
+  lock: { position: 'absolute', bottom: 5, width: 14, height: 2, borderRadius: radius.pill, backgroundColor: colors.bg }
 }))

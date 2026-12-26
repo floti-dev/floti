@@ -50,6 +50,10 @@ internal object Core {
   @JvmStatic
   external fun scrolled(view: Long, into: ByteBuffer): Int
 
+  /** What nobody coloured, in every terminal: the ground, the text and the cursor, as ARGB. */
+  @JvmStatic
+  external fun look(ground: Int, text: Int, cursor: Int)
+
   @JvmStatic
   external fun close(view: Long)
 }

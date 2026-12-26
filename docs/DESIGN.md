@@ -88,7 +88,7 @@ as the phone's do, `fitWords` moves each word role toward `fg` until it holds
 3:1 for a colour that is not the theme's, such as an agent's mark. `terminalLook`
 says what a terminal is drawn with on a dark theme's own ground: `bg`, or
 `surface-sunken` where the terminal's dimmest colour does not hold 2.9:1 on it.
-Nothing calls it yet, and every terminal keeps the ground of §6.
+The phone calls it. The desktop's terminals keep the ground of §6.
 
 Accent usage is the defining rule: **the accent never floods.** It appears as
 2px marks, outlines, checkbox fills and text (`accent-text`); area fills come
@@ -1662,7 +1662,7 @@ or a corner of a shared control is written; a component gets them through
   a name 16 / 500, a button 15.5 / 500, the chat 16 / 24, secondary 14.5, small 13.5,
   meta 12.5. Only a title and the name over an answer are heavier than 500, and
   nothing is in capitals. Text follows the phone's own text size.
-- **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a button
+- **Shape** is fixed: a segment and a glyph's fill 10, a key 11, a small button 12, a button
   and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing
   on the phone sets it.
 - **Touch.** A control that stands alone is 48 to the touch, whatever size it is
@@ -1723,11 +1723,22 @@ or a corner of a shared control is written; a component gets them through
 - **A host that is away** reads Reconnecting… with a turning ring while it is
   tried, and has Try again in the ring's place once nothing has been under way
   for a second. What says so keeps its height between the two.
-- **A session's family** is a strip of chips under its page's header, the same on
-  the page of each: the top parent, then everyone running under it. A chip is a
-  32 pill in a hairline with the state's mark, or a command's terminal glyph,
-  and the name; the one on screen is raised. The strip is not there for a
-  session by itself.
+- **A session's header** is one row: Back, its title over its state, program and
+  computer, Chat and Terminal as two glyphs, and its menu. A command has no chat
+  and no such choice.
+- **A session's agents** are one line of 46 on the top edge of the sheet at its
+  foot, over the keys in its terminal and over the message box in its chat. It is
+  there only while someone runs beside the session: who started it, who it
+  started, their agents and commands. Folded it is about the one that matters
+  most: who needs the user and for how long, then who has an error, then how many
+  there are and how many work. A tap unfolds it, where the keys give way, up to
+  55% of the screen. Those that ask are first and open: a command that a session's
+  row could show whole is answered there with Allow once and Deny, and anything
+  else in its session. The others have a line of 44 each: mark, name, state, what
+  it does and since when, the parent before the rest. Two or more whose turn is
+  over fold into one line, but never the parent. While the host is away it is at
+  half strength and says no state. The terminal slides up under the unfolded lines,
+  and no program is resized for them.
 - **The chat** stands on the canvas and fades out under the header. An answer has
   its program's mark, name and time over it in secondary / 600 and small, once for
   answers that go straight on from another, and is set in chat 16 / 24. What the
@@ -1802,15 +1813,22 @@ or a corner of a shared control is written; a component gets them through
   On Android a tap opens the keyboard. The terminal slides up under it as far
   as its cursor and last line need, and keeps its size; a full-screen program is
   resized, once. The cursor is solid while the terminal is typed in and hollow
-  otherwise. Under it, and on the keyboard while that is open, are two rows of
-  48 keys. The first is always whole: 1, 2, 3, y, n, esc and Enter, which answer
-  a prompt. The second scrolls sideways and is the user's to arrange, up to its
-  gear, with two keys fixed at its right: the arrows, held and slid with a light
-  tap for each step, and a pencil for the chat's message box, which takes the
-  keys' place until a message is sent. Ctrl, Alt and Shift stand on accent-soft
-  with the accent's edge while they are down for the next key, and are
-  underlined when a double tap locked them. An iPhone has one row of keys under
-  its terminal, and a Fit to phone switch.
+  otherwise. Its ground runs on under the round corners of the sheet at the foot,
+  which goes behind the phone's own bar and stands on the keyboard while that is
+  open.
+- **The terminal's keys** are two rows of eight on that sheet, 48 to the touch,
+  with no box at rest. The first is 1, 2, 3, y, n and esc in `fg`, which answer a
+  prompt, and Enter, two columns wide in the strong fill. The second is the
+  user's own in `soft`, six at a time in pages that snap, so that no key is ever
+  cut, with a dot for each page under them where there are several. The last of
+  them opens the sheet they are arranged on. Two keys are fixed at the right: the
+  arrows, held and slid with a light tap for each step, their glyph following the
+  finger by 4, and a pencil for the chat's message box, which takes the keys'
+  place until a message is sent; a command has none. A press has the plain fill in
+  corners of 11. Ctrl, Alt and Shift stand in the main fill while they are down
+  for the next key, with a bar of 14 by 2 under the word when a double tap locked
+  them. An iPhone has one row of keys under its terminal, and a Fit to phone
+  switch.
 - **The Plugins tab** lists the pages plugins mark for a phone, under their
   host. A row has the plugin's icon, the page's name over the plugin's unless
   they are the same, and its count at the right. A host that is away has its
@@ -1846,9 +1864,7 @@ or a corner of a shared control is written; a component gets them through
   group; its name is beside the agent's where the phone has more than one, "Claude
   Code · studio".
 - **How much of a session is told** is Every response, Only when it needs me or
-  Off, chosen in the session's menu, where the default is marked. A session with
-  another than the default has a small bell after its place in the header, struck
-  through for Off, and none in a list. Each computer's default is a row under the
+  Off, chosen in the session's menu, which says what it is now and marks the default. Each computer's default is a row under the
   switch in Settings, and opens a sheet with the levels, a line on sessions that
   another session started, and Notify my phone while I use a computer. A host
   without levels has none of it.
@@ -1863,7 +1879,10 @@ document/artifact viewer. A QR code's ground is fixed for the same reason. The r
 content's ground is its own, fixed in every theme.** A plugin page is not
 foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
 
-- The terminal keeps `#11121A` (`bg-terminal`) in every theme - load-bearing
+- The phone's terminal stands on `terminalLook` (§1): the theme's canvas, its text,
+  cursor and selection, and `#11121A` as below where the theme is light. What
+  programs colour stays as they have it.
+- The desktop's terminal keeps `#11121A` (`bg-terminal`) in every theme - load-bearing
   for Spike C's color checks. It fills a pane's body edge to edge under the
   themed strip and crumb, so the seam between the two is the pane's own
   hairline rather than a tab lifting into the terminal.
@@ -1911,7 +1930,7 @@ Don't:
 - No borders on chips at row density - tone carries them
 - No solid status badges - a state chip is a hairline outline in its tone, not
   a filled badge
-- No theming foreign grounds - terminal and embedded documents keep their own
+- No theming foreign grounds - the desktop's terminal and embedded documents keep their own
 - No raw hex in components; tokens only
 - No palette hue for a status, a selection or emphasis, and no stored colour
   value for a thing - store the hue's name

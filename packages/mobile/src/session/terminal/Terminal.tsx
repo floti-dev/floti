@@ -1,24 +1,27 @@
 import * as Clipboard from 'expo-clipboard'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppState, BackHandler, View } from 'react-native'
 import { useKeyboardHandler, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedProps, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
-import { TerminalView, type TerminalViewRef, type TypedStroke } from '../../../modules/terminal/src'
+import { TerminalView, type TerminalViewRef, type TypedStroke, wear } from '../../../modules/terminal/src'
+import { OnSheet } from '../../components/ground'
 import { useStore } from '../../hosts'
 import { terminalTextSize } from '../../native/storage'
 import { coreTerminal } from '../../native/terminals'
 import type { HostRuntime } from '../../runtime/types'
-import { makeStyles } from '../../theme'
+import { control, makeStyles, radius, useTheme } from '../../theme'
+import { AgentsLine, useAgents } from '../AgentsLine'
 import { clock } from '../clock'
-import { BAR_HEIGHT, KeyBar } from './KeyBar'
+import { barHeight, KeyBar } from './KeyBar'
 import { leaveTerminals, returnToTerminals, terminalOf } from './live'
+import { argbOf, terminalColors } from './look'
 import { Modifiers } from './modifiers'
-import { Ended, GROUND, useInFront } from './parts'
+import { Ended, useInFront } from './parts'
 import type { Held } from './size'
 import { isNamedKey, type Stroke } from './strokes'
-import { autocorrects, readTyping } from './typing'
+import { autocorrects, barKeys, readTyping } from './typing'
 
 /** The size to read at until the user chose one, in dp. */
 const TEXT_SIZE = 12.5
@@ -60,7 +63,8 @@ interface TerminalProps {
  * A session's terminal, drawn by the phone itself: its text at a size to read,
  * to drag, and to pinch or double tap for its whole width. A tap opens the
  * keyboard, which slides it up under the keys. The session has the phone's size
- * meanwhile. The core keeps it when this goes away.
+ * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
+ * the foot, and what is unfolded on it takes their place.
  */
 export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
@@ -82,7 +86,17 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
   const canType = live && !ended
   const boxed = writes && canType && messageBox !== null
   const looking = showing && inFront && size !== null
-  const { lifted, sliding, rests, onBox } = useKeyboardOver(boxed, bottom)
+  const agents = useAgents(host, sessionId)
+  const [opened, setOpened] = useState(false)
+  const unfolded = opened && agents !== null && showing && !boxed
+  const own = useStore(barKeys)
+  /** How high the sheet is with the keys on it. The terminal ends where it begins. */
+  const foot = (agents ? control.strip : 0) + barHeight(own) + bottom
+  const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded ? 'agents' : 'keys', foot, bottom)
+  const theme = useTheme()
+  const colors = useMemo(() => terminalColors(theme), [theme])
+  // Before its first row is drawn: a layout effect comes ahead of the view, which waits for the text's size.
+  useLayoutEffect(() => wear(argbOf(colors.ground), argbOf(colors.text), argbOf(colors.cursor)), [colors])
 
   useEffect(() => {
     let gone = false
@@ -104,13 +118,14 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
     return () => terminal.look(false)
   }, [looking, terminal])
   useEffect(() => {
-    if (!boxed || !showing) return
+    if (!(boxed || unfolded) || !showing) return
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       setWrites(false)
+      setOpened(false)
       return true
     })
     return () => back.remove()
-  }, [boxed, showing])
+  }, [boxed, unfolded, showing])
 
   /** Types what the keyboard gave, or a key of the bar, with what the bar holds down. */
   const type = (stroke: Stroke, byBar: boolean) => {
@@ -152,14 +167,15 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
   }
 
   return (
-    <View style={styles.terminal}>
-      <View style={[styles.ground, { marginBottom: BAR_HEIGHT + bottom }]}>
+    <View style={[styles.terminal, { backgroundColor: colors.ground }]}>
+      <View style={[styles.terminal, { marginBottom: foot }]}>
         {size !== null && (
           <Sliding
             ref={view}
             terminal={shown}
             showing={looking}
-            types={canType}
+            // What is unfolded takes the keyboard's place too.
+            types={canType && !unfolded}
             corrects={corrects}
             fits={fits}
             textSize={size}
@@ -178,17 +194,25 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
         )}
         {ended && <Ended hasScreen={held !== null} />}
       </View>
-      <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onBox(nativeEvent.layout.height)}>
+      <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onFoot(nativeEvent.layout.height)}>
         {boxed ? (
           messageBox(() => setWrites(false))
         ) : (
-          <KeyBar
-            live={canType}
-            modifiers={modifiers}
-            onStroke={(stroke) => type(stroke, true)}
-            onPaste={paste}
-            onMessage={messageBox && (() => setWrites(true))}
-          />
+          <OnSheet value={true}>
+            <View style={[styles.sheet, { paddingBottom: bottom }]}>
+              {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
+              {!unfolded && (
+                <KeyBar
+                  live={canType}
+                  modifiers={modifiers}
+                  under={agents !== null}
+                  onStroke={(stroke) => type(stroke, true)}
+                  onPaste={paste}
+                  onMessage={messageBox && (() => setWrites(true))}
+                />
+              )}
+            </View>
+          </OnSheet>
         )}
       </Animated.View>
     </View>
@@ -196,15 +220,17 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
 }
 
 /**
- * What the keyboard does to the terminal: the keys go up with it, and as much
- * of the terminal is covered. `rests` is how much of it is once nothing moves,
- * which a full-screen program is resized for. The message box stands on the
- * keyboard by itself, and is as much higher than the keys as it is.
+ * What comes over the terminal from its foot: the sheet goes up with the
+ * keyboard, and as much of the terminal is covered. `rests` is how much of it
+ * is once nothing moves, which a full-screen program is resized for. The message
+ * box stands on the keyboard by itself, and covers as much as it is higher than
+ * the sheet with its keys. Unfolded agents are looked at and folded again, so
+ * they cover the terminal and no program is resized for them.
  */
-function useKeyboardOver(boxed: boolean, bottom: number) {
+function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: number) {
   const { height } = useReanimatedKeyboardAnimation()
   const [keyboard, setKeyboard] = useState(0)
-  const [box, setBox] = useState(0)
+  const [measured, setMeasured] = useState(0)
   useKeyboardHandler(
     {
       onEnd: (event) => {
@@ -214,23 +240,24 @@ function useKeyboardOver(boxed: boolean, bottom: number) {
     },
     []
   )
-  const overBox = Math.max(0, box - BAR_HEIGHT - bottom)
+  const boxed = shows === 'box'
+  const over = shows === 'keys' ? 0 : Math.max(0, measured - foot)
   const lifted = useAnimatedStyle(() => ({
     transform: [{ translateY: boxed ? 0 : -Math.max(0, -height.value - bottom) }]
   }))
   const sliding = useAnimatedProps(() => ({
-    covered: boxed ? overBox : Math.max(0, -height.value - bottom)
+    covered: over + (boxed ? 0 : Math.max(0, -height.value - bottom))
   }))
   return {
     lifted,
     sliding,
-    rests: boxed ? overBox : Math.max(0, keyboard - bottom),
-    onBox: (height: number) => setBox(height)
+    rests: boxed ? over : Math.max(0, keyboard - bottom),
+    onFoot: (height: number) => setMeasured(height)
   }
 }
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles(({ colors }) => ({
   terminal: { flex: 1 },
-  ground: { flex: 1, backgroundColor: GROUND },
-  foot: { position: 'absolute', left: 0, right: 0, bottom: 0 }
+  foot: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet }
 }))

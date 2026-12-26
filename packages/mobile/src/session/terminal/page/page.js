@@ -7,13 +7,9 @@
 ;(() => {
   'use strict'
   // The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`).
-  // Its look is fixed in every theme (DESIGN.md, "Foreign-ground islands").
+  // Its palette is fixed in every theme (DESIGN.md, "Foreign-ground islands"),
+  // and the rest comes from the app with its start.
   const THEME = {
-    background: '#11121a',
-    foreground: '#c9d1d9',
-    cursor: '#f0c674',
-    cursorAccent: '#11121a',
-    selectionBackground: '#2b4a6f',
     black: '#1c1e26',
     red: '#e06c75',
     green: '#98c379',
@@ -323,6 +319,13 @@
     switch (message.type) {
       case 'start':
         motion = message.motion
+        Object.assign(THEME, {
+          background: message.colors.ground,
+          foreground: message.colors.text,
+          cursor: message.colors.cursor,
+          cursorAccent: message.colors.ground,
+          selectionBackground: message.colors.selection
+        })
         return start(message.font)
           .catch(() => {})
           .then(measure)

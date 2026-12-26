@@ -76,6 +76,9 @@ describe('the controls and the screens', () => {
         .filter((name) => name.endsWith('.tsx'))
         .map((name) => `${folder}/${name}`)
     ),
+    ...['AgentsLine', 'SessionScreen', 'ViewSwitch', 'terminal/KeyBar', 'terminal/KeyFace', 'terminal/KeysRow', 'terminal/Terminal', 'terminal/parts'].map(
+      (name) => `session/${name}.tsx`
+    ),
     'navigation/TabBar.tsx'
   ]
 

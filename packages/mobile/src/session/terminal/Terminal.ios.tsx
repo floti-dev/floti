@@ -1,18 +1,22 @@
 import CASCADIA_MONO from '@expo-google-fonts/cascadia-mono/400Regular/CascadiaMono_400Regular.ttf'
 import { Asset } from 'expo-asset'
 import { File } from 'expo-file-system'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { useStore } from '../../hosts'
 import type { HostRuntime } from '../../runtime/types'
-import { makeStyles, useReducedMotion } from '../../theme'
+import { OnSheet } from '../../components/ground'
+import { makeStyles, radius, useReducedMotion, useTheme } from '../../theme'
+import { AgentsLine, useAgents } from '../AgentsLine'
 import { clock } from '../clock'
 import { KeysRow } from './KeysRow'
 import { bytesOf } from './keys'
+import { terminalColors } from './look'
 import { readFromPage, type ToPage } from './messages'
 import { PAGE } from './page.generated'
-import { Ended, GROUND, keepFit, readFit, useInFront } from './parts'
+import { Ended, keepFit, readFit, useInFront } from './parts'
 import { Screen } from './screen'
 import type { Held } from './size'
 
@@ -54,6 +58,12 @@ interface TerminalProps {
 export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
+  const { bottom } = useSafeAreaInsets()
+  const theme = useTheme()
+  const colors = useMemo(() => terminalColors(theme), [theme])
+  const agents = useAgents(host, sessionId)
+  const [opened, setOpened] = useState(false)
+  const unfolded = opened && agents !== null
   const inFront = useInFront()
   const web = useRef<WebView<object>>(null)
   /** Counts the pages: Android ends one that is short of memory, and another takes its place. */
@@ -84,7 +94,7 @@ export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalPro
     const page = web.current
     const [read, fit] = await Promise.all([readFont(), readFit()])
     if (page === null || web.current !== page) return
-    post({ type: 'start', font: read, motion: !reduced })
+    post({ type: 'start', font: read, colors, motion: !reduced })
     ready.current = true
     application.current = false
     screen.fit(fit)
@@ -96,8 +106,8 @@ export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalPro
     setPage((count) => count + 1)
   }
   return (
-    <View style={styles.terminal}>
-      <View style={styles.ground}>
+    <View style={[styles.terminal, { backgroundColor: colors.ground }]}>
+      <View style={styles.terminal}>
         <WebView<object>
           key={page}
           ref={web}
@@ -130,21 +140,28 @@ export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalPro
           textZoom={100}
           onRenderProcessGone={again}
           onContentProcessDidTerminate={again}
-          style={styles.page}
+          style={{ flex: 1, backgroundColor: colors.ground }}
           accessibilityLabel="Terminal"
         />
         {ended && <Ended hasScreen={held !== null} />}
       </View>
-      <KeysRow
-        live={live && !ended}
-        fits={fits}
-        canFit={canFit}
-        onFit={(on) => {
-          keepFit(on)
-          screen.fit(on)
-        }}
-        onKey={(key) => screen.press(bytesOf(key, application.current))}
-      />
+      <OnSheet value={true}>
+        <View style={[styles.sheet, { paddingBottom: bottom }]}>
+          {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
+          {!unfolded && (
+            <KeysRow
+              live={live && !ended}
+              fits={fits}
+              canFit={canFit}
+              onFit={(on) => {
+                keepFit(on)
+                screen.fit(on)
+              }}
+              onKey={(key) => screen.press(bytesOf(key, application.current))}
+            />
+          )}
+        </View>
+      </OnSheet>
     </View>
   )
 }
@@ -152,8 +169,7 @@ export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalPro
 const SOURCE = { html: PAGE, baseUrl: 'about:blank' }
 const ANYWHERE = ['*']
 
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles(({ colors }) => ({
   terminal: { flex: 1 },
-  ground: { flex: 1, backgroundColor: GROUND },
-  page: { flex: 1, backgroundColor: GROUND }
+  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet }
 }))

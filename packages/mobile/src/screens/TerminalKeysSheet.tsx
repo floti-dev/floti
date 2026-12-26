@@ -8,8 +8,9 @@ import { Toggle } from '../components/Toggle'
 import { useStore } from '../hosts'
 import type { PageProps } from '../navigation/types'
 import { AS_IT_COMES, type BarKey, keysOf, moved, othersThan } from '../session/terminal/bar'
+import { KeyFace } from '../session/terminal/KeyFace'
 import { arrange, autocorrects, barKeys, setAutocorrect } from '../session/terminal/typing'
-import { makeStyles, radius, space, TOUCH } from '../theme'
+import { makeStyles, space, TOUCH } from '../theme'
 
 /** Which keys are over the keyboard in a terminal, and in which order. */
 export function TerminalKeysSheet(_: PageProps<'TerminalKeys'>) {
@@ -39,7 +40,7 @@ export function TerminalKeysSheet(_: PageProps<'TerminalKeys'>) {
             />
           </Line>
         ))}
-        <Text size="secondary" tone="fgMuted" accessibilityRole="header" style={styles.more}>
+        <Text size="label" tone="fgMuted" accessibilityRole="header" style={styles.more}>
           More keys
         </Text>
         {othersThan(own).map((key) => (
@@ -53,16 +54,14 @@ export function TerminalKeysSheet(_: PageProps<'TerminalKeys'>) {
   )
 }
 
-function Line({ of: { label, name }, children }: { of: BarKey; children: ReactNode }) {
+function Line({ of: { label, icon, name }, children }: { of: BarKey; children: ReactNode }) {
   const styles = useStyles()
   return (
     <View style={styles.line}>
       <View style={styles.key}>
-        <Text mono size="small">
-          {label}
-        </Text>
+        <KeyFace label={label} icon={icon} tone="soft" />
       </View>
-      <Text size="secondary" numberOfLines={1} style={styles.name}>
+      <Text numberOfLines={1} style={styles.name}>
         {name}
       </Text>
       {children}
@@ -70,20 +69,11 @@ function Line({ of: { label, name }, children }: { of: BarKey; children: ReactNo
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(() => ({
   // Its row has room at its sides that the sheet has already.
   toggle: { marginHorizontal: -space.xl },
   line: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center' },
-  key: {
-    minWidth: 40,
-    alignItems: 'center',
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    backgroundColor: colors.surfaceRaised
-  },
+  key: { minWidth: 40, alignItems: 'center' },
   name: { flex: 1, marginLeft: space.md },
   more: { paddingTop: space.lg, paddingBottom: space.sm }
 }))

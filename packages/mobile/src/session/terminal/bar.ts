@@ -1,3 +1,4 @@
+import type { IconName } from '../../components/glyphs'
 import type { Modifier } from './modifiers'
 import type { Stroke } from './strokes'
 
@@ -5,8 +6,10 @@ import type { Stroke } from './strokes'
 export interface BarKey {
   readonly id: string
   readonly label: string
+  /** Drawn in the label's place. */
+  readonly icon?: IconName
   readonly name: string
-  readonly does: Stroke | { readonly holds: Modifier } | 'paste'
+  readonly does: Stroke | { readonly holds: Modifier } | 'paste' | 'arrange' | 'message'
   /** Whether holding it goes on. */
   readonly repeats?: boolean
 }
@@ -21,6 +24,7 @@ const control = (letter: string): BarKey => ({
 const arrow = (key: 'up' | 'down' | 'left' | 'right', label: string, name: string): BarKey => ({
   id: key,
   label,
+  icon: key,
   name,
   does: { key },
   repeats: true
@@ -34,7 +38,7 @@ export const ANSWERS: readonly BarKey[] = [
   text('y', 'Y'),
   text('n', 'N'),
   { id: 'escape', label: 'esc', name: 'Escape', does: { key: 'escape' } },
-  { id: 'enter', label: '⏎', name: 'Enter', does: { key: 'enter' } }
+  { id: 'enter', label: '⏎', icon: 'enter', name: 'Enter', does: { key: 'enter' } }
 ]
 
 /** Those the user arranges, as they come. */
@@ -44,8 +48,8 @@ const FIRST: readonly BarKey[] = [
   arrow('up', '↑', 'Up'),
   arrow('down', '↓', 'Down'),
   control('C'),
-  { id: 'paste', label: 'paste', name: 'Paste', does: 'paste' },
-  { id: 'backtab', label: 'shift tab', name: 'Shift Tab', does: { key: 'tab', shift: true } },
+  { id: 'paste', label: 'paste', icon: 'paste', name: 'Paste', does: 'paste' },
+  { id: 'backtab', label: 'shift tab', icon: 'backtab', name: 'Shift Tab', does: { key: 'tab', shift: true } },
   { id: 'alt', label: 'alt', name: 'Alt', does: { holds: 'alt' } },
   { id: 'shift', label: 'shift', name: 'Shift', does: { holds: 'shift' } },
   arrow('left', '←', 'Left'),
@@ -85,7 +89,7 @@ const MORE: readonly BarKey[] = [
   { id: 'end', label: 'end', name: 'End', does: { key: 'end' } },
   { id: 'pageup', label: 'pgup', name: 'Page up', does: { key: 'pageup' }, repeats: true },
   { id: 'pagedown', label: 'pgdn', name: 'Page down', does: { key: 'pagedown' }, repeats: true },
-  { id: 'backspace', label: '⌫', name: 'Backspace', does: { key: 'backspace' }, repeats: true },
+  { id: 'backspace', label: '⌫', icon: 'erase', name: 'Backspace', does: { key: 'backspace' }, repeats: true },
   { id: 'delete', label: 'del', name: 'Delete', does: { key: 'delete' }, repeats: true },
   ...([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const).map(
     (n): BarKey => ({ id: `f${n}`, label: `f${n}`, name: `F${n}`, does: { key: `f${n}` } })
@@ -110,6 +114,10 @@ export const heldBy = (arrangement: Arrangement): Modifier[] =>
 /** Those that can be added to it. */
 export const othersThan = (arrangement: Arrangement): BarKey[] =>
   [...ALL.values()].filter(({ id }) => !arrangement.includes(id))
+
+/** `keys` as many at a time as are in sight at once. */
+export const pagesOf = (keys: readonly BarKey[], most: number): readonly (readonly BarKey[])[] =>
+  Array.from({ length: Math.ceil(keys.length / most) }, (_, page) => keys.slice(page * most, (page + 1) * most))
 
 /** `id` one place earlier, or later. */
 export function moved(arrangement: Arrangement, id: string, by: -1 | 1): Arrangement {
