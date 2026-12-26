@@ -68,9 +68,9 @@ interface TerminalProps {
 /**
  * A session's terminal, drawn by the phone itself: its text at a size to read,
  * to drag, and to pinch or double tap for its whole width. Holding it selects
- * text. A tap opens the link under it, or the
- * keyboard, which slides it up under the keys. The session has the phone's size
- * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
+ * text. A tap opens the link under it, or the keyboard, which slides it up under
+ * the keys. On its side there is no room for both, and the keyboard goes over
+ * the keys. The session has the phone's size meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
 export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, agents, messageBox, onHeld }: TerminalProps) {
@@ -103,7 +103,7 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
   const own = useStore(barKeys)
   /** How high the sheet is with the keys on it. The terminal ends where it begins. */
   const foot = (agents ? control.strip : 0) + barHeight(own, low) + bottom
-  const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded ? 'agents' : 'keys', foot, bottom)
+  const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded ? 'agents' : 'keys', foot, bottom, low)
   const theme = useTheme()
   const colors = useMemo(() => terminalColors(theme), [theme])
   // Before its first row is drawn: a layout effect comes ahead of the view, which waits for the text's size.
@@ -250,9 +250,10 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
  * is once nothing moves, which a full-screen program is resized for. The message
  * box stands on the keyboard by itself, and covers as much as it is higher than
  * the sheet with its keys. Unfolded agents are looked at and folded again, so
- * they cover the terminal and no program is resized for them.
+ * they cover the terminal and no program is resized for them. Where the
+ * phone is `low` the keyboard goes over the sheet and does not lift it.
  */
-function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: number) {
+function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: number, low: boolean) {
   const { height } = useReanimatedKeyboardAnimation()
   const [keyboard, setKeyboard] = useState(0)
   const [measured, setMeasured] = useState(0)
@@ -266,17 +267,18 @@ function useFootOver(shows: 'keys' | 'box' | 'agents', foot: number, bottom: num
     []
   )
   const boxed = shows === 'box'
+  const under = low ? foot : bottom
   const over = shows === 'keys' ? 0 : Math.max(0, measured - foot)
   const lifted = useAnimatedStyle(() => ({
-    transform: [{ translateY: boxed ? 0 : -Math.max(0, -height.value - bottom) }]
+    transform: [{ translateY: boxed || low ? 0 : -Math.max(0, -height.value - under) }]
   }))
   const sliding = useAnimatedProps(() => ({
-    covered: over + (boxed ? 0 : Math.max(0, -height.value - bottom))
+    covered: over + (boxed ? 0 : Math.max(0, -height.value - under))
   }))
   return {
     lifted,
     sliding,
-    rests: boxed ? over : Math.max(0, keyboard - bottom),
+    rests: boxed ? over : Math.max(0, keyboard - under),
     onFoot: (height: number) => setMeasured(height)
   }
 }

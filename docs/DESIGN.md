@@ -1828,7 +1828,7 @@ control is written; a component gets them through `makeStyles`.
   otherwise. Its ground runs on under the round corners of the sheet at the foot,
   which goes behind the phone's own bar and stands on the keyboard while that is
   open. Alone in the app the terminal turns with the phone: on its side the keys
-  are in one row. A screen reader has its rows one by one.
+  are in one row, and the keyboard goes over them. A screen reader has its rows one by one.
 - **The terminal's keys** are two rows of eight on that sheet, 48 to the touch,
   with no box at rest. The first is 1, 2, 3, y, n and esc in `fg`, which answer a
   prompt, and Enter, two columns wide in the strong fill. The second is the

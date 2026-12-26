@@ -30,6 +30,7 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -179,7 +180,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   /** The app let go of it. */
   fun end() {
     unselect()
-    if (showing) turns(false)
+    turns(false)
     keep()
     val open = view
     view = 0L
@@ -719,7 +720,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     val left = edge - place.x.roundToInt()
     fun end(line: Long, col: Int): End? {
       val at = (zero + line * high).toFloat()
-      return End((left + cell.left(col)).toFloat(), at, at + high).takeIf { it.top + high / 2f in room }
+      return End((left + cell.left(col)).toFloat(), at, at + high).takeIf { it.foot > room.start + 1 && it.top < room.endInclusive - 1 }
     }
     val ends = end(selected.from, selected.fromCol) to end(selected.to, selected.toCol + 1)
     marks.draw(canvas, ends, frame.cursorColour, room.start, (height - covered).toFloat())
@@ -747,8 +748,11 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun dispatchHoverEvent(event: MotionEvent) = reader.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 
-  /** Whether the app turns with the phone. */
+  /** Whether the app turns with the phone. One that is left says nothing where the next is shown by then. */
   private fun turns(on: Boolean) {
+    if (on) turning = WeakReference(this)
+    else if (turning?.get() === this) turning = null
+    else return
     appContext.currentActivity?.requestedOrientation =
       if (on) ActivityInfo.SCREEN_ORIENTATION_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
   }
@@ -941,6 +945,9 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private companion object {
     /** Further than any fling. */
     const val FAR = 1 shl 28
+
+    /** The one the app turns with. */
+    var turning: WeakReference<TerminalView>? = null
 
     /** How near the top or the foot a finger with a selection's end scrolls, in rows, and how far past that it goes faster. */
     const val NEAR = 1.5f
