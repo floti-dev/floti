@@ -15,10 +15,19 @@ import type { PictureOf } from '../pictures/of'
 import { usePicture } from '../pictures/Thumbs'
 import { held, MOST_SCALE, type Place, toggled, WHOLE, zoomed } from '../pictures/zoom'
 import type { HostRuntime } from '../runtime/types'
-import { makeStyles, motion, space } from '../theme'
+import { control, InTheme, makeStyles, motion, PHONE_THEME, space } from '../theme'
 
-/** Pictures of a chat, one to a page: pinched or tapped twice to look closer, and swiped from one to the next. */
-export function PicturesScreen({ navigation, route }: PageProps<'Pictures'>) {
+/** Pictures of a chat. They stand on Black whatever the app is in: a picture takes nothing from a theme. */
+export function PicturesScreen(props: PageProps<'Pictures'>) {
+  return (
+    <InTheme id={PHONE_THEME}>
+      <Pages {...props} />
+    </InTheme>
+  )
+}
+
+/** One picture to a page: pinched or tapped twice to look closer, and swiped from one to the next. */
+function Pages({ navigation, route }: PageProps<'Pictures'>) {
   const { hostId, sessionId, pictures, index: first } = route.params
   const styles = useStyles()
   const { top } = useSafeAreaInsets()
@@ -27,9 +36,9 @@ export function PicturesScreen({ navigation, route }: PageProps<'Pictures'>) {
   return (
     <View style={[styles.screen, { paddingTop: top }]}>
       <View style={styles.bar}>
-        <IconButton icon="close" label="Close" onPress={() => navigation.goBack()} />
+        <IconButton icon="close" label="Close" tone="fg" onPress={() => navigation.goBack()} />
         {pictures.length > 1 && (
-          <Text size="secondary" tone="fgMuted" accessibilityLiveRegion="polite">
+          <Text size="secondary" accessibilityLiveRegion="polite">
             {`${index + 1} of ${pictures.length}`}
           </Text>
         )}
@@ -198,7 +207,7 @@ function shownOf(picture: Partial<Size> | undefined, page: Size): Size {
 
 const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
-  bar: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.xs },
+  bar: { minHeight: control.header, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.xs },
   pager: { flex: 1, overflow: 'hidden' },
   pages: { flex: 1 },
   page: { position: 'absolute', top: 0, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }

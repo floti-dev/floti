@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard'
 import { useCallback, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Button } from '../components/Button'
+import { Button, Buttons } from '../components/Button'
 import { CameraOff } from '../components/CameraOff'
 import { Empty } from '../components/Empty'
 import { PageHeader } from '../components/PageHeader'
@@ -55,10 +55,10 @@ export function AddHostScreen({ navigation }: PageProps<'AddHost'>) {
         <Text size="secondary" tone="warn" style={styles.said} accessibilityLiveRegion="polite">
           {said ?? ''}
         </Text>
-        <View style={styles.actions}>
+        <Buttons>
           <Button label="Paste code" onPress={paste} />
-          <Button label="Advanced options" onPress={() => navigation.navigate('AddHostByAddress')} />
-        </View>
+          <Button kind="quiet" label="Advanced options" onPress={() => navigation.navigate('AddHostByAddress')} />
+        </Buttons>
       </View>
     </>
   )
@@ -87,18 +87,17 @@ function Scanner({ onRead }: { onRead: (text: string) => void }) {
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  page: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: space.lg, paddingTop: space.md },
+const useStyles = makeStyles(({ fills }) => ({
+  page: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: space.xl, paddingTop: space.md },
   camera: {
     flex: 1,
     justifyContent: 'center',
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    backgroundColor: colors.surfaceSunken
+    // It stands where buttons do.
+    marginHorizontal: space.lg - space.xl,
+    borderRadius: radius.sheet,
+    backgroundColor: fills.faint
   },
   fill: { flex: 1 },
-  said: { textAlign: 'center', paddingVertical: space.md },
-  actions: { gap: 10 }
+  said: { textAlign: 'center', paddingVertical: space.md }
 }))

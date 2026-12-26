@@ -6,7 +6,8 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { Details } from './components/Details'
 import { Text } from './components/Text'
-import { HostsProvider } from './hosts'
+import { HostsProvider, useStore } from './hosts'
+import { appearance } from './native/appearance'
 import { startPlugins } from './native/plugins'
 import { startHosts } from './native/start'
 import { Navigation } from './navigation'
@@ -21,11 +22,12 @@ const start = () => startHosts().then((hosts) => ({ hosts, plugins: startPlugins
 const starting = start()
 
 export function App() {
+  const choice = useStore(appearance)
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <KeyboardProvider>
-          <ThemeProvider>
+          <ThemeProvider choice={choice}>
             <Started />
           </ThemeProvider>
         </KeyboardProvider>

@@ -1,19 +1,20 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Anywhere } from '../components/Anywhere'
-import { Button } from '../components/Button'
+import { Button, Buttons } from '../components/Button'
 import { CopyButton } from '../components/CopyBlock'
 import { Details } from '../components/Details'
 import { HostFacts, Key } from '../components/HostFacts'
 import { Island } from '../components/Island'
 import { KeyInstall } from '../components/KeyInstall'
 import { HostRing } from '../components/Marks'
+import { MenuItem } from '../components/MenuItem'
 import { PageBody } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { ProblemCard } from '../components/ProblemCard'
+import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
-import { TryAgain } from '../components/TryAgain'
+import { useRetrying } from '../components/TryAgain'
 import { useHost, useHostDetails, useHosts, useRelayed, useStore } from '../hosts'
 import { targetOf } from '../hosts/address'
 import { awayOf, isLive } from '../hosts/home'
@@ -21,7 +22,7 @@ import type { InstallWay } from '../hosts/install'
 import type { PageProps } from '../navigation/types'
 import { needsNewCode } from '../runtime/retries'
 import type { HostRuntime } from '../runtime/types'
-import { makeStyles, space } from '../theme'
+import { control, makeStyles, space } from '../theme'
 
 /** One host: how it is connected, what it is held to, and removing it. */
 export function HostScreen({ navigation, route }: PageProps<'Host'>) {
@@ -36,13 +37,23 @@ export function HostScreen({ navigation, route }: PageProps<'Host'>) {
         <Standing host={host} />
         <Anywhere host={host} />
         <HostFacts host={host} />
-        <View style={{ gap: 10 }}>
-          <Button icon="pencil" label="Edit host" onPress={() => navigation.navigate('EditHost', { hostId })} />
-          <Button kind="danger" label="Remove host" onPress={() => navigation.navigate('RemoveHost', { hostId })} />
+        <View>
+          <Retry host={host} />
+          <MenuItem icon="pencil" label="Edit host" onPress={() => navigation.navigate('EditHost', { hostId })} />
+          <MenuItem icon="trash" tone="danger" label="Remove host" onPress={() => navigation.navigate('RemoveHost', { hostId })} />
         </View>
       </PageBody>
     </>
   )
+}
+
+/** Tries a computer that is away, or says that it is being tried. */
+function Retry({ host }: { host: HostRuntime }) {
+  const state = useStore(host.state)
+  const { trying, retry } = useRetrying(state, () => host.retry())
+  const away = awayOf(state)
+  if (!away || needsNewCode(away)) return null
+  return <MenuItem icon="refresh" label={trying ? 'Reconnecting…' : 'Try again'} off={trying} onPress={retry} />
 }
 
 function Standing({ host }: { host: HostRuntime }) {
@@ -53,22 +64,20 @@ function Standing({ host }: { host: HostRuntime }) {
   const relayed = useRelayed(host)
   const away = awayOf(state)
   if (away) {
-    return (
-      <ProblemCard problem={away} host={details}>
-        {!needsNewCode(away) && <TryAgain state={state} onPress={() => host.retry()} />}
-      </ProblemCard>
-    )
+    return <ProblemCard problem={away} host={details} />
   }
   const running = sessions.list.filter(({ command }) => command === null).length
   const title = state.state === 'online' ? 'Connected' : host.facts.get() ? 'Reconnecting…' : 'Connecting…'
   return (
     <Island>
       <View style={styles.standing} accessibilityLiveRegion="polite">
-        <HostRing state={state} size={9} />
+        <View style={styles.lead}>
+          <HostRing state={state} />
+        </View>
         <View style={styles.words}>
           <Text>{title}</Text>
           {state.state === 'online' && (
-            <Text size="small" tone="fgSubtle">
+            <Text size="small" tone="fgMuted">
               {!isLive({ state, sessions })
                 ? 'Loading sessions…'
                 : running === 1
@@ -78,7 +87,7 @@ function Standing({ host }: { host: HostRuntime }) {
           )}
         </View>
         {state.state === 'online' && (
-          <Text size="small" tone="fgSubtle">
+          <Text size="value" tone="fgMuted">
             {relayed ? 'Through a relay' : 'Direct'}
           </Text>
         )}
@@ -89,8 +98,6 @@ function Standing({ host }: { host: HostRuntime }) {
 
 /** Asks before a host is removed. */
 export function RemoveHostSheet({ navigation, route }: PageProps<'RemoveHost'>) {
-  const styles = useStyles()
-  const { bottom } = useSafeAreaInsets()
   const hosts = useHosts()
   const details = useHostDetails(useHost(route.params.hostId))
   // The name stays while the sheet closes over a host that is gone.
@@ -103,10 +110,7 @@ export function RemoveHostSheet({ navigation, route }: PageProps<'RemoveHost'>) 
     )
   }
   return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(space.xl, bottom + space.md) }]}>
-      <Text size="heading" accessibilityRole="header">
-        {`Remove ${name} from this phone?`}
-      </Text>
+    <Sheet title={`Remove ${name} from this phone?`}>
       <Text size="secondary" tone="fgMuted">
         Its sessions keep running.
       </Text>
@@ -116,11 +120,11 @@ export function RemoveHostSheet({ navigation, route }: PageProps<'RemoveHost'>) 
           <Details>{failure}</Details>
         </>
       )}
-      <View style={styles.actions}>
+      <Buttons>
         <Button kind="danger" label="Remove host" onPress={remove} />
-        <Button label="Cancel" onPress={() => navigation.goBack()} />
-      </View>
-    </View>
+        <Button kind="quiet" label="Cancel" onPress={() => navigation.goBack()} />
+      </Buttons>
+    </Sheet>
   )
 }
 
@@ -133,8 +137,10 @@ export function KeyScreen() {
         <KeyInstall on="the computer" chosen={way} onChoose={setWay}>
           {({ line, fingerprint }) => (
             <>
-              <CopyButton text={line} label="Copy key only" />
               <Key label="Fingerprint" value={fingerprint} />
+              <Buttons>
+                <CopyButton main text={line} label="Copy key only" />
+              </Buttons>
             </>
           )}
         </KeyInstall>
@@ -144,8 +150,13 @@ export function KeyScreen() {
 }
 
 const useStyles = makeStyles(() => ({
-  standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl, paddingVertical: 14 },
-  words: { flex: 1, gap: 2 },
-  sheet: { gap: space.md, paddingHorizontal: space.xl, paddingTop: space.xl },
-  actions: { gap: 10, paddingTop: space.xs }
+  standing: {
+    minHeight: control.tallRow,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: control.leadGap,
+    paddingHorizontal: space.xl
+  },
+  lead: { width: control.lead, alignItems: 'center' },
+  words: { flex: 1 }
 }))

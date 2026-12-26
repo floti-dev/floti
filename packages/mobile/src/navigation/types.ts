@@ -47,6 +47,8 @@ export type RootParams = {
   /** What a host tells phones by default, in a sheet over the settings. */
   HostLevels: { hostId: HostId }
   Key: undefined
+  /** The theme and the accent, in a sheet over the settings. */
+  Appearance: undefined
 }
 
 export type PageProps<Page extends keyof RootParams> = NativeStackScreenProps<RootParams, Page>

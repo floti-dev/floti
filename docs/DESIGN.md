@@ -1671,17 +1671,17 @@ with focus anywhere.
 The phone app (`packages/mobile`) draws with the same twenty-seven roles, quieter:
 what is on a page stands on the canvas itself, with no box around it and no line
 between rows. A fill says that something is the main action, chosen, held or
-pressed. It is in Black whatever the phone's own light or dark is, and the other
-built-ins work there as they are. `src/theme` is the only place a colour, a size
-or a corner of a shared control is written; a component gets them through
-`makeStyles`.
+pressed. It is in Black until the user chooses another built-in, whatever the
+phone's own light or dark is, or has it match the phone: Black in dark, Daylight
+in light. `src/theme` is the only place a colour, a size or a corner of a shared
+control is written; a component gets them through `makeStyles`.
 
 - **Fills** are shares of the theme's own colours, so they follow any theme:
 
   | Name | Is | For |
   |---|---|---|
   | `faint` | 5.5% `fg` | a field on the page, a disabled button |
-  | `plain` | 8.5% `fg` | an ordinary button; a press on what has no fill |
+  | `plain` | 8.5% `fg` | an ordinary button, the user's own message; a press on what has no fill |
   | `strong` | 15% `fg` | the track of a switch that is off, the Enter key |
   | `pressed` | 22% `fg` | a press on an ordinary button or Enter |
   | `chosen`, `chosenPressed` | `accent-soft`, `accent-soft-hover` | the chosen tab or segment |
@@ -1693,12 +1693,12 @@ or a corner of a shared control is written; a component gets them through
 - **Type** is Geist, and Geist Mono for machine data; the terminal keeps Cascadia
   Mono. hero 28 / 600 for the first run's name, large 25 / 600 for a tab's title,
   title 18 / 600 for a sheet, heading 16 / 600 for a pushed page, body 16 / 400,
-  a name 16 / 500, a button 15.5 / 500, secondary 14.5, small 13.5, meta 12.5.
-  Only a title is heavier than 500, and nothing is in capitals. Text follows the
-  phone's own text size.
-- **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a
-  button and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing on the phone
-  sets it.
+  a name 16 / 500, a button 15.5 / 500, the chat 16 / 24, secondary 14.5, small 13.5,
+  meta 12.5. Only a title and the name over an answer are heavier than 500, and
+  nothing is in capitals. Text follows the phone's own text size.
+- **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a button
+  and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing
+  on the phone sets it.
 - **Touch.** A control that stands alone is 48 to the touch, whatever size it is
   drawn at; a glyph in a header, a key and a row of a list are never under 44. A
   button is 46 high, a small one 40 and a segment 34, with their touch area
@@ -1707,10 +1707,11 @@ or a corner of a shared control is written; a component gets them through
   at every size, with round ends. An agent's mark has its own colour.
 - **Pages.** A tab has Floti's mark and its large title at the top of what
   scrolls. Any other page is pushed over the tab bar, under a bar with Back and
-  its title. A page's one action stands at its foot, over the keyboard. Text
+  its title. What a page does stands on a sheet at its foot, over the keyboard. Text
   begins 20 from the edges, or at 48 after a mark, buttons stand 16 from them,
   and content is no wider than 640.
-- **A group** has its name over it in small / 500 `fg-muted`. Its rows run from
+- **A group** has its name over it in small / 500 `fg-muted`, and a count after it
+  in `fg-subtle` where that says something. Its rows run from
   edge to edge of the page or the sheet, and a press fills the whole row.
 - **Buttons** come in three ranks: `primary` has the main fill, an ordinary one
   the plain fill, and `quiet` is only its label. One that cannot be taken back
@@ -1719,28 +1720,45 @@ or a corner of a shared control is written; a component gets them through
 - **The tab bar** is a sheet of `surface` at the foot. The current tab has the
   chosen fill under its glyph and name; a warn disc on Sessions says that one
   needs the user. On Sessions, New session stands at its right.
-- **A sheet** asks before something that cannot be taken back, starts a
-  session, or holds a page's menu. It is the surface with its top corners round,
-  and Cancel is its last button. A choice from a list takes the sheet's place,
+- **A sheet** asks before something that cannot be taken back, starts a session,
+  or holds a page's menu. It is the surface with its top corners round, and Cancel
+  is its last button, a quiet one. A choice from a list takes the sheet's place,
   under Back.
 - **A choice of two or three** is side by side, the chosen one in the chosen
   fill and the rest without one.
+- **A form** is rows of 50: the name in `fg-muted`, and at the right what is chosen,
+  after where it is or what is in it in small `fg-muted`. The glyph at its end
+  says what a tap does: down opens a choice, a chevron leads on, and a glass
+  searches. What is only told has the same rows without a glyph.
+- **Appearance** in Settings opens a sheet: each built-in theme behind a 44 by 30
+  sample of its ground, text and accent, Match phone behind a half of each of its
+  two, and under Accent the theme's own and the ones the desktop offers, as
+  rounds of 26 with a ring around the chosen one. A choice shows at once, in an
+  open plugin page and the phone's own bars too, so the sheet stays.
 - **A session's state** is a mark of its own shape: a warn disc needs the user, an
   open success ring is working, a danger cross is an error, and a closed
   `fg-subtle` ring is idle.
 - **A host is added** by the code its computer shows. The camera opens at once in
-  a sunken island that fills the page, with one line under it for what it read
-  that is not a code, then Paste code and Advanced options, which is the SSH
-  address. Kept from the camera, the island says "Camera access is off" over Open
-  settings, and so does the sheet that takes a picture. A phone that was removed
-  has Scan a new code in Try again's place.
+  a frame with corners of 22 that fills the page, with one line under it for what
+  it read that is not a code, then Paste code and Advanced options, which is the
+  SSH address. Kept from the camera, the frame says "Camera access is off" over
+  Open settings, and so does the sheet that takes a picture. A phone that was
+  removed has Scan a new code in Try again's place.
 - **A computer's page** says at the right of Connected which way it is reached,
-  `Direct` or `Through a relay`, in fg-subtle.
-- **A session's row** has its program's mark with the state's under it, its
-  name and title, where it runs, and at its right how long it has been
-  in its state. One whose turn is over while a background task runs is idle, its
-  ring open, wherever its state shows. A row whose host is away is at half strength and says no
-  state: what is not live never looks live.
+  `Direct` or `Through a relay`. Under what is known of it are Try again while it
+  is away, Edit host and Remove host, as rows.
+- **A session's row** has its program's mark with the state's under it, its name
+  and title, where it runs, and at its right how long it has been in its state.
+  Among those that need the user it names its computer too, in `fg-subtle`. One
+  that asks to run a command of at most 200 letters and four lines shows what it
+  is for and the whole command, over Allow once and Deny; a longer one, an edit
+  and any other question are answered in the session, where all of it can be read.
+  Only the first Allow once is the main button. A press within 500 ms of the row
+  coming or being moved is not taken. One whose turn is over while a background
+  task runs is idle, its ring open, wherever its state shows. A row whose host is
+  away is at half strength and says no state: what is not live never looks live.
+- **Find session** stands over the list while there is a session. It keeps the rows
+  whose name, title, folder, branch or computer holds every word typed.
 - **A host that is away** reads Reconnecting… with a turning ring while it is
   tried, and has Try again in the ring's place once nothing has been under way
   for a second. What says so keeps its height between the two.
@@ -1749,44 +1767,64 @@ or a corner of a shared control is written; a component gets them through
   32 pill in a hairline with the state's mark, or a command's terminal glyph,
   and the name; the one on screen is raised. The strip is not there for a
   session by itself.
-- **The message box** stands at the foot of the chat, over the keyboard: a sunken
-  field between two 40 rings, `/` for commands and skills and Send. A text shows
+- **The chat** stands on the canvas and fades out under the header. An answer has
+  its program's mark, name and time over it in secondary / 600 and small, once for
+  answers that go straight on from another, and is set in chat 16 / 24. What the
+  user says is at the right on the plain fill, corner 18, with no edge. Code stands
+  on the faint fill, and a table has only the hairlines between its rows. While the
+  session works, its open success ring turns under the last row, with how long.
+- **What the agent did** is a line of its own with no box: a 16 glyph in the column
+  of marks, what was done in `fg-muted`, on what in `fg` / 500, and a chevron at the
+  right. A line is 44 high and a press fills it, corner 11, 10 past the text at each
+  side. Lines stand together, close to what was said before them. One that runs has
+  the success ring and one that failed the danger cross. It opens in place under its
+  words: a thought in secondary, an output in mono 12, a run's calls as lines of
+  their own.
+- **The message box** is one field on a sheet at the foot of the chat, over the
+  keyboard: 52 high, corner 16, with Send in it at the right, 40 and corner 10. `/`
+  for commands and skills stands in it at the left as a plain glyph. The text grows
+  upward while the glyphs stay on its last line. What stands over the box, from the
+  agent's question to the pictures that go along, is on the same sheet with no box
+  of its own. Send has the main fill once there is something to send, and the plain
+  one while the agent asks, as the answer is then the one main action. A text shows
   at once as the user's bubble with where it stands under it: Queued with Cancel,
   then Sent, until the conversation has it. One that may not have been sent says
-  so, and only the user sends it again. While the agent asks, a raised banner over
-  the box says what and opens the terminal, or a prompt's card is there. While it
-  works, Stop stands at Send's left, its glyph in danger in a plain ring. Send
-  never moves. `/` is there only while the box is empty, as a command starts a
-  message. It lists what the session takes over the box, in the order its host
-  gives, each name in mono with one line of description. A command that opens a
-  screen shows the terminal once it is sent.
-- **Pictures that go with a message** come from a third ring beside `/`, there
-  only where the session takes them, whose sheet has Photos, Camera and, while
-  the clipboard has one, Paste. They stand over the box as 72 tiles, each with a
-  24 round to take it out, and go with the text or without. On their way the
-  bubble's pictures stand under it with Sending and Cancel. One that was not sent
-  puts them and the text back in the box, under a line in danger that says why,
-  or stays in the chat under that line where the session has ended.
+  so, and only the user sends it again. While the agent asks, a line over the box
+  says what and opens the terminal, or a prompt's card is there. While it works,
+  Stop stands at Send's left, its glyph in danger. Send never moves. `/` is there
+  only while the box is empty, as a command starts a message. It lists what the
+  session takes over the box, in the order its host gives, each name in mono with
+  one line of description. A command that opens a screen shows the terminal once it
+  is sent.
+- **Pictures that go with a message** come from a glyph beside `/`, there
+  only where the session takes them, whose sheet has Photos, Paste while the
+  clipboard has a picture, and Camera. They stand over the box as 72 tiles, each
+  with a 24 round to take it out, and go with the text or without. On their way
+  the bubble's pictures stand under it with Sending and Cancel. One that was not
+  sent puts them and the text back in the box, under a line in danger that says
+  why, or stays in the chat under that line where the session has ended.
 - **Pictures in the chat** stand under what they came with, whether that is open
   or not: thumbnails 132 high in the picture's own shape, 56 to 240 wide, in a
-  row that scrolls sideways. The sunken box is there before the picture, so
+  row that scrolls sideways. Its box is there before the picture, so
   nothing moves when it comes. One that cannot be shown has the reason in the
-  box. A tap opens it on a page of its own, whole on the canvas under Close and
+  box. A tap opens it on a page of its own, whole on
+  Black in every theme, under Close and
   its place in the row: a pinch or a double tap looks closer, and a swipe goes
   to the next.
-- **A prompt's card** says who wants to run or edit what, over Allow once with
-  the accent's edge and Deny with the danger's, equally wide. A command or diff
-  higher than its sunken well has a down mark in it until its end is in sight.
+- **A prompt's card** is not a box: a warn disc and who wants to run or edit what,
+  the command under it in mono, then Allow once as the main button and Deny as an
+  ordinary one, narrower. An edit's diff stands on the sunken fill. A command or
+  diff higher than its room has a down mark in it until its end is in sight.
   With the keyboard up only the heading, the command or path and the buttons
   stay. Once answered it is one line in the chat, kept on the phone. One the phone
   cannot answer has Open terminal in their place.
-- **An edit** is an island of its own in the chat: a pencil, what was done, the path
-  and the counts. It opens onto each file's diff: one column of line numbers, the
-  sign, then the line, which wraps. Added and removed lines stand on success and
-  danger at 11%.
-- **The to-do list** is one island where its turn first wrote it, changed in place:
-  ticked and struck through when done, an accent ring with a dot for the one under
-  way, and a plain ring for the rest.
+- **An edit** is a line of its own in the chat: a pencil, what was done, the path
+  and the counts. It opens onto each file's diff, on one faint fill: one column of
+  line numbers, the sign, then the line, which wraps. Added and removed lines stand
+  on success and danger at 11%.
+- **The to-do list** stands where its turn first wrote it, changed in place, under
+  its name and count: a tick and struck through when done, the open success ring for
+  the one under way, and the thin closed ring for the rest.
 - **The terminal** opens with its text at a size to read, 12.5 until a pinch
   makes it another, from the left and at the end of what is written, and is
   dragged for the rest, along one axis at a time. A double tap or a pinch shows
@@ -1813,42 +1851,46 @@ or a corner of a shared control is written; a component gets them through
   underlined when a double tap locked them. An iPhone has one row of keys under
   its terminal, and a Fit to phone switch.
 - **The Plugins tab** lists the pages plugins mark for a phone, under their
-  host. A row has the plugin's icon on a raised 34 square, the page's name over
-  the plugin's unless they are the same, and a badge in accent-soft. A host that
-  is away has its rows at half strength, and they still open. What the tab is for
+  host. A row has the plugin's icon, the page's name over the plugin's unless
+  they are the same, and its count at the right. A host that is away has its
+  rows lettered in `off`, and they still open. What the tab is for
   is said only while it is empty.
-- **A plugin's page** has the screen under Floti's header, which says "Plugin ·
-  Host" and has at most two of the page's own actions; more go in its menu, over
-  Reload page and Add to home screen. Until the page has painted, the canvas is
-  there, with a spinner once it is late. It has the roles as `fitWords` leaves
-  them, and is set in Geist where it names no font of its own. One opened from the phone's copy stands
-  under the line that its host is away, which says so. A page that stopped or
-  did not load says which, with Reload.
+- **A plugin's page** is a sheet of `surface` from 6 under Floti's header to the
+  foot of the screen, its top corners 22. The header says "Plugin · Host" and has
+  at most two of the page's own actions; more go in its menu, over Reload page and
+  Add to home screen. Until the page has painted, the empty sheet is there, with a
+  spinner once it is late. It has the roles as `fitWords` leaves them, and is set
+  in Geist where it names no font of its own. One opened from the phone's copy
+  stands under the line that its host is away, which says so. A page that stopped
+  or did not load says which, with Reload.
 - **What a plugin asks for** is a sheet in Floti's words, with the plugin's icon
   before its title: a session with its name, host, folder, program and first
   message, or a secret with where it may be sent. Closing it is a no. Start and
   Save take no press in the first 500 ms.
 - **A switch** is a track of 46 by 28 with a knob of 20: the strong fill with an
-  `fg-muted` knob, and on, the accent with an `accent-fg` knob. Where the system stands in the way of what it turns on,
-  it stays on, and one line under it says so in warn, then what a tap does in
-  accent: "Blocked in Android settings. Open settings".
+  `fg-muted` knob, and on, the accent with an `accent-fg` knob. Where the system
+  stands in the way of what it turns on, it stays on, and one line under it says
+  so in warn, then what a tap does in accent: "Blocked in Android settings. Open
+  settings".
 - **A notification** is a conversation titled with the session, the agent by its
   name and mark, saying its last message, or in full what it asks. Finished has
-  Reply and Only when it needs me, which has the session tell no more than that. Needs you has Allow and Deny where the prompt takes those answers, and
-  Open terminal where it does not. A text that was cut ends in "…", and one that
-  asks then says "Too long to show in full." and has no Allow. The user's answer
-  goes in it as theirs, and below it Floti says "Sending", "Sent", "Allowed",
-  "Denied", "Changed" or "Not sent." and why. A session has one at most, and beside
-  it one for what its agent wrote to the user itself, whole, with Reply, which
-  stays until the session is opened or the agent writes again. A computer's are
-  one group; its name is beside the agent's where the phone has more than one,
-  "Claude Code · studio".
+  Reply and Only when it needs me, which has the session tell no more than that.
+  Needs you has Allow and Deny where the prompt takes those answers, and Open
+  terminal where it does not. A text that was cut ends in "…", and one that asks
+  then says "Too long to show in full." and has no Allow. The user's answer goes
+  in it as theirs, and below it Floti says "Sending", "Sent", "Allowed", "Denied",
+  "Changed" or "Not sent." and why. A session has one at most, and beside it one
+  for what its agent wrote to the user itself, whole, with Reply, which stays
+  until the session is opened or the agent writes again. A computer's are one
+  group; its name is beside the agent's where the phone has more than one, "Claude
+  Code · studio".
 - **How much of a session is told** is Every response, Only when it needs me or
   Off, chosen in the session's menu, where the default is marked. A session with
   another than the default has a small bell after its place in the header, struck
   through for Off, and none in a list. Each computer's default is a row under the
   switch in Settings, and opens a sheet with the levels, a line on sessions that
-  another session started, and Notify my phone while I use a computer. A host without levels has none of it.
+  another session started, and Notify my phone while I use a computer. A host
+  without levels has none of it.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.

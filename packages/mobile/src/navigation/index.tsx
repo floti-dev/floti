@@ -10,6 +10,7 @@ import { readLink } from '../plugins/address'
 import { pageKey } from '../plugins/open'
 import { AddPicturesSheet } from '../screens/AddPicturesSheet'
 import { AddHostScreen } from '../screens/AddHostScreen'
+import { AppearanceSheet } from '../screens/AppearanceSheet'
 import { ConnectingScreen } from '../screens/ConnectingScreen'
 import { AddHostByAddressScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostLevelsSheet } from '../screens/HostLevelsSheet'
@@ -95,6 +96,7 @@ export function Navigation() {
         <Stack.Screen name="Host" component={HostScreen} />
         <Stack.Screen name="EditHost" component={EditHostScreen} />
         <Stack.Screen name="Key" component={KeyScreen} />
+        <Stack.Screen name="Appearance" component={AppearanceSheet} options={sheet} />
         <Stack.Screen name="HostLevels" component={HostLevelsSheet} options={sheet} />
         <Stack.Screen name="RemoveHost" component={RemoveHostSheet} options={sheet} />
         <Stack.Screen name="RouteOff" component={RouteOffSheet} options={sheet} />

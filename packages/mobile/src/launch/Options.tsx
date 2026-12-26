@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { FlatList, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
+import { FlatList, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import { BackendMark, Icon } from '../components/Icon'
+import { Search } from '../components/Search'
 import { Text } from '../components/Text'
-import { makeStyles, MONO, radius, space, TOUCH, type } from '../theme'
+import { control, makeStyles, space } from '../theme'
 import { type Choices, type Folder, sameCase, searchFolders, shortPath } from './choices'
 
 export interface Option<T> {
@@ -27,7 +28,7 @@ export function Options<T extends string | number | null>({ options, chosen, onC
   const styles = useStyles()
   const { height } = useWindowDimensions()
   return (
-    <ScrollView nestedScrollEnabled style={{ maxHeight: height * 0.6 }} contentContainerStyle={styles.list}>
+    <ScrollView nestedScrollEnabled style={[styles.options, { maxHeight: height * 0.6 }]} contentContainerStyle={styles.list}>
       {options.map(({ value, name, detail, backend, off = false }) => (
         <OptionRow
           key={String(value)}
@@ -61,18 +62,24 @@ function OptionRow({ name, detail, mono = false, backend, off = false, chosen, o
       accessibilityState={{ checked: chosen, disabled: off }}
       disabled={off}
       onPress={onPress}
-      style={({ pressed }) => [styles.option, off && styles.off, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.option, pressed && styles.pressed]}
     >
-      {backend !== undefined && <BackendMark backend={backend} />}
+      {backend !== undefined && (
+        <View style={styles.lead}>
+          <BackendMark backend={backend} size={18} {...(off && { tone: 'off' })} />
+        </View>
+      )}
       <View style={styles.text}>
-        <Text numberOfLines={1}>{name}</Text>
+        <Text tone={off ? 'off' : 'fg'} numberOfLines={1}>
+          {name}
+        </Text>
         {detail !== undefined && detail !== '' && (
-          <Text size="small" tone="fgSubtle" mono={mono} numberOfLines={mono ? 1 : 2} ellipsizeMode={mono ? 'middle' : 'tail'}>
+          <Text size="small" tone={off ? 'off' : 'fgMuted'} mono={mono} numberOfLines={mono ? 1 : 2} ellipsizeMode={mono ? 'middle' : 'tail'}>
             {detail}
           </Text>
         )}
       </View>
-      {chosen && <Icon name="check" size={18} tone="accentText" />}
+      {chosen && <Icon name="check" size={18} tone={off ? 'off' : 'accent'} />}
     </Pressable>
   )
 }
@@ -95,15 +102,12 @@ export function Folders({ choices, chosen, onChoose }: FoldersProps) {
   const found = searchFolders(choices, typed)
   return (
     <View style={[styles.folders, { height: Math.min(height * 0.6, height - keyboard - AROUND) }]}>
-      <TextInput
-        accessibilityLabel="Search projects or type a path"
+      <Search
+        mono
+        label="Search projects or type a path"
         placeholder="Search or type a path"
-        placeholderTextColor={styles.placeholder.color}
         value={typed}
-        onChangeText={setTyped}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.search}
+        onChange={setTyped}
       />
       <FlatList
         data={found}
@@ -131,34 +135,22 @@ export function Folders({ choices, chosen, onChoose }: FoldersProps) {
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ fills }) => ({
+  // The rows run from edge to edge of the sheet they are in.
+  options: { marginHorizontal: -space.xl },
   list: { paddingBottom: space.xs },
   option: {
-    minHeight: TOUCH,
+    minHeight: control.row,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.island,
-    overflow: 'hidden'
+    gap: control.leadGap,
+    paddingHorizontal: space.xl,
+    paddingVertical: space.sm
   },
-  off: { opacity: 0.5 },
-  pressed: { backgroundColor: colors.hover },
+  pressed: { backgroundColor: fills.plain },
+  lead: { width: control.lead, alignItems: 'center' },
   text: { flex: 1, minWidth: 0 },
   folders: { gap: space.sm },
-  search: {
-    minHeight: TOUCH,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceSunken,
-    color: colors.fg,
-    fontFamily: MONO,
-    fontSize: type.body.fontSize
-  },
-  placeholder: { color: colors.fgSubtle },
-  found: { flex: 1 },
-  none: { padding: space.md }
+  found: { flex: 1, marginHorizontal: -space.xl },
+  none: { paddingVertical: space.md, paddingHorizontal: space.xl }
 }))

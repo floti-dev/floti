@@ -154,6 +154,14 @@ export function shortPath(path: string, home: string | null): string {
   return inside ? `~${path.slice(root.length)}` : path
 }
 
+/** Where a folder is, for a line that says its name after: the folder over it, or its whole path where that does not end in its name. */
+export function placeOf({ path, name }: Pick<Folder, 'path' | 'name'>, home: string | null): string {
+  const short = shortPath(path, home)
+  const parts = /^(.*)[\\/]([^\\/]+)[\\/]*$/.exec(short)
+  if (!parts || sameCase(parts[2] ?? '') !== sameCase(name)) return short
+  return parts[1] || short.slice(0, 1)
+}
+
 /** Two spellings of a path are one folder, whatever their case, as the desktop has it. */
 export function sameCase(path: string): string {
   return path.toLowerCase()
