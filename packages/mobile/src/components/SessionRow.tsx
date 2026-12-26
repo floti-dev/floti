@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { Platform, Pressable, Vibration, View } from 'react-native'
+import { Keyboard, Platform, Pressable, Vibration, View } from 'react-native'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { ago, folderName, type HomeRow } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
@@ -51,7 +51,11 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
         .join(', ')}
       accessibilityActions={[{ name: 'longpress', label: 'Open the session’s menu' }]}
       onAccessibilityAction={openMenu}
-      onPress={() => navigation.navigate('Session', { hostId: host.id, sessionId: session.id })}
+      onPress={() => {
+        // The search's keyboard would stay up, and type into what opens.
+        Keyboard.dismiss()
+        navigation.navigate('Session', { hostId: host.id, sessionId: session.id })
+      }}
       onLongPress={() => {
         // An iPhone's own takes no length, and is far more than a tap.
         if (Platform.OS === 'android') Vibration.vibrate(TAP)
