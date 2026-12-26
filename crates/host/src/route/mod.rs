@@ -37,6 +37,7 @@ mod unproven;
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -506,7 +507,7 @@ async fn serve_ssh(
     deadline: Instant,
 ) -> u32 {
     let mut ended = term.ended.subscribe();
-    let serving = async {
+    let mut serving = pin!(async {
         let proven = tokio::select! {
             proven = prove(connection, &term.kept, deadline) => proven,
             () = place.given_up() => return NO_REASON,
@@ -515,30 +516,47 @@ async fn serve_ssh(
         match proven {
             Some(stream) => {
                 floti_route::trust(connection);
-                carry(stream, port, carried).await
+                carry(connection, stream, port, carried).await
             }
             None => RouteWire::REFUSED,
         }
-    };
+    });
     tokio::select! {
-        code = serving => code,
-        _ = ended.wait_for(|ended| *ended) => RouteWire::ENDED,
+        code = &mut serving => code,
+        _ = ended.wait_for(|ended| *ended) => turn_away(connection, RouteWire::ENDED),
     }
 }
 
-/// The stream that `connection` opens with the secret, by `deadline`.
+/// Closes `connection` for the reason `code` says, and answers it. Call it
+/// while its stream is still held: the stream's end would else reach the phone
+/// before the reason.
+fn turn_away(connection: &Connection, code: u32) -> u32 {
+    connection.close(code.into(), b"");
+    code
+}
+
+/// The stream that `connection` opens with the secret, by `deadline`. It is
+/// closed when that is not what it opens with.
 async fn prove(connection: &Connection, kept: &Kept, deadline: Instant) -> Option<Stream> {
     let opened = timeout_at(deadline, connection.accept_bi()).await;
     let (send, mut recv) = opened.ok()?.ok()?;
-    let proven = gate::proves(&mut recv, &kept.secret, deadline).await;
-    proven.then(|| tokio::io::join(recv, send))
+    if !gate::proves(&mut recv, &kept.secret, deadline).await {
+        turn_away(connection, RouteWire::REFUSED);
+        return None;
+    }
+    Some(tokio::io::join(recv, send))
 }
 
 /// Carries `stream` to the SSH server at `port` until it ends, and answers
-/// what to close its connection with.
-async fn carry(mut stream: Stream, port: u16, carried: &Arc<Semaphore>) -> u32 {
+/// what to close `connection`, which it is on, with.
+async fn carry(
+    connection: &Connection,
+    mut stream: Stream,
+    port: u16,
+    carried: &Arc<Semaphore>,
+) -> u32 {
     let Ok(_carried) = Arc::clone(carried).try_acquire_owned() else {
-        return RouteWire::NO_SSH;
+        return turn_away(connection, RouteWire::NO_SSH);
     };
     let ssh = async {
         let ssh = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
@@ -546,7 +564,7 @@ async fn carry(mut stream: Stream, port: u16, carried: &Arc<Semaphore>) -> u32 {
         Ok(ssh)
     };
     if !gate::pass(&mut stream, ssh).await {
-        return RouteWire::NO_SSH;
+        return turn_away(connection, RouteWire::NO_SSH);
     }
     // Closing drops what the phone has not yet taken.
     let (_recv, mut send) = stream.into_inner();
