@@ -1744,6 +1744,7 @@ control is written; a component gets them through `makeStyles`.
   over fold into one line, but never the parent. While the host is away it is at
   half strength and says no state. The terminal slides up under the unfolded lines,
   and no program is resized for them.
+  Back folds it. The chat of an ended session has it on a sheet of its own.
 - **The chat** stands on the canvas and fades out under the header. An answer has
   its program's mark, name and time over it in secondary / 600 and small, once for
   answers that go straight on from another, and is set in chat 16 / 24. What the
