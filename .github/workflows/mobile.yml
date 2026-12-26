@@ -152,11 +152,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Make the project and test the notifications
+      - name: Make the project and run its Kotlin tests
         run: |
           pnpm prebuild --platform android
           cd android
-          ./gradlew :floti-push:testDebugUnitTest --no-daemon --console=plain
+          ./gradlew :floti-push:testDebugUnitTest :floti-terminal:testDebugUnitTest --no-daemon --console=plain
 
       # A release build: its JavaScript is in it, and it has no dev client. The
       # debug key is no secret and only lets a phone install it.

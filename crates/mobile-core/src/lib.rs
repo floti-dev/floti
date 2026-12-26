@@ -26,6 +26,8 @@
 //! - [`packed`]: a payload as the app sends one and is given one.
 //! - [`listeners`]: what the app is told, and how it is given it.
 //! - `registry`: the app's open connection to each host.
+//! - [`terminal`]: the terminals the phone draws itself, read here and never
+//!   given to JavaScript.
 //! - [`push`]: a message a host sent through the phone's push service opened,
 //!   and what is answered from its notification.
 //! - `android`: that, as the app's Kotlin calls it where no JavaScript runs.
@@ -61,6 +63,7 @@ pub mod signature;
 pub mod ssh;
 pub mod steps;
 mod stream;
+pub mod terminal;
 mod ways;
 
 pub use add_key::{AddKeyOptions, add_key};
@@ -81,5 +84,8 @@ pub use route::{Route, network_changed};
 pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;
 pub use steps::StepTimes;
+pub use terminal::{
+    TerminalKey, TerminalKind, TerminalListener, TerminalStream, terminal_arrows, terminal_held,
+};
 
 uniffi::setup_scaffolding!();

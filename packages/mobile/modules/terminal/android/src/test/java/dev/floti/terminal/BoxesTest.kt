@@ -1,0 +1,79 @@
+package dev.floti.terminal
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BoxesTest {
+  /** A cell of 8 by 9, its thin lines 1 thick: one side has a middle and the other does not. */
+  private fun drawn(code: Int): List<String> {
+    val cell = Array(9) { CharArray(8) { '.' } }
+    Boxes.draw(code, 8, 9, 1) { left, top, right, bottom ->
+      assertTrue("%x".format(code), left >= 0 && top >= 0 && right <= 8 && bottom <= 9 && left < right && top < bottom)
+      for (y in top until bottom) for (x in left until right) cell[y][x] = '#'
+    }
+    return cell.map(::String)
+  }
+
+  private fun picture(text: String) = text.trimIndent().lines()
+
+  @Test
+  fun `every line and block draws something inside its cell`() {
+    for (code in 0x2500..0x259f) {
+      if (!Boxes.isCurve(code)) assertTrue("%x".format(code), drawn(code).any { '#' in it })
+    }
+  }
+
+  @Test
+  fun `lines meet in a whole corner`() {
+    val corner = """
+      ........
+      ........
+      ........
+      ........
+      ...#####
+      ...#....
+      ...#....
+      ...#....
+      ...#....
+    """
+    assertEquals(picture(corner), drawn('┌'.code))
+  }
+
+  @Test
+  fun `double lines go round each other`() {
+    val corner = """
+      ........
+      ........
+      ........
+      #####...
+      ....#...
+      ###.#...
+      ..#.#...
+      ..#.#...
+      ..#.#...
+    """
+    assertEquals(picture(corner), drawn('╗'.code))
+    val branch = """
+      ........
+      ........
+      ........
+      ########
+      ........
+      ########
+      ...#....
+      ...#....
+      ...#....
+    """
+    assertEquals(picture(branch), drawn('╤'.code))
+  }
+
+  @Test
+  fun `blocks fill their part`() {
+    assertEquals(List(9) { "########" }, drawn('█'.code))
+    assertEquals(9, drawn('▌'.code).count { it == "####...." })
+    val quarters = drawn('▞'.code)
+    assertEquals("....####", quarters.first())
+    assertEquals("####....", quarters.last())
+  }
+}

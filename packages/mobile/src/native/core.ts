@@ -21,14 +21,16 @@ import {
   RequestError_Tags,
   SignError,
   type SshSigner,
+  type StreamEnd,
   StreamEnd_Tags,
   SubscriptionEnd_Tags
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
-import { type AddKey, type Dial, type FirstTime, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
+import { type AddKey, type Dial, type FirstTime, type KnownHost, type Link, type LinkEvents, type LinkReader, NotConnected } from '../runtime/ports'
 import type { StepTimes } from '../runtime/steps'
 import { type Host, type HostCode, type HostProblem, RequestFailed } from '../runtime/types'
 import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
+import { keyOf } from './terminals'
 import { buffer, pack, unpack } from '../runtime/packed'
 
 export { networkChanged } from '../../modules/mobile-core/src'
@@ -205,12 +207,27 @@ class CoreLink implements Link {
     try {
       const stream = this.#made().openStream(channel, JSON.stringify(params), {
         data: async (bytes) => reader.data(new Uint8Array(bytes)),
-        ended: async (end) => {
-          if (end.tag === StreamEnd_Tags.ConnectionClosed) reader.ended({ by: 'connection' })
-          else reader.ended({ by: 'host', reason: 'inner' in end ? (end.inner.reason ?? null) : null })
-        }
+        ended: async (end) => reader.ended(endOf(end))
       })
       return { write: (bytes) => stream.write(buffer(bytes)), close: () => stream.close() }
+    } catch (error) {
+      throw requestFailed(error)
+    }
+  }
+
+  openTerminal(...[terminal, channel, params, reader]: Parameters<Link['openTerminal']>): ReturnType<Link['openTerminal']> {
+    try {
+      const stream = this.#made().openTerminal(keyOf(this.host.id, terminal), channel, JSON.stringify(params), {
+        shown: async () => reader.shown(),
+        wrote: async () => reader.wrote(),
+        letGo: async () => reader.letGo(),
+        ended: async (end) => reader.ended(endOf(end))
+      })
+      return {
+        write: (bytes) => stream.write(buffer(bytes)),
+        resize: ({ cols, rows }) => stream.resize(cols, rows),
+        close: () => stream.close()
+      }
     } catch (error) {
       throw requestFailed(error)
     }
@@ -235,6 +252,11 @@ class CoreLink implements Link {
     if (!this.#connection || this.#closed) throw new RequestFailed('offline', null, 'the host is not connected')
     return this.#connection
   }
+}
+
+function endOf(end: StreamEnd): Parameters<LinkReader['ended']>[0] {
+  if (end.tag === StreamEnd_Tags.ConnectionClosed) return { by: 'connection' }
+  return { by: 'host', reason: end.inner.reason ?? null }
 }
 
 function requestFailed(error: unknown): RequestFailed {

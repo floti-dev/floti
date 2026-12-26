@@ -4,7 +4,8 @@ import { type HostRuntime, RequestFailed, type StreamListener } from '../../runt
 import { bytesOf } from './keys'
 import type { ToPage } from './messages'
 import { EDGE, gridFor, openScale } from './page/place.js'
-import { type Grid, RESIZED_MS, Screen } from './screen'
+import { Screen } from './screen'
+import { type Grid, RESIZED_MS } from './size'
 
 const DESKTOP = { cols: 160, rows: 45 }
 const PHONE = { cols: 53, rows: 40 }

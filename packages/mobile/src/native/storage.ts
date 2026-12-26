@@ -73,6 +73,15 @@ export const fitToPhone = {
   save: (on: boolean) => settings.save(FIT_TO_PHONE, on)
 }
 
+const sizes = filesIn<number>('settings')
+const TERMINAL_TEXT = 'terminal-text'
+
+/** The size terminals' text is read at, in dp, or null until the user chose one. */
+export const terminalTextSize = {
+  load: () => sizes.load(TERMINAL_TEXT),
+  save: (size: number) => sizes.save(TERMINAL_TEXT, size)
+}
+
 /** What the user started last on each host. */
 export const lastStarts = filesIn<LastStart>('starts')
 

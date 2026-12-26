@@ -1708,9 +1708,13 @@ hand and a small screen need:
 - **The to-do list** is one island where its turn first wrote it, changed in place:
   ticked and struck through when done, an accent ring with a dot for the one under
   way, and a plain ring for the rest.
-- **The terminal** opens with its text at its real size, from the left and at the
-  end of what is written, and is dragged for the rest. A double tap or a pinch
-  shows the whole width, and a double tap goes back.
+- **The terminal** opens with its text at a size to read, 12.5 until a pinch
+  makes it another, from the left and at the end of what is written, and is
+  dragged for the rest, along one axis at a time. A double tap or a pinch shows
+  the whole width, and a double tap goes back. On Android the phone draws it
+  itself: the text is drawn at its size and never scaled, history scrolls and
+  flings as any list of the phone's does, and one that is come back to is where
+  it was left. An iPhone has it on a web page.
   Under it stand the Fit to phone switch, which lays the session out for the
   phone so that nothing is dragged, and a row of 48 keys that scrolls sideways,
   those that answer a prompt first.

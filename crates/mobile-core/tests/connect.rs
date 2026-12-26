@@ -13,8 +13,8 @@ use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
     BytesAt, CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
     ConnectionState, ListenerError, Packed, Pins, Reach, RequestError, Route, SignError, SshSigner,
-    StepTimes, StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key,
-    new_device_key,
+    StepTimes, StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener, TerminalKey,
+    TerminalKind, TerminalListener, authorized_key, new_device_key, terminal_held,
 };
 use floti_route::testkit::Relay;
 use p256::ecdsa::signature::Signer;
@@ -778,6 +778,67 @@ async fn a_terminal_is_typed_in_and_read_past_its_first_credit() {
         .until(|told| matches!(told, Streamed::Ended(StreamEnd::Closed { .. })).then_some(()))
         .await;
     assert!(!stream.write(b"more"));
+    connection.close().await;
+    world.stop().await;
+}
+
+#[derive(Debug, PartialEq)]
+enum Drawn {
+    Shown,
+    Wrote,
+    Ended(StreamEnd),
+    LetGo,
+}
+
+#[async_trait::async_trait]
+impl TerminalListener for Tells<Drawn> {
+    async fn shown(&self) -> Result<(), ListenerError> {
+        self.tell(Drawn::Shown)
+    }
+
+    async fn wrote(&self) -> Result<(), ListenerError> {
+        self.tell(Drawn::Wrote)
+    }
+
+    async fn ended(&self, reason: StreamEnd) -> Result<(), ListenerError> {
+        self.tell(Drawn::Ended(reason))
+    }
+
+    async fn let_go(&self) -> Result<(), ListenerError> {
+        self.tell(Drawn::LetGo)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_read_into_the_core_past_its_first_credit() {
+    let world = World::start(0).await;
+    let session = world.start_conversation("drawn", "ready").await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, _) = phone.connect(&world, Pins::default()).await.unwrap();
+
+    let key = TerminalKey {
+        host: "past its first credit".to_owned(),
+        kind: TerminalKind::Session,
+        id: session.id,
+    };
+    let open = json!({ "id": session.id }).to_string();
+    let (listener, mut told) = Tells::new();
+    let channel = "session:data".to_owned();
+    let stream = connection
+        .open_terminal(key.clone(), channel, open, listener)
+        .unwrap();
+    assert!(!terminal_held(&key), "it was not told its size");
+    stream.resize(80, 24);
+    told.until(|told| (*told == Drawn::Shown).then_some(()))
+        .await;
+    assert!(terminal_held(&key));
+    // The end comes only behind all of it, which is more than twice the credit
+    // a stream opens with.
+    assert!(stream.write(b"/flood 9000\r/exit\r"));
+    told.until(|told| matches!(told, Drawn::Ended(StreamEnd::Closed { .. })).then_some(()))
+        .await;
+    assert!(terminal_held(&key), "its screen stays");
     connection.close().await;
     world.stop().await;
 }

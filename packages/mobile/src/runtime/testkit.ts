@@ -16,13 +16,22 @@ import {
   type LinkEvents,
   type LinkReader,
   type LinkSubscriber,
+  type LinkTerminalReader,
   NotConnected,
   type Ports,
   type SavedHost,
   type SessionsCache
 } from './ports'
 import type { StepTimes } from './steps'
-import { type Host, type HostCode, type HostProblem, type HostSessions, type KeyFailure, RequestFailed } from './types'
+import {
+  type Host,
+  type HostCode,
+  type HostProblem,
+  type HostSessions,
+  type KeyFailure,
+  RequestFailed,
+  type TerminalId
+} from './types'
 
 export const START = 1_000_000
 
@@ -108,6 +117,14 @@ export class FakeLink implements Link {
   times: StepTimes = { lookup: 0, tcp: 800, keyExchange: 100, signIn: 200, floti: 150, welcome: 50 }
   readonly followed: { channel: string; key: unknown; subscriber: LinkSubscriber; stopped: boolean }[] = []
   readonly streams: { params: unknown; reader: LinkReader; written: number[]; closed: boolean }[] = []
+  readonly terminals: {
+    terminal: TerminalId
+    params: unknown
+    reader: LinkTerminalReader
+    written: number[]
+    sizes: unknown[]
+    closed: boolean
+  }[] = []
   readonly asked: { channel: string; payload: unknown; answer: (response: unknown) => void; fail: (error: Error) => void }[] = []
   readonly probes: ((answers: boolean) => void)[] = []
   #connected = Promise.withResolvers<{ welcome: Welcome; known: KnownHost }>()
@@ -165,6 +182,21 @@ export class FakeLink implements Link {
       },
       close: () => {
         stream.closed = true
+      }
+    }
+  }
+
+  openTerminal(terminal: TerminalId, _channel: string, params: unknown, reader: LinkTerminalReader) {
+    const opened = { terminal, params, reader, written: [] as number[], sizes: [] as unknown[], closed: false }
+    this.terminals.push(opened)
+    return {
+      write: (bytes: Uint8Array) => {
+        opened.written.push(...bytes)
+        return true
+      },
+      resize: (size: unknown) => void opened.sizes.push(size),
+      close: () => {
+        opened.closed = true
       }
     }
   }

@@ -1,11 +1,14 @@
-import type { Link, LinkStream } from './ports'
+import type { Link, LinkReader, LinkStream, LinkTerminal } from './ports'
 import {
   type ChannelListener,
   type EventChannel,
   RequestFailed,
   type Stream,
   type StreamListener,
-  type Subscription
+  type Subscription,
+  type TerminalId,
+  type TerminalListener,
+  type TerminalStream
 } from './types'
 
 interface Following {
@@ -18,11 +21,11 @@ interface Following {
   stop: (() => void) | null
 }
 
-interface Reading {
-  readonly channel: string
-  readonly params: unknown
-  readonly listener: StreamListener
-  stream: LinkStream | null
+interface Reading<S extends LinkStream = LinkStream> {
+  readonly listener: Pick<StreamListener, 'opened' | 'ended'>
+  /** Opens it on a link. `current` is whether what comes by it is still wanted. */
+  readonly open: (link: Link, current: () => boolean, ended: LinkReader['ended']) => S
+  stream: S | null
 }
 
 /** What is followed and read on a host, begun again on each link it gets. */
@@ -53,7 +56,40 @@ export class Channels {
   }
 
   read(channel: string, params: unknown, listener: StreamListener): Stream {
-    const reading: Reading = { channel, params, listener, stream: null }
+    const reading: Reading = {
+      listener,
+      open: (link, current, ended) => {
+        const data = (bytes: Uint8Array) => (current() ? listener.data(bytes) : undefined)
+        return link.openStream(channel, params, { data, ended })
+      },
+      stream: null
+    }
+    return this.#begin(reading)
+  }
+
+  /** Has the core read a stream into its terminal `terminal`. */
+  readTerminal(terminal: TerminalId, channel: string, params: unknown, listener: TerminalListener): TerminalStream {
+    const reading: Reading<LinkTerminal> = {
+      listener,
+      open: (link, current, ended) =>
+        link.openTerminal(terminal, channel, params, {
+          shown: () => {
+            if (current()) listener.shown()
+          },
+          wrote: () => (current() ? listener.wrote() : undefined),
+          letGo: () => {
+            if (!current()) return
+            this.#reading.delete(reading)
+            listener.letGo()
+          },
+          ended
+        }),
+      stream: null
+    }
+    return { ...this.#begin(reading), resize: (size) => reading.stream?.resize(size) }
+  }
+
+  #begin(reading: Reading): Stream {
     this.#reading.add(reading)
     if (this.#link) this.#read(reading, this.#link)
     return {
@@ -109,11 +145,8 @@ export class Channels {
     listener.opened()
     if (!current()) return
     try {
-      const stream = link.openStream(reading.channel, reading.params, {
-        data: (bytes) => (current() ? listener.data(bytes) : undefined),
-        ended: (ended) => {
-          if (current() && ended.by === 'host') end(ended.reason)
-        }
+      const stream = reading.open(link, current, (ended) => {
+        if (current() && ended.by === 'host') end(ended.reason)
       })
       if (current()) reading.stream = stream
       else stream.close()

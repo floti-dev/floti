@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.floti.terminal'
+version = '0.1.0'
+
+android {
+  namespace 'dev.floti.terminal'
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.16.0'
+  testImplementation 'junit:junit:4.13.2'
+}

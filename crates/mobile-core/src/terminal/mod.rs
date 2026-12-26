@@ -1,0 +1,29 @@
+//! The terminals the phone draws itself. What a program writes goes from the
+//! connection into a screen kept here and never through JavaScript, and the
+//! app's own view reads that screen.
+//!
+//! - `engine`: one screen, with the lines that scrolled off it counted.
+//! - `screens`: a terminal: the screen its views show, and the next one while
+//!   the host sends it.
+//! - `feed`: a stream's bytes, into its terminal.
+//! - `held`: the terminals in memory, which outlive their views and streams.
+//! - `frame`: a window of rows, as a view reads it.
+//! - [`view`]: what a view holds, and its C interface.
+//! - `android`: that, as the Android view calls it.
+//!
+//! No terminal's output is written to the phone. A terminal answers no query a
+//! program makes: what the engine would reply is dropped.
+
+#[cfg(target_os = "android")]
+mod android;
+mod engine;
+mod feed;
+mod frame;
+mod held;
+mod screens;
+pub mod view;
+
+pub use feed::{TerminalListener, TerminalStream};
+pub use held::{TerminalKey, TerminalKind, terminal_arrows, terminal_held};
+
+pub(crate) use feed::follow;

@@ -95,3 +95,28 @@ test('a stream opens again after a reconnect, before its first bytes', () => {
   expect(first.streams[0]?.written).toEqual([7])
   expect(told).toEqual(['opened', [1], 'opened', [2], ['ended', null]])
 })
+
+test('a terminal is read by the core on each connection, until it is let go', () => {
+  const channels = new Channels()
+  const told: unknown[] = []
+  const terminal = channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, {
+    opened: () => told.push('opened'),
+    shown: () => told.push('shown'),
+    wrote: () => void told.push('wrote'),
+    ended: (reason) => told.push(['ended', reason]),
+    letGo: () => told.push('let go')
+  })
+  terminal.resize({ cols: 1, rows: 1 })
+  const [first, second] = [link(), link()]
+  channels.carryOver(first)
+  terminal.resize({ cols: 80, rows: 24 })
+  first.terminals[0]?.reader.shown()
+  channels.carryOver(second)
+  void first.terminals[0]?.reader.wrote()
+  void second.terminals[0]?.reader.wrote()
+  second.terminals[0]?.reader.letGo()
+  channels.carryOver(link())
+  expect(first.terminals[0]?.terminal).toEqual({ kind: 'session', id: 4 })
+  expect(first.terminals[0]?.sizes).toEqual([{ cols: 80, rows: 24 }])
+  expect(told).toEqual(['opened', 'shown', 'opened', 'wrote', 'let go'])
+})

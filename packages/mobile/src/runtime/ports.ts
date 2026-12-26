@@ -10,7 +10,8 @@ import type {
   HostProblem,
   HostSession,
   HostSessions,
-  KeyFailure
+  KeyFailure,
+  TerminalId
 } from './types'
 
 export interface Clock {
@@ -52,9 +53,20 @@ export interface LinkReader {
   ended(end: { by: 'host'; reason: string | null } | { by: 'connection' }): void
 }
 
+export interface LinkTerminalReader {
+  shown(): void
+  wrote(): void | Promise<void>
+  letGo(): void
+  ended: LinkReader['ended']
+}
+
 export interface LinkStream {
   write(bytes: Uint8Array): boolean
   close(): void
+}
+
+export interface LinkTerminal extends LinkStream {
+  resize(size: { readonly cols: number; readonly rows: number }): void
 }
 
 /** One connection, made once. After its end the runtime makes another. */
@@ -68,6 +80,8 @@ export interface Link {
   /** Answers how to end it. */
   subscribe(channel: string, key: unknown, subscriber: LinkSubscriber): () => void
   openStream(channel: string, params: unknown, reader: LinkReader): LinkStream
+  /** Opens a stream that the core reads into its terminal `terminal`. */
+  openTerminal(terminal: TerminalId, channel: string, params: unknown, reader: LinkTerminalReader): LinkTerminal
   /** Whether a relay passes it on now, which changes under it. */
   relayed(): boolean
   /** Whether the host still answers, within `ms`. */

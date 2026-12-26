@@ -10,7 +10,7 @@ use crate::mailbox::Receiver;
 use crate::packed::Packed;
 use crate::router::{Incoming, StreamEnd, SubscriptionEnd, Update};
 
-/// The most bytes a stream's listener is given at once.
+/// The most of a stream's bytes that are taken at once.
 const TAKE: usize = 64 * 1024;
 
 /// Where a connection stands.
@@ -133,6 +133,16 @@ pub(crate) async fn serve_subscription(
     }
 }
 
+/// `bytes` and what waits right behind them, up to what is taken at once.
+pub(crate) fn joined(mut bytes: Vec<u8>, incoming: &mut Receiver<Incoming>) -> Vec<u8> {
+    while let Some(Incoming::Data(more)) = incoming
+        .next_if(|next| matches!(next, Incoming::Data(more) if bytes.len() + more.len() <= TAKE))
+    {
+        bytes.extend_from_slice(&more);
+    }
+    bytes
+}
+
 /// Serves `stream`'s listener until it ends, giving the host credit for what
 /// the listener is done with.
 pub(crate) async fn serve_stream(
@@ -142,7 +152,7 @@ pub(crate) async fn serve_stream(
     connection: Weak<Shared>,
 ) {
     while let Some(next) = incoming.next().await {
-        let mut bytes = match next {
+        let bytes = match next {
             Incoming::Data(bytes) => bytes,
             Incoming::Ended(reason) => {
                 let _ = listener.ended(reason).await;
@@ -150,11 +160,7 @@ pub(crate) async fn serve_stream(
             }
         };
         // Many small pieces cross into JavaScript as one.
-        while let Some(Incoming::Data(more)) = incoming.next_if(
-            |next| matches!(next, Incoming::Data(more) if bytes.len() + more.len() <= TAKE),
-        ) {
-            bytes.extend_from_slice(&more);
-        }
+        let bytes = joined(bytes, &mut incoming);
         let len = bytes.len();
         let given = listener.data(bytes).await;
         let connection = connection.upgrade();
