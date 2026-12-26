@@ -1,5 +1,5 @@
 import type { PaneLayout, TerminalRef } from '@floti/core/types'
-import { LOCAL_HOST_KEY, mapTerminals, paneId } from '@floti/core/types'
+import { LOCAL_HOST_KEY, mapTerminals, paneId, runsIn } from '@floti/core/types'
 import type { MenuEntry, TreeSession } from '@floti/ui'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
@@ -14,37 +14,12 @@ import { KEEP_RUNNING } from './sessionTabMenu'
 /** The terminal tab menu's End terminal, for one another device opened. */
 export const END_TERMINAL = 'end-terminal'
 
-const baseName = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
-const withoutExe = (name: string): string => name.replace(/\.exe$/i, '')
-
-/**
- * The part of a terminal's title that says what runs in it, or null. A shell
- * at its prompt titles its terminal with its own path or with where it is
- * (`C:\\…\\pwsh.exe`, `MINGW64:/c/work`, `me@box: ~`), and Windows' puts its
- * path before the command it runs.
- */
-function titleOf({ title, shell }: PlainTerminal): string | null {
-  const text = (title ?? '').replace(/^(?:Administrator: )?[a-z]:\\.*?\.exe - /i, '').trim()
-  if (text === '' || /^(?:MINGW|MSYS|UCRT|CLANG)\w*:/.test(text) || /^[\w.-]+@[\w.-]+:/.test(text)) return null
-  if (/\.exe$/i.test(text) || withoutExe(baseName(text)).toLowerCase() === withoutExe(baseName(shell)).toLowerCase())
-    return null
-  return text
-}
-
 /**
  * What a terminal is called: what runs in it, by the title that program gave
  * or else its own name, and `folder` while the shell is at its prompt.
  */
-export function terminalName(terminal: PlainTerminal | undefined, folder: string): string {
-  if (terminal === undefined) return folder
-  const { running } = terminal
-  // Nothing runs, so a title is one the last program left behind.
-  if (running !== null && running.length === 0) return folder
-  const title = titleOf(terminal)
-  if (title !== null) return title
-  const program = running?.find((name) => !/^conhost(?:\.exe)?$/i.test(name))
-  return program === undefined ? folder : withoutExe(program)
-}
+export const terminalName = (terminal: PlainTerminal | undefined, folder: string): string =>
+  (terminal && runsIn(terminal)) ?? folder
 
 /**
  * Whether `ref` names `terminal`: its number and its start both, as a host that

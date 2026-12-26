@@ -1,10 +1,12 @@
-import type { Host, HostProblem, HostSession, HostSessions, HostState } from '../runtime/types'
+import type { Host, HostProblem, HostSession, HostSessions, HostState, HostTerminal, HostTerminals } from '../runtime/types'
+import { terminalName } from '../terminals/name'
 
 /** One host, as it is now. */
 export interface HostNow {
   readonly host: Host
   readonly state: HostState
   readonly sessions: HostSessions
+  readonly terminals: HostTerminals
 }
 
 export interface HomeRow {
@@ -18,9 +20,18 @@ export interface HomeRow {
   readonly startedBy: string | null
 }
 
+/** A plain terminal in its host's section. */
+export interface TerminalInHome {
+  readonly host: Host
+  readonly terminal: HostTerminal
+  /** False until its host has given its list: the row is as it was. */
+  readonly live: boolean
+}
+
 export interface HomeSection {
   readonly now: HostNow
   readonly rows: readonly HomeRow[]
+  readonly terminals: readonly TerminalInHome[]
 }
 
 export interface Home {
@@ -38,16 +49,23 @@ export function isLive({ state, sessions }: Pick<HostNow, 'state' | 'sessions'>)
   return state.state === 'online' && sessions.current === true
 }
 
-/** The hosts that have a session whose names hold every word of `typed`, each with only those. All of them for no word. */
+/** The hosts that have a session or a terminal whose names hold every word of `typed`, each with only those. All of them for no word. */
 export function finding(hosts: readonly HostNow[], typed: string): readonly HostNow[] {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
   if (words.length === 0) return hosts
+  const found = (...names: readonly (string | null | undefined)[]) => {
+    const text = names.filter(Boolean).join('\n').toLowerCase()
+    return words.every((word) => text.includes(word))
+  }
   return hosts.flatMap((now) => {
-    const list = now.sessions.list.filter(({ name, label, ownTitle, title, folder, branch }) => {
-      const names = [name, label, ownTitle, title, folderName(folder), branch, now.host.name].filter(Boolean).join('\n').toLowerCase()
-      return words.every((word) => names.includes(word))
-    })
-    return list.length === 0 ? [] : [{ ...now, sessions: { ...now.sessions, list } }]
+    const sessions = now.sessions.list.filter(({ name, label, ownTitle, title, folder, branch }) =>
+      found(name, label, ownTitle, title, folderName(folder), branch, now.host.name)
+    )
+    const terminals = now.terminals.list.filter((terminal) =>
+      found(terminalName(terminal), folderName(terminal.folder), now.host.name)
+    )
+    if (sessions.length + terminals.length === 0) return []
+    return [{ ...now, sessions: { ...now.sessions, list: sessions }, terminals: { ...now.terminals, list: terminals } }]
   })
 }
 
@@ -66,10 +84,15 @@ export function homeOf(hosts: readonly HostNow[]): Home {
   const times = hosts.map(({ sessions }) => sessions.asOf).filter((asOf) => asOf !== null)
   return {
     needsYou: needsYou.sort((a, b) => (b.session.since ?? 0) - (a.session.since ?? 0)),
-    hosts: hosts.map((now) => ({ now, rows: rowsOf(now) })),
+    hosts: hosts.map((now) => ({ now, rows: rowsOf(now), terminals: terminalsOf(now) })),
     noNetwork,
     asOf: times.length > 0 ? Math.max(...times) : null
   }
+}
+
+function terminalsOf({ host, state, terminals }: HostNow): TerminalInHome[] {
+  const live = state.state === 'online' && terminals.current
+  return terminals.list.map((terminal) => ({ host, terminal, live }))
 }
 
 function rowsOf(now: HostNow): HomeRow[] {

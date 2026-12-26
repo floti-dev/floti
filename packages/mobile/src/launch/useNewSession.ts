@@ -7,7 +7,7 @@ import { type Choices, type Folder, lookForFolders, readChoices } from './choice
 import { type Draft, hostToStartOn, type LastStart, type Plan, planOf } from './draft'
 import { whyFailed } from './reasons'
 
-const NOTHING: Choices = { folders: [], roles: [], profiles: [], programs: [], startsOn: null, home: null }
+const NOTHING: Choices = { folders: [], roles: [], profiles: [], programs: [], startsOn: null, shells: [], shell: null, home: null }
 
 export interface NewSession {
   readonly hosts: readonly HostNow[]
@@ -27,7 +27,7 @@ export interface NewSession {
   readonly keep: (folder: Folder) => void
 }
 
-/** A new session as the user is putting it together, on each host by itself. */
+/** A new session or terminal as the user is putting it together, on each host by itself. */
 export function useNewSession(): NewSession {
   const runtimes = useHosts()
   const hosts = useHostsNow()

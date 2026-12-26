@@ -71,6 +71,7 @@ export * from './agents/agentFile'
  * package root reaches.
  */
 export * from './attention/waits'
+export * from './terminals/title'
 export * from './theme/color'
 export * from './theme/themes'
 

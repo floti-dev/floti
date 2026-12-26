@@ -12,6 +12,7 @@ config.watchFolders = [
   // Floti's themes, marks and words, which the desktop draws with too. What is taken
   // from here imports nothing outside its own folder.
   resolve(app, '../core/src/attention'),
+  resolve(app, '../core/src/terminals'),
   resolve(app, '../core/src/theme'),
   resolve(app, '../ui/src/components')
 ]
