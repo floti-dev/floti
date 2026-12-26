@@ -55,7 +55,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
                         </View>
                       )}
                     </View>
-                    <Text size="tab" tone={tone} numberOfLines={1}>
+                    {/* Larger, a name no longer fits its tab beside New session. */}
+                    <Text size="tab" tone={tone} numberOfLines={1} maxFontSizeMultiplier={1.2}>
                       {name}
                     </Text>
                   </>

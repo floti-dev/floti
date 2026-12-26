@@ -5,7 +5,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { pluginPages } from '../../modules/plugin-page/src'
 import type { PluginInfo, PluginPanelActionIcon } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { Button } from '../components/Button'
+import { Button, Buttons } from '../components/Button'
 import { Empty } from '../components/Empty'
 import type { IconName } from '../components/Icon'
 import { IconButton } from '../components/IconButton'
@@ -26,7 +26,7 @@ import { PluginPage, type PageState } from '../plugins/PluginPage'
 import type { HostPlugins } from '../plugins/plugins'
 import type { Host, HostState } from '../runtime/types'
 import { Away } from '../session/Away'
-import { makeStyles, space, useTheme } from '../theme'
+import { makeStyles, radius, useTheme } from '../theme'
 
 /** The desktop's names for a header's icons, as the app draws them. */
 const ACTION_ICONS: Record<PluginPanelActionIcon, IconName> = {
@@ -80,7 +80,7 @@ function OnHost({ plugins, host, state, route }: OnHostProps) {
   }
   return (
     <>
-      <PageHeader title={plugin?.name ?? 'Plugin'} detail={<Place>{host.name}</Place>} />
+      <PageHeader title={plugin?.name ?? 'Plugin'} detail={host.name} />
       {state.state !== 'online' && <Away host={host} state={state} asOf={null} onRetry={() => plugins.host.retry()} />}
       {asOf === null ? (
         state.state === 'online' && <Loading />
@@ -166,7 +166,7 @@ function Page({ plugins, host, state, route, plugin, page, current }: PageOnHost
   const inHeader = page.actions.length <= ACTIONS_IN_HEADER ? page.actions : []
   return (
     <View style={styles.fill}>
-      <PageHeader title={title} detail={<Place>{`${plugin.name} · ${host.name}`}</Place>}>
+      <PageHeader title={title} detail={`${plugin.name} · ${host.name}`}>
         {inHeader.map((each) => (
           <IconButton key={each.id} icon={ACTION_ICONS[each.icon]} label={each.title} onPress={() => action(each.id)} />
         ))}
@@ -183,43 +183,45 @@ function Page({ plugins, host, state, route, plugin, page, current }: PageOnHost
       )}
       {/* The keyboard covers the inset the page is kept clear of. */}
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-bottom} style={styles.fill}>
-        <View style={[styles.fill, { marginBottom: bottom }]}>
-          {!pluginPages.supported ? (
-            <Empty title="This phone can’t show plugin pages">Update Android System WebView, then reopen Floti.</Empty>
-          ) : opening === null ? (
-            away && kept === null ? (
-              <Empty title="This page isn’t on your phone yet">{`${host.name} is not connected.`}</Empty>
-            ) : (
-              <Loading />
-            )
-          ) : pageState === 'notLoaded' || pageState === 'ended' ? (
-            <Empty
-              title={pageState === 'ended' ? 'This page stopped' : 'This page didn’t load'}
-              action={<Button small icon="refresh" label="Reload" onPress={reload} />}
-            />
-          ) : (
-            <>
-              <PluginPage
-                key={turn}
-                ref={view}
-                plugins={plugins}
-                address={address}
-                path={page.path}
-                title={title}
-                params={params}
-                contentHash={opening.contentHash}
-                focused={focused}
-                onState={(each) => setShown({ turn, state: each })}
-                onTitle={(each) => setNamed({ turn, title: each })}
-                onOffline={() => setFailed(true)}
+        <View style={styles.sheet}>
+          <View style={[styles.page, { marginBottom: bottom }]}>
+            {!pluginPages.supported ? (
+              <Empty title="This phone can’t show plugin pages">Update Android System WebView, then reopen Floti.</Empty>
+            ) : opening === null ? (
+              away && kept === null ? (
+                <Empty title="This page isn’t on your phone yet">{`${host.name} is not connected.`}</Empty>
+              ) : (
+                <Loading />
+              )
+            ) : pageState === 'notLoaded' || pageState === 'ended' ? (
+              <Empty
+                title={pageState === 'ended' ? 'This page stopped' : 'This page didn’t load'}
+                action={<Button small icon="refresh" label="Reload" onPress={reload} />}
               />
-              {pageState === 'loading' && (
-                <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                  <Loading />
-                </View>
-              )}
-            </>
-          )}
+            ) : (
+              <>
+                <PluginPage
+                  key={turn}
+                  ref={view}
+                  plugins={plugins}
+                  address={address}
+                  path={page.path}
+                  title={title}
+                  params={params}
+                  contentHash={opening.contentHash}
+                  focused={focused}
+                  onState={(each) => setShown({ turn, state: each })}
+                  onTitle={(each) => setNamed({ turn, title: each })}
+                  onOffline={() => setFailed(true)}
+                />
+                {pageState === 'loading' && (
+                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                    <Loading />
+                  </View>
+                )}
+              </>
+            )}
+          </View>
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -244,14 +246,6 @@ function useKept(plugins: HostPlugins, plugin: string): Kept | null | undefined 
   return kept
 }
 
-function Place({ children }: { children: string }) {
-  return (
-    <Text size="meta" tone="fgSubtle" numberOfLines={1}>
-      {children}
-    </Text>
-  )
-}
-
 interface MenuButtonProps {
   address: PageAddress
   page: number
@@ -266,7 +260,6 @@ function MenuButton({ address, ...rest }: MenuButtonProps) {
 
 /** What can be done with a page: its plugin's own actions where the header has no room, Reload, and the home screen. */
 export function PluginMenuSheet({ navigation, route }: PageProps<'PluginMenu'>) {
-  const styles = useStyles()
   const { colors } = useTheme()
   const { hostId, plugin: id, surface, name, page, title, pinnable } = route.params
   const plugins = useHostPlugins(hostId)
@@ -279,7 +272,9 @@ export function PluginMenuSheet({ navigation, route }: PageProps<'PluginMenu'>) 
   if (!plugin || !host) {
     return (
       <Sheet title="This page is gone">
-        <Button label="Close" onPress={close} />
+        <Buttons>
+          <Button label="Close" onPress={close} />
+        </Buttons>
       </Sheet>
     )
   }
@@ -316,7 +311,7 @@ export function PluginMenuSheet({ navigation, route }: PageProps<'PluginMenu'>) 
         />
         {canPin && pinnable && <MenuItem icon="phone" label="Add to home screen" onPress={pin} />}
         {refused && (
-          <Text size="small" tone="danger" style={styles.refused} accessibilityLiveRegion="polite">
+          <Text size="small" tone="danger" accessibilityLiveRegion="polite">
             Your home screen didn’t take it.
           </Text>
         )}
@@ -346,5 +341,14 @@ function useCanPin(): boolean {
 
 const useStyles = makeStyles(({ colors }) => ({
   fill: { flex: 1, backgroundColor: colors.bg },
-  refused: { paddingHorizontal: space.md }
+  // It runs down behind the phone's own bar.
+  sheet: {
+    flex: 1,
+    marginTop: 6,
+    overflow: 'hidden',
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    backgroundColor: colors.surface
+  },
+  page: { flex: 1 }
 }))

@@ -38,6 +38,19 @@ export function isLive({ state, sessions }: Pick<HostNow, 'state' | 'sessions'>)
   return state.state === 'online' && sessions.current === true
 }
 
+/** The hosts that have a session whose names hold every word of `typed`, each with only those. All of them for no word. */
+export function finding(hosts: readonly HostNow[], typed: string): readonly HostNow[] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return hosts
+  return hosts.flatMap((now) => {
+    const list = now.sessions.list.filter(({ name, label, ownTitle, title, folder, branch }) => {
+      const names = [name, label, ownTitle, title, folderName(folder), branch, now.host.name].filter(Boolean).join('\n').toLowerCase()
+      return words.every((word) => names.includes(word))
+    })
+    return list.length === 0 ? [] : [{ ...now, sessions: { ...now.sessions, list } }]
+  })
+}
+
 /** The home: what needs the user first, then each host's other sessions, each under the one that started it. */
 export function homeOf(hosts: readonly HostNow[]): Home {
   const needsYou = hosts.flatMap((now) =>

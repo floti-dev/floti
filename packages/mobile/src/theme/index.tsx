@@ -31,6 +31,13 @@ export function ThemeProvider({ id = PHONE_THEME, children }: { id?: string; chi
   )
 }
 
+/** Draws what is in it in the built-in theme of that id, over whatever the app is in. */
+export function InTheme({ id, children }: { id: string; children: ReactNode }) {
+  const reducedMotion = useReducedMotion()
+  const look = useMemo(() => ({ theme: themeBy(id), reducedMotion }), [id, reducedMotion])
+  return <LookContext value={look}>{children}</LookContext>
+}
+
 export function useTheme(): Theme {
   return use(LookContext).theme
 }
