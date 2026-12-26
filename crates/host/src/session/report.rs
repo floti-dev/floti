@@ -169,14 +169,33 @@ pub struct ReportedStatus {
 pub struct ProgramStatus {
     scanner: Scanner,
     kept: Option<ReportedStatus>,
+    heard: Heard,
+    /// When a line was last entered in the terminal ([`Self::entered`]).
+    entered_ms: u64,
+}
+
+/// The last root report read, one that changed nothing included. Times are in
+/// milliseconds since the epoch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Heard {
+    /// How many were read.
+    pub count: u64,
+    /// When it was read.
+    pub at_ms: u64,
+    /// When a line had last been entered in the terminal by then, or 0 where
+    /// none had.
+    pub entered_ms: u64,
 }
 
 impl ProgramStatus {
     /// Goes on from `kept`, the status an earlier reader of the output had.
-    pub fn from_kept(kept: Option<ReportedStatus>) -> Self {
+    /// When a line was entered before `now_ms` is not known, so it is taken
+    /// to have been then.
+    pub fn from_kept(kept: Option<ReportedStatus>, now_ms: u64) -> Self {
         Self {
-            scanner: Scanner::default(),
             kept,
+            entered_ms: now_ms,
+            ..Self::default()
         }
     }
 
@@ -184,9 +203,17 @@ impl ProgramStatus {
     /// the kept status changed.
     pub fn feed(&mut self, bytes: &[u8], now_ms: u64) -> bool {
         let mut changed = false;
-        let kept = &mut self.kept;
+        let entered_ms = self.entered_ms;
+        let (kept, heard) = (&mut self.kept, &mut self.heard);
         self.scanner.feed(bytes, |body| {
             if let Some(report) = StatusReport::parse(body) {
+                if report.id.is_empty() {
+                    *heard = Heard {
+                        count: heard.count + 1,
+                        at_ms: now_ms,
+                        entered_ms,
+                    };
+                }
                 changed |= keep(kept, report, now_ms);
             }
         });
@@ -196,6 +223,26 @@ impl ProgramStatus {
     /// The latest root report, unless it was cleared.
     pub fn current(&self) -> Option<&ReportedStatus> {
         self.kept.as_ref()
+    }
+
+    /// A line was entered in the terminal at `at_ms`, which may start a
+    /// program.
+    pub fn entered(&mut self, at_ms: u64) {
+        self.entered_ms = at_ms;
+    }
+
+    /// Moves with every root report read, one that says the same again
+    /// included.
+    pub fn heard(&self) -> Heard {
+        self.heard
+    }
+
+    /// Lets the status go, its program having ended, unless a report was read
+    /// since [`Self::heard`] was `heard`.
+    pub fn forget(&mut self, heard: Heard) {
+        if self.heard == heard {
+            self.kept = None;
+        }
     }
 }
 
@@ -450,7 +497,7 @@ mod tests {
     #[test]
     fn a_kept_status_stands_until_a_newer_report() {
         let kept = kept_after(&[b"\x1b]7501;state=working\x07", b"\x1b]7501;state=done\x07"]);
-        let mut status = ProgramStatus::from_kept(kept.clone());
+        let mut status = ProgramStatus::from_kept(kept.clone(), 1);
         assert!(!status.feed(b"drawn again", 8));
         assert_eq!(status.current(), kept.as_ref());
         assert!(status.feed(b"\x1b]7501;state=idle\x07", 9));
@@ -480,6 +527,41 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(child.report.state, ReportState::Working);
+    }
+
+    #[test]
+    fn a_status_is_let_go_only_while_nothing_was_reported_since() {
+        let mut status = ProgramStatus::default();
+        status.feed(b"\x1b]7501;state=working\x07", 1);
+        let first = status.heard();
+        // The next program says what the last one did.
+        assert!(!status.feed(b"\x1b]7501;state=working\x07", 2));
+        assert_ne!(status.heard(), first);
+        status.forget(first);
+        assert!(status.current().is_some());
+        status.forget(status.heard());
+        assert_eq!(status.current(), None);
+        assert!(status.feed(b"\x1b]7501;state=working\x07", 9));
+        assert_eq!(status.current().unwrap().since_ms, 9);
+    }
+
+    #[test]
+    fn a_report_is_heard_with_when_a_line_was_last_entered_before_it() {
+        let mut status = ProgramStatus::default();
+        status.feed(b"\x1b]7501;state=working\x07", 1);
+        assert_eq!(status.heard().entered_ms, 0);
+        status.entered(5);
+        status.feed(b"\x1b]7501;state=working\x07", 7);
+        status.entered(9);
+        let heard = Heard {
+            count: 2,
+            at_ms: 7,
+            entered_ms: 5,
+        };
+        assert_eq!(status.heard(), heard);
+        let mut taken_back = ProgramStatus::from_kept(None, 20);
+        taken_back.feed(b"\x1b]7501;state=working\x07", 30);
+        assert_eq!(taken_back.heard().entered_ms, 20);
     }
 
     #[test]

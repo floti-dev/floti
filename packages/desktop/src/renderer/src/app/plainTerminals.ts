@@ -1,9 +1,10 @@
-import type { PaneLayout, TerminalRef } from '@floti/core/types'
-import { LOCAL_HOST_KEY, mapTerminals, paneId, runsIn } from '@floti/core/types'
-import type { MenuEntry, TreeSession } from '@floti/ui'
+import type { PaneLayout, ReportedState, TerminalRef } from '@floti/core/types'
+import { isReportedState, LOCAL_HOST_KEY, mapTerminals, paneId, reportedWord, runsIn } from '@floti/core/types'
+import type { CrumbTone, MenuEntry, Tab, TreeSession } from '@floti/ui'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
 import { KEEP_RUNNING } from './sessionTabMenu'
+import { reportedStatus, statusHint } from './sessionView'
 
 /**
  * What the window makes of the plain terminals open on each host: what a tab
@@ -20,6 +21,42 @@ export const END_TERMINAL = 'end-terminal'
  */
 export const terminalName = (terminal: PlainTerminal | undefined, folder: string): string =>
   (terminal && runsIn(terminal)) ?? folder
+
+/** The state the program in a terminal reports, or null where none does. */
+export function terminalState(terminal: PlainTerminal | undefined): ReportedState | null {
+  const activity = terminal?.report?.activity
+  return isReportedState(activity) ? activity : null
+}
+
+/** That state in words, or null. */
+function terminalWord(terminal: PlainTerminal | undefined): string | null {
+  const state = terminalState(terminal)
+  return state === null ? null : reportedWord(state, terminal?.report?.progress)
+}
+
+/** What a terminal's tab adds while its program reports: the terminal glyph in the state's tone, as a command's has. */
+export function terminalTab(terminal: PlainTerminal | undefined): Pick<Tab, 'indicator' | 'command' | 'stateWord'> | null {
+  const state = terminalState(terminal)
+  const stateWord = terminalWord(terminal)
+  return state === null || stateWord === null ? null : { indicator: state, command: true, stateWord }
+}
+
+/** What a terminal's crumb says while its program reports. */
+export function terminalStatus(
+  terminal: PlainTerminal | undefined,
+  now: number
+): { text: string; tone: CrumbTone } | undefined {
+  const state = terminalState(terminal)
+  const report = terminal?.report
+  if (state === null || report === undefined) return undefined
+  return reportedStatus(state, { since: report.sinceMs, now, message: report.message, progress: report.progress })
+}
+
+/** `place`, a terminal's hover text, with what its program waits on or its error's message on a line under it. */
+export function terminalHint(place: string, terminal: PlainTerminal | undefined): string {
+  const status = statusHint(terminal?.report)
+  return status === null ? place : `${place}\n${status}`
+}
 
 /**
  * Whether `ref` names `terminal`: its number and its start both, as a host that
@@ -116,15 +153,35 @@ export function terminalRows(
         row: {
           id,
           label: terminalName(terminal, view.folderName(terminal.folder)),
-          state: null,
-          note: from,
-          hint: `Terminal · ${terminal.folder}`,
+          state: terminalState(terminal),
+          note: [terminalWord(terminal), from].filter(Boolean).join(' · '),
+          hint: terminalHint(`Terminal · ${terminal.folder}`, terminal),
           outside: false,
           shown: tab === undefined ? null : view.shown(id),
           plain: true
         }
       }
     ]
+  })
+}
+
+/**
+ * One host's terminals whose program needs the user, each by the pane or the
+ * tree row that shows it: its tab, the page of the project it is drawn on, or
+ * the row a press opens a tab from.
+ */
+export function waitingTerminals(
+  terminals: HostTerminals | undefined,
+  tabs: readonly TerminalRef[]
+): Array<{ id: string; folder: string; onPage: boolean }> {
+  return (terminals?.open ?? []).flatMap((terminal): Array<{ id: string; folder: string; onPage: boolean }> => {
+    if (terminals === undefined || terminalState(terminal) !== 'waiting') return []
+    const { folder } = terminal
+    const tab = tabs.find((ref) => shows(ref, terminal, terminals))
+    if (tab !== undefined) return [{ id: paneId(tab), folder, onPage: false }]
+    return terminals.here.has(terminal.id)
+      ? [{ id: paneId({ kind: 'project', path: folder }), folder, onPage: true }]
+      : [{ id: `${ROW}${String(terminal.id)}`, folder, onPage: false }]
   })
 }
 

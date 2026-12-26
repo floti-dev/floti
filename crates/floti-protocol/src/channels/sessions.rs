@@ -985,6 +985,11 @@ pub struct SessionActivityState {
     /// The program's own message for an `error`, at most 200 characters.
     /// Null otherwise.
     pub message: Option<String>,
+    /// How far a `busy` session's program says it is, 0 to 100. Absent where
+    /// it does not say. Added in 4.25.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress: Option<u8>,
     /// The conversation id the agent reports now. Not necessarily the
     /// record's: a cleared conversation gets a new one in the same process.
     pub conversation_id: Option<String>,

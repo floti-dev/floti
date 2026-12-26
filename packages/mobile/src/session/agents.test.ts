@@ -77,10 +77,19 @@ it('says no state of a host that is away', () => {
 })
 
 it('a row says waiting or idle and for how long, and never waiting of one that needs the user', () => {
-  const says = (state: HostSession['state'], since: number | null = 0) => rowSays({ state, since }, 600_000)
+  const says = (state: HostSession['state'], since: number | null = 0) => rowSays({ state, since, command: null }, 600_000)
   expect([says('pending'), says('pending', 600_000), says('pending', null)]).toEqual(['waiting 10m', 'waiting', 'waiting'])
   expect([says('idle'), says('idle', null)]).toEqual(['idle 10m', 'idle'])
   expect([says('waiting'), says('waiting', null)]).toEqual(['10m', 'needs you'])
   expect([says('working'), says('working', null)]).toEqual(['10m', 'working'])
   expect([says('error'), says('unknown')]).toEqual(['error', 'running'])
+})
+
+it('a command says what its program reports and how far it is, and is counted as one that works', () => {
+  const command = { command: 'pnpm build', since: 0 }
+  expect(rowSays({ ...command, state: 'working', progress: 40 }, 600_000)).toBe('working 40%')
+  expect(rowSays({ ...command, state: 'waiting' }, 600_000)).toBe('needs you')
+  const build = session(2, 1, { ...command, state: 'working', progress: 40 })
+  expect(mattersOf(of([session(1, null), build]), true)).toMatchObject({ one: { id: 2 }, says: 'working 40%' })
+  expect(countOf(of([session(1, null), build, session(3, 1)]), true).says).toBe('2 working')
 })

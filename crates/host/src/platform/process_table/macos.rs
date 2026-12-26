@@ -60,6 +60,11 @@ impl ProcessTable for Native {
         }
         Ok(rows)
     }
+
+    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+        let info = bsd_info(c_int::try_from(pid).ok()?)?;
+        Some(info.pbi_start_tvsec * 1000 + info.pbi_start_tvusec / 1000)
+    }
 }
 
 /// Every pid on the machine.
@@ -83,8 +88,9 @@ fn all_pids() -> io::Result<Vec<c_int>> {
     Ok(pids)
 }
 
-/// `pid`'s parent and its short name, or `None` once it has ended.
-fn parent_and_name(pid: c_int) -> Option<(u32, String)> {
+/// What the OS keeps of `pid`, or `None` once it has ended or for another
+/// user's process.
+fn bsd_info(pid: c_int) -> Option<libc::proc_bsdinfo> {
     // SAFETY: an all-zero proc_bsdinfo is valid, and the call writes at most
     // its size.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
@@ -98,7 +104,12 @@ fn parent_and_name(pid: c_int) -> Option<(u32, String)> {
             size,
         )
     };
-    if read == size {
+    (read == size).then_some(info)
+}
+
+/// `pid`'s parent and its short name, or `None` once it has ended.
+fn parent_and_name(pid: c_int) -> Option<(u32, String)> {
+    if let Some(info) = bsd_info(pid) {
         let name = c_name(&info.pbi_name);
         let name = if name.is_empty() {
             c_name(&info.pbi_comm)

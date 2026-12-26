@@ -170,6 +170,7 @@ fn a_plain_terminal_in_the_list_has_the_shape_clients_build_against() {
             name: "Pixel".into(),
             phone: true,
         }),
+        report: None,
     };
     assert_eq!(
         serde_json::to_value(&terminal).unwrap(),

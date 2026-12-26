@@ -8,7 +8,7 @@ import { StateDot } from '../components/Marks'
 import { WIDEST } from '../components/Page'
 import { Text } from '../components/Text'
 import { useHostsNow } from '../hosts'
-import { isLive } from '../hosts/home'
+import { needingYou } from '../hosts/home'
 import { NewSessionButton } from '../screens/NewSessionButton'
 import { control, makeStyles, radius, space, type } from '../theme'
 import type { TabParams } from './types'
@@ -26,9 +26,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const scale = Math.min(useWindowDimensions().fontScale, LARGEST)
   const label = { fontSize: type.tab.fontSize * scale, lineHeight: type.tab.lineHeight * scale }
   // Of a host that has not said, nobody knows.
-  const waiting = useHostsNow()
-    .filter(isLive)
-    .flatMap(({ sessions }) => sessions.list.filter(({ state }) => state === 'waiting')).length
+  const waiting = needingYou(useHostsNow())
   return (
     <View style={styles.foot} pointerEvents="box-none">
       <Fade toward="down" height={tabFoot(bottom)} over={FOOT_FADE.over} />

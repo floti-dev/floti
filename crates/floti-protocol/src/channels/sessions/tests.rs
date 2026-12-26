@@ -764,6 +764,7 @@ fn session_events_and_state_round_trip_over_cbor() {
             activity: Some(SessionActivity::Waiting),
             waiting_for: Some("permission prompt".into()),
             message: None,
+            progress: None,
             conversation_id: Some("0b9c".into()),
             prompt: Some(SessionPrompt {
                 id: "12-3".into(),
@@ -792,6 +793,7 @@ fn session_events_and_state_round_trip_over_cbor() {
             activity: Some(SessionActivity::Error),
             waiting_for: None,
             message: Some("build failed".into()),
+            progress: None,
             conversation_id: None,
             prompt: None,
         },

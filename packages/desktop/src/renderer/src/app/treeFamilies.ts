@@ -2,7 +2,9 @@ import {
   commandState,
   isChild,
   isCommandChild,
+  isReportedState,
   pressSessionRow,
+  reportedWord,
   sessionFamilies,
   type FamilyMember,
   type FamilyPress,
@@ -15,19 +17,21 @@ import type { TreeSession } from '@floti/ui'
 
 /**
  * What a command child's row says of itself, or null for a session that is not
- * one. A command has no conversation to be busy or waiting in, so its state is
- * only whether it runs and, once it ended, its exit code: whatever an agent's
- * records say of the process is not read for it. Its word is `running`, then
- * `exited <code>`, as the family view's ended header says it.
+ * one: the state its program reports (`state`, with how far it is), or that it
+ * runs, and once it ended its exit code alone. Its word is `commandWord`'s.
  */
-export function commandRow(session: {
-  status: string
-  exitCode?: number | null
-  stopped?: boolean
-  command?: string | null
-}): Pick<TreeSession, 'state' | 'command' | 'note'> | null {
+export function commandRow(
+  session: {
+    status: string
+    exitCode?: number | null
+    stopped?: boolean
+    command?: string | null
+  },
+  state: TreeSession['state'],
+  progress?: number | null
+): Pick<TreeSession, 'state' | 'command' | 'note'> | null {
   if (!isCommandChild(session)) return null
-  return { state: commandState(session), command: true, note: commandWord(session) }
+  return { state: commandState(session, state), command: true, note: commandWord(session, state, progress) }
 }
 
 /**
@@ -61,17 +65,23 @@ export function backendRow(
 }
 
 /**
- * The word for a command child's state: `running`, then `exited <code>`,
- * `stopped` where the host ended it, or `ended` where its code was never seen.
+ * The word for a command child's state: what its program reports (`working
+ * 40%`) or `running`, then `exited <code>`, `stopped` where the host ended it, or `ended` where its code was never seen.
  * The row's note, the row's accessible label and the glyph's hover text in the
  * family view all say this.
  */
-export function commandWord(session: {
-  status: string
-  exitCode?: number | null | undefined
-  stopped?: boolean | undefined
-}): string {
-  if (commandState(session) === 'running') return 'running'
+export function commandWord(
+  session: {
+    status: string
+    exitCode?: number | null | undefined
+    stopped?: boolean | undefined
+  },
+  said?: string | null,
+  progress?: number | null
+): string {
+  const state = commandState(session, said)
+  if (isReportedState(state)) return reportedWord(state, progress)
+  if (state === 'running') return 'running'
   if (session.stopped === true) return 'stopped'
   const code = session.exitCode ?? null
   return code === null ? 'ended' : `exited ${String(code)}`

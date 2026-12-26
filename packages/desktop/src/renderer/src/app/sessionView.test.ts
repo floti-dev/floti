@@ -85,13 +85,18 @@ describe('childTab', () => {
     expect(childTab(session({ backend: 'shell' }), 'busy')).toEqual({ indicator: 'busy' })
   })
 
-  it('draws a command child as the terminal glyph in the glyph’s state, saying running or exited <code>', () => {
-    expect(childTab(session({ ...command }), 'busy')).toEqual({
+  it('draws a command child as the terminal glyph in the glyph’s state, saying what it reports, running or exited <code>', () => {
+    expect(childTab(session({ ...command }), 'running')).toEqual({
       indicator: 'running',
       command: true,
       stateWord: 'running',
       badge: 'api-refactor',
       startedBy: 'api-refactor'
+    })
+    expect(childTab(session({ ...command }), 'busy', 40)).toMatchObject({
+      indicator: 'busy',
+      command: true,
+      stateWord: 'working 40%'
     })
     expect(childTab(session({ ...command, status: 'exited', exitCode: 0 }), 'ended')).toMatchObject({
       indicator: 'ended',
@@ -179,9 +184,10 @@ describe('indicatorOf', () => {
     expect(sessionNote('failed', null, 0, { stopped: true })).toBe('failed')
   })
 
-  it('never says a command child is waiting or busy: it runs, then it ended or failed', () => {
+  it('says of a command child what its program reports, and once it ended its exit alone', () => {
     const command = (over: Partial<SessionRecord> = {}): SessionRecord => session({ command: 'pnpm test', ...over })
-    expect(indicatorOf(command(), said('waiting', 'permission prompt'))).toBe('running')
+    expect(indicatorOf(command(), said('waiting', 'permission prompt'))).toBe('waiting')
+    expect(indicatorOf(command(), said(null), true)).toBe('running')
     expect(indicatorOf(command({ status: 'exited', exitCode: 0 }), said('waiting'))).toBe('ended')
     expect(indicatorOf(command({ status: 'exited', exitCode: 2 }), undefined)).toBe('failed')
   })
@@ -271,10 +277,16 @@ describe('what the tree row and the crumb say', () => {
       expect(crumbStatus(command(), 'running', null, now).text).toBe('Running · 4m')
     })
 
-    it('S30: takes its state and its start from the command, not from the registry or the indicator', () => {
-      expect(crumbStatus(command(), 'busy', now - 10_000, now)).toEqual({ text: 'Running · 4m', tone: 'success' })
-      expect(crumbStatus(command(), 'waiting', null, now).tone).toBe('success')
-      expect(crumbStatus(command(), 'idle', null, now).text).toBe('Running · 4m')
+    it('says what its program reports, how far it is and since when', () => {
+      expect(crumbStatus(command(), 'busy', now - MINUTE, now, null, 40)).toEqual({
+        text: 'Working 40% · 1m',
+        tone: 'success'
+      })
+      expect(crumbStatus(command(), 'waiting', null, now)).toEqual({ text: 'Needs you', tone: 'warn' })
+      expect(crumbStatus(command(), 'error', null, now, 'No disk')).toEqual({ text: 'Error · No disk', tone: 'danger' })
+      expect(childStatus(command(), 'busy', null, now, 40)).toBe('Working 40%')
+      // Its exit says what it is, whatever it reported last.
+      expect(crumbStatus(exited(0), 'waiting', null, now).text).toBe('exited 0 · 14:52')
     })
 
     it('S30: says only Running where its start is not a time', () => {
@@ -365,6 +377,23 @@ describe('statusCounts', () => {
       waiting: 0,
       error: 0,
       running: 2,
+      pending: 0,
+      idle: 1
+    })
+  })
+
+  it('counts a command that reports by what it reports, and the terminals that do', () => {
+    const states = new Map<number, ReturnType<typeof indicatorOf>>([
+      [2, 'waiting'],
+      [3, 'idle'],
+      [4, 'running']
+    ])
+    const commands = [...states.keys()].map((id) => session({ id, command: 'pnpm test' }))
+    expect(statusCounts(commands, (each) => states.get(each.id) ?? 'ended', ['waiting', 'busy', 'error'])).toEqual({
+      working: 1,
+      waiting: 2,
+      error: 1,
+      running: 1,
       pending: 0,
       idle: 1
     })

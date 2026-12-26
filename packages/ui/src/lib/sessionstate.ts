@@ -63,14 +63,17 @@ export const SESSION_STATE_DOT: Record<SessionState, string> = {
 }
 
 /**
- * The tone of a command child's terminal glyph, which takes the tone a dot
- * would: success while it runs, fg-subtle once it exited 0 (or its end was all
- * that was seen), danger for any other exit code. The Sessions tree's row and
+ * The tone of a command's or a terminal's glyph, which takes the tone a dot
+ * would for what its program reports: success while it works, warn when it
+ * needs the user, fg-subtle at rest, danger for an error. One that reports
+ * nothing is success while it runs, fg-subtle once it exited 0 (or its end was
+ * all that was seen), danger for any other exit code. The Sessions tree's row and
  * the family view's header both draw the glyph, and both take it from here.
  */
 export function commandTone(state: SessionState | null): string {
-  if (state === 'failed') return 'text-danger'
-  if (state === null || state === 'ended') return 'text-fg-subtle'
+  if (state === 'failed' || state === 'error') return 'text-danger'
+  if (state === 'waiting') return 'text-warn'
+  if (state === null || state === 'ended' || state === 'idle') return 'text-fg-subtle'
   return 'text-success'
 }
 
