@@ -12,7 +12,7 @@ internal const val SPACER = 1 shl 4
 internal const val JOINED = 1 shl 5
 private const val UNDERLINE_SHIFT = 6
 
-private const val HEAD = 104
+private const val HEAD = 144
 private const val ROW = 16
 private const val CELL = 20
 private const val EMPTY = 1
@@ -20,74 +20,31 @@ private const val ALTERNATE = 1
 private const val ALTERNATE_SCROLL = 1 shl 1
 private const val MOUSE = 1 shl 2
 
-/** The rows the core last gave, laid out as `crates/mobile-core/include/floti_terminal.h` says. */
-internal class Frame {
-  private var bytes: ByteBuffer = room(HEAD)
-  private var rows = 0
-
-  var lines: Lines? = null
+/** Rows the core gave, laid out as `crates/mobile-core/include/floti_terminal.h` says. */
+internal open class Rows {
+  protected var bytes: ByteBuffer = ByteBuffer.allocateDirect(HEAD).order(ByteOrder.nativeOrder())
     private set
   var top = 0L
-    private set
+    protected set
+  var count = 0
+    protected set
+  var cols = 0
+    protected set
+
+  /** The colour behind everything, which no row draws. */
   var ground = 0
-    private set
-  var cursorLine = 0L
-    private set
-  var cursorCol = 0
-    private set
-  var cursorShape = 0
-    private set
-  var cursorColour = 0
-    private set
+    protected set
 
-  /** Whether the program takes the wheel, and whether as arrow keys. */
-  var wheels = false
-    private set
-  var asArrows = false
-    private set
-
-  /** Reads `count` rows from line `from` on. */
-  fun read(view: Long, from: Long, count: Int) {
-    var took = Core.read(view, from, count, bytes)
+  /** Has `read` write to a buffer with room for all of it. */
+  protected fun take(read: (ByteBuffer) -> Int) {
+    var took = read(bytes)
     while (took > bytes.capacity()) {
-      bytes = room(took + took / 4)
-      took = Core.read(view, from, count, bytes)
+      bytes = ByteBuffer.allocateDirect(took + took / 4).order(ByteOrder.nativeOrder())
+      took = read(bytes)
     }
-    ground = bytes.getInt(80)
-    if (bytes.getInt(92) == 0) {
-      lines = null
-      rows = 0
-      return
-    }
-    top = bytes.getLong(8)
-    rows = bytes.getInt(64)
-    cursorLine = bytes.getLong(32)
-    cursorCol = bytes.getInt(68)
-    cursorShape = bytes.getInt(72)
-    cursorColour = bytes.getInt(84)
-    val modes = bytes.getInt(76)
-    val takesMouse = modes and MOUSE != 0
-    asArrows = !takesMouse && modes and ALTERNATE_SCROLL != 0
-    wheels = modes and ALTERNATE != 0 && (takesMouse || asArrows)
-    lines = Lines(
-      first = bytes.getLong(16),
-      screen = bytes.getLong(24),
-      end = bytes.getLong(40),
-      epoch = bytes.getLong(48),
-      cols = bytes.getInt(56),
-      rows = bytes.getInt(60),
-      alternate = modes and ALTERNATE != 0,
-      stood = bytes.getLong(96).takeIf { it != Long.MIN_VALUE }
-    )
   }
 
-  /** The hashes of a full-screen program's rows, or null when not all of them were read. */
-  fun screen(): LongArray? {
-    val lines = lines?.takeIf { it.alternate && has(it.screen, it.screen + it.rows) } ?: return null
-    return LongArray(lines.rows) { hash(lines.screen + it) }
-  }
-
-  fun has(from: Long, to: Long) = from >= top && to <= top + rows
+  fun has(from: Long, to: Long) = from >= top && to <= top + count
 
   fun isThere(line: Long) = bytes.getInt(HEAD + (line - top).toInt() * ROW + 8) and EMPTY == 0
 
@@ -95,7 +52,7 @@ internal class Frame {
   fun hash(line: Long) = bytes.getLong(HEAD + (line - top).toInt() * ROW)
 
   /** Where a row's cells begin. The next cell is [NEXT] on. */
-  fun cells(line: Long) = HEAD + rows * ROW + (line - top).toInt() * (lines?.cols ?: 0) * CELL
+  fun cells(line: Long) = HEAD + count * ROW + (line - top).toInt() * cols * CELL
 
   fun code(cell: Int) = bytes.getInt(cell)
 
@@ -109,7 +66,7 @@ internal class Frame {
 
   /** The text of a cell that is [JOINED]. */
   fun text(cell: Int): String {
-    val units = HEAD + rows * (ROW + (lines?.cols ?: 0) * CELL) + code(cell) * 2
+    val units = HEAD + count * (ROW + cols * CELL) + code(cell) * 2
     return String(CharArray(bytes.getShort(cell + 18).toInt()) { bytes.getShort(units + it * 2).toInt().toChar() })
   }
 
@@ -118,7 +75,107 @@ internal class Frame {
 
     /** 0 none, 1 plain, 2 double, 3 curled, 4 dotted, 5 dashed. */
     fun underlineOf(flags: Int) = flags ushr UNDERLINE_SHIFT and 7
+  }
+}
 
-    private fun room(bytes: Int): ByteBuffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+/** A window of the terminal's lines, and what there is to know of its screen. */
+internal class Frame : Rows() {
+  var lines: Lines? = null
+    private set
+  var cursorLine = 0L
+    private set
+  var cursorCol = 0
+    private set
+  var cursorShape = 0
+    private set
+  var cursorColour = 0
+    private set
+
+  /** Whether a full-screen program takes the wheel. */
+  var wheels = false
+    private set
+
+  /** Reads `count` rows from line `from` on. */
+  fun read(view: Long, from: Long, count: Int) {
+    take { Core.read(view, from, count, it) }
+    ground = bytes.getInt(80)
+    if (bytes.getInt(92) == 0) {
+      lines = null
+      this.count = 0
+      return
+    }
+    top = bytes.getLong(8)
+    this.count = bytes.getInt(64)
+    cols = bytes.getInt(56)
+    cursorLine = bytes.getLong(32)
+    cursorCol = bytes.getInt(68)
+    cursorShape = bytes.getInt(72)
+    cursorColour = bytes.getInt(84)
+    val modes = bytes.getInt(76)
+    wheels = modes and ALTERNATE != 0 && modes and (MOUSE or ALTERNATE_SCROLL) != 0
+    lines = Lines(
+      first = bytes.getLong(16),
+      screen = bytes.getLong(24),
+      end = bytes.getLong(40),
+      epoch = bytes.getLong(48),
+      cols = cols,
+      rows = bytes.getInt(60),
+      alternate = modes and ALTERNATE != 0,
+      stood = bytes.getLong(96).takeIf { it != Long.MIN_VALUE }
+    )
+  }
+}
+
+/**
+ * The rows of a full-screen program's text, where a finger has it. They are
+ * drawn in place of those of its screen, which stands somewhere else then.
+ */
+internal class Scrolled : Rows() {
+  /** The rows of the screen they take the place of, or null at rest. */
+  var region: IntRange? = null
+    private set
+
+  /** How much of the first is out of view. */
+  var part = 0.0
+    private set
+
+  /** Whether another frame is to follow by itself. */
+  var moves = false
+    private set
+
+  /** Steps of the wheel for the app to send, more than 0 for what is older. */
+  var steps = 0
+    private set
+
+  /** The cells the program lays over the first and over the last of them. */
+  var overFirst = 0 to 0
+    private set
+  var overLast = 0 to 0
+    private set
+
+  /** Goes on with what moves, over a screen with this `ground`. */
+  fun read(view: Long, ground: Int) {
+    this.ground = ground
+    take { Core.scrolled(view, it) }
+    val scrolls = bytes.getInt(120)
+    moves = scrolls and 2 != 0
+    steps = bytes.getInt(124)
+    if (scrolls and 1 == 0) {
+      region = null
+      return
+    }
+    top = bytes.getLong(8)
+    count = bytes.getInt(64)
+    cols = bytes.getInt(56)
+    part = bytes.getDouble(104)
+    region = bytes.getInt(112) until bytes.getInt(116)
+    overFirst = bytes.getInt(128) to bytes.getInt(132)
+    overLast = bytes.getInt(136) to bytes.getInt(140)
+  }
+
+  fun clear() {
+    region = null
+    moves = false
+    steps = 0
   }
 }

@@ -134,8 +134,8 @@
 //   /flood <n>   write n numbered lines (`flood 000000 ...`) at once, then
 //                answer `flood done`
 //   /full-screen [rows] [lines]  draw a full-screen program with that many
-//                lines of history (500), which a step of the wheel scrolls by
-//                `rows` (3), until Ctrl+C (`full-screen.mjs`)
+//                `lines` of history (500), which one step of the wheel moves by
+//                `rows` (3) and each more by one, until Ctrl+C (`full-screen.mjs`)
 //   /shell <command>  run the command in the shell, as the CLI's shell tool
 //                does, with the session's own environment and folder, and
 //                answer `shell <exit code>`. Its output and exit code are
