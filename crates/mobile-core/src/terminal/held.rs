@@ -131,7 +131,6 @@ impl Held {
 
 #[cfg(test)]
 mod tests {
-    use super::super::engine::Size;
     use super::*;
 
     fn key(kind: TerminalKind, id: u64) -> TerminalKey {
@@ -150,8 +149,7 @@ mod tests {
         first.watch(1, Box::new(|| {}));
         let second = held.of(session(2));
         for terminal in [&first, &second] {
-            terminal.begin(1, Size::new(20, 4));
-            terminal.feed(1, b"\x1bctext\x1b7", false);
+            terminal.drawn_by(1, "text");
         }
         for id in 3..=4 {
             held.of(session(id));
@@ -173,8 +171,7 @@ mod tests {
         let removed = held.of(key(TerminalKind::Session, 1));
         let seen = held.of(key(TerminalKind::Session, 2));
         seen.watch(1, Box::new(|| {}));
-        seen.begin(1, Size::new(20, 4));
-        seen.feed(1, b"\x1bcthe old computer\x1b7", false);
+        seen.drawn_by(1, "the old computer");
         let other = TerminalKey {
             host: "laptop".to_owned(),
             ..key(TerminalKind::Session, 1)
@@ -189,7 +186,7 @@ mod tests {
         // What the old stream still had on its way is not shown, and what a
         // view is on is what the next one writes to.
         assert!(!seen.is_shown());
-        seen.feed(1, b"\x1bclate\x1b7", false);
+        seen.feed(1, b"late");
         assert!(!seen.is_shown());
         assert!(Arc::ptr_eq(&held.of(key(TerminalKind::Session, 2)), &seen));
         assert!(Arc::ptr_eq(&held.find(&other).unwrap(), &stays));

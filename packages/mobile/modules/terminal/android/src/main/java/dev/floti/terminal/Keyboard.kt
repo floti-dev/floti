@@ -23,7 +23,9 @@ internal class Stroke(
   val times: Int = 1,
   val ctrl: Boolean = false,
   val alt: Boolean = false,
-  val shift: Boolean = false
+  val shift: Boolean = false,
+  /** Whether `text` was put there whole, and is no typing. */
+  val pasted: Boolean = false
 )
 
 /**
@@ -62,9 +64,17 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
   /** Whether what is typed goes to the view: the phone's keyboard is up for it, or another is plugged in. */
   fun isOn(): Boolean {
     if (!view.isFocused) return false
+    return isPlugged() || ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+  }
+
+  /** One that is plugged in types without a tap first. */
+  fun ready() {
+    if (isPlugged() && !view.isFocused) view.requestFocus()
+  }
+
+  private fun isPlugged(): Boolean {
     val keys = view.resources.configuration
-    if (keys.keyboard == Configuration.KEYBOARD_QWERTY && keys.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO) return true
-    return ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    return keys.keyboard == Configuration.KEYBOARD_QWERTY && keys.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
   }
 
   /** Something else was typed, so the keyboard begins anew. */
@@ -74,9 +84,17 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
     if (view.isFocused) methods?.restartInput(view)
   }
 
+  /** A key ends the line. What is composed on it is typed before the key. */
+  private fun finish() {
+    line.finish()
+    forget()
+  }
+
   // ---- what the line types
 
   override fun text(text: String) = press(Stroke(text = text))
+
+  override fun paste(text: String) = press(Stroke(text = text, pasted = true))
 
   override fun key(name: String, times: Int) = press(Stroke(key = name, times = times))
 
@@ -118,12 +136,13 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
     override fun deleteSurroundingText(before: Int, after: Int) = edit { delete(before, after) }
 
     override fun deleteSurroundingTextInCodePoints(before: Int, after: Int) = edit {
-      val from = text.offsetBy(start, -before)
-      val to = text.offsetBy(end, after)
+      val (low, high) = minOf(start, end) to maxOf(start, end)
+      val from = text.offsetBy(low, -before)
+      val to = text.offsetBy(high, after)
       // What there is none of here is one unit each.
       delete(
-        start - from + before - text.codePointCount(from, start),
-        to - end + after - text.codePointCount(end, to)
+        low - from + before - text.codePointCount(from, low),
+        to - high + after - text.codePointCount(high, to)
       )
     }
 
@@ -205,7 +224,7 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
         tell()
         return true
       }
-      forget()
+      finish()
       press(Stroke(key = name, ctrl = ctrl, alt = alt, shift = shift))
       return true
     }
@@ -216,7 +235,7 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
       return true
     }
     if (ctrl || alt) {
-      forget()
+      finish()
       press(Stroke(text = String(Character.toChars(letter)), ctrl = ctrl, alt = alt, shift = shift))
       return true
     }
@@ -235,7 +254,7 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
 
   /** Enter, which begins a line. */
   private fun enter() {
-    forget()
+    finish()
     press(Stroke(key = "enter"))
   }
 

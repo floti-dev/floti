@@ -2,6 +2,7 @@ package dev.floti.terminal
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -96,6 +97,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       field = value
       if (value) {
         invalidate()
+        if (types) keyboard.ready()
       } else {
         stop()
         keyboard.close()
@@ -107,6 +109,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     set(value) {
       field = value
       if (!value) keyboard.close()
+      else if (showing) keyboard.ready()
     }
 
   /** How much of its foot is covered, in pixels, by the keyboard and the keys on it. */
@@ -371,6 +374,11 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   // ---- typing
 
+  override fun onConfigurationChanged(to: Configuration) {
+    super.onConfigurationChanged(to)
+    if (showing && types) keyboard.ready()
+  }
+
   override fun onCheckIsTextEditor() = types
 
   override fun onCreateInputConnection(info: EditorInfo): InputConnection? = if (types) keyboard.connect(info) else null
@@ -395,15 +403,18 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
         "times" to stroke.times,
         "ctrl" to stroke.ctrl,
         "alt" to stroke.alt,
-        "shift" to stroke.shift
+        "shift" to stroke.shift,
+        "pasted" to stroke.pasted
       )
     )
   }
 
-  /** A key of the app's own was pressed. */
-  fun typedElsewhere() {
+  /** A key of the app's own was pressed. Answers the text that was still composed. */
+  fun typedElsewhere(): String {
     toEnd()
+    val left = keyboard.line.composing
     keyboard.forget()
+    return left
   }
 
   /** Whoever types looks at what comes of it. */
@@ -621,10 +632,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun computeScroll() {
     if (scroller.isFinished) return
-    if (!scroller.computeScrollOffset()) {
-      settle()
-      return
-    }
+    scroller.computeScrollOffset()
     val (dx, dy) = scroller.currX - flungX to scroller.currY - flungY
     flungX = scroller.currX
     flungY = scroller.currY
@@ -637,7 +645,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       if (over > 0) newer.onAbsorb(scroller.currVelocity.toInt())
       stop()
     }
-    postInvalidateOnAnimation()
+    // It is finished with its last step, and no other call says so.
+    if (scroller.isFinished) settle() else postInvalidateOnAnimation()
   }
 
   private fun stop() {

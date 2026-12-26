@@ -72,6 +72,8 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
   const held = useStore(terminal.held)
   const fits = useStore(terminal.fits)
   const corrects = useStore(autocorrects)
+  const connection = useStore(host.state)
+  const welcome = connection.state === 'online' ? connection.welcome : null
   const view = useRef<TerminalViewRef>(null)
   const [modifiers] = useState(() => new Modifiers(clock))
   /** The text's size, once what the user chose is known. */
@@ -92,6 +94,8 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
       gone = true
     }
   }, [])
+  // What was held was for the prompt there was.
+  useEffect(() => () => modifiers.keep([]), [modifiers, welcome])
   useEffect(() => onHeld(held), [held, onHeld])
   useEffect(() => () => onHeld(null), [onHeld])
   useEffect(() => {
@@ -111,6 +115,7 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
   /** Types what the keyboard gave, or a key of the bar, with what the bar holds down. */
   const type = (stroke: Stroke, byBar: boolean) => {
     if (!canType) return
+    if (byBar) finish()
     const down = modifiers.take()
     terminal.type({
       ...stroke,
@@ -118,23 +123,31 @@ export function Terminal({ host, sessionId, live, showing, messageBox, onHeld }:
       alt: (stroke.alt ?? false) || (down.alt ?? false),
       shift: (stroke.shift ?? false) || (down.shift ?? false)
     })
-    // The keyboard does not know of it, or knows it as a letter.
-    if (byBar || down.ctrl || down.alt || down.shift) forget()
+    // The keyboard knows it as a letter.
+    if (!byBar && (down.ctrl || down.alt || down.shift)) finish()
   }
-  const forget = () => void view.current?.forget().catch(() => {})
-  const typed = ({ key, text, times, ctrl, alt, shift }: TypedStroke) => {
+  /** Has the keyboard begin a new line. What it was still composing is typed first. */
+  const finish = () => {
+    const left = view.current?.forget()
+    if (left) terminal.typeLater(left)
+  }
+  const typed = ({ key, text, times, ctrl, alt, shift, pasted }: TypedStroke) => {
+    if (pasted) {
+      if (canType) terminal.paste(text)
+      return
+    }
     const held = { ctrl, alt, shift }
     if (text !== '') type({ text, ...held }, false)
     else if (isNamedKey(key)) type({ key, times, ...held }, false)
   }
   const paste = () => {
     if (!canType) return
-    Clipboard.getStringAsync().then(
-      (text) => {
-        terminal.paste(text)
-        forget()
-      },
-      (error: unknown) => console.warn('Failed pasting:', error)
+    finish()
+    terminal.paste(
+      Clipboard.getStringAsync().catch((error: unknown) => {
+        console.warn('Failed pasting:', error)
+        return ''
+      })
     )
   }
 

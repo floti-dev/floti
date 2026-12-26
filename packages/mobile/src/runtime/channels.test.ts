@@ -98,37 +98,34 @@ test('a stream opens again after a reconnect, before its first bytes', () => {
 
 test('one that ended writes nowhere, and holds nothing of the core’s', () => {
   const channels = new Channels()
-  const listener = { opened: () => {}, shown: () => {}, wrote: () => {}, ended: () => {}, letGo: () => {} }
+  const listener = { opened: () => {}, shown: () => {}, ready: () => {}, sized: () => {}, ended: () => {}, letGo: () => {} }
   const terminal = channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, listener)
   const only = link()
   channels.carryOver(only)
   only.terminals[0]?.reader.ended({ by: 'host', reason: null })
-  terminal.resize({ cols: 80, rows: 24 })
   expect(terminal.write(new Uint8Array([13]))).toBe(false)
-  expect([only.terminals[0]?.sizes, only.terminals[0]?.written]).toEqual([[], []])
+  expect(only.terminals[0]?.written).toEqual([])
 })
 
 test('a terminal is read by the core on each connection, until it is let go', () => {
   const channels = new Channels()
   const told: unknown[] = []
-  const terminal = channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, {
+  channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, {
     opened: () => told.push('opened'),
     shown: () => told.push('shown'),
-    wrote: () => void told.push('wrote'),
+    ready: () => told.push('ready'),
+    sized: ({ cols }) => told.push(cols),
     ended: (reason) => told.push(['ended', reason]),
     letGo: () => told.push('let go')
   })
-  terminal.resize({ cols: 1, rows: 1 })
   const [first, second] = [link(), link()]
   channels.carryOver(first)
-  terminal.resize({ cols: 80, rows: 24 })
   first.terminals[0]?.reader.shown()
   channels.carryOver(second)
-  void first.terminals[0]?.reader.wrote()
-  void second.terminals[0]?.reader.wrote()
+  first.terminals[0]?.reader.sized({ cols: 80, rows: 24 })
+  second.terminals[0]?.reader.sized({ cols: 50, rows: 40 })
   second.terminals[0]?.reader.letGo()
   channels.carryOver(link())
   expect(first.terminals[0]?.terminal).toEqual({ kind: 'session', id: 4 })
-  expect(first.terminals[0]?.sizes).toEqual([{ cols: 80, rows: 24 }])
-  expect(told).toEqual(['opened', 'shown', 'opened', 'wrote', 'let go'])
+  expect(told).toEqual(['opened', 'shown', 'opened', 50, 'let go'])
 })

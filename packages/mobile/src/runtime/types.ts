@@ -230,6 +230,11 @@ export interface Stream {
   close(): void
 }
 
+export interface TerminalStream extends Stream {
+  /** Resolves once it was closed and what was written has gone, or can go nowhere any more. */
+  closed(): Promise<void>
+}
+
 /** Which of a host's terminals: the host numbers its sessions and its plain terminals apart. */
 export interface TerminalId {
   readonly kind: 'session' | 'plain'
@@ -238,21 +243,18 @@ export interface TerminalId {
 
 /** Told of a terminal the core reads by itself, across every connection the host has while it lasts. */
 export interface TerminalListener {
-  /** The stream begins, first and again after a reconnect. It reads nothing until it is told the size. */
+  /** The stream begins, first and again after a reconnect. */
   opened(): void
   /** The screen the stream began with is there to see, in place of the last one. */
   shown(): void
-  /** The program wrote. It is not told again until this settled. */
-  wrote(): void | Promise<void>
+  /** What the program asked of its keys is known from here on, whether or not its screen is there yet. */
+  ready(): void
+  /** The size the terminal has, before the first screen and each time it changes. */
+  sized(size: { readonly cols: number; readonly rows: number }): void
   /** The host ended it, as when its session ended. Its screen stays, and nothing more comes. */
   ended(reason: string | null): void
   /** The phone needed its memory for other terminals. Its screen went, and nothing more comes. */
   letGo(): void
-}
-
-export interface TerminalStream extends Stream {
-  /** Says what size the terminal has now. */
-  resize(size: { readonly cols: number; readonly rows: number }): void
 }
 
 /**

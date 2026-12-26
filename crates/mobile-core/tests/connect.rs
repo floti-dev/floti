@@ -785,7 +785,7 @@ async fn a_terminal_is_typed_in_and_read_past_its_first_credit() {
 #[derive(Debug, PartialEq)]
 enum Drawn {
     Shown,
-    Wrote,
+    Sized(u16, u16),
     Ended(StreamEnd),
     LetGo,
 }
@@ -796,8 +796,12 @@ impl TerminalListener for Tells<Drawn> {
         self.tell(Drawn::Shown)
     }
 
-    async fn wrote(&self) -> Result<(), ListenerError> {
-        self.tell(Drawn::Wrote)
+    async fn ready(&self) -> Result<(), ListenerError> {
+        Ok(())
+    }
+
+    async fn sized(&self, cols: u16, rows: u16) -> Result<(), ListenerError> {
+        self.tell(Drawn::Sized(cols, rows))
     }
 
     async fn ended(&self, reason: StreamEnd) -> Result<(), ListenerError> {
@@ -810,7 +814,7 @@ impl TerminalListener for Tells<Drawn> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_terminal_is_read_into_the_core_past_its_first_credit() {
+async fn a_terminal_is_followed_in_the_core_past_its_first_credit() {
     let world = World::start(0).await;
     let session = world.start_conversation("drawn", "ready").await;
     let phone = Phone::new(1);
@@ -823,16 +827,22 @@ async fn a_terminal_is_read_into_the_core_past_its_first_credit() {
         id: session.id,
     };
     let open = json!({ "id": session.id }).to_string();
-    let (listener, mut told) = Tells::new();
     let channel = "session:data".to_owned();
-    let stream = connection
-        .open_terminal(key.clone(), channel, open, listener)
-        .unwrap();
-    assert!(!terminal_held(&key), "it was not told its size");
-    stream.resize(80, 24);
-    told.until(|told| (*told == Drawn::Shown).then_some(()))
-        .await;
-    assert!(terminal_held(&key));
+    // Opened again, it goes on from where it stands.
+    let mut opened = None;
+    for _ in 0..2 {
+        let (listener, mut told) = Tells::new();
+        let stream = connection
+            .open_terminal(key.clone(), channel.clone(), open.clone(), listener)
+            .unwrap();
+        assert!(matches!(told.next().await, Drawn::Sized(..)));
+        assert_eq!(told.next().await, Drawn::Shown);
+        assert!(terminal_held(&key));
+        if let Some((before, _)) = opened.replace((stream, told)) {
+            before.close();
+        }
+    }
+    let (stream, mut told) = opened.unwrap();
     // The end comes only behind all of it, which is more than twice the credit
     // a stream opens with.
     assert!(stream.write(b"/flood 9000\r/exit\r"));

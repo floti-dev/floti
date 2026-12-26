@@ -6,6 +6,9 @@ import java.text.BreakIterator
 internal interface Typist {
   fun text(text: String)
 
+  /** Text that was put there whole, with lines or control characters in it. */
+  fun paste(text: String)
+
   /** One of the named keys, as in `KeyCodes`, `times` times. */
   fun key(name: String, times: Int = 1)
 
@@ -71,21 +74,26 @@ internal class TypedLine(private val typist: Typist) {
   val isInBatch get() = batches > 0
 
   fun commit(new: String, cursor: Int) {
-    // An Enter in it is one, with a new line after it.
-    val lines = new.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-    for ((index, line) in lines.withIndex()) {
-      if (index > 0) {
-        type(now = true)
-        typist.key("enter")
-        clear()
-      }
-      replace(line, if (index < lines.lastIndex) 1 else cursor)
+    val isKey = new in ENTERS || new == "\t"
+    if (!isKey && new.none(Char::isISOControl)) {
+      replace(new, cursor)
       endComposing()
+      type()
+      return
     }
-    type()
+    // The key alone is a key, after what is composed. Anything else was copied, and goes in place of what is chosen.
+    if (!isKey) replace("", 1)
+    finish()
+    when {
+      new == "\t" -> typist.key("tab")
+      isKey -> typist.key("enter")
+      else -> typist.paste(new)
+    }
+    clear()
   }
 
   fun compose(new: String, cursor: Int) {
+    if (new.any(Char::isISOControl)) return commit(new, cursor)
     val begins = composedFrom < 0
     val from = replace(new, cursor)
     if (new.isEmpty()) {
@@ -110,6 +118,12 @@ internal class TypedLine(private val typist: Typist) {
     type()
   }
 
+  /** Types all of the line, whatever is still to come of it. */
+  fun finish() {
+    endComposing()
+    type(now = true)
+  }
+
   fun finishComposing() {
     endComposing()
     type()
@@ -117,8 +131,9 @@ internal class TypedLine(private val typist: Typist) {
 
   /** Deletes around the cursor, in UTF-16 units. What is before the line is the terminal's to delete, and so is an empty one's. */
   fun delete(before: Int, after: Int) {
-    val low = minOf(start, if (composedFrom >= 0) composedFrom else start)
-    val high = maxOf(end, if (composedFrom >= 0) composedTo else end)
+    val (first, last) = minOf(start, end) to maxOf(start, end)
+    val low = if (composedFrom >= 0) minOf(first, composedFrom) else first
+    val high = if (composedFrom >= 0) maxOf(last, composedTo) else last
     val from = whole(maxOf(0, low - before), down = true)
     val to = whole(minOf(text.length, high + after), down = false)
     val (moreBefore, moreAfter) = maxOf(0, before - low) to maxOf(0, after - (text.length - high))
@@ -138,7 +153,18 @@ internal class TypedLine(private val typist: Typist) {
   /** Backspace as a key: what is chosen, or one character. */
   fun backspace() {
     if (start != end) {
+      // What is chosen, and not what is composed.
+      endComposing()
       replace("", 1)
+      type()
+    } else if (composedFrom in 0..<start && start <= composedTo) {
+      // Of what is composed, which goes on without it.
+      val from = maxOf(composedFrom, whole(start - 1, down = true))
+      text = text.removeRange(from, start)
+      composedTo -= start - from
+      start = from
+      end = from
+      if (composedFrom == composedTo) endComposing()
       type()
     } else {
       delete(maxOf(1, start - whole(maxOf(0, start - 1), down = true)), 0)
@@ -219,6 +245,8 @@ internal class TypedLine(private val typist: Typist) {
   }
 
   private companion object {
+    val ENTERS = setOf("\n", "\r", "\r\n")
+
     fun isBoundary(text: String, index: Int): Boolean {
       if (index <= 0 || index >= text.length) return true
       // Two plain letters need no table.

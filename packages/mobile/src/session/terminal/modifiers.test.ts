@@ -16,6 +16,17 @@ it('a tap holds a modifier for one key, and a second one lets go', async () => {
   expect(modifiers.take()).toEqual({})
 })
 
+it('one that is not there to be tapped is let go, locked or not', () => {
+  const modifiers = new Modifiers(new FakeClock())
+  modifiers.tap('ctrl')
+  modifiers.tap('ctrl')
+  modifiers.tap('alt')
+  modifiers.keep(['ctrl', 'shift'])
+  expect(modifiers.take()).toEqual(DOWN)
+  modifiers.keep([])
+  expect(modifiers.take()).toEqual({})
+})
+
 it('two quick taps lock it until the next', () => {
   const modifiers = new Modifiers(new FakeClock())
   modifiers.tap('ctrl')

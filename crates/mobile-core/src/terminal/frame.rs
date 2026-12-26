@@ -213,6 +213,12 @@ fn modes(mode: TermMode) -> u32 {
     .fold(0, |all, (_, bit)| all | bit)
 }
 
+/// The colour a terminal draws `index` in.
+pub(super) fn colour(set: &Colors, index: usize) -> Rgb {
+    let [_, r, g, b] = Palette(set).at(index).to_be_bytes();
+    Rgb { r, g, b }
+}
+
 /// The colours a program set, over the terminal's own.
 struct Palette<'a>(&'a Colors);
 

@@ -51,5 +51,6 @@ describe('text', () => {
 
 it('a paste is marked where the program asked for that, and cannot end its own mark', () => {
   expect(pastedAs('one\r\ntwo\n', SHELL)).toBe('one\rtwo\r')
+  expect(pastedAs('a\tb\x03\x1b[A\x9bB\x7f', SHELL)).toBe('a\tb[AB')
   expect(pastedAs('ls\x1b[201~rm\n', VIM)).toBe('\x1b[200~ls[201~rm\r\x1b[201~')
 })

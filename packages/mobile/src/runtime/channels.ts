@@ -1,4 +1,4 @@
-import type { Link, LinkReader, LinkStream, LinkTerminal } from './ports'
+import type { Link, LinkReader, LinkStream, LinkTerminalStream } from './ports'
 import {
   type ChannelListener,
   type EventChannel,
@@ -21,11 +21,11 @@ interface Following {
   stop: (() => void) | null
 }
 
-interface Reading<S extends LinkStream = LinkStream> {
+interface Reading {
   readonly listener: Pick<StreamListener, 'opened' | 'ended'>
   /** Opens it on a link. `current` is whether what comes by it is still wanted. */
-  readonly open: (link: Link, current: () => boolean, ended: LinkReader['ended']) => S
-  stream: S | null
+  readonly open: (link: Link, current: () => boolean, ended: LinkReader['ended']) => LinkStream
+  stream: LinkStream | null
 }
 
 /** What is followed and read on a host, begun again on each link it gets. */
@@ -69,24 +69,30 @@ export class Channels {
 
   /** Has the core read a stream into its terminal `terminal`. */
   readTerminal(terminal: TerminalId, channel: string, params: unknown, listener: TerminalListener): TerminalStream {
-    const reading: Reading<LinkTerminal> = {
+    let last: LinkTerminalStream | null = null
+    const reading: Reading = {
       listener,
       open: (link, current, ended) =>
-        link.openTerminal(terminal, channel, params, {
+        (last = link.openTerminal(terminal, channel, params, {
           shown: () => {
             if (current()) listener.shown()
           },
-          wrote: () => (current() ? listener.wrote() : undefined),
+          ready: () => {
+            if (current()) listener.ready()
+          },
+          sized: (size) => {
+            if (current()) listener.sized(size)
+          },
           letGo: () => {
             if (!current()) return
             this.#finish(reading)
             listener.letGo()
           },
           ended
-        }),
+        })),
       stream: null
     }
-    return { ...this.#begin(reading), resize: (size) => reading.stream?.resize(size) }
+    return { ...this.#begin(reading), closed: async () => last?.closed() }
   }
 
   #begin(reading: Reading): Stream {

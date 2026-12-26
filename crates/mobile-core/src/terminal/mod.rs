@@ -12,8 +12,8 @@
 //! - [`view`]: what a view holds, and its C interface.
 //! - `android`: that, as the Android view calls it.
 //!
-//! No terminal's output is written to the phone. A terminal answers no query a
-//! program makes: what the engine would reply is dropped.
+//! No terminal's output is written to the phone. A terminal answers what a
+//! program asks of it only while the host says that this is the one to.
 
 #[cfg(target_os = "android")]
 mod android;
@@ -31,4 +31,4 @@ pub use held::{
     terminals_let_go,
 };
 
-pub(crate) use feed::follow;
+pub(crate) use feed::Opening;
