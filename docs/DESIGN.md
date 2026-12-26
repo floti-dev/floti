@@ -1647,7 +1647,7 @@ control is written; a component gets them through `makeStyles`.
   | Name | Is | For |
   |---|---|---|
   | `faint` | 5.5% `fg` | a field on the page, a disabled button |
-  | `plain` | 8.5% `fg` | an ordinary button; a press on what has no fill |
+  | `plain` | 8.5% `fg` | an ordinary button, the user's own message; a press on what has no fill |
   | `strong` | 15% `fg` | the track of a switch that is off, the Enter key |
   | `pressed` | 22% `fg` | a press on an ordinary button or Enter |
   | `chosen`, `chosenPressed` | `accent-soft`, `accent-soft-hover` | the chosen tab or segment |
@@ -1659,9 +1659,9 @@ control is written; a component gets them through `makeStyles`.
 - **Type** is Geist, and Geist Mono for machine data; the terminal keeps Cascadia
   Mono. hero 28 / 600 for the first run's name, large 25 / 600 for a tab's title,
   title 18 / 600 for a sheet, heading 16 / 600 for a pushed page, body 16 / 400,
-  a name 16 / 500, a button 15.5 / 500, secondary 14.5, small 13.5, meta 12.5.
-  Only a title is heavier than 500, and nothing is in capitals. Text follows the
-  phone's own text size.
+  a name 16 / 500, a button 15.5 / 500, the chat 16 / 24, secondary 14.5, small 13.5,
+  meta 12.5. Only a title and the name over an answer are heavier than 500, and
+  nothing is in capitals. Text follows the phone's own text size.
 - **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a button
   and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing
   on the phone sets it.
@@ -1733,17 +1733,35 @@ control is written; a component gets them through `makeStyles`.
   32 pill in a hairline with the state's mark, or a command's terminal glyph,
   and the name; the one on screen is raised. The strip is not there for a
   session by itself.
-- **The message box** stands at the foot of the chat, over the keyboard: a sunken
-  field between two 40 rings, `/` for commands and skills and Send. A text shows
+- **The chat** stands on the canvas and fades out under the header. An answer has
+  its program's mark, name and time over it in secondary / 600 and small, once for
+  answers that go straight on from another, and is set in chat 16 / 24. What the
+  user says is at the right on the plain fill, corner 18, with no edge. Code stands
+  on the faint fill, and a table has only the hairlines between its rows. While the
+  session works, its open success ring turns under the last row, with how long.
+- **What the agent did** is a line of its own with no box: a 16 glyph in the column
+  of marks, what was done in `fg-muted`, on what in `fg` / 500, and a chevron at the
+  right. A line is 44 high and a press fills it, corner 11, 10 past the text at each
+  side. Lines stand together, close to what was said before them. One that runs has
+  the success ring and one that failed the danger cross. It opens in place under its
+  words: a thought in secondary, an output in mono 12, a run's calls as lines of
+  their own.
+- **The message box** is one field on a sheet at the foot of the chat, over the
+  keyboard: 52 high, corner 16, with Send in it at the right, 40 and corner 10. `/`
+  for commands and skills stands in it at the left as a plain glyph. The text grows
+  upward while the glyphs stay on its last line. What stands over the box, from the
+  agent's question to the pictures that go along, is on the same sheet with no box
+  of its own. Send has the main fill once there is something to send, and the plain
+  one while the agent asks, as the answer is then the one main action. A text shows
   at once as the user's bubble with where it stands under it: Queued with Cancel,
   then Sent, until the conversation has it. One that may not have been sent says
-  so, and only the user sends it again. While the agent asks, a raised banner over
-  the box says what and opens the terminal, or a prompt's card is there. While it
-  works, Stop stands at Send's left, its glyph in danger in a plain ring. Send
-  never moves. `/` is there only while the box is empty, as a command starts a
-  message. It lists what the session takes over the box, in the order its host
-  gives, each name in mono with one line of description. A command that opens a
-  screen shows the terminal once it is sent.
+  so, and only the user sends it again. While the agent asks, a line over the box
+  says what and opens the terminal, or a prompt's card is there. While it works,
+  Stop stands at Send's left, its glyph in danger. Send never moves. `/` is there
+  only while the box is empty, as a command starts a message. It lists what the
+  session takes over the box, in the order its host gives, each name in mono with
+  one line of description. A command that opens a screen shows the terminal once it
+  is sent.
 - **Pictures that go with a message** come from a glyph beside `/`, there
   only where the session takes them, whose sheet has Photos, Paste while the
   clipboard has a picture, and Camera. They stand over the box as 72 tiles, each
@@ -1759,19 +1777,20 @@ control is written; a component gets them through `makeStyles`.
   Black in every theme, under Close and
   its place in the row: a pinch or a double tap looks closer, and a swipe goes
   to the next.
-- **A prompt's card** says who wants to run or edit what, over Allow once with
-  the accent's edge and Deny with the danger's, equally wide. A command or diff
-  higher than its sunken well has a down mark in it until its end is in sight.
+- **A prompt's card** is not a box: a warn disc and who wants to run or edit what,
+  the command under it in mono, then Allow once as the main button and Deny as an
+  ordinary one, narrower. An edit's diff stands on the sunken fill. A command or
+  diff higher than its room has a down mark in it until its end is in sight.
   With the keyboard up only the heading, the command or path and the buttons
   stay. Once answered it is one line in the chat, kept on the phone. One the phone
   cannot answer has Open terminal in their place.
-- **An edit** is an island of its own in the chat: a pencil, what was done, the path
-  and the counts. It opens onto each file's diff: one column of line numbers, the
-  sign, then the line, which wraps. Added and removed lines stand on success and
-  danger at 11%.
-- **The to-do list** is one island where its turn first wrote it, changed in place:
-  ticked and struck through when done, an accent ring with a dot for the one under
-  way, and a plain ring for the rest.
+- **An edit** is a line of its own in the chat: a pencil, what was done, the path
+  and the counts. It opens onto each file's diff, on one faint fill: one column of
+  line numbers, the sign, then the line, which wraps. Added and removed lines stand
+  on success and danger at 11%.
+- **The to-do list** stands where its turn first wrote it, changed in place, under
+  its name and count: a tick and struck through when done, the open success ring for
+  the one under way, and the thin closed ring for the rest.
 - **The terminal** opens with its text at a size to read, 12.5 until a pinch
   makes it another, from the left and at the end of what is written, and is
   dragged for the rest, along one axis at a time. A double tap or a pinch shows
