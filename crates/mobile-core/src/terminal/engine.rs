@@ -365,6 +365,33 @@ mod tests {
     }
 
     #[test]
+    fn a_wider_pseudoconsole_keeps_each_line_once_and_goes_on_counting() {
+        let long = |n: usize| format!("line {n:02} {}", "w".repeat(20));
+        let text =
+            |range: std::ops::Range<usize>| -> String { range.map(|n| long(n) + "\r\n").collect() };
+        // 30 lines of two rows each, which need one once it is wider.
+        for (rows, on_screen) in [(9, 5), (12, 5), (4, 4)] {
+            let mut engine = Engine::new(Size::new(20, 9));
+            fed(&mut engine, &text(0..30));
+            engine.resize(Size::new(40, rows), Console::Pseudoconsole);
+            let (oldest, last, _) = engine.written();
+            assert_eq!(last - engine.above() + 2, on_screen, "{rows} rows");
+            let above = engine.above();
+            let every = |engine: &Engine, last: i64| -> Vec<String> {
+                (oldest..=last).map(|line| said(engine, line)).collect()
+            };
+            let expected: Vec<_> = (0..30).map(long).collect();
+            assert_eq!(every(&engine, last), expected, "{rows} rows");
+
+            fed(&mut engine, &text(30..50));
+            let room = i64::from(rows) - on_screen;
+            assert_eq!(engine.above(), above + 20 - room, "{rows} rows");
+            let expected: Vec<_> = (0..50).map(long).collect();
+            assert_eq!(every(&engine, last + 20), expected, "{rows} rows");
+        }
+    }
+
+    #[test]
     fn a_full_history_stays_full_when_the_screen_gets_taller() {
         let mut engine = Engine::new(Size::new(20, 4));
         fed(&mut engine, &lines(0..HISTORY + 100));

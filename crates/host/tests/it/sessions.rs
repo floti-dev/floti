@@ -3007,52 +3007,76 @@ async fn all_text(endpoint: &Endpoint, session: u64) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_terminal_that_gets_taller_keeps_each_line_that_scrolled_off_once_and_in_order() {
-    const SCREEN: u64 = 1;
+async fn a_terminal_of_another_size_keeps_each_line_that_scrolled_off_once_and_in_order() {
     const LINES: u32 = 200;
+    // A painted line takes 61 columns, so it wraps at 50 and not at 80.
+    let changes: [&[(u16, u16)]; 9] = [
+        &[(80, 36), (50, 44), (100, 52)],
+        // From a phone held upright to a window.
+        &[(50, 45), (120, 45)],
+        &[(50, 45), (120, 36)],
+        &[(50, 45), (120, 52)],
+        // A line that the screen's top cuts.
+        &[(50, 23), (50, 30)],
+        &[(50, 24), (50, 31)],
+        // Narrower and shorter.
+        &[(50, 24)],
+        &[(50, 18)],
+        &[(80, 18)],
+    ];
     let dirs = TestDirs::new();
     let agent = fake_agent!(&dirs);
     let endpoint = dirs.endpoint();
     let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
     let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
-    let session: SessionRecord = desk
-        .request::<SessionStart>(&start_request(&dirs.folder("a project")))
-        .await
-        .unwrap();
-    desk.attach(SCREEN, session.id).await;
-    paint(&mut desk, SCREEN, LINES).await;
-
+    let folder = dirs.folder("a project");
     let mut expected: String = (0..LINES)
         .map(|n| format!("paint{n:05}{}", "word".repeat(10)))
         .collect();
     expected.push_str(&format!("painted{LINES}"));
-    // Taller, then narrower and wider with it: a painted line takes 61 columns.
-    for (cols, rows) in [(80, 36), (50, 44), (100, 52)] {
-        desk.request::<SessionResize>(&SessionResizeRequest {
-            id: session.id,
-            cols,
-            rows,
-        })
-        .await
-        .unwrap();
-        // What a pseudoconsole draws for the new size comes before what the
-        // program writes in it.
-        let settled = format!("settled at {rows}");
-        desk.type_into(SCREEN, format!("{settled}\r").as_bytes())
-            .await;
-        let echo = format!("echo: {settled}");
-        desk.read_stream_until(SCREEN, |bytes| find(bytes, echo.as_bytes(), 0).is_some())
-            .await;
-        let text = all_text(&endpoint, session.id).await;
-        let numbers: Vec<_> = text
-            .split("paint0")
-            .skip(1)
-            .filter_map(|line| line.get(..4)?.parse::<u32>().ok())
-            .collect();
-        let all: Vec<_> = (0..LINES).collect();
-        assert_eq!(numbers, all, "at {cols} by {rows}");
-        assert!(text.contains(&expected), "at {cols} by {rows}: {text}");
+
+    let mut wrong = Vec::new();
+    for (stream, sizes) in (1..).zip(changes) {
+        let session: SessionRecord = desk
+            .request::<SessionStart>(&start_request(&folder))
+            .await
+            .unwrap();
+        desk.attach(stream, session.id).await;
+        paint(&mut desk, stream, LINES).await;
+        for &(cols, rows) in sizes {
+            desk.request::<SessionResize>(&SessionResizeRequest {
+                id: session.id,
+                cols,
+                rows,
+            })
+            .await
+            .unwrap();
+            // What a pseudoconsole draws for the new size comes before what
+            // the program writes in it.
+            let settled = format!("settled at {cols} by {rows}");
+            desk.type_into(stream, format!("{settled}\r").as_bytes())
+                .await;
+            let echo = format!("echo: {settled}");
+            desk.read_stream_until(stream, |bytes| find(bytes, echo.as_bytes(), 0).is_some())
+                .await;
+            let text = all_text(&endpoint, session.id).await;
+            let numbers: Vec<_> = text
+                .split("paint0")
+                .skip(1)
+                .filter_map(|line| line.get(..4)?.parse::<u32>().ok())
+                .collect();
+            if numbers.len() != LINES as usize || !text.contains(&expected) {
+                let missing: Vec<_> = (0..LINES).filter(|n| !numbers.contains(n)).collect();
+                let last = (cols, rows);
+                wrong.push(format!(
+                    "{sizes:?} at {last:?}: {} lines, without {missing:?}",
+                    numbers.len()
+                ));
+                break;
+            }
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
     host.stop(HostStopReason::Stop).await;
 }
 

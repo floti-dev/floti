@@ -3,11 +3,14 @@
 //! show the same.
 //!
 //! A Windows pseudoconsole knows the rows of its screen and nothing that
-//! scrolled off it. When it gets more rows it leaves the new ones blank under
-//! the ones it has, wraps those anew by themselves when the columns change too,
-//! and draws all of it again from the top. `alacritty_terminal` fills new rows
-//! with the lines that scrolled off last, and the pseudoconsole would draw over
-//! those. So there they stay above the screen ([`Console::Pseudoconsole`]).
+//! scrolled off it. At another size it wraps those rows anew by themselves and
+//! draws them again from the top. It begins with the one it began with, further
+//! down when what is written would not fit under that, and never under the
+//! cursor. Rows it has over are blank, at its foot.
+//!
+//! `alacritty_terminal` fills such rows with the lines that scrolled off last,
+//! and the pseudoconsole would draw over them. So there the screen begins where
+//! the pseudoconsole's does ([`Console::Pseudoconsole`]).
 //!
 //! It draws the main screen again when a program leaves the alternate one, so
 //! the same goes for the main screen while that shows. The alternate one has
@@ -15,7 +18,7 @@
 
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions, Grid};
-use alacritty_terminal::index::{Column, Line};
+use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Term, TermMode};
 
@@ -43,19 +46,14 @@ impl Console {
 /// Gives `term`, whose program runs in `console`, another size.
 pub fn resize<T: EventListener>(term: &mut Term<T>, size: &impl Dimensions, console: Console) {
     let (cols, rows) = (size.columns(), size.screen_lines());
-    if console == Console::Pty || rows <= term.screen_lines() {
-        term.resize(Size { cols, rows });
-        return;
+    if console == Console::Pseudoconsole {
+        // As high as it was, so that no row is cut before it has its place.
+        let high = rows.max(term.screen_lines());
+        let written = on_main_screen(term, Written::take);
+        term.resize(Size { cols, rows: high });
+        on_main_screen(term, |grid| written.place(grid, rows));
     }
-    let is_wrapped_anew = cols != term.columns();
-    let top = on_main_screen(term, |grid| {
-        if is_wrapped_anew {
-            part_from_history(grid);
-        }
-        Top::of(grid)
-    });
     term.resize(Size { cols, rows });
-    on_main_screen(term, |grid| top.restore(grid));
 }
 
 #[derive(Clone, Copy)]
@@ -95,60 +93,120 @@ fn on_main_screen<T: EventListener, R>(
     made
 }
 
-/// Ends a line that goes on from the history into the screen where the screen
-/// begins: the pseudoconsole wraps what it has of it as a line of its own.
-fn part_from_history(grid: &mut Grid<Cell>) {
-    if grid.history_size() > 0 && goes_on(grid, Line(-1)) {
-        let last = grid.last_column();
-        grid[Line(-1)][last].flags.remove(Flags::WRAPLINE);
-    }
+/// What is written on a screen, in a way that holds when it is wrapped anew: by
+/// its lines, each of however many rows.
+struct Written {
+    columns: usize,
+    /// Whether the first line began in the history.
+    is_cut: bool,
+    /// How many lines are above the last one.
+    above: usize,
+    /// How many are above the cursor's, and how far into that it is, in cells.
+    cursor: (usize, usize),
 }
 
-/// Where the screen begins, in a way that holds when it is wrapped anew.
-struct Top {
-    /// How many lines, each of however many rows, begin there or under it and
-    /// end above the cursor's.
-    lines: usize,
-}
-
-impl Top {
-    fn of(grid: &Grid<Cell>) -> Self {
-        let above_cursor = 0..grid.cursor.point.line.0;
-        let ended = above_cursor.filter(|&line| !goes_on(grid, Line(line)));
-        Self {
-            lines: ended.count(),
+impl Written {
+    /// Parts the screen from the history, as the pseudoconsole wraps what it has
+    /// of a line that goes on from there as one of its own, and keeps the cursor
+    /// at the start of the last line, where wrapping moves nothing past it.
+    fn take(grid: &mut Grid<Cell>) -> Self {
+        let columns = grid.columns();
+        let is_cut = grid.history_size() > 0 && goes_on(grid, Line(-1));
+        if is_cut {
+            grid[Line(-1)][Column(columns - 1)]
+                .flags
+                .remove(Flags::WRAPLINE);
         }
+        let above = |row: Line| {
+            let rows = (0..row.0).filter(|&row| !goes_on(grid, Line(row)));
+            rows.count()
+        };
+        let cursor = &grid.cursor;
+        let at = cursor.point;
+        let first = first_row(grid, at.line);
+        // One that waits to wrap is past its cell.
+        let cells = to_rows(at.line.0 - first.0) * columns
+            + at.column.0
+            + usize::from(cursor.input_needs_wrap);
+        let last = first_row(grid, last_row(grid, at.line));
+        let written = Self {
+            columns,
+            is_cut,
+            above: above(last),
+            cursor: (above(at.line), cells),
+        };
+        grid.cursor.point = Point::new(last, Column(0));
+        grid.cursor.input_needs_wrap = false;
+        written
     }
 
-    /// The row it is at, which is less than 0 when it is above the screen.
-    fn find(&self, grid: &Grid<Cell>) -> i32 {
-        let oldest = grid.topmost_line();
-        let mut row = first_row(grid, grid.cursor.point.line);
-        for _ in 0..self.lines {
-            if row <= oldest {
+    /// Has the first of `rows` rows be the one the pseudoconsole begins with,
+    /// and the cursor where it was in the text.
+    fn place(&self, grid: &mut Grid<Cell>, rows: usize) {
+        let mut top = first_row(grid, grid.cursor.point.line);
+        let mut cursors = top;
+        for line in (0..self.above).rev() {
+            if top == grid.topmost_line() {
                 break;
             }
-            row = first_row(grid, row - 1);
+            top = first_row(grid, top - 1);
+            if line == self.cursor.0 {
+                cursors = top;
+            }
         }
-        row.0
-    }
+        if self.is_cut && self.columns == grid.columns() && top > grid.topmost_line() {
+            // Nothing was wrapped anew.
+            let last = grid.last_column();
+            grid[Line(top.0 - 1)][last].flags.insert(Flags::WRAPLINE);
+        }
+        let (cursor, waits) = place_in(grid, cursors, self.cursor.1);
 
-    /// Has the screen begin there again, or as far under it as takes the last
-    /// row with something on it to the foot.
-    fn restore(&self, grid: &mut Grid<Cell>) {
-        let foot = grid.bottommost_line().0;
-        let last = (grid.cursor.point.line.0..=foot)
-            .rev()
-            .find(|&line| !grid[Line(line)].is_clear())
-            .unwrap_or(grid.cursor.point.line.0);
-        let top = self.find(grid).max(last - foot);
-        let rows = usize::try_from(top.abs()).unwrap_or(0);
-        if top > 0 {
-            leave_in_history(grid, rows);
-        } else if top < 0 {
-            take_from_history(grid, rows);
+        let last = last_row(grid, cursor.line);
+        let begins = (last - (rows - 1)).min(cursor.line).max(top);
+        let lines = grid.screen_lines();
+        if begins > Line(0) {
+            leave_in_history(grid, to_rows(begins.0));
+        } else if begins < Line(0) {
+            grid.resize(true, lines + to_rows(-begins.0), grid.columns());
         }
+        grid.cursor.point = Point::new(Line(cursor.line.0 - begins.0), cursor.column);
+        grid.cursor.input_needs_wrap = waits;
+        // The cursor is in the rows that stay, so those at the foot go.
+        let columns = grid.columns();
+        grid.resize(true, lines, columns);
     }
+}
+
+/// The place `cells` into the line whose first row is `first`, and whether the
+/// cursor waits to wrap there.
+fn place_in(grid: &Grid<Cell>, first: Line, cells: usize) -> (Point, bool) {
+    let columns = grid.columns();
+    let mut end = first;
+    while end < grid.bottommost_line() && goes_on(grid, end) {
+        end += 1;
+    }
+    let room = (to_rows(end.0 - first.0) + 1) * columns;
+    if cells >= room {
+        return (Point::new(end, grid.last_column()), cells == room);
+    }
+    (
+        Point::new(first + cells / columns, Column(cells % columns)),
+        false,
+    )
+}
+
+/// The last row with something on it, or the cursor's when that is under it.
+fn last_row(grid: &Grid<Cell>, cursor: Line) -> Line {
+    (cursor.0..=grid.bottommost_line().0)
+        .rev()
+        .map(Line)
+        .find(|&row| !grid[row].is_clear())
+        .unwrap_or(cursor)
+}
+
+/// A count of rows, which is never less than 0.
+fn to_rows(count: i32) -> usize {
+    usize::try_from(count).unwrap_or(0)
 }
 
 /// Moves the screen's first `rows` rows into the history. Blank ones come at
@@ -159,16 +217,7 @@ fn leave_in_history(grid: &mut Grid<Cell>, rows: usize) {
     let screen = Line(0)..grid.bottommost_line() + 1;
     grid.scroll_up(&screen, rows);
     grid.cursor.template = pen;
-    grid.cursor.point.line = (grid.cursor.point.line - rows).max(Line(0));
     grid.saved_cursor.point.line = (grid.saved_cursor.point.line - rows).max(Line(0));
-}
-
-/// Takes `rows` rows out of the history, for as many blank ones at the
-/// screen's foot.
-fn take_from_history(grid: &mut Grid<Cell>, rows: usize) {
-    let (lines, columns) = (grid.screen_lines(), grid.columns());
-    grid.resize(true, lines - rows, columns);
-    grid.resize(true, lines, columns);
 }
 
 /// The first row of the line that `row` is of.
@@ -222,6 +271,21 @@ mod tests {
         (grid.topmost_line().0..=grid.bottommost_line().0)
             .map(|line| row(term, line))
             .collect()
+    }
+
+    /// Every cell and the cursor; the engine compares its spare rows too.
+    fn assert_same(one: &Screen, other: &Screen, what: &str) {
+        let (one, other) = (one.grid(), other.grid());
+        assert_eq!(one.history_size(), other.history_size(), "{what}");
+        assert_eq!(one.screen_lines(), other.screen_lines(), "{what}");
+        assert_eq!(one.columns(), other.columns(), "{what}");
+        for line in one.topmost_line().0..=one.bottommost_line().0 {
+            let (row, same) = (&one[Line(line)][..], &other[Line(line)][..]);
+            assert!(row == same, "{what}: line {line}");
+        }
+        assert_eq!(one.cursor.point, other.cursor.point, "{what}");
+        let waits = (one.cursor.input_needs_wrap, other.cursor.input_needs_wrap);
+        assert_eq!(waits.0, waits.1, "{what}");
     }
 
     fn short(n: usize) -> String {
@@ -358,27 +422,117 @@ mod tests {
         assert_eq!(row(&term, 0), "line 21");
     }
 
+    /// What Windows 11's pseudoconsole was recorded to show of 30 lines of 48
+    /// columns at another size: its first row, and the cursor's.
+    #[test]
+    fn the_screen_begins_where_a_pseudoconsoles_does() {
+        const UP: &str = "\x1b[4A";
+        let half = |n| long(n)[30..].to_owned();
+        let begun = |n| long(n)[..30].to_owned();
+        for (from, up, to, first, cursor) in [
+            // Wider, with as many rows, more and fewer.
+            ((30, 10), "", (80, 10), half(25), 5),
+            ((30, 11), "", (80, 11), long(25), 5),
+            ((30, 10), "", (80, 16), half(25), 5),
+            ((30, 10), "", (80, 8), half(25), 5),
+            ((30, 10), "", (80, 5), long(26), 4),
+            ((30, 10), "", (80, 4), long(27), 3),
+            ((30, 10), UP, (80, 8), half(25), 3),
+            ((30, 10), UP, (80, 3), long(27), 1),
+            // As wide.
+            ((30, 10), "", (30, 16), half(25), 9),
+            ((80, 10), UP, (80, 6), long(24), 2),
+            // Narrower.
+            ((80, 10), "", (30, 10), half(25), 9),
+            ((80, 10), "", (30, 6), half(27), 5),
+            ((80, 10), UP, (30, 10), begun(25), 2),
+            ((80, 10), UP, (30, 6), begun(26), 0),
+        ] {
+            for (enter, leave) in [("", ""), ("\x1b[?1049h", "\x1b[?1049l")] {
+                let what = format!("{from:?} to {to:?} {up:?} {enter:?}");
+                let mut term = drawn(from.0, from.1, &(lines(long) + up + enter));
+                made(&mut term, to.0, to.1);
+                feed(&mut term, leave);
+                assert_eq!(term.screen_lines(), to.1, "{what}");
+                assert_eq!(row(&term, 0), first, "{what}");
+                let at = term.grid().cursor.point;
+                assert_eq!((at.line.0, at.column.0), (cursor, 0), "{what}");
+                // The last has no room for a line under the cursor.
+                let kept = if cursor == 0 { 29 } else { 30 };
+                let expected: String = (0..kept).map(long).collect();
+                assert_eq!(all(&term), expected, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_cut_by_the_top_is_still_one_when_nothing_is_wrapped_anew() {
+        let mut term = drawn(30, 10, &lines(long));
+        made(&mut term, 30, 16);
+        assert!(goes_on(term.grid(), Line(-1)));
+        made(&mut term, 80, 16);
+        assert!(!goes_on(term.grid(), Line(-1)));
+    }
+
+    #[test]
+    fn the_cursor_stays_at_its_character() {
+        // Within its line, at its end, and waiting to wrap there.
+        for (left, cols, line, column, waits) in [
+            (0, 80, 4, 48, false),
+            (0, 48, 4, 47, true),
+            (0, 24, 9, 23, true),
+            (10, 80, 4, 38, false),
+        ] {
+            let back = if left > 0 {
+                format!("\x1b[1A\x1b[{}G", 48 - left + 1)
+            } else {
+                String::new()
+            };
+            // At 47 columns the last character is on a row of its own.
+            let mut term = drawn(47, 10, &(lines(long) + &long(30) + &back));
+            if left > 0 {
+                assert_eq!(term.grid().cursor.point.column.0, 38);
+            }
+            made(&mut term, cols, 10);
+            let cursor = &term.grid().cursor;
+            assert_eq!(cursor.point.line.0, line, "at {cols}");
+            assert_eq!(cursor.point.column.0, column, "at {cols}");
+            assert_eq!(cursor.input_needs_wrap, waits, "at {cols}");
+        }
+    }
+
     #[test]
     fn all_else_is_as_the_engine_has_it() {
         let sizes = |console| match console {
             Console::Pty => vec![(60, 16), (30, 16), (80, 16), (30, 10), (80, 6)],
-            Console::Pseudoconsole => vec![(60, 6), (30, 6), (80, 6), (30, 10), (80, 10)],
+            // Those at which the engine takes nothing out of the history.
+            Console::Pseudoconsole => vec![(60, 10), (60, 6), (30, 10), (30, 6)],
         };
         for console in [Console::Pty, Console::Pseudoconsole] {
             for (cols, rows) in sizes(console) {
                 for alternate in ["", "\x1b[?1049hfull screen"] {
-                    let mut term = drawn(40, 10, &(lines(long) + alternate));
-                    let mut plain = drawn(40, 10, &(lines(long) + alternate));
+                    let mut term = drawn(60, 10, &(lines(long) + alternate));
+                    let mut plain = drawn(60, 10, &(lines(long) + alternate));
                     resize(&mut term, &Size { cols, rows }, console);
                     plain.resize(Size { cols, rows });
                     for _ in 0..2 {
-                        assert!(term.grid() == plain.grid(), "{console:?} {cols} by {rows}");
-                        assert_eq!(term.grid().cursor.point, plain.grid().cursor.point);
+                        assert_same(&term, &plain, &format!("{console:?} {cols} by {rows}"));
                         term.swap_alt();
                         plain.swap_alt();
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_alternate_screens_own_content_is_as_the_engine_has_it() {
+        for (cols, rows) in [(80, 10), (80, 16), (80, 6), (20, 16), (20, 3)] {
+            let text = lines(long) + "\x1b[?1049h" + &lines(short) + "at the foot";
+            let (mut term, mut plain) = (drawn(30, 10, &text), drawn(30, 10, &text));
+            made(&mut term, cols, rows);
+            plain.resize(Size { cols, rows });
+            assert_same(&term, &plain, &format!("{cols} by {rows}"));
         }
     }
 
