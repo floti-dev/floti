@@ -60,7 +60,13 @@
 //! only through the gates a message passes, but the turn it gave
 //! ([`queue::may_submit_again`]): never at a prompt or dialog, never after a
 //! person typed, never into a session nothing tells the turns of, and never
-//! once another message was typed ([`submit_again_due`]). A plain command line
+//! once another message was typed ([`submit_again_due`]). Nor is it pressed
+//! again for an agent that wrote something between the paste and the key,
+//! having been still before ([`took_the_paste`]): it had read the paste by
+//! then, so the key reached it apart. No turn that shows for that one is a text
+//! it answers without a turn, such as a command of its own, or a sign that is
+//! slow to come, and a second key would be an empty turn or choose in a menu
+//! that the command opened. A plain command line
 //! declares no bound, so it is never watched and never gets its submit word
 //! twice, whatever its program reports. Nothing is read from the screen.
 //!
@@ -175,6 +181,9 @@ pub(super) trait Child {
 
     /// What the passes have seen of its turns.
     fn signs(&self) -> &TurnSigns;
+
+    /// When its program last wrote, on the same clock as [`Self::now`], or 0.
+    fn wrote_at(&self) -> u64;
 }
 
 impl Child for Session {
@@ -208,11 +217,34 @@ impl Child for Session {
     fn signs(&self) -> &TurnSigns {
         self.turn_signs()
     }
+
+    fn wrote_at(&self) -> u64 {
+        Session::wrote_at(self)
+    }
+}
+
+/// A message's submit key, pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Submitted {
+    /// The mark of the turn it gave.
+    given: u64,
+    /// Whether the agent is known to have read the key apart from the paste
+    /// before it ([`took_the_paste`]).
+    apart: bool,
+}
+
+/// Whether an agent that last wrote at `before` when it was sent a paste at
+/// `pasted`, and at `now` when the submit key was due, has read the paste. It
+/// draws what is pasted, so it wrote since; one that was still writing in the
+/// `pause` before the paste may only have been finishing that.
+fn took_the_paste(before: u64, pasted: u64, now: u64, pause: Duration) -> bool {
+    let pause = u64::try_from(pause.as_millis()).unwrap_or(u64::MAX);
+    now > pasted && before.saturating_add(pause) <= pasted
 }
 
 /// Types one turn: when `interrupt`, the stop key, its pause and, unless the
 /// child is plainly idle, the stopped turn's end (or the bound); then `text`
-/// as one paste, the pause, and the submit key. The mark of the turn it gave.
+/// as one paste, the pause, and the submit key.
 ///
 /// # Errors
 ///
@@ -223,7 +255,7 @@ pub(super) async fn type_turn(
     input: &AgentInput,
     text: &str,
     interrupt: bool,
-) -> Result<u64, String> {
+) -> Result<Submitted, String> {
     let stop = match (&input.stop, interrupt) {
         (Some(stop), true) => Some(stop),
         (None, true) => return Err(NO_STOP_KEY.to_owned()),
@@ -235,18 +267,20 @@ pub(super) async fn type_turn(
         child.press(stop)?;
         stop_taken(child.signs(), input, stopped, waits).await;
     }
+    let (before, pasted) = (child.wrote_at(), child.now());
     child.press(&input.paste(text))?;
     sleep(input.pause).await;
+    let apart = took_the_paste(before, pasted, child.wrote_at(), input.pause);
     let given = child.give_a_turn();
     child.press(&input.submit)?;
-    Ok(given)
+    Ok(Submitted { given, apart })
 }
 
 /// What became of a message typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Typed {
-    /// All of it was, and its submit key pressed: the mark of the turn it gave.
-    Whole(u64),
+    /// All of it was, and its submit key pressed.
+    Whole(Submitted),
     /// Some of it was, and nothing more is to be.
     InPart,
     /// None of it was: a person typed first.
@@ -274,10 +308,12 @@ async fn type_parts<F>(
 where
     F: Future<Output = bool>,
 {
+    let mut apart = false;
     for (n, (part, pause)) in parts.iter().enumerate() {
         if n > 0 && !may_go_on().await {
             return Ok(Typed::InPart);
         }
+        let (before, pasted) = (child.wrote_at(), child.now());
         match child.press_over_nobody(&input.paste(part), typed_until) {
             Ok(true) => {}
             Ok(false) if n == 0 => return Ok(Typed::NotBegun),
@@ -285,6 +321,8 @@ where
             Ok(false) | Err(_) => return Ok(Typed::InPart),
         }
         sleep(*pause).await;
+        // The last part's is what counts.
+        apart = took_the_paste(before, pasted, child.wrote_at(), input.pause);
     }
     if !may_go_on().await {
         return Ok(Typed::InPart);
@@ -294,7 +332,7 @@ where
         child.gave_no_turn(given);
         return Ok(Typed::InPart);
     }
-    Ok(Typed::Whole(given))
+    Ok(Typed::Whole(Submitted { given, apart }))
 }
 
 /// Presses `stop`, `child`'s stop key, and keeps `turn`, the lock on its
@@ -384,11 +422,14 @@ where
 }
 
 /// How long to watch for the turn a message's submit key began, or `None`
-/// when it is not watched: its input declares no bound (a plain command
+/// when it is not watched: the agent read the key `apart`
+/// ([`Submitted::apart`]), its input declares no bound (a plain command
 /// line), or nothing tells its turns (`signals`, or a status `floti hook`
 /// writes, `hook`).
-fn confirm_within(input: &AgentInput, signals: bool, hook: bool) -> Option<Duration> {
-    input.turn_shows_within.filter(|_| signals || hook)
+fn confirm_within(input: &AgentInput, apart: bool, signals: bool, hook: bool) -> Option<Duration> {
+    input
+        .turn_shows_within
+        .filter(|_| !apart && (signals || hook))
 }
 
 /// Whether anything tells the turns of a session whose backend's status comes
@@ -620,9 +661,9 @@ impl Hosted {
             // the end of a turn its stop key stopped.
             let typed = self.type_message(child, &recipient, &message).await;
             match typed {
-                Ok(Typed::Whole(given)) => {
-                    self.lapse_after_grace(&recipient.session, given);
-                    self.confirm_after_submit(child, &recipient, given, message.typed_until);
+                Ok(Typed::Whole(submitted)) => {
+                    self.lapse_after_grace(&recipient.session, submitted.given);
+                    self.confirm_after_submit(child, &recipient, submitted, message.typed_until);
                 }
                 // The next look finds the person who typed.
                 Ok(Typed::NotBegun) => continue,
@@ -766,7 +807,7 @@ impl Hosted {
         ));
     }
 
-    /// Watches for the turn marked `given` to show in `recipient`'s signals,
+    /// Watches for the turn `submitted` gave to show in `recipient`'s signals,
     /// and presses its submit key once more if none does in time. What a person
     /// typed up to `typed_until` does not hold that back, as it did not hold
     /// the message. A child is not watched where [`confirm_within`] gives no
@@ -775,10 +816,12 @@ impl Hosted {
         self: &Arc<Self>,
         child: SessionId,
         recipient: &Recipient,
-        given: u64,
+        submitted: Submitted,
         typed_until: u64,
     ) {
-        let Some(within) = confirm_within(&recipient.input, recipient.signals, recipient.hook)
+        let Submitted { given, apart } = submitted;
+        let Some(within) =
+            confirm_within(&recipient.input, apart, recipient.signals, recipient.hook)
         else {
             return;
         };
@@ -1129,6 +1172,14 @@ mod tests {
         /// How many parts its terminal takes before it takes no more; none
         /// for one that takes all.
         takes: Option<usize>,
+        /// How long after a key or a paste it draws it, where it does, and
+        /// since when its clock runs.
+        draws: Option<(Instant, Duration)>,
+    }
+
+    /// A clock that moves with Tokio's, a millisecond for each.
+    fn ms(since: Duration) -> u64 {
+        u64::try_from(since.as_millis()).unwrap()
     }
 
     impl Fake {
@@ -1173,7 +1224,8 @@ mod tests {
         }
 
         fn now(&self) -> u64 {
-            self.clock.load(Ordering::SeqCst)
+            let runs = self.draws.map_or(0, |(since, _)| ms(since.elapsed()));
+            self.clock.load(Ordering::SeqCst) + runs
         }
 
         fn give_a_turn(&self) -> u64 {
@@ -1190,6 +1242,19 @@ mod tests {
 
         fn signs(&self) -> &TurnSigns {
             &self.signs
+        }
+
+        fn wrote_at(&self) -> u64 {
+            let Some((since, after)) = self.draws else {
+                return 0;
+            };
+            let pressed = self.pressed.lock().unwrap();
+            let drawn = pressed.iter().rev().map(|(at, _)| *at + after);
+            drawn
+                .filter(|drawn| *drawn <= Instant::now())
+                .map(|drawn| self.clock.load(Ordering::SeqCst) + ms(drawn - since))
+                .next()
+                .unwrap_or(0)
         }
     }
 
@@ -1318,7 +1383,7 @@ mod tests {
         assert_eq!(child.sent(), [b"\x1b[200~one\ntwo\x1b[201~".to_vec()]);
         assert_eq!(child.at(0), started);
 
-        let given = turn.await.unwrap();
+        let given = turn.await.unwrap().given;
         assert_eq!(child.sent()[1], b"\r".to_vec());
         assert_eq!(child.at(1) - child.at(0), PAUSE);
         // The turn is marked just before its submit key.
@@ -1437,7 +1502,10 @@ mod tests {
         ] {
             let child = Arc::new(Fake::default());
             child.pass(SessionActivity::Idle);
-            let given = type_turn(&*child, &input(), "go", false).await.unwrap();
+            let given = type_turn(&*child, &input(), "go", false)
+                .await
+                .unwrap()
+                .given;
             let again = Arc::new(AtomicUsize::new(0));
             let confirming = tokio::spawn({
                 let (child, again) = (Arc::clone(&child), Arc::clone(&again));
@@ -1471,7 +1539,10 @@ mod tests {
 
         let child = Arc::new(Fake::default());
         child.pass(SessionActivity::Idle);
-        let given = type_turn(&*child, &input(), "go", false).await.unwrap();
+        let given = type_turn(&*child, &input(), "go", false)
+            .await
+            .unwrap()
+            .given;
         let submitted = Instant::now();
         let again = Arc::new(AtomicUsize::new(0));
         let confirming = tokio::spawn({
@@ -1583,16 +1654,55 @@ mod tests {
             .expect("it takes turns");
         for (signals, hook) in [(true, false), (false, true), (true, true), (false, false)] {
             assert_eq!(
-                confirm_within(&plain, signals, hook),
+                confirm_within(&plain, false, signals, hook),
                 None,
                 "{signals} {hook}"
             );
         }
         // An agent that declares a bound is watched when anything tells its
         // turns, and not otherwise.
-        assert_eq!(confirm_within(&input(), true, false), Some(WITHIN));
-        assert_eq!(confirm_within(&input(), false, true), Some(WITHIN));
-        assert_eq!(confirm_within(&input(), false, false), None);
+        assert_eq!(confirm_within(&input(), false, true, false), Some(WITHIN));
+        assert_eq!(confirm_within(&input(), false, false, true), Some(WITHIN));
+        assert_eq!(confirm_within(&input(), false, false, false), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_agent_that_drew_the_paste_before_the_key_never_gets_a_second_one() {
+        // It draws at once, as late as the pause allows, or not in time: read
+        // late, the key may have been read with the paste.
+        for (after, apart) in [
+            (Duration::from_millis(10), true),
+            (PAUSE, true),
+            (PAUSE + Duration::from_millis(1), false),
+        ] {
+            let child = || {
+                let child = Fake {
+                    draws: Some((Instant::now(), after)),
+                    ..Fake::default()
+                };
+                child.clock.store(10_000, Ordering::SeqCst);
+                child
+            };
+            let submitted = type_turn(&child(), &input(), "/model", false).await;
+            assert_eq!(submitted.unwrap().apart, apart, "{after:?}");
+            let typed = type_parts(&child(), &input(), &parts(), 10_000, || async { true }).await;
+            assert!(matches!(typed, Ok(Typed::Whole(submitted)) if submitted.apart == apart));
+            for (signals, hook) in [(true, false), (false, true)] {
+                let watched = confirm_within(&input(), apart, signals, hook);
+                assert_eq!(watched, (!apart).then_some(WITHIN), "{after:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_an_agent_wrote_says_it_read_the_paste_only_where_it_was_still_before() {
+        let pause = ms(PAUSE);
+        assert!(took_the_paste(0, 1_000, 1_001, PAUSE));
+        assert!(took_the_paste(1_000 - pause, 1_000, 1_200, PAUSE));
+        // It has written nothing since.
+        assert!(!took_the_paste(0, 1_000, 1_000, PAUSE));
+        // It may be drawing the end of the turn before.
+        assert!(!took_the_paste(1_001 - pause, 1_000, 1_200, PAUSE));
     }
 
     const GIVEN: u64 = 40;

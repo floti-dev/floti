@@ -372,6 +372,7 @@ impl SessionHost {
             typed: watch::Sender::new(0),
             touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
+            wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Kept {
@@ -472,6 +473,7 @@ impl SessionHost {
             typed: watch::Sender::new(0),
             touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
+            wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Here { master, writer })),
@@ -586,6 +588,7 @@ impl SessionHost {
             typed: watch::Sender::new(0),
             touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
+            wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Kept {
@@ -713,6 +716,8 @@ pub struct Session {
     /// milliseconds since the epoch, or 0 when none has
     /// ([`Session::person_typed_after`]). Only [`Session::input`] sets it.
     person_typed: AtomicU64,
+    /// When its program last wrote, in milliseconds since the epoch, or 0.
+    wrote: AtomicU64,
     /// When the host began typing a parent's message into it, in milliseconds
     /// since the epoch, until the turn that message gave it has ended; 0 when
     /// none is in hand ([`Session::given_a_turn`]).
@@ -1249,6 +1254,12 @@ impl Session {
         self.person_typed.load(Ordering::SeqCst) > at_ms
     }
 
+    /// When its program last wrote anything, in milliseconds since the epoch,
+    /// or 0 when it has not.
+    pub fn wrote_at(&self) -> u64 {
+        self.wrote.load(Ordering::SeqCst)
+    }
+
     /// What a person has sent into the session, keys and the mouse alike, and
     /// when anyone last did.
     pub fn touched(&self) -> Touched {
@@ -1521,6 +1532,7 @@ impl Session {
     }
 
     fn output(&self, bytes: &[u8]) {
+        self.wrote.store(now_ms(), Ordering::SeqCst);
         let mut state = lock(&self.state);
         let bytes = match state.opening.take() {
             None => bytes.to_vec(),

@@ -526,7 +526,10 @@ The queue below also carries the peer messages of `sessions_send`
   seconds for Claude Code) for the child's own signals (records, hook or
   OSC 7501) to show a turn begun after the key: a pass finding it at work or
   waiting on a person, or a rest that began after the key. With none, it
-  presses the submit key once more, and never again. It does so only while
+  presses the submit key once more, and never again. It does not for an agent
+  that drew something between the paste and the key, having been still before:
+  that one read the key by itself, and a text with no turn to show is one it
+  answers without a turn, such as a command that opens a menu. It does so only while
   that message's turn is still the one in hand, never while the child is
   blocked on a permission prompt or other dialog (the key would answer it),
   never after a person has typed in its terminal (for a client's message,

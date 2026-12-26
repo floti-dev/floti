@@ -9,7 +9,8 @@
 //! it as one input does not submit on that key, so the host waits
 //! [`AgentInput::pause`] between them; an agent a loaded machine does not
 //! schedule in that pause still reads them together, so the host presses the
-//! key once more when no turn shows within [`AgentInput::turn_shows_within`].
+//! key once more when no turn shows within [`AgentInput::turn_shows_within`]
+//! and the agent drew nothing between the two.
 //!
 //! A backend also says how its agent is given a picture ([`PictureInput`]), and
 //! [`AgentInput::pastes`] is what a message with pictures is typed as.
@@ -53,7 +54,8 @@ pub struct AgentInput {
     pub pause: Duration,
     /// How long the agent's own signals may take to show the turn a submit
     /// key began, and the end of the turn a stop key stopped. With no turn
-    /// shown in this long the host presses the submit key once more; with the
+    /// shown in this long the host presses the submit key once more, unless the
+    /// agent is known to have read it apart from the paste; with the
     /// stopped turn's end not shown, it pastes anyway. `None` for an agent
     /// whose signals are not known to show each turn (a plain command line):
     /// it gets neither the second key nor the wait.
