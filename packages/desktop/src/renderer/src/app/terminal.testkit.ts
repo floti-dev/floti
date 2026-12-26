@@ -406,6 +406,8 @@ export class WebLinksAddon implements Addon {
  */
 export class WebglAddon implements Addon {
   static instances: WebglAddon[] = []
+  /** Whether every terminal in the page draws its text in gray. */
+  static grayscaleText = false
   /** How many of the next loads fail, as the real addon's does where no WebGL2 context can be made. */
   static failingLoads = 0
 

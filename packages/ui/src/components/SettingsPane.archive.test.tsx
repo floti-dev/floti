@@ -71,6 +71,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     terminal: {
       terminalFontFamily: s.terminalFontFamily,
       terminalFontSize: s.terminalFontSize,
+      terminalTextSmoothing: s.terminalTextSmoothing,
       terminalCursorStyle: s.terminalCursorStyle,
       terminalCursorBlink: s.terminalCursorBlink,
       terminalScrollback: s.terminalScrollback,

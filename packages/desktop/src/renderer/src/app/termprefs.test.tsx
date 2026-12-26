@@ -2,7 +2,7 @@ import { render, waitFor, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AppSettings, type SessionRecord } from '@floti/core/types'
 import { bridge } from './bridge.testkit'
-import { FakeResizeObserver, layout, type Terminal } from './terminal.testkit'
+import { FakeResizeObserver, layout, type Terminal, WebglAddon } from './terminal.testkit'
 import { ProjectShellPane } from './ProjectShellPane'
 import { disposeShell, getShell } from './pterms'
 import { TerminalPane } from './TerminalPane'
@@ -161,6 +161,29 @@ describe('terminal settings, applied live', () => {
       { id: 1, cols: 100, rows: 20 },
       { id: 1, cols: 70, rows: 14 }
     ])
+  })
+
+  it('smooth the text of every open terminal in gray, and back, without a word to a pty', async () => {
+    await openBoth()
+    const drawing = WebglAddon.instances.filter((addon) => !addon.disposed).slice(-2)
+    const clears = (): number[] => drawing.map((addon) => addon.atlasClears)
+    const sent = [bridge.sent('session:resize').length, bridge.sent('pterm:resize').length]
+    expect(clears()).toEqual([0, 0])
+
+    applyTerminalSettings(settings({ terminalTextSmoothing: 'gray' }))
+    expect(WebglAddon.grayscaleText).toBe(true)
+    expect(document.documentElement.classList.contains('floti-gray-text')).toBe(true)
+    expect(clears()).toEqual([1, 1])
+
+    // An unrelated write draws nothing again.
+    applyTerminalSettings(settings({ terminalTextSmoothing: 'gray', scanRoots: [PROJECT] }))
+    expect(clears()).toEqual([1, 1])
+
+    applyTerminalSettings(settings({ terminalTextSmoothing: 'color' }))
+    expect(WebglAddon.grayscaleText).toBe(false)
+    expect(document.documentElement.classList.contains('floti-gray-text')).toBe(false)
+    expect(clears()).toEqual([2, 2])
+    expect([bridge.sent('session:resize').length, bridge.sent('pterm:resize').length]).toEqual(sent)
   })
 
   it('resize no pty for a cursor, blink or scrollback change, or for an unchanged size', async () => {

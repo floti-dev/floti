@@ -1,0 +1,9 @@
+/*
+ * The DOM renderer's half of gray text smoothing (`setGrayText`). Chromium
+ * smooths text in color only on a layer it knows to be opaque, and the screen
+ * on a layer of its own is not. On the screen and not its rows: a layer there
+ * would put selected text under the selection.
+ */
+.floti-gray-text .xterm-screen {
+  will-change: transform;
+}

@@ -273,6 +273,7 @@ describe('settings', () => {
       backendPaths: { 'claude-code': join(dir, 'claude.exe') },
       terminalFontFamily: 'Consolas',
       terminalFontSize: 17,
+      terminalTextSmoothing: 'gray',
       terminalCursorStyle: 'bar',
       terminalCursorBlink: false,
       terminalScrollback: 2500,
@@ -995,6 +996,11 @@ describe('settings validation', () => {
       bad: [7, 33, 0, -14, 14.5, '14', null, Number.NaN, Number.POSITIVE_INFINITY]
     },
     {
+      key: 'terminalTextSmoothing',
+      good: ['color', 'gray'],
+      bad: ['grey', 'GRAY', '', null, true]
+    },
+    {
       key: 'terminalCursorStyle',
       good: ['block', 'underline', 'bar'],
       bad: ['beam', 'BLOCK', '', null, 0]
@@ -1379,6 +1385,7 @@ describe('settings validation', () => {
       backendPaths: { 'claude-code': join(dir, 'claude.exe') },
       terminalFontFamily: 'Cascadia Mono',
       terminalFontSize: 12,
+      terminalTextSmoothing: 'gray',
       terminalCursorStyle: 'underline',
       terminalCursorBlink: false,
       terminalScrollback: 50_000,
@@ -1442,6 +1449,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   backendPaths: { 'claude-code': join(dir, 'claude.exe') },
   terminalFontFamily: 'Cascadia Mono',
   terminalFontSize: 12,
+  terminalTextSmoothing: 'gray',
   terminalCursorStyle: 'underline',
   terminalCursorBlink: false,
   terminalScrollback: 50_000,

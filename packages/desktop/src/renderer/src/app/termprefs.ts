@@ -1,5 +1,5 @@
 import type { AppSettings } from '@floti/core'
-import { terminalFontStack, TERMINAL_DEFAULTS, type TerminalPrefs } from '../terminal'
+import { setGrayText, terminalFontStack, TERMINAL_DEFAULTS, type TerminalPrefs } from '../terminal'
 
 /**
  * The terminal preferences currently in force, for terminals that live outside
@@ -49,6 +49,7 @@ export function effectiveTerminalPrefs(settings: AppSettings): TerminalPrefs {
 
 /** Called by whoever is holding the current settings. Idempotent. */
 export function applyTerminalSettings(settings: AppSettings): void {
+  setGrayText(settings.terminalTextSmoothing === 'gray')
   const next = effectiveTerminalPrefs(settings)
   // Nothing moved, so nothing is told. Without this every unrelated settings
   // write - a scan root, the theme, the window bounds - would refit every open

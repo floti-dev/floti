@@ -1769,7 +1769,7 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
   the 24-bit `THEME` in `renderer/terminal.ts` is asserted pixel-for-pixel by
   the fidelity checks, so terminal colours are deliberately not a setting.
   What *is* settable is everything that is not colour - font, size,
-  cursor, scrollback - and the settings pane's preview well paints those on
+  text smoothing, cursor, scrollback - and the settings pane's preview well paints those on
   this same fixed ground, in every theme, so the preview is the pane. A
   theme cannot carry terminal colours for the same reason.
 - A **shell pane's header** is themed chrome on that fixed ground: the caps

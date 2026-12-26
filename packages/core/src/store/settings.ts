@@ -37,6 +37,7 @@ import {
   TERMINAL_CURSOR_STYLES,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
+  TERMINAL_TEXT_SMOOTHINGS,
   THEME_ID_MAX_LENGTH,
   THEME_ID_PATTERN,
   THEME_PREFERENCES,
@@ -550,6 +551,8 @@ export const SETTING_VALIDATORS: SettingValidators = {
   },
 
   terminalFontSize: boundedInteger(TERMINAL_FONT_SIZE),
+
+  terminalTextSmoothing: oneOf(TERMINAL_TEXT_SMOOTHINGS),
 
   terminalCursorStyle: oneOf(TERMINAL_CURSOR_STYLES),
 

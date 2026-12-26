@@ -25,5 +25,14 @@ both builds, `addon-webgl.mjs` and `addon-webgl.js`.
   - [#5987](https://github.com/xtermjs/xterm.js/pull/5987): no mipmaps.
   - [#6069](https://github.com/xtermjs/xterm.js/pull/6069): the GPU context is
     given back when a renderer is disposed.
+- Gray text (`WebglAddon.grayscaleText`, `terminal.webglGrayText.test.ts`),
+  which is Floti's own and in no xterm.js release. A glyph is drawn twice as
+  wide on a transparent canvas, halved, and given the contrast and gamma
+  DirectWrite gives gray text (gamma 2.2, and contrast 3 on dark text falling to
+  none on light), so it is as heavy as Windows Terminal's. The contrast is a
+  setting of each PC's, `GrayscaleEnhancedContrastLevel` under
+  `HKCU\Software\Microsoft\Avalon.Graphics`; 3 is that of the PC it was
+  measured on, and a page cannot read it.
+  A glyph with colors of its own, such as an emoji, is drawn as before.
 
-Drop the patch when moving to an addon release that has all of these.
+Moving to an addon release that has the fixes above, keep the gray text.

@@ -1069,7 +1069,7 @@ export function App(): JSX.Element {
   const browserViews = browsers.views;
 
   /**
-   * What the Terminal group shows, and one writer for them. Six of the seven are
+   * What the Terminal group shows, and one writer for them. All but the last are
    * terminal preferences and reach the terminals through `settings:write`;
    * `projectShellHeightPct` is layout, and sits in that group because it is
    * where somebody looks for the shell.
@@ -1079,6 +1079,9 @@ export function App(): JSX.Element {
       terminalFontFamily: settings?.terminalFontFamily ?? null,
       terminalFontSize:
         settings?.terminalFontSize ?? DEFAULT_SETTINGS.terminalFontSize,
+      terminalTextSmoothing:
+        settings?.terminalTextSmoothing ??
+        DEFAULT_SETTINGS.terminalTextSmoothing,
       terminalCursorStyle:
         settings?.terminalCursorStyle ?? DEFAULT_SETTINGS.terminalCursorStyle,
       terminalCursorBlink:
