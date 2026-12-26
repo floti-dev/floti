@@ -21,7 +21,7 @@ use floti_host::server::{HostConfig, HostRun, local_endpoint};
 use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_agents};
 use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::Message;
-use floti_protocol::channel::{EventChannel, from_payload};
+use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::phones::{
@@ -32,7 +32,8 @@ use floti_protocol::channels::plugins::{
 };
 use floti_protocol::channels::route::RouteNewAddress;
 use floti_protocol::channels::sessions::{
-    EnqueueMessageRequest, SessionEnqueue, SessionList, SessionStart, StartSessionRequest,
+    EnqueueMessageRequest, PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest,
+    PtermStreamOpen, SessionEnqueue, SessionList, SessionStart, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
@@ -227,6 +228,41 @@ impl World {
         client.type_into(1, keys.as_bytes()).await;
         // The host has read them once it answers what was asked after them.
         client.request::<SessionList>(&()).await.expect("list");
+    }
+
+    /// Opens a plain terminal in the folder named `folder`, as a person at the
+    /// computer would, types `line` into it and answers its number.
+    #[allow(dead_code, reason = "the proof host has it")]
+    pub async fn open_terminal(&self, folder: &str, line: &str) -> u64 {
+        let mut client = self.client().await;
+        let opened = client
+            .request::<PtermOpen>(&PtermOpenRequest {
+                path: self.dirs.folder(folder).to_string_lossy().into_owned(),
+                cols: 100,
+                rows: 30,
+                shell: None,
+                separate: true,
+            })
+            .await
+            .expect("open a terminal");
+        let stream = PtermStreamOpen {
+            id: opened.id,
+            watch: false,
+            follow: None,
+        };
+        let params = to_payload(&stream).expect("encode stream params");
+        client.open_on(1, "pterm:data", params).await;
+        client.type_into(1, format!("{line}\r").as_bytes()).await;
+        client.request::<SessionList>(&()).await.expect("list");
+        opened.id
+    }
+
+    /// Closes the plain terminal with this number.
+    #[allow(dead_code, reason = "the proof host has it")]
+    pub async fn close_terminal(&self, id: u64) {
+        let mut client = self.client().await;
+        let closed = client.request::<PtermClose>(&PtermCloseRequest { id }).await;
+        closed.expect("close the terminal");
     }
 
     /// The host's sessions, as it lists them to any client.
