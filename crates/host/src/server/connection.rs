@@ -409,7 +409,9 @@ pub(crate) async fn serve(
         .features
         .attached()
         .enter(device, &name, client, away);
-    context.hosted.attach_client(client, device);
+    context
+        .hosted
+        .attach_client(client, device, name, connection.phone);
     connection.run(channels, shutdown, &mut attachment).await;
     drop(attachment);
     connection.detach_all();

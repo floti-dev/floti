@@ -73,6 +73,7 @@ mod resources;
 mod route;
 mod sessions;
 mod templates;
+mod terminals;
 mod update;
 mod workspace;
 mod worktrees;

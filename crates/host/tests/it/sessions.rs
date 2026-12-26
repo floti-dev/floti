@@ -1567,6 +1567,7 @@ async fn a_plain_terminal_runs_a_shell_in_its_folder_on_the_stream_and_says_when
             "pterm:data",
             floti_protocol::channel::to_payload(&PtermStreamOpen {
                 id: opened.id,
+                watch: false,
                 follow: Some(TerminalFollow::default()),
             })
             .unwrap(),

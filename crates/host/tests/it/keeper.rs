@@ -27,17 +27,17 @@ use floti_host::server::{HostConfig, HostRun, TEST_HOST_PROTOCOL, host_public_ke
 use floti_host::testkit::{
     FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs, floti_exe, record_test_host,
 };
-use floti_protocol::channel::to_payload;
+use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::common::{SessionRecord, SessionStatus};
 use floti_protocol::channels::host::{
     DeviceSession, HostDeviceSessions, HostQuit, HostQuitRequest, HostStopReason,
 };
 use floti_protocol::channels::sessions::{
-    PtermClose, PtermCloseRequest, PtermExit, PtermExited, PtermOpen, PtermOpenRequest,
-    PtermStreamOpen, SessionExit, SessionList, SessionResize, SessionResizeRequest,
-    SessionRestorable, SessionStart, StartSessionRequest,
+    PlainTerminal, PtermClose, PtermCloseRequest, PtermExit, PtermExited, PtermList, PtermOpen,
+    PtermOpenRequest, PtermStreamOpen, SessionExit, SessionList, SessionResize,
+    SessionResizeRequest, SessionRestorable, SessionStart, StartSessionRequest,
 };
-use floti_protocol::message::RestartState;
+use floti_protocol::message::{Message, RestartState};
 use floti_protocol::{
     EventChannel, KEEPER_LINK_VERSION, Knowable, PROTOCOL_VERSION, ProtocolVersion,
 };
@@ -248,6 +248,7 @@ async fn fake_terminal(
             "pterm:data",
             to_payload(&PtermStreamOpen {
                 id: opened.id,
+                watch: false,
                 follow: None,
             })
             .unwrap(),
@@ -1583,4 +1584,87 @@ async fn s8_a_reattached_session_ends_with_its_devices_quit_and_another_devices_
         !alive(kept_pid)
     })
     .await;
+}
+
+// ---------------------------------------------------------------------------
+// The list of plain terminals, and one a phone opened
+// ---------------------------------------------------------------------------
+
+/// Subscribes to the list of plain terminals as `subscription`: the list now.
+async fn terminals_listed(client: &mut TestClient, subscription: u64) -> Vec<PlainTerminal> {
+    match client.subscribe_on(subscription, PtermList::NAME).await {
+        Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
+        other => panic!("the list has a snapshot: {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phones_terminal_is_listed_for_all_and_outlives_the_app_its_connection_and_the_host() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let first = in_process(&dirs, &agent, &[]);
+    let endpoint = dirs.floti_endpoint();
+    let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
+    assert_eq!(terminals_listed(&mut desk, 1).await, []);
+
+    // Each terminal is heard of as it starts, with who opened it.
+    let mut phone = TestClient::connect_phone(&endpoint, TERMINAL).await;
+    let folder = dirs.folder("a project");
+    let phones = fake_terminal(&mut phone, &agent, &folder, 1).await;
+    let mut other_desk = TestClient::connect(&endpoint, TERMINAL).await;
+    let desks = fake_terminal(&mut other_desk, &agent, &dirs.folder("another"), 1).await;
+    let both = desk
+        .event_on::<Vec<PlainTerminal>>(1, "both terminals", |list| list.len() == 2)
+        .await;
+    assert_eq!([both[0].id, both[1].id], [phones, desks]);
+    assert_eq!(both[0].folder, folder.to_string_lossy());
+    let opened_by_phone = |terminal: &PlainTerminal| terminal.opened_by.as_ref().unwrap().phone;
+    assert!(opened_by_phone(&both[0]) && !opened_by_phone(&both[1]));
+
+    // And when the program in it changes its title.
+    phone
+        .type_into(1, b"/print 1b5d303b6275696c64696e6707\r")
+        .await;
+    let titled = desk
+        .event_on::<Vec<PlainTerminal>>(1, "the title", |list| {
+            list[0].title.as_deref() == Some("building")
+        })
+        .await;
+    assert_eq!(titled[0].started_at_ms, both[0].started_at_ms);
+
+    // Each device quits: a computer's terminal ends with it, a phone's runs on.
+    for client in [&mut other_desk, &mut phone] {
+        client
+            .request::<HostQuit>(&HostQuitRequest { end: true })
+            .await
+            .unwrap();
+    }
+    drop(phone);
+    drop(other_desk);
+    let left = desk
+        .event_on::<Vec<PlainTerminal>>(1, "one terminal left", |list| list.len() == 1)
+        .await;
+    assert_eq!(left[0].id, phones);
+
+    // The next host has it, as it was.
+    TestClient::restart_frame(&endpoint, true).await;
+    assert_eq!(first.stopped().await, HostStopReason::Restart);
+    drop(desk);
+    let second = in_process(&dirs, &agent, &[]);
+    let mut phone = TestClient::connect_phone(&endpoint, TERMINAL).await;
+    let listed = terminals_listed(&mut phone, 1).await;
+    assert_eq!(listed.len(), 1);
+    let unlooked = |terminal: &PlainTerminal| PlainTerminal {
+        running: None,
+        ..terminal.clone()
+    };
+    assert_eq!(unlooked(&listed[0]), unlooked(&left[0]));
+    phone
+        .request::<PtermClose>(&PtermCloseRequest { id: phones })
+        .await
+        .unwrap();
+    phone
+        .event_on::<Vec<PlainTerminal>>(1, "the terminal closed", Vec::is_empty)
+        .await;
+    second.stop(HostStopReason::Stop).await;
 }

@@ -1185,6 +1185,32 @@
       "kind": "event",
       "snapshot": null
     },
+    "pterm:giveSize": {
+      "capability": "terminal",
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/PtermGiveSizeRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    "pterm:list": {
+      "capability": "terminal",
+      "event": {
+        "items": {
+          "$ref": "#/$defs/PlainTerminal"
+        },
+        "type": "array"
+      },
+      "kind": "event",
+      "snapshot": {
+        "items": {
+          "$ref": "#/$defs/PlainTerminal"
+        },
+        "type": "array"
+      }
+    },
     "pterm:open": {
       "capability": "terminal",
       "kind": "request",
@@ -1216,6 +1242,16 @@
           "$ref": "#/$defs/DetectedShell"
         },
         "type": "array"
+      }
+    },
+    "pterm:takeSize": {
+      "capability": "terminal",
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/PtermTakeSizeRequest"
+      },
+      "response": {
+        "type": "null"
       }
     },
     "push:register": {
@@ -8639,6 +8675,60 @@
       ],
       "type": "object"
     },
+    "PlainTerminal": {
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalOpener"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "running": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "shell": {
+          "type": "string"
+        },
+        "startedAtMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "folder",
+        "shell"
+      ],
+      "type": "object"
+    },
     "PluginAddRequest": {
       "properties": {
         "path": {
@@ -10749,6 +10839,19 @@
       ],
       "type": "object"
     },
+    "PtermGiveSizeRequest": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "PtermOpenRequest": {
       "properties": {
         "cols": {
@@ -10857,10 +10960,40 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "watch": {
+          "type": "boolean"
         }
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "PtermTakeSizeRequest": {
+      "properties": {
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "cols",
+        "rows"
       ],
       "type": "object"
     },
@@ -13588,6 +13721,25 @@
         "stream",
         "data",
         "last"
+      ],
+      "type": "object"
+    },
+    "TerminalOpener": {
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "name",
+        "phone"
       ],
       "type": "object"
     },

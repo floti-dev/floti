@@ -63,7 +63,7 @@ pub use report::{
 };
 pub use screen::{SCROLLBACK_LINES, Screen, TermSize};
 pub use shells::{check_shell, detect_shells, find_shell, shell_args};
-pub use terminals::{TerminalExit, Terminals};
+pub use terminals::{Described, TerminalExit, Terminals};
 pub use title::{TITLE_MAX, session_title};
 pub(crate) use track::position_step;
 pub use turn_signs::{TurnSigns, at_rest, epoch_ms};

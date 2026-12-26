@@ -1577,6 +1577,7 @@ async fn a_killed_floti_host_leaves_what_its_sessions_and_terminals_started_to_i
             "pterm:data",
             to_payload(&PtermStreamOpen {
                 id: terminal.id,
+                watch: false,
                 follow: None,
             })
             .unwrap(),

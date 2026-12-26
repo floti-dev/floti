@@ -67,6 +67,9 @@ pub struct Held {
     /// What it last reported about itself, while no host was connected too.
     /// `None` too from a keeper built before keepers told it.
     pub status: Option<ReportedStatus>,
+    /// The title a plain terminal has. `None` too from a keeper built before
+    /// keepers told it.
+    pub title: Option<String>,
     /// How it ended, when it ended while no host was connected.
     pub exit: Option<SessionExit>,
 }
@@ -495,18 +498,20 @@ async fn serve<S>(
                     redraw,
                     exit,
                     status,
+                    title,
                 })) => {
                     if exit.is_none() {
                         lock(&link.routes).insert(handle, Route::Waiting(Vec::new()));
                     }
                     held.push(Held {
                         handle,
-                        label,
+                        label: label.map(|label| *label),
                         pid,
                         size: TermSize::new(cols, rows),
                         redraw: redraw.into_vec(),
                         exit: exit.map(SessionExit::from),
                         status: status.map(|status| *status),
+                        title,
                     });
                 }
                 Ok(Some(_)) => {}

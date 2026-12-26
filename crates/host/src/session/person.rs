@@ -21,6 +21,18 @@ pub(super) fn is_a_person_typing(bytes: &[u8]) -> bool {
     false
 }
 
+/// Whether `bytes` are nothing but answers to a program's queries: a
+/// terminal's own replies with no focus change or mouse report among them,
+/// which come of what its user does.
+pub(super) fn only_answers(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && !is_a_person_typing(bytes)
+        && !holds_the_mouse(bytes)
+        && !bytes
+            .windows(3)
+            .any(|begins| begins == b"\x1b[I" || begins == b"\x1b[O")
+}
+
 /// Whether `bytes` hold a mouse report. It leaves nothing in a prompt box, so
 /// it is no typing, but it may choose in a dialog. Only the form
 /// [`is_a_person_typing`] passes over is looked for: it takes any other for
@@ -144,7 +156,7 @@ fn string_len(body: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Input, REPLY_MOST, holds_the_mouse, is_a_person_typing};
+    use super::{Input, REPLY_MOST, holds_the_mouse, is_a_person_typing, only_answers};
 
     #[test]
     fn a_mouse_report_is_found_wherever_it_stands_and_no_other_reply_is_one() {
@@ -254,6 +266,27 @@ mod tests {
         assert!(!input.judge(b"\x1b]52;").person);
         assert!(input.judge(&vec![b'a'; REPLY_MOST]).person);
         assert!(input.begun.is_empty());
+    }
+
+    #[test]
+    fn only_what_a_program_asked_for_is_an_answer() {
+        for answer in [
+            &b"\x1b[12;40R"[..],
+            b"\x1b]11;rgb:0000/0000/0000\x07",
+            b"\x1b[12;40R\x1b[?62;4c",
+        ] {
+            assert!(only_answers(answer), "{answer:?}");
+        }
+        for other in [
+            &b""[..],
+            b"x",
+            b"\x1b[I",
+            b"\x1b[O\x1b[12;40R",
+            b"\x1b[<0;12;3M",
+            b"\x1b[12;40Rx",
+        ] {
+            assert!(!only_answers(other), "{other:?}");
+        }
     }
 
     #[test]

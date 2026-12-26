@@ -71,7 +71,10 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("pterm:shells", REQUEST, None),
     ("pterm:checkShell", REQUEST, None),
     ("pterm:resize", REQUEST, Some(Capability::Terminal)),
+    ("pterm:takeSize", REQUEST, Some(Capability::Terminal)),
+    ("pterm:giveSize", REQUEST, Some(Capability::Terminal)),
     ("pterm:exit", EVENT, Some(Capability::Terminal)),
+    ("pterm:list", STATE, Some(Capability::Terminal)),
     ("pterm:data", STREAM, Some(Capability::Terminal)),
     ("session:conversation", STATE, None),
     ("conversation:before", REQUEST, None),
@@ -458,6 +461,7 @@ fn a_sessions_and_a_plain_terminals_input_and_output_travel_as_byte_streams() {
     });
     stream::<PtermTerminal>(PtermStreamOpen {
         id: 3,
+        watch: true,
         follow: Some(TerminalFollow::default()),
     });
     stream::<SessionPortForward>(SessionPortOpen { id: 12, port: 5173 });

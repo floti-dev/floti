@@ -7281,6 +7281,67 @@
       ],
       "type": "object"
     },
+    "PlainTerminal": {
+      "description": "A plain terminal open on the host.",
+      "properties": {
+        "folder": {
+          "description": "The folder its shell started in.",
+          "type": "string"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalOpener"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The device that opened it, or null when that is not known."
+        },
+        "running": {
+          "description": "The names of the programs its shell has started and that still run,\nsuch as `node.exe`: empty at the shell's prompt, and null when the host\nhas not looked or could not. It looks while a client is subscribed.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "shell": {
+          "description": "The shell's executable.",
+          "type": "string"
+        },
+        "startedAtMs": {
+          "description": "When it was opened, epoch ms, or null when that is not known: one taken\nover from an older Floti.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "The title the shell or the program in it gave the terminal, or null\nwhen it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "folder",
+        "shell"
+      ],
+      "type": "object"
+    },
     "PluginAddRequest": {
       "description": "The folder a client's picker produced.",
       "properties": {
@@ -9556,6 +9617,19 @@
       ],
       "type": "object"
     },
+    "PtermGiveSizeRequest": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "PtermOpenRequest": {
       "properties": {
         "cols": {
@@ -9672,10 +9746,41 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "watch": {
+          "description": "Attaches to watch only, as a session's stream does: the client's keys\nand sizes reach nothing. Absent reads false (protocol 4.23).",
+          "type": "boolean"
         }
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "PtermTakeSizeRequest": {
+      "properties": {
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "cols",
+        "rows"
       ],
       "type": "object"
     },
@@ -12672,6 +12777,29 @@
       ],
       "type": "object"
     },
+    "TerminalOpener": {
+      "description": "The device a plain terminal was opened from.",
+      "properties": {
+        "fingerprint": {
+          "description": "Its key's fingerprint, as `welcome.device` gives each connection its\nown.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name it went by when it opened the terminal.",
+          "type": "string"
+        },
+        "phone": {
+          "description": "Whether it is a phone. What a phone opened runs until it is closed or\nits shell exits; what a computer opened ends when that computer's Floti\nquits as well.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "name",
+        "phone"
+      ],
+      "type": "object"
+    },
     "TerminalPosition": {
       "description": "A place in a terminal's output, for a client that follows it (protocol\n4.23): what `follow.from` takes the stream up from.",
       "properties": {
@@ -14981,6 +15109,34 @@
     {
       "capability": "terminal",
       "kind": "request",
+      "name": "pterm:giveSize",
+      "request": {
+        "$ref": "#/$defs/PtermGiveSizeRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": "terminal",
+      "event": {
+        "items": {
+          "$ref": "#/$defs/PlainTerminal"
+        },
+        "type": "array"
+      },
+      "kind": "event",
+      "name": "pterm:list",
+      "snapshot": {
+        "items": {
+          "$ref": "#/$defs/PlainTerminal"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
       "name": "pterm:open",
       "request": {
         "$ref": "#/$defs/PtermOpenRequest"
@@ -15012,6 +15168,17 @@
           "$ref": "#/$defs/DetectedShell"
         },
         "type": "array"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "pterm:takeSize",
+      "request": {
+        "$ref": "#/$defs/PtermTakeSizeRequest"
+      },
+      "response": {
+        "type": "null"
       }
     },
     {

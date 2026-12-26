@@ -54,24 +54,28 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use floti_protocol::channel::Router;
+use floti_protocol::ClientChannels;
+use floti_protocol::channel::{EventChannel as _, Router};
 use floti_protocol::channels::common::{EndedBy, SessionRecord};
 use floti_protocol::channels::host::{HostDeviceSessions, HostQuit};
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, CloseSessionResult, HistoryResume, ProfileLaunch, PtermCheckShell,
-    PtermClose, PtermExit, PtermExited, PtermOpen, PtermResize, PtermShells, PtermStreamOpen,
-    PtermTerminal, RemovedSessions, SessionActivate, SessionActivityChanged, SessionActivityState,
-    SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest,
-    SessionConfirmed, SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLaunch,
-    SessionList, SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove,
-    SessionRename, SessionResize, SessionRestorable, SessionRestore, SessionSetNotify, SessionSize,
+    PtermClose, PtermExit, PtermExited, PtermGiveSize, PtermList, PtermOpen, PtermResize,
+    PtermShells, PtermStreamOpen, PtermTakeSize, PtermTerminal, RemovedSessions, SessionActivate,
+    SessionActivityChanged, SessionActivityState, SessionClose, SessionConfirm,
+    SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest, SessionConfirmed,
+    SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLaunch, SessionList,
+    SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove, SessionRename,
+    SessionResize, SessionRestorable, SessionRestore, SessionSetNotify, SessionSize,
     SessionSizeResult, SessionStart, SessionStopBackground, SessionStreamOpen, SessionTakeSize,
     SessionTerminal, SessionsOverview, SessionsOverviewChanged, TerminalFollow,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::blocking::{BlockingRoutes, Keyed, Ordered, earlier_here};
+use super::terminals::TerminalList;
 use super::{Caller, Feature, FeatureContext, Streams, TerminalAttachment, Viewer, push};
+use crate::platform::process_table;
 use crate::push::Push;
 use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
@@ -95,6 +99,8 @@ pub(crate) struct Sessions {
     /// an open reattaches to its folder's own terminal, which the one before
     /// it may have just opened or closed.
     terminals: Ordered,
+    /// The list of plain terminals every client may have.
+    listed: TerminalList,
 }
 
 /// What a change to the sessions works with, off the connection's task.
@@ -255,6 +261,7 @@ impl Sessions {
             Arc::clone(&focus),
             nudge.clone(),
         ));
+        let listed = TerminalList::serve(&hosted, &events, Arc::new(process_table::Native))?;
         tokio::spawn(publish_terminal_exits(
             hosted.terminals().exits(),
             Arc::clone(&events),
@@ -286,6 +293,7 @@ impl Sessions {
             activity: ActivityHandle(reader),
             changes: Keyed::default(),
             terminals: Ordered::default(),
+            listed,
         })
     }
 
@@ -311,14 +319,9 @@ impl Sessions {
         viewer: Viewer,
         open: PtermStreamOpen,
     ) -> Result<TerminalAttachment, String> {
-        let PtermStreamOpen { id, follow } = open;
-        let session = self
-            .changing
-            .hosted
-            .terminals()
-            .get(id)
-            .ok_or_else(|| format!("Terminal {id} is not open on this host."))?;
-        attach(viewer, session, false, follow)
+        let PtermStreamOpen { id, watch, follow } = open;
+        let session = self.changing.hosted.open_terminal_at(id)?;
+        attach(viewer, session, watch, follow)
     }
 }
 
@@ -630,7 +633,9 @@ impl Feature for Sessions {
                     request.id,
                     TermSize::new(request.cols, request.rows),
                 )
-            });
+            })
+            .handle::<PtermTakeSize>(move |request| live.take_terminal_size(client, request))
+            .handle::<PtermGiveSize>(move |request| live.give_terminal_size(client, request.id));
     }
 
     fn streams<'a>(&'a self, streams: &mut Streams<'a>) {
@@ -639,7 +644,13 @@ impl Feature for Sessions {
             .handle::<PtermTerminal>(|viewer, open| self.attach_terminal(viewer, open));
     }
 
+    fn subscriptions_changed(&self, client: ClientId, channels: &ClientChannels<'_>) {
+        let listens = !channels.subscriptions_to(PtermList::NAME).is_empty();
+        self.listed.watched_by(client, listens);
+    }
+
     fn client_left(&self, client: ClientId) {
+        self.listed.watched_by(client, false);
         lock(&self.changing.focus).leave(client);
         self.changing.hosted.client_left(client);
     }

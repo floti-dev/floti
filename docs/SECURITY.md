@@ -292,7 +292,10 @@ host show a code and scans it (`crates/host/src/phones`, the door in
   records would keep the code. The host marks every session it starts with
   `FLOTI_SESSION` (`session/env.rs`), a command an agent runs with `agents_run`
   too, and takes the mark out of what it inherited itself. A plain terminal has
-  none, so the user runs them there. `floti phone list` runs anywhere: it shows
+  none, so the user runs them there, from a phone too: whoever holds a phone
+  that was added can add another through one. The list of plain terminals, with
+  their titles, folders and programs, goes to every device that is let in, and
+  to no agent tool. `floti phone list` runs anywhere: it shows
   no code and changes nothing. This keeps an agent from it by accident: one that
   clears its environment, or speaks to the local socket itself, runs as the user
   and is let in as the user is.

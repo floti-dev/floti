@@ -87,6 +87,11 @@ impl Track {
         }
     }
 
+    /// How far the output has come.
+    pub fn offset(&self) -> u64 {
+        self.offset
+    }
+
     pub fn position(&self) -> TerminalPosition {
         TerminalPosition {
             run: self.run.clone(),

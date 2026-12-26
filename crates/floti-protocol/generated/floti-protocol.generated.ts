@@ -2830,6 +2830,39 @@ export type PinProfilesRequest = {
 ids: number[], };
 
 /**
+ * A plain terminal open on the host.
+ */
+export type PlainTerminal = { id: number, 
+/**
+ * The folder its shell started in.
+ */
+folder: string, 
+/**
+ * The shell's executable.
+ */
+shell: string, 
+/**
+ * The title the shell or the program in it gave the terminal, or null
+ * when it has none.
+ */
+title: string | null, 
+/**
+ * The names of the programs its shell has started and that still run,
+ * such as `node.exe`: empty at the shell's prompt, and null when the host
+ * has not looked or could not. It looks while a client is subscribed.
+ */
+running: Array<string> | null, 
+/**
+ * When it was opened, epoch ms, or null when that is not known: one taken
+ * over from an older Floti.
+ */
+startedAtMs: number | null, 
+/**
+ * The device that opened it, or null when that is not known.
+ */
+openedBy: TerminalOpener | null, };
+
+/**
  * The folder a client's picker produced.
  */
 export type PluginAddRequest = { 
@@ -3562,6 +3595,8 @@ export type PtermExited = { id: number,
  */
 exitCode: number, };
 
+export type PtermGiveSizeRequest = { id: number, };
+
 export type PtermOpenRequest = { 
 /**
  * The folder the shell starts in.
@@ -3598,11 +3633,18 @@ export type PtermResizeRequest = { id: number, cols: number, rows: number, };
  */
 export type PtermStreamOpen = { id: number, 
 /**
+ * Attaches to watch only, as a session's stream does: the client's keys
+ * and sizes reach nothing. Absent reads false (protocol 4.23).
+ */
+watch?: boolean, 
+/**
  * Tells the client of the terminal's size and place as they change, and
  * may take up from where it was (protocol 4.23). Absent, the stream is a
  * redraw and then output, with nothing told.
  */
 follow?: TerminalFollow, };
+
+export type PtermTakeSizeRequest = { id: number, cols: number, rows: number, };
 
 /**
  * A phone's address at its push service. Whoever has it can send the phone
@@ -4969,6 +5011,26 @@ export type TerminalHistory = { stream: number, data: Uint8Array,
 last: boolean, };
 
 /**
+ * The device a plain terminal was opened from.
+ */
+export type TerminalOpener = { 
+/**
+ * Its key's fingerprint, as `welcome.device` gives each connection its
+ * own.
+ */
+fingerprint: string, 
+/**
+ * The name it went by when it opened the terminal.
+ */
+name: string, 
+/**
+ * Whether it is a phone. What a phone opened runs until it is closed or
+ * its shell exits; what a computer opened ends when that computer's Floti
+ * quits as well.
+ */
+phone: boolean, };
+
+/**
  * A place in a terminal's output, for a client that follows it (protocol
  * 4.23): what `follow.from` takes the stream up from.
  */
@@ -5535,9 +5597,11 @@ export interface RequestChannels {
   "profile:save": { request: SaveProfileRequest; response: SaveProfileResult; capability: null };
   "pterm:checkShell": { request: PtermCheckShellRequest; response: CheckedShell; capability: null };
   "pterm:close": { request: PtermCloseRequest; response: null; capability: "terminal" };
+  "pterm:giveSize": { request: PtermGiveSizeRequest; response: null; capability: "terminal" };
   "pterm:open": { request: PtermOpenRequest; response: PtermOpened; capability: "terminal" };
   "pterm:resize": { request: PtermResizeRequest; response: null; capability: "terminal" };
   "pterm:shells": { request: null; response: Array<DetectedShell>; capability: null };
+  "pterm:takeSize": { request: PtermTakeSizeRequest; response: null; capability: "terminal" };
   "push:register": { request: PushRegistration; response: null; capability: null };
   "push:unregister": { request: null; response: null; capability: null };
   "roots:accept": { request: RootPath; response: Array<string>; capability: null };
@@ -5618,6 +5682,7 @@ export interface EventChannels {
   "plugins:ui": { event: PluginUiRequest; snapshot: null; capability: "pluginPages" };
   "profiles:changed": { event: Array<Profile>; snapshot: Array<Profile>; capability: null };
   "pterm:exit": { event: PtermExited; snapshot: null; capability: "terminal" };
+  "pterm:list": { event: Array<PlainTerminal>; snapshot: Array<PlainTerminal>; capability: "terminal" };
   "route:state": { event: RouteState; snapshot: RouteState; capability: null };
   "scan:status": { event: ScanStatus; snapshot: ScanStatus; capability: null };
   "secrets:changed": { event: SecretsState; snapshot: SecretsState; capability: null };
@@ -5751,9 +5816,12 @@ export const CHANNELS = [
   { name: "pterm:close", kind: "request", capability: "terminal" },
   { name: "pterm:data", kind: "stream", capability: "terminal" },
   { name: "pterm:exit", kind: "event", capability: "terminal" },
+  { name: "pterm:giveSize", kind: "request", capability: "terminal" },
+  { name: "pterm:list", kind: "event", capability: "terminal" },
   { name: "pterm:open", kind: "request", capability: "terminal" },
   { name: "pterm:resize", kind: "request", capability: "terminal" },
   { name: "pterm:shells", kind: "request", capability: null },
+  { name: "pterm:takeSize", kind: "request", capability: "terminal" },
   { name: "push:register", kind: "request", capability: null },
   { name: "push:unregister", kind: "request", capability: null },
   { name: "roots:accept", kind: "request", capability: null },

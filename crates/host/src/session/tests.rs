@@ -541,6 +541,7 @@ impl Fixture {
                 backend: backend.id().clone(),
                 origin: Default::default(),
                 opened_by: None,
+                opened_as: None,
             })
             .expect("start the session")
     }
@@ -1200,6 +1201,28 @@ fn a_program_that_asks_is_given_one_answer_whoever_is_attached() {
 }
 
 #[test]
+fn of_two_computers_that_answer_by_themselves_the_one_typed_on_last_is_heard() {
+    let fx = Fixture::new();
+    let folder = fx.dirs.folder("project");
+    let size = TermSize::new(80, 24);
+    let session = fx.start_for(&folder, &[], size, None);
+    let _a = Watcher::attach(&session, A, size);
+    let _b = Watcher::attach(&session, B, size);
+    let heard = || (session.takes_answers_of(A), session.takes_answers_of(B));
+    assert_eq!(heard(), (true, false));
+    // An answer is no typing.
+    session.input(B, b"\x1b[12;40R").unwrap();
+    assert_eq!(heard(), (true, false));
+    session.input(B, b"x").unwrap();
+    assert_eq!(heard(), (false, true));
+    session.detach(B);
+    assert_eq!(heard(), (true, false));
+
+    session.end_now().unwrap();
+    assert!(session.wait_exit(PATIENCE).is_some());
+}
+
+#[test]
 fn what_a_phones_terminal_answers_by_itself_takes_no_size() {
     let fx = Fixture::new();
     let folder = fx.dirs.folder("project");
@@ -1598,6 +1621,7 @@ fn a_programs_reports_are_kept_as_sent_and_every_byte_reaches_the_clients_untouc
                 backend: backend.id().clone(),
                 origin: Default::default(),
                 opened_by: None,
+                opened_as: None,
             },
             A,
         )

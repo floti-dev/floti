@@ -9,16 +9,23 @@
 //! A terminal runs the shell its open names; else the one the host's settings
 //! choose (`terminalShell`, [`Terminals::use_shell`]); else the first shell
 //! this machine has.
+//!
+//! What is said of each in the list every client may have
+//! ([`Terminals::describe`]) is kept here, less its title, which its screen
+//! has, and with the keeper, for the host after this one.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use floti_protocol::BackendId;
-use floti_protocol::channels::sessions::{DetectedShell, PtermOpenRequest, PtermOpened};
-use tokio::sync::broadcast;
+use floti_protocol::channels::sessions::{
+    DetectedShell, PlainTerminal, PtermOpenRequest, PtermOpened, TerminalOpener,
+};
+use tokio::sync::{broadcast, watch};
 
 use super::shells::{detect_shells, shell_args};
 use super::{
@@ -27,7 +34,7 @@ use super::{
 };
 use crate::Result;
 use crate::agent::LaunchSpec;
-use crate::keeper::{Held, HeldKind, Keeper, Label};
+use crate::keeper::{Held, HeldKind, Keeper, Label, OpenedAs};
 use crate::platform::login_env::LoginEnv;
 use crate::platform::process_tree::ProcessTree;
 
@@ -38,11 +45,33 @@ pub struct TerminalExit {
     pub code: u32,
 }
 
+/// What the list says of a terminal that its session does not hold.
+struct About {
+    folder: String,
+    started_at_ms: Option<u64>,
+    opened_by: Option<TerminalOpener>,
+}
+
+/// A running terminal as the list has it, with what is needed to look at what
+/// runs in it.
+#[derive(Debug, Clone)]
+pub struct Described {
+    /// Its `running` is not looked at here.
+    pub terminal: PlainTerminal,
+    /// The shell's process.
+    pub pid: u32,
+    /// Moves whenever something is written to the terminal
+    /// ([`Session::written`]).
+    pub written: u64,
+}
+
 /// Numbers plain terminals and tells who listens when one ends. Nothing is
 /// written anywhere.
 struct TerminalLedger {
     next: AtomicI64,
     exits: broadcast::Sender<TerminalExit>,
+    /// Marked whenever what [`Terminals::describe`] answers has changed.
+    changed: watch::Sender<()>,
 }
 
 impl SessionLedger for TerminalLedger {
@@ -56,6 +85,7 @@ impl SessionLedger for TerminalLedger {
             id,
             code: exit.code,
         });
+        self.changed.send_replace(());
         Ok(())
     }
 }
@@ -68,6 +98,7 @@ pub struct Terminals {
     env: Vec<(OsString, OsString)>,
     /// Each folder's own shell, by its lower-cased path.
     by_folder: Mutex<HashMap<String, SessionId>>,
+    about: Mutex<HashMap<SessionId, About>>,
     shells: OnceLock<Vec<DetectedShell>>,
     /// The shell the host's settings choose, or none to take the first found.
     chosen: Mutex<Option<String>>,
@@ -95,15 +126,21 @@ impl Terminals {
         let ledger = Arc::new(TerminalLedger {
             next: AtomicI64::new(1),
             exits: exits.clone(),
+            changed: watch::Sender::new(()),
         });
         let numbering = Arc::clone(&ledger);
         let host = host(ledger);
+        let changed = numbering.changed.clone();
+        host.on_title_change(move || {
+            changed.send_replace(());
+        });
         Self {
             host,
             numbering,
             exits,
             env,
             by_folder: Mutex::new(HashMap::new()),
+            about: Mutex::new(HashMap::new()),
             shells: OnceLock::new(),
             chosen: Mutex::new(None),
         }
@@ -133,7 +170,61 @@ impl Terminals {
         lock(&self.by_folder)
             .entry(label.cwd.to_string_lossy().to_lowercase())
             .or_insert(session.id());
+        let opened = label.opened_as.as_ref();
+        self.tell_of(
+            &session,
+            About {
+                folder: label.cwd.to_string_lossy().into_owned(),
+                started_at_ms: opened.map(|opened| opened.at_ms),
+                opened_by: opened
+                    .zip(label.opened_by.as_ref())
+                    .map(|(opened, fingerprint)| TerminalOpener {
+                        fingerprint: fingerprint.clone(),
+                        name: opened.device.clone(),
+                        phone: opened.phone,
+                    }),
+            },
+        );
         Ok(session)
+    }
+
+    fn tell_of(&self, session: &Session, about: About) {
+        lock(&self.about).insert(session.id(), about);
+        self.numbering.changed.send_replace(());
+    }
+
+    /// Marked whenever what [`Self::describe`] answers has changed, but for
+    /// what is written.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.numbering.changed.subscribe()
+    }
+
+    /// Every terminal still running, oldest first.
+    pub fn describe(&self) -> Vec<Described> {
+        // Held over the listing: a terminal is told of once it is listed, so
+        // none told of since can be taken for one that has ended.
+        let mut about = lock(&self.about);
+        let running = self.host.list();
+        about.retain(|id, _| running.iter().any(|session| session.id() == *id));
+        running
+            .iter()
+            .filter_map(|session| {
+                let about = about.get(&session.id())?;
+                Some(Described {
+                    terminal: PlainTerminal {
+                        id: u64::try_from(session.id().0).ok()?,
+                        folder: about.folder.clone(),
+                        shell: session.name().to_owned(),
+                        title: session.title(),
+                        running: None,
+                        started_at_ms: about.started_at_ms,
+                        opened_by: about.opened_by.clone(),
+                    },
+                    pid: session.pid(),
+                    written: session.written(),
+                })
+            })
+            .collect()
     }
 
     /// Terminals ending from now on.
@@ -167,12 +258,12 @@ impl Terminals {
     /// Opens a shell in `request.path` for `client`, or reattaches to the
     /// folder's own. A shell that will not start gives way to the others this
     /// machine has, and the answer says which ran and why. A new shell is
-    /// kept as opened by the device whose fingerprint is `opened_by`.
+    /// kept as opened by the device `opened_by`.
     pub fn open(
         &self,
         client: ClientId,
         request: PtermOpenRequest,
-        opened_by: Option<String>,
+        opened_by: Option<TerminalOpener>,
     ) -> std::result::Result<PtermOpened, String> {
         let folder = PathBuf::from(&request.path);
         if !folder.is_dir() {
@@ -270,10 +361,11 @@ impl Terminals {
         folder: &Path,
         size: TermSize,
         client: ClientId,
-        opened_by: Option<String>,
+        opened_by: Option<TerminalOpener>,
     ) -> Result<Arc<Session>> {
         let program = PathBuf::from(shell);
-        self.host.start(StartSession {
+        let started_at_ms = now_ms();
+        let session = self.host.start(StartSession {
             spec: LaunchSpec {
                 args: shell_args(&program),
                 program: program.into_os_string(),
@@ -289,8 +381,22 @@ impl Terminals {
             conversation_id: None,
             backend: BackendId::new("shell"),
             origin: Default::default(),
-            opened_by,
-        })
+            opened_by: opened_by.as_ref().map(|device| device.fingerprint.clone()),
+            opened_as: opened_by.as_ref().map(|device| OpenedAs {
+                at_ms: started_at_ms,
+                device: device.name.clone(),
+                phone: device.phone,
+            }),
+        })?;
+        self.tell_of(
+            &session,
+            About {
+                folder: folder.to_string_lossy().into_owned(),
+                started_at_ms: Some(started_at_ms),
+                opened_by,
+            },
+        );
+        Ok(session)
     }
 
     /// The first shell found, or the user's own when none was.
@@ -337,6 +443,14 @@ impl Terminals {
         }
         others
     }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -390,6 +504,49 @@ mod tests {
             session.wait_exit(PATIENCE).is_some(),
             "the terminal's shell did not end within {PATIENCE:?}"
         );
+    }
+
+    #[test]
+    fn each_terminal_is_told_of_from_its_start_to_its_end() {
+        let dirs = TestDirs::new();
+        let folder = dirs.folder("a project");
+        let terminals = terminals();
+        let changes = terminals.changes();
+        assert!(terminals.describe().is_empty());
+        let phone = TerminalOpener {
+            fingerprint: "SHA256:a phone".to_owned(),
+            name: "Pixel".to_owned(),
+            phone: true,
+        };
+        let opened = terminals
+            .open(
+                A,
+                PtermOpenRequest {
+                    path: folder.to_string_lossy().into_owned(),
+                    cols: 80,
+                    rows: 24,
+                    shell: None,
+                    separate: false,
+                },
+                Some(phone.clone()),
+            )
+            .expect("open a terminal");
+        assert!(changes.has_changed().unwrap());
+        let described = terminals.describe();
+        let [told] = described.as_slice() else {
+            panic!("one terminal runs: {described:?}");
+        };
+        let session = terminals.get(opened.id).unwrap();
+        assert_eq!(told.pid, session.pid());
+        assert_eq!(told.terminal.id, opened.id);
+        assert_eq!(told.terminal.folder, folder.to_string_lossy());
+        assert_eq!(told.terminal.shell, opened.shell);
+        assert_eq!(told.terminal.opened_by, Some(phone));
+        assert!(told.terminal.started_at_ms.is_some());
+
+        terminals.end_all();
+        assert!(session.wait_exit(PATIENCE).is_some());
+        assert!(terminals.describe().is_empty());
     }
 
     #[test]
