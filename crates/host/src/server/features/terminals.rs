@@ -4,9 +4,10 @@
 //! A terminal starting, ending or changing its title is heard of as it
 //! happens; several changes close together go out as one. What runs in a
 //! terminal is told by nothing, so the machine's processes are read for it
-//! every [`POLL`], and only while a client is subscribed and only when
-//! something was written to a terminal since: a program that starts or ends
-//! there leaves at least the line that ran it or the prompt after it.
+//! only while a client is subscribed: every [`POLL`] while something is
+//! written to a terminal, as a program that starts or ends there mostly
+//! leaves the line that ran it or the prompt after it, and every
+//! [`STILL_POLLS`]th otherwise, for one that comes or goes in silence.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
@@ -23,6 +24,9 @@ use crate::session::{ClientId, Described};
 
 /// How often what runs in the terminals is looked at.
 const POLL: Duration = Duration::from_secs(2);
+
+/// Every how many polls the machine is read while nothing is written.
+const STILL_POLLS: u32 = 5;
 
 /// The least time between two lists sent: a program may change its title many
 /// times a second.
@@ -141,11 +145,14 @@ struct Looks {
     seen: Option<Vec<(u64, u64)>>,
     /// Whether it had moved then.
     moved: bool,
+    /// How many polls have passed since the machine was read.
+    passed: u32,
 }
 
 impl Looks {
     /// It is once something was written, and the time after as well: a program
     /// may start just after the line that ran it was echoed, and say nothing.
+    /// Otherwise it is every [`STILL_POLLS`]th time.
     fn due(&mut self, now: &[Described]) -> bool {
         let written: Vec<(u64, u64)> = now
             .iter()
@@ -154,7 +161,12 @@ impl Looks {
         let before = self.moved;
         self.moved = self.seen.as_ref() != Some(&written);
         self.seen = Some(written);
-        !now.is_empty() && (self.moved || before)
+        self.passed += 1;
+        let due = !now.is_empty() && (self.moved || before || self.passed >= STILL_POLLS);
+        if due {
+            self.passed = 0;
+        }
+        due
     }
 }
 
@@ -276,6 +288,15 @@ mod tests {
         assert!(looks.due(&[described(1, 6)]));
         assert!(!looks.due(&[described(1, 6)]));
         assert!(looks.due(&[described(1, 6), described(2, 0)]), "a new one");
+        // A job in the background may end and write nothing.
+        let still = [described(1, 6), described(2, 0)];
+        assert!(looks.due(&still));
+        for _ in 0..2 {
+            for _ in 1..STILL_POLLS {
+                assert!(!looks.due(&still));
+            }
+            assert!(looks.due(&still), "read again by itself");
+        }
         assert!(!looks.due(&[]), "nothing runs");
     }
 }

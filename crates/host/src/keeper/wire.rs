@@ -76,9 +76,13 @@ pub struct Label {
 pub struct OpenedAs {
     /// When, in milliseconds since the epoch.
     pub at_ms: u64,
-    /// The name of the device it was opened from.
+    /// The fingerprint of the device it was opened from. A phone's is here
+    /// alone and not in [`Label::opened_by`], whose quit ends it: a keeper
+    /// built before this was kept drops this and keeps that.
+    pub fingerprint: String,
+    /// The device's name.
     pub device: String,
-    /// Whether that device is a phone, whose quit does not end it.
+    /// Whether that device is a phone.
     pub phone: bool,
 }
 
@@ -345,6 +349,7 @@ mod tests {
         assert_eq!(label.opened_as, None);
         label.opened_as = Some(OpenedAs {
             at_ms: 5,
+            fingerprint: "SHA256:a phone".to_owned(),
             device: "a phone".to_owned(),
             phone: true,
         });
@@ -373,6 +378,7 @@ mod tests {
                     opened_by: Some("SHA256:a device".to_owned()),
                     opened_as: Some(OpenedAs {
                         at_ms: 5,
+                        fingerprint: "SHA256:a phone".to_owned(),
                         device: "a phone".to_owned(),
                         phone: true,
                     }),

@@ -60,13 +60,14 @@
 //! only through the gates a message passes, but the turn it gave
 //! ([`queue::may_submit_again`]): never at a prompt or dialog, never after a
 //! person typed, never into a session nothing tells the turns of, and never
-//! once another message was typed ([`submit_again_due`]). Nor is it pressed
-//! again for an agent that wrote something between the paste and the key,
-//! having been still before ([`took_the_paste`]): it had read the paste by
-//! then, so the key reached it apart. No turn that shows for that one is a text
-//! it answers without a turn, such as a command of its own, or a sign that is
-//! slow to come, and a second key would be an empty turn or choose in a menu
-//! that the command opened. A plain command line
+//! once another message was typed ([`submit_again_due`]). A text that names a
+//! command of the agent's own ([`AgentInput::names_a_command`]) may give no
+//! turn, or open a menu that a second key would choose in. So for that one the
+//! key is not pressed again where the agent wrote something between the paste
+//! and the key, having been still before ([`took_the_paste`]): it had read the
+//! paste by then, so the key reached it apart. Any other text gives a turn, and
+//! gets the second key whatever was drawn: a message left unsent is worse than
+//! an empty turn. A plain command line
 //! declares no bound, so it is never watched and never gets its submit word
 //! twice, whatever its program reports. Nothing is read from the screen.
 //!
@@ -228,8 +229,8 @@ impl Child for Session {
 pub(super) struct Submitted {
     /// The mark of the turn it gave.
     given: u64,
-    /// Whether the agent is known to have read the key apart from the paste
-    /// before it ([`took_the_paste`]).
+    /// Whether the text names a command of the agent's own and the agent is
+    /// known to have read the key apart from it ([`took_the_paste`]).
     apart: bool,
 }
 
@@ -270,7 +271,8 @@ pub(super) async fn type_turn(
     let (before, pasted) = (child.wrote_at(), child.now());
     child.press(&input.paste(text))?;
     sleep(input.pause).await;
-    let apart = took_the_paste(before, pasted, child.wrote_at(), input.pause);
+    let apart = input.names_a_command(text)
+        && took_the_paste(before, pasted, child.wrote_at(), input.pause);
     let given = child.give_a_turn();
     child.press(&input.submit)?;
     Ok(Submitted { given, apart })
@@ -308,12 +310,10 @@ async fn type_parts<F>(
 where
     F: Future<Output = bool>,
 {
-    let mut apart = false;
     for (n, (part, pause)) in parts.iter().enumerate() {
         if n > 0 && !may_go_on().await {
             return Ok(Typed::InPart);
         }
-        let (before, pasted) = (child.wrote_at(), child.now());
         match child.press_over_nobody(&input.paste(part), typed_until) {
             Ok(true) => {}
             Ok(false) if n == 0 => return Ok(Typed::NotBegun),
@@ -321,8 +321,6 @@ where
             Ok(false) | Err(_) => return Ok(Typed::InPart),
         }
         sleep(*pause).await;
-        // The last part's is what counts.
-        apart = took_the_paste(before, pasted, child.wrote_at(), input.pause);
     }
     if !may_go_on().await {
         return Ok(Typed::InPart);
@@ -332,7 +330,11 @@ where
         child.gave_no_turn(given);
         return Ok(Typed::InPart);
     }
-    Ok(Typed::Whole(Submitted { given, apart }))
+    // A message with pictures is no command.
+    Ok(Typed::Whole(Submitted {
+        given,
+        apart: false,
+    }))
 }
 
 /// Presses `stop`, `child`'s stop key, and keeps `turn`, the lock on its
@@ -422,7 +424,7 @@ where
 }
 
 /// How long to watch for the turn a message's submit key began, or `None`
-/// when it is not watched: the agent read the key `apart`
+/// when it is not watched: it was a command whose key was read `apart`
 /// ([`Submitted::apart`]), its input declares no bound (a plain command
 /// line), or nothing tells its turns (`signals`, or a status `floti hook`
 /// writes, `hook`).
@@ -1262,7 +1264,7 @@ mod tests {
     const WITHIN: Duration = Duration::from_secs(2);
 
     fn input() -> AgentInput {
-        AgentInput::bracketed(b"\r", Some(b"\x1b"), PAUSE, WITHIN)
+        AgentInput::bracketed(b"\r", Some(b"\x1b"), PAUSE, WITHIN).with_commands('/')
     }
 
     /// Lets every task that can run, run.
@@ -1667,7 +1669,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_agent_that_drew_the_paste_before_the_key_never_gets_a_second_one() {
+    async fn a_command_drawn_before_the_key_never_gets_a_second_one_and_any_other_text_may() {
         // It draws at once, as late as the pause allows, or not in time: read
         // late, the key may have been read with the paste.
         for (after, apart) in [
@@ -1685,8 +1687,11 @@ mod tests {
             };
             let submitted = type_turn(&child(), &input(), "/model", false).await;
             assert_eq!(submitted.unwrap().apart, apart, "{after:?}");
+            // Whatever was drawn, a message is never left unsent.
+            let submitted = type_turn(&child(), &input(), "look at /model", false).await;
+            assert!(!submitted.unwrap().apart, "{after:?}");
             let typed = type_parts(&child(), &input(), &parts(), 10_000, || async { true }).await;
-            assert!(matches!(typed, Ok(Typed::Whole(submitted)) if submitted.apart == apart));
+            assert!(matches!(typed, Ok(Typed::Whole(submitted)) if !submitted.apart));
             for (signals, hook) in [(true, false), (false, true)] {
                 let watched = confirm_within(&input(), apart, signals, hook);
                 assert_eq!(watched, (!apart).then_some(WITHIN), "{after:?}");

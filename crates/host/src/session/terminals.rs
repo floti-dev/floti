@@ -65,6 +65,21 @@ pub struct Described {
     pub written: u64,
 }
 
+/// What the keeper keeps of a terminal opened at `at_ms` by `device`: the
+/// device whose quit ends it, which is none for a phone's, and how it was
+/// opened.
+fn kept_of(device: &TerminalOpener, at_ms: u64) -> (Option<String>, OpenedAs) {
+    (
+        (!device.phone).then(|| device.fingerprint.clone()),
+        OpenedAs {
+            at_ms,
+            fingerprint: device.fingerprint.clone(),
+            device: device.name.clone(),
+            phone: device.phone,
+        },
+    )
+}
+
 /// Numbers plain terminals and tells who listens when one ends. Nothing is
 /// written anywhere.
 struct TerminalLedger {
@@ -176,13 +191,11 @@ impl Terminals {
             About {
                 folder: label.cwd.to_string_lossy().into_owned(),
                 started_at_ms: opened.map(|opened| opened.at_ms),
-                opened_by: opened
-                    .zip(label.opened_by.as_ref())
-                    .map(|(opened, fingerprint)| TerminalOpener {
-                        fingerprint: fingerprint.clone(),
-                        name: opened.device.clone(),
-                        phone: opened.phone,
-                    }),
+                opened_by: opened.map(|opened| TerminalOpener {
+                    fingerprint: opened.fingerprint.clone(),
+                    name: opened.device.clone(),
+                    phone: opened.phone,
+                }),
             },
         );
         Ok(session)
@@ -365,6 +378,10 @@ impl Terminals {
     ) -> Result<Arc<Session>> {
         let program = PathBuf::from(shell);
         let started_at_ms = now_ms();
+        let (ended_by, opened_as) = opened_by
+            .as_ref()
+            .map(|device| kept_of(device, started_at_ms))
+            .map_or((None, None), |(ended_by, how)| (ended_by, Some(how)));
         let session = self.host.start(StartSession {
             spec: LaunchSpec {
                 args: shell_args(&program),
@@ -381,12 +398,8 @@ impl Terminals {
             conversation_id: None,
             backend: BackendId::new("shell"),
             origin: Default::default(),
-            opened_by: opened_by.as_ref().map(|device| device.fingerprint.clone()),
-            opened_as: opened_by.as_ref().map(|device| OpenedAs {
-                at_ms: started_at_ms,
-                device: device.name.clone(),
-                phone: device.phone,
-            }),
+            opened_by: ended_by,
+            opened_as,
         })?;
         self.tell_of(
             &session,
@@ -503,6 +516,25 @@ mod tests {
         assert!(
             session.wait_exit(PATIENCE).is_some(),
             "the terminal's shell did not end within {PATIENCE:?}"
+        );
+    }
+
+    #[test]
+    fn only_a_computers_terminal_is_kept_as_one_that_a_quit_ends() {
+        let device = |phone| TerminalOpener {
+            fingerprint: "SHA256:a device".to_owned(),
+            name: "a device".to_owned(),
+            phone,
+        };
+        let (ended_by, how) = kept_of(&device(false), 5);
+        assert_eq!(ended_by.as_deref(), Some("SHA256:a device"));
+        assert!(!how.phone);
+        // A keeper that does not know how it was opened keeps the first alone.
+        let (ended_by, how) = kept_of(&device(true), 5);
+        assert_eq!(ended_by, None);
+        assert_eq!(
+            (how.fingerprint.as_str(), how.phone, how.at_ms),
+            ("SHA256:a device", true, 5)
         );
     }
 

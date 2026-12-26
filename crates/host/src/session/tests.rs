@@ -1210,13 +1210,38 @@ fn of_two_computers_that_answer_by_themselves_the_one_typed_on_last_is_heard() {
     let _b = Watcher::attach(&session, B, size);
     let heard = || (session.takes_answers_of(A), session.takes_answers_of(B));
     assert_eq!(heard(), (true, false));
-    // An answer is no typing.
+    // An answer is no typing, and one that is dropped takes no size.
+    session.resize(A, TermSize::new(100, 30)).unwrap();
+    session.resize(B, TermSize::new(60, 20)).unwrap();
+    session.resize(A, TermSize::new(100, 30)).unwrap();
     session.input(B, b"\x1b[12;40R").unwrap();
+    assert_eq!(session.size(), TermSize::new(100, 30));
     assert_eq!(heard(), (true, false));
     session.input(B, b"x").unwrap();
     assert_eq!(heard(), (false, true));
     session.detach(B);
     assert_eq!(heard(), (true, false));
+
+    session.end_now().unwrap();
+    assert!(session.wait_exit(PATIENCE).is_some());
+}
+
+#[test]
+fn a_client_types_through_its_latest_attachment_alone() {
+    let fx = Fixture::new();
+    let folder = fx.dirs.folder("project");
+    let size = TermSize::new(80, 24);
+    let session = fx.start_for(&folder, &[], size, None);
+    let watching = Watcher::watch(&session, A);
+    let typing = Watcher::attach(&session, A, size);
+    session.input_from(A, watching.number, b"x").unwrap();
+    assert_eq!(*session.typing().borrow(), 0);
+    assert!(!session.person_typed_after(0));
+    session.input_from(A, typing.number, b"x").unwrap();
+    assert_eq!(*session.typing().borrow(), 1);
+    session.detach_from(A, typing.number);
+    session.input_from(A, watching.number, b"x").unwrap();
+    assert_eq!(*session.typing().borrow(), 1);
 
     session.end_now().unwrap();
     assert!(session.wait_exit(PATIENCE).is_some());

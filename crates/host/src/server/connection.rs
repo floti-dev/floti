@@ -1431,7 +1431,8 @@ impl Connection {
                     .ok()
                     .and_then(|sender| streams::begin(sender, &mut terminal.attachment));
                 if !sent.is_empty() {
-                    let _ = terminal.session.input(self.client, &sent);
+                    let number = terminal.attachment.number;
+                    let _ = terminal.session.input_from(self.client, number, &sent);
                     let credit = input.grant(sent.len() as u64);
                     self.outbox.push(Message::StreamCredit(credit));
                 }
@@ -1493,8 +1494,12 @@ impl Connection {
             return self.close_stream(data.stream, Some(err.to_string()), false);
         }
         let typed = match &mut open.carried {
-            Carried::Terminal { session, .. } => {
-                let typed = session.input(client, &data.data.0);
+            Carried::Terminal {
+                session,
+                attachment,
+                ..
+            } => {
+                let typed = session.input_from(client, *attachment, &data.data.0);
                 let credit: StreamCredit = open.input.grant(data.data.0.len() as u64);
                 self.outbox.push(Message::StreamCredit(credit));
                 typed.map_err(|err| err.to_string())

@@ -2160,8 +2160,7 @@ fn take_back(
                 if label.kind == HeldKind::Session {
                     taken.sessions.push(session.id());
                 }
-                let by_phone = label.opened_as.as_ref().is_some_and(|how| how.phone);
-                if let Some(device) = label.opened_by.clone().filter(|_| !by_phone) {
+                if let Some(device) = label.opened_by.clone() {
                     taken.opened.push((label.kind, session.id(), device));
                 }
             }

@@ -10,7 +10,8 @@
 //! [`AgentInput::pause`] between them; an agent a loaded machine does not
 //! schedule in that pause still reads them together, so the host presses the
 //! key once more when no turn shows within [`AgentInput::turn_shows_within`]
-//! and the agent drew nothing between the two.
+//! (for a command of the agent's own, only where it drew nothing between the
+//! two: [`AgentInput::names_a_command`]).
 //!
 //! A backend also says how its agent is given a picture ([`PictureInput`]), and
 //! [`AgentInput::pastes`] is what a message with pictures is typed as.
@@ -55,11 +56,17 @@ pub struct AgentInput {
     /// How long the agent's own signals may take to show the turn a submit
     /// key began, and the end of the turn a stop key stopped. With no turn
     /// shown in this long the host presses the submit key once more, unless the
-    /// agent is known to have read it apart from the paste; with the
+    /// text is a command and the agent is known to have read the key apart from
+    /// it; with the
     /// stopped turn's end not shown, it pastes anyway. `None` for an agent
     /// whose signals are not known to show each turn (a plain command line):
     /// it gets neither the second key nor the wait.
     pub turn_shows_within: Option<Duration>,
+    /// What a message begins with that names a command of the agent's own,
+    /// which it may answer without a turn or with a menu that the submit key
+    /// would choose in ([`Self::names_a_command`]). None for an agent with no
+    /// such commands.
+    pub commands: Option<char>,
     /// How the agent is given a picture, or `None` for an agent that is not
     /// known to take one: it is sent none.
     pub pictures: Option<PictureInput>,
@@ -136,6 +143,7 @@ impl AgentInput {
             stop: stop.map(<[u8]>::to_vec),
             pause,
             turn_shows_within: Some(turn_shows_within),
+            commands: None,
             pictures: None,
             prompts: None,
         }
@@ -147,6 +155,30 @@ impl AgentInput {
             pictures: Some(pictures),
             ..self
         }
+    }
+
+    /// With commands of the agent's own, which begin with `mark`.
+    pub fn with_commands(self, mark: char) -> Self {
+        Self {
+            commands: Some(mark),
+            ..self
+        }
+    }
+
+    /// Whether `text` may give no turn: its first word is the name of a
+    /// command, known or not. A path is none. Any other text gives a turn.
+    pub fn names_a_command(&self, text: &str) -> bool {
+        self.commands
+            .and_then(|mark| text.trim_start().strip_prefix(mark))
+            .and_then(|rest| {
+                rest.split_whitespace()
+                    .next()
+                    .filter(|_| !rest.starts_with(char::is_whitespace))
+            })
+            .is_some_and(|name| {
+                name.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+            })
     }
 
     /// With `prompts`, the keys that answer the agent's permission prompt.
@@ -178,6 +210,7 @@ impl AgentInput {
             stop,
             pause: PLAIN_PAUSE,
             turn_shows_within: None,
+            commands: None,
             pictures: None,
             prompts: None,
         }))
@@ -432,6 +465,25 @@ mod tests {
             let refused = key_bytes(word).expect_err(word);
             assert!(refused.contains("is not a key"), "{word}: {refused}");
             assert!(refused.contains(word.trim()), "{word}: {refused}");
+        }
+    }
+
+    #[test]
+    fn only_a_text_that_begins_with_a_commands_name_names_one() {
+        let input = bracketed().with_commands('/');
+        for command in ["/model", " /flood 400", "/plugin:do-it now", "/a\nmore"] {
+            assert!(input.names_a_command(command), "{command:?}");
+            assert!(!bracketed().names_a_command(command), "{command:?}");
+        }
+        for text in [
+            "look at /model",
+            "/home/me/a.txt is wrong",
+            "/ alone",
+            "/",
+            "",
+            "// a comment",
+        ] {
+            assert!(!input.names_a_command(text), "{text:?}");
         }
     }
 

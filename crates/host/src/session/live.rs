@@ -1160,11 +1160,30 @@ impl Session {
     /// resizes it. A second computer's answer to the program is left out
     /// ([`Attached::answers_unasked`]).
     pub fn input(&self, client: ClientId, bytes: &[u8]) -> Result<()> {
+        self.input_through(client, None, bytes)
+    }
+
+    /// [`Self::input`], through attachment `number` of `client`'s: nothing
+    /// once a newer one has replaced it, which may type where it only watched,
+    /// and nothing after that newer one has gone either.
+    pub fn input_from(&self, client: ClientId, number: u64, bytes: &[u8]) -> Result<()> {
+        self.input_through(client, Some(number), bytes)
+    }
+
+    fn input_through(&self, client: ClientId, number: Option<u64>, bytes: &[u8]) -> Result<()> {
         let Sent { person, mouse, .. } = {
             let mut state = lock(&self.state);
-            let (watching, phone, sent) = match state.clients.get_mut(&client) {
+            let attached = state.clients.get_mut(&client);
+            let current = attached.as_ref().map(|attached| attached.number);
+            if number.is_some() && number != current {
+                return match state.exit {
+                    Some(_) => Err(self.has_ended()),
+                    None => Ok(()),
+                };
+            }
+            let (dropped, phone, sent) = match attached {
                 Some(attached) => (
-                    attached.watching,
+                    attached.watching || (only_answers(bytes) && attached.answers_unasked()),
                     attached.phone,
                     attached.input.judge(bytes),
                 ),
@@ -1176,7 +1195,7 @@ impl Session {
             if state.exit.is_some() {
                 return Err(self.has_ended());
             }
-            if watching {
+            if dropped {
                 return Ok(());
             }
             // What may yet be a phone's answer takes no size before it is
@@ -1186,15 +1205,14 @@ impl Session {
                 self.settle_size(&mut state)?;
             }
             let state = &mut *state;
-            if let Some(attached) = state.clients.get_mut(&client) {
-                if only_answers(bytes) && attached.answers_unasked() {
-                    return Ok(());
-                }
-                if sent.person && !phone && attached.follow.is_none() {
-                    state.attached += 1;
-                    attached.typed = state.attached;
-                    settle_answerer(&mut state.clients, None);
-                }
+            if sent.person
+                && !phone
+                && let Some(attached) = state.clients.get_mut(&client)
+                && attached.follow.is_none()
+            {
+                state.attached += 1;
+                attached.typed = state.attached;
+                settle_answerer(&mut state.clients, None);
             }
             sent
         };
