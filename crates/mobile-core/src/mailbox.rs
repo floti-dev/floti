@@ -87,6 +87,11 @@ impl<T> Receiver<T> {
         }
     }
 
+    /// Whether nothing waits now.
+    pub fn is_empty(&self) -> bool {
+        self.0.lock().items.is_empty()
+    }
+
     /// The next item when it is here already and `wanted`.
     pub fn next_if(&mut self, wanted: impl FnOnce(&T) -> bool) -> Option<T> {
         let mut waiting = self.0.lock();

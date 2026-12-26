@@ -2,22 +2,7 @@ import type { Clock } from '../../runtime/ports'
 import { Cell } from '../../runtime/store'
 import { type HostRuntime, RequestFailed, type Store, type Stream, type StreamListener } from '../../runtime/types'
 import type { ToPage } from './messages'
-
-/** A host that cannot say a session's size gets the size the desktop draws it at. */
-const UNSAID = { cols: 120, rows: 32 }
-/** How long after the session wrote its size is asked for again, in ms. */
-export const RESIZED_MS = 1_500
-
-export interface Grid {
-  readonly cols: number
-  readonly rows: number
-}
-
-/** A screen the page has. */
-export interface Held {
-  /** When it was last followed, epoch ms, or null while it is. */
-  readonly until: number | null
-}
+import { type Grid, type Held, RESIZED_MS, same, UNSAID } from './size'
 
 /** The size a connection was asked to lay the session out at. It ends with the connection. */
 interface Asked {
@@ -323,8 +308,6 @@ export class Screen {
     return this.#host.request('session:size', { id: this.#session }).catch(() => null)
   }
 }
-
-const same = (a: Grid, b: Grid | null) => a.cols === b?.cols && a.rows === b.rows
 
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 

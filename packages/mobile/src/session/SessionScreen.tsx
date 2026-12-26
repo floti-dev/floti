@@ -30,7 +30,7 @@ import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
 import { FamilyStrip } from './FamilyStrip'
 import { SessionMenuButton } from './SessionMenuButton'
-import type { Held } from './terminal/screen'
+import type { Held } from './terminal/size'
 import { Terminal } from './terminal/Terminal'
 import { type SessionView, ViewSwitch } from './ViewSwitch'
 

@@ -230,6 +230,31 @@ export interface Stream {
   close(): void
 }
 
+/** Which of a host's terminals: the host numbers its sessions and its plain terminals apart. */
+export interface TerminalId {
+  readonly kind: 'session' | 'plain'
+  readonly id: number
+}
+
+/** Told of a terminal the core reads by itself, across every connection the host has while it lasts. */
+export interface TerminalListener {
+  /** The stream begins, first and again after a reconnect. It reads nothing until it is told the size. */
+  opened(): void
+  /** The screen the stream began with is there to see, in place of the last one. */
+  shown(): void
+  /** The program wrote. It is not told again until this settled. */
+  wrote(): void | Promise<void>
+  /** The host ended it, as when its session ended. Its screen stays, and nothing more comes. */
+  ended(reason: string | null): void
+  /** The phone needed its memory for other terminals. Its screen went, and nothing more comes. */
+  letGo(): void
+}
+
+export interface TerminalStream extends Stream {
+  /** Says what size the terminal has now. */
+  resize(size: { readonly cols: number; readonly rows: number }): void
+}
+
 /**
  * One host: its one connection, kept up while the app is in front, and what is
  * read through it. A subscription or a stream made while it is offline begins
@@ -260,6 +285,13 @@ export interface HostRuntime {
   subscribe<C extends EventChannel>(channel: C, key: KeyOf<C>, listener: ChannelListener<C>): Subscription
   /** The host carries one `session:data` stream per session to this phone: a second takes the first's place. */
   openStream<C extends StreamChannel>(channel: C, params: StreamParamsOf<C>, listener: StreamListener): Stream
+  /** Opens a stream whose bytes go into the core's terminal `terminal`, and never through here. */
+  openTerminal<C extends StreamChannel>(
+    terminal: TerminalId,
+    channel: C,
+    params: StreamParamsOf<C>,
+    listener: TerminalListener
+  ): TerminalStream
 }
 
 /** Why the phone's key was not added to a computer. */

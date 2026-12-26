@@ -6,7 +6,8 @@ import type { HostRuntime, StreamListener } from '../../runtime/types'
 import { readFromPage, type ToPage } from './messages'
 import { build, OUTPUT } from './page/build.mjs'
 import { EDGE, endTop, openScale, wholeScale, within } from './page/place.js'
-import { base64, RESIZED_MS, Screen } from './screen'
+import { base64, Screen } from './screen'
+import { RESIZED_MS } from './size'
 
 function open(size: () => Promise<unknown> = async () => ({ cols: 100, rows: 30 }), refused = false) {
   const clock = new FakeClock()

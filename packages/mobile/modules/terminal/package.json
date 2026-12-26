@@ -1,0 +1,8 @@
+{
+  "name": "@floti/terminal",
+  "version": "0.1.0",
+  "description": "A view of a terminal the core keeps, drawn by the phone itself",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts"
+}

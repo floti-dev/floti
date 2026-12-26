@@ -24,6 +24,8 @@ required-features = ["proof-host"]
 proof-host = []
 
 [dependencies]
+# The host's own terminal engine, so both read a program's output alike.
+alacritty_terminal.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true

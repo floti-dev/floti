@@ -1,0 +1,501 @@
+package dev.floti.terminal
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RenderNode
+import android.os.Build
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.widget.EdgeEffect
+import android.widget.OverScroller
+import androidx.annotation.RequiresApi
+import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import expo.modules.kotlin.viewevent.EventDispatcher
+import expo.modules.kotlin.views.ExpoView
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+class Terminal : Record {
+  @Field val host: String = ""
+
+  @Field val kind: String = "session"
+
+  @Field val id: Long = 0
+}
+
+/** The room around the text, in dp. */
+private const val EDGE = 6f
+
+/** The least and the most a pinch makes of the text, in dp, and its steps. */
+private const val LEAST = 6f
+private const val MOST = 28f
+private const val STEP = 0.25f
+
+/** Rows read before and after those in view, so that a fling reads now and then and not for every line. */
+private const val AROUND = 12L
+
+/** How many terminals' places are remembered while the app runs. */
+private const val PLACES = 32
+
+/**
+ * One of the core's terminals. It reads the rows in view, keeps each as drawn,
+ * and draws one again only when it looks different, so that a scroll moves what
+ * is there. The keyboard, selecting text and a program's own wheel are to come.
+ */
+@SuppressLint("ViewConstructor")
+class TerminalView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onRoom by EventDispatcher()
+  private val onTextSize by EventDispatcher()
+
+  private val density = resources.displayMetrics.density
+  private val edge = (EDGE * density).roundToInt()
+  private val painter = RowPainter(Fonts.of(context))
+  private val frame = Frame()
+  private val place = Place()
+  private val rows: Rows? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Rows(painter) else null
+  private val cursor = Paint()
+
+  private var terminal: Terminal? = null
+  private var view = 0L
+
+  /** Whether there is something new to read. Told on any thread. */
+  @Volatile private var isStale = true
+
+  /** The size to read at, in dp, and whether the whole width is shown in place of it. */
+  private var read = 12.5f
+  private var isWhole = false
+  private var cell = painter.cell(read * density)
+  private var toldRoom = 0 to 0
+
+  @Volatile
+  var showing = false
+    set(value) {
+      field = value
+      if (value) invalidate() else stop()
+    }
+
+  var fits = false
+    set(value) {
+      field = value
+      if (value) isWhole = false
+      resize()
+    }
+
+  init {
+    setWillNotDraw(false)
+    contentDescription = "Terminal"
+    place.cells(cell.width.toDouble(), cell.height.toDouble(), 0.0, 0.0)
+  }
+
+  fun open(which: Terminal) {
+    if (view != 0L) return
+    terminal = which
+    kept[nameOf(which)]?.let {
+      place.resume(it)
+      isWhole = it.whole
+    }
+    view = Core.open(which.host, if (which.kind == "plain") 1 else 0, which.id) {
+      isStale = true
+      if (showing) postInvalidateOnAnimation()
+    }
+    invalidate()
+  }
+
+  fun readAt(size: Float) {
+    if (pinching) return
+    read = size.coerceIn(LEAST, MOST)
+    resize()
+    tellRoom()
+  }
+
+  /** The app let go of it. */
+  fun end() {
+    keep()
+    val open = view
+    view = 0L
+    if (open != 0L) Core.close(open)
+  }
+
+  private fun keep() {
+    val which = terminal ?: return
+    val now = place.kept(isWhole) ?: return
+    kept.remove(nameOf(which))
+    kept[nameOf(which)] = now
+    if (kept.size > PLACES) kept.remove(kept.keys.first())
+  }
+
+  // ---- size
+
+  private val roomWide get() = width - 2 * edge
+  private val roomHigh get() = height - 2 * edge
+
+  /** The text size, in dp, at which the whole width is in view. */
+  private fun wholeSize(): Float {
+    val cols = frame.lines?.cols ?: return read
+    return roomWide * 0.9999f / cols / painter.advance / density
+  }
+
+  /** The smallest text a pinch makes. A screen laid out for the phone gets more in it, and any other has its whole width. */
+  private fun leastSize(): Float = if (fits) LEAST else wholeSize().takeIf { it < read } ?: LEAST
+
+  private fun resize(atX: Float = edge.toFloat(), atY: Float = edge.toFloat()) {
+    if (roomWide <= 0) return
+    val text = (if (isWhole) min(read, wholeSize()) else read) * density
+    if (text == cell.text) return
+    cell = painter.cell(text)
+    place.cells(cell.width.toDouble(), cell.height.toDouble(), (atX - edge).toDouble(), (atY - edge).toDouble())
+    rows?.forget()
+    invalidate()
+  }
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    place.room(roomWide, roomHigh)
+    resize()
+    tellRoom()
+  }
+
+  private fun tellRoom() {
+    val at = painter.cell(read * density)
+    val room = (roomWide / at.width).toInt() to roomHigh / at.height
+    painter.cell(cell.text)
+    if (room == toldRoom || room.first < 2 || room.second < 1) return
+    toldRoom = room
+    onRoom(mapOf("cols" to room.first, "rows" to room.second))
+  }
+
+  // ---- drawing
+
+  /** Reads what is in view. What comes may move it, and then it is read again. */
+  private fun readFrame() {
+    if (view == 0L) return
+    var fresh = isStale
+    repeat(3) {
+      if (!fresh && frame.lines != null && frame.has(place.from(), place.to())) return
+      isStale = false
+      fresh = false
+      val from = place.from() - AROUND
+      frame.read(view, from, (place.to() + AROUND - from).toInt())
+      val lines = frame.lines ?: return
+      val cols = lines.cols
+      place.show(lines, isHeld)
+      if (cols != laidFor) {
+        laidFor = cols
+        rows?.forget()
+        resize()
+      }
+    }
+  }
+
+  /** The columns the rows were last drawn with. */
+  private var laidFor = 0
+
+  override fun onDraw(canvas: Canvas) {
+    super.onDraw(canvas)
+    if (showing || frame.lines == null) readFrame()
+    // React Native lets a view draw outside itself.
+    canvas.clipRect(0, 0, width, height)
+    canvas.drawColor(if (frame.ground == 0) GROUND else frame.ground)
+    val lines = frame.lines ?: return
+    val top = edge - place.y.roundToLong()
+    val left = (edge - place.x.roundToInt()).toFloat()
+    val (from, to) = place.from() to place.to()
+    canvas.save()
+    canvas.translate(left, 0f)
+    for (line in from until to) {
+      if (!frame.has(line, line + 1) || !frame.isThere(line)) continue
+      canvas.save()
+      canvas.translate(0f, (top + line * cell.height).toFloat())
+      if (rows != null && canvas.isHardwareAccelerated) rows.draw(canvas, frame, line, lines.cols, cell)
+      else painter.draw(canvas, frame, frame.cells(line), lines.cols, cell)
+      canvas.restore()
+    }
+    drawCursor(canvas, top)
+    canvas.restore()
+    rows?.trim(from - AROUND, to + AROUND)
+    drawEdges(canvas)
+  }
+
+  /** Hollow, as a terminal's is that no key is typed in. */
+  private fun drawCursor(canvas: Canvas, top: Long) {
+    if (frame.cursorShape == 0) return
+    val y = (top + frame.cursorLine * cell.height).toFloat()
+    val (from, to) = cell.left(frame.cursorCol).toFloat() to cell.left(frame.cursorCol + 1).toFloat()
+    val bottom = y + cell.height
+    val thin = max(1f, density)
+    cursor.color = frame.cursorColour
+    if (frame.cursorShape == 1) {
+      canvas.drawRect(from, y, to, y + thin, cursor)
+      canvas.drawRect(from, y + thin, from + thin, bottom - thin, cursor)
+      canvas.drawRect(to - thin, y + thin, to, bottom - thin, cursor)
+    }
+    if (frame.cursorShape == 3) canvas.drawRect(from, y, from + thin, bottom, cursor)
+    else canvas.drawRect(from, bottom - thin, to, bottom, cursor)
+  }
+
+  // ---- touch
+
+  private val touch = ViewConfiguration.get(context)
+  private val scroller = OverScroller(context)
+  private val older = EdgeEffect(context)
+  private val newer = EdgeEffect(context)
+  private var velocity: VelocityTracker? = null
+
+  private enum class Axis { NONE, ACROSS, DOWN }
+
+  private var axis = Axis.NONE
+  private var isHeld = false
+  private var pinching = false
+
+  /** The touch stopped a fling, and is no tap. */
+  private var stopped = false
+  private var lastX = 0f
+  private var lastY = 0f
+  private var flungX = 0
+  private var flungY = 0
+
+  private val taps = GestureDetector(
+    context,
+    object : GestureDetector.SimpleOnGestureListener() {
+      override fun onDoubleTap(e: MotionEvent): Boolean {
+        if (!stopped) turn(e.x, e.y)
+        return true
+      }
+    }
+  )
+
+  private val pinches = ScaleGestureDetector(
+    context,
+    object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      private var size = 0f
+      private var before = 0f
+
+      override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+        pinching = true
+        axis = Axis.NONE
+        size = cell.text / density
+        before = read
+        return true
+      }
+
+      override fun onScale(detector: ScaleGestureDetector): Boolean {
+        size = (size * detector.scaleFactor).coerceIn(1f, MOST)
+        pinchTo(size, detector.focusX, detector.focusY)
+        return true
+      }
+
+      override fun onScaleEnd(detector: ScaleGestureDetector) {
+        pinching = false
+        // On the way to the whole width it was as small as that, which is nothing to go back to.
+        if (isWhole) read = before
+        if (read == before) return
+        onTextSize(mapOf("size" to read))
+        tellRoom()
+      }
+    }
+  ).apply { isQuickScaleEnabled = false }
+
+  private fun pinchTo(size: Float, atX: Float, atY: Float) {
+    val whole = wholeSize()
+    isWhole = !fits && whole < READ && size <= whole
+    if (!isWhole) {
+      val least = if (!fits && whole < READ) whole else LEAST
+      read = ((size / STEP).roundToInt() * STEP).coerceIn(max(LEAST, least), MOST)
+    }
+    resize(atX, atY)
+  }
+
+  /** From the size to read at to the whole width, or back. */
+  private fun turn(atX: Float, atY: Float) {
+    if (fits || (!isWhole && leastSize() == LEAST)) return
+    isWhole = !isWhole
+    resize(atX, atY)
+  }
+
+  @SuppressLint("ClickableViewAccessibility")
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      parent?.requestDisallowInterceptTouchEvent(true)
+      stopped = !scroller.isFinished
+      stop()
+      isHeld = true
+      axis = Axis.NONE
+      velocity = VelocityTracker.obtain()
+      follow(event)
+    }
+    taps.onTouchEvent(event)
+    pinches.onTouchEvent(event)
+    velocity?.addMovement(event)
+    when (event.actionMasked) {
+      MotionEvent.ACTION_MOVE -> if (!pinching) drag(event)
+      // What is left of the fingers starts a drag of its own.
+      MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+        axis = Axis.NONE
+        velocity?.clear()
+        follow(event)
+      }
+      MotionEvent.ACTION_UP -> letGo(true)
+      MotionEvent.ACTION_CANCEL -> letGo(false)
+    }
+    return true
+  }
+
+  /** Measures a drag from where the first finger that stays is now. */
+  private fun follow(event: MotionEvent) {
+    val leaving = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
+    val finger = if (leaving == 0) 1 else 0
+    lastX = event.getX(finger)
+    lastY = event.getY(finger)
+  }
+
+  private fun drag(event: MotionEvent) {
+    val (dx, dy) = lastX - event.x to lastY - event.y
+    if (axis == Axis.NONE) {
+      val slop = touch.scaledTouchSlop
+      if (abs(dx) <= slop && abs(dy) <= slop) return
+      axis = if (abs(dx) > abs(dy) && place.scrollsSideways) Axis.ACROSS else Axis.DOWN
+      // The text starts from under the finger, and not with a jump.
+      follow(event)
+      return
+    }
+    follow(event)
+    if (axis == Axis.ACROSS) {
+      place.move(dx.toDouble(), 0.0)
+    } else {
+      val over = place.move(0.0, dy.toDouble()).toFloat()
+      if (over < 0) older.onPull(-over / height, event.x / width)
+      if (over > 0) newer.onPull(over / height, 1 - event.x / width)
+    }
+    invalidate()
+  }
+
+  private fun letGo(flings: Boolean) {
+    isHeld = false
+    older.onRelease()
+    newer.onRelease()
+    val tracker = velocity
+    velocity = null
+    if (flings && axis != Axis.NONE && tracker != null) {
+      tracker.computeCurrentVelocity(1000, touch.scaledMaximumFlingVelocity.toFloat())
+      val across = axis == Axis.ACROSS
+      val speed = -(if (across) tracker.xVelocity else tracker.yVelocity).roundToInt()
+      if (abs(speed) >= touch.scaledMinimumFlingVelocity) {
+        flungX = 0
+        flungY = 0
+        // Lines may come while it goes on, so its end is looked at in each frame.
+        scroller.fling(0, 0, if (across) speed else 0, if (across) 0 else speed, -FAR, FAR, -FAR, FAR)
+      }
+    }
+    tracker?.recycle()
+    if (scroller.isFinished) place.settle()
+    invalidate()
+  }
+
+  override fun computeScroll() {
+    if (scroller.isFinished) return
+    if (!scroller.computeScrollOffset()) {
+      place.settle()
+      return
+    }
+    val (dx, dy) = scroller.currX - flungX to scroller.currY - flungY
+    flungX = scroller.currX
+    flungY = scroller.currY
+    val x = place.x
+    val over = place.move(dx.toDouble(), dy.toDouble())
+    val atSide = dx != 0 && place.x == x
+    if (over != 0.0 || atSide) {
+      if (over < 0) older.onAbsorb(scroller.currVelocity.toInt())
+      if (over > 0) newer.onAbsorb(scroller.currVelocity.toInt())
+      stop()
+    }
+    postInvalidateOnAnimation()
+  }
+
+  private fun stop() {
+    if (scroller.isFinished) return
+    scroller.forceFinished(true)
+    place.settle()
+  }
+
+  private fun drawEdges(canvas: Canvas) {
+    if (!older.isFinished) {
+      older.setSize(width, height)
+      if (older.draw(canvas)) postInvalidateOnAnimation()
+    }
+    if (!newer.isFinished) {
+      canvas.save()
+      canvas.rotate(180f, width / 2f, height / 2f)
+      newer.setSize(width, height)
+      if (newer.draw(canvas)) postInvalidateOnAnimation()
+      canvas.restore()
+    }
+  }
+
+  private companion object {
+    /** Further than any fling. */
+    const val FAR = 1 shl 28
+
+    /** The size to read at until the user chose one, in dp. */
+    const val READ = 12.5f
+
+    /** The terminal's ground is its own in every theme (DESIGN.md, "Foreign-ground islands"). */
+    const val GROUND = 0xff11121a.toInt()
+
+    /** Where each terminal was left, for the next view of it. */
+    val kept = LinkedHashMap<String, Kept>()
+
+    fun nameOf(which: Terminal) = "${which.kind}/${which.id}/${which.host}"
+  }
+}
+
+/** The rows as they were drawn, by their lines. The phone plays one again without JavaScript, the core or the text. */
+@RequiresApi(Build.VERSION_CODES.Q)
+private class Rows(private val painter: RowPainter) {
+  private class Drawn(val node: RenderNode, var hash: Long)
+
+  private val drawn = HashMap<Long, Drawn>()
+  private val spare = ArrayDeque<Drawn>()
+
+  fun draw(canvas: Canvas, frame: Frame, line: Long, cols: Int, cell: Cell) {
+    val row = drawn.getOrPut(line) { spare.removeLastOrNull() ?: Drawn(RenderNode("row"), 0) }
+    val hash = frame.hash(line)
+    if (row.hash != hash || !row.node.hasDisplayList()) {
+      row.hash = hash
+      row.node.setPosition(0, 0, cell.left(cols), cell.height)
+      // A slanted letter and a mark reach out of their cell.
+      row.node.clipToBounds = false
+      val into = row.node.beginRecording()
+      try {
+        painter.draw(into, frame, frame.cells(line), cols, cell)
+      } finally {
+        row.node.endRecording()
+      }
+    }
+    canvas.drawRenderNode(row.node)
+  }
+
+  /** The rows are another size. */
+  fun forget() = trim(0, 0)
+
+  /** Lets go of the rows outside `from` until `to`, whose memory the next ones take. */
+  fun trim(from: Long, to: Long) {
+    val each = drawn.entries.iterator()
+    while (each.hasNext()) {
+      val (line, row) = each.next()
+      if (line in from until to) continue
+      each.remove()
+      row.node.discardDisplayList()
+      spare.addLast(row)
+    }
+  }
+}

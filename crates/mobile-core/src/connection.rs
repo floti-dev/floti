@@ -38,6 +38,7 @@ use crate::session::{
 };
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
 use crate::steps::{Step, StepTimes, Steps};
+use crate::terminal::{self, TerminalKey, TerminalListener, TerminalStream};
 
 /// How long connecting may take in all, from reaching the server to the
 /// host's welcome.
@@ -460,6 +461,28 @@ impl Connection {
         Ok(Arc::new(Stream { stream, connection }))
     }
 
+    /// Opens a stream on `channel`, on what `params_json` names, whose bytes go
+    /// into the terminal of `key` and not to the app. It reads nothing until it
+    /// is told the size, by [`TerminalStream::resize`]. The screen the terminal
+    /// had stays until this stream's is whole.
+    pub fn open_terminal(
+        &self,
+        key: TerminalKey,
+        channel: String,
+        params_json: String,
+        listener: Arc<dyn TerminalListener>,
+    ) -> Result<Arc<TerminalStream>, RequestError> {
+        let params = from_json(&params_json).map_err(bad_payload)?;
+        let (stream, incoming) = self
+            .shared
+            .with(|router| router.open_stream(channel, params))
+            .ok_or(RequestError::Closed)??;
+        let connection = Arc::downgrade(&self.shared);
+        Ok(terminal::follow(
+            key, stream, incoming, listener, connection,
+        ))
+    }
+
     /// Whether the host still answers, within `timeout_ms`: one small round
     /// trip, for an app that comes back to a connection it left. It closes
     /// nothing.
@@ -692,6 +715,12 @@ impl Stream {
         if let Some(connection) = self.connection.upgrade() {
             connection.with(|router| router.close_stream(self.stream));
         }
+    }
+}
+
+impl Stream {
+    pub(crate) fn of(stream: u64, connection: Weak<Shared>) -> Self {
+        Self { stream, connection }
     }
 }
 
