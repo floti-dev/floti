@@ -531,8 +531,8 @@ export function SessionTree({
           label="Filter projects and sessions"
           value={query}
           onChange={setQuery}
+          size="sm"
           spellCheck={false}
-          className="h-8"
         />
       </div>
 

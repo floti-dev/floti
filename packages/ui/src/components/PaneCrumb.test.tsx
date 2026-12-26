@@ -140,14 +140,14 @@ describe('PaneCrumb child tag and parent link', () => {
   const tagOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-crumb="tag"]')
   const parentOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-crumb="parent"]')
 
-  it('S32: a command child begins with a command tag', () => {
+  it('S32: a command child begins with a quiet command tag, with no pill', () => {
     const { container } = render(
       <PaneCrumb tag={{ kind: 'command', text: 'command' }} parent={{ name: 'api-refactor' }} place="floti" />
     )
     const tag = tagOf(container)
     expect(tag?.textContent).toBe('command')
-    // Only words: nothing is drawn round it.
-    expect(tag?.className).not.toMatch(/(^| )(border|ring-|bg-)/)
+    expect(tag?.className).toContain('text-fg-subtle')
+    expect(tag?.className).not.toMatch(/(^| )(border|ring|bg)-/)
     // It comes before the parent link and the place.
     const order = [...container.querySelectorAll('[data-crumb]')].map((el) => el.getAttribute('data-crumb'))
     expect(order).toEqual(['tag', 'parent', 'place'])
@@ -157,7 +157,7 @@ describe('PaneCrumb child tag and parent link', () => {
     const { container } = render(<PaneCrumb tag={{ kind: 'agent', text: 'reviewer' }} place="floti" />)
     const tag = tagOf(container)
     expect(tag?.textContent).toBe('reviewer')
-    expect(tag?.className).not.toMatch(/(^| )(border|ring-|bg-)/)
+    expect(tag?.className).toContain('text-fg-subtle')
   })
 
   it('A23: a session a person started as an agent leads with its agent tag, then the place, with no for link', () => {

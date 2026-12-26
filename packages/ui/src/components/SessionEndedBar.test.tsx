@@ -56,7 +56,7 @@ describe('SessionEndedBar', () => {
     expect(bar.className).toContain('bg-surface')
     expect(bar.className).toContain('text-fg-muted')
     expect(bar.className).not.toContain('danger')
-    expect(bar.firstElementChild?.getAttribute('data-state-mark')).toBe('ended')
+    expect(bar.querySelector('[data-state-mark]')?.getAttribute('data-state-mark')).toBe('ended')
   })
 
   it('says who stopped a session, in the muted ended tone, and never its exit code', () => {
@@ -70,7 +70,7 @@ describe('SessionEndedBar', () => {
       expect(bar.className).toContain('bg-surface')
       expect(bar.className).toContain('text-fg-muted')
       expect(bar.className).not.toContain('danger')
-      expect(bar.firstElementChild?.getAttribute('data-state-mark')).toBe('ended')
+      expect(bar.querySelector('[data-state-mark]')?.getAttribute('data-state-mark')).toBe('ended')
       unmount()
     }
   })

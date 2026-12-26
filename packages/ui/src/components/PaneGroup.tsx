@@ -195,7 +195,7 @@ export function PaneCrumb({
         (tag.kind === 'agent' ? (
           <AgentTag name={tag.text} data-crumb="tag" data-crumb-tag="agent" />
         ) : (
-          <span data-crumb="tag" data-crumb-tag={tag.kind} className={cn(TAG, 'text-fg-subtle')}>
+          <span data-crumb="tag" data-crumb-tag={tag.kind} className={TAG}>
             {tag.text}
           </span>
         ))}

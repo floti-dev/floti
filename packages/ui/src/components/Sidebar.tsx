@@ -27,7 +27,7 @@ export interface SidebarProps {
  */
 export function Sidebar({ title, scope, actions, footer, children }: SidebarProps): JSX.Element {
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-island border border-border bg-surface joined:border-y-0 joined:border-l-0">
+    <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-island border border-border bg-surface joined:border-0">
       <header className="flex h-strip shrink-0 items-center gap-0.5 pr-1.5 pl-3.5">
         <span
           className={cn(
@@ -48,7 +48,7 @@ export function Sidebar({ title, scope, actions, footer, children }: SidebarProp
   )
 }
 
-/** An icon button for the sidebar's header. */
+/** A 28px icon button for the sidebar's header. */
 export function SidebarAction({
   label,
   onClick,

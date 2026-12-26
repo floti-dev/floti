@@ -16,7 +16,9 @@ export { Button, buttonClass, type ButtonKind, type ButtonProps, type ButtonSize
 export { Field, FIELD, FIELD_LABEL, Search, TextInput, type FieldProps, type SearchProps, type TextInputProps } from './components/Field'
 export { SEGMENT_OFF, SEGMENT_ON } from './lib/segmented'
 export { IconButton, iconButtonClass, type IconButtonProps, type IconButtonSize } from './components/IconButton'
-export { ListRow, rowClass, type ListRowProps, type RowSize } from './components/ListRow'
+export { ListRow, rowClass, rowFill, type ListRowProps, type RowSize, type RowState } from './components/ListRow'
+export { NoticeBar, type NoticeBarProps } from './components/NoticeBar'
+export { SectionLabel, type SectionLabelProps } from './components/SectionLabel'
 export { Segmented, type SegmentedOption, type SegmentedProps } from './components/Segmented'
 export { HostMark, StateMark } from './components/StateMark'
 export { Switch, type SwitchProps } from './components/Switch'
@@ -86,6 +88,7 @@ export { TemplateManager, type TemplateManagerProps } from './components/Templat
 export { Overlay, type OverlayProps } from './components/Overlay'
 export {
   Menu,
+  LAYER_FRAME,
   MENU_FRAME,
   MenuList,
   layerEntries,

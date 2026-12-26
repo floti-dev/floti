@@ -20,6 +20,8 @@ export interface SegmentedProps<T extends string> {
   disabled?: boolean | undefined
   /** The `data-` attribute each segment carries its id under, for a driver. */
   mark?: `data-${string}` | undefined
+  /** `sm` is 24px, for a bar. */
+  size?: 'md' | 'sm' | undefined
   className?: string | undefined
 }
 
@@ -35,6 +37,7 @@ export function Segmented<T extends string>({
   onChoose,
   disabled = false,
   mark,
+  size = 'md',
   className
 }: SegmentedProps<T>): JSX.Element {
   const open = options.filter((option) => !disabled && option.disabled !== true)
@@ -51,7 +54,7 @@ export function Segmented<T extends string>({
   }
 
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('flex h-8 min-w-0 items-center gap-0.5', className)}>
+    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('flex min-w-0 items-center gap-0.5', size === 'md' ? 'h-8' : 'h-6', className)}>
       {options.map((option) => {
         const { id, name, icon } = option
         return (
@@ -69,9 +72,10 @@ export function Segmented<T extends string>({
             }}
             {...(mark === undefined ? {} : { [mark]: id })}
             className={cn(
-              'flex h-7 min-w-0 items-center justify-center rounded-well text-control transition-colors',
+              'flex min-w-0 items-center justify-center transition-colors',
+              size === 'md' ? 'h-7 rounded-well text-control' : 'h-6 rounded-small text-meta font-medium',
               'disabled:cursor-default disabled:bg-transparent disabled:text-off',
-              icon === undefined ? 'px-2.5' : 'w-8',
+              icon !== undefined ? (size === 'md' ? 'w-8' : 'w-7') : size === 'md' ? 'px-2.5' : 'px-2',
               id === chosen ? SEGMENT_ON : SEGMENT_OFF
             )}
           >

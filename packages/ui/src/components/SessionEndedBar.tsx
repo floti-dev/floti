@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { CloseIcon, HistoryIcon } from './icons'
+import { NoticeBar } from './NoticeBar'
 import { StateMark } from './StateMark'
 
 /** A session lost on the host it ran in (its session keeper went), and the way back to it. */
@@ -60,21 +61,37 @@ export function SessionEndedBar({
   const failed = lost === undefined && stop === undefined && exitCode !== null && exitCode !== 0
 
   return (
-    <div
+    <NoticeBar
       role="status"
       data-session-ended={lost === undefined ? 'ended' : 'lost'}
       // An opaque ground: the pane behind the bar is the terminal's own, dark
       // in every theme, and the bar's text is the theme's.
-      className={cn(
-        'flex h-9 shrink-0 items-center gap-2 border-b border-border bg-surface pr-2 pl-3.5 text-secondary',
-        failed ? 'text-danger' : lost !== undefined ? 'text-warn' : 'text-fg-muted'
-      )}
+      className={cn('bg-surface', failed ? 'text-danger' : lost !== undefined && 'text-warn')}
+      mark={<StateMark state={lost !== undefined ? 'lost' : failed ? 'failed' : 'ended'} />}
+      action={
+        <span className="flex items-center gap-1">
+          {lost !== undefined && (
+            <Button
+              size="xs"
+              kind="quiet"
+              icon={<HistoryIcon width={12} height={12} />}
+              onClick={lost.onRestore}
+              disabled={!lost.restoreReady}
+              title={
+                lost.restoreReady
+                  ? 'Resume this conversation in this tab'
+                  : `Waiting for ${lost.hostName}`
+              }
+            >
+              Resume
+            </Button>
+          )}
+          <Button size="xs" kind="quiet" icon={<CloseIcon width={12} height={12} />} onClick={onClose}>
+            Close tab
+          </Button>
+        </span>
+      }
     >
-      {lost !== undefined ? (
-        <span aria-hidden className="size-[9px] shrink-0 rounded-full border-[1.6px] border-warn" />
-      ) : (
-        <StateMark state={failed ? 'failed' : 'ended'} />
-      )}
       <span className="font-medium">
         {lost !== undefined
           ? `Session lost on ${lost.hostName}`
@@ -87,30 +104,9 @@ export function SessionEndedBar({
                 : 'Session ended'}
       </span>
       {lost === undefined && durationMs !== null && (
-        <span className="text-fg-subtle tabular-nums">after {formatDuration(durationMs)}</span>
+        <span className="ml-2 text-fg-subtle tabular-nums">after {formatDuration(durationMs)}</span>
       )}
-      <span className="ml-auto flex items-center gap-1">
-        {lost !== undefined && (
-          <Button
-            size="sm"
-            kind="quiet"
-            icon={<HistoryIcon width={14} height={14} />}
-            onClick={lost.onRestore}
-            disabled={!lost.restoreReady}
-            title={
-              lost.restoreReady
-                ? 'Resume this conversation in this tab'
-                : `Waiting for ${lost.hostName}`
-            }
-          >
-            Resume
-          </Button>
-        )}
-        <Button size="sm" kind="quiet" icon={<CloseIcon width={14} height={14} />} onClick={onClose}>
-          Close tab
-        </Button>
-      </span>
-    </div>
+    </NoticeBar>
   )
 }
 

@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
-import { NOTICE_BAR } from '../lib/notice'
 import { Button } from './Button'
 import { WarnIcon } from './icons'
+import { NoticeBar } from './NoticeBar'
 
 /**
  * What the window says about this PC's host, when there is something to say:
@@ -68,27 +68,29 @@ export function HostNotice({ hostName, notice, onTryAgain, onUpdateFloti }: Host
           }
         : null
   return (
-    <div
+    <NoticeBar
       role="status"
       data-host-notice={notice.kind}
-      className={NOTICE_BAR}
+      className="h-auto min-h-9 py-1.5"
+      mark={<WarnIcon width={14} height={14} className="text-warn" />}
+      action={
+        action !== null && (
+          <Button
+            size="xs"
+            data-host-notice-action={notice.kind === 'refused' ? notice.fix : 'try-again'}
+            onClick={action.run}
+            disabled={action.busy}
+            title={action.title}
+          >
+            {action.label}
+          </Button>
+        )
+      }
     >
-      <WarnIcon width={14} height={14} className="shrink-0 text-warn" />
       {/* It wraps rather than truncates: a refusal's sentence is the fix. */}
-      <span data-host-notice-text className="min-w-0 flex-1 leading-[1.45] break-words">
+      <span data-host-notice-text className="break-words whitespace-normal">
         {noticeText(notice, hostName)}
       </span>
-      {action !== null && (
-        <Button
-          size="sm"
-          data-host-notice-action={notice.kind === 'refused' ? notice.fix : 'try-again'}
-          onClick={action.run}
-          disabled={action.busy}
-          title={action.title}
-        >
-          {action.label}
-        </Button>
-      )}
-    </div>
+    </NoticeBar>
   )
 }

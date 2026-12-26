@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react'
+import { cn } from '../lib/cn'
 import { TitleBar } from './TitleBar'
 
 export interface AppShellProps {
@@ -38,7 +39,7 @@ export function AppShell({ rail, sidebar, children, statusBar, banner }: AppShel
         {rail}
         <div className="flex min-h-0 min-w-0 flex-1 gap-gutter apart:pl-0.5">
           {sidebar}
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-gutter">
+          <main className={cn('flex min-h-0 min-w-0 flex-1 flex-col gap-gutter', sidebar !== undefined && sidebar !== null && 'joined:border-l joined:border-border')}>
             {banner}
             <div className="min-h-0 flex-1">{children}</div>
           </main>

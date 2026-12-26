@@ -10,13 +10,27 @@ const SIZE: Record<RowSize, string> = {
   menu: 'min-h-8 gap-2.5 rounded-raised px-2.5 text-body'
 }
 
-/** For a row that is not a button, or whose hover comes from a parent. */
+/** What a row is besides resting: `held` while what it opened is up, or its menu is. */
+export type RowState = 'rest' | 'held' | 'chosen'
+
+/**
+ * Only a row's fills, for one that lays itself out. `group` takes the pointer
+ * from a parent named `group/row`, so that a button laid over the row does not
+ * put the row's own fill out.
+ */
+export function rowFill(state: RowState = 'rest', pointer: 'own' | 'group' = 'own'): string {
+  if (state === 'chosen') return pointer === 'own' ? 'bg-chosen hover:bg-chosen-hover' : 'bg-chosen group-hover/row:bg-chosen-hover'
+  if (state === 'held') return 'bg-fill'
+  return pointer === 'own' ? 'hover:bg-fill-faint active:bg-fill' : 'group-hover/row:bg-fill-faint'
+}
+
+/** A whole row's look, for a row that is not a `ListRow`. */
 export function rowClass(size: RowSize = 'list', chosen = false): string {
   return cn(
     'flex w-full min-w-0 items-center text-left text-fg transition-colors',
     'disabled:cursor-default disabled:bg-transparent disabled:text-off',
     SIZE[size],
-    chosen ? 'bg-chosen hover:bg-chosen-hover' : 'hover:bg-fill-faint active:bg-fill'
+    rowFill(chosen ? 'chosen' : 'rest')
   )
 }
 
@@ -31,6 +45,11 @@ export interface ListRowProps extends Omit<ComponentPropsWithRef<'button'>, 'tit
   detail?: ReactNode | undefined
   /** At its right: a time, a count, a state. */
   trailing?: ReactNode | undefined
+  /**
+   * Buttons at its right, in place of `trailing` while the pointer or the
+   * keyboard is on the row. They stand beside the row's own button, never in it.
+   */
+  actions?: ReactNode | undefined
   /** What it says under the pointer. */
   tip?: string | undefined
 }
@@ -43,14 +62,21 @@ export function ListRow({
   title,
   detail,
   trailing,
+  actions,
   tip,
   type = 'button',
   className,
   ...rest
 }: ListRowProps): JSX.Element {
   const beside = size !== 'list'
-  return (
-    <button type={type} title={tip} aria-current={chosen ? 'true' : undefined} className={cn(rowClass(size, chosen), className)} {...rest}>
+  const row = (
+    <button
+      type={type}
+      title={tip}
+      aria-current={chosen ? 'true' : undefined}
+      className={cn(rowClass(size, chosen), actions !== undefined && rowFill(chosen ? 'chosen' : 'rest', 'group'), className)}
+      {...rest}
+    >
       {lead !== undefined && <span className="grid shrink-0 place-items-center text-fg-muted">{lead}</span>}
       <span className={cn('flex min-w-0 flex-1', beside ? 'items-baseline gap-2' : 'flex-col')}>
         <span className="truncate">{title}</span>
@@ -61,10 +87,26 @@ export function ListRow({
         )}
       </span>
       {trailing !== undefined && (
-        <span className={cn('flex shrink-0 items-center gap-1.5 text-secondary tabular-nums', chosen ? 'text-fg-muted' : 'text-fg-subtle')}>
+        <span
+          className={cn(
+            'flex shrink-0 items-center gap-1.5 text-secondary tabular-nums',
+            chosen ? 'text-fg-muted' : 'text-fg-subtle',
+            actions !== undefined && 'group-focus-within/row:opacity-0 group-hover/row:opacity-0'
+          )}
+        >
           {trailing}
         </span>
       )}
     </button>
+  )
+  if (actions === undefined) return row
+  return (
+    <div className="group/row relative">
+      {row}
+      {/* Hidden by opacity, so that the keyboard reaches them. */}
+      <span className="absolute inset-y-0 right-2 flex items-center gap-0.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+        {actions}
+      </span>
+    </div>
   )
 }

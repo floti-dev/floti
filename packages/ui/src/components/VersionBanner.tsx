@@ -1,9 +1,8 @@
 import type { JSX } from 'react'
-import { NOTICE_BAR } from '../lib/notice'
 import type { AgentBannerKind } from '../lib/agentBanner'
 import { Button } from './Button'
-import { IconButton } from './IconButton'
-import { CloseIcon, WarnIcon } from './icons'
+import { WarnIcon } from './icons'
+import { NoticeBar } from './NoticeBar'
 
 export interface VersionBannerProps {
   /** Why the banner is up; only `missing` offers Locate. */
@@ -38,25 +37,24 @@ export function VersionBanner({
   onLocate
 }: VersionBannerProps): JSX.Element {
   return (
-    <div
+    <NoticeBar
       role="status"
       data-version-banner
-      className={NOTICE_BAR}
+      mark={<WarnIcon width={14} height={14} className="text-warn" />}
+      action={
+        kind === 'missing' && (
+          <Button size="xs" data-version-banner-locate onClick={onLocate}>
+            Locate {name}…
+          </Button>
+        )
+      }
+      onClose={onDismiss}
+      closeLabel="Dismiss"
+      closeTitle="Dismiss until the next launch"
     >
-      <WarnIcon width={14} height={14} className="shrink-0 text-warn" />
-      <span className="min-w-0 flex-1 truncate">
-        {kind === 'unanswered'
-          ? (error ?? `${name} is installed, but its version is unknown.`)
-          : (error ?? `Floti could not find ${name}. Install it, or locate it.`)}
-      </span>
-      {kind === 'missing' && (
-        <Button size="sm" data-version-banner-locate onClick={onLocate}>
-          Locate {name}…
-        </Button>
-      )}
-      <IconButton size="sm" label="Dismiss" title="Dismiss until the next launch" onClick={onDismiss}>
-        <CloseIcon width={14} height={14} />
-      </IconButton>
-    </div>
+      {kind === 'unanswered'
+        ? (error ?? `${name} is installed, but its version is unknown.`)
+        : (error ?? `Floti could not find ${name}. Install it, or locate it.`)}
+    </NoticeBar>
   )
 }

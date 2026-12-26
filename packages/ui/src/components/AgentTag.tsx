@@ -1,15 +1,15 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/cn'
 
-/** What says what a session was started as: quieter words after its name, with nothing round them. */
-export const TAG = 'inline-block max-w-[160px] shrink-0 truncate align-middle font-sans text-meta'
+/** A word about the thing named before it: plain and quiet, with no pill (DESIGN.md 4). */
+export const TAG = 'inline-block max-w-[160px] shrink-0 truncate align-middle font-sans text-meta text-fg-subtle'
 
 export interface AgentTagProps {
   /** The agent the session was started as (`lead`, `research-lead`). */
   name: string
   /**
-   * The agent is no longer among its host's agents: the tag still says what
-   * the session was started as, in the tone of what is off.
+   * The agent is no longer among its host's agents: the tag is drawn as what
+   * is off, and still says what the session was started as.
    */
   gone?: boolean | undefined
   className?: string | undefined
@@ -29,7 +29,7 @@ export function AgentTag({ name, gone = false, className, ...data }: AgentTagPro
     <span
       data-agent-tag={name}
       data-agent-gone={gone ? 'true' : undefined}
-      className={cn(TAG, gone ? 'text-off' : 'text-fg-subtle', className)}
+      className={cn(TAG, gone && 'text-off', className)}
       {...data}
     >
       {name}

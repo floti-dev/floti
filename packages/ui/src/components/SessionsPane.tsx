@@ -23,6 +23,7 @@ import { Button } from "./Button";
 import { Chip } from "./Chip";
 import { EmptyState } from "./EmptyState";
 import { PaneBack } from "./PaneBack";
+import { SectionLabel } from "./SectionLabel";
 import { StateMark } from "./StateMark";
 import {
   agentCliName,
@@ -910,14 +911,7 @@ function Section({
 }): JSX.Element {
   return (
     <section aria-label={label} className="mb-1">
-      <div className="flex items-center gap-1.5 px-2.5 py-1.5">
-        <span className="text-label text-fg-subtle">
-          {label}
-        </span>
-        <span className="text-label font-normal tabular-nums text-fg-subtle">
-          {count}
-        </span>
-      </div>
+      <SectionLabel count={count}>{label}</SectionLabel>
       {children}
     </section>
   );

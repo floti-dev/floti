@@ -100,6 +100,10 @@
    * for it. `applyTheme` paints both from core's `terminalLook` otherwise. */
   --floti-terminal: #11121a;
   --floti-terminal-fg: #c9d1d9;
+  /* What Floti draws on that ground itself: quiet words, a field, a line. */
+  --floti-terminal-muted: color-mix(in srgb, var(--floti-terminal-fg) 66%, var(--floti-terminal));
+  --floti-terminal-field: color-mix(in srgb, var(--floti-terminal-fg) 8.5%, var(--floti-terminal));
+  --floti-terminal-line: color-mix(in srgb, var(--floti-terminal-fg) 12%, var(--floti-terminal));
   /* Not themed: a phone's camera reads a QR code dark on white. */
   --floti-qr-ground: #ffffff;
   --floti-qr-ink: #000000;
@@ -120,14 +124,14 @@
    * tree's lines and each pane's tab strip. Text size and every control's own
    * padding are untouched by it. */
   --floti-row-y: 6px;
-  --floti-line: 26px;
-  --floti-strip: 36px;
+  --floti-line: 30px;
+  --floti-strip: 44px;
 }
 
 :root[data-density='compact'] {
   --floti-row-y: 3px;
-  --floti-line: 22px;
-  --floti-strip: 32px;
+  --floti-line: 26px;
+  --floti-strip: 36px;
 }
 
 /* `inline` resolves the var at utility-generation time, so `bg-surface`
@@ -154,6 +158,9 @@
   --color-main: var(--floti-fg);
   --color-main-pressed: color-mix(in srgb, var(--floti-fg) 82%, transparent);
   --color-on-main: var(--floti-bg);
+  /* A line of a diff. */
+  --color-diff-added: color-mix(in srgb, var(--floti-success) 11%, transparent);
+  --color-diff-removed: color-mix(in srgb, var(--floti-danger) 11%, transparent);
   --color-hover: var(--color-fill-faint);
   --color-active: var(--color-fill);
 
@@ -180,6 +187,9 @@
   --color-danger: var(--floti-danger);
   --color-terminal: var(--floti-terminal);
   --color-terminal-fg: var(--floti-terminal-fg);
+  --color-terminal-muted: var(--floti-terminal-muted);
+  --color-terminal-field: var(--floti-terminal-field);
+  --color-terminal-line: var(--floti-terminal-line);
   --color-qr-ground: var(--floti-qr-ground);
   --color-qr-ink: var(--floti-qr-ink);
 
@@ -222,7 +232,8 @@
 
   /* `gap-gutter`, `px-gutter`, `w-gutter`: the canvas between islands.
    * `py-row`: a list row's vertical padding. `h-line`: one line of the
-   * sidebar tree. `h-strip`: a pane's tab strip. */
+   * sidebar tree. `h-strip`: a pane's header, with its tabs
+   * in it. */
   --spacing-gutter: var(--floti-gap);
   --spacing-row: var(--floti-row-y);
   --spacing-line: var(--floti-line);
@@ -647,7 +658,7 @@ select option[data-agent-bad]::after {
  * tabs invisible and unreachable.
  *
  * So it stays - but not at the `thin` every other scroll container uses. On
- * Windows `thin` still paints arrow buttons and takes 10px of a 36px strip,
+ * Windows `thin` still paints arrow buttons and takes 10px of the strip,
  * which lifted every tab off the strip's centre and ran the arrows into the
  * first and last tab (seen in the overhaul's last visual pass). Here the
  * standard properties are put back to `auto`, which is what hands the bar to
@@ -658,7 +669,7 @@ select option[data-agent-bad]::after {
  * there are more tabs than fit, and the wheel handler in `TabBar.tsx` does the
  * scrolling. It only appears when the tabs actually overflow.
  *
- * The next person to find a bar in a 36px strip inconvenient should find this
+ * The next person to find a bar in the strip inconvenient should find this
  * note before they hide it again.
  */
 .tab-scroll {

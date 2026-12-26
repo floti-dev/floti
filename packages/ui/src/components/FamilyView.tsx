@@ -243,8 +243,8 @@ export interface ChildHeaderProps {
   onClose?: (() => void) | undefined
 }
 
-/** A header's buttons are only their words, 20px high in its 26. */
-const SMALL_BUTTON = cn(buttonClass('quiet', 'sm'), 'h-5 rounded-small px-1.5 text-meta')
+/** A header's buttons are only their words. */
+const SMALL_BUTTON = cn(buttonClass('quiet', 'xs'), 'px-1.5')
 
 /**
  * A child's one-line header.
@@ -306,7 +306,7 @@ export function ChildHeader({
         )}
         <span className="shrink-0 font-medium">{name}</span>
         {open && command ? (
-          <span data-family-agent className={cn(TAG, 'text-fg-subtle')}>
+          <span data-family-agent className={TAG}>
             command
           </span>
         ) : (
@@ -314,7 +314,7 @@ export function ChildHeader({
           agent !== undefined &&
           agent !== null &&
           agent !== '' && (
-            <span data-family-agent className={cn(TAG, 'text-fg-subtle')}>
+            <span data-family-agent className={TAG}>
               {agent}
             </span>
           )
@@ -338,7 +338,7 @@ export function ChildHeader({
           type="button"
           onClick={onStop}
           aria-label={`Stop ${name}`}
-          className={cn(SMALL_BUTTON, 'text-danger hover:text-danger')}
+          className={cn(buttonClass('quiet-danger', 'xs'), 'px-1.5')}
         >
           Stop
         </button>

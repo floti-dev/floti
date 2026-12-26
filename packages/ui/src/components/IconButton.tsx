@@ -1,13 +1,18 @@
 import type { ComponentPropsWithRef, JSX } from 'react'
 import { cn } from '../lib/cn'
 
-/** 32px in a panel's header, 26px in a bar or a list, 20px inside a row. */
-export type IconButtonSize = 'md' | 'sm' | 'xs'
+/**
+ * 32px; 28px in a strip or the sidebar's header; 24px in a row or a bar; 20px
+ * in a tree's row or a file's footer; 18px to close a tab.
+ */
+export type IconButtonSize = 'md' | 'sm' | 'row' | 'xs' | 'tab'
 
 const SIZE: Record<IconButtonSize, string> = {
   md: 'size-8 rounded-well',
-  sm: 'size-[26px] rounded-raised',
-  xs: 'size-5 rounded-small'
+  sm: 'size-7 rounded-raised',
+  row: 'size-6 rounded-small',
+  xs: 'size-5 rounded-small',
+  tab: 'size-[18px] rounded-mark'
 }
 
 export function iconButtonClass(size: IconButtonSize = 'md'): string {
@@ -25,18 +30,19 @@ export interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, '
   /** What it does: its name, and what it says under the pointer unless `title` says more. */
   label: string
   size?: IconButtonSize | undefined
+  /** Whether what it opens is open: the fill while it is, and `aria-expanded`. */
+  open?: boolean | undefined
   /** What it says under the pointer in place of its name; null says nothing. */
   title?: string | null | undefined
 }
 
 /**
- * A button that is only its icon (DESIGN.md 4), 16px in the two larger sizes
- * and 12px in the smallest. `aria-pressed` draws it chosen, `aria-expanded`
- * held.
+ * A button that is only its icon (DESIGN.md 4), 16px in the two largest sizes,
+ * 14px in 24 and 12px below. `aria-pressed` draws it chosen.
  */
-export function IconButton({ label, size = 'md', type = 'button', title = label, className, children, ...rest }: IconButtonProps): JSX.Element {
+export function IconButton({ label, size = 'md', type = 'button', title = label, open, className, children, ...rest }: IconButtonProps): JSX.Element {
   return (
-    <button type={type} aria-label={label} title={title ?? undefined} className={cn(iconButtonClass(size), className)} {...rest}>
+    <button type={type} aria-label={label} aria-expanded={open} title={title ?? undefined} className={cn(iconButtonClass(size), className)} {...rest}>
       {children}
     </button>
   )

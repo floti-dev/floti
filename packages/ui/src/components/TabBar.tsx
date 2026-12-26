@@ -623,13 +623,8 @@ function Mark({ tab, active }: { tab: Tab; active: boolean }): JSX.Element | nul
         data-tab-away={tab.away === true ? 'true' : undefined}
         className="grid size-3 shrink-0 place-items-center"
       >
-        {tab.away === true ? (
-          // A ring, as the sidebar's retrying host is drawn: not a state of the
-          // session's own, which is unknown while its host cannot be reached.
-          <span className="size-[9px] rounded-full border-[1.6px] border-warn" />
-        ) : (
-          <StateMark state={tab.indicator} />
-        )}
+        {/* While its host cannot be reached, the session's own state is unknown. */}
+        <StateMark state={tab.away === true ? 'lost' : tab.indicator} />
       </span>
     )
     if (tab.backend === undefined) return dot

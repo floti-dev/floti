@@ -5,6 +5,8 @@ import { sessionStateMark, type SessionState, type StateShape } from '../lib/ses
 const SHAPE: Record<StateShape, JSX.Element> = {
   open: <path d="M6 1.8A4.2 4.2 0 1 1 1.8 6" />,
   ring: <circle cx="6" cy="6" r="3.4" strokeWidth="1.4" />,
+  dotted: <circle cx="6" cy="6" r="3.4" strokeWidth="1.4" strokeDasharray="0.1 2.57" />,
+  tick: <path d="M2.6 6.4 5 8.8 9.5 3.6" />,
   disc: <circle cx="6" cy="6" r="4" fill="currentColor" stroke="none" />,
   cross: <path d="M2.8 2.8 9.2 9.2M9.2 2.8 2.8 9.2" />
 }
@@ -19,8 +21,8 @@ export function StateMark({
   size = 12,
   className
 }: {
-  /** Null where the window cannot tell. */
-  state: SessionState | null
+  /** `lost` while the session's host cannot be reached, null where the window cannot tell. */
+  state: SessionState | 'lost' | null
   size?: number | undefined
   className?: string | undefined
 }): JSX.Element {

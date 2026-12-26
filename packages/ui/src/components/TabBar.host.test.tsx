@@ -48,9 +48,8 @@ describe('TabBar host', () => {
 
     const remote = container.querySelector('[data-tab="host:h1/session:4"]')!
     const dot = remote.querySelector('[data-tab-away]')!
-    expect(dot.querySelector('.border-warn')).not.toBeNull()
     // Not a state of the session's: that is unknown while its host is away.
-    expect(dot.querySelector('[data-state-mark]')).toBeNull()
+    expect(dot.querySelector('[data-state-mark]')?.getAttribute('data-state-mark')).toBe('lost')
     expect(remote.getAttribute('aria-label')).toBe('deploy, connection lost')
 
     // A tab whose host is connected keeps its own state's dot.

@@ -172,8 +172,8 @@ export function ProjectShellPane({
       style={{ height: `${String(heightPct)}%`, minHeight: `${String(PROJECT_SHELL_MIN_PX)}px` }}
       className="flex shrink-0 flex-col overflow-hidden rounded-island border-border bg-terminal apart:border"
     >
-      <div className="flex items-center gap-2 border-b border-border px-3.5 py-1.5">
-        <span className="text-label text-[#9397ab]">
+      <div className="flex items-center gap-2 border-b border-terminal-line px-3.5 py-1.5">
+        <span className="text-label text-terminal-muted">
           Shell
         </span>
         <span
@@ -181,7 +181,7 @@ export function ProjectShellPane({
           title={current ?? 'Starting…'}
           // The terminal's own foreground, fixed in both themes for the same
           // reason a session tab's is (DESIGN.md par. 6).
-          className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[#9397ab]"
+          className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-terminal-muted"
         >
           {current === null ? 'Starting…' : fileName(current)}
         </span>
@@ -203,15 +203,10 @@ export function ProjectShellPane({
             A `<select>`'s dropped-open list is an OS window rather than part of
             the page, and Chromium paints it from the control's own
             `background-color`: a transparent one leaves the platform's white
-            listbox, which is what this pane shipped with - `color-scheme: dark`
-            is inherited correctly here and does not override it. The text
-            colour *was* being applied, so the options were `#75798c` on white
-            and near unreadable.
+            listbox (`color-scheme: dark` does not override it).
 
-            `bg-terminal`, the pane's own ground, rather than a themed field, for the same reason the executable beside it is
-            `#9397ab`: this island's ground is fixed in both themes, so a themed
-            token here would drop a light control onto a dark pane in light mode
-            (DESIGN.md par. 6, the foreign-ground hex exception). */}
+            `bg-terminal-field` is opaque and stands on this pane's own ground,
+            which is the same in every theme (DESIGN.md par. 6). */}
         <span className="relative shrink-0">
           <select
             data-shell-picker
@@ -221,8 +216,8 @@ export function ProjectShellPane({
             value={override}
             onChange={(e) => swap(e.target.value)}
             className={cn(
-              'h-[22px] appearance-none rounded-small bg-terminal',
-              'pr-5 pl-1.5 text-meta text-[#9397ab] transition-colors hover:text-[#e9e9ed]',
+              'h-[22px] appearance-none rounded-small bg-terminal-field',
+              'pr-5 pl-1.5 text-meta text-terminal-muted transition-colors hover:text-terminal-fg',
               'disabled:cursor-default disabled:opacity-50'
             )}
           >

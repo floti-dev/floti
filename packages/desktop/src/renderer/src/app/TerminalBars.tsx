@@ -26,8 +26,7 @@ export function TerminalBars({ host }: { host: TerminalHost | null }): JSX.Eleme
         >
           Sized for another device
           <Button
-            size="sm"
-            className="h-6"
+            size="xs"
             onClick={() => {
               host.takeSize()
               host.term.focus()

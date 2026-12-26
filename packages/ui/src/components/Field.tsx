@@ -8,14 +8,16 @@ export const FIELD = 'field h-[34px] w-full min-w-0 px-2.5 text-[13px] select-te
 /** The label over a field. */
 export const FIELD_LABEL = 'block text-label text-fg-muted'
 
-export interface TextInputProps extends ComponentPropsWithRef<'input'> {
+export interface TextInputProps extends Omit<ComponentPropsWithRef<'input'>, 'size'> {
+  /** `xs` is 24px, for a name changed in its place. */
+  size?: 'md' | 'xs' | undefined
   /** A path, a command, an address: anything a machine reads. */
   mono?: boolean | undefined
 }
 
 /** One line to write in (DESIGN.md 4). `aria-invalid` draws it refused. */
-export function TextInput({ mono = false, type = 'text', className, ...rest }: TextInputProps): JSX.Element {
-  return <input type={type} className={cn(FIELD, mono && 'font-mono text-code', className)} {...rest} />
+export function TextInput({ mono = false, size = 'md', type = 'text', className, ...rest }: TextInputProps): JSX.Element {
+  return <input type={type} className={cn(FIELD, mono && 'font-mono text-code', size === 'xs' && 'h-6 rounded-small px-1.5', className)} {...rest} />
 }
 
 export interface FieldProps {
@@ -53,7 +55,9 @@ export function Field({ label, hint, error, aside, children }: FieldProps): JSX.
   )
 }
 
-export interface SearchProps extends Omit<ComponentPropsWithRef<'input'>, 'value' | 'onChange' | 'type' | 'aria-label'> {
+export interface SearchProps extends Omit<ComponentPropsWithRef<'input'>, 'value' | 'onChange' | 'type' | 'size' | 'aria-label'> {
+  /** `sm` is 28px, for a bar. */
+  size?: 'md' | 'sm' | undefined
   /** What it searches: its name, and its placeholder unless one is given. */
   label: string
   value: string
@@ -72,13 +76,14 @@ export function Search({
   clearLabel,
   trailing,
   placeholder = label,
+  size = 'md',
   disabled,
   className,
   ...rest
 }: SearchProps): JSX.Element {
   return (
-    <div className={cn('field flex h-[34px] min-w-0 items-center gap-2 pr-1.5 pl-2.5', className)}>
-      <SearchIcon width={16} height={16} className="shrink-0 text-fg-muted" />
+    <div className={cn('field flex min-w-0 items-center gap-2 pr-1.5', size === 'md' ? 'h-[34px] pl-2.5' : 'h-7 rounded-raised pl-2', className)}>
+      <SearchIcon width={size === 'md' ? 16 : 14} height={size === 'md' ? 16 : 14} className="shrink-0 text-fg-muted" />
       <input
         type="text"
         aria-label={label}
