@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { programsIn, runsIn, type TerminalSays } from './terminalTitle'
+import { programsIn, runsIn, type TerminalSays } from './title'
 
 const terminal = (says: Partial<TerminalSays>): TerminalSays => ({
   shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { programName, programsIn } from '../../../core/src/terminalTitle'
+import { programName, programsIn } from '../../../core/src/terminals/title'
 import { Button, Buttons } from '../components/Button'
 import { Fact, Island } from '../components/Island'
 import { MenuItem } from '../components/MenuItem'

@@ -8,7 +8,7 @@ import type {
   Project,
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { programName } from '../../../core/src/terminalTitle'
+import { programName } from '../../../core/src/terminals/title'
 import { folderName } from '../hosts/home'
 import type { HostRuntime } from '../runtime/types'
 
