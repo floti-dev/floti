@@ -320,8 +320,8 @@ const useStyles = makeStyles(({ fills }) => ({
   },
   filled: { backgroundColor: fills.plain },
   lead: { width: control.lead, alignItems: 'center' },
-  // What they do begins at one place in every line.
-  name: { width: '30%' },
+  // What they do begins at one place in every line, but after a long name.
+  name: { minWidth: '30%', maxWidth: '60%' },
   whole: { flex: 1, minWidth: 0 },
   doing: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   asking: { gap: 5, paddingTop: space.xs, paddingBottom: space.sm, paddingHorizontal: space.xl },
