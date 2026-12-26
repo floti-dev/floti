@@ -65,6 +65,8 @@ export interface Theme {
   readonly tones: Tones
   readonly tints: Tints
   readonly fills: Fills
+  /** Under what floats over a page. */
+  readonly shadow: { readonly offsetX: number; readonly offsetY: number; readonly blurRadius: number; readonly color: string }
   /** The colour of a program's own mark, by its backend's id. One that is not here takes `fg`. */
   readonly marks: ReadonlyMap<string, string>
 }
@@ -77,6 +79,9 @@ const MARKS = [
   ['claude-code', '#d97757'],
   ['antigravity', '#7ea6e8']
 ] as const
+
+/** What floats is darkest around on the dark, where little else tells it from the page. */
+const SHADOWS: Record<ThemeKind, string> = { dark: 'rgba(0, 0, 0, 0.55)', light: 'rgba(16, 20, 30, 0.18)' }
 
 /** Floti's built-in themes by their ids, as the phone draws them. */
 export const THEMES: ReadonlyMap<string, Theme> = new Map(
@@ -130,6 +135,7 @@ function drawn({ id, name, kind, tokens }: Pick<ThemeDefinition, 'id' | 'name' |
       mainPressed: tint(fg, 0.82),
       sunken: colors.surfaceSunken
     },
+    shadow: { offsetX: 0, offsetY: 10, blurRadius: 28, color: SHADOWS[kind] },
     marks: new Map(MARKS.map(([backend, color]) => [backend, fitMark(roles, color)]))
   }
 }
@@ -188,13 +194,13 @@ export const radius = {
   key: 11,
   /** A small button, and what a page sets apart. */
   island: 12,
-  /** A button, and a chosen tab. */
+  /** A button. */
   well: 13,
-  /** A field, and a block of text to copy. */
+  /** A field, a block of text to copy, and a chosen tab. */
   field: 16,
   /** The user's own message. */
   bubble: 18,
-  /** The top of a sheet, and of the tab bar. */
+  /** The top of a sheet, the tab bar, and New session beside it. */
   sheet: 22,
   pill: 999
 } as const
@@ -225,7 +231,10 @@ export const control = {
   sample: { width: 44, height: 30 },
   /** A row of two lines. */
   tallRow: 58,
-  tab: { width: 70, height: TOUCH },
+  /** The tab bar, and New session beside it. */
+  bar: 60,
+  /** From the bar's edge to its tabs. */
+  barInset: 6,
   track: { width: 46, height: 28 },
   knob: 20,
   /** The column of a row's mark: with the gap after it, names begin at 48. */

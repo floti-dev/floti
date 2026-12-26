@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated'
 import { Button } from '../../components/Button'
+import { Fade, FADE } from '../../components/Fade'
 import { Icon } from '../../components/Icon'
 import { Spinner } from '../../components/Spinner'
 import { Text } from '../../components/Text'
@@ -22,7 +23,6 @@ import { control, makeStyles, motion, radius, space, TOUCH, useReducedMotion } f
 import { AuthorContext, useAuthor } from './author'
 import { type Conversation, DRAWN } from './conversation'
 import { type OpenRows, OpenRowsContext } from './Expandable'
-import { FADE, Fade } from './Fade'
 import { gapOver, isNamed, type Row } from './rows'
 import { RowView } from './RowView'
 
@@ -269,7 +269,7 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
               style={placed ? styles.placed : styles.unplaced}
               accessibilityLabel="Conversation"
             />
-            <Fade />
+            <Fade toward="up" />
             {leftAt !== null && (
               <Animated.View
                 entering={reduced ? undefined : FadeInDown.duration(motion.quick).easing(EASE).withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] })}

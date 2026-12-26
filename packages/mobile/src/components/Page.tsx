@@ -3,12 +3,13 @@ import { type RefreshControlProps, ScrollView, View } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { makeStyles, radius, space } from '../theme'
+import { tabFoot } from './foot'
 import { OnSheet } from './ground'
 import { FlotiMark } from './Icon'
 import { Text } from './Text'
 
 /** The widest a page's content goes, on a tablet or a phone on its side. */
-const WIDEST = 640
+export const WIDEST = 640
 
 interface TabPageProps {
   title: string
@@ -21,14 +22,14 @@ export function TabPage({ title, children, refreshControl }: TabPageProps) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   return (
-    // What scrolls stops under the clock.
+    // What scrolls stops under the clock, and goes on behind the tab bar.
     <View style={[styles.fill, { paddingTop: insets.top }]}>
       <ScrollView
         style={styles.fill}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshControl={refreshControl}
-        contentContainerStyle={styles.tab}
+        contentContainerStyle={[styles.tab, { paddingBottom: tabFoot(insets.bottom) }]}
       >
         <View style={styles.head}>
           <FlotiMark size={24} />
@@ -86,7 +87,7 @@ const useStyles = makeStyles(({ colors }) => {
   const column = { width: '100%', maxWidth: WIDEST, alignSelf: 'center' } as const
   return {
     fill: { flex: 1 },
-    tab: { ...column, paddingBottom: space.xxl },
+    tab: column,
     head: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: space.xl },
     groups: { paddingHorizontal: space.xl, paddingTop: 14, gap: 18 },
     body: { ...column, paddingHorizontal: space.xl, paddingTop: space.md, gap: 22 },

@@ -28,6 +28,7 @@ describe('the phone’s themes', () => {
   })
 
   it.each(themes)('$id draws words that can be read on the page and on a sheet', ({ colors }) => {
+    expect(contrastRatio(color(colors.fgMuted), color(colors.surfaceRaised))).toBeGreaterThanOrEqual(4.5)
     for (const ground of [colors.bg, colors.surface]) {
       for (const word of [colors.fg, colors.fgMuted, colors.fgSubtle, colors.warn, colors.danger, colors.success]) {
         expect(contrastRatio(color(word), color(ground))).toBeGreaterThanOrEqual(4.5)
@@ -38,7 +39,7 @@ describe('the phone’s themes', () => {
   const accents = [null, ...ACCENT_SWATCHES.map(({ hex }) => hex)]
   it.each(themes)('$id has every label read on the fill it stands on, in every accent', ({ id }) => {
     for (const { colors, tones, fills } of accents.map((accent) => themeBy(id, accent))) {
-      for (const ground of [color(colors.bg), color(colors.surface)]) {
+      for (const ground of [color(colors.bg), color(colors.surface), color(colors.surfaceRaised)]) {
         const on = (fill: string, label: string) => contrastRatio(over(ground, label), over(ground, fill))
         expect(on(fills.main, colors.bg)).toBeGreaterThanOrEqual(4.5)
         expect(on(fills.mainPressed, colors.bg)).toBeGreaterThanOrEqual(4.5)
@@ -91,7 +92,7 @@ describe('the controls and the screens', () => {
   })
 
   it('are no smaller to the touch than the least a control may be', () => {
-    for (const size of [control.field, control.row, control.tallRow, control.tab.height]) {
+    for (const size of [control.field, control.row, control.tallRow, control.bar]) {
       expect(size).toBeGreaterThanOrEqual(TOUCH)
     }
     expect(control.touch).toBeGreaterThanOrEqual(44)
