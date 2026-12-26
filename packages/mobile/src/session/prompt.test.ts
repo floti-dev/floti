@@ -29,7 +29,7 @@ it('heads a card with who asks and for what', () => {
 })
 
 it('says what was answered', () => {
-  expect(answeredWhat(prompt({}), '/w')).toEqual({ text: 'pnpm test --run', mono: true })
-  expect(answeredWhat({ ...edit, text: '/w/src/checkout.ts' }, '/w')).toEqual({ text: 'Edit src/checkout.ts', mono: false })
-  expect(answeredWhat({ ...fetch, text: '' }, '/w')).toEqual({ text: 'WebFetch', mono: false })
+  expect(answeredWhat(prompt({}), '/w')).toBe('pnpm test --run')
+  expect(answeredWhat({ ...edit, text: '/w/src/checkout.ts' }, '/w')).toBe('Edit src/checkout.ts')
+  expect(answeredWhat({ ...fetch, text: '' }, '/w')).toBe('WebFetch')
 })
