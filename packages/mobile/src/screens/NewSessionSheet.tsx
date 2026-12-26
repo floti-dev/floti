@@ -233,7 +233,7 @@ function FolderRow({ session: { choices, plan }, onPress }: { session: NewSessio
       value={choices === null ? null : (folder?.name ?? 'Choose a folder')}
       {...(folder
         ? { aside: placeOf(folder, home), spoken: `Folder, ${folder.name}, ${shortPath(folder.path, home)}` }
-        : { spoken: choices === null ? 'Folder, loading' : 'Choose a folder' })}
+        : { spoken: 'Choose a folder', ...(choices === null && { aside: 'Loading…' }) })}
       onPress={onPress}
     />
   )
