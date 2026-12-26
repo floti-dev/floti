@@ -297,6 +297,7 @@ describe('pressing a child’s row when its parent’s tab is here', () => {
       layout: start,
       enabled: options.enabled ?? true,
       capacityOf: () => (options.capacity === undefined ? 2 : options.capacity),
+      commandCards: false,
       ...(options.roomOf === undefined ? {} : { roomOf: options.roomOf }),
       commit: (op) => {
         layout = op(layout)
@@ -311,7 +312,7 @@ describe('pressing a child’s row when its parent’s tab is here', () => {
     expect(activeRef(layout.groups[0]!)).toEqual(parentTab)
     expect(layout.focused).toBe(layout.groups[0]!.id)
     const state = familyOf(layout, paneId(parentTab))
-    expect(familyEntries(family.slice(1), state, 2).map((e) => `${e.shape}${String(e.child.id)}`)).toEqual([
+    expect(familyEntries(family.slice(1), state, 2, false).map((e) => `${e.shape}${String(e.child.id)}`)).toEqual([
       'card3',
       'card5',
       'header4',
@@ -325,7 +326,7 @@ describe('pressing a child’s row when its parent’s tab is here', () => {
     const shrunk = shrinkFamilyChild(panes().layout, paneId(parentTab), family[1]!)
     const { layout } = press(3, { layout: shrunk })
     const state = familyOf(layout, paneId(parentTab))
-    expect(familyEntries(family.slice(1), state, 2).map((e) => `${e.shape}${String(e.child.id)}`)).toEqual([
+    expect(familyEntries(family.slice(1), state, 2, false).map((e) => `${e.shape}${String(e.child.id)}`)).toEqual([
       'card4',
       'card3',
       'header5',
@@ -376,6 +377,7 @@ describe('pressing a child’s row when its parent’s tab is here', () => {
         layout: panes().layout,
         enabled: true,
         capacityOf: () => 2,
+        commandCards: false,
         commit: () => {
           throw new Error('the panes are not changed for a press that opens a tab')
         }
@@ -395,6 +397,7 @@ describe('pressing a child’s row when its parent’s tab is here', () => {
         layout: panes().layout,
         enabled: true,
         capacityOf: () => 2,
+        commandCards: false,
         ...(roomOf === undefined ? {} : { roomOf }),
         commit: () => {
           throw new Error('the panes are not changed for a press that peeks')
@@ -413,6 +416,7 @@ describe('pressing a child’s row when its parent’s tab is here', () => {
         layout: panes().layout,
         enabled: true,
         capacityOf: () => 2,
+        commandCards: false,
         commit: () => {
           throw new Error('the panes are not changed for a press that peeks')
         }
@@ -445,6 +449,7 @@ describe('which rows say a press opens a peek', () => {
     layout: over.layout ?? layout(),
     enabled: over.enabled ?? true,
     capacityOf: () => 2,
+    commandCards: false,
     ...(over.roomOf === undefined ? {} : { roomOf: over.roomOf })
   })
 

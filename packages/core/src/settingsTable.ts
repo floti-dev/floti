@@ -499,6 +499,15 @@ function build(): readonly SettingEntry[] {
       values: { kind: 'boolean' }
     }),
     plain({
+      key: 'showCommandsInParentTab',
+      label: 'Show commands beside their session',
+      description:
+        "On this device. A command a session runs has a card in its tab, as an agent has. Off, it is a chip in the crumb and a row in the tree until it is opened. Does nothing while agents are not shown in their parent's tab.",
+      hint: null,
+      section: 'sessions',
+      values: { kind: 'boolean' }
+    }),
+    plain({
       key: 'agentChildrenPerParent',
       label: 'Concurrent agents per session',
       description: 'How many agents one session can run at once. A start past the limit is refused.',

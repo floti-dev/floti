@@ -8,12 +8,15 @@ import {
   familyChildren,
   familyEntries,
   isPlainFamily,
+  isPutAway,
   pruneFamilyState,
   readFamilyState,
   readFamilyStates,
   reopenChild,
+  seeChild,
   shrinkChild,
   showChild,
+  uncloseChild,
   type FamilyState
 } from './familyState'
 
@@ -21,8 +24,8 @@ const running = (id: number): FamilyMember => ({ id, status: 'running', parentId
 const ended = (id: number): FamilyMember => ({ id, status: 'exited', parentId: 1 })
 
 /** The family drawn as text: cards first `C`, last screens `S`, running headers `h`, ended headers `e`, in order. */
-function drawn(children: readonly FamilyMember[], state: FamilyState, capacity: number): string {
-  return familyEntries(children, state, capacity)
+function drawn(children: readonly FamilyMember[], state: FamilyState, capacity: number, commandCards = false): string {
+  return familyEntries(children, state, capacity, commandCards)
     .map(({ child, shape }) => `${{ card: 'C', screen: 'S', header: 'h', ended: 'e' }[shape]}${String(child.id)}`)
     .join(' ')
 }
@@ -73,7 +76,7 @@ describe('familyEntries', () => {
 
   it('holds the children a view still has: all but the ones closed out', () => {
     const family = [running(2), ended(3), ended(4), running(5)]
-    expect(familyChildren(family, state({ closed: [4, 5] })).map((child) => child.id)).toEqual([2, 3])
+    expect(familyChildren(family, state({ closed: [4, 5] }), false).map((child) => child.id)).toEqual([2, 3])
   })
 
   it('keeps a closed child closed when it ends', () => {
@@ -98,49 +101,49 @@ describe('showChild', () => {
   const family = [running(2), running(3), running(4), running(5)]
 
   it('shows a header as a card in the place of the last card, which shrinks to a header in its place', () => {
-    const shown = showChild(PLAIN_FAMILY, family, 2, 4)
+    const shown = showChild(PLAIN_FAMILY, family, 2, 4, false)
     expect(drawn(family, shown, 2)).toBe('C2 C4 h3 h5')
     expect(shown.shrunk).toEqual([3])
   })
 
   it('takes a shrunk child’s place among the cards the same way', () => {
     const arranged = state({ shrunk: [2] })
-    const shown = showChild(arranged, family, 2, 2)
+    const shown = showChild(arranged, family, 2, 2, false)
     expect(drawn(family, shown, 2)).toBe('C3 C2 h4 h5')
     expect(shown.shrunk).toEqual([4])
   })
 
   it('just un-shrinks the child when a card place is free', () => {
     const arranged = state({ shrunk: [3] })
-    const shown = showChild(arranged, family, 4, 3)
+    const shown = showChild(arranged, family, 4, 3, false)
     expect(shown.shrunk).toEqual([])
     expect(drawn(family, shown, 4)).toBe('C2 C3 C4 C5')
   })
 
   it('changes nothing for a child that is already a card', () => {
-    expect(showChild(PLAIN_FAMILY, family, 2, 3)).toBe(PLAIN_FAMILY)
+    expect(showChild(PLAIN_FAMILY, family, 2, 3, false)).toBe(PLAIN_FAMILY)
   })
 
   it('puts the child first when the pane has not been measured, so the last card is what falls away once it is', () => {
-    const shown = showChild(PLAIN_FAMILY, family, null, 5)
+    const shown = showChild(PLAIN_FAMILY, family, null, 5, false)
     expect(drawn(family, shown, 3)).toBe('C5 C2 C3 h4')
     expect(drawn(family, shown, 1)).toBe('C5 h2 h3 h4')
   })
 
   it('treats a pane with no cards the same as one not measured', () => {
-    expect(showChild(PLAIN_FAMILY, family, 0, 5).order[0]).toBe(5)
+    expect(showChild(PLAIN_FAMILY, family, 0, 5, false).order[0]).toBe(5)
   })
 
   it('shows an ended child’s header as its last screen, and gives the last card’s place to it', () => {
     const mixed = [running(2), running(3), ended(4)]
-    const shown = showChild(PLAIN_FAMILY, mixed, 2, 4)
+    const shown = showChild(PLAIN_FAMILY, mixed, 2, 4, false)
     expect(drawn(mixed, shown, 2)).toBe('C2 S4 h3')
   })
 
   it('puts a last screen back to its header when another child takes its place', () => {
     const mixed = [running(2), ended(3), running(4)]
     const open = state({ screens: [3] })
-    const shown = showChild(open, mixed, 2, 4)
+    const shown = showChild(open, mixed, 2, 4, false)
     expect(drawn(mixed, shown, 2)).toBe('C2 C4 e3')
     expect(shown.screens).toEqual([])
   })
@@ -148,20 +151,20 @@ describe('showChild', () => {
   it('brings a closed ended child back as its last screen when its row is pressed', () => {
     const mixed = [running(2), ended(3)]
     const closed = state({ closed: [3] })
-    const shown = showChild(closed, mixed, 3, 3)
+    const shown = showChild(closed, mixed, 3, 3, false)
     expect(shown.closed).toEqual([])
     expect(drawn(mixed, shown, 3)).toBe('C2 S3')
   })
 
   it('is no change for a child it has never heard of', () => {
-    expect(showChild(PLAIN_FAMILY, family, 2, 99)).toBe(PLAIN_FAMILY)
+    expect(showChild(PLAIN_FAMILY, family, 2, 99, false)).toBe(PLAIN_FAMILY)
   })
 
   it('keeps the number of cards at what the pane holds however the children swap', () => {
     let arranged = PLAIN_FAMILY
     for (const press of [4, 5, 3, 2, 5, 4]) {
-      arranged = showChild(arranged, family, 2, press)
-      const cards = familyEntries(family, arranged, 2).filter((entry) => entry.shape === 'card')
+      arranged = showChild(arranged, family, 2, press, false)
+      const cards = familyEntries(family, arranged, 2, false).filter((entry) => entry.shape === 'card')
       expect(cards).toHaveLength(2)
       expect(cards.map((entry) => entry.child.id)).toContain(press)
     }
@@ -190,19 +193,19 @@ describe('reopenChild', () => {
     const before = drawn(family, PLAIN_FAMILY, 2)
     const closed = closeChild(PLAIN_FAMILY, 2)
     expect(drawn(family, closed, 2)).toBe('C3 C4')
-    const back = reopenChild(closed, 2)
+    const back = reopenChild(closed, running(2))
     expect(drawn(family, back, 2)).toBe(before)
     expect(back).toEqual(PLAIN_FAMILY)
   })
 
   it('puts it back in its place in an order the user arranged', () => {
     const arranged = state({ order: [3, 2, 4] })
-    expect(drawn(family, reopenChild(closeChild(arranged, 2), 2), 3)).toBe('C3 C2 C4')
+    expect(drawn(family, reopenChild(closeChild(arranged, 2), running(2)), 3)).toBe('C3 C2 C4')
   })
 
   it('is the very same state for a child that is not closed', () => {
     const arranged = state({ shrunk: [3] })
-    expect(reopenChild(arranged, 2)).toBe(arranged)
+    expect(reopenChild(arranged, running(2))).toBe(arranged)
   })
 })
 
@@ -211,20 +214,71 @@ describe('crumbChildren', () => {
   const ids = (children: readonly FamilyMember[]): number[] => children.map((child) => child.id)
 
   it('holds only the running children closed out of a family view that is drawn', () => {
-    expect(ids(crumbChildren(family, state({ closed: [4, 5] }), true))).toEqual([4])
-    expect(ids(crumbChildren(family, PLAIN_FAMILY, true))).toEqual([])
+    expect(ids(crumbChildren(family, state({ closed: [4, 5] }), true, false))).toEqual([4])
+    expect(ids(crumbChildren(family, PLAIN_FAMILY, true, false))).toEqual([])
   })
 
   it('holds every child but the ended ones closed when no family view is drawn, in the family’s order', () => {
-    expect(ids(crumbChildren(family, state({ closed: [4, 5], order: [4] }), false))).toEqual([4, 2, 3])
+    expect(ids(crumbChildren(family, state({ closed: [4, 5], order: [4] }), false, false))).toEqual([4, 2, 3])
+  })
+})
+
+describe('a command', () => {
+  const command = (id: number, extra: Partial<FamilyMember> = {}): FamilyMember => ({
+    ...running(id),
+    command: 'pnpm test',
+    ...extra
+  })
+  const failed = (id: number): FamilyMember => command(id, { status: 'exited', exitCode: 1 })
+  const family = [running(2), command(3), running(4)]
+  const ids = (children: readonly FamilyMember[]): number[] => children.map((child) => child.id)
+
+  it('is put away until it is opened, and takes no place from the agents beside it', () => {
+    expect(isPutAway(command(3), PLAIN_FAMILY, false)).toBe(true)
+    expect(isPutAway(running(2), PLAIN_FAMILY, false)).toBe(false)
+    expect(drawn(family, PLAIN_FAMILY, 2)).toBe('C2 C4')
+    expect(familyChildren([command(3)], PLAIN_FAMILY, false)).toEqual([])
+    expect(ids(crumbChildren(family, PLAIN_FAMILY, true, false))).toEqual([3])
+  })
+
+  it('is a card as an agent is while this device shows commands beside their session', () => {
+    expect(isPutAway(command(3), PLAIN_FAMILY, true)).toBe(false)
+    expect(drawn(family, PLAIN_FAMILY, 3, true)).toBe('C2 C3 C4')
+    expect(ids(crumbChildren(family, PLAIN_FAMILY, true, true))).toEqual([])
+  })
+
+  it('is a card once opened, and a chip again once that card is closed', () => {
+    const opened = reopenChild(PLAIN_FAMILY, command(3))
+    expect(opened).toEqual(state({ opened: [3] }))
+    expect(drawn(family, opened, 3)).toBe('C2 C3 C4')
+    const closed = closeChild(opened, 3)
+    expect(isPutAway(command(3), closed, false)).toBe(true)
+    expect(isPutAway(command(3), closed, true)).toBe(true)
+    expect(drawn(family, reopenChild(closed, command(3)), 3)).toBe('C2 C3 C4')
+  })
+
+  it('goes where the setting has it when a close is only taken back', () => {
+    const back = uncloseChild(closeChild(PLAIN_FAMILY, 3), 3)
+    expect(back).toEqual(PLAIN_FAMILY)
+    expect(isPutAway(command(3), back, false)).toBe(true)
+  })
+
+  it('is a chip after it failed, whether the view is drawn or not, until it has been seen', () => {
+    for (const commandCards of [true, false]) {
+      for (const isDrawn of [true, false]) {
+        expect(ids(crumbChildren([failed(3)], PLAIN_FAMILY, isDrawn, commandCards))).toEqual([3])
+        expect(ids(crumbChildren([failed(3)], closeChild(PLAIN_FAMILY, 3), isDrawn, commandCards))).toEqual([3])
+        expect(ids(crumbChildren([failed(3)], seeChild(PLAIN_FAMILY, 3), isDrawn, commandCards))).toEqual([])
+      }
+    }
   })
 })
 
 describe('pruneFamilyState', () => {
   it('drops the children that are gone from every list', () => {
-    const arranged = state({ order: [2, 3, 4], shrunk: [3], closed: [4], screens: [2] })
+    const arranged = state({ order: [2, 3, 4], shrunk: [3], closed: [4], opened: [3, 5], seen: [3, 6], screens: [2] })
     expect(pruneFamilyState(arranged, (id) => id !== 3)).toEqual(
-      state({ order: [2, 4], shrunk: [], closed: [4], screens: [2] })
+      state({ order: [2, 4], shrunk: [], closed: [4], opened: [5], seen: [6], screens: [2] })
     )
   })
 
@@ -341,14 +395,14 @@ describe('readFamilyState', () => {
 describe('readFamilyStates', () => {
   it('reads an arrangement written down, dropping duplicates in a list', () => {
     expect(readFamilyStates({ 'session:7': { order: [3, 3, 2], shrunk: [2] } })).toEqual({
-      'session:7': { order: [3, 2], shrunk: [2], closed: [], screens: [] }
+      'session:7': { order: [3, 2], shrunk: [2], closed: [], opened: [], seen: [], screens: [] }
     })
   })
 
   it('drops the parent whose arrangement does not read and keeps the others', () => {
     expect(
       readFamilyStates({ 'session:7': { shrunk: ['x'] }, 'session:8': { shrunk: [4] }, 'session:9': 'no' })
-    ).toEqual({ 'session:8': { order: [], shrunk: [4], closed: [], screens: [] } })
+    ).toEqual({ 'session:8': { order: [], shrunk: [4], closed: [], opened: [], seen: [], screens: [] } })
   })
 
   it('is nothing for what is not an object or holds no arrangement', () => {

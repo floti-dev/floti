@@ -67,6 +67,8 @@ export interface FamilyTabProps {
   kids: readonly FamilyKid[]
   /** How the user arranged them. */
   family: FamilyState
+  /** Whether commands have cards without being opened (Settings > Sessions). */
+  commandCards: boolean
   /** The time, for how long each has been at what it is doing. */
   now: number
   windowsBuild: number | null
@@ -113,6 +115,7 @@ export function FamilyTab({
   own,
   kids,
   family,
+  commandCards,
   now,
   windowsBuild,
   hostGone = false,
@@ -139,7 +142,7 @@ export function FamilyTab({
   const cell = useMemo(() => terminalCell(prefs), [prefs, ratio])
 
   const sessions = kids.map((kid) => kid.session)
-  const held = familyChildren(sessions, family)
+  const held = familyChildren(sessions, family, commandCards)
 
   // Whether the pane has room depends on its size and the font, never on how
   // many children there are: a tab with none is measured as with one, so that
@@ -163,7 +166,7 @@ export function FamilyTab({
   useEffect(() => () => forgetFamilyRoom(tab), [tab])
 
   const drawn = room !== null && room.fits && held.length > 0 ? room : null
-  const entries = drawn === null ? [] : familyEntries(sessions, family, drawn.cards)
+  const entries = drawn === null ? [] : familyEntries(sessions, family, drawn.cards, commandCards)
   const cards = entries.filter((entry) => entry.shape === 'card' || entry.shape === 'screen')
   const headers = entries.filter((entry) => entry.shape === 'header' || entry.shape === 'ended')
   const kidOf = new Map(kids.map((kid) => [kid.session.id, kid]))
@@ -173,10 +176,10 @@ export function FamilyTab({
 
   // A command's header counts its seconds while it runs, which the window's
   // own clock, moving every half minute, does not: this tab ticks each second
-  // only while it holds a command that is running.
+  // only while its family view holds a command that is running.
   const clock = useSecondsClock(
     now,
-    kids.some((kid) => kid.session.status === 'running' && isCommand(kid.session))
+    held.some((child) => child.status === 'running' && isCommand(child))
   )
 
   const header = ({ child, shape }: FamilyEntry<SessionRecord>): JSX.Element => {
@@ -203,7 +206,7 @@ export function FamilyTab({
           arrange((layout) =>
             shape === 'card' || shape === 'screen'
               ? shrinkFamilyChild(layout, tab, child)
-              : showFamilyChild(layout, tab, held, drawn === null ? null : drawn.cards, child.id)
+              : showFamilyChild(layout, tab, held, drawn === null ? null : drawn.cards, child.id, commandCards)
           )
         }
         onOpenAsTab={

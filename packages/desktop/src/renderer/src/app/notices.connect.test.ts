@@ -44,7 +44,7 @@ const AFTER = standing(4, '2026-11-07T10:30:00Z')
 
 /** The parent's tab is on another device's screen: every child shown here has nowhere, so each would toast. */
 const elsewhere = (): PaneLayout => fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
-const scope: PlaceScope = { enabled: true, roomOf: () => true, capacityOf: () => 2 }
+const scope: PlaceScope = { enabled: true, roomOf: () => true, capacityOf: () => 2, commandCards: false }
 
 /** One window's view of this PC's host, through its own adapter. */
 function window(adapter: NoticesAdapter) {

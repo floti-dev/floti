@@ -11101,6 +11101,34 @@
       ],
       "type": "object"
     },
+    "SessionLastLinesRequest": {
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId"
+      ],
+      "type": "object"
+    },
+    "SessionLastLinesResult": {
+      "properties": {
+        "lines": {
+          "description": "Plain text, the oldest first, at most 40.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    },
     "SessionNotifyLevel": {
       "description": "A session's [`NotifyLevel`], and what it would have by default. Added in\n4.21.",
       "properties": {
@@ -15507,6 +15535,17 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "session:lastLines",
+      "request": {
+        "$ref": "#/$defs/SessionLastLinesRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/SessionLastLinesResult"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "session:launch",
       "request": {
         "$ref": "#/$defs/LaunchSessionRequest"
@@ -16056,5 +16095,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.23"
+  "x-protocolVersion": "4.24"
 }

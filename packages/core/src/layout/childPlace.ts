@@ -1,7 +1,7 @@
-import { commandState, isChild, isCommandChild, type FamilyMember, type UrgentState } from './family'
+import { commandState, inFamilyTree, isChild, isCommandChild, type FamilyMember, type UrgentState } from './family'
 import { crumbChildren, familyEntries } from './familyState'
-import { familyOf } from './familyView'
-import { familiesHere, paneId, sessionRef, sessionTabIds, type FamilyRoomOf, type PaneLayout } from './panes'
+import { drawsFamily, familyOf } from './familyView'
+import { crumbFamiliesHere, paneId, sessionRef, sessionTabIds, type FamilyRoomOf, type PaneLayout } from './panes'
 
 /**
  * Where a child is on screen in this window, and what follows from it: which
@@ -17,8 +17,6 @@ import { familiesHere, paneId, sessionRef, sessionTabIds, type FamilyRoomOf, typ
 export interface ChildMember extends FamilyMember {
   /** Whether it was started to keep running when its parent ends. Absent reads as false. */
   outlive?: boolean | undefined
-  /** Whether the host ended it, which a command child's state reads (its exit code then says how it was killed). */
-  stopped?: boolean | undefined
 }
 
 /**
@@ -28,8 +26,9 @@ export interface ChildMember extends FamilyMember {
  * - `card`: a card in its parent's family view.
  * - `header`: a one-line header in its parent's family view.
  * - `chip`: a chip in the crumb of its parent's tab, which is here but has no
- *   room for the family view, or this device shows no family view, or the user
- *   closed the running child out of the family view.
+ *   room for the family view, or this device shows no family view, or the
+ *   running child is out of it (`isOut`), or it is a failed command nobody has
+ *   looked at.
  * - `nowhere`: none of those, so only the Sessions tree lists it.
  */
 export type ChildPlace = 'tab' | 'card' | 'header' | 'chip' | 'nowhere'
@@ -42,11 +41,8 @@ export interface PlaceScope {
   roomOf: FamilyRoomOf
   /** How many cards the parent tab `tab` holds, or null until it is measured. */
   capacityOf: (tab: string) => number | null
-}
-
-/** Whether the parent tab `tab` draws the family view: this device shows one and its pane has room. */
-function drawsFamily(scope: PlaceScope, tab: string): boolean {
-  return scope.enabled && scope.roomOf(tab)
+  /** Whether commands have cards without being opened (`AppSettings.showCommandsInParentTab`). */
+  commandCards: boolean
 }
 
 /**
@@ -57,9 +53,10 @@ function drawsFamily(scope: PlaceScope, tab: string): boolean {
  * header as the arrangement and the pane's room make it (`familyEntries`; a pane
  * not measured yet holds every card that is wanted). In a pane that draws no
  * family view, every child the family holds is a chip, an ended one with its
- * ended dot. A running child the user closed out of the family view is a chip
- * either way, and an ended one the user closed is on screen nowhere
- * (`crumbChildren`).
+ * ended dot. A running child out of the family view is a chip either way, an
+ * ended one out of it is on screen nowhere, and a failed command is a chip
+ * until it is looked at or its parent starts another (`crumbChildren`,
+ * `crumbFamiliesHere`).
  */
 export function childPlaces<T extends ChildMember>(
   layout: PaneLayout,
@@ -69,15 +66,15 @@ export function childPlaces<T extends ChildMember>(
 ): Map<number, ChildPlace> {
   const places = new Map<number, ChildPlace>()
   for (const id of sessionTabIds(layout, host)) places.set(id, 'tab')
-  for (const [parent, family] of familiesHere(layout, sessions, host)) {
+  for (const [parent, family] of crumbFamiliesHere(layout, sessions, host)) {
     const tab = parentTab(layout, parent, host)
     if (tab === null) continue
     const state = familyOf(layout, tab)
     const drawn = drawsFamily(scope, tab)
-    for (const child of crumbChildren(family, state, drawn)) places.set(child.id, 'chip')
+    for (const child of crumbChildren(family, state, drawn, scope.commandCards)) places.set(child.id, 'chip')
     if (!drawn) continue
     const capacity = scope.capacityOf(tab) ?? Number.POSITIVE_INFINITY
-    for (const entry of familyEntries(family, state, capacity)) {
+    for (const entry of familyEntries(family.filter(inFamilyTree), state, capacity, scope.commandCards)) {
       places.set(entry.child.id, entry.shape === 'card' || entry.shape === 'screen' ? 'card' : 'header')
     }
   }
@@ -156,8 +153,8 @@ export interface CrumbChip<T> {
  * The chips the crumb of parent `parent`'s tab holds: its children that are on
  * screen as chips (`childPlaces`), ended ones included, in the order the family
  * view runs them, each with its state's dot or, for a command, its glyph. While
- * the pane draws the family view, only the running children the user closed out
- * of it. None when the parent's tab is not here.
+ * the pane draws the family view, only the running children out of it and a
+ * failed command nobody has looked at. None when the parent's tab is not here.
  */
 export function crumbChips<T extends ChildMember>(
   layout: PaneLayout,
@@ -168,9 +165,9 @@ export function crumbChips<T extends ChildMember>(
   stateOf: (session: T) => UrgentState | null
 ): CrumbChip<T>[] {
   const tab = parentTab(layout, parent, host)
-  const family = familiesHere(layout, sessions, host).get(parent)
+  const family = crumbFamiliesHere(layout, sessions, host).get(parent)
   if (tab === null || family === undefined) return []
-  return crumbChildren(family, familyOf(layout, tab), drawsFamily(scope, tab)).map((child) => ({
+  return crumbChildren(family, familyOf(layout, tab), drawsFamily(scope, tab), scope.commandCards).map((child) => ({
     child,
     mark: childMark(child, stateOf(child))
   }))

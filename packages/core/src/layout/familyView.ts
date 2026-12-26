@@ -1,13 +1,15 @@
 import { LOCAL_HOST_KEY } from '../hosts'
-import { hasRunningParent, tabHolder, type FamilyMember, type FamilyPress } from './family'
+import { hasRunningParent, isFailedCommand, tabHolder, type FamilyMember, type FamilyPress } from './family'
 import {
   PLAIN_FAMILY,
   closeChild,
   isPlainFamily,
   isPutAway,
   reopenChild,
+  seeChild,
   shrinkChild,
   showChild,
+  uncloseChild,
   type FamilyState
 } from './familyState'
 import {
@@ -71,25 +73,47 @@ export function closeFamilyChild(layout: PaneLayout, tab: string, id: number): P
 }
 
 /**
- * The peek's Open on a running child closed out of parent tab `tab`'s family view:
- * it is back in the view where it was (`reopenChild`), and the parent's tab
- * comes to the front with it.
+ * The peek's Open on a running child out of parent tab `tab`'s family view: it
+ * is in the view, where it was if it had been there (`reopenChild`), and the
+ * parent's tab comes to the front with it.
  */
-export function showClosedFamilyChild(layout: PaneLayout, tab: string, id: number): PaneLayout {
+export function showClosedFamilyChild(layout: PaneLayout, tab: string, child: FamilyMember): PaneLayout {
   if (findTab(layout, tab) === null) return layout
-  return activateTab(arrangeFamily(layout, tab, (state) => reopenChild(state, id)), tab)
+  return activateTab(arrangeFamily(layout, tab, (state) => reopenChild(state, child)), tab)
+}
+
+/**
+ * The peek of session `id` on `host` closed: when it is a failed command, the
+ * user has seen how it ended, and its chip goes from the crumb that holds it.
+ * Any other session leaves the layout as it is.
+ */
+export function closeFamilyPeek<T extends FamilyMember>(
+  layout: PaneLayout,
+  sessions: readonly T[],
+  host: string,
+  id: number
+): PaneLayout {
+  const byId = new Map(sessions.map((session) => [session.id, session]))
+  const child = byId.get(id)
+  if (child === undefined || !isFailedCommand(child)) return layout
+  const holder = tabHolder(byId, id, sessionTabIds(layout, host))
+  return holder === null
+    ? layout
+    : arrangeFamily(layout, paneId(sessionRef(holder, host)), (state) => seeChild(state, id))
 }
 
 /**
  * The `paneId` of the parent tab whose family view running child `id` on
- * `host` was closed out of, or null: it has no tab of its own here, and the
- * tab that holds it (`tabHolder`) has it closed.
+ * `host` is put out of and can be opened into, or null: it has no tab of its
+ * own here, the tab that holds it (`tabHolder`) has it put away (`isPutAway`),
+ * and that tab draws a family view for it to be in.
  */
 export function closedChildTab<T extends FamilyMember>(
   layout: PaneLayout,
   sessions: readonly T[],
   host: string,
-  id: number
+  id: number,
+  scope: Omit<FamilyPressScope, 'capacityOf'>
 ): string | null {
   const tabbed = sessionTabIds(layout, host)
   if (tabbed.has(id)) return null
@@ -99,13 +123,14 @@ export function closedChildTab<T extends FamilyMember>(
   const holder = tabHolder(byId, id, tabbed)
   if (holder === null) return null
   const tab = paneId(sessionRef(holder, host))
-  return isPutAway(child, familyOf(layout, tab)) ? tab : null
+  return drawsFamily(scope, tab) && isPutAway(child, familyOf(layout, tab), scope.commandCards) ? tab : null
 }
 
 /**
  * The layout with session `id` on `host` closed out of no family view here:
  * Close tab, keep running on a child's own tab puts it back in its parent's
- * family view, whether or not it had been closed out of it before.
+ * family view, whether or not it had been closed out of it before. A command
+ * goes back to its card only where it had one, and to its chip otherwise.
  */
 export function reopenFamilyChild(layout: PaneLayout, host: string, id: number): PaneLayout {
   let next = layout
@@ -114,7 +139,7 @@ export function reopenFamilyChild(layout: PaneLayout, host: string, id: number):
     const at = findTab(layout, tab)
     const ref = at === null ? undefined : groupById(layout, at.group)?.tabs[at.index]
     if (ref === undefined || !isSessionOn(ref, host)) continue
-    next = arrangeFamily(next, tab, (each) => reopenChild(each, id))
+    next = arrangeFamily(next, tab, (each) => uncloseChild(each, id))
   }
   return next
 }
@@ -128,9 +153,10 @@ export function showFamilyChild<T extends FamilyMember>(
   tab: string,
   children: readonly T[],
   capacity: number | null,
-  id: number
+  id: number,
+  commandCards: boolean
 ): PaneLayout {
-  return arrangeFamily(layout, tab, (state) => showChild(state, children, capacity, id))
+  return arrangeFamily(layout, tab, (state) => showChild(state, children, capacity, id, commandCards))
 }
 
 /**
@@ -180,6 +206,13 @@ export interface FamilyPressScope {
    * for a pane that has not been measured. Left out, every pane has room.
    */
   roomOf?: FamilyRoomOf
+  /** Whether commands have cards without being opened (`AppSettings.showCommandsInParentTab`). */
+  commandCards: boolean
+}
+
+/** Whether the parent tab `tab` draws the family view: this device shows one and its pane has room. */
+export function drawsFamily(scope: Pick<FamilyPressScope, 'enabled' | 'roomOf'>, tab: string): boolean {
+  return scope.enabled && (scope.roomOf?.(tab) ?? true)
 }
 
 /**
@@ -195,8 +228,8 @@ export interface FamilyPressScope {
  * A child of a running parent that is on screen nowhere here is `peek`, the
  * layout unchanged, whether it is running or ended: its parent's tab is not open
  * here, or that tab's pane has no room for the family view, or this device does
- * not show children in their parent's tab. So is a running child the user
- * closed out of the family view: its peek's Open puts it back
+ * not show children in their parent's tab. So is a running child out of the
+ * family view, closed or a command never opened: its peek's Open puts it there
  * (`showClosedFamilyChild`). Anything else is `open`, which is the one press that gives a session a tab, and the
  * caller opens it as any running session not open here is.
  */
@@ -219,13 +252,12 @@ export function pressSessionRow<T extends FamilyMember>(
   const press: FamilyPress = { to: 'parent-tab', id: holder }
   const child = byId.get(id)
   if (
-    !scope.enabled ||
-    !(scope.roomOf?.(tab) ?? true) ||
-    (child !== undefined && isPutAway(child, familyOf(layout, tab)))
+    !drawsFamily(scope, tab) ||
+    (child !== undefined && isPutAway(child, familyOf(layout, tab), scope.commandCards))
   ) {
     return { layout, press: { to: 'peek', id } }
   }
   const family = familiesHere(layout, sessions, host).get(holder) ?? []
-  const shown = showFamilyChild(layout, tab, family, scope.capacityOf(tab), id)
+  const shown = showFamilyChild(layout, tab, family, scope.capacityOf(tab), id, scope.commandCards)
   return { layout: activateTab(shown, tab), press }
 }

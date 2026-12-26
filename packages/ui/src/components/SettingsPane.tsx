@@ -311,6 +311,8 @@ export interface SettingsPaneProps {
   /** Whether a parent's tab shows its running children beside its terminal. Kept on this device. */
   showChildrenInParentTab: boolean
   onShowChildrenInParentTabChange: (next: boolean) => void
+  showCommandsInParentTab: boolean
+  onShowCommandsInParentTabChange: (next: boolean) => void
   /** The agent CLI the launchers start on until another is picked (`defaultBackend`), kept on this device. */
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
@@ -496,6 +498,8 @@ export function SettingsPane({
   onAgentLimitsChange,
   showChildrenInParentTab,
   onShowChildrenInParentTabChange,
+  showCommandsInParentTab,
+  onShowCommandsInParentTabChange,
   defaultBackend,
   onDefaultBackendChange,
   notifyDefault,
@@ -659,6 +663,8 @@ export function SettingsPane({
           onRestoreChange={onRestoreWithoutAskingChange}
           inParentTab={showChildrenInParentTab}
           onInParentTabChange={onShowChildrenInParentTabChange}
+          commandsInParentTab={showCommandsInParentTab}
+          onCommandsInParentTabChange={onShowCommandsInParentTabChange}
           quit={quitSessions}
           onQuitChange={onQuitSessionsChange}
           onStopHost={onStopHost}
@@ -1987,6 +1993,8 @@ function SessionsGroup({
   onRestoreChange,
   inParentTab,
   onInParentTabChange,
+  commandsInParentTab,
+  onCommandsInParentTabChange,
   quit,
   onQuitChange,
   onStopHost,
@@ -2003,6 +2011,8 @@ function SessionsGroup({
   onRestoreChange: (next: boolean) => void
   inParentTab: boolean
   onInParentTabChange: (next: boolean) => void
+  commandsInParentTab: boolean
+  onCommandsInParentTabChange: (next: boolean) => void
   quit: QuitSessions
   onQuitChange: (next: QuitSessions) => void
   onStopHost: () => void
@@ -2062,6 +2072,16 @@ function SessionsGroup({
             on={inParentTab}
             onChange={onInParentTabChange}
             label={labelOf('showChildrenInParentTab')}
+          />
+        </span>
+      </Row>
+      <Row label={labelOf('showCommandsInParentTab')} hint={hintOf('showCommandsInParentTab')}>
+        <span data-settings-commands-in-parent-tab={String(commandsInParentTab)}>
+          <Switch
+            on={commandsInParentTab}
+            onChange={onCommandsInParentTabChange}
+            disabled={!inParentTab}
+            label={labelOf('showCommandsInParentTab')}
           />
         </span>
       </Row>

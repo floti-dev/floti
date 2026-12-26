@@ -122,6 +122,8 @@ export interface TreePressDeps {
   capacityOf: (tab: string) => number | null
   /** Whether the pane of parent tab `tab` has room for its family view; every pane has when left out. */
   roomOf?: FamilyRoomOf
+  /** Whether commands have cards without being opened (Settings > Sessions). */
+  commandCards: boolean
   /** The one way the panes change; a functional update, composed with any other in the same event. */
   commit: (op: (layout: PaneLayout) => PaneLayout) => void
 }
@@ -130,10 +132,12 @@ function pressScope(deps: Omit<TreePressDeps, 'commit'>): {
   enabled: boolean
   capacityOf: (tab: string) => number | null
   roomOf?: FamilyRoomOf
+  commandCards: boolean
 } {
   return {
     enabled: deps.enabled,
     capacityOf: deps.capacityOf,
+    commandCards: deps.commandCards,
     ...(deps.roomOf === undefined ? {} : { roomOf: deps.roomOf })
   }
 }

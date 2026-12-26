@@ -19,6 +19,7 @@ import {
   childPlace,
   closeGroup,
   closedChildTab,
+  closeFamilyPeek,
   crumbChips,
   closeTab,
   cycleTab,
@@ -32,6 +33,7 @@ import {
   groupById,
   hostOf,
   isChild,
+  isCommandChild,
   isLoopbackUrl,
   isSessionOn,
   isProjectPinned,
@@ -300,6 +302,7 @@ import {
   eachHostBridge,
   desktop,
   desktopTools,
+  hostSessionLastLines,
   hostSessionPeek,
   hostSessionTabs,
   hostState,
@@ -1424,6 +1427,10 @@ export function App(): JSX.Element {
   const showChildren =
     settings?.showChildrenInParentTab ??
     DEFAULT_SETTINGS.showChildrenInParentTab;
+  /** Whether commands have cards there too, without being opened. */
+  const commandCards =
+    settings?.showCommandsInParentTab ??
+    DEFAULT_SETTINGS.showCommandsInParentTab;
   /**
    * The default agent CLI of `host` (Settings > Sessions), which its
    * launchers start on until one is picked: each host keeps its own. A host
@@ -1469,9 +1476,17 @@ export function App(): JSX.Element {
               ),
             ]),
             roomOf,
+            commandCards,
           }
         : null,
-    [showChildren, sessions, listedHostIds, hostWork.byHost, roomOf],
+    [
+      showChildren,
+      sessions,
+      listedHostIds,
+      hostWork.byHost,
+      roomOf,
+      commandCards,
+    ],
   );
 
   /** The children each session tab here holds in its family view, by host and then the parent's row id. */
@@ -1488,7 +1503,7 @@ export function App(): JSX.Element {
   /** The running sessions this device has no tab for and no family view shows. */
   const notOpen = useMemo(
     () =>
-      notOpenHere(open, sessions, LOCAL_HOST_KEY, family?.roomOf ?? null),
+      notOpenHere(open, sessions, LOCAL_HOST_KEY, family),
     [open, sessions, family],
   );
   /**
@@ -2974,7 +2989,7 @@ export function App(): JSX.Element {
           family?.sessions.get(host) ?? [],
           id,
           host,
-          family?.roomOf ?? null,
+          family,
         ),
       ),
     [commit, open, family],
@@ -4062,6 +4077,7 @@ export function App(): JSX.Element {
     enabled: showChildren,
     capacityOf: familyCapacity,
     roomOf,
+    commandCards,
   };
   /** A host's plain terminals as rows of the tree, open here or not. */
   const terminalRowsOn = (host: string) =>
@@ -4281,9 +4297,10 @@ export function App(): JSX.Element {
         enabled: showChildren,
         capacityOf: familyCapacity,
         roomOf,
+        commandCards,
         commit,
       }),
-    [open, commit, showChildren, roomOf],
+    [open, commit, showChildren, roomOf, commandCards],
   );
 
   /** The sessions each host lists, which this window's places, peeks and notices are read against. */
@@ -4299,8 +4316,13 @@ export function App(): JSX.Element {
     [sessions, listedHostIds, hostWork.byHost],
   );
   const placeScope = useMemo(
-    () => ({ enabled: showChildren, roomOf, capacityOf: familyCapacity }),
-    [showChildren, roomOf],
+    () => ({
+      enabled: showChildren,
+      roomOf,
+      capacityOf: familyCapacity,
+      commandCards,
+    }),
+    [showChildren, roomOf, commandCards],
   );
 
   /**
@@ -4311,12 +4333,17 @@ export function App(): JSX.Element {
    */
   const peek = usePeek({
     watch: hostSessionPeek,
+    lastLines: hostSessionLastLines,
     stop: stopChild,
     openTab: (host, id) => {
       const child = sessionsByHost.get(host)?.find((each) => each.id === id);
       if (child !== undefined)
         commit((current) => openChildTab(current, host, child));
     },
+    closed: (host, id) =>
+      commit((current) =>
+        closeFamilyPeek(current, sessionsByHost.get(host) ?? [], host, id),
+      ),
     stateOf: (host, id) => {
       const there = sessionsByHost.get(host) ?? [];
       const child = there.find((each) => each.id === id);
@@ -4325,6 +4352,7 @@ export function App(): JSX.Element {
         : {
             place: childPlace(open, there, host, id, placeScope),
             running: child.status === "running",
+            command: isCommandChild(child),
           };
     },
   });
@@ -5063,8 +5091,8 @@ export function App(): JSX.Element {
 
   /**
    * The chips in the crumb of a session's tab: its children, when its pane has
-   * no room for the family view or this device shows none, and the running
-   * children closed out of the family view in any case. A chip opens the
+   * no room for the family view or this device shows none, and in any case the
+   * running children out of the family view and a failed command not looked at. A chip opens the
    * child's peek under itself.
    */
   const chipsOf = (ref: { id: number; host?: string }): CrumbChip[] => {
@@ -5202,8 +5230,8 @@ export function App(): JSX.Element {
     peek.target === null
       ? null
       : sessionAt({ id: peek.target.id, host: peek.target.host });
-  // The parent tab a peeked running child was closed out of, whose family view
-  // its Open puts it back in.
+  // The parent tab a peeked running child is put out of, whose family view its
+  // Open puts it in.
   const peekedClosedIn =
     peek.target === null
       ? null
@@ -5212,6 +5240,7 @@ export function App(): JSX.Element {
           sessionsByHost.get(peek.target.host) ?? [],
           peek.target.host,
           peek.target.id,
+          placeScope,
         );
   const peekGrid = peek.target?.grid ?? null;
   const childPeek =
@@ -5229,6 +5258,9 @@ export function App(): JSX.Element {
         )}
         ended={peekedChild.status !== "running"}
         screenSeen={peek.target.screenSeen}
+        lastLines={
+          isCommandChild(peekedChild) ? peek.target.lastLines : undefined
+        }
         screen={
           peekGrid === null
             ? null
@@ -5251,11 +5283,9 @@ export function App(): JSX.Element {
           peekedClosedIn === null
             ? undefined
             : () => {
-                const id = peek.target?.id;
-                if (id === undefined) return;
                 peek.store.close();
                 commit((current) =>
-                  showClosedFamilyChild(current, peekedClosedIn, id),
+                  showClosedFamilyChild(current, peekedClosedIn, peekedChild),
                 );
               }
         }
@@ -5855,6 +5885,10 @@ export function App(): JSX.Element {
         }
         onShowChildrenInParentTabChange={(showChildrenInParentTab) =>
           writeSettings({ showChildrenInParentTab })
+        }
+        showCommandsInParentTab={commandCards}
+        onShowCommandsInParentTabChange={(showCommandsInParentTab) =>
+          writeSettings({ showCommandsInParentTab })
         }
         restoreWithoutAsking={
           settings?.restoreWithoutAsking ?? DEFAULT_SETTINGS.restoreWithoutAsking
@@ -6515,6 +6549,7 @@ export function App(): JSX.Element {
                 own={there}
                 kids={kidsOf(ref)}
                 family={familyOf(open, paneId(ref))}
+                commandCards={commandCards}
                 now={now}
                 windowsBuild={info?.windowsBuild ?? null}
                 hostLost={hostAway(hostOf(ref)) ?? undefined}
@@ -6545,6 +6580,7 @@ export function App(): JSX.Element {
               own={session}
               kids={kidsOf(ref)}
               family={familyOf(open, paneId(ref))}
+              commandCards={commandCards}
               now={now}
               windowsBuild={info?.windowsBuild ?? null}
               hostGone={hostLink.lost !== null}

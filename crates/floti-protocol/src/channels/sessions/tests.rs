@@ -46,6 +46,7 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:remove", REQUEST, None),
     ("session:resize", REQUEST, Some(Capability::Terminal)),
     ("session:size", REQUEST, None),
+    ("session:lastLines", REQUEST, None),
     ("session:takeSize", REQUEST, Some(Capability::Terminal)),
     ("session:giveSize", REQUEST, Some(Capability::Terminal)),
     ("session:interrupt", REQUEST, Some(Capability::Terminal)),
@@ -615,6 +616,12 @@ fn session_requests_and_answers_round_trip_over_cbor() {
         CloseSessionResult { closed: false },
     );
     exchange::<SessionList>((), vec![record(1), command_child(2)]);
+    exchange::<SessionLastLines>(
+        SessionLastLinesRequest { host_session_id: 2 },
+        SessionLastLinesResult {
+            lines: vec!["1 failed".into(), String::new(), "exit 1".into()],
+        },
+    );
     exchange::<SessionEndings>(
         SessionEndingsRequest {
             ids: vec![1, 12, 14],

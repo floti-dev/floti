@@ -187,7 +187,7 @@ export function useNeedsYou<T extends ChildMember>(deps: UseNeedsYouDeps<T>): Ne
     () => needsYouToasts(hosts, layout, scope, closed),
     // `scope` is rebuilt each render by the caller and means the same until the layout or sessions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hosts, layout, scope.enabled, scope.roomOf, scope.capacityOf, closed]
+    [hosts, layout, scope.enabled, scope.roomOf, scope.capacityOf, scope.commandCards, closed]
   )
 
   useEffect(() => {

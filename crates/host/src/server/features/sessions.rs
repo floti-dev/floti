@@ -64,11 +64,12 @@ use floti_protocol::channels::sessions::{
     PtermShells, PtermStreamOpen, PtermTakeSize, PtermTerminal, RemovedSessions, SessionActivate,
     SessionActivityChanged, SessionActivityState, SessionClose, SessionConfirm,
     SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest, SessionConfirmed,
-    SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLaunch, SessionList,
-    SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove, SessionRename,
-    SessionResize, SessionRestorable, SessionRestore, SessionSetNotify, SessionSize,
-    SessionSizeResult, SessionStart, SessionStopBackground, SessionStreamOpen, SessionTakeSize,
-    SessionTerminal, SessionsOverview, SessionsOverviewChanged, TerminalFollow,
+    SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLastLines,
+    SessionLastLinesResult, SessionLaunch, SessionList, SessionNotTaken, SessionNotify,
+    SessionOpenBackground, SessionRemove, SessionRename, SessionResize, SessionRestorable,
+    SessionRestore, SessionSetNotify, SessionSize, SessionSizeResult, SessionStart,
+    SessionStopBackground, SessionStreamOpen, SessionTakeSize, SessionTerminal, SessionsOverview,
+    SessionsOverviewChanged, TerminalFollow,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -565,6 +566,13 @@ impl Feature for Sessions {
                 live.size(request.id).map(|size| SessionSizeResult {
                     cols: size.cols,
                     rows: size.rows,
+                })
+            })
+            .handle::<SessionLastLines>(|request| {
+                Ok(SessionLastLinesResult {
+                    lines: session_id(request.host_session_id)
+                        .map(|id| live.ledger().last_lines_of(id))
+                        .unwrap_or_default(),
                 })
             })
             .handle::<SessionFocus>(move |request| {

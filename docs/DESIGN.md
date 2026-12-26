@@ -1162,8 +1162,8 @@ screen. What agents read is written for them and is not held to this.
   its tabs to the pane that takes its room rather than closing them - a layout
   button that ended sessions would be a destructive control in disguise.
 
-  **A session's tab holds its children** (Settings > Sessions, "Show children in
-  their parent's tab", on by default and kept per device). When the pane has
+  **A session's tab holds its children** (Settings > Sessions, "Show agents in
+  the tab of the session that started them", on by default and kept per device). When the pane has
   room - the parent keeps 80 columns at its fixed 55%, and a child 60 columns
   by 8 rows, at the terminal's font, measured as the terminal measures, inside
   the gutters and hairlines the terminals sit in - the
@@ -1174,6 +1174,14 @@ screen. What agents read is written for them and is not held to this.
   without room shows the parent alone, filling the tab. The parent's terminal
   is never rebuilt by any of it, and it keeps 55% while any child is in the
   family, so it does not reflow as cards shrink and swap.
+
+  **A command has no card until it is opened.** A command a session runs
+  (`floti agent run`) is its chip in the crumb and its row in the tree from the
+  start, takes no room, and never resizes the parent; a parent with only
+  commands is drawn alone, filling the tab. Its peek's **Open** gives it a card,
+  and **Close** on that card puts it back to its chip. "Show commands beside
+  their session", under the setting above, off by default and disabled while
+  that one is off, gives commands cards as agents have.
 
   **A card is the child's terminal under a one-line header.** The terminal is
   on its own fixed ground (`terminal`, §6), padded 8px by 10px, and it is made
@@ -1262,8 +1270,11 @@ screen. What agents read is written for them and is not held to this.
   **A parent shown alone has its children in its crumb.** A pane that fails
   the room rule, or a device with the setting off, draws the parent's terminal
   alone, and the crumb holds each child, running or ended, as a chip at the end of the
-  row, before the status; a running child closed out of the family view has
-  its chip there whether the view is drawn or not: the child's state mark or,
+  row, before the status; a running child out of the family view, closed or a
+  command never opened, has its chip there whether the view is drawn or not, and
+  so has a command that failed, its glyph in `danger`, until its peek has been
+  opened and closed, the parent runs a later command, or the parent ends. A chip
+  is the child's state mark or,
   for a command, its terminal glyph, and its name in `text-meta` `fg-muted`,
   with nothing round them. Under the pointer it has `fill-faint` and `fg`, and
   `fill` while its peek is open; a child that
@@ -1291,11 +1302,12 @@ screen. What agents read is written for them and is not held to this.
   never stretched so the text stays sharp, in a box as high as those rows up to
   its cap (the larger of 150px and what fits in the window under the peek's
   other parts, at most 360px; 150px while there is no screen yet), with no
-  cursor; its last report on `fill-faint` at
+  cursor. A command peeked while it runs has the box at that cap from the
+  start, and keeps it when it ends, so Stop and Open never move as it prints. Then its last report on `fill-faint` at
   `rounded-field`, under a "Last report · done" label in `text-label`; and the foot: "Open it as a tab to type." in
-  `fg-subtle`, Stop in `danger` (it closes the peek and asks, as stopping any session does), and Open as tab as the main button. A running child closed out of its parent's family view also has **Open** after Open as tab, which is the main button while Open as tab is an ordinary one: it closes the peek and puts the child back in its card, and the foot reads "Open it to type." Open never gives a child a tab; only Open as tab does. A
+  `fg-subtle`, Stop in `danger` (it closes the peek and asks, as stopping any session does), and Open as tab as the main button. A running child out of its parent's family view, closed or a command never opened, also has **Open** after Open as tab, which is the main button while Open as tab is an ordinary one: it closes the peek and puts the child in its card, and the foot reads "Open it to type." Open never gives a child a tab; only Open as tab does, and there is no Open where the tab draws no family view. A
   child that has ended gets a peek too: its word says how it ended ("stopped", "ended", or "exited 0" for a command), its screen is
-  the last one this window received, with "Session ended. No output to show." in its place when it ended before any reached this window, and there is no Stop. The Permissions row says the mode in lower case ("ask first").
+  the last one this window received, with "Session ended. No output to show." in its place when it ended before any reached this window, and there is no Stop. A command in that case shows its last lines instead (its host keeps 40): plain mono text at 11px in `terminal-fg`, wrapped to the box and scrolled to the end, over "Session ended."; one that left none, or whose host is too old to give them, says there is no output. The Permissions row says the mode in lower case ("ask first").
 
   **A child that needs a person has a toast, and a window that connects to a
   host has While you were away, which lists the standing notices this device

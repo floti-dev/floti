@@ -126,7 +126,8 @@ impl HostLedger {
     }
 
     /// The last lines session `id` printed, kept when it ended as a command
-    /// child, so that its parent can be told them and read them later. Empty
+    /// child, so that its parent can be told them and read them later, and a
+    /// client can show them (`session:lastLines`). Empty
     /// for any other session, and for one the host no longer keeps.
     pub fn last_lines_of(&self, id: SessionId) -> Vec<String> {
         self.last_lines

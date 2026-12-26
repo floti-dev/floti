@@ -101,7 +101,9 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     },
     onAgentLimitsChange: vi.fn(),
     showChildrenInParentTab: s.showChildrenInParentTab,
+    showCommandsInParentTab: s.showCommandsInParentTab,
     onShowChildrenInParentTabChange: vi.fn(),
+    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',
@@ -283,6 +285,22 @@ describe('SettingsPane - Sessions: children in their parent’s tab', () => {
     expect(offTick.getAttribute('aria-checked')).toBe('false')
     await userEvent.click(offTick)
     expect(off.onShowChildrenInParentTabChange).toHaveBeenCalledWith(true)
+  })
+
+  it('has the commands’ own switch, off by default, and disabled while the first is off', async () => {
+    const name = 'Show commands beside their session'
+    const props = renderPane({ section: 'sessions' })
+    const tick = screen.getByRole('switch', { name })
+    expect(tick.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(tick)
+    expect(props.onShowCommandsInParentTabChange).toHaveBeenCalledWith(true)
+    cleanup()
+
+    const off = renderPane({ section: 'sessions', showChildrenInParentTab: false })
+    const offTick = screen.getByRole<HTMLButtonElement>('switch', { name })
+    expect(offTick.disabled).toBe(true)
+    await userEvent.click(offTick)
+    expect(off.onShowCommandsInParentTabChange).not.toHaveBeenCalled()
   })
 })
 

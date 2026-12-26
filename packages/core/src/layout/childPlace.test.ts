@@ -11,7 +11,7 @@ import {
   type ChildMember,
   type PlaceScope
 } from './childPlace'
-import { closeFamilyChild, shrinkFamilyChild } from './familyView'
+import { closeFamilyChild, closeFamilyPeek, showClosedFamilyChild, shrinkFamilyChild } from './familyView'
 import {
   fromSaved,
   openTab,
@@ -41,6 +41,7 @@ const scope = (over: Partial<PlaceScope> = {}): PlaceScope => ({
   enabled: true,
   roomOf: () => true,
   capacityOf: () => 2,
+  commandCards: false,
   ...over
 })
 
@@ -149,13 +150,12 @@ describe('the chips a parent’s crumb holds', () => {
     expect(chips.map((chip) => [chip.child.id, chip.mark.glyph])).toEqual([[2, 'command']])
   })
 
-  it('S26: shows an agent’s dot and a running command’s glyph in its own tone, and no chip for a command that exited, whatever its code', () => {
+  it('S26: shows an agent’s dot and a running command’s glyph in its own tone, and no chip for a command that exited 0', () => {
     const family = [
       session(1),
       session(2, 1),
       session(3, 1, { command: 'pnpm dev' }),
-      session(4, 1, { command: 'pnpm lint', status: 'exited', exitCode: 0, kept: true }),
-      session(5, 1, { command: 'pnpm test', status: 'exited', exitCode: 1 })
+      session(4, 1, { command: 'pnpm lint', status: 'exited', exitCode: 0, kept: true })
     ]
     const chips = crumbChips(layout(), family, LOCAL_HOST_KEY, 1, scope({ roomOf: () => false }), () => 'busy')
     expect(chips.map((chip) => [chip.child.id, chip.mark])).toEqual([
@@ -166,7 +166,7 @@ describe('the chips a parent’s crumb holds', () => {
 
   it('follows the arrangement’s order', () => {
     const shown = layout()
-    const arranged = { ...shown, families: { [paneId(sessionRef(1))]: { order: [4, 2], shrunk: [], closed: [], screens: [] } } }
+    const arranged = { ...shown, families: { [paneId(sessionRef(1))]: { order: [4, 2], shrunk: [], closed: [], opened: [], seen: [], screens: [] } } }
     const chips = crumbChips(arranged, FAMILY, LOCAL_HOST_KEY, 1, scope({ roomOf: () => false }), stateOf)
     expect(chips.map((chip) => chip.child.id)).toEqual([4, 2, 3, 5])
   })
@@ -279,5 +279,55 @@ describe('a running child closed out of its parent’s family view', () => {
     const done = FAMILY.map((child) => (child.id === 3 ? { ...child, status: 'exited', kept: true } : child))
     expect(childPlace(closed(), done, LOCAL_HOST_KEY, 3, scope())).toBe('nowhere')
     expect(crumbChips(closed(), done, LOCAL_HOST_KEY, 1, scope(), dots)).toEqual([])
+  })
+})
+
+describe('a command a session runs', () => {
+  const parent = paneId(sessionRef(1))
+  const command = (id: number, extra: Partial<ChildMember> = {}): ChildMember =>
+    session(id, 1, { command: 'pnpm test', ...extra })
+  const failed = (id: number, extra: Partial<ChildMember> = {}): ChildMember =>
+    command(id, { status: 'exited', exitCode: 1, ...extra })
+  const chips = (sessions: ChildMember[], at = layout(), over: Partial<PlaceScope> = {}): unknown[] =>
+    crumbChips(at, sessions, LOCAL_HOST_KEY, 1, scope(over), () => 'idle').map(({ child, mark }) => [child.id, mark.state])
+
+  it('is a chip beside the agents’ cards, a card once opened, and a card with the setting on', () => {
+    const family = [session(1), session(2, 1), command(3), session(4, 1)]
+    const at = (now: PaneLayout, over: Partial<PlaceScope> = {}): unknown[] => {
+      const places = childPlaces(now, family, LOCAL_HOST_KEY, scope({ capacityOf: () => 3, ...over }))
+      return [2, 3, 4].map((id) => places.get(id))
+    }
+    expect(at(layout())).toEqual(['card', 'chip', 'card'])
+    expect(chips(family)).toEqual([[3, 'running']])
+    expect(at(showClosedFamilyChild(layout(), parent, command(3)))).toEqual(['card', 'card', 'card'])
+    expect(at(layout(), { commandCards: true })).toEqual(['card', 'card', 'card'])
+  })
+
+  it('keeps its chip after it failed, in the failed tone, with the setting on or off, and opens nothing', () => {
+    const family = [session(1), session(2, 1), failed(3)]
+    for (const commandCards of [false, true]) {
+      expect(chips(family, layout(), { commandCards })).toEqual([[3, 'failed']])
+      expect(childPlace(layout(), family, LOCAL_HOST_KEY, 3, scope({ commandCards }))).toBe('chip')
+    }
+  })
+
+  it('has no chip once it exited 0 or was stopped', () => {
+    expect(chips([session(1), failed(3, { exitCode: 0 })])).toEqual([])
+    expect(chips([session(1), failed(3, { stopped: true })])).toEqual([])
+  })
+
+  it('loses a failed chip once its peek has closed, its parent runs a later command, or the parent ends', () => {
+    const family = [session(1), failed(3)]
+    expect(chips(family, closeFamilyPeek(layout(), family, LOCAL_HOST_KEY, 3))).toEqual([])
+    expect(chips([...family, command(4)])).toEqual([[4, 'running']])
+    expect(chips([...family, failed(4)])).toEqual([[4, 'failed']])
+    expect(chips([...family, failed(4, { exitCode: 0 })])).toEqual([])
+    expect(chips([...family, session(4, 1)], layout(), { roomOf: () => false })).toEqual([[3, 'failed'], [4, 'idle']])
+    expect(chips([{ ...session(1), status: 'exited' }, failed(3)])).toEqual([])
+  })
+
+  it('keeps a failed chip when it is another session that runs a later command', () => {
+    const family = [session(1), session(2, 1), failed(3), session(4, 2, { command: 'pnpm lint' })]
+    expect(chips(family)).toEqual([[3, 'failed'], [4, 'running']])
   })
 })

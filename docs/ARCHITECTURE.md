@@ -552,15 +552,19 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   kept per device: `paneLayout` stays in `desktop.db` and never reaches the host.
   A window gives a tab only to a session its saved layout names or that it
   opened. A running child of a session it has a tab for is shown inside that
-  tab while "Show children in their parent's tab" is on and the pane has room
+  tab while "Show agents in the tab of the session that started them" is on and the pane has room
   (`familyRoom`), and counts as open here, so the window's connection carries
   its terminal (`shownSessionIds`) along with those of the sessions that have
   a tab. A running child's pane there can be closed without ending it: it
   keeps running, is not open here (its terminal is not carried), and is shown
   as a child with no room is, by its chip in the parent's crumb and its row in
   the tree, whose peek's Open puts it back where it was (its Open as tab gives
-  it a tab; Open never does). Which children are shown, shrunk, closed or
-  opened as tabs is this device's `paneLayout` (`families`) and never reaches
+  it a tab; Open never does). A command a session runs is put away like that
+  from its start, so starting one never resizes the parent: it has a card only
+  once its peek's Open gave it one here, or while "Show commands beside their
+  session" is on (off by default). `isOut` in `core/layout/familyState.ts` is
+  the one rule every reader asks. Which children are shown, shrunk, closed,
+  opened or given tabs is this device's `paneLayout` (`families`) and never reaches
   the host. Every other running session is in the sessions pane as not open
   here, with Open (a tab whose screen comes through the host's attach, never a
   second restore path) and End. A child with nowhere on screen here, running
@@ -569,11 +573,15 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   (`session:data` opened with `watch`), which takes no keys and no size, so a
   peek never types into the child or resizes it; it is drawn at the grid the
   host reports (`session:size`); its Open as tab is the attach above and
-  closes the peek. Closing a running session's tab asks first, naming its
+  closes the peek. A command that ended with none of its screen sent to the
+  window has its last lines there, read once from the host
+  (`session:lastLines`, protocol 4.24), which keeps the last 40 in memory for
+  its parent. A client reads them; no agent tool does. Closing a running session's tab asks first, naming its
   host, which the window names, and the children that end with it and any
   started to outlive it; its button counts what it ends (End 4 sessions).
   Close tab, keep running in the tab's menu ends nothing, and puts a child
-  back in its parent's family view.
+  back in its parent's family view, or a command that had no card there back
+  to its chip.
 - A session that has exited, by itself or stopped, has no row in the
   Sessions tree on any device, a kept child and a command child included
   (`inSessionTree` in `core/layout/family.ts`). One whose tab is in front of a
@@ -592,7 +600,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   History has its own rule (`historyTitle`).
 - A child that has exited, by itself or stopped, kept or not, leaves its
   parent's family view and the parent's crumb at once (`inFamilyTree`), and
-  its parent still hears how it ended. A lost child stays there as a header
+  its parent still hears how it ended. A command that failed (it exited with a
+  code other than 0 and nobody stopped it) keeps its chip in the crumb until
+  its peek was opened and closed on this device (`seen` in `families`), the
+  same parent starts a later command, or the parent ends
+  (`crumbFamiliesHere`). A lost child stays there as a header
   with no Close. When a parent ends, a running child started to outlive it
   stays as a top-level row naming it.
 

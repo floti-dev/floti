@@ -45,6 +45,10 @@ const FROM_MEMORY: &[(&str, &str)] = &[
     ),
     ("session:size", "the running session's size, kept in memory"),
     (
+        "session:lastLines",
+        "what an ended command last printed, kept in memory",
+    ),
+    (
         "session:focus",
         "what a client has on screen, kept in memory",
     ),

@@ -12,7 +12,7 @@ import {
   type ChildMember,
   type CloseParentPlan,
   type FamilyMember,
-  type FamilyRoomOf,
+  type FamilyShown,
   type PaneLayout,
   type PaneRef,
   type SessionRecord,
@@ -89,16 +89,14 @@ export function keepRemoteTab(ref: PaneRef, view: RemoteTabsView): boolean | und
  * this device shows them and null while it does not. Memoised by the caller:
  * a new object is a new question about who is open here.
  */
-export interface FamilyScope {
+export interface FamilyScope extends FamilyShown {
   /** The sessions each host lists, running or ended, children among them. */
   sessions: ReadonlyMap<string, readonly FamilyMember[]>
-  /** Whether a parent tab's pane has room for its family view (`FamilyRoomOf`). */
-  roomOf: FamilyRoomOf
 }
 
 /** The ids of `host`'s sessions this window shows, in order, as one string a memo can compare. */
 const shownIds = (layout: PaneLayout, host: string, family: FamilyScope | null): string =>
-  shownSessionIds(layout, family?.sessions.get(host) ?? [], host, family?.roomOf ?? null).join(',')
+  shownSessionIds(layout, family?.sessions.get(host) ?? [], host, family).join(',')
 
 /** Tells one host's connection which of its sessions are shown in this window. */
 export type ShowSessionTabs = (ids: readonly number[], host: string) => void

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 23 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 24 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -4241,6 +4241,14 @@ export type SessionGiveSizeRequest = { hostSessionId: number, };
 
 export type SessionInterruptRequest = { hostSessionId: number, };
 
+export type SessionLastLinesRequest = { hostSessionId: number, };
+
+export type SessionLastLinesResult = { 
+/**
+ * Plain text, the oldest first, at most 40.
+ */
+lines: Array<string>, };
+
 /**
  * A session's [`NotifyLevel`], and what it would have by default. Added in
  * 4.21.
@@ -5621,6 +5629,7 @@ export interface RequestChannels {
   "session:focus": { request: SessionFocusRequest; response: null; capability: null };
   "session:giveSize": { request: SessionGiveSizeRequest; response: null; capability: "terminal" };
   "session:interrupt": { request: SessionInterruptRequest; response: InterruptedSession; capability: "terminal" };
+  "session:lastLines": { request: SessionLastLinesRequest; response: SessionLastLinesResult; capability: null };
   "session:launch": { request: LaunchSessionRequest; response: LaunchedSession; capability: null };
   "session:list": { request: null; response: Array<SessionRecord>; capability: null };
   "session:notTaken": { request: NotTakenRequest; response: Array<WorkspacePart>; capability: null };
@@ -5850,6 +5859,7 @@ export const CHANNELS = [
   { name: "session:focus", kind: "request", capability: null },
   { name: "session:giveSize", kind: "request", capability: "terminal" },
   { name: "session:interrupt", kind: "request", capability: "terminal" },
+  { name: "session:lastLines", kind: "request", capability: null },
   { name: "session:launch", kind: "request", capability: null },
   { name: "session:list", kind: "request", capability: null },
   { name: "session:messages", kind: "event", capability: null },

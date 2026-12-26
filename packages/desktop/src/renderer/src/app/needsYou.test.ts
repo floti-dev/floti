@@ -57,6 +57,7 @@ const scope = (over: Partial<PlaceScope> = {}): PlaceScope => ({
   enabled: true,
   roomOf: () => true,
   capacityOf: () => 2,
+  commandCards: false,
   ...over
 })
 
