@@ -61,6 +61,8 @@ mod session_records;
 mod sessions;
 #[path = "it/settings.rs"]
 mod settings;
+#[path = "it/shares.rs"]
+mod shares;
 #[path = "it/templates.rs"]
 mod templates;
 #[path = "it/typing_paths.rs"]

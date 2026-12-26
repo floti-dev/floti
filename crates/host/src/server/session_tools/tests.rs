@@ -22,6 +22,9 @@ struct World {
     notified: Mutex<Vec<(u64, String, bool)>>,
     /// Why a notification is not sent, if it is not.
     unsent: Mutex<Option<Unsent>>,
+    /// What each share comes to, and every one asked for.
+    becomes: Mutex<ShareLink>,
+    shared: Mutex<Vec<(u64, u16, bool)>>,
 }
 
 impl World {
@@ -33,6 +36,8 @@ impl World {
             sent: Mutex::new(Vec::new()),
             notified: Mutex::new(Vec::new()),
             unsent: Mutex::new(None),
+            becomes: Mutex::new(ShareLink::Off),
+            shared: Mutex::new(Vec::new()),
         }
     }
 }
@@ -135,6 +140,12 @@ impl SessionsWorld for World {
         }
         lock(&self.notified).push((sender, text, asked));
         Ok(())
+    }
+
+    fn share(&self, sender: u64, port: u16, on: bool) -> ShareFuture<'_> {
+        lock(&self.shared).push((sender, port, on));
+        let became = lock(&self.becomes).clone();
+        Box::pin(async move { became })
     }
 
     fn holds(&self, _sender: u64, _shell: bool) -> bool {
@@ -397,14 +408,22 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
     // command; looking asks as it always has.
     assert_eq!(
         tools.allowed_tools(),
-        [SESSION_TITLE, SESSIONS_SEND, NOTIFY_USER]
+        [
+            SESSION_TITLE,
+            SESSIONS_SEND,
+            NOTIFY_USER,
+            SHARE_LINK,
+            SHARE_STOP
+        ]
     );
     assert_eq!(
         tools.allowed_commands(),
         [
             "floti session title",
             "floti session send",
-            "floti session notify"
+            "floti session notify",
+            "floti session share",
+            "floti session unshare"
         ]
     );
 }
@@ -577,6 +596,83 @@ async fn session_title_refuses_a_title_it_cannot_keep_and_a_token_with_no_sessio
     assert!(failed, "{text}");
     assert_eq!(text, NO_LIVE_SESSION);
     assert!(lock(&world.titles).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what_to_do() {
+    let tools = SessionTools::new();
+    let world = Arc::new(World::new(true));
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    let known = |phase| ShareLink::Known(phase, None);
+    let shared = ShareLink::Known(SharePhase::Shared, Some("https://a:5173".into()));
+    for (tool, became, failed, says) in [
+        (
+            SHARE_LINK,
+            shared.clone(),
+            false,
+            "https://a:5173 opens port 5173",
+        ),
+        (
+            SHARE_LINK,
+            ShareLink::Off,
+            true,
+            "only the user can turn it on",
+        ),
+        (
+            SHARE_LINK,
+            ShareLink::Problem("No.".into()),
+            true,
+            "now. No.",
+        ),
+        (
+            SHARE_LINK,
+            ShareLink::Refused("Never.".into()),
+            true,
+            "Never.",
+        ),
+        (
+            SHARE_LINK,
+            known(SharePhase::Refused),
+            true,
+            "its allowed hosts",
+        ),
+        (
+            SHARE_LINK,
+            known(SharePhase::Debugger),
+            true,
+            "never shared",
+        ),
+        (
+            SHARE_LINK,
+            known(SharePhase::Starting),
+            true,
+            "Ask again once",
+        ),
+        (
+            SHARE_STOP,
+            known(SharePhase::Stopped),
+            false,
+            "is not shared.",
+        ),
+        (SHARE_STOP, ShareLink::Off, false, "is not shared."),
+        (SHARE_STOP, shared, true, "still shared"),
+    ] {
+        *lock(&world.becomes) = became;
+        // A session named in an argument is not read.
+        let (is_error, text) =
+            ask(&tools, Some(7), tool, json!({ "port": 5173, "session": 9 })).await;
+        assert!(is_error == failed && text.contains(says), "{tool}: {text}");
+        let asked = lock(&world.shared).pop();
+        assert_eq!(asked, Some((7, 5173, tool == SHARE_LINK)));
+    }
+    lock(&world.shared).clear();
+    for arguments in [json!({}), json!({ "port": 0 }), json!({ "port": 70000 })] {
+        let (failed, text) = ask(&tools, Some(7), SHARE_LINK, arguments).await;
+        assert!(failed && text.contains("Give the port in port"), "{text}");
+    }
+    let (failed, text) = ask(&tools, None, SHARE_LINK, json!({ "port": 1 })).await;
+    assert!(failed && text == NO_LIVE_SESSION, "{text}");
+    assert!(lock(&world.shared).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

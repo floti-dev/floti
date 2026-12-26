@@ -346,6 +346,7 @@ fn start_host(dirs: &TestDirs, endpoint: &Endpoint) -> RunningHost {
             wsl: None,
             config_read_only: false,
             updates: None,
+            tailscale: Default::default(),
         },
     })
 }

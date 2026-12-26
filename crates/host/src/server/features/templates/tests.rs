@@ -110,6 +110,7 @@ impl World {
                 wsl: None,
                 config_read_only,
                 updates: None,
+                tailscale: Default::default(),
             },
         )
         .unwrap();

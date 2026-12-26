@@ -259,8 +259,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (Codex's server) is said as such and names none of them. No tool takes the
   caller's id: the caller is its token. A hosted session's number (its Floti
   tab) is what `sessions_send` takes as the recipient.
-- `floti-sessions` is awareness, the caller's own title, peer messages and
-  notifications to the user: it
+- `floti-sessions` is awareness, the caller's own title, peer messages,
+  notifications to the user and links to the caller's own servers: it
   waits on no session, reads none, stops or interrupts none, and returns no
   part of any session's conversation. One write is `session_title`, which titles the
   caller's own row (resolved from its token, never from an argument) with one
@@ -319,6 +319,17 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`mcp__floti-sessions__notify_user`, `Bash(floti session notify:*)`).
   [ARCHITECTURE.md](ARCHITECTURE.md#notifications-sent-to-a-phone) says what
   becomes of it.
+- `share_link` (`floti session share <port>`) makes a link to a server the
+  caller's family runs, or answers the one there is, and `share_stop`
+  (`floti session unshare <port>`) ends it. The family is the session at the top
+  and every one under it; a port of any other session is refused as one nothing
+  listens on. A server that is no page is shared too, a debugger's never. While
+  the user's **Share web pages** is off both say so and where it is turned on,
+  which no tool can do. When there is no link the answer says why and what to
+  change. Each is allowed at launch by rules of its own
+  (`mcp__floti-sessions__share_link`, `Bash(floti session share:*)`, and the
+  same for the stop).
+  [ARCHITECTURE.md](ARCHITECTURE.md#sharing-web-pages) says how it is done.
 
 ## floti-agents
 

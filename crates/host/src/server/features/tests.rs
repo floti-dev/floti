@@ -118,6 +118,7 @@ async fn only_answers_from_memory_are_served_on_a_connections_task() {
             wsl: None,
             config_read_only: false,
             updates: None,
+            tailscale: Default::default(),
         },
     )
     .unwrap();

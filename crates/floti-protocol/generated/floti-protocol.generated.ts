@@ -2459,7 +2459,13 @@ notifyDefault: NotifyLevel,
  * last used on a computer (`client:used`). A host before protocol 4.21
  * sends none.
  */
-notifyFromComputer: boolean, };
+notifyFromComputer: boolean, 
+/**
+ * Whether the web pages sessions serve get an address on the user's
+ * tailnet (`shares:state`). A host before protocol 4.27 sends none, which
+ * reads as off.
+ */
+sharePages: boolean, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2469,7 +2475,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -4663,9 +4669,74 @@ export type SettingsLayerKind = "user" | "project" | "local";
 export type SetupStatus = { backends: { [key in BackendId]?: BackendStatus }, };
 
 /**
+ * One thing the host shares, or could.
+ */
+export type Share = { source: ShareSource, scope: ShareScope, phase: SharePhase, 
+/**
+ * Where it opens, while it is shared; null otherwise.
+ */
+address: string | null, 
+/**
+ * Who asked for it, or null when it was shared by itself, or not at all.
+ */
+askedBy: ShareAsker | null, };
+
+/**
+ * Who asked for a share.
+ */
+export type ShareAsker = "user" | "agent";
+
+/**
+ * How far a share is.
+ */
+export type SharePhase = "private" | "stopped" | "debugger" | "refused" | "starting" | "shared" | "failed";
+
+/**
+ * Who can open a share.
+ */
+export type ShareScope = "tailnet";
+
+/**
+ * What is shared.
+ */
+export type ShareSource = { "kind": "sessionPort", 
+/**
+ * The session's row id.
+ */
+session: number, port: number, };
+
+/**
  * A name carried by more than one source, each under its own invocation.
  */
 export type SharedName = { name: string, invocations: Array<string>, };
+
+export type SharesAskRequest = { 
+/**
+ * The session's row id.
+ */
+session: number, port: number, 
+/**
+ * Whether to share it, or to stop.
+ */
+share: boolean, };
+
+/**
+ * What a host shares, and whether it can.
+ */
+export type SharesState = { 
+/**
+ * Whether the setting is on.
+ */
+on: boolean, 
+/**
+ * Why the host can share nothing, as one sentence, or null.
+ */
+problem: string | null, 
+/**
+ * Each server it shares or could, by source. Empty with the setting off
+ * or a problem.
+ */
+shares: Array<Share>, };
 
 /**
  * A shipped agent, as the host would write it.
@@ -5686,6 +5757,7 @@ export interface RequestChannels {
   "setup:complete": { request: null; response: HostSettings; capability: null };
   "setup:locateBackend": { request: LocateBackendRequest; response: BackendStatus; capability: null };
   "setup:status": { request: null; response: SetupStatus; capability: null };
+  "shares:ask": { request: SharesAskRequest; response: null; capability: null };
   "template:create": { request: CreateTemplateRequest; response: TemplateWriteResult; capability: null };
   "template:delete": { request: TemplateRef; response: TemplateDeleteResult; capability: null };
   "template:detail": { request: TemplateRef; response: TemplateDetail; capability: null };
@@ -5740,6 +5812,7 @@ export interface EventChannels {
   "sessions:overview": { event: SessionsOverview; snapshot: SessionsOverview; capability: null };
   "sessions:resources": { event: Array<SessionResources>; snapshot: Array<SessionResources>; capability: null };
   "settings:changed": { event: HostSettings; snapshot: HostSettings; capability: null };
+  "shares:state": { event: SharesState; snapshot: SharesState; capability: null };
   "update:state": { event: UpdateState; snapshot: UpdateState; capability: null };
   "usage:changed": { event: Array<UsageSnapshot>; snapshot: Array<UsageSnapshot>; capability: null };
 }
@@ -5922,6 +5995,8 @@ export const CHANNELS = [
   { name: "setup:complete", kind: "request", capability: null },
   { name: "setup:locateBackend", kind: "request", capability: null },
   { name: "setup:status", kind: "request", capability: null },
+  { name: "shares:ask", kind: "request", capability: null },
+  { name: "shares:state", kind: "event", capability: null },
   { name: "template:create", kind: "request", capability: null },
   { name: "template:delete", kind: "request", capability: null },
   { name: "template:detail", kind: "request", capability: null },

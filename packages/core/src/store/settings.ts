@@ -645,6 +645,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
   updateCheck: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
 
   reachAnywhere: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+  sharePages: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   reachSshPort: boundedInteger(REACH_SSH_PORT),
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),

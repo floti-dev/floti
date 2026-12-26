@@ -1195,6 +1195,11 @@ about the user's own `gh`: Floti no longer runs it.
   address is published, no port is mapped on the router, and nothing is
   measured for anybody but the host itself
   ([SECURITY.md](SECURITY.md#reaching-a-computer-from-anywhere)).
+- **Tailscale** is run only by a host whose `sharePages` setting is on, which
+  it is not until the user turns it on: `tailscale status` and `serve`, on the
+  user's own installation and account. It is Tailscale that then gets a
+  certificate for the computer's name, which puts that name in public records
+  ([SECURITY.md](SECURITY.md#sharing-web-pages)).
 - **The push relay** (`pushRelay`, `https://push.floti.dev` unless the user
   names another) is contacted only while a phone has notifications on, once for
   each message and again, at most twice, where one could not be handed over. It
@@ -1240,7 +1245,11 @@ about the user's own `gh`: Floti no longer runs it.
   other computers can send to, so that your phone can connect directly: it leads
   to this computer's own SSH server, only for a phone that has the address the
   host gave it, and to the host itself, only for a phone you added with a code
-  the host showed.
+  the host showed. With Share web pages on, which it is not until you turn it
+  on, the Tailscale on that computer opens the web pages your sessions serve
+  there, and any other server of theirs that you or an agent shares, to
+  everyone on your tailnet, and the computer's name becomes public in
+  certificate records.
   A Claude session the host runs can drive the browser pane - open a page,
   read it, screenshot it, click, type and evaluate - and can ask what the
   other Claude Code sessions on this machine are doing, and can start and

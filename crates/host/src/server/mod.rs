@@ -110,6 +110,7 @@ use agent_tools::HostAgentTools;
 use connection::{Admission, AtDoor, Came, ConnectionContext};
 use desktop_tools::HostDesktopWorld;
 use features::Features;
+pub use features::{TailscaleAt, TailscaleProgram};
 use hosted::Hosted;
 pub use hosted::Occupancy;
 use session_tools::HostWorld;
@@ -357,6 +358,9 @@ pub struct HostRun {
     /// a host that runs any other floti, or whose config folder is another
     /// host's: it never looks, and tells its clients why.
     pub updates: Option<PathBuf>,
+    /// The Tailscale it shares sessions' web pages with while
+    /// `sharePages` is on.
+    pub tailscale: TailscaleAt,
 }
 
 impl HostRun {
@@ -381,6 +385,7 @@ impl HostRun {
             keeper: exe,
             wsl: wsl::Native.program(env),
             config_read_only,
+            tailscale: TailscaleAt::from_env(env),
         }
     }
 }
@@ -398,6 +403,7 @@ impl Default for HostRun {
             wsl: None,
             config_read_only: false,
             updates: None,
+            tailscale: TailscaleAt::Nowhere,
         }
     }
 }
@@ -784,6 +790,7 @@ impl Host {
         }
         // Its phones have been told by now, over the protocol, why it goes.
         features.route().stop().await;
+        features.shares().stop().await;
         drop(features);
         drop(hosted);
         // Connections close on the shutdown, and the history and activity
@@ -883,6 +890,7 @@ fn start_agent_tools(
         hosted: Arc::downgrade(hosted),
         activity: features.activity().clone(),
         resources: features.resources().clone(),
+        shares: features.shares().clone(),
     }));
     let listening = Arc::downgrade(&tools);
     tools.open_through(Arc::new(HostDesktopWorld {

@@ -5928,6 +5928,11 @@
           "description": "Whether the host tells a session what other sessions are doing.",
           "type": "boolean"
         },
+        "sharePages": {
+          "default": false,
+          "description": "Whether the web pages sessions serve get an address on the user's\ntailnet (`shares:state`). A host before protocol 4.27 sends none, which\nreads as off.",
+          "type": "boolean"
+        },
         "terminalShell": {
           "description": "The program plain terminals open with, or null to detect one.",
           "type": [
@@ -6120,6 +6125,12 @@
           ]
         },
         "sessionMcp": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sharePages": {
           "type": [
             "boolean",
             "null"
@@ -11943,6 +11954,141 @@
       ],
       "type": "object"
     },
+    "Share": {
+      "description": "One thing the host shares, or could.",
+      "properties": {
+        "address": {
+          "description": "Where it opens, while it is shared; null otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "askedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShareAsker"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who asked for it, or null when it was shared by itself, or not at all."
+        },
+        "phase": {
+          "$ref": "#/$defs/SharePhase"
+        },
+        "scope": {
+          "$ref": "#/$defs/ShareScope"
+        },
+        "source": {
+          "$ref": "#/$defs/ShareSource"
+        }
+      },
+      "required": [
+        "source",
+        "scope",
+        "phase"
+      ],
+      "type": "object"
+    },
+    "ShareAsker": {
+      "description": "Who asked for a share.",
+      "oneOf": [
+        {
+          "const": "user",
+          "description": "The user, from a client.",
+          "type": "string"
+        },
+        {
+          "const": "agent",
+          "description": "An agent, by its tool.",
+          "type": "string"
+        }
+      ]
+    },
+    "SharePhase": {
+      "description": "How far a share is.",
+      "oneOf": [
+        {
+          "const": "private",
+          "description": "It answers with no web page, so it is not shared unless asked for.",
+          "type": "string"
+        },
+        {
+          "const": "stopped",
+          "description": "It is a page the user or an agent stopped sharing.",
+          "type": "string"
+        },
+        {
+          "const": "debugger",
+          "description": "It is a debugger's, and never shared: whoever reaches one runs code as\nthe user.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "It is a server that refuses to be opened under this computer's name.",
+          "type": "string"
+        },
+        {
+          "const": "starting",
+          "description": "It is being shared.",
+          "type": "string"
+        },
+        {
+          "const": "shared",
+          "description": "It opens at its address.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It could not be shared; the host tries again.",
+          "type": "string"
+        }
+      ]
+    },
+    "ShareScope": {
+      "description": "Who can open a share.",
+      "oneOf": [
+        {
+          "const": "tailnet",
+          "description": "Every device on the user's tailnet that the tailnet's rules let.",
+          "type": "string"
+        }
+      ]
+    },
+    "ShareSource": {
+      "description": "What is shared.",
+      "oneOf": [
+        {
+          "description": "A port a running session's own process tree listens on.",
+          "properties": {
+            "kind": {
+              "const": "sessionPort",
+              "type": "string"
+            },
+            "port": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "session": {
+              "description": "The session's row id.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "port"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SharedName": {
       "description": "A name carried by more than one source, each under its own invocation.",
       "properties": {
@@ -11959,6 +12105,60 @@
       "required": [
         "name",
         "invocations"
+      ],
+      "type": "object"
+    },
+    "SharesAskRequest": {
+      "properties": {
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "description": "The session's row id.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "share": {
+          "description": "Whether to share it, or to stop.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session",
+        "port",
+        "share"
+      ],
+      "type": "object"
+    },
+    "SharesState": {
+      "description": "What a host shares, and whether it can.",
+      "properties": {
+        "on": {
+          "description": "Whether the setting is on.",
+          "type": "boolean"
+        },
+        "problem": {
+          "description": "Why the host can share nothing, as one sentence, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shares": {
+          "description": "Each server it shares or could, by source. Empty with the setting off\nor a problem.",
+          "items": {
+            "$ref": "#/$defs/Share"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "on",
+        "shares"
       ],
       "type": "object"
     },
@@ -15925,6 +16125,28 @@
       },
       "response": {
         "$ref": "#/$defs/SetupStatus"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "shares:ask",
+      "request": {
+        "$ref": "#/$defs/SharesAskRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/SharesState"
+      },
+      "kind": "event",
+      "name": "shares:state",
+      "snapshot": {
+        "$ref": "#/$defs/SharesState"
       }
     },
     {

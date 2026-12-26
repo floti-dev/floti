@@ -289,6 +289,42 @@ together. The agent tools listener's token and origin rules are in
   might be reached at directly, which iroh exchanges before the secret is due.
   They reach nothing by that.
 
+## Sharing web pages
+
+A host whose **Share web pages** is on, which it is not until the user turns it
+on (a session may only turn it off), shares servers its sessions run through
+the Tailscale on that computer (`crates/host/src/server/features/shares`).
+
+- **Who can open one.** Everyone on the user's tailnet that its access rules let
+  reach the computer: other people it was shared with too. Floti asks for no
+  password; the server's own sign-in, if it has one, is what is left. Nobody
+  outside the tailnet can.
+- **The computer's name becomes public.** Tailscale gets a certificate for
+  `<computer>.<tailnet>.ts.net`, and certificates are listed in public records.
+  What is shared is not listed.
+- **What is shared by itself** is a port of a running session's own process tree
+  that answers `GET /` with an HTML page. Any other server of a session, such as
+  an API or a database's admin port, is shared only when the user asks for it on
+  that port, or an agent of the session's own family does (`share_link`).
+- **A debugger's port never is**, whoever asks: whoever reaches one runs code as
+  the user. Floti knows one by its answer to `/json/version`, which Node's
+  inspector and Chromium's remote debugging give, before it asks or shares
+  anything else. A port that does not answer that question in time is not shared.
+- **It ends** with the server, the session, Stop sharing, the switch and the
+  host. A share is a `tailscale serve` command in the foreground that ends with
+  the host, however the host ends, and Tailscale drops what such a command
+  shares when it ends. Never `--bg`, which would stay.
+- **What the user shares with Tailscale themselves is left alone.** What is
+  served is read before each share, and a port that is taken is not used.
+- A server that listens past loopback is shared on another port, as its own is
+  open to the tailnet already.
+- `tailscale serve` tells the server who opens it, in `Tailscale-User-*`
+  headers.
+- While it is on, sessions start with this computer's own name in
+  `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`, for Vite to answer to: that name
+  alone, not all of `.ts.net`.
+- The names of the computer and the tailnet are never logged.
+
 ## A phone added by a code
 
 A phone can reach the host with no SSH server and no login: the user has the

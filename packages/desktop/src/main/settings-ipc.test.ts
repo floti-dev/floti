@@ -194,6 +194,7 @@ describe('settings over IPC', () => {
       browserMcp: false,
       sessionMcp: false,
       reachAnywhere: true,
+      sharePages: true,
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',

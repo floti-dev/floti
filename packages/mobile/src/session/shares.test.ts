@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest'
+import type { Share, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { HostSession } from '../runtime/types'
+import { serversOf } from './shares'
+
+const share = (session: number, port: number, phase: Share['phase'], address: string | null = null): Share => ({
+  source: { kind: 'sessionPort', session, port },
+  scope: 'tailnet',
+  phase,
+  address,
+  askedBy: null
+})
+
+it('finds the servers of a session and of those under it, by port, without a debugger’s or another kind', () => {
+  const sessions = [
+    { id: 1, parentId: null },
+    { id: 2, parentId: 1 },
+    { id: 3, parentId: 2 },
+    { id: 4, parentId: null }
+  ] as HostSession[]
+  const link = 'https://computer.example.ts.net:5173'
+  const later = { ...share(1, 1, 'shared'), source: { kind: 'storedPage', session: 1 } } as unknown as Share
+  const state: SharesState = {
+    on: true,
+    problem: null,
+    shares: [share(3, 8080, 'private'), share(1, 5173, 'shared', link), share(1, 9229, 'debugger'), share(4, 80, 'shared'), later]
+  }
+  expect(serversOf(state, sessions, 1)).toEqual([
+    { session: 1, port: 5173, phase: 'shared', address: link },
+    { session: 3, port: 8080, phase: 'private', address: null }
+  ])
+  expect(serversOf(state, sessions, 3).map(({ port }) => port)).toEqual([8080])
+  expect(serversOf(null, sessions, 1)).toEqual([])
+})

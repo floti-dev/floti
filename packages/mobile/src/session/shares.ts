@@ -1,0 +1,40 @@
+import type { Share, ShareSource, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { HostSession } from '../runtime/types'
+
+/** A server a session runs, and its link while it is shared. */
+export interface ServerShare extends Pick<Share, 'phase' | 'address'> {
+  readonly session: number
+  readonly port: number
+}
+
+/** What each says beside its port. */
+export const SHARE_WORDS: Readonly<Record<Share['phase'], string>> = {
+  private: 'Not shared',
+  stopped: 'Not shared',
+  debugger: 'Not shared',
+  refused: 'Refuses its link',
+  starting: 'Sharing…',
+  shared: 'Shared',
+  failed: 'Could not be shared'
+}
+
+/** The servers of session `id` and of those under it, by port. A debugger's is never shared, so it is left out. */
+export function serversOf(state: SharesState | null, sessions: readonly HostSession[], id: number): ServerShare[] {
+  if (!state) return []
+  const family = new Set([id])
+  // Each pass takes one more generation, so it ends whatever order they come in.
+  for (let size = 0; size !== family.size; ) {
+    size = family.size
+    for (const session of sessions) if (session.parentId !== null && family.has(session.parentId)) family.add(session.id)
+  }
+  return state.shares
+    .flatMap(({ source, phase, address }) =>
+      isPort(source) && phase !== 'debugger' && family.has(source.session)
+        ? [{ session: source.session, port: source.port, phase, address }]
+        : []
+    )
+    .sort((a, b) => a.port - b.port || a.session - b.session)
+}
+
+/** A newer host may share more than ports. */
+const isPort = ({ kind }: ShareSource): boolean => kind === 'sessionPort'

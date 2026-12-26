@@ -51,6 +51,7 @@ crates/
     ├── src/agent/   # the AgentBackend trait; one module per agent (claude_code/), plain.rs for any command line
     └── src/keeper/  # `floti keeper`: the session keeper holding every session's and plain terminal's pty and tree
 test/fake-agents/    # one fake CLI per agent backend, sharing common.mjs; tests drive these, never a real agent
+test/fake-tailscale/ # a fake tailscale; no test runs the real one
 test/fake-ssh/       # fake ssh, wsl.exe and a custom transport; tests reach no other computer or real distro and never touch ~/.ssh
 ```
 
@@ -307,6 +308,10 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   turn, and the user's own message from a client waits for a prompt and for
   keys typed after it was sent. No tool interrupts or stops a session it did
   not start, and no tool returns a transcript, argv or conversation id.
+- `share_link` and `share_stop` reach only ports of the caller's own family,
+  and only while the user has `sharePages` on. A debugger's port is never
+  shared, whoever asks, and nothing shared outlives the host: a share is a
+  foreground command tied to it, never `--bg`.
 - What the user said about when to notify them comes before any rule in
   `notify_user`'s description. No tool reads or sets a session's notification
   level, and none says which phone was told or whether it was read.
