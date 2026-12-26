@@ -48,13 +48,13 @@ export function AgentTab(props: AgentTabProps): JSX.Element {
 
   if (state.loadError !== null && state.base === null && !('copyOf' in props.target && props.target.copyOf === null)) {
     return (
-      <p data-agent-load-error className="m-0 px-6 py-4 text-[12.5px] text-danger">
+      <p data-agent-load-error className="m-0 px-6 py-4 text-body text-danger">
         {state.loadError}
       </p>
     )
   }
   if (!state.loaded) {
-    return <p className="m-0 px-6 py-4 text-[12.5px] text-fg-subtle">Reading the role…</p>
+    return <p className="m-0 px-6 py-4 text-body text-fg-subtle">Reading the role…</p>
   }
 
   return (
