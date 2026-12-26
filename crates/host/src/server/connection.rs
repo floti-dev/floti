@@ -47,7 +47,10 @@
 //! A welcomed client is attached to the host with the device its key
 //! proved, which is who the sessions it starts are recorded as started by.
 //! A client leaving detaches it from every session it was attached to and
-//! ends nothing: the sessions run on for the next client.
+//! ends nothing: the sessions run on for the next client. What it had sent
+//! before it went is taken first, also where a write to it fails before that
+//! has been read: a person who presses Enter and closes the window has
+//! pressed Enter.
 //!
 //! Most requests are answered as they are read. One a feature answers later
 //! (a plugin page's call waiting on the network, a program or the user) is
@@ -885,7 +888,14 @@ struct Starting {
 /// Why the connection ends.
 enum End {
     Gone,
+    /// It takes nothing more. What it sent before may still be unread.
+    TakesNoMore,
 }
+
+/// How long the rest of what a client sent is read for once it takes nothing
+/// more. One that has gone has nothing left to send, so the end of it comes at
+/// once; this bounds one that goes on sending.
+const LAST_WORDS: Duration = Duration::from_secs(1);
 
 impl Connection {
     /// Answers a restart frame with what the host runs; with `restart`, the
@@ -1042,7 +1052,7 @@ impl Connection {
             let ended = tokio::select! {
                 written = self.writer.write(&self.unsent[self.unsent_from..]), if unsent => {
                     match written {
-                        Ok(0) | Err(_) => Err(End::Gone),
+                        Ok(0) | Err(_) => Err(End::TakesNoMore),
                         Ok(n) => {
                             self.wrote(n);
                             Ok(())
@@ -1091,13 +1101,41 @@ impl Connection {
                     Err(End::Gone)
                 }
             };
-            if ended.is_err() {
-                // Whatever is already queued, such as the answer to a stop,
-                // still goes out.
-                let _ = self.send_all().await;
-                return;
+            match ended {
+                Ok(()) => {}
+                Err(End::Gone) => {
+                    // Whatever is already queued, such as the answer to a
+                    // stop, still goes out.
+                    let _ = self.send_all().await;
+                    return;
+                }
+                Err(End::TakesNoMore) => {
+                    self.take_last_words(&mut channels, &feed_tx).await;
+                    return;
+                }
             }
         }
+    }
+
+    /// Handles what the client had sent by the time a write to it failed, for
+    /// at most [`LAST_WORDS`].
+    async fn take_last_words(
+        &mut self,
+        channels: &mut ClientChannels<'static>,
+        feed: &mpsc::UnboundedSender<Feed>,
+    ) {
+        let mut buf = vec![0; READ_CHUNK];
+        let rest = async {
+            while let Ok(n @ 1..) = self.reader.read(&mut buf).await {
+                let taken = self
+                    .received(&buf[..n])
+                    .and_then(|()| self.take_messages(channels, feed));
+                if taken.is_err() {
+                    return;
+                }
+            }
+        };
+        let _ = tokio::time::timeout(LAST_WORDS, rest).await;
     }
 
     /// Handles every whole message received so far.

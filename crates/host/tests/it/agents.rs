@@ -6348,6 +6348,52 @@ fn from_peer(sender: &Agent, text: &str) -> String {
     )
 }
 
+/// Prints, when its test fails, where each message sent to `to` stands and
+/// what `to` has read, so that one never typed says what held it: a line a
+/// person began and `to` never got the end of, or a turn that did not end.
+struct SaysWhatWaits<'a> {
+    world: &'a World,
+    to: &'a Agent,
+}
+
+impl Drop for SaysWhatWaits<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let messages = || -> rusqlite::Result<Vec<String>> {
+            let db = rusqlite::Connection::open(self.world.dirs.data.join("floti.db"))?;
+            let mut select = db.prepare(
+                "SELECT id, text, at, delivered_at, dropped_at FROM agent_messages \
+                 WHERE child_session_id = ?1 ORDER BY id",
+            )?;
+            select
+                .query_map([self.to.record.id.cast_signed()], |row| {
+                    Ok(format!(
+                        "message {}: {:?}, sent {}, delivered {:?}, dropped {:?}",
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
+                })?
+                .collect()
+        };
+        eprintln!("{} was sent: {:#?}", self.to.name(), messages());
+        let conversation = self.to.record.conversation_id.as_deref();
+        for run in self.world.runs_of(conversation.unwrap_or_default()) {
+            eprintln!(
+                "{} has read {:?}, pasted {:?}, and took as turns {:?}",
+                self.to.name(),
+                run.received,
+                run.pastes,
+                run.prompts
+            );
+        }
+    }
+}
+
 impl World {
     /// Waits until `agent` has taken `text` as one turn.
     async fn took_whole(&self, agent: &Agent, text: &str) -> Run {
@@ -6373,6 +6419,10 @@ async fn a_session_messages_one_it_did_not_start_never_over_a_persons_typing_and
     let recipient = world
         .session(OTHER, &world.project("peer recipient"), "recipient")
         .await;
+    let _says = SaysWhatWaits {
+        world: &world,
+        to: &recipient,
+    };
     eventually("the recipient to read its terminal", async || {
         world.reread(&recipient).listening.then_some(())
     })
