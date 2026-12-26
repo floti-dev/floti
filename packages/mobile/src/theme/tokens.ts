@@ -1,8 +1,10 @@
 import { formatColor, parseColor, withAlpha } from '../../../core/src/theme/color'
 import {
   BUILTIN_THEMES,
+  deriveAccent,
   fitMark,
   fitWords,
+  type ThemeDefinition,
   type ThemeKind,
   type ThemeToken,
   type ThemeTokens
@@ -55,6 +57,7 @@ export type Tone = keyof Tones
 
 export interface Theme {
   readonly id: string
+  readonly name: string
   readonly kind: ThemeKind
   /** The roles by the names a plugin's page knows them by. */
   readonly roles: ThemeTokens
@@ -66,7 +69,7 @@ export interface Theme {
   readonly marks: ReadonlyMap<string, string>
 }
 
-/** What the phone is drawn in, whether it is in its own light or dark. */
+/** What the phone is drawn in until the user chooses, whether it is in its own light or dark. */
 export const PHONE_THEME = 'floti-black'
 
 /** The programs' own colours, before a theme moves them to where they can be seen on it. */
@@ -77,17 +80,28 @@ const MARKS = [
 
 /** Floti's built-in themes by their ids, as the phone draws them. */
 export const THEMES: ReadonlyMap<string, Theme> = new Map(
-  BUILTIN_THEMES.map(({ id, kind, tokens }) => [id, themeOf(id, kind, tokens)])
+  BUILTIN_THEMES.map((theme) => [theme.id, drawn(theme)])
 )
 
-/** The theme of that id, or the phone's own where there is none. */
-export function themeBy(id: string): Theme {
-  const theme = THEMES.get(id) ?? THEMES.get(PHONE_THEME)
-  if (!theme) throw new Error(`Floti ships no theme ${PHONE_THEME}`)
+/** Those with an accent the user chose, each made once: styles are kept by the theme they were made from. */
+const accented = new Map<string, Theme>()
+
+/** The theme of that id, or Black where there is none, in its own accent or in another. */
+export function themeBy(id: string, accent: string | null = null): Theme {
+  const builtin = BUILTIN_THEMES.find((each) => each.id === id) ?? BUILTIN_THEMES.find((each) => each.id === PHONE_THEME)
+  const plain = builtin && THEMES.get(builtin.id)
+  if (!plain) throw new Error(`Floti ships no theme ${PHONE_THEME}`)
+  if (accent === null) return plain
+  const key = `${builtin.id} ${accent}`
+  const known = accented.get(key)
+  if (known) return known
+  const { kind, tokens } = builtin
+  const theme = drawn({ ...builtin, tokens: { ...tokens, ...deriveAccent(tokens, kind, accent) } })
+  accented.set(key, theme)
   return theme
 }
 
-function themeOf(id: string, kind: ThemeKind, tokens: ThemeTokens): Theme {
+function drawn({ id, name, kind, tokens }: Pick<ThemeDefinition, 'id' | 'name' | 'kind' | 'tokens'>): Theme {
   // Words stand on the page itself here, and not only on an island.
   const roles = fitWords(tokens)
   const colors = Object.fromEntries(
@@ -99,6 +113,7 @@ function themeOf(id: string, kind: ThemeKind, tokens: ThemeTokens): Theme {
   const { fg, success, danger } = colors
   return {
     id,
+    name,
     kind,
     roles,
     colors,
@@ -197,6 +212,10 @@ export const control = {
   header: 52,
   /** A row of a form: a name, and what is chosen for it. */
   formRow: 50,
+  /** A round to choose a colour by, and the ring around the chosen one. */
+  swatch: { size: 26, ring: 36 },
+  /** What shows a theme before its name. */
+  sample: { width: 44, height: 30 },
   /** A row of two lines. */
   tallRow: 58,
   tab: { width: 70, height: TOUCH },

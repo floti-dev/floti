@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { contrastRatio, mix, parseColor, type Rgba } from '../../../core/src/theme/color'
-import { BUILTIN_THEMES, THEME_TOKENS } from '../../../core/src/theme/themes'
+import { ACCENT_SWATCHES, BUILTIN_THEMES, THEME_TOKENS } from '../../../core/src/theme/themes'
 import { pageTheme } from '../plugins/theme'
 import { control, PHONE_THEME, type Theme, themeBy, THEMES, TOUCH } from './tokens'
 
@@ -35,15 +35,18 @@ describe('the phone’s themes', () => {
     }
   })
 
-  it.each(themes)('$id has every label read on the fill it stands on', ({ colors, tones, fills }) => {
-    for (const ground of [color(colors.bg), color(colors.surface)]) {
-      const on = (fill: string, label: string) => contrastRatio(over(ground, label), over(ground, fill))
-      expect(on(fills.main, colors.bg)).toBeGreaterThanOrEqual(4.5)
-      expect(on(fills.mainPressed, colors.bg)).toBeGreaterThanOrEqual(4.5)
-      for (const fill of [fills.faint, fills.plain, fills.pressed, fills.chosen, fills.chosenPressed]) {
-        expect(on(fill, colors.fg)).toBeGreaterThanOrEqual(4.5)
+  const accents = [null, ...ACCENT_SWATCHES.map(({ hex }) => hex)]
+  it.each(themes)('$id has every label read on the fill it stands on, in every accent', ({ id }) => {
+    for (const { colors, tones, fills } of accents.map((accent) => themeBy(id, accent))) {
+      for (const ground of [color(colors.bg), color(colors.surface)]) {
+        const on = (fill: string, label: string) => contrastRatio(over(ground, label), over(ground, fill))
+        expect(on(fills.main, colors.bg)).toBeGreaterThanOrEqual(4.5)
+        expect(on(fills.mainPressed, colors.bg)).toBeGreaterThanOrEqual(4.5)
+        for (const fill of [fills.faint, fills.plain, fills.pressed, fills.chosen, fills.chosenPressed]) {
+          expect(on(fill, colors.fg)).toBeGreaterThanOrEqual(4.5)
+        }
+        expect(on(fills.plain, tones.soft)).toBeGreaterThanOrEqual(4.5)
       }
-      expect(on(fills.plain, tones.soft)).toBeGreaterThanOrEqual(4.5)
     }
   })
 
