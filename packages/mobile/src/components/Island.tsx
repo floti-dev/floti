@@ -28,8 +28,6 @@ export function Section({ title, mark, children }: { title: string; mark?: React
 interface RowProps {
   title: string
   detail?: string
-  /** The detail is words, and no machine's. */
-  words?: boolean
   /** What is at its left, and at its right before the chevron. */
   mark?: ReactNode
   children?: ReactNode
@@ -37,7 +35,7 @@ interface RowProps {
 }
 
 /** One line of an island that opens a page. */
-export function Row({ title, detail, words = false, mark, children, onPress }: RowProps) {
+export function Row({ title, detail, mark, children, onPress }: RowProps) {
   const styles = useStyles()
   return (
     <Pressable
@@ -45,19 +43,23 @@ export function Row({ title, detail, words = false, mark, children, onPress }: R
       onPress={onPress}
       style={({ pressed }) => [styles.row, detail !== undefined && styles.tall, pressed && styles.pressed]}
     >
-      {mark !== undefined && <View style={styles.lead}>{mark}</View>}
-      <View style={styles.text}>
-        <Text numberOfLines={1}>{title}</Text>
-        {detail !== undefined && (
-          <Text size="small" tone="fgMuted" mono={!words} numberOfLines={1}>
-            {detail}
-          </Text>
-        )}
-      </View>
-      {children}
-      <View style={styles.chevron}>
-        <Icon name="chevron" size={16} tone="fgSubtle" />
-      </View>
+      {({ pressed }) => (
+        <>
+          {mark !== undefined && <View style={styles.lead}>{mark}</View>}
+          <View style={styles.text}>
+            <Text numberOfLines={1}>{title}</Text>
+            {detail !== undefined && (
+              <Text size="small" tone="fgMuted" numberOfLines={1}>
+                {detail}
+              </Text>
+            )}
+          </View>
+          {children}
+          <View style={styles.chevron}>
+            <Icon name="chevron" size={16} tone={pressed ? 'fgMuted' : 'fgSubtle'} />
+          </View>
+        </>
+      )}
     </Pressable>
   )
 }

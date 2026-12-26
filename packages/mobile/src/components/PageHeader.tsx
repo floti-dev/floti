@@ -8,7 +8,7 @@ import { useAppNavigation } from '../navigation/types'
 
 interface PageHeaderProps {
   title: string
-  /** A line under the title: text in mono, such as where the page's subject is, or a node that draws itself. */
+  /** A line under the title: such as where the page's subject is, or a node that draws itself. */
   detail?: ReactNode
   /** What is at the bar's right end. */
   children?: ReactNode
@@ -28,7 +28,7 @@ export function PageHeader({ title, detail, children }: PageHeaderProps) {
             {title}
           </Text>
           {typeof detail === 'string' ? (
-            <Text size="meta" tone="fgMuted" mono numberOfLines={1}>
+            <Text size="meta" tone="fgMuted" numberOfLines={1}>
               {detail}
             </Text>
           ) : (

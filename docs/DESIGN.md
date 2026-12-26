@@ -1660,8 +1660,8 @@ or a corner of a shared control is written; a component gets them through
   a name 16 / 500, a button 15.5 / 500, secondary 14.5, small 13.5, meta 12.5.
   Only a title is heavier than 500, and nothing is in capitals. Text follows the
   phone's own text size.
-- **Shape** is fixed: a segment 10, a glyph's fill 12, a button and a tab 13, a
-  field 16, and the top of a sheet and of the tab bar 22. Nothing on the phone
+- **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a
+  button and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing on the phone
   sets it.
 - **Touch.** Whatever size a control is drawn at, it is 48 to the touch. A
   button is 46 high, a small one 40 and a segment 34, with their touch area

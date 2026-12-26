@@ -44,7 +44,7 @@ export function Button({ label, onPress, icon, kind = 'plain', small = false, wi
       ]}
     >
       {({ pressed }) => {
-        const tone = disabled ? 'off' : quiet && pressed ? 'fg' : TONES[kind]
+        const tone = disabled ? 'off' : kind === 'danger' && pressed ? 'fg' : TONES[kind]
         return (
           <>
             {icon && <Icon name={icon} size={18} tone={tone} />}

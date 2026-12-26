@@ -1,7 +1,7 @@
-import { type ComponentRef, type ReactNode, type Ref, useState } from 'react'
+import { type ComponentRef, type ReactNode, type Ref, use, useState } from 'react'
 import { TextInput, type TextInputProps, View } from 'react-native'
 import { control, makeStyles, MONO, radius, space, TOUCH, type } from '../theme'
-import { useWellFill } from './ground'
+import { OnSheet, useWellFill } from './ground'
 import { Text } from './Text'
 
 interface FieldProps extends TextInputProps {
@@ -20,6 +20,7 @@ interface FieldProps extends TextInputProps {
 export function Field({ label, error, mono = false, trailing, revealed = null, ...input }: FieldProps) {
   const styles = useStyles()
   const ground = useWellFill()
+  const onSheet = use(OnSheet)
   const off = input.editable === false
   const [focused, setFocused] = useState(false)
   return (
@@ -31,7 +32,7 @@ export function Field({ label, error, mono = false, trailing, revealed = null, .
         <TextInput
           accessibilityLabel={label}
           accessibilityHint={error ?? undefined}
-          placeholderTextColor={off ? styles.off.color : styles.placeholder.color}
+          placeholderTextColor={(off ? styles.off : onSheet ? styles.placeholderOnSheet : styles.placeholder).color}
           cursorColor={styles.caret.color}
           selectionHandleColor={styles.caret.color}
           selectionColor={styles.selected.color}
@@ -91,7 +92,8 @@ const useStyles = makeStyles(({ colors, tones }) => ({
   trailing: { position: 'absolute', right: 2, top: 0, bottom: 0, justifyContent: 'center' },
   focused: { borderColor: colors.accent },
   wrong: { borderColor: colors.danger },
-  placeholder: { color: colors.fgSubtle },
+  placeholder: { color: colors.fgMuted },
+  placeholderOnSheet: { color: colors.fgSubtle },
   off: { color: tones.off },
   caret: { color: colors.accent },
   selected: { color: colors.accentSoftHover }

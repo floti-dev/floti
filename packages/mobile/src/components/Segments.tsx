@@ -31,7 +31,7 @@ export function Segments({ label, options, chosen, disabled = false, onChoose }:
             style={styles.part}
           >
             {({ pressed }) => {
-              const tone = disabled ? 'off' : isChosen || pressed ? 'fg' : 'fgSubtle'
+              const tone = disabled ? 'off' : isChosen ? 'fg' : 'fgMuted'
               const fill = isChosen ? (pressed ? 'chosenPressed' : 'chosen') : pressed ? 'pressed' : 'none'
               return (
                 // A view of its own for each fill: Android drops the corners of a ground that changes.
@@ -56,9 +56,9 @@ export function Segments({ label, options, chosen, disabled = false, onChoose }:
 const useStyles = makeStyles(({ fills }) => ({
   row: { flexDirection: 'row' },
   part: { minWidth: TOUCH, height: TOUCH, flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
-  fill: { height: control.segment, justifyContent: 'center', alignItems: 'center', borderRadius: radius.segment },
+  fill: { height: control.glyph.height, justifyContent: 'center', alignItems: 'center', borderRadius: radius.segment },
   word: { paddingHorizontal: 13 },
-  glyph: { width: 40 },
+  glyph: { width: control.glyph.width },
   none: {},
   pressed: { backgroundColor: fills.plain },
   chosen: { backgroundColor: fills.chosen },

@@ -56,50 +56,54 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
         pressed && styles.pressed
       ]}
     >
-      <View style={styles.lead}>
-        <View style={styles.mark}>
-          {isCommand ? (
-            <Icon name="terminal" size={small ? 16 : 18} tone="fgMuted" />
-          ) : (
-            <BackendMark backend={session.backend} size={small ? 16 : 18} />
-          )}
-        </View>
-        {!small && (
-          <View style={styles.state}>
-            <StateDot session={session} />
+      {({ pressed }) => (
+        <>
+          <View style={styles.lead}>
+            <View style={styles.mark}>
+              {isCommand ? (
+                <Icon name="terminal" size={small ? 16 : 18} tone="fgMuted" />
+              ) : (
+                <BackendMark backend={session.backend} size={small ? 16 : 18} />
+              )}
+            </View>
+            {!small && (
+              <View style={styles.state}>
+                <StateDot session={session} />
+              </View>
+            )}
           </View>
-        )}
-      </View>
-      <View style={styles.text}>
-        <View style={styles.names}>
-          <Text size={small ? 'body' : 'strong'} mono={isCommand} numberOfLines={1} style={styles.name}>
-            {session.name}
-          </Text>
-          {session.title !== null && (
-            <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.title}>
-              {session.title}
-            </Text>
+          <View style={styles.text}>
+            <View style={styles.names}>
+              <Text size={small ? 'body' : 'strong'} mono={isCommand} numberOfLines={1} style={styles.name}>
+                {session.name}
+              </Text>
+              {session.title !== null && (
+                <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.title}>
+                  {session.title}
+                </Text>
+              )}
+            </View>
+            {!small && (
+              <Text size="small" tone="fgMuted" numberOfLines={1}>
+                {namesHost && `${host.name} · `}
+                {startedBy === null ? place : `for ${startedBy}`}
+              </Text>
+            )}
+            {detail !== null && (
+              <Text size="small" tone={session.state === 'error' ? 'danger' : 'fg'} numberOfLines={2}>
+                {detail}
+              </Text>
+            )}
+          </View>
+          {live && (
+            <View style={styles.doing}>
+              {small && <StateDot session={session} />}
+              <Text size="small" tone={pressed ? 'fgMuted' : 'fgSubtle'}>
+                {doing}
+              </Text>
+            </View>
           )}
-        </View>
-        {!small && (
-          <Text size="small" tone="fgMuted" numberOfLines={1}>
-            {namesHost && `${host.name} · `}
-            {startedBy === null ? place : `for ${startedBy}`}
-          </Text>
-        )}
-        {detail !== null && (
-          <Text size="small" tone={session.state === 'error' ? 'danger' : 'fg'} numberOfLines={2}>
-            {detail}
-          </Text>
-        )}
-      </View>
-      {live && (
-        <View style={styles.doing}>
-          {small && <StateDot session={session} />}
-          <Text size="small" tone="fgSubtle">
-            {doing}
-          </Text>
-        </View>
+        </>
       )}
     </Pressable>
   )

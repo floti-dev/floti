@@ -25,7 +25,7 @@ export function IconButton({ icon, label, disabled = false, onPress }: IconButto
         <>
           {/* Always there: Android drops the corners of a ground given only at the press. */}
           <View style={[styles.ground, pressed && styles.pressed]} />
-          <Icon name={icon} tone={disabled ? 'off' : pressed ? 'fg' : 'fgMuted'} />
+          <Icon name={icon} tone={disabled ? 'off' : 'fgMuted'} />
         </>
       )}
     </Pressable>
@@ -36,9 +36,8 @@ const useStyles = makeStyles(({ fills }) => ({
   button: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
   ground: {
     position: 'absolute',
-    width: control.glyph,
-    height: control.glyph,
-    borderRadius: radius.island,
+    ...control.glyph,
+    borderRadius: radius.segment,
     backgroundColor: fills.plain,
     opacity: 0
   },

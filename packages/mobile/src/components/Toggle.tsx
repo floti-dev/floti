@@ -29,14 +29,14 @@ export function Toggle({ label, mark, on, disabled = false, onChange }: TogglePr
         {label}
       </Text>
       {/* A view of its own each time: Android drops the corners of a ground that changes. */}
-      <View key={on ? 'on' : 'off'} style={[styles.track, on && styles.on, disabled && styles.off]}>
-        <View style={[styles.knob, on && styles.knobOn]} />
+      <View key={`${on} ${disabled}`} style={[styles.track, on && styles.on, disabled && (on ? styles.trackOffOn : styles.trackOff)]}>
+        <View style={[styles.knob, on ? styles.knobOn : disabled && styles.knobOff]} />
       </View>
     </Pressable>
   )
 }
 
-const useStyles = makeStyles(({ colors, fills }) => ({
+const useStyles = makeStyles(({ colors, fills, tones }) => ({
   row: {
     minHeight: control.row,
     flexDirection: 'row',
@@ -47,7 +47,6 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   pressed: { backgroundColor: fills.plain },
   lead: { width: control.lead, alignItems: 'center' },
   label: { flex: 1 },
-  off: { opacity: 0.38 },
   track: {
     ...control.track,
     justifyContent: 'center',
@@ -57,6 +56,9 @@ const useStyles = makeStyles(({ colors, fills }) => ({
     backgroundColor: fills.strong
   },
   on: { alignItems: 'flex-end', backgroundColor: colors.accent },
+  trackOff: { backgroundColor: fills.plain },
+  trackOffOn: { backgroundColor: tones.off },
   knob: { width: control.knob, height: control.knob, borderRadius: radius.pill, backgroundColor: colors.fgMuted },
+  knobOff: { backgroundColor: tones.off },
   knobOn: { backgroundColor: colors.accentFg }
 }))

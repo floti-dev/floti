@@ -58,7 +58,6 @@ function Levels({ host }: { host: HostRuntime }) {
     <Row
       title={`Sessions on ${name}`}
       detail={LEVEL_NAMES[levels.level]}
-      words
       onPress={() => navigation.navigate('HostLevels', { hostId: host.id })}
     />
   )

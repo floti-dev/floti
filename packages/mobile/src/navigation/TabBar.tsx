@@ -42,7 +42,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             >
               {({ pressed }) => {
                 const fill = chosen ? (pressed ? 'chosenPressed' : 'chosen') : pressed ? 'pressed' : 'none'
-                const tone = chosen || pressed ? 'fg' : 'fgMuted'
+                const tone = chosen ? 'fg' : 'fgMuted'
                 return (
                   <>
                     {/* A view of its own for each fill: Android drops the corners of a ground that changes. */}
@@ -92,10 +92,10 @@ const useStyles = makeStyles(({ colors, fills }) => ({
     justifyContent: 'center',
     gap: 3
   },
-  fill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: radius.well },
+  fill: { position: 'absolute', top: 1, right: 0, bottom: 1, left: 0, borderRadius: radius.well },
   none: {},
   pressed: { backgroundColor: fills.plain },
   chosen: { backgroundColor: fills.chosen },
   chosenPressed: { backgroundColor: fills.chosenPressed },
-  dot: { position: 'absolute', top: -4, right: -7 }
+  dot: { position: 'absolute', top: -4, right: -15 }
 }))

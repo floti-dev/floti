@@ -127,7 +127,7 @@ function tint(color: string, strength: number): string {
   return formatColor(withAlpha(parsed, strength))
 }
 
-const SANS = { fontFamily: 'Geist', fontVariant: ['tabular-nums' as const] }
+const SANS = { fontFamily: 'Geist' }
 
 /** The phone's type (DESIGN.md, "The phone"). Only a title is heavier than 500. */
 export const type = {
@@ -162,9 +162,9 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const
 
 /** Corners. */
 export const radius = {
-  /** The fill of a chosen segment. */
+  /** The fill of a segment, and of a glyph to press. */
   segment: 10,
-  /** The fill of a glyph or a row, and what a page sets apart. */
+  /** A small button, and what a page sets apart. */
   island: 12,
   /** A button, and a chosen tab. */
   well: 13,
@@ -182,9 +182,8 @@ export const TOUCH = 48
 export const control = {
   button: 46,
   smallButton: 40,
-  /** The fill of a glyph to press. */
-  glyph: 44,
-  segment: 34,
+  /** The fill of a glyph to press, and a segment's height. */
+  glyph: { width: 40, height: 34 },
   field: 52,
   row: 52,
   /** A row of two lines. */

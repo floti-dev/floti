@@ -6,7 +6,7 @@ import { type Colors, useTheme } from '../theme'
 /** Whether a host is connected, as a ring. What is beside it says the same in words. */
 export function HostRing({ state, size = 9 }: { state: HostState; size?: number }) {
   const { colors } = useTheme()
-  const borderColor = state.state === 'online' ? colors.success : colors.warn
+  const borderColor = state.state === 'online' ? colors.success : colors.fgSubtle
   return <View style={{ width: size, height: size, borderRadius: size, borderWidth: 1.6, borderColor }} />
 }
 
