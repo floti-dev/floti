@@ -389,7 +389,7 @@ function Side({ title, text, marked, side }: { title: string; text: string; mark
             <div
               key={n}
               data-compare-line={on ? 'changed' : undefined}
-              className={cn('flex border-l-2 border-transparent pr-3', on && 'border-accent bg-fill-faint')}
+              className={cn('flex pr-3', on && 'bg-fill')}
             >
               <span className={cn('w-10 shrink-0 pr-3 text-right text-fg-subtle select-none', on && 'text-fg')}>{n}</span>
               <span className="min-w-0 whitespace-pre-wrap text-fg">{line}</span>

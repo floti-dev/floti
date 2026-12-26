@@ -467,10 +467,10 @@ function Turn({
       className={cn(
         'rounded-[15px]',
         mine && 'bg-fill-faint px-3.5 py-2.5',
-        // The line it stands at reads as one thing: the ring needs room round it.
+        // The line it stands at reads as one thing: the fill needs room round it.
         !mine && current && words.length === 0 && 'px-3.5 py-2.5',
         // With nothing to find, the line it was opened at is the turn itself.
-        current && words.length === 0 && 'ring-1 ring-accent ring-inset'
+        current && words.length === 0 && 'bg-chosen'
       )}
     >
       <div className="mb-0.5 text-meta text-fg-subtle" title={formatMoment(at)}>
@@ -483,7 +483,7 @@ function Turn({
               part.hit ? (
                 <mark
                   key={index}
-                  className={cn('rounded-[2px] bg-transparent font-medium text-accent-text', current && 'ring-1 ring-accent')}
+                  className={cn('rounded-[2px] bg-transparent font-medium text-accent-text', current && 'bg-chosen')}
                 >
                   {part.text}
                 </mark>

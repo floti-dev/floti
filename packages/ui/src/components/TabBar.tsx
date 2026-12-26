@@ -235,12 +235,13 @@ export function TabBar({
    * An activated tab is scrolled back into view: Ctrl+Tab, a notification and
    * a freshly launched session can all bring a tab to the front while it is
    * past the edge. `nearest`, so a tab already on screen is left where it is.
+   * The whole tab: its close button stands beside its label.
    */
   useEffect(() => {
     if (activeId === null) return
     const strip = stripRef.current
     const tab = strip?.querySelector(`[data-tab="${CSS.escape(activeId)}"]`)
-    tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    tab?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [activeId])
 
   const canMove = onMove !== undefined
