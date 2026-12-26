@@ -2162,6 +2162,13 @@ export interface AppSettings {
    */
   showChildrenInParentTab: boolean
   /**
+   * Whether a command a session starts has a card in that tab as an agent has,
+   * or is a chip in the crumb and a row in the tree until the user opens it.
+   * Kept on this device, and nothing while `showChildrenInParentTab` is off.
+   * Off by default: a test run or a server is worth finding, not watching.
+   */
+  showCommandsInParentTab: boolean
+  /**
    * The agent CLI a launch that names no backend runs on: the "+" menu's
    * first row, the session popover, Ctrl+N, a project's Start, a profile on
    * Default and a plugin's session. A backend's id, such as `claude-code` or
@@ -2438,6 +2445,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentStartsPerParent: AGENT_STARTS_PER_PARENT.default,
   agentCommandsPerParent: AGENT_COMMANDS_PER_PARENT.default,
   showChildrenInParentTab: true,
+  showCommandsInParentTab: false,
   // `CLAUDE_CODE_BACKEND`, written out: this module is loaded before the one
   // that declares it is evaluated.
   defaultBackend: 'claude-code',

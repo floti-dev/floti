@@ -304,6 +304,7 @@ describe('settings', () => {
       agentStartsPerParent: 20,
       agentCommandsPerParent: 3,
       showChildrenInParentTab: false,
+      showCommandsInParentTab: true,
       defaultBackend: 'codex',
       quitSessions: { local: 'keep' },
       hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
@@ -545,7 +546,7 @@ describe('settings', () => {
         families
       })
       const arranged = withFamilies({
-        'session:1': { order: [3, 4, 5], shrunk: [4], closed: [6], screens: [7] }
+        'session:1': { order: [3, 4, 5], shrunk: [4], closed: [6], opened: [8], seen: [9], screens: [7] }
       })
       expect(validateSetting('paneLayout', arranged)).toBeNull()
       writeSettings(store, { paneLayout: arranged as never })
@@ -557,6 +558,8 @@ describe('settings', () => {
       expect(validateSetting('paneLayout', withFamilies({ 'session:1': { order: 'x' } }))).toMatch(/order/)
       expect(validateSetting('paneLayout', withFamilies({ 'session:1': { shrunk: [0] } }))).toMatch(/shrunk/)
       expect(validateSetting('paneLayout', withFamilies({ 'session:1': { closed: [1.5] } }))).toMatch(/closed/)
+      expect(validateSetting('paneLayout', withFamilies({ 'session:1': { opened: ['8'] } }))).toMatch(/opened/)
+      expect(validateSetting('paneLayout', withFamilies({ 'session:1': { seen: [-9] } }))).toMatch(/seen/)
       // More arrangements than the layout has tabs to hold them.
       expect(
         validateSetting('paneLayout', withFamilies({ 'session:1': { order: [2] }, 'session:2': { order: [3] } }))
@@ -1195,6 +1198,11 @@ describe('settings validation', () => {
       bad: ['false', 'true', 0, 1, null, [], {}]
     },
     {
+      key: 'showCommandsInParentTab',
+      good: [true, false],
+      bad: ['false', 'true', 0, 1, null, [], {}]
+    },
+    {
       // An id the launchers look up among the host's backends; the plain
       // backend runs a command line and is no agent CLI to start on.
       key: 'defaultBackend',
@@ -1422,6 +1430,7 @@ describe('settings validation', () => {
       agentStartsPerParent: 20,
       agentCommandsPerParent: 3,
       showChildrenInParentTab: false,
+      showCommandsInParentTab: true,
       defaultBackend: 'codex',
       quitSessions: { local: 'keep' },
       hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
@@ -1486,6 +1495,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   agentStartsPerParent: 20,
   agentCommandsPerParent: 3,
   showChildrenInParentTab: false,
+  showCommandsInParentTab: true,
   defaultBackend: 'codex',
   quitSessions: { local: 'keep' },
   hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],

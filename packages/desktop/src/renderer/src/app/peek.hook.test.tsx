@@ -10,6 +10,7 @@ function mount(initial: { place: ChildPlace; running: boolean } | null) {
     watch: (_host, id) => () => closedHere.push(id),
     stop: () => Promise.resolve(true),
     openTab: () => undefined,
+    closed: () => undefined,
     stateOf: () => state.current
   }
   const view = renderHook(() => usePeek(deps))

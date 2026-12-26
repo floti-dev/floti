@@ -76,6 +76,8 @@ export interface PeekDeps {
   stop: (host: string, id: number) => Promise<boolean>
   /** Gives the child a tab and brings it forward. */
   openTab: (host: string, id: number) => void
+  /** Told each time a child's peek closes, however it did. */
+  closed: (host: string, id: number) => void
 }
 
 /** How much of the child's output the peek keeps for a terminal that mounts after it opened. */
@@ -122,11 +124,13 @@ export function createPeek(initial: PeekDeps): PeekStore {
   }
 
   const end = (): void => {
+    const ending = target
     stopWatching?.()
     stopWatching = null
     kept = []
     keptLength = 0
     target = null
+    if (ending !== null) deps.closed(ending.host, ending.id)
   }
 
   const take = (text: string): void => {

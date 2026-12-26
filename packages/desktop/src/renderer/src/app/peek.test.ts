@@ -23,6 +23,7 @@ function world(options: { stop?: (host: string, id: number) => Promise<boolean> 
   }> = []
   const tabs: Array<{ host: string; id: number }> = []
   const stops: Array<{ host: string; id: number }> = []
+  const closes: number[] = []
   const deps: PeekDeps = {
     watch: (host, id, handlers) => {
       const stream = { host, id, closedHere: false, ...handlers }
@@ -37,9 +38,12 @@ function world(options: { stop?: (host: string, id: number) => Promise<boolean> 
     },
     openTab: (host, id) => {
       tabs.push({ host, id })
+    },
+    closed: (_host, id) => {
+      closes.push(id)
     }
   }
-  return { store: createPeek(deps), opened, tabs, stops }
+  return { store: createPeek(deps), opened, tabs, stops, closes }
 }
 
 describe('the peek', () => {
@@ -68,6 +72,18 @@ describe('the peek', () => {
     store.close()
     expect(store.get()).toBeNull()
     expect(opened.map((each) => each.closedHere)).toEqual([true, true])
+  })
+
+  it('tells of each close, whether by Close, for another child or by Open as tab', () => {
+    const { store, closes } = world()
+    store.open(LOCAL_HOST_KEY, 8, { kind: 'row' })
+    expect(closes).toEqual([])
+    store.open(LOCAL_HOST_KEY, 9, { kind: 'row' })
+    store.close()
+    store.close()
+    store.open(LOCAL_HOST_KEY, 10, { kind: 'row' })
+    store.openAsTab()
+    expect(closes).toEqual([8, 9, 10])
   })
 
   it('S1: hands a terminal that mounts after it opened the screen the host started with, then each chunk live', () => {

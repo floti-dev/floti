@@ -114,6 +114,8 @@ interface WorkspaceProps {
   front?: boolean
   /** This device shows children in their parent's tab. */
   enabled?: boolean
+  /** Commands have cards without being opened, as the tests of a command's card have it. */
+  commandCards?: boolean
   /** The children that run a command and not an agent. */
   commands?: number[]
   /** The window's clock, which can be older than the real time. */
@@ -126,6 +128,7 @@ function Workspace({
   doing = {},
   front = true,
   enabled = true,
+  commandCards = true,
   commands = [],
   now = NOW,
   onStop = vi.fn()
@@ -153,6 +156,7 @@ function Workspace({
         own={parent}
         kids={kids}
         family={familyOf(panes, TAB)}
+        commandCards={commandCards}
         now={now}
         windowsBuild={null}
         arrange={setPanes}
@@ -164,7 +168,7 @@ function Workspace({
       <p data-closed>{familyOf(panes, TAB).closed.join(',')}</p>
       {/* The window's Open, from a closed child's peek. */}
       {familyOf(panes, TAB).closed.map((id) => (
-        <button key={id} type="button" onClick={() => setPanes((at) => showClosedFamilyChild(at, TAB, id))}>
+        <button key={id} type="button" onClick={() => setPanes((at) => showClosedFamilyChild(at, TAB, sessions.find((each) => each.id === id)!))}>
           {`Show ${String(id)} in tab`}
         </button>
       ))}
@@ -497,6 +501,18 @@ describe('a parent’s tab with children', () => {
         expect(cardNames(view.container)).toEqual(['reviewer'])
         expect(headerNames(view.container)).toEqual([])
       }
+    })
+
+    it('leaves the parent alone at its full width when it starts with commands put away, and draws only the agents beside it', () => {
+      const view = mount(WIDE, [LEAD], { commandCards: false })
+      const tests = child(3, 'tests', { command: 'pnpm test' })
+      view.list([LEAD, tests])
+      expect(view.container.querySelector('[data-family-cards]')).toBeNull()
+      expect(view.container.querySelector('[data-family-headers]')).toBeNull()
+
+      view.list([LEAD, tests, child(4, 'reviewer')])
+      expect(cardNames(view.container)).toEqual(['reviewer'])
+      expect(headerNames(view.container)).toEqual([])
     })
 
     it('S25: a command child shrunk to a header keeps its glyph in the dot’s place and has no tag', () => {

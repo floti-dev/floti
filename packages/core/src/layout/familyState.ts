@@ -1,10 +1,11 @@
 import type { EndedBy } from '../types'
-import { isCommandChild, stoppedText, type FamilyMember } from './family'
+import { isCommandChild, isFailedCommand, stoppedText, type FamilyMember } from './family'
 
 /**
  * How one parent's tab arranges its children: which are shrunk, which the
- * user closed out of the view, which ended ones the user opened to their last
- * screen, and the order the cards run in. Pure and browser-safe, so every rule about what a press on a card or
+ * user closed out of the view, which commands the user opened into it, which
+ * ended ones the user opened to their last screen, and the order the cards run
+ * in. Pure and browser-safe, so every rule about what a press on a card or
  * a header does is tested here and not found in a window.
  *
  * A child is named by its row id on its parent's host, the parent being the
@@ -17,6 +18,11 @@ import { isCommandChild, stoppedText, type FamilyMember } from './family'
  * derived from it and from how many cards the pane has room for
  * (`familyEntries`), which is why a window growing or shrinking never has to
  * rewrite it.
+ *
+ * Commands are put away unless the user opened them here, or this device shows
+ * them beside their session (`AppSettings.showCommandsInParentTab`). The rules
+ * that depend on it take that setting as `commandCards`, and all of them ask
+ * `isOut`.
  */
 export interface FamilyState {
   /**
@@ -34,6 +40,10 @@ export interface FamilyState {
    * where it was. One that ends stays closed.
    */
   readonly closed: readonly number[]
+  /** Commands the user opened into the family view, which are put away otherwise. */
+  readonly opened: readonly number[]
+  /** Failed commands whose peek the user has opened and closed: their chips are gone. */
+  readonly seen: readonly number[]
   /** Ended children the user opened to their last screen. */
   readonly screens: readonly number[]
 }
@@ -41,8 +51,8 @@ export interface FamilyState {
 /** The arrangements of every parent that has one, by the parent tab's `paneId`. */
 export type FamilyStates = Readonly<Record<string, FamilyState>>
 
-/** A family nobody arranged: every running child a card while the pane has room for it. */
-export const PLAIN_FAMILY: FamilyState = { order: [], shrunk: [], closed: [], screens: [] }
+/** A family nobody arranged: every running agent a card while the pane has room for it. */
+export const PLAIN_FAMILY: FamilyState = { order: [], shrunk: [], closed: [], opened: [], seen: [], screens: [] }
 
 /** Whether the state says nothing a plain family does not. */
 export function isPlainFamily(state: FamilyState): boolean {
@@ -50,6 +60,8 @@ export function isPlainFamily(state: FamilyState): boolean {
     state.order.length === 0 &&
     state.shrunk.length === 0 &&
     state.closed.length === 0 &&
+    state.opened.length === 0 &&
+    state.seen.length === 0 &&
     state.screens.length === 0
   )
 }
@@ -89,14 +101,20 @@ function ordered<T extends FamilyMember>(children: readonly T[], state: FamilySt
   return [...first, ...children.filter((child) => !placed.has(child.id))]
 }
 
-/** Whether the family view still holds the child: one the user closed, running or ended, is out of it. */
-function inFamily(child: FamilyMember, state: FamilyState): boolean {
-  return !state.closed.includes(child.id)
+/**
+ * Whether a child, running or ended, is out of the family view: the user closed
+ * it, or it is a command the user has not opened here and this device does not
+ * show commands beside their session.
+ */
+export function isOut(child: FamilyMember, state: FamilyState, commandCards: boolean): boolean {
+  return (
+    state.closed.includes(child.id) || (isCommandChild(child) && !commandCards && !state.opened.includes(child.id))
+  )
 }
 
-/** Whether a child is running but closed out of the family view: it is on screen only as a chip. */
-export function isPutAway(child: FamilyMember, state: FamilyState): boolean {
-  return !hasEnded(child) && state.closed.includes(child.id)
+/** Whether a child is running but out of the family view (`isOut`): it is on screen only as a chip. */
+export function isPutAway(child: FamilyMember, state: FamilyState, commandCards: boolean): boolean {
+  return !hasEnded(child) && isOut(child, state, commandCards)
 }
 
 /**
@@ -109,18 +127,31 @@ export function wantsCard(child: FamilyMember, state: FamilyState): boolean {
 }
 
 /** The children the family view holds, in the order it runs them in. */
-export function familyChildren<T extends FamilyMember>(children: readonly T[], state: FamilyState): T[] {
-  return ordered(children, state).filter((child) => inFamily(child, state))
+export function familyChildren<T extends FamilyMember>(
+  children: readonly T[],
+  state: FamilyState,
+  commandCards: boolean
+): T[] {
+  return ordered(children, state).filter((child) => !isOut(child, state, commandCards))
 }
 
 /**
  * The children the parent's crumb holds as chips, in the family's order: while
- * the family view is drawn (`drawn`), only the running children closed out of
- * it; while it is not, every child it would hold as well. An ended child the
- * user closed is no chip.
+ * the family view is drawn (`drawn`), only the running children out of it;
+ * while it is not, every child it would hold as well. An ended child that is
+ * out of the view is no chip, but for a failed command, which is one until its
+ * peek has been opened and closed.
  */
-export function crumbChildren<T extends FamilyMember>(children: readonly T[], state: FamilyState, drawn: boolean): T[] {
-  return ordered(children, state).filter((child) => (state.closed.includes(child.id) ? !hasEnded(child) : !drawn))
+export function crumbChildren<T extends FamilyMember>(
+  children: readonly T[],
+  state: FamilyState,
+  drawn: boolean,
+  commandCards: boolean
+): T[] {
+  return ordered(children, state).filter((child) => {
+    if (isFailedCommand(child)) return !state.seen.includes(child.id)
+    return isOut(child, state, commandCards) ? !hasEnded(child) : !drawn
+  })
 }
 
 /**
@@ -130,7 +161,7 @@ export function crumbChildren<T extends FamilyMember>(children: readonly T[], st
  * A running child that is not shrunk, and an ended one opened to its last
  * screen, want a card; the first `capacity` of them get one, and the rest are
  * one-line headers beside the ones the user shrank. An ended child nobody
- * opened is a header saying how it ended; one the user closed is not drawn. So
+ * opened is a header saying how it ended; one out of the view is not drawn. So
  * a card that ends, shrinks or closes gives its place to the next child that
  * wants one, and the parent's terminal, which never depends on any of it,
  * stays as it is.
@@ -138,12 +169,13 @@ export function crumbChildren<T extends FamilyMember>(children: readonly T[], st
 export function familyEntries<T extends FamilyMember>(
   children: readonly T[],
   state: FamilyState,
-  capacity: number
+  capacity: number,
+  commandCards: boolean
 ): FamilyEntry<T>[] {
   const cards: FamilyEntry<T>[] = []
   const headers: FamilyEntry<T>[] = []
   let room = Math.max(0, Math.floor(capacity))
-  for (const child of familyChildren(children, state)) {
+  for (const child of familyChildren(children, state, commandCards)) {
     const ended = hasEnded(child)
     if (wantsCard(child, state) && room > 0) {
       room -= 1
@@ -170,6 +202,8 @@ function changed(state: FamilyState, next: Partial<FamilyState>): FamilyState {
     merged.order === state.order &&
     merged.shrunk === state.shrunk &&
     merged.closed === state.closed &&
+    merged.opened === state.opened &&
+    merged.seen === state.seen &&
     merged.screens === state.screens
   return same ? state : merged
 }
@@ -191,16 +225,40 @@ export function shrinkChild(state: FamilyState, child: FamilyMember): FamilyStat
  * order is kept, so the peek's Open (`reopenChild`) puts it back where it was.
  */
 export function closeChild(state: FamilyState, id: number): FamilyState {
-  return changed(state, { closed: withId(state.closed, id), screens: withoutId(state.screens, id) })
+  return changed(state, {
+    closed: withId(state.closed, id),
+    opened: withoutId(state.opened, id),
+    screens: withoutId(state.screens, id)
+  })
+}
+
+/** What puts a child in the family view whatever put it out: it is not closed, and a command is opened. */
+function broughtIn(state: FamilyState, child: FamilyMember): Pick<FamilyState, 'closed' | 'opened'> {
+  return {
+    closed: withoutId(state.closed, child.id),
+    opened: isCommandChild(child) ? withId(state.opened, child.id) : state.opened
+  }
 }
 
 /**
- * The peek's Open on a running child closed out of the family view: it is back in
- * the view in its own place in the order, as a card if it was one and the pane
+ * The peek's Open on a running child out of the family view: it is in the view in its own place in the order, as a card if it was one and the pane
  * has room, the last card that wants one falling to a header if not.
  */
-export function reopenChild(state: FamilyState, id: number): FamilyState {
+export function reopenChild(state: FamilyState, child: FamilyMember): FamilyState {
+  return changed(state, broughtIn(state, child))
+}
+
+/**
+ * A close taken back, and nothing more: an agent is in the family view again,
+ * and a command is where the setting has it.
+ */
+export function uncloseChild(state: FamilyState, id: number): FamilyState {
   return changed(state, { closed: withoutId(state.closed, id) })
+}
+
+/** A failed command's peek closed: the user has seen how it ended, and its chip goes. */
+export function seeChild(state: FamilyState, id: number): FamilyState {
+  return changed(state, { seen: withId(state.seen, id) })
 }
 
 /**
@@ -220,12 +278,13 @@ export function showChild<T extends FamilyMember>(
   state: FamilyState,
   children: readonly T[],
   capacity: number | null,
-  id: number
+  id: number,
+  commandCards: boolean
 ): FamilyState {
   const child = children.find((each) => each.id === id)
   if (child === undefined) return state
   const wanted = {
-    closed: withoutId(state.closed, id),
+    ...broughtIn(state, child),
     shrunk: withoutId(state.shrunk, id),
     screens: hasEnded(child) ? withId(state.screens, id) : state.screens
   }
@@ -239,7 +298,7 @@ export function showChild<T extends FamilyMember>(
     return changed(state, { ...wanted, order: [id, ...ranked.filter((each) => each !== id)] })
   }
 
-  const shown = familyEntries(children, state, places).filter(
+  const shown = familyEntries(children, state, places, commandCards).filter(
     (entry) => entry.shape === 'card' || entry.shape === 'screen'
   )
   if (shown.some((entry) => entry.child.id === id)) return state
@@ -273,6 +332,8 @@ export function pruneFamilyState(
     order: keep(state.order),
     shrunk: keep(state.shrunk),
     closed: keep(state.closed),
+    opened: keep(state.opened),
+    seen: keep(state.seen),
     screens: keep(state.screens)
   })
   return isPlainFamily(next) ? null : next
@@ -317,7 +378,7 @@ export function endedHeaderText(
   return `${how} · ${clock}`
 }
 
-/** Whether `value` reads as a family state: four lists of whole numbers. */
+/** Whether `value` reads as a family state: lists of whole numbers. A list an older build did not write is empty. */
 export function readFamilyState(value: unknown): FamilyState | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
@@ -330,9 +391,13 @@ export function readFamilyState(value: unknown): FamilyState | null {
   const order = list('order')
   const shrunk = list('shrunk')
   const closed = list('closed')
+  const opened = list('opened')
+  const seen = list('seen')
   const screens = list('screens')
-  if (order === null || shrunk === null || closed === null || screens === null) return null
-  const state: FamilyState = { order, shrunk, closed, screens }
+  if (order === null || shrunk === null || closed === null || opened === null || seen === null || screens === null) {
+    return null
+  }
+  const state: FamilyState = { order, shrunk, closed, opened, seen, screens }
   return isPlainFamily(state) ? null : state
 }
 

@@ -23,6 +23,8 @@ export interface FamilyMember {
   command?: string | null
   /** The exit code of a session that ended, or absent / null where none was observed. */
   exitCode?: number | null
+  /** Whether the host ended it, which a command's state reads (its exit code then says how it was killed). Absent reads false. */
+  stopped?: boolean | undefined
   /** Whether the host keeps this stopped child for its parent to resume by name (`kept`). No view reads it. Absent reads false. */
   kept?: boolean
 }
@@ -95,6 +97,11 @@ export function commandState(session: {
   if (session.status === 'running') return 'running'
   if (session.stopped === true) return 'ended'
   return session.exitCode !== undefined && session.exitCode !== null && session.exitCode !== 0 ? 'failed' : 'ended'
+}
+
+/** Whether a session is a command that ran and failed by itself: it exited with a code other than 0, and nobody stopped it. */
+export function isFailedCommand(session: FamilyMember): boolean {
+  return isCommandChild(session) && session.status === 'exited' && commandState(session) === 'failed'
 }
 
 /**

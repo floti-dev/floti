@@ -1,11 +1,13 @@
 import { LOCAL_HOST_KEY } from '../hosts'
 import type { WorkspaceTab } from '../types'
-import { inFamilyTree, isChild, tabHolder, type FamilyMember } from './family'
+import { inFamilyTree, isChild, isCommandChild, isFailedCommand, tabHolder, type FamilyMember } from './family'
 import {
   PLAIN_FAMILY,
   familyChildren,
+  isOut,
   pruneFamilyState,
   readFamilyStates,
+  uncloseChild,
   type FamilyState,
   type FamilyStates
 } from './familyState'
@@ -1212,11 +1214,48 @@ export function familiesHere<T extends FamilyMember>(
   sessions: readonly T[],
   host: string = LOCAL_HOST_KEY
 ): Map<number, T[]> {
+  return heldHere(layout, sessions, host, inFamilyTree)
+}
+
+/**
+ * The children the crumb of each session tab on `host` may hold as chips, by
+ * the row id of the session whose tab it is: those of its family
+ * (`familiesHere`), and each failed command that is the last command its
+ * parent started. A later command of the same parent takes the failed one's
+ * place, so failed chips never pile up.
+ */
+export function crumbFamiliesHere<T extends FamilyMember>(
+  layout: PaneLayout,
+  sessions: readonly T[],
+  host: string = LOCAL_HOST_KEY
+): Map<number, T[]> {
+  const latest = new Map<number, number>()
+  for (const session of sessions) {
+    if (!isChild(session) || !isCommandChild(session)) continue
+    const parent = session.parentId as number
+    latest.set(parent, Math.max(session.id, latest.get(parent) ?? 0))
+  }
+  return heldHere(
+    layout,
+    sessions,
+    host,
+    (session) =>
+      inFamilyTree(session) || (isFailedCommand(session) && latest.get(session.parentId as number) === session.id)
+  )
+}
+
+/** The children `holds` lets in that have no tab of their own, by the session whose tab here holds them. */
+function heldHere<T extends FamilyMember>(
+  layout: PaneLayout,
+  sessions: readonly T[],
+  host: string,
+  holds: (session: T) => boolean
+): Map<number, T[]> {
   const tabbed = sessionTabIds(layout, host)
   const byId = new Map(sessions.map((session) => [session.id, session]))
   const held = new Map<number, T[]>()
   for (const session of sessions) {
-    if (!isChild(session) || tabbed.has(session.id) || !inFamilyTree(session)) continue
+    if (!isChild(session) || tabbed.has(session.id) || !holds(session)) continue
     const holder = tabHolder(byId, session.id, tabbed)
     if (holder === null) continue
     const family = held.get(holder)
@@ -1229,16 +1268,25 @@ export function familiesHere<T extends FamilyMember>(
 /**
  * Whether the pane a parent's tab is in has room for its family view, by the
  * tab's `paneId`: what the window measured (`familyRoom`), or true for a pane
- * it has not measured yet. Passed where the answer changes who is open here,
- * and `null` there means this device does not show children in their parent's
- * tab at all.
+ * it has not measured yet.
  */
 export type FamilyRoomOf = (tab: string) => boolean
 
 /**
+ * How this device shows children in their parent's tab. Passed where the
+ * answer changes who is open here, and `null` there means it does not show
+ * them there at all.
+ */
+export interface FamilyShown {
+  roomOf: FamilyRoomOf
+  /** Whether commands have cards without being opened (`AppSettings.showCommandsInParentTab`). */
+  commandCards: boolean
+}
+
+/**
  * The running sessions on `host` (this PC's by default) that a family view
  * here shows, none of which has a tab: the running children of a tab here
- * whose pane has room for them, but those the user closed out of the view.
+ * whose pane has room for them, but those out of the view (`isOut`).
  * They are open here all the same - the connection carries their terminals,
  * and the sessions pane does not list them as not open.
  */
@@ -1246,13 +1294,13 @@ export function familyViewIds(
   layout: PaneLayout,
   sessions: readonly FamilyMember[],
   host: string,
-  roomOf: FamilyRoomOf
+  shown: FamilyShown
 ): Set<number> {
   const ids = new Set<number>()
   for (const [holder, family] of familiesHere(layout, sessions, host)) {
     const tab = paneId(sessionRef(holder, host))
-    if (!roomOf(tab)) continue
-    for (const child of familyChildren(family, layout.families[tab] ?? PLAIN_FAMILY)) {
+    if (!shown.roomOf(tab)) continue
+    for (const child of familyChildren(family, layout.families[tab] ?? PLAIN_FAMILY, shown.commandCards)) {
       if (child.status === 'running') ids.add(child.id)
     }
   }
@@ -1264,19 +1312,19 @@ export function familyViewIds(
  * tab for: the sessions pane lists them as not open here, with Open and End.
  * An ended session has nothing to open.
  *
- * With `roomOf` (this device shows children in their parent's tab), a child
+ * With `shown` (this device shows children in their parent's tab), a child
  * its parent's tab here shows is not one of them: it is open here, in that
- * tab. A child in a pane without room is, and so is any child when `roomOf` is
+ * tab. A child in a pane without room is, and so is any child when `shown` is
  * null.
  */
 export function notOpenHere<T extends FamilyMember>(
   layout: PaneLayout,
   sessions: readonly T[],
   host: string = LOCAL_HOST_KEY,
-  roomOf: FamilyRoomOf | null = null
+  shown: FamilyShown | null = null
 ): T[] {
   const tabs = sessionTabIds(layout, host)
-  const inFamilies = roomOf === null ? new Set<number>() : familyViewIds(layout, sessions, host, roomOf)
+  const inFamilies = shown === null ? new Set<number>() : familyViewIds(layout, sessions, host, shown)
   return sessions.filter(
     (session) => session.status === 'running' && !tabs.has(session.id) && !inFamilies.has(session.id)
   )
@@ -1284,41 +1332,46 @@ export function notOpenHere<T extends FamilyMember>(
 
 /**
  * The ids of the sessions on `host` the window's connection to it carries
- * the terminals of, in id order: those with a tab here, and with `roomOf`,
+ * the terminals of, in id order: those with a tab here, and with `shown`,
  * the running children a family view here shows (`familyViewIds`).
  */
 export function shownSessionIds(
   layout: PaneLayout,
   sessions: readonly FamilyMember[],
   host: string = LOCAL_HOST_KEY,
-  roomOf: FamilyRoomOf | null = null
+  shown: FamilyShown | null = null
 ): number[] {
   const ids = sessionTabIds(layout, host)
-  if (roomOf !== null) for (const id of familyViewIds(layout, sessions, host, roomOf)) ids.add(id)
+  if (shown !== null) for (const id of familyViewIds(layout, sessions, host, shown)) ids.add(id)
   return [...ids].sort((a, b) => a - b)
 }
 
 /**
  * Whether closing session `id`'s tab leaves it in a family view here: it is a
- * child, this device shows children in their parent's tab (`roomOf`), and a
+ * child, this device shows children in their parent's tab (`shown`), and a
  * running ancestor still has a tab whose pane has room. Close tab, keep
  * running on such a tab lets nothing of it go, because the family view is
- * where it is on screen next.
+ * where it is on screen next. A command that is put away there goes back to
+ * its chip, so it does not; a close the user made earlier is taken back with
+ * the tab (`reopenFamilyChild`) and does not count.
  */
 export function returnsToFamily(
   layout: PaneLayout,
   sessions: readonly FamilyMember[],
   id: number,
   host: string = LOCAL_HOST_KEY,
-  roomOf: FamilyRoomOf | null = null
+  shown: FamilyShown | null = null
 ): boolean {
-  if (roomOf === null) return false
+  if (shown === null) return false
   const session = sessions.find((each) => each.id === id)
   if (session === undefined || !isChild(session)) return false
   const tabbed = sessionTabIds(layout, host)
   tabbed.delete(id)
   const holder = tabHolder(new Map(sessions.map((each) => [each.id, each])), id, tabbed)
-  return holder !== null && roomOf(paneId(sessionRef(holder, host)))
+  if (holder === null) return false
+  const tab = paneId(sessionRef(holder, host))
+  const state = uncloseChild(layout.families[tab] ?? PLAIN_FAMILY, id)
+  return shown.roomOf(tab) && !isOut(session, state, shown.commandCards)
 }
 
 /**

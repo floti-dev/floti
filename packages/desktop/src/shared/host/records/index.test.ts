@@ -592,7 +592,7 @@ describe('a window settings patch, split between the host and Floti', () => {
     const paneLayout = {
       root: { panes: [{ kind: 'session' as const, id: 7 }], activeId: 'session:7' },
       focused: 0,
-      families: { 'session:7': { order: [9, 8], shrunk: [8], closed: [], screens: [] } }
+      families: { 'session:7': { order: [9, 8], shrunk: [8], closed: [], opened: [], seen: [], screens: [] } }
     }
     const split = splitSettingsPatch({ paneLayout, showChildrenInParentTab: false })
 

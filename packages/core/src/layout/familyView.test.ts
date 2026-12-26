@@ -4,6 +4,7 @@ import { LOCAL_HOST_KEY } from '../hosts'
 import {
   arrangeFamily,
   closeFamilyChild,
+  closeFamilyPeek,
   closedChildTab,
   familyOf,
   openFamilyChildAsTab,
@@ -32,6 +33,7 @@ import {
   toSaved,
   unplacedSessionTabs,
   upgradeSavedLayout,
+  type FamilyShown,
   type PaneLayout,
   type PaneRef,
   type SavedPane,
@@ -80,8 +82,8 @@ const lostChild = (id: number, parentId: number): FamilyMember => ({
 
 /** A parent, 1, running three children, 2 to 4. */
 const FAMILY = [running(1), running(2, 1), running(3, 1), running(4, 1)]
-const ROOM = (): boolean => true
-const NO_ROOM = (): boolean => false
+const ROOM: FamilyShown = { roomOf: () => true, commandCards: false }
+const NO_ROOM: FamilyShown = { roomOf: () => false, commandCards: false }
 
 /** The window as it stands: every strip, split and tab, with nothing of a family in it. */
 const arrangement = (layout: PaneLayout): unknown => ({
@@ -162,8 +164,8 @@ describe('a child shown in its parent’s tab is open here', () => {
     const two = layoutOf(row([g(session(1)), g(session(5))]), 0)
     const sessions = [running(1), running(2, 1), running(5), running(6, 5)]
     const roomOf = (tab: string): boolean => tab === 'session:5'
-    expect(shownSessionIds(two, sessions, LOCAL_HOST_KEY, roomOf)).toEqual([1, 5, 6])
-    expect(notOpenHere(two, sessions, LOCAL_HOST_KEY, roomOf).map((s) => s.id)).toEqual([2])
+    expect(shownSessionIds(two, sessions, LOCAL_HOST_KEY, { roomOf, commandCards: false })).toEqual([1, 5, 6])
+    expect(notOpenHere(two, sessions, LOCAL_HOST_KEY, { roomOf, commandCards: false }).map((s) => s.id)).toEqual([2])
   })
 
   it('reads another host’s sessions by that host’s tabs, and this PC’s ids are not theirs', () => {
@@ -240,12 +242,12 @@ describe('the arrangement of a family', () => {
 
   it('shrinks, shows and closes through the layout the way the family does', () => {
     const shrunk = shrinkFamilyChild(layout, parent, children[0]!)
-    const shown = showFamilyChild(shrunk, parent, children, 2, 2)
+    const shown = showFamilyChild(shrunk, parent, children, 2, 2, false)
     expect(familyOf(shown, parent).shrunk).toEqual([4])
     const gone = [children[0]!, children[1]!, ended(4, 1)]
     const closed = closeFamilyChild(shown, parent, 4)
     expect(familyOf(closed, parent).closed).toEqual([4])
-    expect(familyEntries(gone, familyOf(closed, parent), 3).map((e) => e.child.id)).toEqual([3, 2])
+    expect(familyEntries(gone, familyOf(closed, parent), 3, false).map((e) => e.child.id)).toEqual([3, 2])
   })
 })
 
@@ -253,7 +255,7 @@ describe('the arrangement written down with the panes', () => {
   const parent = paneId(session(1))
   const base = layoutOf(row([g(session(1), session(3), HISTORY), g(SETTINGS)]), 0)
   const arranged = shrinkFamilyChild(
-    showFamilyChild(base, parent, FAMILY.slice(1), 1, 4),
+    showFamilyChild(base, parent, FAMILY.slice(1), 1, 4, false),
     parent,
     running(2, 1)
   )
@@ -270,7 +272,7 @@ describe('the arrangement written down with the panes', () => {
     const family = [running(2, 1), running(4, 1), ended(5, 1)]
     const before = closeFamilyChild(arranged, parent, 5)
     const entries = (layout: PaneLayout): string[] =>
-      familyEntries(familiesHere(layout, [running(1), ...family]).get(1) ?? [], familyOf(layout, parent), 1).map(
+      familyEntries(familiesHere(layout, [running(1), ...family]).get(1) ?? [], familyOf(layout, parent), 1, false).map(
         (e) => `${e.shape}${e.child.id}`
       )
     const saved = JSON.parse(JSON.stringify(toSaved(before))) as unknown
@@ -315,7 +317,7 @@ describe('the arrangement written down with the panes', () => {
   })
 
   it('drops an arrangement saved for a tab the layout does not have', () => {
-    const saved = { ...toSaved(base), families: { 'session:55': { order: [], shrunk: [2], closed: [], screens: [] } } }
+    const saved = { ...toSaved(base), families: { 'session:55': { order: [], shrunk: [2], closed: [], opened: [], seen: [], screens: [] } } }
     expect(fromSaved(saved).families).toEqual({})
   })
 })
@@ -356,7 +358,7 @@ describe('two devices attached to one host', () => {
     expect(JSON.stringify(toSaved(there))).toBe(savedThere)
     expect(familyOf(there, parent)).toBe(PLAIN_FAMILY)
     expect(familiesHere(there, family).get(1)?.map((child) => child.id)).toEqual([2, 3, 4])
-    expect(familyEntries(familiesHere(there, family).get(1)!, familyOf(there, parent), 3).map((e) => `${e.shape}${e.child.id}`)).toEqual(
+    expect(familyEntries(familiesHere(there, family).get(1)!, familyOf(there, parent), 3, false).map((e) => `${e.shape}${e.child.id}`)).toEqual(
       ['card2', 'card3', 'ended4']
     )
   })
@@ -365,7 +367,7 @@ describe('two devices attached to one host', () => {
 describe('pressing a child’s row in the Sessions tree', () => {
   const parent = paneId(session(1))
   const behind = layoutOf(row([g(session(1), HISTORY), g(SETTINGS)]), 1)
-  const scope = (capacity: number | null, enabled = true) => ({ enabled, capacityOf: () => capacity })
+  const scope = (capacity: number | null, enabled = true) => ({ enabled, capacityOf: () => capacity, commandCards: false })
 
   it('brings the parent’s tab forward and shows a header as a card, the last card shrinking in its place, with no tab added', () => {
     expect(activeRef(behind.groups[0]!)).toEqual(HISTORY)
@@ -373,7 +375,7 @@ describe('pressing a child’s row in the Sessions tree', () => {
     expect(pressed.press).toEqual({ to: 'parent-tab', id: 1 })
     expect(activeRef(pressed.layout.groups[0]!)).toEqual(session(1))
     expect(pressed.layout.focused).toBe(pressed.layout.groups[0]!.id)
-    expect(familyEntries(FAMILY.slice(1), familyOf(pressed.layout, parent), 2).map((e) => `${e.shape}${e.child.id}`)).toEqual(
+    expect(familyEntries(FAMILY.slice(1), familyOf(pressed.layout, parent), 2, false).map((e) => `${e.shape}${e.child.id}`)).toEqual(
       ['card2', 'card4', 'header3']
     )
     expect(sessionTabIds(pressed.layout)).toEqual(new Set([1]))
@@ -427,7 +429,7 @@ describe('pressing a child’s row in the Sessions tree', () => {
   })
 
   it('S1: peeks at a running child whose parent’s pane has no room for the family view, and only that pane’s children', () => {
-    const noRoom = { ...scope(null), roomOf: NO_ROOM }
+    const noRoom = { ...scope(null), ...NO_ROOM }
     expect(pressSessionRow(behind, FAMILY, 4, LOCAL_HOST_KEY, noRoom)).toEqual({
       layout: behind,
       press: { to: 'peek', id: 4 }
@@ -437,10 +439,10 @@ describe('pressing a child’s row in the Sessions tree', () => {
   })
 
   it('S3: a child its family view shows is no peek, and a child with a tab of its own is not either', () => {
-    const roomy = { ...scope(2), roomOf: ROOM }
+    const roomy = { ...scope(2), ...ROOM }
     expect(pressSessionRow(behind, FAMILY, 4, LOCAL_HOST_KEY, roomy).press).toEqual({ to: 'parent-tab', id: 1 })
     const own = openTab(behind, session(3))
-    expect(pressSessionRow(own, FAMILY, 3, LOCAL_HOST_KEY, { ...scope(2, false), roomOf: NO_ROOM }).press).toEqual({
+    expect(pressSessionRow(own, FAMILY, 3, LOCAL_HOST_KEY, { ...scope(2, false), ...NO_ROOM }).press).toEqual({
       to: 'own-tab',
       id: 3
     })
@@ -510,9 +512,9 @@ describe('Close on a running child’s card', () => {
   const parent = paneId(session(1))
   const layout = layoutOf(row([g(session(1), HISTORY), g(SETTINGS)]), 1)
   const closed = closeFamilyChild(layout, parent, 3)
-  const scope = { enabled: true, capacityOf: () => 2, roomOf: ROOM }
+  const scope = { enabled: true, capacityOf: () => 2, ...ROOM }
   const drawn = (at: PaneLayout): string[] =>
-    familyEntries(familiesHere(at, FAMILY).get(1)!, familyOf(at, parent), 2).map((e) => `${e.shape}${e.child.id}`)
+    familyEntries(familiesHere(at, FAMILY).get(1)!, familyOf(at, parent), 2, false).map((e) => `${e.shape}${e.child.id}`)
 
   it('takes the child out of its parent’s family view and stops nothing: it is still listed, running', () => {
     expect(drawn(layout)).toEqual(['card2', 'card3', 'header4'])
@@ -534,28 +536,28 @@ describe('Close on a running child’s card', () => {
   })
 
   it('names the parent tab it was closed out of, for its peek’s Open, and none for any other child', () => {
-    expect(closedChildTab(closed, FAMILY, LOCAL_HOST_KEY, 3)).toBe(parent)
-    expect(closedChildTab(closed, FAMILY, LOCAL_HOST_KEY, 2)).toBeNull()
-    expect(closedChildTab(layout, FAMILY, LOCAL_HOST_KEY, 3)).toBeNull()
-    expect(closedChildTab(openTab(closed, session(3)), FAMILY, LOCAL_HOST_KEY, 3)).toBeNull()
-    expect(closedChildTab(closed, FAMILY, 'build', 3)).toBeNull()
+    expect(closedChildTab(closed, FAMILY, LOCAL_HOST_KEY, 3, scope)).toBe(parent)
+    expect(closedChildTab(closed, FAMILY, LOCAL_HOST_KEY, 2, scope)).toBeNull()
+    expect(closedChildTab(layout, FAMILY, LOCAL_HOST_KEY, 3, scope)).toBeNull()
+    expect(closedChildTab(openTab(closed, session(3)), FAMILY, LOCAL_HOST_KEY, 3, scope)).toBeNull()
+    expect(closedChildTab(closed, FAMILY, 'build', 3, scope)).toBeNull()
   })
 
   it('names none once the child has ended: it stays closed, and is out of the view', () => {
     const done = [...FAMILY.slice(0, 2), ended(3, 1), FAMILY[3]!]
-    expect(closedChildTab(closed, done, LOCAL_HOST_KEY, 3)).toBeNull()
+    expect(closedChildTab(closed, done, LOCAL_HOST_KEY, 3, scope)).toBeNull()
     expect(familyOf(closed, parent).closed).toEqual([3])
-    expect(familyEntries(familiesHere(closed, done).get(1)!, familyOf(closed, parent), 3).map((e) => e.child.id)).toEqual([2, 4])
+    expect(familyEntries(familiesHere(closed, done).get(1)!, familyOf(closed, parent), 3, false).map((e) => e.child.id)).toEqual([2, 4])
   })
 
   it('the peek’s Open puts it back where it was, carries its terminal again and brings the parent’s tab forward', () => {
-    const shown = showClosedFamilyChild(closed, parent, 3)
+    const shown = showClosedFamilyChild(closed, parent, running(3, 1))
     expect(drawn(shown)).toEqual(drawn(layout))
     expect(familyOf(shown, parent)).toBe(PLAIN_FAMILY)
     expect(shownSessionIds(shown, FAMILY, LOCAL_HOST_KEY, ROOM)).toEqual([1, 2, 3, 4])
     expect(activeRef(shown.groups[0]!)).toEqual(session(1))
     expect(shown.focused).toBe(shown.groups[0]!.id)
-    expect(showClosedFamilyChild(closed, 'session:77', 3)).toBe(closed)
+    expect(showClosedFamilyChild(closed, 'session:77', running(3, 1))).toBe(closed)
   })
 
   it('comes back closed after a restart of the window, from what this device wrote down', () => {
@@ -578,5 +580,63 @@ describe('Close on a running child’s card', () => {
     expect(shownSessionIds(back, FAMILY, LOCAL_HOST_KEY, ROOM)).toEqual([1, 2, 3, 4])
     expect(reopenFamilyChild(closed, 'build', 3)).toBe(closed)
     expect(reopenFamilyChild(layout, LOCAL_HOST_KEY, 3)).toBe(layout)
+  })
+})
+
+describe('a command a session runs', () => {
+  const parent = paneId(session(1))
+  const command = (id: number, extra: Partial<FamilyMember> = {}): FamilyMember => ({
+    ...running(id, 1),
+    command: 'pnpm test',
+    ...extra
+  })
+  const sessions = [running(1), running(2, 1), command(3), command(4)]
+  const layout = layoutOf(g(session(1), HISTORY))
+  const scope = { enabled: true, capacityOf: () => 3, ...ROOM }
+  const opened = showClosedFamilyChild(layout, parent, command(3))
+
+  it('is not carried by the window’s connection until it is opened, and then alone', () => {
+    expect(shownSessionIds(layout, sessions, LOCAL_HOST_KEY, ROOM)).toEqual([1, 2])
+    expect(shownSessionIds(opened, sessions, LOCAL_HOST_KEY, ROOM)).toEqual([1, 2, 3])
+    expect(shownSessionIds(layout, sessions, LOCAL_HOST_KEY, { ...ROOM, commandCards: true })).toEqual([1, 2, 3, 4])
+  })
+
+  it('peeks on a press on its row, whose Open goes to the parent’s tab, until it is opened', () => {
+    expect(pressSessionRow(layout, sessions, 3, LOCAL_HOST_KEY, scope)).toEqual({ layout, press: { to: 'peek', id: 3 } })
+    expect(closedChildTab(layout, sessions, LOCAL_HOST_KEY, 3, scope)).toBe(parent)
+    expect(pressSessionRow(opened, sessions, 3, LOCAL_HOST_KEY, scope).press.to).toBe('parent-tab')
+    expect(closedChildTab(opened, sessions, LOCAL_HOST_KEY, 3, scope)).toBeNull()
+  })
+
+  it('has no Open where no family view is drawn for it to be in', () => {
+    expect(closedChildTab(layout, sessions, LOCAL_HOST_KEY, 3, { ...scope, ...NO_ROOM })).toBeNull()
+    expect(closedChildTab(layout, sessions, LOCAL_HOST_KEY, 3, { ...scope, enabled: false })).toBeNull()
+  })
+
+  it('is still open after a restart of the window, and the others still put away', () => {
+    const read = fromSaved(upgradeSavedLayout(JSON.parse(JSON.stringify(toSaved(opened))) as unknown, null))
+    expect(shownSessionIds(read, sessions, LOCAL_HOST_KEY, ROOM)).toEqual([1, 2, 3])
+  })
+
+  it('reads an arrangement an older build wrote, without the lists it did not know', () => {
+    const old = { ...toSaved(layout), families: { [parent]: { order: [], shrunk: [2], closed: [], screens: [] } } }
+    const read = fromSaved(upgradeSavedLayout(old, null))
+    expect(familyOf(read, parent)).toEqual({ ...PLAIN_FAMILY, shrunk: [2] })
+  })
+
+  it('goes back to its chip from its own tab, and to its card where it had one', () => {
+    const tab = (from: PaneLayout): PaneLayout => openTab(from, session(3))
+    expect(returnsToFamily(tab(layout), sessions, 3, LOCAL_HOST_KEY, ROOM)).toBe(false)
+    expect(returnsToFamily(tab(opened), sessions, 3, LOCAL_HOST_KEY, ROOM)).toBe(true)
+    expect(returnsToFamily(tab(layout), sessions, 3, LOCAL_HOST_KEY, { ...ROOM, commandCards: true })).toBe(true)
+  })
+
+  it('has been seen once its peek closes after it failed, and by no other close', () => {
+    const failed = [running(1), command(3, { status: 'exited', exitCode: 1 })]
+    expect(familyOf(closeFamilyPeek(layout, failed, LOCAL_HOST_KEY, 3), parent).seen).toEqual([3])
+    expect(closeFamilyPeek(layout, sessions, LOCAL_HOST_KEY, 3)).toBe(layout)
+    const stopped = [running(1), command(3, { status: 'exited', exitCode: 1, stopped: true })]
+    expect(closeFamilyPeek(layout, stopped, LOCAL_HOST_KEY, 3)).toBe(layout)
+    expect(closeFamilyPeek(layout, failed, LOCAL_HOST_KEY, 99)).toBe(layout)
   })
 })

@@ -43,7 +43,7 @@ const hostWith = (notices: StandingNotice[], atConnect: StandingNotice[] = []): 
 
 /** The parent's tab is not open here, so every child has nowhere on screen. */
 const elsewhere: PaneLayout = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
-const scope: PlaceScope = { enabled: true, roomOf: () => true, capacityOf: () => 2 }
+const scope: PlaceScope = { enabled: true, roomOf: () => true, capacityOf: () => 2, commandCards: false }
 
 function mount(initial: HostAttention<ChildMember>[], front: { value: boolean }) {
   const told: NeedsYouAlert[] = []

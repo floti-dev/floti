@@ -304,8 +304,8 @@ const FAMILY_LIST_MAX = 500
 /**
  * Why a saved layout's `families` are not parents' arrangements, or null when
  * they are: an object holding at most one entry for each of the layout's
- * `tabs`, each entry four lists (`order`, `shrunk`, `closed`, `screens`) of
- * child session ids. Refused whole, like the tree it sits beside.
+ * `tabs`, each entry lists (`order`, `shrunk`, `closed`, `opened`, `seen`,
+ * `screens`) of child session ids. Refused whole, like the tree it sits beside.
  */
 function familiesProblem(value: unknown, tabs: number): string | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -319,7 +319,7 @@ function familiesProblem(value: unknown, tabs: number): string | null {
     if (typeof state !== 'object' || state === null || Array.isArray(state)) {
       return `expected an arrangement for ${JSON.stringify(tab)}, got ${describe(state)}`
     }
-    for (const list of ['order', 'shrunk', 'closed', 'screens'] as const) {
+    for (const list of ['order', 'shrunk', 'closed', 'opened', 'seen', 'screens'] as const) {
       const ids = (state as Record<string, unknown>)[list]
       if (ids === undefined) continue
       if (!Array.isArray(ids) || ids.length > FAMILY_LIST_MAX) {
@@ -687,6 +687,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
   agentStartsPerParent: boundedInteger(AGENT_STARTS_PER_PARENT),
   agentCommandsPerParent: boundedInteger(AGENT_COMMANDS_PER_PARENT),
   showChildrenInParentTab: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+  showCommandsInParentTab: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
 
   /**
    * A backend's id. The plain backend is not one: it runs a command line, not

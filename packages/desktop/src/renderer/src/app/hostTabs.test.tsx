@@ -330,7 +330,8 @@ describe('a child shown in its parent’s tab on build-box', () => {
     const records = await w.listed()
     const scope = (roomOf: (tab: string) => boolean): FamilyScope => ({
       sessions: new Map([[BUILD, records]]),
-      roomOf
+      roomOf,
+      commandCards: false
     })
     return { first, w, records, scope }
   }
@@ -346,7 +347,7 @@ describe('a child shown in its parent’s tab on build-box', () => {
     for (const id of [7, 8, 9]) expect(first.streamsFor('session:data', id)).toHaveLength(1)
     first.streamsFor('session:data', 8)[0]!.send('reviewing…')
     expect(w.drawn).toContainEqual({ id: 8, data: 'reviewing…' })
-    expect(notOpenHere(layout, records, BUILD, family.roomOf)).toEqual([])
+    expect(notOpenHere(layout, records, BUILD, family)).toEqual([])
   })
 
   it('is listed as not open here, and not carried, while this device does not show children in their parent’s tab', async () => {
@@ -399,10 +400,10 @@ describe('a child shown in its parent’s tab on build-box', () => {
     expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 9] })
     expect(first.streamsFor('session:data', 8)[0]?.closed).toBe(true)
     // It runs on there, listed as not open here, and nothing was asked of the host.
-    expect(notOpenHere(closed, records, BUILD, family.roomOf).map((record) => record.id)).toEqual([8])
+    expect(notOpenHere(closed, records, BUILD, family).map((record) => record.id)).toEqual([8])
     expect(first.payloads('session:close')).toEqual([])
 
-    shown.rerender({ at: showClosedFamilyChild(closed, parent, 8) })
+    shown.rerender({ at: showClosedFamilyChild(closed, parent, records.find((record) => record.id === 8)!) })
     await settle()
     expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 8, 9] })
     expect(first.streamsFor('session:data', 8).at(-1)?.closed).toBe(false)
@@ -449,7 +450,7 @@ describe('a child shown in its parent’s tab on build-box', () => {
           layout = op(layout)
         }
       },
-      returnsToFamily(layout, records, 8, BUILD, family.roomOf)
+      returnsToFamily(layout, records, 8, BUILD, family)
     )
     shown.rerender({ at: layout })
     await settle()
@@ -458,7 +459,7 @@ describe('a child shown in its parent’s tab on build-box', () => {
     expect(disposed).toEqual([])
     expect(stream.closed).toBe(false)
     expect(first.streamsFor('session:data', 8)).toHaveLength(1)
-    expect(notOpenHere(layout, records, BUILD, family.roomOf)).toEqual([])
+    expect(notOpenHere(layout, records, BUILD, family)).toEqual([])
     expect(first.payloads('session:close')).toEqual([])
   })
 
