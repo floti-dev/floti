@@ -25,3 +25,23 @@ export function resumedInPlace(layout: PaneLayout, ended: number, resumed: numbe
   const placed = replaceSessionTabs(layout, new Map([[ended, resumed]]), host)
   return findTab(placed, paneId(ref)) === null ? openTab(placed, ref) : placed
 }
+
+/** The window's own ways to take a session, change its panes and forget a session. */
+export interface GoOnSteps {
+  readonly adopt: (record: SessionRecord) => void
+  readonly commit: (op: (current: PaneLayout) => PaneLayout) => void
+  readonly close: (id: number) => Promise<boolean>
+}
+
+/**
+ * Shows `resumed` where session `ended` was, and forgets the ended one.
+ *
+ * The panes change once. An ended session closes at once, before the window has
+ * drawn the resumed one, and a second change would be measured against the
+ * sessions drawn last and drop the resumed one's tab as a session that is gone.
+ */
+export function goOnInPlace(host: string, ended: number, resumed: SessionRecord, steps: GoOnSteps): void {
+  steps.adopt(resumed)
+  steps.commit((current) => resumedInPlace(current, ended, resumed.id, host))
+  void steps.close(ended)
+}

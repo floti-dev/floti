@@ -1318,7 +1318,12 @@ pub async fn agent_notifies_its_user<S: Subject>() {
         PushKind::NeedsYou
     );
     world.press(&session, "y").await;
-    assert_eq!(next_told(&mut relay, &phones).await.1.kind, PushKind::Gone);
+    // A prompt that was read late has followed in a message of its own.
+    let mut told = next_told(&mut relay, &phones).await.1;
+    if told.kind == PushKind::NeedsYou {
+        told = next_told(&mut relay, &phones).await.1;
+    }
+    assert_eq!(told.kind, PushKind::Gone);
 
     // Its program crashes in the middle of a turn.
     world.type_line(&session, "/busy hold").await;

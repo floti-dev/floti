@@ -406,7 +406,7 @@ import { useStoppedGroup } from "./useStoppedGroup";
 import {
   endedConversation,
   type EndedConversation,
-  resumedInPlace,
+  goOnInPlace,
 } from "./resumeEnded";
 import { useConversationResume } from "./useConversationResume";
 import { useArchiveStats } from "./useArchiveStats";
@@ -2974,6 +2974,18 @@ export function App(): JSX.Element {
    * Close tab, keep running: the tab goes and the session runs on, listed in the sessions pane as not open here. Nothing
    * is asked, because nothing ends.
    */
+  /** Ends and forgets a session on a host on another computer; false where the answer was no. */
+  const endRemoteSession = useCallback(
+    async (host: string, id: number): Promise<boolean> => {
+      const { closed } = await bridgeFor(host).invoke("session:close", { id });
+      if (!closed) return false;
+      disposeTerminal(id, host);
+      forgetThere(host, id);
+      return true;
+    },
+    [forgetThere],
+  );
+
   /**
    * A session's tab on a host on another computer. That host asks first,
    * naming itself, through the window's confirmation; the tab stays if the
@@ -2981,16 +2993,12 @@ export function App(): JSX.Element {
    */
   const closeRemoteSession = useCallback(
     (host: string, id: number) => {
-      void bridgeFor(host)
-        .invoke("session:close", { id })
-        .then(({ closed }) => {
-          if (!closed) return;
-          disposeTerminal(id, host);
-          forgetThere(host, id);
+      void endRemoteSession(host, id).then((closed) => {
+        if (closed)
           commit((current) => closeTab(current, paneId(sessionRef(id, host))));
-        });
+      });
     },
-    [forgetThere, commit],
+    [endRemoteSession, commit],
   );
 
   /**
@@ -3011,13 +3019,15 @@ export function App(): JSX.Element {
             estimateGrid(bodyRefs.current.get(pane?.id ?? open.focused) ?? null),
           adopt: (_, record) => {
             const local = host === LOCAL_HOST_KEY;
-            if (local) sessionState.adopt(record);
-            else adoptThere(host, record);
-            commit((current) =>
-              resumedInPlace(current, ended.id, record.id, host),
-            );
-            if (local) closeSession(ended.id);
-            else closeRemoteSession(host, ended.id);
+            goOnInPlace(host, ended.id, record, {
+              adopt: (resumed) =>
+                local
+                  ? sessionState.adopt(resumed)
+                  : adoptThere(host, resumed),
+              commit,
+              close: (id) =>
+                local ? sessionState.close(id) : endRemoteSession(host, id),
+            });
           },
         }),
       );
@@ -3029,8 +3039,7 @@ export function App(): JSX.Element {
       sessionState,
       adoptThere,
       commit,
-      closeSession,
-      closeRemoteSession,
+      endRemoteSession,
     ],
   );
   /** What an ended session's pane is given for its Resume: nothing where there is no conversation to resume. */

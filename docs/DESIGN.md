@@ -1790,7 +1790,8 @@ control is written; a component gets them through `makeStyles`.
   open success ring is working, an open `hue-blue` ring waits on work of its own, a
   danger cross is an error or a crash, and a closed `fg-subtle` ring is idle. Which one
   waits, and which crashed, is the desktop's rule (§5, "The session's state"). In words
-  they are Needs you, Working, Waiting, Error, Crashed and Idle, the word for Waiting in the tone of Idle's.
+  they are Needs you, Working, Waiting, Error, Crashed and Idle, the word for Waiting in
+  the tone of Idle's.
   A command or a terminal whose program reports has no such mark: its terminal
   glyph takes the tone, with the word beside it ("working 40%").
 - **A host is added** by the code its computer shows. The camera opens at once in
