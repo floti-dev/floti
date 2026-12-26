@@ -5,14 +5,13 @@ import { Icon, type IconName } from './Icon'
 interface IconButtonProps {
   icon: IconName
   label: string
-  /** Its colour where it is not `fg-muted`. */
-  tone?: Tone
   disabled?: boolean
+  tone?: Tone
   onPress: () => void
 }
 
 /** A glyph to press, named `label` for a screen reader. */
-export function IconButton({ icon, label, tone = 'fgMuted', disabled = false, onPress }: IconButtonProps) {
+export function IconButton({ icon, label, disabled = false, tone = 'fgMuted', onPress }: IconButtonProps) {
   const styles = useStyles()
   return (
     <Pressable

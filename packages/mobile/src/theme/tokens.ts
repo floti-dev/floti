@@ -127,7 +127,7 @@ function tint(color: string, strength: number): string {
 
 const SANS = { fontFamily: 'Geist' }
 
-/** The phone's type (DESIGN.md, "The phone"). Only a title is heavier than 500. */
+/** The phone's type (DESIGN.md, "The phone"). Only a title, and a name over an answer, is heavier than 500. */
 export const type = {
   /** The name on the first run's page. */
   hero: { ...SANS, fontSize: 28, lineHeight: 34, fontWeight: 600, letterSpacing: -0.67 },
