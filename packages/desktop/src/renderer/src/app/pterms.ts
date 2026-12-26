@@ -6,7 +6,8 @@ import {
   type TerminalReport
 } from '../terminal'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
-import { bridgeFor } from './bridge'
+import type { TerminalGrid } from '../../../shared/host/streams'
+import { bridgeFor, eachTerminalGrid } from './bridge'
 import { onTerminalPrefs, terminalPrefs } from './termprefs'
 
 /**
@@ -45,6 +46,13 @@ interface ShellPane {
   detachExit: () => void
   /** Whether the shell went with the host it ran in, rather than exiting. */
   lost: boolean
+  /**
+   * Whether its shell has exited or is lost: there is nothing left to end or to
+   * keep, and its number may be another shell's by now.
+   */
+  ended: boolean
+  /** Whether it was open on the host already, rather than opened for this pane. */
+  joined: boolean
 }
 
 const panes = new Map<string, ShellPane>()
@@ -82,26 +90,29 @@ export function shellLost(key: string, host: string = LOCAL_HOST_KEY): boolean {
   return panes.get(registryKey(key, host))?.lost === true
 }
 
-/** Output that arrived between `pterm:open` resolving and the sink attaching. */
-const pending = new Map<string, string[]>()
-const sinks = new Map<string, (data: string) => void>()
+/** What a shell's terminal takes, in the order it came: its output, and the size it has from there on. */
+type Arrival = string | TerminalGrid
+/** What arrived between `pterm:open` resolving and the sink attaching. */
+const pending = new Map<string, Arrival[]>()
+const sinks = new Map<string, (arrival: Arrival) => void>()
+const arrived = (at: string, arrival: Arrival): void => {
+  const sink = sinks.get(at)
+  if (sink) {
+    sink(arrival)
+    return
+  }
+  const buffered = pending.get(at)
+  if (buffered) buffered.push(arrival)
+  else pending.set(at, [arrival])
+}
+eachTerminalGrid('pterm:data', (host, id, grid) => arrived(streamKey(host, id), grid))
 
 /** The hosts whose shells' output is heard: this PC's from the start, any other from its first shell. */
 const heard = new Set<string>()
 function hear(host: string): void {
   if (heard.has(host)) return
   heard.add(host)
-  bridgeFor(host).on('pterm:data', ({ id, data }) => {
-    const at = streamKey(host, id)
-    const sink = sinks.get(at)
-    if (sink) {
-      sink(data)
-      return
-    }
-    const buffered = pending.get(at)
-    if (buffered) buffered.push(data)
-    else pending.set(at, [data])
-  })
+  bridgeFor(host).on('pterm:data', ({ id, data }) => arrived(streamKey(host, id), data))
 }
 hear(LOCAL_HOST_KEY)
 
@@ -126,6 +137,8 @@ export interface MountShellOptions {
    * tab's (`terminalShellKey`). Absent means the path, and the project shell.
    */
   key?: string
+  /** A terminal that is open on the host already, as it lists it, to join rather than open another. */
+  join?: { id: number; startedAtMs: number | null }
   /** The host the folder is on; this PC's when absent. */
   host?: string
 }
@@ -133,6 +146,8 @@ export interface MountShellOptions {
 /** What a mounted shell turned out to be, for the pane header to caption. */
 export interface MountedShell {
   host: TerminalHost
+  /** The host's own id of the terminal. */
+  id: number
   shell: string
   requested: string | null
   problem: string | null
@@ -140,6 +155,7 @@ export interface MountedShell {
 
 const described = (pane: ShellPane): MountedShell => ({
   host: pane.host,
+  id: pane.id,
   shell: pane.shell,
   requested: pane.requested,
   problem: pane.problem
@@ -170,6 +186,25 @@ function park(container: HTMLElement, pane: ShellPane): MountedShell {
   return described(pane)
 }
 
+/** The shells being opened, by registry key: a pane that asks for one meanwhile waits for it. */
+const opening = new Map<string, Promise<MountedShell | null>>()
+/** The keys whose shell is being replaced by a new one (`reopenShell`), until that is open or its tab closes. */
+const replacing = new Set<string>()
+
+/** Runs `open` for `key` once whatever is opening under it has. */
+async function openAlone(key: string, open: () => Promise<MountedShell | null>): Promise<MountedShell | null> {
+  for (let before = opening.get(key); before !== undefined; before = opening.get(key)) {
+    await before.catch(() => undefined)
+  }
+  const opened = open()
+  opening.set(key, opened)
+  try {
+    return await opened
+  } finally {
+    opening.delete(key)
+  }
+}
+
 /**
  * The shell for `path`, created on first call, re-parented on later ones.
  * Async because the pty has to exist before there is an id to wire.
@@ -180,27 +215,41 @@ export async function mountShell(
   opts: MountShellOptions
 ): Promise<MountedShell | null> {
   const on = opts.host ?? LOCAL_HOST_KEY
-  const bridge = bridgeFor(on)
   const key = registryKey(opts.key ?? path, on)
-  const existing = panes.get(key)
-  if (existing) return park(container, existing)
+  return openAlone(key, async () => {
+    const existing = panes.get(key)
+    return existing ? park(container, existing) : openShell(path, container, opts, on, key)
+  })
+}
 
+async function openShell(
+  path: string,
+  container: HTMLElement,
+  opts: MountShellOptions,
+  on: string,
+  key: string
+): Promise<MountedShell | null> {
+  const bridge = bridgeFor(on)
   hear(on)
   const opened = await bridge.invoke('pterm:open', {
     path,
     cols: opts.cols,
     rows: opts.rows,
     ...(opts.shell != null && opts.shell !== '' ? { shell: opts.shell } : {}),
-    ...(opts.key === undefined ? {} : { separate: true })
+    ...(opts.key === undefined ? {} : { separate: true }),
+    ...(opts.join === undefined ? {} : { join: opts.join })
   })
   // The pane that asked may be gone by now - a tab closed, or a project
   // switched away from while the pty was opening. Parking into a box React has
-  // already dropped would take the shell out of whatever box is on screen.
-  if (!container.isConnected) return null
-  // Two panes racing for one path (a fast tab close-and-reopen): the second
-  // await lands after the first built the pane. Reattach rather than double up.
-  const raced = panes.get(key)
-  if (raced) return park(container, raced)
+  // already dropped would take the shell out of whatever box is on screen. A
+  // project's shell is found again by its folder; a tab's has no other way back,
+  // so it is let go: ended, or left running where it was only joined.
+  if (!container.isConnected) {
+    if (opts.key !== undefined) {
+      await bridge.invoke('pterm:close', { id: opened.id, ...(opts.join === undefined ? {} : { keep: true }) })
+    }
+    return null
+  }
 
   const element = document.createElement('div')
   element.style.width = '100%'
@@ -209,6 +258,10 @@ export async function mountShell(
 
   const id = opened.id
   const stream = streamKey(on, id)
+  /** What the terminal sends goes to its shell while that runs, never to one that has its number after. */
+  const send = (told: () => void): void => {
+    if (panes.get(key)?.ended !== true) told()
+  }
   const host = createTerminal(
     element,
     {
@@ -219,8 +272,9 @@ export async function mountShell(
       ...(opts.windowsBuild !== null ? { windowsBuild: opts.windowsBuild } : {})
     },
     {
-      onInput: (data) => bridge.send('pterm:input', { id, data }),
-      onResize: (cols, rows) => bridge.send('pterm:resize', { id, cols, rows }),
+      onInput: (data) => send(() => bridge.send('pterm:input', { id, data })),
+      onResize: (cols, rows) => send(() => bridge.send('pterm:resize', { id, cols, rows })),
+      onTakeSize: (cols, rows) => send(() => bridge.send('pterm:takeSize', { id, cols, rows })),
       // The clipboard and the browser are this PC's whichever host the shell runs on.
       readClipboard: () => bridgeFor(LOCAL_HOST_KEY).invoke('clipboard:read'),
       writeClipboard: async (text) => (await bridgeFor(LOCAL_HOST_KEY).invoke('clipboard:write', text)).outcome,
@@ -229,18 +283,22 @@ export async function mountShell(
     terminalPrefs()
   )
 
-  const sink = (data: string): void => {
-    host.term.write(data)
+  const sink = (arrival: Arrival): void => {
+    if (typeof arrival === 'string') host.term.write(arrival)
+    else host.drawnAt(arrival)
   }
   sinks.set(stream, sink)
   const buffered = pending.get(stream)
   if (buffered) {
     pending.delete(stream)
-    for (const chunk of buffered) sink(chunk)
+    for (const arrival of buffered) sink(arrival)
   }
 
   const detachExit = bridge.on('pterm:exit', (payload) => {
-    if (payload.id !== id) return
+    if (payload.id !== id || pane.ended) return
+    pane.ended = true
+    pane.detachData()
+    pane.detachExit()
     host.term.options.cursorBlink = false
     host.term.options.disableStdin = true
     host.term.blur()
@@ -259,11 +317,14 @@ export async function mountShell(
     host,
     element,
     detachData: () => {
+      if (sinks.get(stream) !== sink) return
       sinks.delete(stream)
       pending.delete(stream)
     },
     detachExit,
-    lost: false
+    lost: false,
+    ended: false,
+    joined: opts.join !== undefined
   }
   panes.set(key, pane)
   shellsChanged()
@@ -275,9 +336,29 @@ export function getShell(key: string, host: string = LOCAL_HOST_KEY): TerminalHo
   return panes.get(registryKey(key, host))?.host
 }
 
-/** Kills the shell for good, on the host it runs on. Called when its project's tab, or its own, closes. */
-export function disposeShell(key: string, host: string = LOCAL_HOST_KEY): Promise<void> {
+/** Whether the shell under `key` is drawn here and still runs. */
+export function shellRuns(key: string, host: string = LOCAL_HOST_KEY): boolean {
+  return panes.get(registryKey(key, host))?.ended === false
+}
+
+/** Whether `key` has a shell drawn here, ended or not, or a new one on its way in place of the one it had. */
+export function holdsShell(key: string, host: string = LOCAL_HOST_KEY): boolean {
   const at = registryKey(key, host)
+  return panes.has(at) || replacing.has(at)
+}
+
+/** Whether the shell under `key` was opened by this window, rather than joined. */
+export function openedByWindow(key: string, host: string = LOCAL_HOST_KEY): boolean {
+  return panes.get(registryKey(key, host))?.joined === false
+}
+
+/**
+ * Lets go of the shell when its project's tab, or its own, closes, and ends it
+ * on the host it runs on, unless `keep` leaves it running there.
+ */
+export function disposeShell(key: string, host: string = LOCAL_HOST_KEY, keep = false): Promise<void> {
+  const at = registryKey(key, host)
+  replacing.delete(at)
   const pane = panes.get(at)
   if (!pane) return Promise.resolve()
   panes.delete(at)
@@ -286,24 +367,34 @@ export function disposeShell(key: string, host: string = LOCAL_HOST_KEY): Promis
   pane.host.dispose()
   pane.element.remove()
   shellsChanged()
-  return bridgeFor(pane.on).invoke('pterm:close', { id: pane.id })
+  if (pane.ended) return Promise.resolve()
+  return bridgeFor(pane.on).invoke('pterm:close', { id: pane.id, ...(keep ? { keep } : {}) })
 }
 
 /**
  * Swap one pane's shell for another executable.
  *
  * A shell cannot change what it is running, so this is a kill and a respawn -
- * and the close is awaited rather than fired off, because the main process
- * keys shells by project path and would otherwise hand the reopen the record it
- * is about to drop.
+ * and the close is awaited rather than fired off, because a folder's own shell
+ * is found by its path and the reopen would otherwise be handed the one about
+ * to go. The key is held throughout (`holdsShell`): its tab stays, though its
+ * host lists neither the old shell nor the new one meanwhile.
  */
 export async function reopenShell(
   path: string,
   container: HTMLElement,
   opts: MountShellOptions
 ): Promise<MountedShell | null> {
-  await disposeShell(opts.key ?? path, opts.host)
-  return mountShell(path, container, opts)
+  const on = opts.host ?? LOCAL_HOST_KEY
+  const key = registryKey(opts.key ?? path, on)
+  return openAlone(key, async () => {
+    const closed = disposeShell(opts.key ?? path, on)
+    replacing.add(key)
+    await closed
+    const opened = await openShell(path, container, opts, on, key)
+    replacing.delete(key)
+    return opened
+  })
 }
 
 /** See `describeTerminal`: a read-only tap for the real-window drivers. */

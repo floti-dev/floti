@@ -1,5 +1,6 @@
 import { LOCAL_HOST_KEY } from '@floti/core/types'
-import { eachHostBridge, eachSessionGrid } from './bridge'
+import type { TerminalGrid } from '../../../shared/host/streams'
+import { eachHostBridge, eachTerminalGrid } from './bridge'
 
 /**
  * Output routing for hosted sessions, with a buffer in front of it.
@@ -17,7 +18,7 @@ import { eachHostBridge, eachSessionGrid } from './bridge'
  * "the pane is ready now" and puts renderer lifecycle in main's model.
  *
  * The size a session's terminal has on its host comes the same way, ahead of
- * the redraw made for it, and keeps its place in what is held.
+ * what was written for it, and keeps its place in what is held.
  *
  * A session is its host and its row id there: each host numbers its own, so
  * output is heard on each host's own bridge, from the moment that bridge is
@@ -27,7 +28,7 @@ import { eachHostBridge, eachSessionGrid } from './bridge'
 export interface SessionSink {
   write: (data: string) => void
   /** What is written next was made for a terminal of this size. */
-  grid: (cols: number, rows: number) => void
+  grid: (grid: TerminalGrid) => void
 }
 
 const sinks = new Map<string, SessionSink>()
@@ -51,7 +52,7 @@ function pass(key: string, give: (sink: SessionSink) => void): void {
 eachHostBridge((host, bridge) => {
   bridge.on('session:data', ({ id, data }) => pass(keyOf(host, id), (sink) => sink.write(data)))
 })
-eachSessionGrid((host, id, { cols, rows }) => pass(keyOf(host, id), (sink) => sink.grid(cols, rows)))
+eachTerminalGrid('session:data', (host, id, grid) => pass(keyOf(host, id), (sink) => sink.grid(grid)))
 
 /**
  * Routes a session's output to `sink`, replaying anything that arrived first.

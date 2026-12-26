@@ -60,6 +60,7 @@ import {
   showClosedFamilyChild,
   sessionTabIds,
   splitWith,
+  showTerminal,
   toSaved,
   withProjectPinned,
   isPluginRailId,
@@ -103,6 +104,7 @@ import {
   type PaneGroup as PaneGroupState,
   type PaneLayout,
   type PaneRef,
+  type TerminalRef,
   type Profile,
   type ProfileDraft,
   type Project,
@@ -305,6 +307,7 @@ import {
   remoteHosts as remoteHostLinks,
   updates,
   phones,
+  openTerminals,
 } from "./bridge";
 import { useDevicesSettings } from "./useDevicesSettings";
 import { useLocalHostStep } from "./host/localHostStep";
@@ -312,12 +315,36 @@ import { localHostNotice, useLocalHostUsable } from "./host/localHostUsable";
 import { useForwardedPorts } from "./useForwardedPorts";
 import { LOCAL_HOST_NAME } from "./host/sessions";
 import { ProjectColumn } from "./ProjectColumn";
-import { disposeShell, terminalShellKey } from "./pterms";
+import type { PlainTerminal } from "../../../shared/host/protocol";
+import {
+  END_TERMINAL,
+  hasTerminal,
+  learnStarts,
+  openedHere,
+  tabOfRow,
+  terminalName,
+  terminalOfRow,
+  terminalOfTab,
+  terminalRows,
+  terminalTabMenu,
+  terminalTabs,
+} from "./plainTerminals";
+import {
+  disposeShell,
+  holdsShell,
+  openedByWindow,
+  shellRuns,
+  terminalShellKey,
+} from "./pterms";
 import { disposeTerminal, estimateGrid } from "./terminals";
 import { readable } from "./errors";
 import { TerminalPane, type HostLost } from "./TerminalPane";
 import { TerminalTabPane } from "./TerminalTabPane";
-import { repaintTerminals, terminalFontStack } from "../terminal";
+import {
+  findInFocusedTerminal,
+  repaintTerminals,
+  terminalFontStack,
+} from "../terminal";
 import { SessionCrumb } from "./SessionCrumb";
 import {
   agentRow,
@@ -860,6 +887,11 @@ export function App(): JSX.Element {
   );
   /** What the window has read of each: its folders, pins and sessions, each through its own bridge. */
   const hostWork = useHostWorkspaces(listedHostIds, connectedHostIds);
+  /** The plain terminals open on each host, whichever device opened them. */
+  const plainTerminals = useSyncExternalStore(
+    openTerminals.subscribe,
+    openTerminals.get,
+  );
   /** Each connected host's plugins, read through its own bridge: the rail lists their panels after this PC's. */
   const remotePlugins = useHostPlugins(connectedHostIds);
   /** A remote host's plugins that are on, by id; none for a host not connected. */
@@ -1256,6 +1288,17 @@ export function App(): JSX.Element {
             : pluginsOn(host).get(plugin)?.tabs[tab] !== undefined,
       });
       if (remote !== undefined) return remote;
+      // One drawn here stays, ended or not, and while a new shell opens in
+      // place of a lost one; one from the last run is there
+      // while its host still has its terminal.
+      if (ref.kind === "terminal")
+        return (
+          holdsShell(terminalShellKey(ref.id), hostOf(ref)) ||
+          (hasTerminal(ref, plainTerminals) &&
+            (!settingsLoaded ||
+              hostOf(ref) === LOCAL_HOST_KEY ||
+              listedHostIds.includes(hostOf(ref))))
+        );
       if (ref.kind === "project")
         return !discovery || projectsByPath.has(ref.path);
       // The Browser tab is there while it holds a page. Its last page closing
@@ -1302,6 +1345,7 @@ export function App(): JSX.Element {
       hostWork.byHost,
       remotePlugins,
       pluginsOn,
+      plainTerminals,
     ],
   );
 
@@ -2059,21 +2103,47 @@ export function App(): JSX.Element {
   /**
    * A terminal tab in `path`: a plain shell, no `claude`. It lands where a
    * launched session would - the focused pane, the pane beside it, or `into`.
-   * The id is this window's; the shell is opened when the tab first draws.
+   * The id is this window's; the shell is opened when the tab first draws, or
+   * joined where `terminal` names one that is open on the host already.
    */
   const nextTerminalId = useRef(1);
+  const terminalOpened = useCallback(
+    (id: number, pterm: number) =>
+      commit((current) => showTerminal(current, id, pterm)),
+    [commit],
+  );
+  // What a tab is saved by, once its host has listed the terminal it shows.
+  useEffect(() => {
+    commit((current) =>
+      learnStarts(current, plainTerminals, (ref) =>
+        shellRuns(terminalShellKey(ref.id), hostOf(ref)),
+      ),
+    );
+  }, [commit, open, plainTerminals]);
   const openTerminal = useCallback(
     (
       path: string,
       beside = false,
       into?: number,
       host: string = LOCAL_HOST_KEY,
+      terminal?: Pick<PlainTerminal, "id" | "startedAtMs">,
     ) => {
-      const id = nextTerminalId.current++;
-      const ref: PaneRef =
-        host === LOCAL_HOST_KEY
-          ? { kind: "terminal", id, path }
-          : { kind: "terminal", id, path, host };
+      // Tabs the last run left have ids of its own.
+      const id = Math.max(
+        nextTerminalId.current,
+        ...terminalTabs(open).map((tab) => tab.id + 1),
+      );
+      nextTerminalId.current = id + 1;
+      const ref: PaneRef = {
+        kind: "terminal",
+        id,
+        path,
+        ...(terminal === undefined ? {} : { pterm: terminal.id }),
+        ...(terminal?.startedAtMs == null
+          ? {}
+          : { startedAtMs: terminal.startedAtMs }),
+        ...(host === LOCAL_HOST_KEY ? {} : { host }),
+      };
       commit((current) =>
         into !== undefined
           ? placeIn(current, ref, into)
@@ -2089,7 +2159,7 @@ export function App(): JSX.Element {
           : current,
       );
     },
-    [commit, open.focused],
+    [commit, open],
   );
 
   /** What the last start from a project's row or page left: each start clears what the one before it did. */
@@ -2906,18 +2976,55 @@ export function App(): JSX.Element {
         : remoteSessionOf(ref.host, ref.id),
     [sessionsById, remoteSessionOf],
   );
+  /** The terminal tab a tab id names, while its shell runs. */
+  const runningTerminalTab = useCallback(
+    (tab: string): TerminalRef | null =>
+      terminalTabs(open).find(
+        (ref) =>
+          paneId(ref) === tab &&
+          shellRuns(terminalShellKey(ref.id), hostOf(ref)),
+      ) ?? null,
+    [open],
+  );
+  /** Whether the terminal a tab shows is not this device's own: closing the tab leaves it running. */
+  const isElsewhere = useCallback(
+    (ref: TerminalRef): boolean =>
+      !openedHere(
+        terminalOfTab(ref, plainTerminals),
+        plainTerminals.get(hostOf(ref))?.device ?? null,
+        openedByWindow(terminalShellKey(ref.id), hostOf(ref)),
+      ),
+    [plainTerminals],
+  );
+  /** Closes a terminal's tab, ending its shell or leaving it running on its host. */
+  const closeTerminal = useCallback(
+    (ref: TerminalRef, keepRunning: boolean) => {
+      void disposeShell(terminalShellKey(ref.id), hostOf(ref), keepRunning);
+      commit((current) => closeTab(current, paneId(ref)));
+    },
+    [commit],
+  );
   const tabMenuFor = useCallback(
     (tab: string): MenuEntry[] => {
+      const terminal = runningTerminalTab(tab);
+      if (terminal !== null)
+        return terminalTabMenu(isElsewhere(terminal));
       const ref = sessionTabRef(tab);
       return ref === null ? [] : sessionTabMenu(sessionOfRef(ref));
     },
-    [sessionTabRef, sessionOfRef],
+    [sessionTabRef, sessionOfRef, runningTerminalTab, isElsewhere],
   );
   /** Why the last choice in a tab's Notifications was not kept. */
   const [notifyError, setNotifyError] = useState<string | null>(null);
   const setSessionNotify = sessionState.setNotify;
   const onTabMenu = useCallback(
     (tab: string, item: string) => {
+      const terminal = runningTerminalTab(tab);
+      if (terminal !== null) {
+        if (item === KEEP_RUNNING || item === END_TERMINAL)
+          closeTerminal(terminal, item === KEEP_RUNNING);
+        return;
+      }
       const ref = sessionTabRef(tab);
       if (ref === null) return;
       if (item === KEEP_RUNNING) {
@@ -2935,7 +3042,15 @@ export function App(): JSX.Element {
               .then((record) => adoptThere(ref.host, record));
       kept.catch((error: unknown) => setNotifyError(readable(error)));
     },
-    [keepRunning, sessionTabRef, sessionOfRef, setSessionNotify, adoptThere],
+    [
+      keepRunning,
+      runningTerminalTab,
+      closeTerminal,
+      sessionTabRef,
+      sessionOfRef,
+      setSessionNotify,
+      adoptThere,
+    ],
   );
 
   const closeAny = useCallback(
@@ -2952,8 +3067,11 @@ export function App(): JSX.Element {
       // The shell dies with its tab, not with a render: hiding the page keeps
       // it, closing the project ends it.
       if (ref.kind === "project") void disposeShell(ref.path, hostOf(ref));
-      if (ref.kind === "terminal")
-        void disposeShell(terminalShellKey(ref.id), hostOf(ref));
+      if (ref.kind === "terminal") {
+        // What another device opened is that device's: it runs on.
+        closeTerminal(ref, isElsewhere(ref));
+        return;
+      }
       // Hiding the pane keeps the pages; closing the tab destroys them all.
       if (ref.kind === "browser") browsers.closeAll();
       // Closing the offer is "not now", the same as its button.
@@ -2975,7 +3093,16 @@ export function App(): JSX.Element {
       }
       commit((current) => closeTab(current, id));
     },
-    [open, closeSession, closeRemoteSession, browsers, commit, notNow],
+    [
+      open,
+      closeSession,
+      closeRemoteSession,
+      browsers,
+      commit,
+      notNow,
+      closeTerminal,
+      isElsewhere,
+    ],
   );
 
   const splitFocused = useCallback(() => {
@@ -3742,8 +3869,9 @@ export function App(): JSX.Element {
    * capture, as Ctrl+N is. Claude Code binds it to the same things it binds
    * Ctrl+N to - the previous line, the previous choice - and the arrow keys
    * do each of those, which is the argument Ctrl+N's handler makes too.
-   * Ctrl+Shift+F opens the same dialog on its text half; nothing in Claude
-   * Code or a shell binds it.
+   * Ctrl+Shift+F opens the same dialog on its text half, or finds in the
+   * terminal that has the keyboard; nothing in Claude Code or a shell binds
+   * it, as they do Ctrl+F.
    */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -3758,6 +3886,8 @@ export function App(): JSX.Element {
       if (mode === null) return;
       event.preventDefault();
       event.stopPropagation();
+      // In a terminal it finds in the terminal, and in its find bar, all files.
+      if (mode === "text" && !overlayOpen() && findInFocusedTerminal()) return;
       if (!overlayOpen()) openQuickOpen(mode);
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
@@ -3911,6 +4041,21 @@ export function App(): JSX.Element {
     capacityOf: familyCapacity,
     roomOf,
   };
+  /** A host's plain terminals as rows of the tree, open here or not. */
+  const terminalRowsOn = (host: string) =>
+    terminalRows(
+      plainTerminals.get(host),
+      terminalTabs(open).filter((ref) => hostOf(ref) === host),
+      {
+        folderName: (path) =>
+          (host === LOCAL_HOST_KEY
+            ? projectsByPath.get(path)
+            : remoteProjectOf(host, path)
+          )?.name ?? folderName(path),
+        shown: (id) =>
+          id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
+      },
+    );
   const tree = ((): {
     byPath: Map<string, TreeSession[]>;
     elsewhere: TreeSession[];
@@ -3970,6 +4115,12 @@ export function App(): JSX.Element {
           ...row,
           label: `${row.label} · ${folderName(session.cwd)}`,
         });
+    }
+
+    for (const { folder, row } of terminalRowsOn(LOCAL_HOST_KEY)) {
+      const key = folder.toLowerCase();
+      if (known.has(key)) add(key, row);
+      else elsewhere.push(row);
     }
 
     for (const project of projectsByPath.values()) {
@@ -4065,6 +4216,11 @@ export function App(): JSX.Element {
           ...row,
           label: `${row.label} · ${folderName(session.cwd)}`,
         });
+    }
+    for (const { folder, row } of terminalRowsOn(host.id)) {
+      const key = folder.toLowerCase();
+      if (!known.has(key)) elsewhere.push(row);
+      else byPath.set(key, [...(byPath.get(key) ?? []), row]);
     }
     return {
       id: host.id,
@@ -4356,8 +4512,27 @@ export function App(): JSX.Element {
     </div>
   ) : null;
 
+  /** A plain terminal's row, pressed: its tab comes forward, or one opens here for it. False for any other row. */
+  const openTreeTerminal = useCallback(
+    (host: string, id: string): boolean => {
+      if (tabOfRow(id, terminalTabs(open)) !== undefined) {
+        focusTab(id);
+        return true;
+      }
+      const pterm = terminalOfRow(id);
+      if (pterm === null) return false;
+      const there = plainTerminals
+        .get(host)
+        ?.open?.find((each) => each.id === pterm);
+      if (there !== undefined)
+        openTerminal(there.folder, false, undefined, host, there);
+      return true;
+    },
+    [open, focusTab, openTerminal, plainTerminals],
+  );
   const openTreeSession = useCallback(
     (id: string) => {
+      if (openTreeTerminal(LOCAL_HOST_KEY, id)) return;
       if (id.startsWith("session:")) {
         // A child's tab comes forward if it has one here, else its parent's
         // does; only a child with neither opens a tab, on this press. Any other
@@ -4370,7 +4545,7 @@ export function App(): JSX.Element {
       setSelectedLiveId(id.slice("live:".length));
       openSessions();
     },
-    [showChild, openSessions],
+    [showChild, openSessions, openTreeTerminal],
   );
 
   /** A host's older floti or floti too old, pressed in the tree or the Sessions page: its yes-first update, in Settings > Hosts. */
@@ -4396,6 +4571,7 @@ export function App(): JSX.Element {
         openTreeSession(id);
         return;
       }
+      if (openTreeTerminal(host, id)) return;
       const there = hostWork.byHost.get(host)?.sessions ?? [];
       const session = there.find(
         (each) => paneId(sessionRef(each.id, host)) === id,
@@ -4666,7 +4842,10 @@ export function App(): JSX.Element {
         return [
           {
             id: paneId(ref),
-            title: truncate(name, 30),
+            title: truncate(
+              terminalName(terminalOfTab(ref, plainTerminals), name),
+              30,
+            ),
             ...(on === LOCAL_HOST_KEY ? {} : { host: hostName(on) }),
             hint:
               on === LOCAL_HOST_KEY
@@ -6278,6 +6457,9 @@ export function App(): JSX.Element {
                 <TerminalTabPane
                   id={ref.id}
                   path={ref.path}
+                  pterm={ref.pterm}
+                  startedAtMs={ref.startedAtMs}
+                  onOpened={terminalOpened}
                   active={isFront}
                   windowsBuild={
                     hostOf(ref) === LOCAL_HOST_KEY
@@ -6287,6 +6469,7 @@ export function App(): JSX.Element {
                   {...(hostOf(ref) === LOCAL_HOST_KEY
                     ? {}
                     : { host: hostOf(ref), hostName: hostName(hostOf(ref)) })}
+                  hostLost={hostAway(hostOf(ref)) ?? undefined}
                 />
               </div>
             );

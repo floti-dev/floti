@@ -111,6 +111,7 @@ export function mountTerminal(
     {
       onInput: (data) => session.send('session:input', { id, data }),
       onResize: (cols, rows) => session.send('session:resize', { id, cols, rows }),
+      onTakeSize: (cols, rows) => session.send('session:takeSize', { id, cols, rows }),
       readClipboard: () => desktop.invoke('clipboard:read'),
       writeClipboard: async (text) => (await desktop.invoke('clipboard:write', text)).outcome,
       openLink: (url) => void desktop.invoke('shell:openExternal', { url })

@@ -42,7 +42,7 @@ import { pluginPagesId, pluginTabId } from '../plugins/tabs'
  *
  * `WorkspaceTab` is what reopens on its own at the next start. A session is a
  * process `before-quit` ends, the Browser tab holds `WebContentsView`s it
- * destroys, a terminal tab is a shell that dies with its tab, and the restore
+ * destroys, a terminal tab is a shell that its host may keep, and the restore
  * offer is one start's question about the last.
  *
  * The Browser tab is one tab, however many pages it holds: the pages are a
@@ -50,7 +50,8 @@ import { pluginPagesId, pluginTabId } from '../plugins/tabs'
  * id, and like history or settings its kind is its identity.
  *
  * A terminal tab's `id` is the window's own name for it, never a pty's: the
- * shell behind it is opened once the tab has somewhere to draw it.
+ * shell behind it is opened once the tab has somewhere to draw it, and `pterm`
+ * names it from then on.
  */
 export type PaneRef =
   | WorkspaceTab
@@ -97,13 +98,18 @@ export interface AgentDraftRef {
 
 /**
  * A terminal tab: a plain shell in `path`, on the host by its id in the
- * `hosts` setting, absent for this PC's. Never written down: its shell does
- * not outlive the window's run.
+ * `hosts` setting, absent for this PC's. `pterm` is the host's own id of the
+ * terminal it shows, absent until it has one, and `startedAtMs` when that
+ * started, absent until the host has said it. The two together name a terminal:
+ * a host that starts anew uses its ids again. Written down once it has both: a
+ * host that kept it running shows it in its tab again at the next start.
  */
 export interface TerminalRef {
   kind: 'terminal'
   id: number
   path: string
+  pterm?: number
+  startedAtMs?: number
   host?: string
 }
 
@@ -120,8 +126,8 @@ export interface SessionRef {
 }
 
 /**
- * A tab as `AppSettings.paneLayout` writes it down: every `WorkspaceTab`, and
- * every session by its host and row id.
+ * A tab as `AppSettings.paneLayout` writes it down: every `WorkspaceTab`,
+ * every session by its host and row id, and every terminal by its host's id.
  *
  * A session is written down so that a crash can put its conversation back
  * where it was (`placeRestored`). It never reopens by itself: the next start
@@ -129,7 +135,7 @@ export interface SessionRef {
  * drawn. The Browser tab is not written down at all, because nothing could put
  * the pages it was showing back.
  */
-export type SavedPane = WorkspaceTab | SessionRef
+export type SavedPane = WorkspaceTab | SessionRef | TerminalRef
 
 /** The tab kinds that belong to one host and carry `host` when it is not this PC. */
 type HostedRef = Extract<PaneRef, { host?: string }>
@@ -294,12 +300,33 @@ function hostlessPaneId(ref: PaneRef): string {
 export function isPersistable(ref: PaneRef): ref is SavedPane {
   return (
     ref.kind !== 'browser' &&
-    ref.kind !== 'terminal' &&
+    !(ref.kind === 'terminal' && (ref.pterm === undefined || ref.startedAtMs === undefined)) &&
     ref.kind !== 'restore' &&
     ref.kind !== 'agent-draft' &&
     ref.kind !== 'conversation'
   )
 }
+
+/** The layout with each terminal tab as `change` gives it, the same layout when it changes none. */
+export function mapTerminals(layout: PaneLayout, change: (ref: TerminalRef) => TerminalRef): PaneLayout {
+  let changed = false
+  const groups = layout.groups.map((group) => {
+    const tabs = group.tabs.map((ref) => (ref.kind === 'terminal' ? change(ref) : ref))
+    if (tabs.every((ref, at) => ref === group.tabs[at])) return group
+    changed = true
+    return { ...group, tabs }
+  })
+  return changed ? { ...layout, groups } : layout
+}
+
+/** The layout with terminal tab `id` showing the host's terminal `pterm`. */
+export const showTerminal = (layout: PaneLayout, id: number, pterm: number): PaneLayout =>
+  mapTerminals(layout, (ref) => {
+    if (ref.id !== id || ref.pterm === pterm) return ref
+    // Another terminal, whose start its host has yet to say.
+    const { startedAtMs: _, ...tab } = ref
+    return { ...tab, pterm }
+  })
 
 /** The tab in front of a group: its `activeId`, or the last tab if that is gone. */
 export function activeRef(group: PaneGroup): PaneRef | null {

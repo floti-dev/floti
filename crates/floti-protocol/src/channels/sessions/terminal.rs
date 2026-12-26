@@ -193,8 +193,8 @@ pub struct TerminalOpener {
     /// The name it went by when it opened the terminal.
     pub name: String,
     /// Whether it is a phone. What a phone opened runs until it is closed or
-    /// its shell exits; what a computer opened ends when that computer's Floti
-    /// quits as well.
+    /// its shell exits; what a computer opened also ends when that computer's
+    /// Floti quits and ends its sessions.
     pub phone: bool,
 }
 

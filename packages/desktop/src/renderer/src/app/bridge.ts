@@ -1,4 +1,6 @@
 import { LOCAL_HOST_KEY, LOCAL_HOST_LABEL, type AppSettings } from '@floti/core/types'
+import type { TerminalChannel, TerminalGrid } from '../../../shared/host/streams'
+import { createOpenTerminals, type OpenTerminals } from './host/openTerminals'
 import type { DesktopBridge } from '../../../shared/ipc'
 import { createDesktopTools, type DesktopTools } from './host/desktopTools'
 import { createDevices, type Devices } from './host/devices'
@@ -162,15 +164,25 @@ export const hostSessionTabs = {
 }
 
 /**
- * Calls `listener` with the size a session's terminal has on its host, before
- * the redraw made for it (`onGrid` in `host/sessions.ts`), for every host and
- * each made from now on.
+ * Calls `listener` with the size each session's (`session:data`) or plain
+ * terminal's (`pterm:data`) terminal has on its host, in order with its output
+ * (`onGrid` in `host/sessions.ts`), for every host and each made from now on.
  */
-export const eachSessionGrid = (
-  listener: (host: string, id: number, grid: { cols: number; rows: number }) => void
+export const eachTerminalGrid = (
+  channel: TerminalChannel,
+  listener: (host: string, id: number, grid: TerminalGrid) => void
 ): void => {
-  hostBridges.each((bridge: HostBridge) => bridge.sessions.onGrid((id, grid) => listener(bridge.host, id, grid)))
+  hostBridges.each((bridge: HostBridge) =>
+    bridge.sessions.onGrid((id, grid, of) => {
+      if (of === channel) listener(bridge.host, id, grid)
+    })
+  )
 }
+
+/** The plain terminals open on each host, for every host and each made from now on. */
+export const openTerminals: OpenTerminals = createOpenTerminals((listener) =>
+  hostBridges.each((bridge: HostBridge) => listener(bridge.host, bridge.sessions))
+)
 
 /**
  * Watches one of a host's sessions on a stream of its own that is watch-only

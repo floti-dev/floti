@@ -74,8 +74,8 @@ export interface HostLink {
    */
   onConnected(listener: (connection: HostConnection) => void | Promise<void>): void
   /**
-   * The desktop is quitting on purpose: tells the host that the plain terminals this
-   * device opened end, and with `end` the sessions it started too, then lets
+   * The desktop is quitting on purpose: tells the host so, and with `end` that the
+   * sessions this device started and the plain terminals it opened end, then lets
    * go of the connection and its bridge; resolves once the bridge has exited,
    * or the deadline passed. The host is never stopped here. Nothing connects
    * after it.

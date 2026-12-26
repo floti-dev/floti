@@ -1,8 +1,10 @@
 import type { JSX } from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { SessionRecord } from '@floti/core'
 import { LOCAL_HOST_KEY, stoppedText } from '@floti/core/types'
 import { cn, HostLostBanner, SessionEndedBar, type SessionLost } from '@floti/ui'
+import type { TerminalHost } from '../terminal'
+import { TerminalBars } from './TerminalBars'
 import { getTerminal, mountTerminal } from './terminals'
 import { terminalPrefs } from './termprefs'
 
@@ -69,10 +71,12 @@ export function TerminalPane({
   card = false
 }: TerminalPaneProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
+  const [mounted, setMounted] = useState<TerminalHost | null>(null)
 
   useEffect(() => {
     // A card made while its parent has the keyboard leaves it there.
-    if (boxRef.current) mountTerminal(session.id, boxRef.current, { windowsBuild, ...(card ? { focus: false } : {}) }, on)
+    if (boxRef.current)
+      setMounted(mountTerminal(session.id, boxRef.current, { windowsBuild, ...(card ? { focus: false } : {}) }, on))
   }, [session.id, windowsBuild, on, card])
 
   const ended = session.status !== 'running'
@@ -156,7 +160,7 @@ export function TerminalPane({
         data-terminal-lost={lost !== undefined && session.status === 'lost' ? true : undefined}
         data-terminal-waiting={waiting ? true : undefined}
         data-terminal-card={card ? true : undefined}
-        className={cn('min-h-0 flex-1', card ? 'px-2.5 py-2' : 'p-2.5', dimmed && 'opacity-60')}
+        className={cn('relative min-h-0 flex-1', card ? 'px-2.5 py-2' : 'p-2.5', dimmed && 'opacity-60')}
         // Pressing a card's terminal gives it the keyboard. xterm would on its
         // own, but it is the one promise a card makes about keys, so it is said
         // here and not left to the renderer. A press on the gutter, which xterm
@@ -174,6 +178,7 @@ export function TerminalPane({
         }
       >
         <div ref={boxRef} className="h-full w-full" />
+        {!card && <TerminalBars host={mounted} />}
       </div>
     </div>
   )

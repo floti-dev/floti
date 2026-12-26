@@ -891,7 +891,8 @@ screen. What agents read is written for them and is not held to this.
   letters that matched in `accent-text`, the files opened lately before
   anything is typed, and a key strip at the foot saying how many files were
   searched and where the list came from. A **Names / Text** switch sits at the
-  field's right; **Ctrl+Shift+F** opens it on Text, which searches what the
+  field's right; **Ctrl+Shift+F** opens it on Text (or, while a terminal
+  showing its history has the keyboard, that terminal's find bar), which searches what the
   files say: each file's name once, then its matching lines as 28px rows - the
   line number in mono, the line with the match in `accent-text` at 500. A row
   opens the file on that line, the words selected in source and marked in a

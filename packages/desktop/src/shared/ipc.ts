@@ -1481,6 +1481,13 @@ export interface IpcRequests {
       shell?: string
       /** A shell of its own, for a terminal tab, rather than the project's one. */
       separate?: boolean
+      /**
+       * A terminal that is open on the host already, whichever device opened
+       * it: it is drawn here too, and none is opened. Rejects when it has ended.
+       * Known by its number and when it started, as the host lists it: a host
+       * that starts anew uses its numbers again.
+       */
+      join?: { id: number; startedAtMs: number | null }
     }
     response: {
       id: number
@@ -1491,8 +1498,11 @@ export interface IpcRequests {
       problem: string | null
     }
   }
-  /** Kill the shell. Called when the project's tab closes, not when it hides. */
-  'pterm:close': { request: { id: number }; response: void }
+  /**
+   * Kill the shell. Called when the project's tab closes, not when it hides.
+   * With `keep` this window only lets go of it, and it runs on.
+   */
+  'pterm:close': { request: { id: number; keep?: boolean }; response: void }
   /**
    * Shells this machine has, for the settings pane's default picker and the
    * per-pane one in a project shell's header. Probed once per process - the
@@ -2083,10 +2093,14 @@ export interface IpcSends {
   /** The app's equivalents, addressed to one session. Same reasoning. */
   'session:input': { id: number; data: string }
   'session:resize': { id: number; cols: number; rows: number }
+  /** The user takes the size back from the device that has it, until another one takes it or the tab closes. */
+  'session:takeSize': { id: number; cols: number; rows: number }
 
   /** The project shell's wire, one-way for the same echo-path reason. */
   'pterm:input': { id: number; data: string }
   'pterm:resize': { id: number; cols: number; rows: number }
+  /** `session:takeSize`, for a plain terminal. */
+  'pterm:takeSize': { id: number; cols: number; rows: number }
   /**
    * Which sessions the user can actually see - the front tab of each pane that
    * is showing a session, so none, one or two. Only the renderer knows this,
@@ -2617,10 +2631,12 @@ export const SEND_CHANNELS = Object.keys({
   'term:resized': true,
   'session:input': true,
   'session:resize': true,
+  'session:takeSize': true,
   'session:focus': true,
   'sessions:watch': true,
   'pterm:input': true,
   'pterm:resize': true,
+  'pterm:takeSize': true,
   'session:confirmed': true,
   'windowSessions:notify': true,
   'windowSessions:needsYou': true,

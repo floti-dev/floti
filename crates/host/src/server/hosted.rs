@@ -407,12 +407,15 @@ impl Hosted {
             .collect()
     }
 
-    /// `device` is quitting on purpose: the plain terminals it opened end,
-    /// unless it is a phone,
-    /// and with `end` so do the running sessions it started, each recorded
-    /// as exited and its whole tree ended, as a plain stop ends them. What
-    /// other devices started is left running. The ids of the sessions ended.
+    /// `device` is quitting on purpose. With `end`, the plain terminals it
+    /// opened end, unless it is a phone, and so do the running sessions it
+    /// started, each recorded as exited and its whole tree ended, as a plain
+    /// stop ends them. Without it everything runs on, and so does what other
+    /// devices started either way. The ids of the sessions ended.
     pub fn quit(&self, device: &PublicKey, end: bool) -> Vec<u64> {
+        if !end {
+            return Vec::new();
+        }
         let device = device.fingerprint();
         let (sessions, terminals) = {
             let devices = lock(&self.devices);
@@ -425,9 +428,6 @@ impl Hosted {
             if let Err(err) = terminal.end_now() {
                 log_line!("floti host: {err}");
             }
-        }
-        if !end {
-            return Vec::new();
         }
         let running: Vec<Arc<Session>> = sessions
             .iter()
