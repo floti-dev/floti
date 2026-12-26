@@ -1,5 +1,5 @@
 import { Pressable } from 'react-native'
-import { type Colors, makeStyles, radius, space } from '../theme'
+import { control, makeStyles, radius, space, type Tone, TOUCH } from '../theme'
 import { Icon, type IconName } from './Icon'
 import { Text } from './Text'
 
@@ -7,66 +7,75 @@ interface ButtonProps {
   label: string
   onPress: () => void
   icon?: IconName
-  /** `primary` is the page's one action; `danger` cannot be taken back. */
-  kind?: 'plain' | 'primary' | 'danger'
+  /** `primary` is the page's one action, `quiet` is only its label, and `danger` cannot be taken back. */
+  kind?: 'plain' | 'primary' | 'quiet' | 'danger'
   /** Lower, and as wide as its label. */
   small?: boolean
-  /** As low as a small one, and sharing the width of its row with the others in it. */
+  /** Sharing the width of its row with the others in it, most of it the primary one's. */
   wide?: boolean
   disabled?: boolean
 }
 
-const TONES: Record<NonNullable<ButtonProps['kind']>, keyof Colors> = {
+const TONES: Record<NonNullable<ButtonProps['kind']>, Tone> = {
   plain: 'fg',
-  primary: 'accentText',
+  primary: 'bg',
+  quiet: 'fgMuted',
   danger: 'danger'
 }
 
 export function Button({ label, onPress, icon, kind = 'plain', small = false, wide = false, disabled = false }: ButtonProps) {
   const styles = useStyles()
-  const low = small || wide
-  const tone = TONES[kind]
+  const quiet = kind === 'quiet'
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      // Drawn at 40, touched at 48.
-      hitSlop={low ? 4 : 0}
+      hitSlop={(TOUCH - (small ? control.smallButton : control.button)) / 2}
       style={({ pressed }) => [
         styles.button,
-        styles[kind],
         small && styles.small,
         wide && styles.wide,
-        pressed && styles.pressed,
-        disabled && styles.disabled
+        wide && kind === 'primary' && styles.widest,
+        kind === 'primary' ? styles.main : quiet ? styles.quiet : styles.plain,
+        pressed && (kind === 'primary' ? styles.mainPressed : quiet ? styles.plain : styles.pressed),
+        disabled && (quiet ? styles.quiet : styles.disabled)
       ]}
     >
-      {icon && <Icon name={icon} size={low ? 17 : 20} tone={tone} />}
-      <Text size={low ? 'secondary' : kind === 'plain' ? 'body' : 'strong'} tone={tone} numberOfLines={1}>
-        {label}
-      </Text>
+      {({ pressed }) => {
+        const tone = disabled ? 'off' : kind === 'danger' && pressed ? 'fg' : TONES[kind]
+        return (
+          <>
+            {icon && <Icon name={icon} size={18} tone={tone} />}
+            <Text size={small ? 'secondary' : 'button'} tone={tone} numberOfLines={1} style={styles.label}>
+              {label}
+            </Text>
+          </>
+        )
+      }}
     </Pressable>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ fills }) => ({
   button: {
-    minHeight: 50,
+    minHeight: control.button,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: space.sm,
+    gap: 7,
     paddingHorizontal: space.lg,
-    borderWidth: 1,
     borderRadius: radius.well
   },
-  plain: { borderColor: colors.borderStrong },
-  primary: { borderColor: colors.accent },
-  danger: { borderColor: colors.danger },
-  small: { minHeight: 40, paddingHorizontal: 14, alignSelf: 'flex-start' },
-  wide: { minHeight: 42, flexGrow: 1, flexBasis: 0, paddingHorizontal: space.xs },
-  pressed: { backgroundColor: colors.hover },
-  disabled: { opacity: 0.4 }
+  small: { minHeight: control.smallButton, paddingHorizontal: 14, alignSelf: 'flex-start', borderRadius: radius.island },
+  wide: { flexGrow: 1, flexBasis: 0, paddingHorizontal: space.xs },
+  widest: { flexGrow: 1.7 },
+  label: { flexShrink: 1 },
+  main: { backgroundColor: fills.main },
+  mainPressed: { backgroundColor: fills.mainPressed },
+  plain: { backgroundColor: fills.plain },
+  pressed: { backgroundColor: fills.pressed },
+  quiet: { backgroundColor: 'transparent' },
+  disabled: { backgroundColor: fills.faint }
 }))

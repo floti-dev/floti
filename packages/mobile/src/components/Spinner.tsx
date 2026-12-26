@@ -26,7 +26,7 @@ export function Spinner({ size = 18 }: { size?: number }) {
   const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }))
   return (
     <Animated.View style={[{ width: size, height: size }, turned]}>
-      <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={colors.accent} strokeWidth={1.75}>
+      <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={colors.accent} strokeWidth={(1.5 * 20) / size}>
         <Path d="M10 3a7 7 0 1 1-7 7" strokeLinecap="round" />
       </Svg>
     </Animated.View>

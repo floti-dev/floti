@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { makeStyles, space } from '../theme'
+import { control, makeStyles } from '../theme'
 import { IconButton } from './IconButton'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
 
 interface PageHeaderProps {
   title: string
-  /** A line under the title: text in mono, such as where the page's subject is, or a node that draws itself. */
+  /** A line under the title: such as where the page's subject is, or a node that draws itself. */
   detail?: ReactNode
   /** What is at the bar's right end. */
   children?: ReactNode
@@ -28,7 +28,7 @@ export function PageHeader({ title, detail, children }: PageHeaderProps) {
             {title}
           </Text>
           {typeof detail === 'string' ? (
-            <Text size="meta" tone="fgSubtle" mono numberOfLines={1}>
+            <Text size="meta" tone="fgMuted" numberOfLines={1}>
               {detail}
             </Text>
           ) : (
@@ -42,6 +42,7 @@ export function PageHeader({ title, detail, children }: PageHeaderProps) {
 }
 
 const useStyles = makeStyles(() => ({
-  bar: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: space.xs },
-  titles: { flex: 1, minWidth: 0 }
+  // Back is as wide as brings the title to where a row's name begins.
+  bar: { minHeight: control.header, flexDirection: 'row', alignItems: 'center', paddingLeft: 2, paddingRight: 6 },
+  titles: { flex: 1, minWidth: 0, paddingLeft: 2 }
 }))

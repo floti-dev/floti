@@ -106,7 +106,6 @@ interface MainMenuProps extends MenuProps {
 }
 
 function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
-  const styles = useStyles()
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
   const off = gone || away !== null
@@ -130,7 +129,7 @@ function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
         )}
         <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
-          <Text size="small" tone="fgMuted" style={styles.why}>
+          <Text size="small" tone="fgMuted">
             {away ?? 'This session has ended.'}
           </Text>
         )}
@@ -321,7 +320,6 @@ function Ends({ session }: { session: HostSession }) {
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  why: { paddingHorizontal: space.md },
   ends: { gap: 6 },
   ending: {
     minHeight: 40,

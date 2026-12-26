@@ -14,7 +14,6 @@ import { makeStyles, space } from '../theme'
 
 /** Every page a plugin marks for a phone, under the host it is on. */
 export function PluginsScreen() {
-  const styles = useStyles()
   const hosts = useAllPlugins()
   const lists = usePluginLists()
   const none = lists.every(({ plugins, asOf }) => asOf !== null && mobilePagesOf(plugins).length === 0)
@@ -24,7 +23,7 @@ export function PluginsScreen() {
         <HostPages key={each.host.id} plugins={each} />
       ))}
       {none && (
-        <Text size="small" tone="fgSubtle" style={styles.note}>
+        <Text size="small" tone="fgSubtle">
           No plugin on your hosts has a page for the phone.
         </Text>
       )}
@@ -33,7 +32,6 @@ export function PluginsScreen() {
 }
 
 function HostPages({ plugins }: { plugins: HostPlugins }) {
-  const styles = useStyles()
   const { plugins: listed, asOf, current } = useStore(plugins.list)
   const host = useHostDetails(plugins.host)
   const state = useHostState(plugins.host)
@@ -42,7 +40,7 @@ function HostPages({ plugins }: { plugins: HostPlugins }) {
   return (
     <Section title={host.name} mark={<HostRing state={state} />}>
       {asOf === null ? (
-        <Text size="small" tone="fgMuted" style={styles.note}>
+        <Text size="small" tone="fgMuted">
           {whyAway(state, host) ?? 'Loading plugins…'}
         </Text>
       ) : (
@@ -92,14 +90,12 @@ function PageRow({ hostId, page, live }: { hostId: string; page: MobilePage; liv
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  note: { paddingHorizontal: space.xs },
   row: {
     minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    paddingLeft: 14,
-    paddingRight: space.md,
+    paddingHorizontal: space.xl,
     paddingVertical: 11
   },
   away: { opacity: 0.5 },

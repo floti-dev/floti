@@ -57,7 +57,7 @@ export function SettingsScreen() {
           {notifying.available && <Notifications />}
         </Island>
       </Section>
-      <Text size="meta" tone="fgSubtle" mono style={styles.about}>
+      <Text size="meta" tone="fgSubtle">
         {`Floti ${Constants.expoConfig?.version ?? ''}`}
       </Text>
     </TabPage>
@@ -72,7 +72,6 @@ function wordOf(state: HostState): string {
 
 const useStyles = makeStyles(({ colors }) => ({
   state: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  add: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg },
-  pressed: { backgroundColor: colors.hover },
-  about: { paddingHorizontal: space.xs }
+  add: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xl },
+  pressed: { backgroundColor: colors.hover }
 }))

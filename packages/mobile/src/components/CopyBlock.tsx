@@ -1,6 +1,7 @@
 import { Share, View } from 'react-native'
 import { makeStyles, radius, space } from '../theme'
 import { Button } from './Button'
+import { useWellFill } from './ground'
 import { Text } from './Text'
 import { useCopy } from './useCopy'
 
@@ -18,7 +19,7 @@ export function CopyBlock({ text, what, share = false, oneLine = false }: CopyBl
   const styles = useStyles()
   return (
     <View style={styles.group}>
-      <View style={styles.block}>
+      <View style={[styles.block, { backgroundColor: useWellFill() }]}>
         <Text
           size="meta"
           mono
@@ -46,15 +47,12 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   return <Button small icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : label} onPress={copy} />
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(() => ({
   group: { gap: space.md },
   block: {
-    paddingHorizontal: 14,
-    paddingVertical: space.md,
-    backgroundColor: colors.surfaceSunken,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.well
+    paddingHorizontal: space.lg,
+    paddingVertical: 14,
+    borderRadius: radius.field
   },
   buttons: { flexDirection: 'row', gap: 10 }
 }))

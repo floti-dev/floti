@@ -28,39 +28,39 @@ raw hex: it is a value core parsed and re-spelled, set as an inline style.
 A theme is twenty-seven colour roles and nothing else: nineteen for grounds,
 edges, text, accent and status, and the eight hues of the categorical palette. Same roles in every theme,
 so every component maps 1:1 whichever is on screen. Themes are **data**, not
-CSS: the three built-ins are `BUILTIN_THEMES` in `core/theme/themes.ts`, a
+CSS: the four built-ins are `BUILTIN_THEMES` in `core/theme/themes.ts`, a
 user's are JSON files, and the renderer paints the one on screen onto `<html>`
 as `--floti-*` custom properties before React's first frame. `theme.css`
 declares no palette at all; a second copy of the default there would be the
 copy that drifts.
 
-| Role            | Token / utility     | Nocturne (dark)        | Graphite (dark)        | Daylight (light)       |
-| --------------- | ------------------- | ---------------------- | ---------------------- | ---------------------- |
-| canvas          | `bg`                | `#12131F`              | `#25282E`              | `#E6E8EE`              |
-| island          | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#FFFFFF`              |
-| raised          | `surface-raised`    | `#202233`              | `#2A2E35`              | `#F4F5F8`              |
-| sunken          | `surface-sunken`    | `#0D0E17`              | `#16181C`              | `#EEF0F4`              |
-| hover           | `hover`             | `#242639`              | `#272A30`              | `#ECEEF3`              |
-| active          | `active`            | `#2B2D44`              | `#30343C`              | `#E3E5EE`              |
-| border          | `border`            | `rgb(233 233 237/.08)` | `rgb(255 255 255/.08)` | `rgb(22 24 38/.10)`    |
-| border-strong   | `border-strong`     | `rgb(233 233 237/.16)` | `rgb(255 255 255/.15)` | `rgb(22 24 38/.18)`    |
-| fg              | `fg`                | `#E9E9ED`              | `#E3E5E9`              | `#1D1F2E`              |
-| muted           | `fg-muted`          | `#9397AB`              | `#A0A6B0`              | `#555A69`              |
-| subtle          | `fg-subtle`         | `#75798C`              | `#767C87`              | `#6F7383`              |
-| accent          | `accent`            | `#9184D9`              | `#6CA6F5`              | `#6F61C4`              |
-| accent-fg       | `accent-fg`         | `#12131F`              | `#16181C`              | `#FFFFFF`              |
-| accent-soft     | `accent-soft`       | 14% accent             | 15% accent             | 10% accent             |
-| accent-soft-hover | `accent-soft-hover` | 26% accent           | 27% accent             | 20% accent             |
-| accent-text     | `accent-text`       | `#D2CEFD`              | `#BBD7FF`              | `#5A4DA8`              |
-| ok / warn / bad | `success` etc.      | `#8FBF7F` `#D9B36C` `#D97C76` | `#85C28B` `#E3B262` `#E57A7C` | `#2F7A43` `#9A6B12` `#C03B38` |
-| palette blue    | `hue-blue`          | `#6FA7EE`              | `#7DAFF0`              | `#1669C4`              |
-| palette teal    | `hue-teal`          | `#4EBCB6`              | `#64C2BC`              | `#0E7571`              |
-| palette green   | `hue-green`         | `#72B875`              | `#80BF82`              | `#227A2D`              |
-| palette amber   | `hue-amber`         | `#DFB459`              | `#E4BD6D`              | `#876409`              |
-| palette orange  | `hue-orange`        | `#F19560`              | `#F4A171`              | `#AB4F04`              |
-| palette red     | `hue-red`           | `#E27A78`              | `#E58683`              | `#C1313C`              |
-| palette pink    | `hue-pink`          | `#E185BA`              | `#E491C0`              | `#B03C86`              |
-| palette violet  | `hue-violet`        | `#B191EA`              | `#B89BEB`              | `#7F51C1`              |
+| Role            | Token / utility     | Nocturne (dark)        | Graphite (dark)        | Black (dark)           | Daylight (light)       |
+| --------------- | ------------------- | ---------------------- | ---------------------- | ---------------------- | ---------------------- |
+| canvas          | `bg`                | `#12131F`              | `#25282E`              | `#0B0B0B`              | `#E6E8EE`              |
+| island          | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#181818`              | `#FFFFFF`              |
+| raised          | `surface-raised`    | `#202233`              | `#2A2E35`              | `#222222`              | `#F4F5F8`              |
+| sunken          | `surface-sunken`    | `#0D0E17`              | `#16181C`              | `#101010`              | `#EEF0F4`              |
+| hover           | `hover`             | `#242639`              | `#272A30`              | `#242424`              | `#ECEEF3`              |
+| active          | `active`            | `#2B2D44`              | `#30343C`              | `#2E2E2E`              | `#E3E5EE`              |
+| border          | `border`            | `rgb(233 233 237/.08)` | `rgb(255 255 255/.08)` | `rgb(255 255 255/.08)` | `rgb(22 24 38/.10)`    |
+| border-strong   | `border-strong`     | `rgb(233 233 237/.16)` | `rgb(255 255 255/.15)` | `rgb(255 255 255/.16)` | `rgb(22 24 38/.18)`    |
+| fg              | `fg`                | `#E9E9ED`              | `#E3E5E9`              | `#F1F1F1`              | `#1D1F2E`              |
+| muted           | `fg-muted`          | `#9397AB`              | `#A0A6B0`              | `#A8A8A8`              | `#555A69`              |
+| subtle          | `fg-subtle`         | `#75798C`              | `#767C87`              | `#8A8A8A`              | `#6F7383`              |
+| accent          | `accent`            | `#9184D9`              | `#6CA6F5`              | `#EBEBEB`              | `#6F61C4`              |
+| accent-fg       | `accent-fg`         | `#12131F`              | `#16181C`              | `#101010`              | `#FFFFFF`              |
+| accent-soft     | `accent-soft`       | 14% accent             | 15% accent             | 13% accent             | 10% accent             |
+| accent-soft-hover | `accent-soft-hover` | 26% accent           | 27% accent             | 22% accent             | 20% accent             |
+| accent-text     | `accent-text`       | `#D2CEFD`              | `#BBD7FF`              | `#FFFFFF`              | `#5A4DA8`              |
+| ok / warn / bad | `success` etc.      | `#8FBF7F` `#D9B36C` `#D97C76` | `#85C28B` `#E3B262` `#E57A7C` | `#74CF97` `#F3B64E` `#F77F6F` | `#2F7A43` `#9A6B12` `#C03B38` |
+| palette blue    | `hue-blue`          | `#6FA7EE`              | `#7DAFF0`              | `#76B0F3`              | `#1669C4`              |
+| palette teal    | `hue-teal`          | `#4EBCB6`              | `#64C2BC`              | `#57C4BD`              | `#0E7571`              |
+| palette green   | `hue-green`         | `#72B875`              | `#80BF82`              | `#77C981`              | `#227A2D`              |
+| palette amber   | `hue-amber`         | `#DFB459`              | `#E4BD6D`              | `#E6BA5A`              | `#876409`              |
+| palette orange  | `hue-orange`        | `#F19560`              | `#F4A171`              | `#F49963`              | `#AB4F04`              |
+| palette red     | `hue-red`           | `#E27A78`              | `#E58683`              | `#ED807E`              | `#C1313C`              |
+| palette pink    | `hue-pink`          | `#E185BA`              | `#E491C0`              | `#E88CBC`              | `#B03C86`              |
+| palette violet  | `hue-violet`        | `#B191EA`              | `#B89BEB`              | `#B896EB`              | `#7F51C1`              |
 
 The values are the source's; this table is for reading, and
 `core/theme/theme.test.ts` is what holds every built-in to its floors - body and
@@ -74,8 +74,21 @@ ground and its own tag tint, and every two hues of a theme at least
   islands, so a pane reads as a recess in a frame. A component that assumes
   "islands are lighter than the canvas" is wrong in Graphite and nowhere else,
   which is why a UI change is looked at in Graphite too.
+- **Black** is neutral: every ground is an equal grey and the accent is nearly
+  white, so colour is left to status and the palette. It is the phone's default
+  (§5d), and one to choose on a computer. Its id is `floti-black`: a built-in
+  added to the first three starts with `floti-`, so that it takes no person's own
+  theme file, whose id is its name.
 - **Daylight** has a lighter canvas and well than v1's light ramp, because 6px
   of canvas between white islands reads as a seam where 8px read as a gutter.
+
+Those floors are for text on an island. Where words stand on the canvas itself,
+as the phone's do, `fitWords` moves each word role toward `fg` until it holds
+4.5:1 on the canvas, the island and the raised ground. `fitMark` does the same at
+3:1 for a colour that is not the theme's, such as an agent's mark. `terminalLook`
+says what a terminal is drawn with on a dark theme's own ground: `bg`, or
+`surface-sunken` where the terminal's dimmest colour does not hold 2.9:1 on it.
+Nothing calls it yet, and every terminal keeps the ground of §6.
 
 Accent usage is the defining rule: **the accent never floods.** It appears as
 2px marks, outlines, checkbox fills and text (`accent-text`); area fills come
@@ -1621,35 +1634,66 @@ with focus anywhere.
 
 ## 5d. The phone
 
-The phone app (`packages/mobile`) draws with the same tokens and the same
-rules: islands on a canvas, no accent fills, no text past 500, mono for machine
-data. It takes the built-in dark and light themes from `packages/core` and
-follows the phone between them. `src/theme` is the only place a colour or a size
-is written; a component gets both through `makeStyles`. What differs is what a
-hand and a small screen need:
+The phone app (`packages/mobile`) draws with the same twenty-seven roles, quieter:
+what is on a page stands on the canvas itself, with no box around it and no line
+between rows. A fill says that something is the main action, chosen, held or
+pressed. It is in Black whatever the phone's own light or dark is, and the other
+built-ins work there as they are. `src/theme` is the only place a colour, a size
+or a corner of a shared control is written; a component gets them through
+`makeStyles`.
 
-- **Type** is larger. hero 28 / 500 for the first run's name, large 26 / 500 for
-  a tab's title, title 22 / 500, heading 17 / 500 for a pushed page and a sheet,
-  body 15 / 400, secondary 14, small 13, meta 12, label 11 / 600 / uppercase.
-  Text follows the phone's own text size.
-- **Shape** is fixed: islands at radius 8, and controls and sheets at 9.
-  Nothing on the phone sets it.
-- **Touch.** Whatever size a control is drawn at, it is 48 to the touch. A
-  button is 50 high, a field 48; a small button is 40 with its touch area
-  reaching past it.
-- **Pages.** A tab has its large title at the top of what scrolls. Any other
-  page is pushed over the tab bar, under a bar with Back and its title. A
-  page's one action stands at its foot, over the keyboard. Content runs 16 from
-  the edges and no wider than 640.
-- **The tab bar** is a hairline over the canvas. The current tab's glyph stands
-  in an accent-soft pill; a warn dot on Sessions says that one needs the user.
+- **Fills** are shares of the theme's own colours, so they follow any theme:
+
+  | Name | Is | For |
+  |---|---|---|
+  | `faint` | 5.5% `fg` | a field on the page, a disabled button |
+  | `plain` | 8.5% `fg` | an ordinary button; a press on what has no fill |
+  | `strong` | 15% `fg` | the track of a switch that is off, the Enter key |
+  | `pressed` | 22% `fg` | a press on an ordinary button or Enter |
+  | `chosen`, `chosenPressed` | `accent-soft`, `accent-soft-hover` | the chosen tab or segment |
+  | `main`, `mainPressed` | `fg`, 82% `fg`, lettered in `bg` | the one main action |
+  | `sunken` | `surface-sunken` | a field on a sheet |
+
+  Two more colours are for letters: `soft`, 82% `fg`, and `off`, 38% `fg`, for
+  what is disabled. Words are fitted to the canvas by `fitWords` (§1).
+- **Type** is Geist, and Geist Mono for machine data; the terminal keeps Cascadia
+  Mono. hero 28 / 600 for the first run's name, large 25 / 600 for a tab's title,
+  title 18 / 600 for a sheet, heading 16 / 600 for a pushed page, body 16 / 400,
+  a name 16 / 500, a button 15.5 / 500, secondary 14.5, small 13.5, meta 12.5.
+  Only a title is heavier than 500, and nothing is in capitals. Text follows the
+  phone's own text size.
+- **Shape** is fixed: a segment and a glyph's fill 10, a small button 12, a
+  button and a tab 13, a field 16, and the top of a sheet and of the tab bar 22. Nothing on the phone
+  sets it.
+- **Touch.** A control that stands alone is 48 to the touch, whatever size it is
+  drawn at; a glyph in a header, a key and a row of a list are never under 44. A
+  button is 46 high, a small one 40 and a segment 34, with their touch area
+  reaching past them; a field and a row are 52, and a row of two lines 58.
+- **Icons** are one set on a grid of 20 (`components/glyphs.ts`), one line of 1.5
+  at every size, with round ends. An agent's mark has its own colour.
+- **Pages.** A tab has Floti's mark and its large title at the top of what
+  scrolls. Any other page is pushed over the tab bar, under a bar with Back and
+  its title. A page's one action stands at its foot, over the keyboard. Text
+  begins 20 from the edges, or at 48 after a mark, buttons stand 16 from them,
+  and content is no wider than 640.
+- **A group** has its name over it in small / 500 `fg-muted`. Its rows run from
+  edge to edge of the page or the sheet, and a press fills the whole row.
+- **Buttons** come in three ranks: `primary` has the main fill, an ordinary one
+  the plain fill, and `quiet` is only its label. One that cannot be taken back
+  is an ordinary one lettered in danger. A glyph to press is `fg-muted` with no
+  fill until it is pressed.
+- **The tab bar** is a sheet of `surface` at the foot. The current tab has the
+  chosen fill under its glyph and name; a warn disc on Sessions says that one
+  needs the user. On Sessions, New session stands at its right.
 - **A sheet** asks before something that cannot be taken back, starts a
-  session, or holds a page's menu. It is the surface with radius 9 at its top,
+  session, or holds a page's menu. It is the surface with its top corners round,
   and Cancel is its last button. A choice from a list takes the sheet's place,
   under Back.
-- **A tab's one action** stands at its foot's right, over what scrolls: raised,
-  with an accent edge.
-- **A choice of two or three** is a sunken well whose chosen part is raised.
+- **A choice of two or three** is side by side, the chosen one in the chosen
+  fill and the rest without one.
+- **A session's state** is a mark of its own shape: a warn disc needs the user, an
+  open success ring is working, a danger cross is an error, and a closed
+  `fg-subtle` ring is idle.
 - **A host is added** by the code its computer shows. The camera opens at once in
   a sunken island that fills the page, with one line under it for what it read
   that is not a code, then Paste code and Advanced options, which is the SSH
@@ -1658,17 +1702,17 @@ hand and a small screen need:
   has Scan a new code in Try again's place.
 - **A computer's page** says at the right of Connected which way it is reached,
   `Direct` or `Through a relay`, in fg-subtle.
-- **A session's row** has its program's mark with the state's dot on it, its
-  name and title, where it runs in mono, and at its right how long it has been
+- **A session's row** has its program's mark with the state's under it, its
+  name and title, where it runs, and at its right how long it has been
   in its state. One whose turn is over while a background task runs is idle, its
-  dot a ring, wherever its state shows. A row whose host is away is at half strength and says no
+  ring open, wherever its state shows. A row whose host is away is at half strength and says no
   state: what is not live never looks live.
 - **A host that is away** reads Reconnecting… with a turning ring while it is
   tried, and has Try again in the ring's place once nothing has been under way
   for a second. What says so keeps its height between the two.
 - **A session's family** is a strip of chips under its page's header, the same on
   the page of each: the top parent, then everyone running under it. A chip is a
-  32 pill in a hairline with the state's 6 dot, or a command's terminal glyph,
+  32 pill in a hairline with the state's mark, or a command's terminal glyph,
   and the name; the one on screen is raised. The strip is not there for a
   session by itself.
 - **The message box** stands at the foot of the chat, over the keyboard: a sunken
@@ -1739,15 +1783,16 @@ hand and a small screen need:
 - **A plugin's page** has the screen under Floti's header, which says "Plugin ·
   Host" and has at most two of the page's own actions; more go in its menu, over
   Reload page and Add to home screen. Until the page has painted, the canvas is
-  there, with a spinner once it is late. One opened from the phone's copy stands
+  there, with a spinner once it is late. It has the roles as `fitWords` leaves
+  them, and is set in Geist where it names no font of its own. One opened from the phone's copy stands
   under the line that its host is away, which says so. A page that stopped or
   did not load says which, with Reload.
 - **What a plugin asks for** is a sheet in Floti's words, with the plugin's icon
   before its title: a session with its name, host, folder, program and first
   message, or a secret with where it may be sent. Closing it is a no. Start and
   Save take no press in the first 500 ms.
-- **A switch** is a hairline track with a knob. On, its edge is the accent and its
-  ground accent-soft. Where the system stands in the way of what it turns on,
+- **A switch** is a track of 46 by 28 with a knob of 20: the strong fill with an
+  `fg-muted` knob, and on, the accent with an `accent-fg` knob. Where the system stands in the way of what it turns on,
   it stays on, and one line under it says so in warn, then what a tap does in
   accent: "Blocked in Android settings. Open settings".
 - **A notification** is a conversation titled with the session, the agent by its

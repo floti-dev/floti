@@ -1,14 +1,23 @@
 import { Pressable, View } from 'react-native'
-import { makeStyles, TOUCH } from '../theme'
+import { control, makeStyles, radius } from '../theme'
 import { Icon, type IconName } from './Icon'
 
+interface IconButtonProps {
+  icon: IconName
+  label: string
+  disabled?: boolean
+  onPress: () => void
+}
+
 /** A glyph to press, named `label` for a screen reader. */
-export function IconButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+export function IconButton({ icon, label, disabled = false, onPress }: IconButtonProps) {
   const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={styles.button}
     >
@@ -16,15 +25,21 @@ export function IconButton({ icon, label, onPress }: { icon: IconName; label: st
         <>
           {/* Always there: Android drops the corners of a ground given only at the press. */}
           <View style={[styles.ground, pressed && styles.pressed]} />
-          <Icon name={icon} tone="fgMuted" />
+          <Icon name={icon} tone={disabled ? 'off' : 'fgMuted'} />
         </>
       )}
     </Pressable>
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  button: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
-  ground: { position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: colors.hover, opacity: 0 },
+const useStyles = makeStyles(({ fills }) => ({
+  button: { width: control.touch, height: control.touch, alignItems: 'center', justifyContent: 'center' },
+  ground: {
+    position: 'absolute',
+    ...control.glyph,
+    borderRadius: radius.segment,
+    backgroundColor: fills.plain,
+    opacity: 0
+  },
   pressed: { opacity: 1 }
 }))

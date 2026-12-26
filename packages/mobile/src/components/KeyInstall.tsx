@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
-import { Pressable, View } from 'react-native'
+import { View } from 'react-native'
 import { type InstallWay, installWays } from '../hosts/install'
 import { usePhoneKey } from '../hosts/usePhoneKey'
 import type { PhoneKey } from '../native/keys'
-import { makeStyles, radius, space, TOUCH } from '../theme'
+import { makeStyles, space } from '../theme'
 import { CopyBlock } from './CopyBlock'
 import { Details } from './Details'
+import { Segments } from './Segments'
 import { Text } from './Text'
 
 interface KeyInstallProps {
@@ -37,21 +38,15 @@ export function KeyInstall({ on, chosen, onChoose, children }: KeyInstallProps) 
   const way = ways.find(({ id }) => id === chosen)
   return (
     <View style={styles.group}>
-      <View style={styles.choices} accessibilityRole="tablist">
-        {ways.map(({ id, label }) => (
-          <Pressable
-            key={id}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: id === chosen }}
-            onPress={() => onChoose(id)}
-            style={[styles.choice, id === chosen && styles.chosen]}
-          >
-            <Text size="small" tone={id === chosen ? 'fg' : 'fgSubtle'} style={styles.label}>
-              {label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Segments
+        label="Computer"
+        options={ways.map(({ id, label }) => ({ id, name: label }))}
+        chosen={chosen}
+        onChoose={(id) => {
+          const next = ways.find((each) => each.id === id)
+          if (next) onChoose(next.id)
+        }}
+      />
       {way && (
         <>
           <Text size="secondary" tone="fgMuted">
@@ -65,24 +60,6 @@ export function KeyInstall({ on, chosen, onChoose, children }: KeyInstallProps) 
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  group: { gap: space.lg },
-  choices: {
-    flexDirection: 'row',
-    padding: 3,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceSunken
-  },
-  choice: {
-    flex: 1,
-    minHeight: TOUCH,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: space.xs,
-    borderRadius: radius.island
-  },
-  chosen: { backgroundColor: colors.surfaceRaised },
-  label: { textAlign: 'center' }
+const useStyles = makeStyles(() => ({
+  group: { gap: space.lg }
 }))

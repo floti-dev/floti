@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native'
 import { useStore } from '../hosts'
 import { inShort } from '../runtime/steps'
 import type { HostRuntime } from '../runtime/types'
-import { makeStyles, space } from '../theme'
+import { control, makeStyles, space } from '../theme'
 import { Icon } from './Icon'
 import { Fact, Island } from './Island'
 import { Text } from './Text'
@@ -61,17 +61,16 @@ export function Key({ label, value }: { label: string; value: string }) {
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ fills }) => ({
   row: {
-    minHeight: 48,
+    minHeight: control.row,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingLeft: space.lg,
-    paddingRight: space.md
+    paddingHorizontal: space.xl
   },
-  pressed: { backgroundColor: colors.hover },
+  pressed: { backgroundColor: fills.plain },
   turned: { transform: [{ rotate: '90deg' }] },
-  took: { paddingHorizontal: space.lg, paddingVertical: space.md },
-  keys: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 14 }
+  took: { paddingHorizontal: space.xl, paddingVertical: space.md },
+  keys: { gap: space.sm, paddingHorizontal: space.xl, paddingVertical: 14 }
 }))

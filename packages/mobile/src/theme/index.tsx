@@ -1,7 +1,7 @@
 import * as SystemUI from 'expo-system-ui'
 import { createContext, type ReactNode, use, useEffect, useMemo, useState } from 'react'
-import { AccessibilityInfo, StatusBar, StyleSheet, type TextStyle, useColorScheme, type ViewStyle } from 'react-native'
-import { type Theme, THEMES } from './tokens'
+import { AccessibilityInfo, Appearance, StatusBar, StyleSheet, type TextStyle, type ViewStyle } from 'react-native'
+import { PHONE_THEME, type Theme, themeBy } from './tokens'
 
 export * from './tokens'
 
@@ -10,16 +10,18 @@ interface Look {
   readonly reducedMotion: boolean
 }
 
-const LookContext = createContext<Look>({ theme: THEMES.dark, reducedMotion: false })
+const LookContext = createContext<Look>({ theme: themeBy(PHONE_THEME), reducedMotion: false })
 
-/** Draws what is in it in the phone's own light or dark, and follows it. */
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const theme = THEMES[useColorScheme() === 'light' ? 'light' : 'dark']
+/** Draws what is in it in the built-in theme of that id, whether the phone is in light or dark. */
+export function ThemeProvider({ id = PHONE_THEME, children }: { id?: string; children: ReactNode }) {
+  const theme = themeBy(id)
   const reducedMotion = useSystemReducedMotion()
   const look = useMemo(() => ({ theme, reducedMotion }), [theme, reducedMotion])
   useEffect(() => {
     // What shows before the first frame, and behind the keyboard as it moves.
     void SystemUI.setBackgroundColorAsync(theme.colors.bg)
+    // The system's own dialogs over the app. Its keyboard keeps the look the user gave it.
+    Appearance.setColorScheme(theme.kind)
   }, [theme])
   return (
     <LookContext value={look}>

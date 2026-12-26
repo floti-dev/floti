@@ -4,7 +4,7 @@ import { waitsOnLine } from '../../../core/src/attention/waits'
 import { ago, folderName, type HomeRow } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
 import { wantsLine } from '../session/prompt'
-import { makeStyles, radius, space } from '../theme'
+import { control, makeStyles, space, type } from '../theme'
 import { BackendMark, Icon } from './Icon'
 import { StateDot } from './Marks'
 import { Text } from './Text'
@@ -56,57 +56,54 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
         pressed && styles.pressed
       ]}
     >
-      {small && (
+      {({ pressed }) => (
         <>
-          <View style={[styles.guide, child === 'last' ? styles.guideEnd : styles.guideOn]} />
-          <View style={styles.elbow} />
-        </>
-      )}
-      <View style={[styles.lead, small && styles.leadSmall]}>
-        {isCommand ? (
-          <Icon name="terminal" size={small ? 14 : 16} tone="fgMuted" />
-        ) : (
-          <BackendMark backend={session.backend} size={small ? 14 : 16} />
-        )}
-        {session.state !== 'unknown' && (
-          <View style={styles.dot}>
-            <StateDot session={session} />
-          </View>
-        )}
-      </View>
-      <View style={styles.text}>
-        <View style={styles.names}>
-          <Text size={small ? 'secondary' : 'strong'} mono={isCommand} numberOfLines={1} style={styles.name}>
-            {session.name}
-          </Text>
-          {session.title !== null && (
-            <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.title}>
-              {session.title}
-            </Text>
-          )}
-        </View>
-        {!small && (
-          <Text size="meta" tone="fgSubtle" numberOfLines={1}>
-            {namesHost && `${host.name} · `}
-            {startedBy === null ? (
-              <Text size="meta" tone="fgSubtle" mono>
-                {place}
-              </Text>
-            ) : (
-              `for ${startedBy}`
+          <View style={styles.lead}>
+            <View style={styles.mark}>
+              {isCommand ? (
+                <Icon name="terminal" size={small ? 16 : 18} tone="fgMuted" />
+              ) : (
+                <BackendMark backend={session.backend} size={small ? 16 : 18} />
+              )}
+            </View>
+            {!small && (
+              <View style={styles.state}>
+                <StateDot session={session} />
+              </View>
             )}
-          </Text>
-        )}
-        {detail !== null && (
-          <Text size="small" tone={session.state === 'error' ? 'danger' : 'warn'} numberOfLines={2}>
-            {detail}
-          </Text>
-        )}
-      </View>
-      {live && (
-        <Text size="meta" tone={session.state === 'working' ? 'accentText' : 'fgSubtle'} style={styles.doing}>
-          {doing}
-        </Text>
+          </View>
+          <View style={styles.text}>
+            <View style={styles.names}>
+              <Text size={small ? 'body' : 'strong'} mono={isCommand} numberOfLines={1} style={styles.name}>
+                {session.name}
+              </Text>
+              {session.title !== null && (
+                <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.title}>
+                  {session.title}
+                </Text>
+              )}
+            </View>
+            {!small && (
+              <Text size="small" tone="fgMuted" numberOfLines={1}>
+                {namesHost && `${host.name} · `}
+                {startedBy === null ? place : `for ${startedBy}`}
+              </Text>
+            )}
+            {detail !== null && (
+              <Text size="small" tone={session.state === 'error' ? 'danger' : 'fg'} numberOfLines={2}>
+                {detail}
+              </Text>
+            )}
+          </View>
+          {live && (
+            <View style={styles.doing}>
+              {small && <StateDot session={session} />}
+              <Text size="small" tone={pressed ? 'fgMuted' : 'fgSubtle'}>
+                {doing}
+              </Text>
+            </View>
+          )}
+        </>
       )}
     </Pressable>
   )
@@ -125,42 +122,19 @@ function spoken({ state }: HostSession): string {
   return state === 'waiting' ? 'needs you' : state === 'unknown' ? 'running' : state
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  row: {
-    minHeight: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: 14,
-    paddingVertical: 11
-  },
-  child: { minHeight: 54, paddingLeft: 50 },
+const useStyles = makeStyles(({ fills }) => ({
+  row: { flexDirection: 'row', gap: control.leadGap, paddingHorizontal: space.xl, paddingVertical: space.sm },
+  // Its mark stands where the name over it begins.
+  child: { minHeight: control.touch, paddingLeft: space.xl + control.lead + control.leadGap, paddingVertical: 11 },
   away: { opacity: 0.5 },
-  pressed: { backgroundColor: colors.hover },
-  guide: { position: 'absolute', left: 31, top: 0, width: 1, backgroundColor: colors.borderStrong },
-  guideOn: { bottom: 0 },
-  guideEnd: { bottom: '50%' },
-  elbow: { position: 'absolute', left: 31, top: '50%', width: 11, height: 1, backgroundColor: colors.borderStrong },
-  lead: {
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.island,
-    backgroundColor: colors.surfaceRaised
-  },
-  leadSmall: { width: 28, height: 28 },
-  dot: {
-    position: 'absolute',
-    right: -3,
-    bottom: -3,
-    padding: 2,
-    borderRadius: 5,
-    backgroundColor: colors.surface
-  },
+  pressed: { backgroundColor: fills.plain },
+  // Each mark is as high as the line it stands before.
+  lead: { width: control.lead, alignItems: 'center' },
+  mark: { height: type.strong.lineHeight, justifyContent: 'center' },
+  state: { height: type.small.lineHeight, justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },
   names: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
   name: { flexShrink: 1 },
   title: { flex: 1, minWidth: 0 },
-  doing: { alignSelf: 'flex-start', marginTop: 3 }
+  doing: { height: type.strong.lineHeight, flexDirection: 'row', alignItems: 'center', gap: 6 }
 }))
