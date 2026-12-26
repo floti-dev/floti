@@ -20,6 +20,8 @@ export type RootParams = {
   NewSession: undefined
   /** What can be done with a session, in a sheet over its page or the list. */
   SessionMenu: { hostId: HostId; sessionId: number }
+  /** Which keys a terminal has over the keyboard, in a sheet over it. */
+  TerminalKeys: undefined
   /** Pictures of a session's chat, one to a page, from the one at `index`. */
   Pictures: { hostId: HostId; sessionId: number; pictures: readonly PictureOf[]; index: number }
   /** Where the pictures of a message come from, in a sheet over its session. */

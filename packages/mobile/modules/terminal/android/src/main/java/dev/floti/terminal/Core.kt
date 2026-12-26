@@ -24,6 +24,10 @@ internal object Core {
   @JvmStatic
   external fun read(view: Long, top: Long, rows: Int, into: ByteBuffer): Int
 
+  /** Says which line is at the top of a view that is scrolled up. An `epoch` of 0 is one that goes with the end. */
+  @JvmStatic
+  external fun stand(view: Long, epoch: Long, line: Long)
+
   @JvmStatic
   external fun close(view: Long)
 }

@@ -1,25 +1,65 @@
-import { requireNativeView } from 'expo'
-import type { ComponentType } from 'react'
+import { requireNativeModule, requireNativeView } from 'expo'
+import type { ComponentType, Ref } from 'react'
 import type { NativeSyntheticEvent, ViewProps } from 'react-native'
 
+/** What the keyboard typed: `text`, or without any the named `key`, `times` times. */
+export interface TypedStroke {
+  readonly key: string
+  readonly text: string
+  readonly times: number
+  readonly ctrl: boolean
+  readonly alt: boolean
+  readonly shift: boolean
+}
+
+/** Steps of the wheel over a cell, which is counted from 1. More than 0 goes to what is older. */
+export interface WheelSteps {
+  readonly steps: number
+  readonly col: number
+  readonly row: number
+}
+
+export interface TerminalViewRef {
+  /** Something was typed that did not come from the keyboard, which begins a new line for it. */
+  forget(): Promise<void>
+}
+
 export interface TerminalViewProps extends ViewProps {
+  ref?: Ref<TerminalViewRef>
   /** Which terminal of the core's. Set once: another terminal is another view. */
   terminal: { readonly host: string; readonly kind: 'session' | 'plain'; readonly id: number }
-  /** Whether the user is looking at it. It draws nothing new while they are not. */
+  /** Whether the user is looking at it. It draws nothing new while they are not, and has no keyboard. */
   showing: boolean
+  /** Whether it can be typed into. */
+  types: boolean
+  /** Whether the keyboard may correct what is typed. */
+  corrects: boolean
   /** Whether the session is laid out for the phone, so a smaller text has room for more of it. */
   fits: boolean
   /** The size to read at, in dp. A pinch changes it by itself. */
   textSize: number
+  /** How much of its foot is covered now, in dp. What is in view goes up by as much. */
+  covered?: number
+  /** How much is once nothing moves. A full-screen program is given the room over it. */
+  rests: number
   /** The largest screen that shows whole at the size to read. Told again when that changes. */
   onRoom(event: NativeSyntheticEvent<{ readonly cols: number; readonly rows: number }>): void
   /** A pinch left another size to read at. */
   onTextSize(event: NativeSyntheticEvent<{ readonly size: number }>): void
+  /** The keyboard typed something. They come in order, one at a time. */
+  onTyped(event: NativeSyntheticEvent<TypedStroke>): void
+  /** The keyboard asks for what was copied. */
+  onPaste(): void
+  /** A drag scrolls a full-screen program, by as many steps as that takes. */
+  onWheel(event: NativeSyntheticEvent<WheelSteps>): void
 }
 
 /**
  * A terminal as the core has it, drawn without JavaScript. It is dragged,
- * pinched and double tapped by itself, and one that is made again for the same
- * terminal is where the last one was.
+ * pinched and double tapped by itself, a tap opens the keyboard, and one that
+ * is made again for the same terminal is where the last one was.
  */
 export const TerminalView: ComponentType<TerminalViewProps> = requireNativeView<TerminalViewProps>('FlotiTerminal')
+
+/** The light tap of one step. */
+export const tick: () => void = requireNativeModule<{ tick(): void }>('FlotiTerminal').tick

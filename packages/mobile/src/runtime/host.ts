@@ -189,6 +189,8 @@ export class OneHost implements HostRuntime {
     // It may be another computer's by now, and this would lead to the old one.
     if (this.#known) this.#known = { ...this.#known, route: null }
     this.#connector.startOver()
+    // Another computer's screens are not this one's.
+    this.#ports.letGoTerminals(this.id)
   }
 
   /** Connects anew with another code. It is kept once the host has let the phone in. */
@@ -197,6 +199,7 @@ export class OneHost implements HostRuntime {
     this.host.set({ id, name, door: code.door })
     this.#code = code
     this.#connector.startOver()
+    this.#ports.letGoTerminals(this.id)
   }
 
   /** Ends it for good, and writes nothing more of it. */

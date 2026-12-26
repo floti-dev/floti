@@ -83,7 +83,15 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
       />
     )
   }
-  return <Menu runtime={runtime} host={host} session={now ?? session} gone={now === null} onAsk={setAsking} />
+  return (
+    <Menu
+      runtime={runtime}
+      host={host}
+      session={now ?? session}
+      gone={now === null}
+      onAsk={setAsking}
+    />
+  )
 }
 
 interface MenuProps {
@@ -91,10 +99,13 @@ interface MenuProps {
   host: Host
   session: HostSession
   gone: boolean
+}
+
+interface MainMenuProps extends MenuProps {
   onAsk: (what: Asking) => void
 }
 
-function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
+function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
   const styles = useStyles()
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
@@ -128,7 +139,7 @@ function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
   )
 }
 
-interface SessionLevelProps extends Omit<MenuProps, 'onAsk'> {
+interface SessionLevelProps extends MenuProps {
   onBack: () => void
   onChosen: () => void
 }
@@ -169,7 +180,7 @@ function SessionLevel({ runtime, host, session, gone, onBack, onChosen }: Sessio
   )
 }
 
-interface RenameSessionProps extends Omit<MenuProps, 'onAsk'> {
+interface RenameSessionProps extends MenuProps {
   onCancel: () => void
   onRenamed: () => void
 }
@@ -221,7 +232,7 @@ function RenameSession({ runtime, host, session, gone, onCancel, onRenamed }: Re
   )
 }
 
-interface EndSessionProps extends Omit<MenuProps, 'onAsk'> {
+interface EndSessionProps extends MenuProps {
   onCancel: () => void
   onEnded: () => void
 }

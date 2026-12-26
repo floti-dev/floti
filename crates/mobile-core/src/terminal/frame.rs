@@ -18,7 +18,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
 use super::engine::Engine;
 
-pub(super) const HEAD: usize = 96;
+pub(super) const HEAD: usize = 104;
 pub(super) const ROW: usize = 16;
 pub(super) const CELL: usize = 20;
 
@@ -80,14 +80,26 @@ const NAMED: [u32; 16] = [
     0xffff_ffff,
 ];
 
+/// What a frame says of the line a view stood at when there is no knowing.
+pub(super) const NOWHERE: i64 = i64::MIN;
+
 /// Writes `rows` rows of `engine` from line `top` on. `None` is a terminal with
-/// no screen yet, whose frame is a head alone.
-pub(super) fn write(engine: Option<&Engine>, change: u64, top: i64, rows: u32, into: &mut Vec<u8>) {
+/// no screen yet, whose frame is a head alone. `stood` is the line the view
+/// stood at, as it is numbered now.
+pub(super) fn write(
+    engine: Option<&Engine>,
+    change: u64,
+    top: i64,
+    rows: u32,
+    stood: Option<i64>,
+    into: &mut Vec<u8>,
+) {
     into.clear();
     let Some(engine) = engine else {
         into.resize(HEAD, 0);
         put(into, 0, &change.to_ne_bytes());
         put(into, 80, &GROUND.to_ne_bytes());
+        put(into, 96, &NOWHERE.to_ne_bytes());
         return;
     };
     let rows = rows.min(MOST_ROWS);
@@ -140,6 +152,7 @@ pub(super) fn write(engine: Option<&Engine>, change: u64, top: i64, rows: u32, i
     put(into, 32, &(above + i64::from(cursor.line.0)).to_ne_bytes());
     put(into, 40, &(above + written).to_ne_bytes());
     put(into, 48, &engine.epoch().to_ne_bytes());
+    put(into, 96, &stood.unwrap_or(NOWHERE).to_ne_bytes());
     let mode = *term.mode();
     let shape = if mode.contains(TermMode::SHOW_CURSOR) {
         match term.cursor_style().shape {
@@ -345,13 +358,13 @@ fn half_way(front: u32, back: u32) -> u32 {
     ])
 }
 
-/// What a row looks like, in a number. Every frame hashes each of its cells,
+/// What a row looks like, or a line says, in a number. Every frame hashes each of its cells,
 /// so it is a quick one.
 #[derive(Default)]
-struct Hash(u64);
+pub(super) struct Hash(pub u64);
 
 impl Hash {
-    fn add(&mut self, word: u64) {
+    pub fn add(&mut self, word: u64) {
         self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
     }
 }
@@ -379,6 +392,10 @@ pub(super) mod tests {
 
         pub fn is_shown(&self) -> bool {
             self.u32(92) == 1
+        }
+
+        pub fn stood(&self) -> Option<i64> {
+            Some(self.i64(96)).filter(|&line| line != NOWHERE)
         }
 
         fn hash(&self, row: usize) -> i64 {
@@ -431,7 +448,7 @@ pub(super) mod tests {
 
     fn frame(engine: &Engine, top: i64, rows: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
-        write(Some(engine), 5, top, rows, &mut bytes);
+        write(Some(engine), 5, top, rows, None, &mut bytes);
         bytes
     }
 

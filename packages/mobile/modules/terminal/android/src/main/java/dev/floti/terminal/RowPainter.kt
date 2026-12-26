@@ -79,6 +79,14 @@ internal class RowPainter(private val fonts: Fonts) {
         col++
         continue
       }
+      if (Pictures.mayBegin(if (flags and JOINED != 0) frame.text(at).codePointAt(0) else code)) {
+        val picture = picture(frame, row, cols, col)
+        if (picture != null) {
+          centred(picture.text, flags, frame.front(at), cell, col, 2)
+          col += picture.cells
+          continue
+        }
+      }
       if (flags and ALONE != 0 || !fonts.has(drawnAs(code))) {
         val wide = flags and WIDE != 0
         alone(frame, at, flags, code, cell, col, if (wide) 2 else 1)
@@ -119,6 +127,17 @@ internal class RowPainter(private val fonts: Fonts) {
     return col - from
   }
 
+  /** The picture of several that begins at `col`, where the phone has one for it. */
+  private fun picture(frame: Frame, row: Int, cols: Int, col: Int): Pictures.Joined? {
+    val picture = Pictures.joined(col) {
+      if (it >= cols) return@joined null
+      val at = row + it * Frame.NEXT
+      val flags = frame.flags(at)
+      if (flags and SPACER != 0) "" else if (flags and JOINED != 0) frame.text(at) else String(Character.toChars(frame.code(at)))
+    }
+    return picture?.takeIf { regular.hasGlyph(it.text) }
+  }
+
   /** One character that is not of the terminal's font, or has marks on it, in the middle of its cells. */
   private fun alone(frame: Frame, at: Int, flags: Int, code: Int, cell: Cell, col: Int, span: Int) {
     var text = if (flags and JOINED != 0) frame.text(at) else String(Character.toChars(code))
@@ -126,7 +145,12 @@ internal class RowPainter(private val fonts: Fonts) {
     text = text.removeSuffix("\u200d")
     // The phone would draw a picture of two cells for a symbol of one.
     if (span == 1 && text.codePointAt(0) >= SYMBOLS && !text.endsWith(AS_PICTURE)) text += AS_TEXT
-    val paint = paint(flags and LOOK, frame.front(at))
+    centred(text, flags, frame.front(at), cell, col, span)
+  }
+
+  /** `text` in the middle of the `span` cells from `col` on, and no wider. */
+  private fun centred(text: String, flags: Int, front: Int, cell: Cell, col: Int, span: Int) {
+    val paint = paint(flags and LOOK, front)
     val room = span * cell.width
     val width = paint.measureText(text)
     if (width <= 0f) return
@@ -136,6 +160,36 @@ internal class RowPainter(private val fonts: Fonts) {
     canvas.scale(scale, scale)
     canvas.drawText(text, 0f, cell.baseline - cell.height / 2f, paint)
     canvas.restore()
+  }
+
+  /** The cursor's cell with its ground and its text changed about. */
+  fun under(canvas: Canvas, frame: Frame, cell: Cell, cursor: Paint) {
+    this.canvas = canvas
+    val lines = frame.lines ?: return
+    val (line, col) = frame.cursorLine to frame.cursorCol
+    if (!frame.has(line, line + 1) || col >= lines.cols) return
+    val at = frame.cells(line) + col * Frame.NEXT
+    val flags = frame.flags(at)
+    val span = if (flags and WIDE != 0) 2 else 1
+    canvas.drawRect(cell.left(col).toFloat(), 0f, cell.left(col + span).toFloat(), cell.height.toFloat(), cursor)
+    val code = frame.code(at)
+    if (flags and JOINED != 0) centred(frame.text(at), flags, frame.back(at), cell, col, span)
+    else if (code != SPACE) centred(String(Character.toChars(drawnAs(code))), flags, frame.back(at), cell, col, span)
+  }
+
+  /** What the keyboard composes, underlined over the row from the cursor on. It is kept inside the row. */
+  fun composing(canvas: Canvas, text: String, frame: Frame, top: Float, cell: Cell) {
+    val lines = frame.lines ?: return
+    val paint = paint(0, frame.cursorColour)
+    val width = paint.measureText(text)
+    val left = max(0f, min(frame.cursorCol * cell.width, lines.cols * cell.width - width))
+    fill.color = frame.ground
+    canvas.drawRect(left, top, left + width, top + cell.height, fill)
+    canvas.drawText(text, left, top + cell.baseline, paint)
+    fill.color = frame.cursorColour
+    canvas.drawRect(left, top + cell.height - cell.thin, left + width, top + cell.height, fill)
+    // The cursor stands after it.
+    canvas.drawRect(left + width, top, left + width + 2 * cell.thin, top + cell.height, fill)
   }
 
   private fun boxed(code: Int, front: Int, cell: Cell, col: Int) {

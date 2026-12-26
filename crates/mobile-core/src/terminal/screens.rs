@@ -19,6 +19,8 @@ use tokio::time::Instant;
 
 use super::engine::{Engine, STEP, Size};
 use super::frame;
+use super::held::{TerminalModes, TerminalWheel};
+use super::place::Spot;
 
 /// How long a stream's first screen may pause while it comes: longer than the
 /// way to a far host and back, which the host's credit waits for.
@@ -41,12 +43,16 @@ pub(super) struct Terminal {
     /// Counts what changed the shown screen.
     changes: AtomicU64,
     views: Mutex<Vec<Watching>>,
-    let_go: watch::Sender<bool>,
+    /// Counts the times it was let go.
+    let_go: watch::Sender<u64>,
 }
 
 #[derive(Default)]
 struct Screens {
     shown: Option<Engine>,
+    /// Where the view stands that is scrolled up, or was: the epoch and the
+    /// line.
+    stands: Option<(u64, i64)>,
     coming: Option<Coming>,
     /// Whose bytes are taken. A stream closed with some on their way is not
     /// this any more.
@@ -118,7 +124,7 @@ impl Terminal {
             screens: FairMutex::new(Screens::default()),
             changes: AtomicU64::new(0),
             views: Mutex::default(),
-            let_go: watch::Sender::new(false),
+            let_go: watch::Sender::new(0),
         }
     }
 
@@ -140,9 +146,7 @@ impl Terminal {
         if let Some(coming) = &mut screens.coming {
             coming.engine.resize(size);
         }
-        if let Some(shown) = &mut screens.shown {
-            shown.resize(size);
-        }
+        screens.resize_shown(size);
         drop(screens);
         self.changed();
     }
@@ -254,18 +258,39 @@ impl Terminal {
         self.screens.lock().shown.is_some()
     }
 
-    /// Whether the program wants its arrow keys in application mode.
-    pub fn application_arrows(&self) -> bool {
+    /// What the program asked of the keys it is typed.
+    pub fn modes(&self) -> TerminalModes {
         let screens = self.screens.lock();
-        let shown = screens.shown.as_ref();
-        shown.is_some_and(|shown| shown.term().mode().contains(TermMode::APP_CURSOR))
+        let Some(shown) = &screens.shown else {
+            return TerminalModes::default();
+        };
+        let mode = shown.term().mode();
+        TerminalModes {
+            application_arrows: mode.contains(TermMode::APP_CURSOR),
+            bracketed_paste: mode.contains(TermMode::BRACKETED_PASTE),
+            wheel: wheel(*mode),
+        }
+    }
+
+    /// Says that a view is scrolled up with `line` at its top, as `epoch`
+    /// numbers them, or that it goes with the end, with an `epoch` of 0. One
+    /// of lines that were numbered anew meanwhile says nothing.
+    pub fn stand(&self, epoch: u64, line: i64) {
+        let mut screens = self.screens.lock();
+        let shown = screens.shown.as_ref().map(Engine::epoch);
+        if epoch == 0 {
+            screens.stands = None;
+        } else if shown == Some(epoch) {
+            screens.stands = Some((epoch, line));
+        }
     }
 
     /// Writes `rows` rows from line `top` as a [`frame`].
     pub fn read(&self, top: i64, rows: u32, into: &mut Vec<u8>) {
         let screens = self.screens.lock();
         let change = self.changes.load(Ordering::Acquire);
-        frame::write(screens.shown.as_ref(), change, top, rows, into);
+        let stood = screens.stood();
+        frame::write(screens.shown.as_ref(), change, top, rows, stood, into);
     }
 
     /// Wakes `view` for what is new, once for each time it sets what this
@@ -288,13 +313,16 @@ impl Terminal {
         !self.views().is_empty()
     }
 
-    /// Ends its stream, for the memory it takes.
+    /// Ends its stream and forgets its screens, for the memory they take or as
+    /// they are of a computer the app left.
     pub fn let_go(&self) {
-        self.let_go.send_replace(true);
+        *self.screens.lock() = Screens::default();
+        self.let_go.send_modify(|times| *times += 1);
+        self.changed();
     }
 
-    /// Resolves once it is let go.
-    pub fn gone(&self) -> watch::Receiver<bool> {
+    /// Changes once it is let go.
+    pub fn gone(&self) -> watch::Receiver<u64> {
         self.let_go.subscribe()
     }
 
@@ -312,6 +340,25 @@ impl Terminal {
     }
 }
 
+/// The main screen's history is scrolled here, whatever its program takes.
+fn wheel(mode: TermMode) -> TerminalWheel {
+    if !mode.contains(TermMode::ALT_SCREEN) {
+        TerminalWheel::Ignored
+    } else if mode.intersects(TermMode::MOUSE_MODE) {
+        if mode.contains(TermMode::SGR_MOUSE) {
+            TerminalWheel::Sgr
+        } else if mode.contains(TermMode::UTF8_MOUSE) {
+            TerminalWheel::Utf8
+        } else {
+            TerminalWheel::Bytes
+        }
+    } else if mode.contains(TermMode::ALTERNATE_SCROLL) {
+        TerminalWheel::Arrows
+    } else {
+        TerminalWheel::Ignored
+    }
+}
+
 impl Screens {
     fn target(&mut self) -> Option<&mut Engine> {
         match &mut self.coming {
@@ -322,7 +369,39 @@ impl Screens {
 
     fn show(&mut self) {
         if let Some(coming) = self.coming.take() {
+            let spot = self.spot();
             self.shown = Some(coming.engine);
+            self.stand_at(spot);
+        }
+    }
+
+    fn resize_shown(&mut self, size: Size) {
+        let spot = self.spot();
+        if let Some(shown) = &mut self.shown {
+            shown.resize(size);
+        }
+        self.stand_at(spot);
+    }
+
+    /// The line the view stands at, as the shown screen numbers it. A
+    /// full-screen program's own screen has none of the history's.
+    fn stood(&self) -> Option<i64> {
+        let shown = self.shown.as_ref()?;
+        let (epoch, line) = self.stands?;
+        (epoch == shown.epoch()).then_some(line)
+    }
+
+    /// What there is to find that line by.
+    fn spot(&self) -> Option<Spot> {
+        let shown = self.shown.as_ref().filter(|shown| !shown.alternate())?;
+        Spot::of(shown, self.stood()?)
+    }
+
+    fn stand_at(&mut self, spot: Option<Spot>) {
+        if let (Some(spot), Some(shown)) = (spot, &self.shown)
+            && !shown.alternate()
+        {
+            self.stands = Some((shown.epoch(), spot.find(shown)));
         }
     }
 
@@ -499,10 +578,58 @@ mod tests {
     }
 
     #[test]
-    fn arrows_follow_the_program() {
+    fn keys_follow_the_program() {
         let terminal = begun();
-        assert!(!terminal.application_arrows());
-        terminal.feed(STREAM, b"\x1bc\x1b7\x1b[?1h", false);
-        assert!(terminal.application_arrows());
+        assert_eq!(terminal.modes(), TerminalModes::default());
+        terminal.feed(STREAM, b"\x1bc\x1b7\x1b[?1h\x1b[?2004h", false);
+        let all = TerminalModes {
+            application_arrows: true,
+            bracketed_paste: true,
+            wheel: TerminalWheel::Ignored,
+        };
+        assert_eq!(terminal.modes(), all);
+    }
+
+    #[test]
+    fn the_wheel_goes_to_a_full_screen_program_as_it_asked() {
+        let terminal = begun();
+        terminal.feed(STREAM, b"\x1bc\x1b7", false);
+        for (asks, wheel) in [
+            ("\x1b[?1000h\x1b[?1006h", TerminalWheel::Ignored),
+            ("\x1b[?1049h", TerminalWheel::Sgr),
+            ("\x1b[?1006l", TerminalWheel::Bytes),
+            ("\x1b[?1005h", TerminalWheel::Utf8),
+            ("\x1b[?1000l", TerminalWheel::Arrows),
+            ("\x1b[?1007l", TerminalWheel::Ignored),
+        ] {
+            terminal.feed(STREAM, asks.as_bytes(), false);
+            assert_eq!(terminal.modes().wheel, wheel, "{asks:?}");
+        }
+    }
+
+    #[test]
+    fn a_view_stands_at_its_text_over_a_new_size_and_the_next_stream() {
+        let stood = |terminal: &Terminal| {
+            let mut bytes = Vec::new();
+            terminal.read(0, 0, &mut bytes);
+            let line = Frame::of(&bytes).stood()?;
+            terminal.read(line, 1, &mut bytes);
+            Some(Frame::of(&bytes).text(0))
+        };
+        let lines = |to| (0..to).map(|n| format!("line {n}\r\n")).collect::<String>();
+        let terminal = begun();
+        terminal.feed(STREAM, &redraw(&lines(40)), false);
+        assert_eq!(stood(&terminal), None);
+        let epoch = terminal.screens.lock().shown.as_ref().unwrap().epoch();
+        terminal.stand(epoch, 12);
+        terminal.resize(STREAM, Size::new(5, 4));
+        assert_eq!(stood(&terminal).as_deref(), Some("line"));
+        // What is said of numbers that are no more changes nothing.
+        terminal.stand(epoch, 30);
+        terminal.begin(2, Size::new(20, 4));
+        terminal.feed(2, &redraw(&lines(90)), false);
+        assert_eq!(stood(&terminal).as_deref(), Some("line 12"));
+        terminal.stand(0, 0);
+        assert_eq!(stood(&terminal), None);
     }
 }

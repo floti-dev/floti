@@ -17,7 +17,9 @@ internal data class Lines(
   val cols: Int,
   val rows: Int,
   /** The screen of a full-screen program, which has no history. The numbers go on under it. */
-  val alternate: Boolean = false
+  val alternate: Boolean = false,
+  /** Where the line is now that the view was at when it was last scrolled up, or null when nobody knows. */
+  val stood: Long? = null
 )
 
 /** Where a view was left, in lines and columns, so that it holds at any text size. */
@@ -81,11 +83,15 @@ internal class Place {
     resumes = null
     when {
       from != null -> begin(from, next)
-      // The lines were wrapped anew: the end is the one place they share.
-      before != null && before.epoch != next.epoch -> y = maxY - back
+      // The lines were wrapped anew. Where the text went is known, or else the end is the one place they share.
+      before != null && before.epoch != next.epoch -> y = found(next, y / cellHeight) ?: (maxY - back)
     }
     hold(held)
   }
+
+  /** Where a line that `epoch` does not number any more is, with as much of it in view as there was. */
+  private fun found(next: Lines, line: Double): Double? =
+    next.stood?.takeIf { !next.alternate }?.let { (it + line - floor(line)) * cellHeight }
 
   /** Goes to where `from` was left, or, on another screen than that, to where this one was. */
   private fun begin(from: Kept, next: Lines) {
@@ -93,7 +99,9 @@ internal class Place {
     under = if (!next.alternate) null else if (from.alternate) from.under else from
     follows = here?.follows ?: true
     x = (here?.col ?: 0.0) * cellWidth
-    if (here != null) y = if (here.epoch == next.epoch) here.line * cellHeight else maxY - here.back * cellHeight
+    if (here == null) return
+    y = if (here.epoch == next.epoch) here.line * cellHeight
+    else found(next, here.line) ?: (maxY - here.back * cellHeight)
   }
 
   fun room(width: Int, height: Int) {
@@ -126,6 +134,15 @@ internal class Place {
   fun settle() {
     follows = y >= maxY - 1
   }
+
+  /** Goes to the end, and stays there. */
+  fun toEnd() {
+    follows = true
+    y = maxY
+  }
+
+  /** The line at the top of a view that is scrolled up in the history, or null for one that goes with the end. */
+  fun stands(): Long? = if (follows) null else floor(y / cellHeight).toLong()
 
   /** The first line that may be in view, or in the room around it. */
   fun from() = floor(y / cellHeight).toLong() - 1

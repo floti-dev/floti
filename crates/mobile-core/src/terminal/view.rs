@@ -42,6 +42,12 @@ impl View {
         &self.frame
     }
 
+    /// Says which line is at the top of a view that is scrolled up, or of one
+    /// that goes with the end, with an `epoch` of 0.
+    pub(super) fn stand(&self, epoch: u64, line: i64) {
+        self.terminal.stand(epoch, line);
+    }
+
     /// Copies a frame to `into`, which has room for `room` bytes, and answers
     /// how many it takes. One there is no room for is not copied.
     ///
@@ -144,6 +150,18 @@ pub unsafe extern "C" fn floti_terminal_read(
         view.as_mut()
             .map_or(0, |view| view.read_to(top, rows, into, room))
     })
+}
+
+/// # Safety
+/// As the header says: `view` is open and used by one thread at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn floti_terminal_stand(view: *const View, epoch: u64, line: i64) {
+    // SAFETY: the caller's promise.
+    guarded((), || unsafe {
+        if let Some(view) = view.as_ref() {
+            view.stand(epoch, line);
+        }
+    });
 }
 
 /// # Safety

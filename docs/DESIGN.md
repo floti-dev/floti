@@ -1714,10 +1714,22 @@ hand and a small screen need:
   the whole width, and a double tap goes back. On Android the phone draws it
   itself: the text is drawn at its size and never scaled, history scrolls and
   flings as any list of the phone's does, and one that is come back to is where
-  it was left. An iPhone has it on a web page.
-  Under it stand the Fit to phone switch, which lays the session out for the
-  phone so that nothing is dragged, and a row of 48 keys that scrolls sideways,
-  those that answer a prompt first.
+  it was left. A full-screen program keeps its history itself: a drag sends it
+  steps of the wheel, and the rows that scroll go with the finger meanwhile. The
+  session has the phone's size while its terminal is open, and its own again
+  after. An iPhone has it on a web page.
+  On Android a tap opens the keyboard. The terminal slides up under it as far
+  as its cursor and last line need, and keeps its size; a full-screen program is
+  resized, once. The cursor is solid while the terminal is typed in and hollow
+  otherwise. Under it, and on the keyboard while that is open, are two rows of
+  48 keys. The first is always whole: 1, 2, 3, y, n, esc and Enter, which answer
+  a prompt. The second scrolls sideways and is the user's to arrange, up to its
+  gear, with two keys fixed at its right: the arrows, held and slid with a light
+  tap for each step, and a pencil for the chat's message box, which takes the
+  keys' place until a message is sent. Ctrl, Alt and Shift stand on accent-soft
+  with the accent's edge while they are down for the next key, and are
+  underlined when a double tap locked them. An iPhone has one row of keys under
+  its terminal, and a Fit to phone switch.
 - **The Plugins tab** lists the pages plugins mark for a phone, under their
   host. A row has the plugin's icon on a raised 34 square, the page's name over
   the plugin's unless they are the same, and a badge in accent-soft. A host that
