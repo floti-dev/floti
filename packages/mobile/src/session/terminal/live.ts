@@ -456,3 +456,10 @@ export function terminalOf(host: HostRuntime, id: TerminalId, clock: Clock, core
   if (!terminal) ofKind.set(id.id, (terminal = new LiveTerminal(host, id, clock, core)))
   return terminal
 }
+
+/** Lets go the one kept of `id`, whose number the host has given to another terminal since. */
+export function forgetTerminal(host: HostRuntime, id: TerminalId): void {
+  const ofKind = terminals.get(host)?.[id.kind]
+  ofKind?.get(id.id)?.leave()
+  ofKind?.delete(id.id)
+}

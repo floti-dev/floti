@@ -53,6 +53,8 @@ interface TerminalProps {
   terminal: TerminalId
   /** Whether the session can be typed into now. */
   live: boolean
+  /** The host has it no more, which its stream may not have said. */
+  gone?: boolean
   /** Whether the user is looking at it, with no page over it. The session has the phone's size only then. */
   showing: boolean
   /** Who runs beside the session. */
@@ -70,13 +72,14 @@ interface TerminalProps {
  * meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
-export function Terminal({ host, terminal: { kind, id }, live, showing, agents, messageBox, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal: { kind, id }, live, gone = false, showing, agents, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const inFront = useInFront()
   const { bottom } = useSafeAreaInsets()
   const shown = useMemo(() => ({ host: host.id, kind, id }), [host, kind, id])
   const terminal = terminalOf(host, shown, clock, coreTerminal(host.id, shown))
-  const ended = useStore(terminal.ended)
+  const over = useStore(terminal.ended)
+  const ended = over || gone
   const held = useStore(terminal.held)
   const fits = useStore(terminal.fits)
   const corrects = useStore(autocorrects)
@@ -194,7 +197,7 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, agents, 
             style={styles.terminal}
           />
         )}
-        {ended && <Ended hasScreen={held !== null} />}
+        {ended && <Ended kind={kind} hasScreen={held !== null} />}
       </View>
       <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onFoot(nativeEvent.layout.height)}>
         {boxed ? (
