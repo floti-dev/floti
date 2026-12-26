@@ -3,11 +3,12 @@ import { Linking, Pressable, ScrollView, type TextStyle, useWindowDimensions, Vi
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { useCopy } from '../../components/useCopy'
-import { makeStyles, MONO, radius, space } from '../../theme'
+import { makeStyles, MONO, radius, space, type } from '../../theme'
 import { clip, type Limit } from './clip'
 import { CELL_EDGE, columnWidths } from './columns'
 import type { Block, Span } from './markdown'
 import { More } from './More'
+import { TodoMark } from './TodoCard'
 
 interface MarkdownProps {
   blocks: readonly Block[]
@@ -50,16 +51,12 @@ const BlockView = memo(function BlockView({ block, selectable }: { block: Block;
           {block.items.map((item, index) => (
             <View key={index} style={styles.item}>
               {item.done === null ? (
-                <Text tone="fgSubtle" style={[styles.prose, styles.mark]}>
+                <Text size="chat" tone="fgSubtle" style={styles.mark}>
                   {block.start === null ? '•' : `${block.start + index}.`}
                 </Text>
               ) : (
-                <View
-                  accessible
-                  accessibilityLabel={item.done ? 'Done' : 'Not done'}
-                  style={[styles.task, item.done && styles.taskDone]}
-                >
-                  {item.done && <Icon name="check" size={11} tone="success" />}
+                <View accessible accessibilityLabel={item.done ? 'Done' : 'Not done'} style={styles.task}>
+                  <TodoMark state={item.done ? 'done' : 'pending'} />
                 </View>
               )}
               <View style={styles.itemBody}>
@@ -90,14 +87,14 @@ interface ProseProps {
 }
 
 function Prose({ spans, selectable, heading = false, style }: ProseProps) {
-  const styles = useStyles()
   return (
     <Text
+      size="chat"
       selectable={selectable}
       // A line that is full stays as it is while the next is written.
       textBreakStrategy="simple"
       accessibilityRole={heading ? 'header' : undefined}
-      style={[styles.prose, style]}
+      style={style}
     >
       {spans.map((span, index) => (
         <SpanView key={index} span={span} />
@@ -112,13 +109,14 @@ function SpanView({ span }: { span: Span }) {
   if (!bold && !italic && !struck && !code && !href && opacity === undefined) return text
   return (
     <Text
-      size={code ? 'small' : 'body'}
+      size={code ? 'small' : 'chat'}
       tone={href ? 'accentText' : 'fg'}
       accessibilityRole={href ? 'link' : undefined}
       onPress={href ? () => void Linking.openURL(href).catch(() => {}) : undefined}
       suppressHighlighting={!href}
       style={[
         styles.span,
+        !code && styles.inherits,
         bold && styles.bold,
         italic && styles.italic,
         struck && styles.struck,
@@ -143,7 +141,7 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
   return (
     <View style={styles.codeBlock}>
       <View style={styles.codeHead}>
-        <Text size="meta" tone="fgSubtle" mono numberOfLines={1} style={styles.language}>
+        <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.language}>
           {language || 'text'}
         </Text>
         <Pressable
@@ -160,7 +158,7 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
         </Pressable>
       </View>
       <ScrollView horizontal nestedScrollEnabled contentContainerStyle={styles.codeBody}>
-        <Text mono style={styles.codeText}>
+        <Text mono tone="soft" style={styles.codeText}>
           {whole ? text : start.text}
         </Text>
       </ScrollView>
@@ -180,7 +178,7 @@ function Table({ rows, selectable }: { rows: Extract<Block, { kind: 'table' }>['
       <ScrollView horizontal nestedScrollEnabled>
         <View>
           {rows.map((row, index) => (
-            <View key={index} style={[styles.tableRow, index === 0 ? styles.tableHead : styles.tableLine]}>
+            <View key={index} style={[styles.tableRow, index > 0 && styles.tableLine]}>
               {widths.map((width, column) => (
                 <View key={column} style={[styles.cell, { width }]}>
                   <Prose
@@ -198,64 +196,50 @@ function Table({ rows, selectable }: { rows: Extract<Block, { kind: 'table' }>['
   )
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   blocks: { gap: 10 },
-  prose: { lineHeight: 23 },
-  title: { fontSize: 17, fontWeight: 500, marginTop: 6 },
-  heading: { fontWeight: 500, marginTop: 6 },
+  title: { ...type.title, marginTop: 6 },
+  heading: { fontWeight: 600, marginTop: 6 },
   // A span takes its size from the text it is in, except code.
   span: { lineHeight: undefined },
+  inherits: { fontSize: undefined, fontWeight: undefined, letterSpacing: undefined },
   bold: { fontWeight: 500 },
   italic: { fontStyle: 'italic' },
   struck: { textDecorationLine: 'line-through' },
-  code: { fontFamily: MONO, backgroundColor: colors.surfaceRaised },
+  code: { fontFamily: MONO, backgroundColor: fills.plain },
   link: { textDecorationLine: 'underline' },
   list: { gap: 4 },
   item: { flexDirection: 'row', gap: space.sm },
   mark: { minWidth: 14, textAlign: 'right' },
   itemBody: { flex: 1, minWidth: 0 },
-  task: {
-    width: 16,
-    height: 16,
-    marginTop: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: colors.fgSubtle,
-    borderRadius: 8
-  },
-  taskDone: { borderColor: colors.success },
-  quote: { paddingLeft: space.md, borderLeftWidth: 1, borderLeftColor: colors.borderStrong },
-  rule: { height: 1, marginVertical: 6, backgroundColor: colors.borderStrong },
+  task: { width: 16, height: type.chat.lineHeight, alignItems: 'center', justifyContent: 'center' },
+  quote: { paddingLeft: space.md, borderLeftWidth: 2, borderLeftColor: fills.strong },
+  rule: { height: 1, marginVertical: 6, backgroundColor: colors.border },
   codeBlock: {
     marginVertical: 2,
-    borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.island,
-    backgroundColor: colors.surfaceSunken,
+    backgroundColor: fills.faint,
     overflow: 'hidden'
   },
   codeHead: {
-    height: 34,
+    height: 38,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingLeft: space.md,
-    paddingRight: space.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border
+    paddingRight: space.xs
   },
   language: { flexShrink: 1 },
-  copy: { height: 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 6 },
-  pressed: { backgroundColor: colors.hover },
-  codeBody: { paddingHorizontal: space.md, paddingVertical: 10 },
+  copy: { height: 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: radius.segment, backgroundColor: 'transparent' },
+  pressed: { backgroundColor: fills.plain },
+  codeBody: { paddingHorizontal: space.md, paddingTop: 2, paddingBottom: space.md },
   codeMore: { paddingTop: 0, paddingBottom: 10, paddingHorizontal: space.md },
-  codeText: { fontSize: 12.5, lineHeight: 19 },
-  table: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.island, overflow: 'hidden' },
+  codeText: { fontSize: 13, lineHeight: 20, letterSpacing: -0.26 },
+  // Its first words stand where the text does.
+  table: { marginHorizontal: -CELL_EDGE },
   tableRow: { flexDirection: 'row' },
-  tableHead: { backgroundColor: colors.surface },
   tableLine: { borderTopWidth: 1, borderTopColor: colors.border },
   cell: { paddingHorizontal: CELL_EDGE, paddingVertical: 7 },
-  headText: { fontSize: 14, lineHeight: 20, fontWeight: 500 },
+  headText: { fontSize: 14, lineHeight: 20, fontWeight: 600 },
   cellText: { fontSize: 14, lineHeight: 20 }
 }))

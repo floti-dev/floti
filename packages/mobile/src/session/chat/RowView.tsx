@@ -1,13 +1,16 @@
 import { memo, type ReactNode, use, useState, useSyncExternalStore } from 'react'
 import { Pressable, useWindowDimensions, View } from 'react-native'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
-import { Icon } from '../../components/Icon'
+import { BackendMark, Icon } from '../../components/Icon'
+import { StateDot } from '../../components/Marks'
 import { Text } from '../../components/Text'
 import { picturesOf } from '../../pictures/of'
 import { Thumbs } from '../../pictures/Thumbs'
-import { makeStyles, motion, radius, space } from '../../theme'
-import { Glyph, type GlyphName } from '../Glyph'
+import { clockTime } from '../../hosts/home'
+import { control, makeStyles, motion, radius, space } from '../../theme'
+import type { GlyphName } from '../Glyph'
 import { answeredWhat } from '../prompt'
+import { AuthorContext } from './author'
 import { clip, type Limit } from './clip'
 import type { Conversation } from './conversation'
 import { Counts, Files } from './DiffView'
@@ -28,16 +31,41 @@ const RISE = FadeInDown.duration(motion.quick)
 interface RowProps {
   row: Row
   conversation: Conversation
+  /** Whether the agent's name is over it. */
+  named: boolean
 }
 
 /** One row of the chat. One that has just come fades in and rises, once. */
-export const RowView = memo(function RowView({ row, conversation }: RowProps) {
+export const RowView = memo(function RowView({ row, conversation, named }: RowProps) {
   const [entering] = useState(() => (conversation.enters(row.key) ? RISE : undefined))
-  return <Animated.View entering={entering}>
+  return (
+    <Animated.View entering={entering}>
+      {named && row.kind === 'text' && <Named at={row.block.at} />}
       {contentOf(row, conversation)}
       <RowPictures row={row} />
     </Animated.View>
+  )
 })
+
+/** Who answers, and since when: nothing where that is not known. */
+function Named({ at }: { at: number }) {
+  const styles = useStyles()
+  const author = use(AuthorContext)
+  if (!author) return null
+  return (
+    <View style={styles.author}>
+      <View style={styles.authorMark}>
+        <BackendMark backend={author.backend} />
+      </View>
+      <Text size="secondary" numberOfLines={1} style={styles.authorName}>
+        {author.name}
+      </Text>
+      <Text size="small" tone="fgSubtle">
+        {clockTime(at, Date.now())}
+      </Text>
+    </View>
+  )
+}
 
 /** The pictures of what the row stands for, under it, whether it is open or not. */
 function RowPictures({ row }: { row: Row }) {
@@ -59,7 +87,7 @@ function contentOf(row: Row, conversation: Conversation) {
       return textOf(row.block, conversation)
     case 'tools': {
       const [only] = row.tools
-      return row.tools.length === 1 && only ? <ToolRow tool={only} /> : <ToolRun id={row.key} tools={row.tools} />
+      return row.tools.length === 1 && only ? <ToolLine tool={only} /> : <ToolRun id={row.key} tools={row.tools} />
     }
     case 'edit':
       return <EditRow tool={row.tool} />
@@ -105,7 +133,7 @@ function Said({ text }: { text: string }) {
   const start = clip(text, SAID)
   return (
     <Bubble>
-      <Text selectable style={styles.saidText}>
+      <Text size="chat" selectable style={styles.saidText}>
         {whole ? text : start.text}
       </Text>
       {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
@@ -136,19 +164,15 @@ function Answer({ id, text, conversation }: { id: string; text: string; conversa
 }
 
 function Thinking({ id, text }: { id: string; text: string }) {
-  const styles = useStyles()
   return (
     <Expandable
       id={id}
       label="Thought"
-      headStyle={styles.thinkingHead}
+      glyph="spark"
       head={
-        <>
-          <Glyph name="spark" />
-          <Text size="small" tone="fgSubtle">
-            Thought
-          </Text>
-        </>
+        <Text size="secondary" tone="fgMuted">
+          Thought
+        </Text>
       }
     >
       {() => <Thought text={text} />}
@@ -178,26 +202,24 @@ function ToolRun({ id, tools }: { id: string; tools: readonly ToolBlock[] }) {
   const title = `Used ${tools.length} tools`
   const state = running ? 'running' : failed > 0 ? `${failed} failed` : null
   return (
-    <View style={styles.tool}>
-      <Expandable
-        id={`run ${id}`}
-        label={[title, names, state].filter(Boolean).join(', ')}
-        head={
-          <>
-            <Glyph name="layers" />
-            <Text size="secondary" tone="fgMuted">
-              {title}
-            </Text>
-            <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.summary}>
-              {names}
-            </Text>
-            {state !== null && <State text={state} bad={!running} />}
-          </>
-        }
-      >
-        {() => <Calls tools={tools} />}
-      </Expandable>
-    </View>
+    <Expandable
+      id={`run ${id}`}
+      label={[title, names, state].filter(Boolean).join(', ')}
+      glyph="layers"
+      head={
+        <>
+          <Text size="secondary" tone="fgMuted">
+            {title}
+          </Text>
+          <Text size="secondary" numberOfLines={1} style={styles.subject}>
+            {names}
+          </Text>
+          {running ? <State state="running" /> : failed > 0 && <State state="failed" count={failed} />}
+        </>
+      }
+    >
+      {() => <Calls tools={tools} />}
+    </Expandable>
   )
 }
 
@@ -210,9 +232,9 @@ function Calls({ tools }: { tools: readonly ToolBlock[] }) {
   const found = tools.findIndex(({ id }) => id === first)
   const from = found < 0 ? latest : found
   return (
-    <>
+    <View style={styles.under}>
       {from > 0 && (
-        <View style={[styles.line, styles.earlier]}>
+        <View style={styles.earlier}>
           <More
             label={`Show ${Math.min(CALLS, from)} earlier of ${from}`}
             onPress={() => setFirst(tools[Math.max(0, from - CALLS)]?.id)}
@@ -220,19 +242,8 @@ function Calls({ tools }: { tools: readonly ToolBlock[] }) {
         </View>
       )}
       {tools.slice(from).map((tool) => (
-        <View key={tool.id} style={styles.line}>
-          <ToolLine tool={tool} inRun />
-        </View>
+        <ToolLine key={tool.id} tool={tool} />
       ))}
-    </>
-  )
-}
-
-function ToolRow({ tool }: { tool: ToolBlock }) {
-  const styles = useStyles()
-  return (
-    <View style={styles.tool}>
-      <ToolLine tool={tool} />
     </View>
   )
 }
@@ -249,40 +260,34 @@ function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
   const what = one ?? `${edits.length} files`
   const running = state === 'running'
   return (
-    <View style={styles.tool}>
-      <Expandable
-        id={id}
-        label={[verb, what, countsSpoken(total), running ? 'running' : null].filter(Boolean).join(', ')}
-        head={
-          <>
-            <Glyph name="pencil" />
-            {/* Large text leaves a path no room beside the verb. */}
-            <View style={[styles.edited, fontScale > 1.5 && styles.stacked]}>
-              <Text size="secondary" tone="fgMuted">
-                {verb}
-              </Text>
-              {one === null ? (
-                <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.what}>
-                  {what}
-                </Text>
-              ) : (
-                <Text mono numberOfLines={1} ellipsizeMode="head" style={[styles.what, styles.subject]}>
-                  {what}
-                </Text>
-              )}
-            </View>
-            <Counts added={total.added} removed={total.removed} />
-            {running && <State text="running" bad={false} />}
-          </>
-        }
-      >
-        {() => (
-          <View style={styles.line}>
-            <Files edits={edits} />
+    <Expandable
+      id={id}
+      label={[verb, what, countsSpoken(total), running ? 'running' : null].filter(Boolean).join(', ')}
+      glyph="pencil"
+      head={
+        <>
+          {/* Large text leaves a path no room beside the verb. */}
+          <View style={[styles.edited, fontScale > 1.5 && styles.stacked]}>
+            <Text size="secondary" tone="fgMuted">
+              {verb}
+            </Text>
+            <Text size="secondary" numberOfLines={1} ellipsizeMode={one === null ? 'tail' : 'head'} style={styles.subject}>
+              {what}
+            </Text>
           </View>
-        )}
-      </Expandable>
-    </View>
+          <View style={styles.state}>
+            <Counts added={total.added} removed={total.removed} />
+            {running && <StateDot session={{ state: 'working' }} />}
+          </View>
+        </>
+      }
+    >
+      {() => (
+        <View style={styles.diffs}>
+          <Files edits={edits} />
+        </View>
+      )}
+    </Expandable>
   )
 }
 
@@ -293,49 +298,48 @@ function AnsweredRow({ answered: { prompt, answer } }: { answered: Answered }) {
   const verdict = denied ? 'Denied' : 'Allowed'
   const what = answeredWhat(prompt, use(FolderContext))
   return (
-    <View accessible accessibilityLabel={`${verdict}, ${what.text}`} style={styles.answered}>
-      <Icon name={denied ? 'close' : 'check'} size={15} tone={denied ? 'danger' : 'success'} />
-      <Text size="small" tone="fgMuted">
+    <View accessible accessibilityLabel={`${verdict}, ${what}`} style={styles.answered}>
+      <View style={styles.answeredMark}>
+        <Icon name={denied ? 'close' : 'check'} size={16} tone={denied ? 'danger' : 'fgMuted'} />
+      </View>
+      <Text size="secondary" tone="fgMuted">
         {verdict}
       </Text>
       <Text
-        size="small"
-        tone="fgSubtle"
-        mono={what.mono}
+        size="secondary"
         numberOfLines={1}
         // Of a long path its file is what matters.
         ellipsizeMode={prompt.action === 'edit' ? 'middle' : 'tail'}
-        style={[styles.summary, what.mono && styles.subject]}
+        style={styles.subject}
       >
-        {`· ${what.text}`}
+        {what}
       </Text>
     </View>
   )
 }
 
-function ToolLine({ tool, inRun = false }: { tool: ToolBlock; inRun?: boolean }) {
+function ToolLine({ tool }: { tool: ToolBlock }) {
   const styles = useStyles()
   const { id, name, summary, state } = tool
   return (
     <Expandable
       id={id}
       label={[name, summary, state === 'done' ? null : state].filter(Boolean).join(', ')}
-      headStyle={inRun ? styles.inRun : undefined}
+      glyph={glyphOf(name)}
       head={
         <>
-          <Glyph name={glyphOf(name)} />
           <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.name}>
             {name}
           </Text>
           <Text
-            mono
+            size="secondary"
             numberOfLines={1}
             ellipsizeMode={isPath(summary) ? 'head' : 'tail'}
-            style={[styles.summary, styles.subject]}
+            style={styles.subject}
           >
             {summary}
           </Text>
-          {state !== 'done' && <State text={state} bad={state === 'failed'} />}
+          {state !== 'done' && <State state={state} />}
         </>
       }
     >
@@ -344,11 +348,18 @@ function ToolLine({ tool, inRun = false }: { tool: ToolBlock; inRun?: boolean })
   )
 }
 
-function State({ text, bad }: { text: string; bad: boolean }) {
+/** The mark of a call that runs or failed, with how many of a run's did. */
+function State({ state, count }: { state: 'running' | 'failed'; count?: number }) {
+  const styles = useStyles()
   return (
-    <Text size="meta" tone={bad ? 'danger' : 'accentText'}>
-      {text}
-    </Text>
+    <View style={styles.state}>
+      <StateDot session={{ state: state === 'running' ? 'working' : 'error' }} />
+      {count !== undefined && (
+        <Text size="small" tone="danger">
+          {`${count} failed`}
+        </Text>
+      )}
+    </View>
   )
 }
 
@@ -360,12 +371,12 @@ function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
   return (
     <View style={styles.output}>
       {summary !== '' && (
-        <Text mono selectable style={styles.outputText}>
+        <Text mono tone="soft" selectable style={styles.outputText}>
           {summary}
         </Text>
       )}
       {output === null ? (
-        <Text size="meta" tone="fgSubtle">
+        <Text size="small" tone="fgSubtle">
           {state === 'running' ? 'Still running' : 'No output'}
         </Text>
       ) : (
@@ -375,7 +386,7 @@ function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
       )}
       {more !== null && <More label={more} onPress={() => setWhole(true)} />}
       {more === null && output?.truncated && (
-        <Text size="meta" tone="fgSubtle">
+        <Text size="small" tone="fgSubtle">
           Output shortened
         </Text>
       )}
@@ -396,47 +407,38 @@ function glyphOf(tool: string): GlyphName {
   return GLYPHS.find(([names]) => names.test(tool))?.[1] ?? 'tool'
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+/** The line of what the user says, which its bubble fits closer than an answer's. */
+export const SAID_LINE = 23
+/** How far what a line opens onto stands in: under its words. */
+const UNDER = control.lead + control.leadGap
+
+const useStyles = makeStyles(({ fills }) => ({
   pictures: { paddingTop: space.sm },
-  said: { alignItems: 'flex-end', paddingLeft: 40 },
+  said: { alignItems: 'flex-end', paddingLeft: 50 },
   bubble: {
     maxWidth: '100%',
-    paddingLeft: 13,
-    paddingRight: space.md,
-    paddingTop: space.sm,
-    paddingBottom: 9,
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.island,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.accent
+    paddingHorizontal: 15,
+    paddingTop: 10,
+    paddingBottom: 11,
+    backgroundColor: fills.plain,
+    borderRadius: radius.bubble
   },
-  saidText: { lineHeight: 22 },
-  thinkingHead: { minHeight: 34, paddingLeft: 2, paddingRight: 2, alignSelf: 'flex-start' },
-  thought: {
-    marginLeft: 9,
-    marginVertical: 2,
-    paddingLeft: space.lg,
-    paddingVertical: 2,
-    borderLeftWidth: 1,
-    borderLeftColor: colors.borderStrong
-  },
-  tool: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.island,
-    overflow: 'hidden'
-  },
-  line: { borderTopWidth: 1, borderTopColor: colors.border },
-  answered: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  inRun: { paddingLeft: 20 },
-  earlier: { paddingLeft: 20, paddingBottom: space.sm, paddingTop: space.xs },
+  saidText: { lineHeight: SAID_LINE },
+  author: { flexDirection: 'row', alignItems: 'center', marginBottom: 5 },
+  // Its mark stands at the text's edge, and its name where the lines' words begin.
+  authorMark: { width: UNDER },
+  authorName: { fontWeight: 600, flexShrink: 1, marginRight: space.md },
+  under: { marginLeft: UNDER },
+  thought: { marginLeft: UNDER, paddingBottom: space.md },
+  answered: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  answeredMark: { width: UNDER - 5, paddingLeft: 1 },
+  earlier: { paddingBottom: space.sm },
   name: { flexShrink: 0, maxWidth: '50%' },
-  summary: { flex: 1, minWidth: 0 },
-  edited: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  subject: { flexShrink: 1, minWidth: 0, fontWeight: 500 },
+  edited: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
   stacked: { flexDirection: 'column', alignItems: 'stretch', gap: 0 },
-  what: { flexShrink: 1, minWidth: 0 },
-  subject: { fontSize: 12.5, lineHeight: 18 },
-  output: { gap: 6, paddingHorizontal: space.md, paddingTop: 9, paddingBottom: 10, borderTopWidth: 1, borderTopColor: colors.border },
-  outputText: { fontSize: 12, lineHeight: 18.5 }
+  state: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 7 },
+  diffs: { overflow: 'hidden', marginBottom: space.sm, borderRadius: radius.island, backgroundColor: fills.faint },
+  output: { gap: 6, marginLeft: UNDER, paddingBottom: space.md },
+  outputText: { fontSize: 12, lineHeight: 18 }
 }))
