@@ -700,7 +700,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 ## Arrangements and panels
 
 - A window shows one session at a time as its **arrangement**: the session's
-  panel and the panels opened beside it (`core/layout/arrangement`). It holds the
+  panel and the panels opened beside it (`core/layout/arrangement`), side by side
+  (`tiled`) or floating over those (`floating`). It holds the
   arrangement of every session it has shown since it started, and one a host for
   what was opened with no session on show (`app/arrangements.ts`,
   `useArrangements`), and has one of them on show. Whatever is held is open:

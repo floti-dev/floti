@@ -551,12 +551,16 @@ screen. What agents read is written for them and is not held to this.
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
   or "Lost" where there is one, whose it is ("from CI cache"), then its facts.
   At the right are the panel's own actions, then what every panel has: Keep,
-  while it stands in the reused spot, Open beside, Zoom while there is another
-  panel, a menu with what only its kind does, and the cross.
+  while it stands in the reused spot, Open beside, Float and Zoom while there is
+  another panel, a menu with what only its kind does, and the cross.
 
   The panel with the keyboard has its header on `fill-faint`, its icons in `fg`
   and a 3px `accent` mark at its left edge. A panel alone has no mark: nothing
   has to say which one the keyboard means.
+
+  To a screen reader a panel is a region named by its name, what tells it from
+  another of that name ("terminal 2", "Trackr page") and its state, and the one
+  with the keyboard is the current one. A divider is named by what it parts.
 
   It measures itself and not the window. Below 480px an action's label goes,
   and below 380px everything but the cross goes into one menu. A double click
