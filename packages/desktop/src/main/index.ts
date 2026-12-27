@@ -10,7 +10,6 @@ import {
   screen,
   shell,
   WebContentsView,
-  type WebFrameMain,
   type WebPreferences
 } from 'electron'
 import { appCommandBrowserCommand } from '../shared/browserKeys'
@@ -252,16 +251,13 @@ app.on('web-contents-created', (_e, contents) => {
   // A plugin frame stays on its own origin, and only the desktop's pages that frame
   // plugins put one there (`plugins/guards.ts`). Read at navigation time, so
   // the plugin host can be made after this is armed.
-  guardPluginFrames(contents, (id) => pluginFrameHosts(id), (frame) => drawsWindows(frame))
+  guardPluginFrames(contents, (id) => pluginFrameHosts(id))
   // An artifact's frame stays on its artifact, and only the window puts one there.
-  guardArtifactFrames(contents, (id) => artifactFrameHost(id), (frame) => drawsWindows(frame))
+  guardArtifactFrames(contents, (id) => artifactFrameHost(id))
 })
 
 /** Whether a page may open a panel's window (`panelWindows.ts`); null, once there is a window too, for any other. */
 let panelWindowOpen: PanelWindows['windowOpen'] = () => null
-
-/** Whether a frame is the top of the window, which draws the panels' windows as well as itself. */
-let drawsWindows: (frame: WebFrameMain) => boolean = () => false
 
 /** Set once the plugin host exists; until then no web contents frames plugins. */
 let pluginFrameHosts: (contentsId: number) => boolean = () => false
@@ -498,7 +494,6 @@ function startApp(options: AppOptions = {}): void {
     onMoved: (moved) => emit(win, 'panelWindow:moved', moved)
   })
   panelWindowOpen = (id, details) => panelWindows.windowOpen(id, details)
-  drawsWindows = (frame) => win !== null && !win.isDestroyed() && frame === win.webContents.mainFrame
 
   /**
    * The answer to the browser calls the host relays, reached through a getter:

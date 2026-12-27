@@ -37,17 +37,3 @@ it('stops a frame’s navigation, and leaves the top page to its own guard', () 
   expect(stopped({ url: PAGE, frame: { url: 'about:blank' }, initiator: contents.mainFrame })).toBe(false)
   expect(stopped({ url: 'https://example.com/', isMainFrame: true })).toBe(false)
 })
-
-it('lets Floti’s window frame an artifact in a panel’s window, and nothing else there', () => {
-  const floti = { url: 'http://localhost:5173/' }
-  const contents = Object.assign(new EventEmitter(), { id: 8, mainFrame: { url: 'about:blank' } })
-  guardArtifactFrames(contents as unknown as WebContents, (id) => id === 8, (frame) => (frame as unknown) === floti)
-  const stopped = (initiator: object | null): boolean => {
-    const preventDefault = vi.fn()
-    contents.emit('will-frame-navigate', { url: PAGE, isMainFrame: false, frame: { url: 'about:blank' }, initiator, preventDefault })
-    return preventDefault.mock.calls.length > 0
-  }
-  expect(stopped(floti)).toBe(false)
-  expect(stopped({ url: 'http://localhost:5173/' })).toBe(true)
-  expect(stopped(null)).toBe(true)
-})

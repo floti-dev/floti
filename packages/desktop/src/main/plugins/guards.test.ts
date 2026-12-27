@@ -178,15 +178,6 @@ describe('guardPluginFrames', () => {
     ).toBe(true)
   })
 
-  it('lets Floti’s window frame a plugin page in a panel’s window, and no other frame', () => {
-    const panel = contents(11)
-    const floti = { origin: 'http://localhost:5173' }
-    guardPluginFrames(panel.contents, () => true, (frame) => (frame as unknown) === floti)
-    const framed = { url: 'floti-plugin://sample/a.html', isMainFrame: false, frame: { origin: 'null' } }
-    expect(panel.navigate({ ...framed, initiator: floti })).toBe(false)
-    expect(panel.navigate({ ...framed, initiator: { origin: 'https://example.com' } })).toBe(true)
-  })
-
   it('leaves main-frame navigations to the will-navigate guard', () => {
     const page = contents(9)
     guardPluginFrames(page.contents, () => true)

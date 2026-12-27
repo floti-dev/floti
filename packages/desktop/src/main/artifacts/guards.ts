@@ -35,22 +35,15 @@ function read<T>(frame: () => T): T | null {
   }
 }
 
-/**
- * Armed on every web contents, in `index.ts`. `drawsWindows` says whether a
- * frame is the top of Floti's window, which also draws the panels' windows.
- */
-export function guardArtifactFrames(
-  contents: WebContents,
-  isWindow: (contentsId: number) => boolean,
-  drawsWindows: (frame: WebFrameMain) => boolean = () => false
-): void {
+/** Armed on every web contents, in `index.ts`. */
+export function guardArtifactFrames(contents: WebContents, isWindow: (contentsId: number) => boolean): void {
   contents.on('will-frame-navigate', (details) => {
     if (details.isMainFrame) return
     const initiator: WebFrameMain | null = details.initiator ?? null
     const allowed = artifactNavigationAllowed({
       target: details.url,
       current: read(() => details.frame?.url ?? null),
-      byTop: initiator !== null && read(() => initiator === contents.mainFrame || drawsWindows(initiator)) === true,
+      byTop: initiator !== null && read(() => initiator === contents.mainFrame) === true,
       window: isWindow(contents.id)
     })
     if (!allowed) details.preventDefault()
