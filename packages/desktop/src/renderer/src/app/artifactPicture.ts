@@ -30,5 +30,8 @@ export async function givePicture(
   if (part === null || !clear()) return
   const draw = await window.invoke('artifactView:capture', part)
   if (draw === null || !clear()) return
+  // A pane moved or resized meanwhile left another part of the window there.
+  const now = picturePart(frame.getBoundingClientRect())
+  if (now === null || now.x !== part.x || now.y !== part.y || now.width !== part.width || now.height !== part.height) return
   await host.invoke('artifacts:picture', { ...at, draw })
 }

@@ -1651,6 +1651,8 @@ export interface IpcRequests {
     request: { x: number; y: number; width: number; height: number }
     response: Uint8Array | null
   }
+  /** How many ms ago somebody pressed a button in the window, its frames included; null when nobody has. */
+  'artifactView:pressedAgo': { request: void; response: number | null }
 
   /**
    * A draft, tokenised for an editor's underlay.
@@ -2629,6 +2631,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'artifacts:picture': true,
   'artifacts:delete': true,
   'artifactView:capture': true,
+  'artifactView:pressedAgo': true,
   'editor:highlight': true,
   'config:scopes': true,
   'config:tree': true,

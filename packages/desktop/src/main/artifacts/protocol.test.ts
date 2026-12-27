@@ -29,7 +29,7 @@ it('answers a version’s file from the host its origin names, under the headers
   const here = host()
   const there = host()
   const pagesOf = (label: string | null): ArtifactPages | null => (label === null ? here : label === 'build-box' ? there : null)
-  const response = await serveArtifactPage('floti-page://ab12.build-box/3/a%20page/index.html?q=1', pagesOf)
+  const response = await serveArtifactPage('floti-page://aab12.build-box/3/a%20page/index.html?q=1', pagesOf)
   expect(response.status).toBe(200)
   expect(await response.text()).toBe('<h1>Hi</h1>')
   expect(response.headers.get('content-security-policy')).toBe(POLICY)
@@ -40,12 +40,12 @@ it('answers a version’s file from the host its origin names, under the headers
 })
 
 it.each([
-  ['a file the version has not', 'floti-page://ab12/3/other.html', 404],
-  ['an address with no version', 'floti-page://ab12/index.html', 404],
-  ['a host this device has not added', 'floti-page://ab12.lab/3/index.html', 404],
-  ['a path that does not decode', 'floti-page://ab12/3/%E0%A4', 400],
+  ['a file the version has not', 'floti-page://aab12/3/other.html', 404],
+  ['an address with no version', 'floti-page://aab12/index.html', 404],
+  ['a host this device has not added', 'floti-page://aab12.lab/3/index.html', 404],
+  ['a path that does not decode', 'floti-page://aab12/3/%E0%A4', 400],
   ['another scheme', 'https://ab12/3/index.html', 400],
-  ['an artifact its host cannot read', 'floti-page://gone/3/index.html', 503]
+  ['an artifact its host cannot read', 'floti-page://agone/3/index.html', 503]
 ])('refuses %s', async (_, url, status) => {
   const response = await serveArtifactPage(url, (label) => (label === null ? host() : null))
   expect(response.status).toBe(status)

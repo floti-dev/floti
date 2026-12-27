@@ -579,7 +579,7 @@ view and have nothing to do with it.
 - `artifacts:list` is every artifact, whole on every change; `artifacts:versions`,
   `artifacts:files`, `artifacts:file` (pieces of 4 MiB), `artifacts:picture` and
   `artifacts:delete` are asked of one.
-- The desktop shows a page on `floti-page://<id>[.<host's label>]/<version>/<file>`,
+- The desktop shows a page on `floti-page://a<id>[.<host's label>]/<version>/<file>`,
   an origin per host and artifact (`shared/artifacts/origin.ts`). Main answers
   it from the host the label names, over its own link to that host, with the
   headers that host sends (`main/artifacts`, `main/host/artifact-pages.ts`), so

@@ -43,6 +43,7 @@ import { attachArtifactConsole, CONTENT_SCHEME, registerContentProtocol, serveAr
 import { ARTIFACT_PAGE_SCHEME, PLUGIN_SCHEME } from '../shared/ipc'
 import { registerArtifactPages } from './artifacts/protocol'
 import { guardArtifactFrames } from './artifacts/guards'
+import { followPresses } from './artifacts/presses'
 import { createPluginHost } from './plugins/host'
 import { registerHostPluginProtocol } from './plugins/protocol'
 import { guardPluginFrames, installPluginPermissions } from './plugins/guards'
@@ -829,6 +830,7 @@ function startApp(options: AppOptions = {}): void {
     })
     shellWindow.on('focus', () => lastUse.front())
     followInput(shellWindow.webContents, (type) => lastUse.input(type))
+    followPresses(shellWindow.webContents)
 
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)

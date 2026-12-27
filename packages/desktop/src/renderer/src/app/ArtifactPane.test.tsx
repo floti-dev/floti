@@ -67,14 +67,14 @@ const sources = (): (string | null)[] => screen.queryAllByTitle('Build times').m
 it('shows the newest version, the next one once it is published, and a picked one until it is let go', async () => {
   const view = render(pane())
   await settle()
-  expect(sources()).toEqual(['floti-page://ab12.build-box/2/index.html'])
+  expect(sources()).toEqual(['floti-page://aab12.build-box/2/index.html'])
   newest = 3
   view.rerender(pane({ kept: kept(3) }))
   await settle()
-  expect(sources()).toEqual(['floti-page://ab12.build-box/3/index.html'])
+  expect(sources()).toEqual(['floti-page://aab12.build-box/3/index.html'])
   view.rerender(pane({ kept: kept(3), picked: 1 }))
   await settle()
-  expect(sources()).toEqual(['floti-page://ab12.build-box/1/index.html'])
+  expect(sources()).toEqual(['floti-page://aab12.build-box/1/index.html'])
 })
 
 it('gives the host the picture of a page it has none of, once the page has settled', async () => {
@@ -106,5 +106,5 @@ it('says why a page cannot be read, and leaves one that is here while its host i
   await settle()
   view.rerender(pane({ away: 'build-box is not connected.' }))
   await settle()
-  expect(sources()).toEqual(['floti-page://ab12.build-box/2/index.html'])
+  expect(sources()).toEqual(['floti-page://aab12.build-box/2/index.html'])
 })

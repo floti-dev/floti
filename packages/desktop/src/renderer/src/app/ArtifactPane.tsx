@@ -1,7 +1,8 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react'
 import type { ArtifactVersion, KeptArtifact } from '@floti/core/types'
 import { ArtifactView, type ArtifactPage } from '@floti/ui'
-import { artifactPageUrl } from '../../../shared/artifacts/origin'
+import { artifactPageUrl, sameArtifact } from '../../../shared/artifacts/origin'
+import { guardFocus } from './artifactFocus'
 import { givePicture, PICTURE_SETTLE_MS } from './artifactPicture'
 import type { AskRoute } from './artifacts'
 import { bridgeFor, desktop } from './bridge'
@@ -28,9 +29,11 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
   const [versions, setVersions] = useState<readonly ArtifactVersion[] | null>(null)
   const [read, setRead] = useState<{ of: string; page: ArtifactPage } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [asked, setAsked] = useState(0)
   const newest = kept?.version ?? null
   const version = picked ?? newest
-  // The list tells of a new version and of a picture given; either reads the versions again.
+  // The list tells of a new version and of a picture given; either reads the versions again,
+  // as asking for changes does: a session it resumed is the one to ask from then on.
   const updated = kept?.updatedAt
   const drawn = kept?.picture
 
@@ -44,7 +47,7 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
     return () => {
       live = false
     }
-  }, [host, artifact, newest, updated, drawn, away, attempt])
+  }, [host, artifact, newest, updated, drawn, away, attempt, asked])
 
   const wanted = `${String(version)}/${String(attempt)}`
   useEffect(() => {
@@ -64,7 +67,7 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
     }
   }, [host, artifact, version, away, wanted])
   const has = read !== null && read.of === wanted ? read.page : null
-  // A page that is here stays while its host is away: it is whole already.
+  // A picked version's page stays while its host is away: it is whole already. The newest is not known then.
   const page: ArtifactPage = has?.phase === 'ready' || away === null ? (has ?? { phase: 'loading' }) : { phase: 'failed', problem: away }
 
   const shown = versions?.find((each) => each.number === version)
@@ -81,6 +84,14 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
     return () => clearTimeout(timer)
   }, [loaded, url, undrawn, host, artifact, version])
 
+  useEffect(() => {
+    const own = artifactPageUrl({ host, id: artifact, version: 1, path: '' })
+    return guardFocus({
+      isFrame: (element) => element instanceof HTMLIFrameElement && sameArtifact(element.src, own),
+      pressedAgo: () => desktop.invoke('artifactView:pressedAgo')
+    })
+  }, [host, artifact])
+
   const route = routeOf(shown)
   return (
     <ArtifactView
@@ -94,7 +105,7 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
       onLoaded={(frame) => setLoaded({ frame, url: frame.src })}
       asksWhom={route.label}
       onAsk={(text, leave) =>
-        kept === undefined || version === null ? Promise.resolve('The artifact is not loaded yet.') : onAsk(kept, version, route, text, leave)
+        kept === undefined || version === null ? Promise.resolve('The artifact is not loaded yet.') : onAsk(kept, version, route, text, leave).finally(() => setAsked((before) => before + 1))
       }
       onDelete={() =>
         bridgeFor(host)

@@ -369,6 +369,9 @@ wrote it, from whatever it read.
   navigation of an artifact's frame but to that artifact's own files
   (`main/artifacts/guards.ts`). Only Floti's window may frame one.
   A page is given no permission, and a new window is refused.
+- A page's script may call `focus()`, so its frame keeps the keyboard only after a
+  press in it or Tab; otherwise what had the focus gets it back
+  (`renderer/src/app/artifactFocus.ts`).
 - A page can draw what it likes in its frame, and a picture of it is kept: it is of
   that part of the window alone, taken while nothing of Floti's is over it.
 

@@ -19,6 +19,7 @@ import { RELEASES_PAGE } from './update'
 import { appMode, dataDir, dbFile } from './paths'
 import type { PluginHost } from './plugins/host'
 import { capturePart } from './artifacts/picture'
+import { pressedAgo } from './artifacts/presses'
 import type { OwnDataCopy } from './host/own-data'
 import { activePty, windowsBuildNumber } from './pty'
 import { createClipboardText, desktopClipboard } from './clipboard'
@@ -342,6 +343,7 @@ export function registerIpc(ctx: IpcContext): void {
       )
     }),
     'artifactView:capture': (part, event) => capturePart(windowOf(event.sender, null), part),
+    'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
     'ownData:state': () => ctx.ownData.state(),

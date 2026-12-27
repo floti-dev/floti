@@ -4,7 +4,7 @@ import { ARTIFACT_PAGE_SCHEME } from '../../shared/ipc'
 import type { ArtifactPages } from '../host/artifact-pages'
 
 /**
- * `floti-page://<artifact>[.<host's label>]/<version>/<file>`: the pages agents
+ * `floti-page://a<artifact>[.<host's label>]/<version>/<file>`: the pages agents
  * published, from the host that keeps them and under the headers that host
  * sends with the version. Nothing is added to a page and no policy is written
  * here, so the desktop, the phone and a shared link show it under the same one.
