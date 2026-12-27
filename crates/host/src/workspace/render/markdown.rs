@@ -29,7 +29,10 @@ use super::html::{self, Element, Node, text_of};
 use super::wikilinks::{WikiIndex, find_wikilinks, heading_slug, parse_wikilink};
 
 /// Subtrees whose text is not prose and is never rewritten.
-const OPAQUE: &[&str] = &["code", "pre", "a", "script", "style", "kbd", "samp"];
+const OPAQUE: &[&str] = &["code", "pre", "a", "script", "style", "kbd", "samp", CHART];
+
+/// The chart element of an artifact's page, which holds its numbers as text.
+const CHART: &str = "floti-chart";
 
 /// The inline elements a wikilink's own text may be split across.
 const INLINE: &[&str] = &[
@@ -44,6 +47,21 @@ pub fn render_markdown(
     source: &str,
     index: Option<&WikiIndex>,
     path: Option<&str>,
+) -> RenderedMarkdown {
+    render(source, index, path, false)
+}
+
+/// `source` rendered as an artifact's page: as [`render_markdown`] does, with
+/// its charts kept.
+pub fn render_page(source: &str) -> RenderedMarkdown {
+    render(source, None, None, true)
+}
+
+fn render(
+    source: &str,
+    index: Option<&WikiIndex>,
+    path: Option<&str>,
+    charts: bool,
 ) -> RenderedMarkdown {
     let started = Instant::now();
     let front = parse_note_frontmatter(source);
@@ -64,7 +82,7 @@ pub fn render_markdown(
     let mut tags = BTreeSet::new();
     let mut unknown = BTreeSet::new();
 
-    let mut tree = html::parse(&sanitise(&parse_markdown(&front.body)));
+    let mut tree = html::parse(&sanitise(&parse_markdown(&front.body), charts));
 
     apply_callouts(&mut tree, &mut counts);
     apply_headings(&mut tree, &mut headings, &mut HashMap::new());
@@ -123,7 +141,9 @@ fn parse_markdown(body: &str) -> String {
 /// ammonia's defaults, which are GitHub's set in spirit, plus a task list's
 /// checkbox (`type="checkbox"`, `disabled`, `checked`) and a code block's
 /// `language-*` class. Links get no `rel`: the client opens them itself.
-fn sanitise(html: &str) -> String {
+/// With `charts`, a [`CHART`] stays too, with the attributes that say how it
+/// is drawn.
+fn sanitise(html: &str, charts: bool) -> String {
     let mut builder = ammonia::Builder::default();
     builder
         .add_tags(["input"])
@@ -145,6 +165,11 @@ fn sanitise(html: &str) -> String {
             }
             _ => Some(value.into()),
         });
+    if charts {
+        builder
+            .add_tags([CHART])
+            .add_tag_attributes(CHART, ["type", "title", "unit", "stacked"]);
+    }
     builder.clean(html).to_string()
 }
 

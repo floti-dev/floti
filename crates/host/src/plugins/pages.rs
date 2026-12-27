@@ -18,7 +18,7 @@ use floti_protocol::channels::plugins::{PLUGIN_FILE_PIECE_LEN, PluginFile};
 use super::loader::{Inside, resolve_inside};
 use crate::workspace::content::artifact::content_type_of;
 
-const PLAIN: &str = "text/plain; charset=utf-8";
+pub(crate) const PLAIN: &str = "text/plain; charset=utf-8";
 
 /// A refusal's whole text, with the version and revision it was read at.
 pub fn refusal(status: u16, version: Option<String>, revision: u64) -> PluginFile {
@@ -70,7 +70,7 @@ pub fn read(
 
 /// At most [`PLUGIN_FILE_PIECE_LEN`] bytes of `target` from `offset`, read
 /// with a seek, and the file's length.
-fn piece(target: &Path, offset: u64) -> std::io::Result<(Vec<u8>, u64)> {
+pub(crate) fn piece(target: &Path, offset: u64) -> std::io::Result<(Vec<u8>, u64)> {
     let mut file = std::fs::File::open(target)?;
     let total = file.metadata()?.len();
     if offset >= total {

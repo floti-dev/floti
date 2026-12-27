@@ -333,5 +333,12 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "statements": [
       "ALTER TABLE `sessions` ADD `notify_level` text;"
     ]
+  },
+  {
+    "tag": "0043_artifacts",
+    "statements": [
+      "CREATE TABLE `artifact_versions` (\n\t`artifact` text NOT NULL,\n\t`number` integer NOT NULL,\n\t`kind` text NOT NULL,\n\t`entry` text NOT NULL,\n\t`source` text NOT NULL,\n\t`files` text NOT NULL,\n\t`outline` text NOT NULL,\n\t`session_id` integer,\n\t`session_title` text,\n\t`backend` text NOT NULL,\n\t`made_at` text NOT NULL,\n\t`picture_type` text,\n\t`text` text NOT NULL,\n\t`picture` blob,\n\tPRIMARY KEY(`artifact`, `number`),\n\tFOREIGN KEY (`artifact`) REFERENCES `artifacts`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+      "CREATE TABLE `artifacts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`title` text NOT NULL,\n\t`summary` text DEFAULT '' NOT NULL,\n\t`version` integer NOT NULL,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);"
+    ]
   }
 ]

@@ -546,6 +546,40 @@ while the host's `sharePages` setting is on. The rules are in
   needs the name in `allowedHosts`, and Next.js serves the page but needs it in
   `allowedDevOrigins` for hot reload. One that refuses is said to, not shared.
 
+## Artifacts
+
+`crates/host/src/server/features/artifacts` keeps the pages agents made: a page
+with its files, by an id that stays the same, and every version published of it,
+whatever becomes of the session, the project or the agent. The older
+`content:artifact*` and `floti-artifact://` are HTML files opened from the Files
+view and have nothing to do with it.
+
+- What is said of them is in the store (`artifacts`, `artifact_versions`), their
+  files in `artifacts/<id>/<number>/` under the data folder. A publish copies the
+  files into a folder of its own, hashed as they are copied, moves it to its number
+  and then writes the row. What a publish cut short left has no row, and the next
+  start removes it. A version never changes but for its picture, which the first
+  client that has drawn it sends.
+- A publish takes an `.html` or `.md` file and the files it loads, followed through
+  its style sheets, or a folder with an `index.html` without its dotfiles and
+  `node_modules`: at most 2,000 files and 64 MB. It refuses a path under no folder the
+  host knows, an agent's config and credentials, a link out of the page's folder
+  and a folder with a `.git`. What the page names and does not have, loads from
+  outside or is not given is answered with the version, which is kept all the same.
+- Markdown is made into a page when it is published, with its source beside it, so
+  a viewer shows HTML alone. Its cleaning lets a `<floti-chart>` through.
+  `floti/page.css` and `floti/chart.js` are the host's own, written into each
+  version that names them.
+- `HEADERS` are what a page's files are served with everywhere, sent with each
+  version's list of files. The policy allows its own files and inline script and
+  style, on an opaque origin, with no network, form or frame; the files may be read
+  from any origin, since a module script is asked for from that one.
+- Agents read a page as text, a short one whole and a long one by its outline and
+  then by section, and its source only when asked for, in parts.
+- `artifacts:list` is every artifact, whole on every change; `artifacts:versions`,
+  `artifacts:files`, `artifacts:file` (pieces of 4 MiB), `artifacts:picture` and
+  `artifacts:delete` are asked of one.
+
 ## A phone added by a code
 
 `crates/host/src/phones` keeps the phones that come by the host's own door, and
