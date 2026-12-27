@@ -45,6 +45,8 @@ export interface SidebarSession {
   parent?: string | undefined
   /** Started outside Floti: it has no panel here. */
   outside: boolean
+  /** It has ended, and its row stays until it is closed. */
+  ended: boolean
   /** Its computer cannot be reached: this is what it was last heard to be. */
   away: boolean
   shown: 'focused' | 'visible' | null

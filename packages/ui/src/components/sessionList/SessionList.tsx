@@ -4,7 +4,7 @@ import { SESSION_STATE_LABEL, commandTone } from '../../lib/sessionstate'
 import { AgentTag } from '../AgentTag'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
-import { agentCliName, BackendIcon, CommandChildIcon, HistoryIcon, TerminalIcon } from '../icons'
+import { agentCliName, BackendIcon, CloseIcon, CommandChildIcon, HistoryIcon, TerminalIcon } from '../icons'
 import { LimitNotice } from '../LimitNotice'
 import { rowClass } from '../ListRow'
 import { usePanelDrag, type CapsuleAnswer, type PanelDragProps, type PanelSubject } from '../panels'
@@ -18,6 +18,8 @@ export interface SessionListProps {
   onOpen: (host: string, id: string) => void
   /** Answers what session `id` of `host` asks. */
   onAnswer: (host: string, id: string, answer: CapsuleAnswer) => void
+  /** Closes a session that has ended. */
+  onClose: (host: string, id: string) => void
   onHistory: () => void
   /** A session is being dragged, to be put beside a panel, or null once the drag is over. */
   onDragging: (session: { host: string; id: string } | null) => void
@@ -29,7 +31,7 @@ export interface SessionListProps {
 }
 
 /** The sessions of the sidebar, each on one line, with what it asks under it. */
-export function SessionList({ sessions, onOpen, onAnswer, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
+export function SessionList({ sessions, onOpen, onAnswer, onClose, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
   return (
     <section aria-label="Sessions" data-sidebar-sessions>
       <SectionLabel
@@ -45,11 +47,20 @@ export function SessionList({ sessions, onOpen, onAnswer, onHistory, onDragging,
       <ul className="m-0 flex list-none flex-col p-0">
         {sessions.map((session) => (
           <li key={`${session.host} ${session.id}`}>
-            {session.drag === null ? (
-              <Row session={session} onOpen={onOpen} />
-            ) : (
-              <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onDragging={onDragging} />
-            )}
+            <div className="group/row relative">
+              {session.drag === null ? (
+                <Row session={session} onOpen={onOpen} />
+              ) : (
+                <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onDragging={onDragging} />
+              )}
+              {session.ended && (
+                <span className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+                  <IconButton size="xs" label={`Close ${session.name}`} title="Close" onClick={() => onClose(session.host, session.id)}>
+                    <CloseIcon width={12} height={12} />
+                  </IconButton>
+                </span>
+              )}
+            </div>
             {session.asks.map((ask) => (
               <Ask key={ask.id} ask={ask} of={session.name} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
             ))}
@@ -130,6 +141,8 @@ function Row({ session, onOpen, drag }: RowProps): JSX.Element {
         <span
           className={cn(
             'shrink-0 text-meta tabular-nums',
+            // Close takes its place.
+            session.ended && 'group-focus-within/row:invisible group-hover/row:invisible',
             needsYou ? 'text-warn' : state === 'failed' || state === 'error' ? 'text-danger' : 'text-fg-subtle'
           )}
         >

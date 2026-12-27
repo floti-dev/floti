@@ -17,6 +17,7 @@ const session = (id: number, more: Partial<SidebarSession> = {}): SidebarSession
   note: 'idle',
   hint: '',
   outside: false,
+  ended: false,
   away: false,
   shown: null,
   asks: [],
@@ -36,6 +37,7 @@ function draw(sessions: SidebarSession[]): SessionListProps {
     sessions,
     onOpen: vi.fn(),
     onAnswer: vi.fn(),
+    onClose: vi.fn(),
     onHistory: vi.fn(),
     onDragging: vi.fn(),
     noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() }
@@ -80,4 +82,12 @@ it('finds by name, project, computer and the child that asks', () => {
   expect(found('BUILD cove')).toEqual(['Session 1'])
   expect(found('touch')).toEqual(['Session 2'])
   expect(found('nothing')).toEqual([])
+})
+
+it('closes a session that has ended from its row, and offers it for no other', async () => {
+  const { onClose, onOpen } = draw([session(1), session(2, { host: 'box', ended: true, state: 'ended', note: 'ended' })])
+  expect(screen.queryByRole('button', { name: 'Close Session 1' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Close Session 2' }))
+  expect(onClose).toHaveBeenCalledWith('box', 'session:2')
+  expect(onOpen).not.toHaveBeenCalled()
 })

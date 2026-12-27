@@ -4062,6 +4062,12 @@ export function App(): JSX.Element {
       ?.sessions.find((each) => paneId(sessionRef(each.id, host)) === id);
     if (session !== undefined) openSessionOn(host, session.id);
   };
+  /** The session a row of the sidebar stands for, or undefined for a terminal's. */
+  const sessionOfRow = (host: string, id: string): number | undefined =>
+    (host === LOCAL_HOST_KEY
+      ? sessionState.sessions
+      : (hostWork.byHost.get(host)?.sessions ?? [])
+    ).find((each) => paneId(sessionRef(each.id, host)) === id)?.id;
   const togglePinOn = (host: string, path: string): void =>
     host === LOCAL_HOST_KEY ? togglePin(path) : hostWork.togglePin(host, path);
   /** What the launcher does with a project of the host it is on. */
@@ -6236,6 +6242,10 @@ change(closePage)
               );
               if (asked !== undefined)
                 giveAnswer(host, asked.session, asked.prompt, answer);
+            }}
+            onClose={(host, id) => {
+              const record = sessionOfRow(host, id);
+              if (record !== undefined) endSession(host, record);
             }}
             onHistory={openHistory}
             onDragging={(session) => {

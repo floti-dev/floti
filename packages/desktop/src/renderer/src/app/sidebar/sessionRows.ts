@@ -91,6 +91,7 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
     ...(role === undefined ? {} : { role }),
     ...(parentName === null ? {} : { parent: parentName }),
     outside: false,
+    ended: session.status !== 'running',
     away,
     shown: facts.shownOf(id),
     asks: away ? [] : asksOf(host, family, facts),
@@ -107,6 +108,7 @@ const terminalRow = ({ host, computer, away }: HostSessions, { folder, ...row }:
   kind: 'terminal',
   backend: null,
   outside: false,
+  ended: false,
   away,
   asks: [],
   drag: null
@@ -128,6 +130,7 @@ function outsideRow({ host, computer, away }: HostSessions, live: LiveSession, f
     note: isBackground ? 'background' : 'outside Floti',
     hint: `${isBackground ? 'Runs in the background' : 'Started outside Floti'}${where}${status === null ? '' : `\n${status}`}`,
     outside: true,
+    ended: false,
     away,
     shown: null,
     asks: [],

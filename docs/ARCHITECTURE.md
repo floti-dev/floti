@@ -715,6 +715,13 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   `sessionOwners.ts`), so a session that comes back after a crash has its panels
   again. What an earlier build kept as tabs (`paneLayout`) is brought over once
   and left as it was (`core/layout/arrangement/fromTabs.ts`).
+- A group is an arrangement with sessions of one computer side by side. Which
+  sessions and panels it has is the host's (Panels and groups); where they stand
+  is each device's, kept under `group:<id>` (`groupOwner`). `app/groups/sync.ts`
+  brings the two together: a panel the host adds or takes away is added or taken
+  away here, and one opened or closed here is told to the host. A web page is
+  left out, as each device opens its own. A session in two groups is one session
+  drawn by both arrangements, of which one is on show.
 - What is read one after another opens in its session's one reused spot; a
   session, a command and a terminal have a panel each. What an agent opens goes
   in that agent's session's arrangement, on show or not, and never takes the

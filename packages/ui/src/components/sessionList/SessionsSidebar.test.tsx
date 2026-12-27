@@ -7,7 +7,7 @@ import type { SidebarGroup, SidebarSession } from './types'
 
 const session = (over: Partial<SidebarSession> = {}): SidebarSession => ({
   host: 'local', id: 'session:1', name: 'payroll', project: 'floti', computer: null, kind: 'agent', backend: 'claude-code',
-  state: 'idle', note: 'idle', hint: '', outside: false, away: false, shown: null, asks: [], drag: null, ...over
+  state: 'idle', note: 'idle', hint: '', outside: false, ended: false, away: false, shown: null, asks: [], drag: null, ...over
 })
 const group: SidebarGroup = { host: 'local', id: 'g1', name: 'Release', computer: null, sessions: 2, needsYou: false, shown: false, away: false }
 const box = (over: Partial<HostLineProps> = {}): HostLineProps => ({
@@ -16,7 +16,7 @@ const box = (over: Partial<HostLineProps> = {}): HostLineProps => ({
 function show(over: Partial<SessionsSidebarProps> = {}): SessionsSidebarProps {
   const props: SessionsSidebarProps = {
     groups: [group], onOpenGroup: vi.fn(), onAddGroup: undefined, sessions: [session()], onOpen: vi.fn(), onAnswer: vi.fn(),
-    onHistory: vi.fn(), onDragging: vi.fn(), noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() },
+    onClose: vi.fn(), onHistory: vi.fn(), onDragging: vi.fn(), noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() },
     local: { name: 'This PC', phase: { kind: 'live' }, onRelist: vi.fn() }, hosts: [], onAddHost: vi.fn(), onNewSession: vi.fn(), ...over
   }
   render(<SessionsSidebar {...props} />)
