@@ -249,9 +249,12 @@ function FileRows({ files }: { files: SideHolds['files'] }): JSX.Element {
   )
 }
 
+/** The line an output opens at: its last, whichever that is. */
+const END = Number.MAX_SAFE_INTEGER
+
 const RUN_ICON = { command: CommandChildIcon, agent: AgentIcon, server: ServerIcon } as const
 
-function RunRow({ run: { name, isLine, kind, state, says, age, port, child, open }, acts }: { run: SideRun; acts: SideActs }): JSX.Element {
+function RunRow({ run: { name, isLine, kind, state, says, age, port, child, output, open }, acts }: { run: SideRun; acts: SideActs }): JSX.Element {
   const { actions } = useChatWorld()
   const Icon = RUN_ICON[kind]
   const inside = (
@@ -262,9 +265,10 @@ function RunRow({ run: { name, isLine, kind, state, says, age, port, child, open
       <span className="ml-auto shrink-0 text-meta text-fg-muted tabular-nums">{open ? 'Open' : age}</span>
     </>
   )
+  const show = child !== null ? () => actions.onOpenChild(child) : output !== null ? () => actions.onOpenFile(output, END) : null
   return (
     <li className="flex min-w-0 items-center gap-1">
-      {child === null ? (
+      {show === null ? (
         <div title={name} className={cn(ROW, 'flex-1')}>
           {inside}
         </div>
@@ -273,7 +277,7 @@ function RunRow({ run: { name, isLine, kind, state, says, age, port, child, open
           type="button"
           title={name}
           aria-label={[name, says ?? 'running', open && 'open', age].filter(Boolean).join(', ')}
-          onClick={() => actions.onOpenChild(child)}
+          onClick={show}
           className={cn(ROW, 'flex-1', rowFill())}
         >
           {inside}

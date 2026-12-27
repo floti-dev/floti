@@ -21,19 +21,24 @@
 //! **Pictures are `data:` addresses in the items**: beside a prompt's text,
 //! among the parts of a call's output, and as the `result` of an
 //! `image_generation_call`, which is a call with no output item.
+//!
+//! **A script in the background** is a call whose output says it is running
+//! with a cell's id. It ended once a `wait` for that cell answers anything
+//! else, or the turn was interrupted.
 
 use std::collections::HashMap;
 
 use floti_protocol::channels::sessions::{
-    ArchiveRole, BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
+    ArchiveRole, BackgroundTaskKind, BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::history::{item, kind, shown_prompt};
 use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, LineAt, RecordReader, block, joined_texts, parse_line, prompt, tell, todo_list,
-    tool_call, tool_failed, tool_result, tool_subject, with_edits, with_todos,
+    Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, joined_texts,
+    parse_line, prompt, tell, todo_list, tool_call, tool_failed, tool_result, tool_subject,
+    with_edits, with_todos,
 };
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
@@ -64,6 +69,7 @@ pub(super) struct Reader {
     running: HashMap<String, Call>,
     /// The `apply_patch` calls answered before any event of their patch.
     answered: HashMap<String, ConversationBlock>,
+    background: BackgroundLog,
 }
 
 /// A call with no output yet.
@@ -75,6 +81,10 @@ struct Call {
     patched: Option<(Vec<FileEdit>, bool)>,
     /// The to-do list it writes.
     todos: Vec<TodoItem>,
+    /// What it goes by if it runs in the background.
+    called: Called,
+    /// The cell it waits for.
+    waits_for: Option<String>,
 }
 
 impl Reader {
@@ -86,6 +96,27 @@ impl Reader {
             attached: Vec::new(),
             running: HashMap::new(),
             answered: HashMap::new(),
+            background: BackgroundLog::default(),
+        }
+    }
+
+    /// A call answered `output`: it went on in the background, or what it
+    /// waited for ended.
+    fn went_on(&mut self, call: &Call, output: &str, at: u64) {
+        let Some(says) = output.strip_prefix("Script ") else {
+            return;
+        };
+        let cell = says
+            .strip_prefix("running with cell ID ")
+            .and_then(|rest| rest.split_whitespace().next());
+        match (cell, &call.waits_for) {
+            (Some(cell), None) => {
+                let command = BackgroundTaskKind::Command;
+                self.background
+                    .started(cell, command, &call.called, at, None, None);
+            }
+            (None, Some(cell)) => self.background.ended(cell),
+            _ => {}
         }
     }
 }
@@ -141,10 +172,15 @@ impl RecordReader for Reader {
             changes.push(BlockChange::New(with_edits(told, patch.edits)));
             return;
         }
+        let field = |key: &str| payload.get(key).and_then(Value::as_str);
+        if kind(&line) == Some("event_msg") && field("type") == Some("turn_aborted") {
+            for left in self.background.running() {
+                self.background.ended(&left.task.id);
+            }
+        }
         if kind(&line) != Some("response_item") {
             return;
         }
-        let field = |key: &str| payload.get(key).and_then(Value::as_str);
         match field("type") {
             Some(called @ ("function_call" | "custom_tool_call" | "local_shell_call")) => {
                 let (name, subject) = match called {
@@ -161,6 +197,8 @@ impl RecordReader for Reader {
                         patches: name == "apply_patch",
                         patched: None,
                         todos: planned(payload).unwrap_or_default(),
+                        called: script_called(field("input").unwrap_or(&subject)),
+                        waits_for: waits_for(payload),
                     };
                     self.running.insert(named.to_owned(), running);
                 }
@@ -192,6 +230,7 @@ impl RecordReader for Reader {
                     field("call_id").and_then(|named| self.running.remove_entry(named))
                 {
                     let (output, failed) = answered(payload.get("output").unwrap_or(&Value::Null));
+                    self.went_on(&call, &output, when);
                     let told = call.patched.is_some();
                     let (edits, declined) = call.patched.unwrap_or_default();
                     let failed = failed || declined;
@@ -237,6 +276,51 @@ impl RecordReader for Reader {
                 }
             }
         }
+    }
+
+    fn background(&self) -> Option<Vec<Background>> {
+        Some(self.background.running())
+    }
+}
+
+/// What a script goes by: the first command line it runs, else its own text.
+fn script_called(script: &str) -> Called {
+    let command = command_in(script).unwrap_or_else(|| script.to_owned());
+    Called::of(&json!({ "command": command }), "description", "command")
+}
+
+/// The first command line written out in a script, as the `cmd` of what it
+/// calls.
+fn command_in(script: &str) -> Option<String> {
+    script.match_indices("cmd").find_map(|(at, key)| {
+        let rest = script[at + key.len()..].trim_start_matches(['"', '\'']);
+        let mut written = rest.trim_start().strip_prefix(':')?.trim_start().chars();
+        let quote = written.next().filter(|c| matches!(c, '"' | '\'' | '`'))?;
+        let mut command = String::new();
+        while let Some(c) = written.next() {
+            match c {
+                _ if c == quote => return Some(command),
+                '\\' => match written.next()? {
+                    'n' => command.push('\n'),
+                    escaped => command.push(escaped),
+                },
+                _ => command.push(c),
+            }
+        }
+        None
+    })
+}
+
+/// The cell a call of `wait` waits for.
+fn waits_for(call: &Value) -> Option<String> {
+    if call.get("name")?.as_str()? != "wait" {
+        return None;
+    }
+    let arguments: Value = serde_json::from_str(call.get("arguments")?.as_str()?).ok()?;
+    match arguments.get("cell_id")? {
+        Value::String(cell) => Some(cell.clone()),
+        Value::Number(cell) => Some(cell.to_string()),
+        _ => None,
     }
 }
 
@@ -915,6 +999,77 @@ mod tests {
         );
         assert_eq!(todos_after(plan, "aborted by user after 1s"), []);
         assert_eq!(todos_after(json!({ "plan": "Read" }), "Plan updated"), []);
+    }
+
+    #[test]
+    fn a_script_runs_in_the_background_until_a_wait_for_it_ends_or_the_turn_is_interrupted() {
+        let script = |id: &str, input: &str| json!({ "type": "custom_tool_call", "name": "exec", "call_id": id, "input": input });
+        let waits = |id: &str, cell: &str| {
+            json!({ "type": "function_call", "name": "wait", "call_id": id,
+                "arguments": json!({ "cell_id": cell }).to_string() })
+        };
+        let says = |id: &str, text: &str| {
+            json!({ "type": "custom_tool_call_output", "call_id": id,
+                "output": [{ "type": "input_text", "text": text }] })
+        };
+        let mut reader = Reader::new("c");
+        let mut after = |payloads: &[Value]| {
+            let lines: Vec<Value> = payloads
+                .iter()
+                .map(|payload| line("response_item", payload.clone()))
+                .collect();
+            read(&mut reader, 0, &lines);
+            names(&reader)
+        };
+        let test = r#"const r = await tools.exec_command({ cmd: "pnpm \"test\"" }); text(r)"#;
+        let went_on = "Script running with cell ID 7\nWall time 10.0 seconds\nOutput:\n";
+        assert_eq!(
+            after(&[script("1", test), says("1", went_on)]),
+            [r#"pnpm "test""#]
+        );
+        // One that is over at once never was, and one with no command goes by its text.
+        let told = after(&[
+            script("2", "await rest()"),
+            says("2", "Script completed\nOutput:\n"),
+        ]);
+        assert_eq!(told, [r#"pnpm "test""#]);
+        let eight = "Script running with cell ID 8\n";
+        let told = after(&[script("3", "await rest()"), says("3", eight)]);
+        assert_eq!(told, [r#"pnpm "test""#, "await rest()"]);
+        // A wait may end before what it waits for, and an interrupted one says nothing of it.
+        assert_eq!(after(&[waits("4", "7"), says("4", went_on)]).len(), 2);
+        assert_eq!(
+            after(&[waits("5", "7"), says("5", "aborted by user after 1s")]).len(),
+            2
+        );
+        assert_eq!(
+            after(&[waits("6", "7"), says("6", "Script failed\n")]),
+            ["await rest()"]
+        );
+        read(
+            &mut reader,
+            0,
+            &[line("event_msg", json!({ "type": "turn_aborted" }))],
+        );
+        assert_eq!(names(&reader), [""; 0]);
+    }
+
+    fn names(reader: &Reader) -> Vec<String> {
+        let running = reader.background().unwrap();
+        running.into_iter().map(|held| held.task.name).collect()
+    }
+
+    #[test]
+    fn a_scripts_command_line_is_read_in_each_way_it_is_quoted() {
+        for (script, command) in [
+            ("tools.exec_command({cmd:`git log`})", Some("git log")),
+            (r"tools.exec_command({ 'cmd': 'a \'b\'' })", Some("a 'b'")),
+            (r#"const cmd = 1; f({"cmd": "a\nb"})"#, Some("a\nb")),
+            ("tools.exec_command({ cmd: built })", None),
+            ("tools.exec_command({ cmd: \"cut", None),
+        ] {
+            assert_eq!(command_in(script).as_deref(), command, "{script}");
+        }
     }
 
     #[test]

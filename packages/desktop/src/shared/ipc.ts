@@ -596,6 +596,8 @@ export interface BrowserState {
    * session can drive anything, so only then does the page say it can.
    */
   openerRunning: boolean
+  /** Whether it is held to an agent's reach as well, as one that an agent opened is. */
+  held: boolean
   /**
    * The session the user has let read and drive this page, or null.
    *
@@ -1954,7 +1956,7 @@ export interface IpcRequests {
    */
   'browser:open': {
     /**
-     * `forAgent` for one an agent asked for: it is the user's page, held to an agent's reach too until the user sends it somewhere.
+     * `forAgent` for one an agent asked for, or that was held so before it was closed: it is the user’s page, held to an agent's reach too until the user sends it somewhere.
      * `was` is the number of the page that was closed at this address, whose scroll place this one takes up.
      */
     request: { url?: string; project?: string | null; forAgent?: boolean; was?: number }

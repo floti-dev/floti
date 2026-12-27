@@ -44,9 +44,9 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   connection asked for before them, so a start asked just before a quit
   ends with it rather than outliving it. No blocking work waits on a
   person, so neither can. Reads answer side by side, so
-  two reads of one file can land out of order: the file panels
-  (`useFiles`) and a document's reload (`useDocument`) keep only the latest
-  ask's answer. The window sends `git:refresh` each time it gets the focus
+  two reads of one file can land out of order: a document's reload
+  (`useDocument`) keeps only the latest ask's answer, and the file panels
+  (`useFiles`) drop one that lands after a newer. The window sends `git:refresh` each time it gets the focus
   back; one refresh runs at a time, and those asked for while it runs share
   one more (`workspace/discovery/sweeps.rs`).
 - What a window answers for a host, it answers on its own connection to that
@@ -787,10 +787,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   one function each (`replacePanel`, `goBack`, `goForward`). A plugin's strip has
   a step for each page that came in front. A step is a ref and nothing more: what
   leaves a panel is let go as if it were closed, and is opened again by going
-  back. The trail is in `desktop.db` with the arrangement, a web page in it by its
-  address.
+  back. The trail is in `desktop.db` with the arrangement, without the web pages in
+  it: those are in the window's memory alone, and Clear browsing history takes
+  them out of it.
   - A web page's own history comes first (`app/panels/trails.ts`). One that was
-    closed opens at its address, by the same rules as any, and main restores its
+    closed opens at its address, held to an agent's reach if it was, and main restores its
     scroll from the history entry it had (`closed` in `main/browser.ts`), unless a
     form was sent to get there.
   - Where the rest was scrolled to is in the window's memory
@@ -899,10 +900,12 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   at only while a client follows it, by the followed conversation's own reading
   where there is one (`server/features/background.rs`). A start from before the
   session's program started was left by one that is gone and is not listed, so a
-  resume lists only what still runs. Claude Code records every start and end.
-  Antigravity does for its commands, not its subagents. Codex records a
-  background command only once it has completed, so its answer is null, could
-  not tell, which is never told as an empty list. Nothing of it is logged.
+  resume lists only what still runs. Claude Code records every start and end,
+  and Antigravity does for its commands and its subagents. Codex does for a
+  script that goes on past its first answer, until a wait for it ends; a program
+  a script leaves running is recorded only once it has ended, and its subagents
+  are not told. An agent with no reader for it answers null, could not tell,
+  which is never told as an empty list. Nothing of it is logged.
 - A client gives a session a turn without its terminal on `session:enqueue`:
   the text waits in the same queue as what agents send, in the order sent and
   under the same gates, but for keys typed in the terminal before it was sent,
@@ -1989,6 +1992,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
   the whole set (`files:watch`).
+- Windows tells of a file's writes only once its writer closes it, so the host
+  also looks each second at the files a client has read in a folder it watches,
+  and tells of one that changed (`workspace/files/watch.rs`). That is how the
+  output of a command an agent runs in the background grows on show: its file
+  is the one the agent's record names (`BackgroundTask.output`), opened as any
+  file is.
 
 ## Agent worktrees
 

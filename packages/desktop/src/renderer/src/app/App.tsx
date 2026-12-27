@@ -79,6 +79,7 @@ import {
   focusedPanel,
   drawnPanels,
   focusPanel,
+  forgetWebPages,
   hasPanel,
   isTiled,
   isPage,
@@ -2886,9 +2887,14 @@ export function App(): JSX.Element {
     },
     [sessionOfRef],
   );
-  /** What an agent closed whose Undo still stands, and whether one is opening pages that have no panel yet. */
+  /** What an agent closed whose Undo still stands, and how many are opening pages that have no panel yet: agents, and Back or Forward. */
   const [closedByAgent, setClosedByAgent] = useState<readonly PanelRef[]>([]);
-  const [isAgentOpening, setAgentOpening] = useState(false);
+  const [pagesOpening, setPagesOpening] = useState(0);
+  const setOpening = useCallback(
+    (isOpening: boolean) =>
+      setPagesOpening((count) => count + (isOpening ? 1 : -1)),
+    [],
+  );
   const heldForPages = useMemo(
     () => (closedByAgent.length === 0 ? held : [...held, ...closedByAgent]),
     [held, closedByAgent],
@@ -2897,7 +2903,7 @@ export function App(): JSX.Element {
     views: browserViews,
     openings: browsers.openings,
     held: heldForPages,
-    settled: arrangements.settled && !isAgentOpening,
+    settled: arrangements.settled && pagesOpening === 0,
     place: (page, opening) => {
       const ref = { kind: "browser", page: page.id } as const;
       const from =
@@ -3126,6 +3132,7 @@ export function App(): JSX.Element {
   const trails = useTrails({
     browsers,
     scroll: panelWindows.scroll,
+    setOpening,
     keyboardToPanel,
     // It comes back where it was read, and not where it was first opened at.
     onBack: useCallback((ref: PanelRef) => {
@@ -4633,7 +4640,7 @@ export function App(): JSX.Element {
     settings: settings ?? DEFAULT_SETTINGS,
     keyboardToPanel,
     raiseToast: raiseAgentToast,
-    setOpening: setAgentOpening,
+    setOpening,
     setClosed: setClosedByAgent,
   });
   const isChildSession = (ref: SessionRef): boolean => {
@@ -5645,6 +5652,10 @@ export function App(): JSX.Element {
               consoleOpen={consolePages.has(view.id)}
               onToggleConsole={toggleConsole}
               onOpenExternal={(url) => void desktopOpenExternal(url)}
+              onClearHistory={() => {
+                browsers.clearHistory();
+                commitHeld(forgetWebPages);
+              }}
             />
           </div>
         );

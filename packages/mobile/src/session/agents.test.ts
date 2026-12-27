@@ -43,8 +43,9 @@ it('finds the child session a session started by its name, and none of another s
 it('takes the tasks by the phone’s clock, and none that could not be told or of a session that is gone', () => {
   const told = [{ id: 'b1', kind: 'command', name: 'pnpm build', nameIsCommandLine: true, startedAtMs: 1_000 }] as const
   expect(tasksOf(told, session(1, null), 500)).toEqual([
-    { id: 'b1', kind: 'command', name: 'pnpm build', isCommandLine: true, since: 1_500, backend: 'claude-code' }
+    { id: 'b1', kind: 'command', name: 'pnpm build', isCommandLine: true, since: 1_500, output: null, backend: 'claude-code' }
   ])
+  expect(tasksOf([{ ...told[0], output: '/tmp/b1.output' }], session(1, null), 0)[0]?.output).toBe('/tmp/b1.output')
   expect(tasksOf(null, session(1, null), 0)).toEqual([])
   expect(tasksOf(told, undefined, 0)).toEqual([])
 })

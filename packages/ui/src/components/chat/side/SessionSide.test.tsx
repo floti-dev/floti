@@ -18,7 +18,7 @@ const full = holds({
     { path: 'src/b.ts', added: 0, removed: 7, deleted: true, open: false }
   ],
   artifacts: [{ id: 'costs', title: 'Costs', version: 2, isPublic: true, open: false }],
-  runs: [{ key: 'r', name: 'pnpm dev', isLine: true, kind: 'command', state: 'running', says: null, age: '4m', port: { session: 2, port: 5173 }, child: 2, open: false }],
+  runs: [{ key: 'r', name: 'pnpm dev', isLine: true, kind: 'command', state: 'running', says: null, age: '4m', port: { session: 2, port: 5173 }, child: 2, output: null, open: false }],
   children: [child(1), child(4, { state: 'ended' }), child(5, { state: 'ended' })]
 })
 
@@ -60,6 +60,16 @@ it('opens what is pressed, and says what is open already', async () => {
   await userEvent.click(screen.getByRole('button', { name: '2 finished' }))
   await userEvent.click(screen.getByRole('button', { name: /^worker-4/ }))
   expect(props.actions.onOpenChild).toHaveBeenLastCalledWith(4)
+})
+
+it('opens the output of a command that has one, and has nothing to press on one that has not', async () => {
+  wide(1500)
+  const run = (key: string, output: string | null) =>
+    ({ key, name: key, isLine: false, kind: 'command', state: 'running', says: null, age: '4m', port: null, child: null, output, open: false }) as const
+  const { props } = show(holds({ runs: [run('Build the app', '/tmp/b1.output'), run('Watch the log', null)] }))
+  await userEvent.click(screen.getByRole('button', { name: 'Build the app, running, 4m' }))
+  expect(props.actions.onOpenFile).toHaveBeenCalledWith('/tmp/b1.output', Number.MAX_SAFE_INTEGER)
+  expect(screen.getByText('Watch the log').closest('button')).toBeNull()
 })
 
 it('folds a section at its heading, and keeps it so', async () => {

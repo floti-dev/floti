@@ -12,11 +12,16 @@
 //! told as null, "re-read whatever you are showing". Under `.git` only the
 //! index, `HEAD` and refs count, as the one path `.git`: a stage, a commit or
 //! a checkout; objects, logs and packs say nothing a refresh would show.
+//!
+//! **A file still being written.** Windows tells of a file's writes only once
+//! its writer closes it, which a command that logs does at its end. So the
+//! files a client has read under a root it watches are looked at each second
+//! too, and one that changed is told as any other is.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, SystemTime};
 
 use floti_protocol::channels::workspace::FilesChange;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -29,6 +34,12 @@ pub const SETTLE: Duration = Duration::from_millis(250);
 /// Past this many distinct paths in one burst, the client is told
 /// "everything".
 pub const BURST_MAX: usize = 1000;
+
+/// How often the files a client has read are looked at.
+pub const LOOK: Duration = Duration::from_secs(1);
+
+/// How many files a client has read are looked at, the latest.
+const READ_MAX: usize = 32;
 
 /// Tells one client what changed under a root it watches. `key` is the
 /// root's [`key`](crate::workspace::roots::key), for the caller's caches.
@@ -55,29 +66,116 @@ struct Burst {
     live: bool,
 }
 
+/// One root's changes, on their way to the client that watches it.
+struct Telling {
+    client: ClientId,
+    key: String,
+    /// The root as it is told back.
+    root: String,
+    /// The root as the OS may spell it in its events: macOS reports a
+    /// temporary folder under /private/var, which is /var as written.
+    spellings: Vec<PathBuf>,
+    burst: Mutex<Burst>,
+    sink: FilesSink,
+}
+
+impl Telling {
+    /// Adds to the burst what `add` does, and tells it once it has settled
+    /// where `add` answers that there is something to tell.
+    fn gather(self: &Arc<Self>, add: impl FnOnce(&mut Burst, &[PathBuf]) -> bool) {
+        let mut burst = lock(&self.burst);
+        if !burst.live || !add(&mut burst, &self.spellings) || burst.armed {
+            return;
+        }
+        burst.armed = true;
+        let due = Arc::clone(self);
+        std::thread::spawn(move || {
+            std::thread::sleep(SETTLE);
+            due.tell();
+        });
+    }
+
+    fn tell(&self) {
+        let paths = {
+            let mut burst = lock(&self.burst);
+            if !burst.live {
+                return;
+            }
+            burst.armed = false;
+            let pending = std::mem::take(&mut burst.pending);
+            let overflow = std::mem::replace(&mut burst.overflow, false);
+            (!overflow).then(|| pending.into_iter().collect())
+        };
+        let root = self.root.clone();
+        (self.sink)(self.client, &self.key, &FilesChange { root, paths });
+    }
+}
+
 struct Watch {
-    burst: Arc<Mutex<Burst>>,
+    telling: Arc<Telling>,
     is_deep: bool,
     /// Held for its handle; dropping it stops the OS's watch.
     _watcher: RecommendedWatcher,
 }
 
+impl Watch {
+    /// What a change of the file `path` is told as here, if it is.
+    fn names(&self, path: &Path) -> Option<String> {
+        below(&self.telling.spellings, path)
+            .filter(|rel| self.is_deep || !rel.contains('/'))
+            .and_then(reported)
+    }
+}
+
 impl Drop for Watch {
     fn drop(&mut self) {
-        lock(&self.burst).live = false;
+        lock(&self.telling.burst).live = false;
     }
+}
+
+/// How a file stood: its size and when it was last written, or nothing where
+/// there is none.
+type Stood = Option<(u64, Option<SystemTime>)>;
+
+/// Opens the file, as its size in the folder's list stays what it was while
+/// it is being written.
+fn stands(path: &Path) -> Stood {
+    let found = std::fs::metadata(path).ok()?;
+    Some((found.len(), found.modified().ok()))
+}
+
+/// What one client watches, and the files it has read, the latest last.
+#[derive(Default)]
+struct Watching {
+    watches: HashMap<String, Watch>,
+    read: VecDeque<(PathBuf, Stood)>,
+}
+
+impl Watching {
+    fn is_watched(&self, path: &Path) -> bool {
+        self.watches
+            .values()
+            .any(|watch| watch.names(path).is_some())
+    }
+}
+
+#[derive(Default)]
+struct Clients {
+    by_id: HashMap<ClientId, Watching>,
+    /// A thread looks at the files that were read, as long as one is watched.
+    is_looking: bool,
 }
 
 /// Every client's watches.
 pub struct FileWatches {
-    by_client: Mutex<HashMap<ClientId, HashMap<String, Watch>>>,
+    clients: Arc<Mutex<Clients>>,
     sink: FilesSink,
 }
 
 impl FileWatches {
     pub fn new(sink: FilesSink) -> Self {
         Self {
-            by_client: Mutex::new(HashMap::new()),
+            clients: Arc::default(),
             sink,
         }
     }
@@ -85,90 +183,150 @@ impl FileWatches {
     /// `client` watches `roots` and nothing else: any other root it watched
     /// is let go, and one it already watches keeps its watch.
     pub fn set(&self, client: ClientId, roots: Vec<WatchedRoot>) {
-        let mut by_client = lock(&self.by_client);
-        let watches = by_client.entry(client).or_default();
+        let mut clients = lock(&self.clients);
+        let watching = clients.by_id.entry(client).or_default();
         let wanted: HashMap<String, (PathBuf, bool)> = roots
             .into_iter()
             .map(|root| (root.key, (root.root, root.is_deep)))
             .collect();
         // One whose folder became known, or is no longer, is watched anew.
-        watches.retain(|key, watch| {
+        watching.watches.retain(|key, watch| {
             wanted
                 .get(key)
                 .is_some_and(|(_, is_deep)| *is_deep == watch.is_deep)
         });
         for (key, (root, is_deep)) in wanted {
-            if watches.contains_key(&key) {
+            if watching.watches.contains_key(&key) {
                 continue;
             }
             // A root that cannot be watched (gone, or on a filesystem that
             // does not report changes) is still readable: the view works,
             // it just does not update by itself.
             if let Some(watch) = arm(client, &key, &root, is_deep, Arc::clone(&self.sink)) {
-                watches.insert(key, watch);
+                watching.watches.insert(key, watch);
             }
         }
-        if watches.is_empty() {
-            by_client.remove(&client);
+        if watching.watches.is_empty() && watching.read.is_empty() {
+            clients.by_id.remove(&client);
         }
+        self.keep_looking(&mut clients);
+    }
+
+    /// `client` is about to read the file `path`: from here on a change of it
+    /// is told while it is under a root the client watches.
+    pub fn reading(&self, client: ClientId, path: &Path) {
+        let stood = stands(path);
+        let mut clients = lock(&self.clients);
+        let read = &mut clients.by_id.entry(client).or_default().read;
+        read.retain(|(held, _)| held != path);
+        read.push_back((path.to_path_buf(), stood));
+        if read.len() > READ_MAX {
+            read.pop_front();
+        }
+        self.keep_looking(&mut clients);
+    }
+
+    /// Looks each [`LOOK`] from now on, until nothing that was read is
+    /// watched.
+    fn keep_looking(&self, clients: &mut Clients) {
+        let has_some = |each: &Watching| each.read.iter().any(|(path, _)| each.is_watched(path));
+        if clients.is_looking || !clients.by_id.values().any(has_some) {
+            return;
+        }
+        clients.is_looking = true;
+        let clients: Weak<Mutex<Clients>> = Arc::downgrade(&self.clients);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(LOOK);
+                if !clients.upgrade().is_some_and(|clients| look(&clients)) {
+                    return;
+                }
+            }
+        });
     }
 
     /// `client` is gone: every watch it held goes with it.
     pub fn forget(&self, client: ClientId) {
-        let gone = lock(&self.by_client).remove(&client);
+        let gone = lock(&self.clients).by_id.remove(&client);
         drop(gone);
     }
 
     /// The keys of the roots `client` watches, sorted.
     pub fn watching(&self, client: ClientId) -> Vec<String> {
-        let mut keys: Vec<String> = lock(&self.by_client)
+        let mut keys: Vec<String> = lock(&self.clients)
+            .by_id
             .get(&client)
-            .map(|watches| watches.keys().cloned().collect())
+            .map(|watching| watching.watches.keys().cloned().collect())
             .unwrap_or_default();
         keys.sort();
         keys
     }
 }
 
+/// Tells of each file that was read, is watched and does not stand as it did
+/// when it was last read or looked at. False once there is none to look at.
+fn look(clients: &Mutex<Clients>) -> bool {
+    let watched: Vec<(ClientId, PathBuf)> = {
+        let mut clients = lock(clients);
+        let found: Vec<_> = clients
+            .by_id
+            .iter()
+            .flat_map(|(client, each)| {
+                each.read
+                    .iter()
+                    .filter(|(path, _)| each.is_watched(path))
+                    .map(|(path, _)| (*client, path.clone()))
+            })
+            .collect();
+        clients.is_looking = !found.is_empty();
+        found
+    };
+    for (client, path) in &watched {
+        // A folder on a computer that is away takes its time: nothing waits on
+        // it but this.
+        let stands = stands(path);
+        let mut clients = lock(clients);
+        let Some(watching) = clients.by_id.get_mut(client) else {
+            continue;
+        };
+        let Some((_, stood)) = watching.read.iter_mut().find(|(held, _)| held == path) else {
+            continue;
+        };
+        if *stood == stands {
+            continue;
+        }
+        *stood = stands;
+        for watch in watching.watches.values() {
+            if let Some(rel) = watch.names(path) {
+                watch.telling.gather(|burst, _| {
+                    burst.pending.insert(rel);
+                    true
+                });
+            }
+        }
+    }
+    !watched.is_empty()
+}
+
 /// Starts the OS's watch on `root` for `client`, with all that is below it
 /// where it `is_deep`.
 fn arm(client: ClientId, key: &str, root: &Path, is_deep: bool, sink: FilesSink) -> Option<Watch> {
-    let burst = Arc::new(Mutex::new(Burst {
-        live: true,
-        ..Burst::default()
-    }));
-    let told = root.display().to_string();
-    // The root as the OS may spell it in its events: macOS reports a
-    // temporary folder under /private/var, which is /var as written.
-    let spellings: Vec<PathBuf> = std::iter::once(root.to_path_buf())
-        .chain(std::fs::canonicalize(root).ok())
-        .collect();
-    let gathering = Arc::clone(&burst);
-    let key = key.to_owned();
+    let telling = Arc::new(Telling {
+        client,
+        key: key.to_owned(),
+        root: root.display().to_string(),
+        spellings: std::iter::once(root.to_path_buf())
+            .chain(std::fs::canonicalize(root).ok())
+            .collect(),
+        burst: Mutex::new(Burst {
+            live: true,
+            ..Burst::default()
+        }),
+        sink,
+    });
+    let gathering = Arc::clone(&telling);
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
-        let mut burst = lock(&gathering);
-        if !burst.live || !gather(&mut burst, &spellings, event) || burst.armed {
-            return;
-        }
-        burst.armed = true;
-        let due = Arc::clone(&gathering);
-        let sink = Arc::clone(&sink);
-        let told = told.clone();
-        let key = key.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(SETTLE);
-            let paths = {
-                let mut burst = lock(&due);
-                if !burst.live {
-                    return;
-                }
-                burst.armed = false;
-                let pending = std::mem::take(&mut burst.pending);
-                let overflow = std::mem::replace(&mut burst.overflow, false);
-                (!overflow).then(|| pending.into_iter().collect())
-            };
-            sink(client, &key, &FilesChange { root: told, paths });
-        });
+        gathering.gather(|burst, spellings| gather(burst, spellings, event));
     })
     .ok()?;
     let mode = if is_deep {
@@ -178,7 +336,7 @@ fn arm(client: ClientId, key: &str, root: &Path, is_deep: bool, sink: FilesSink)
     };
     watcher.watch(root, mode).ok()?;
     Some(Watch {
-        burst,
+        telling,
         is_deep,
         _watcher: watcher,
     })
@@ -390,5 +548,52 @@ mod tests {
         assert!(watches.watching(client).is_empty());
         watches.forget(other);
         assert!(watches.watching(other).is_empty());
+    }
+
+    #[test]
+    fn a_file_that_was_read_is_told_of_while_its_writer_still_has_it() {
+        use std::io::Write as _;
+        use std::sync::mpsc;
+
+        let dirs = TestDirs::new();
+        let folder = dirs.folder("task outputs");
+        let output = folder.join("b1.output");
+        let mut writer = std::fs::File::create(&output).unwrap();
+        let (tell, told) = mpsc::channel();
+        let watches = FileWatches::new(Arc::new(move |client, _, change: &FilesChange| {
+            let _ = tell.send((client, change.paths.clone()));
+        }));
+        // Only this test looks.
+        lock(&watches.clients).is_looking = true;
+        let watch = |is_deep| {
+            vec![WatchedRoot {
+                root: folder.clone(),
+                key: "outputs".into(),
+                is_deep,
+            }]
+        };
+        let client = ClientId(1);
+        watches.reading(client, &output);
+        assert!(!look(&watches.clients), "read, but nothing is watched");
+        watches.set(client, watch(false));
+
+        for line in ["one", "two"] {
+            writeln!(writer, "{line}").unwrap();
+            assert!(look(&watches.clients));
+            let next = told.recv_timeout(crate::testkit::PATIENCE).unwrap();
+            assert_eq!(next, (client, Some(vec!["b1.output".into()])));
+        }
+
+        // Below a folder that is watched for the files in it, nothing is.
+        let deeper = dirs.folder("task outputs/more").join("b2.output");
+        std::fs::write(&deeper, "").unwrap();
+        watches.forget(client);
+        watches.reading(client, &deeper);
+        watches.set(client, watch(false));
+        assert!(!look(&watches.clients));
+        watches.set(client, watch(true));
+        assert!(look(&watches.clients));
+        watches.set(client, Vec::new());
+        assert!(!look(&watches.clients), "let go, it is not looked at");
     }
 }

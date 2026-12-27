@@ -120,25 +120,31 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
   // -------------------------------------------------------------------------
 
   /*
-   * The latest ask for each file panel. The host answers reads side by side, so
-   * an older read can land after a newer one; only the latest ask's answer is
-   * kept.
+   * The asks for each file panel, counted. The host answers reads side by side,
+   * so an older one can land after a newer one and is dropped then. One that
+   * lands in its turn is kept, though a newer one is out: a file that grows
+   * faster than it is read is still drawn.
    */
-  const readTickets = useRef(new Map<string, number>())
+  const readTickets = useRef(new Map<string, { asked: number; landed: number }>())
 
   /** A file panel's file, read on the host it was opened from. */
   const readFile = useCallback((fileHost: string, fileRoot: string, path: string) => {
     const key = fileKey(path, fileHost)
-    const ticket = (readTickets.current.get(key) ?? 0) + 1
-    readTickets.current.set(key, ticket)
-    const latest = (): boolean => readTickets.current.get(key) === ticket
+    const tickets = readTickets.current.get(key) ?? { asked: 0, landed: 0 }
+    readTickets.current.set(key, tickets)
+    const ticket = (tickets.asked += 1)
+    const lands = (): boolean => {
+      if (ticket < tickets.landed) return false
+      tickets.landed = ticket
+      return true
+    }
     void bridgeFor(fileHost)
       .invoke('files:read', { root: fileRoot, path })
       .then((view) => {
-        if (latest()) setOpen((current) => new Map(current).set(key, { view, error: null }))
+        if (lands()) setOpen((current) => new Map(current).set(key, { view, error: null }))
       })
       .catch((err: unknown) => {
-        if (!latest()) return
+        if (!lands()) return
         setOpen((current) => {
           const before = current.get(key)
           return new Map(current).set(key, { view: before?.view ?? null, error: readable(err) })

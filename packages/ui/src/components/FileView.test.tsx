@@ -41,6 +41,33 @@ function renderView(overrides: Partial<FileViewProps> = {}) {
 }
 
 describe('FileView', () => {
+  it('says a file is empty, and follows what is written to it while its end is in view', () => {
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(100)
+    const scroll = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(100)
+    const { props, rerender } = renderView({ view: { ...VIEW, content: '' } })
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Contents of src/a.ts' })
+    expect(screen.getByText('This file is empty')).toBeTruthy()
+    const grows = (content: string, to: number): void => {
+      scroll.mockReturnValue(to)
+      rerender(<FileView {...props} view={{ ...VIEW, content }} />)
+    }
+    grows('one\n', 500)
+    expect(screen.queryByText('This file is empty')).toBeNull()
+    expect(box.scrollTop).toBe(500)
+
+    box.scrollTop = 40
+    fireEvent.scroll(box)
+    grows('one\ntwo\n', 900)
+    expect(box.scrollTop).toBe(40)
+
+    box.scrollTop = 800
+    fireEvent.scroll(box)
+    grows('another file\n', 1000)
+    expect(box.scrollTop).toBe(800)
+    height.mockRestore()
+    scroll.mockRestore()
+  })
+
   it('shows the file read-only, with the lines that differ from the last commit marked', () => {
     const { container } = renderView()
     const box = screen.getByRole('textbox', { name: 'Contents of src/a.ts' }) as HTMLTextAreaElement

@@ -34,7 +34,7 @@ use self::watch::{FileWatches, WatchedRoot};
 use crate::agent_config::{AgentConfigFolders, normalize};
 use crate::session::ClientId;
 use crate::workspace::content::guard::ContentGuard;
-use crate::workspace::reading::{Readable, is_device};
+use crate::workspace::reading::{Place, Readable, is_device};
 use crate::workspace::roots::{KnownRoot, key};
 
 /// Why a file in no known folder has no Edit.
@@ -98,10 +98,21 @@ impl FilesService {
     /// `path`, read for the view as part of `root` where it is inside it:
     /// read-only, saying why, where a save of it would be refused.
     pub fn read(&self, root: &str, path: &str) -> Result<FileView, String> {
+        self.view(&self.reading.place(root, Path::new(path))?)
+    }
+
+    /// The same for `client`, which is told when the file changes from then on
+    /// while it watches the folder it is in, a file still being written too.
+    pub fn read_for(&self, client: ClientId, root: &str, path: &str) -> Result<FileView, String> {
         let place = self.reading.place(root, Path::new(path))?;
+        self.watches.reading(client, &place.path);
+        self.view(&place)
+    }
+
+    fn view(&self, place: &Place) -> Result<FileView, String> {
         Ok(FileView {
             read_only: self.read_only(&place.path)?,
-            ..view::read_file_view(&self.reading, &place)?
+            ..view::read_file_view(&self.reading, place)?
         })
     }
 

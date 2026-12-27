@@ -16,12 +16,12 @@
 //! are the files its first lines mention and those agy keeps with the
 //! conversation and names after the request ([`super::history::prompt`]), and
 //! one the agent read is the file its call was given.
-
 //!
 //! **A command in the background** has a result that is `RUNNING` and gives
-//! its task's id. It ended once a `SYSTEM_MESSAGE` says that id finished, or
-//! `manage_task` was asked to kill it. A subagent's start is recorded and its
-//! end is not, so none is told.
+//! its task's id and the file its output goes to. It ended once a
+//! `SYSTEM_MESSAGE` says that id finished, or `manage_task` was asked to kill
+//! it. **A subagent's** call has a result that gives its conversation's id,
+//! and it ended with the message it sends when it has completed.
 
 use std::collections::VecDeque;
 
@@ -52,6 +52,8 @@ const SUBJECT_KEYS: [&str; 9] = [
     "command",
 ];
 
+const INVOKES_SUBAGENT: &str = "invoke_subagent";
+
 pub(super) struct Reader {
     id: String,
     /// The last answer's calls that have no result yet, in order.
@@ -68,6 +70,8 @@ struct Call {
     picture: Option<Picture>,
     /// What it goes by if it runs in the background.
     called: Called,
+    /// It starts a subagent.
+    invokes: bool,
     /// The background task it kills.
     kills: Option<String>,
 }
@@ -147,7 +151,12 @@ impl RecordReader for Reader {
                             .get("Path")
                             .filter(|_| name == "read_file")
                             .and_then(|path| pictures::named(path.as_str()?)),
-                        called: Called::of(args, "toolSummary", "CommandLine"),
+                        called: if name == INVOKES_SUBAGENT {
+                            Called::of(args, "Role", "")
+                        } else {
+                            Called::of(args, "toolSummary", "CommandLine")
+                        },
+                        invokes: name == INVOKES_SUBAGENT,
                         kills: args
                             .get("TaskId")
                             .filter(|_| {
@@ -165,8 +174,23 @@ impl RecordReader for Reader {
                         && let Some(task) = begun(past_times(content))
                     {
                         let command = BackgroundTaskKind::Command;
+                        let output = logged_at(content, task);
+                        self.background.started(
+                            task,
+                            command,
+                            &call.called,
+                            when,
+                            None,
+                            output.as_deref(),
+                        );
+                    }
+                    if call.invokes
+                        && field("status") == Some("DONE")
+                        && let Some(agent) = invoked(content)
+                    {
+                        let kind = BackgroundTaskKind::Agent;
                         self.background
-                            .started(task, command, &call.called, when, None);
+                            .started(&agent, kind, &call.called, when, None, None);
                     }
                     if field("status") == Some("DONE")
                         && let Some(task) = &call.kills
@@ -194,6 +218,10 @@ impl RecordReader for Reader {
                 for task in finished(content) {
                     self.background.ended(task);
                 }
+                // A command sends one while it runs, too.
+                if let Some(sender) = sender(content) {
+                    self.background.agent_ended(sender);
+                }
             }
             _ => {}
         }
@@ -211,6 +239,33 @@ fn begun(output: &str) -> Option<&str> {
         .next()?
         .split_once("running as a background task with task id:")?;
     rest.split_whitespace().next()
+}
+
+/// The file a result says the output of `task` goes to. The command's own text
+/// comes before that, and may hold such a line: agy's names a file called what
+/// the task is.
+fn logged_at(output: &str, task: &str) -> Option<String> {
+    let (_, called) = task.rsplit_once('/')?;
+    let named = |line: &str| {
+        let at = line.strip_prefix("Task logs are available at:")?;
+        let path = url::Url::parse(at.trim()).ok()?.to_file_path().ok()?;
+        (path.file_stem()? == called).then(|| path.to_str().map(str::to_owned))?
+    };
+    output.lines().find_map(named)
+}
+
+/// The conversation of the subagent a result says was made.
+fn invoked(output: &str) -> Option<String> {
+    let made = output.get(output.find('{')?..=output.rfind('}')?)?;
+    let made: Value = serde_json::from_str(made).ok()?;
+    Some(made.get("conversationId")?.as_str()?.to_owned())
+}
+
+/// Who sent the message a step of agy's holds: a conversation, or a task.
+fn sender(text: &str) -> Option<&str> {
+    let (_, head) = text.split_once("[Message] ")?;
+    let (_, sender) = head.lines().next()?.split_once(" sender=")?;
+    sender.split_whitespace().next()
 }
 
 /// The ids of the tasks agy's message `text` says have finished.
@@ -699,6 +754,9 @@ mod tests {
                 { "name": "manage_task", "args": { "Action": action, "TaskId": "c/task-2" } },
             ]))
         };
+        let still = "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-27T10:00:00Z sender=c/task-1 priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 600s: cargo build";
+        let running = ids(&[step("SYSTEM_MESSAGE", json!({ "content": still }))]);
+        assert_eq!(running.len(), 2, "it says itself that it runs");
         let running = ids(&[
             step("SYSTEM_MESSAGE", json!({ "content": finished })),
             manage("status"),
@@ -706,5 +764,80 @@ mod tests {
         ]);
         assert_eq!(running, [line("c/task-2", "pnpm dev")]);
         assert_eq!(ids(&[manage("kill"), step("GENERIC", json!({}))]), []);
+    }
+
+    fn takes(reader: &mut Reader, steps: &[Value]) {
+        for step in steps {
+            reader.line(
+                LineAt::default(),
+                step.to_string().as_bytes(),
+                &mut Vec::new(),
+            );
+        }
+    }
+
+    #[test]
+    fn a_commands_output_is_the_file_its_result_names() {
+        let folder = std::env::temp_dir().join("a folder").join("task-1.log");
+        // The command has a line of its own that reads the same.
+        let content = format!(
+            "Tool is running as a background task with task id: c/task-1\nTask Description: x\nTask logs are available at: {}\nTask logs are available at: {}\nLog output:\n",
+            url::Url::from_file_path(folder.with_file_name("other.log")).unwrap(),
+            url::Url::from_file_path(&folder).unwrap()
+        );
+        let mut reader = Reader::new("c");
+        let calls = json!([{ "name": "run_command", "args": { "CommandLine": "x" } }]);
+        takes(
+            &mut reader,
+            &[
+                step("PLANNER_RESPONSE", json!({ "tool_calls": calls })),
+                step(
+                    "GENERIC",
+                    json!({ "status": "RUNNING", "content": content }),
+                ),
+            ],
+        );
+        let output = reader.background().unwrap().remove(0).task.output;
+        assert_eq!(output.as_deref(), folder.to_str());
+    }
+
+    #[test]
+    fn a_subagent_runs_until_the_message_it_sends_when_it_has_completed() {
+        let running = |reader: &Reader| -> Vec<(BackgroundTaskKind, String)> {
+            let running = reader.background().unwrap().into_iter();
+            running
+                .map(|each| (each.task.kind, each.task.name))
+                .collect()
+        };
+        let sent = |by: &str| {
+            let content = format!(
+                "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-27T10:00:00Z sender={by} priority=MESSAGE_PRIORITY_HIGH content=Done"
+            );
+            step("SYSTEM_MESSAGE", json!({ "content": content }))
+        };
+        let made =
+            json!({ "conversationId": "s-1", "logAbsoluteUri": "file:///x", "workspaceUris": [] });
+        let content = format!(
+            "Created the following subagent:\n{made:#}\nThe subagent will send you a message."
+        );
+        let args = json!({ "Prompt": "Look", "Role": "Icon maker", "TypeName": "research" });
+        let mut reader = Reader::new("c");
+        takes(
+            &mut reader,
+            &[
+                step(
+                    "PLANNER_RESPONSE",
+                    json!({ "tool_calls": [{ "name": "invoke_subagent", "args": args }] }),
+                ),
+                step("GENERIC", json!({ "status": "DONE", "content": content })),
+                sent("system"),
+            ],
+        );
+        assert_eq!(
+            running(&reader),
+            [(BackgroundTaskKind::Agent, "Icon maker".to_owned())]
+        );
+        takes(&mut reader, &[sent("s-1")]);
+        assert_eq!(running(&reader), []);
     }
 }

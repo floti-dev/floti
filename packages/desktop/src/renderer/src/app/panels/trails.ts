@@ -23,6 +23,8 @@ export interface TrailsDeps {
   scroll: PanelScroll
   /** Something comes back in a panel. */
   onBack: (ref: PanelRef) => void
+  /** A web page is being opened that has no panel yet, and not any more. */
+  setOpening: (isOpening: boolean) => void
   /** Gives the keyboard to the panel in focus, once what changed is drawn. */
   keyboardToPanel: () => void
 }
@@ -55,7 +57,7 @@ const scrollKeys = (ref: PanelRef): string[] => (ref.kind === 'plugin' ? [plugin
  * Back and forward in a panel. A web page's own addresses come first, and past
  * them what the panel held before it, as the arrangement keeps it (`Trail`).
  */
-export function useTrails({ browsers, scroll, onBack, keyboardToPanel }: TrailsDeps): Trails {
+export function useTrails({ browsers, scroll, onBack, setOpening, keyboardToPanel }: TrailsDeps): Trails {
   /** A web page being opened again: a second press meanwhile would open another. */
   const [openAgain] = useState(oneAtATime)
 
@@ -83,8 +85,19 @@ export function useTrails({ browsers, scroll, onBack, keyboardToPanel }: TrailsD
         return
       }
       openAgain(async () => {
-        const state = await browsers.open({ project: null, ...(next.address === undefined ? {} : { url: next.address }), ...(next.page === undefined ? {} : { was: next.page }) })
-        if (state !== null) go({ ...next, page: state.id })
+        // Main says that it is there before it answers.
+        setOpening(true)
+        try {
+          const state = await browsers.open({
+            project: null,
+            ...(next.address === undefined ? {} : { url: next.address }),
+            ...(next.page === undefined ? {} : { was: next.page }),
+            ...(next.held && { forAgent: true })
+          })
+          if (state !== null) go({ ...next, page: state.id })
+        } finally {
+          setOpening(false)
+        }
       })
     }
   }
@@ -105,7 +118,7 @@ export function lastingAddress(address: string): string | undefined {
   return url.href.length > TRAIL_ADDRESS_MAX ? undefined : url.href
 }
 
-/** Keeps the address of every web page held in its panel's ref, which is what a trail opens it by once it is closed. */
+/** Keeps in each web page's panel what a trail opens it by once it is closed: its address, and whether it is held to an agent's reach. */
 export function useLearnAddresses(
   held: readonly PanelRef[],
   views: ReadonlyMap<number, BrowserState>,
@@ -116,8 +129,8 @@ export function useLearnAddresses(
       const page = ref.kind === 'browser' && ref.page !== undefined ? views.get(ref.page) : undefined
       if (ref.kind !== 'browser' || page === undefined) return ref
       const address = lastingAddress(page.url)
-      if (address === ref.address) return ref
-      return { kind: 'browser', page: page.id, ...(address === undefined ? {} : { address }) }
+      if (address === ref.address && page.held === (ref.held === true)) return ref
+      return { kind: 'browser', page: page.id, ...(address === undefined ? {} : { address }), ...(page.held && { held: true }) }
     }
     if (held.some((ref) => learned(ref) !== ref)) commitHeld((current) => refreshPanels(current, learned))
   }, [held, views, commitHeld])

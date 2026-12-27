@@ -176,12 +176,22 @@ describe('a page opened again where one was closed', () => {
     return id
   }
 
-  it('takes up its place, at the same address and for the user only', () => {
+  it('takes up its place, at the same address only and held to an agent’s reach as it was', () => {
     const h = workspace()
     const was = closedAt(h)
     expect(again(h, was)).toMatchObject({ restored: ['state of https://example.com/a'], loads: [] })
     expect(again(h, was, { url: 'https://example.com/b' })).toMatchObject({ restored: [], loads: ['https://example.com/b'] })
-    expect(again(h, was, { forAgent: true })).toMatchObject({ restored: [], loads: ['https://example.com/a'] })
+    const held = again(h, was, { forAgent: true })
+    expect(held).toMatchObject({ restored: ['state of https://example.com/a'], loads: [] })
+    h.patch({ browserMcpLocalOnly: true })
+    expect(browserWillNavigate(held.id, 'https://example.com/b')).toBe(false)
+  })
+
+  it('has no place to take up once the history is cleared', () => {
+    const h = workspace()
+    const was = closedAt(h)
+    h.host.clearHistory()
+    expect(again(h, was)).toMatchObject({ restored: [], loads: ['https://example.com/a'] })
   })
 
   it('is loaded afresh where a form was sent to get there, so that none is sent again', () => {
@@ -1313,7 +1323,7 @@ describe('browser host - a page shared with a session', () => {
     h.host.revoke('token-alpha')
     expect(stateOf(h, user.id).sharedWith).toBeNull()
     // Who opened it is history and stays; that it can drive the page does not.
-    expect(stateOf(h, own.id)).toMatchObject({ openedBy: 'alpha', openerRunning: false })
+    expect(stateOf(h, own.id)).toMatchObject({ openedBy: 'alpha', openerRunning: false, held: true })
   })
 
   it('shares only the page it was given: a page that one opens is the user\'s alone', () => {
@@ -1657,7 +1667,7 @@ describe('browser host - popups and pages that close themselves', () => {
     const wc = FakeWebContentsView.created.at(-1)!.webContents!
     expect(browserWillRedirect(wc.id, 'http://127.0.0.1:4000/')).toBe(true)
     expect(browserWillRedirect(wc.id, 'https://example.com/')).toBe(false)
-    expect(stateOf(h, state!.id)).toMatchObject({ openedBy: null, problem: expect.any(String) })
+    expect(stateOf(h, state!.id)).toMatchObject({ openedBy: null, held: true, problem: expect.any(String) })
     wc.commit('http://localhost:3000/')
     expect(browserWillNavigate(wc.id, 'https://example.com/')).toBe(false)
     expect(browserWindowOpen(wc.id, { url: 'https://example.com/', disposition: 'foreground-tab', features: '' }).action).toBe('deny')
@@ -1668,6 +1678,7 @@ describe('browser host - popups and pages that close themselves', () => {
     expect(browserWillNavigate(guest.id, 'https://example.com/')).toBe(false)
 
     h.host.navigate(state!.id, 'https://example.com/')
+    expect(stateOf(h, state!.id)?.held).toBe(false)
     expect(browserWillRedirect(wc.id, 'https://www.example.com/')).toBe(true)
     wc.commit('https://www.example.com/')
     expect(browserWillNavigate(wc.id, 'https://example.org/')).toBe(true)

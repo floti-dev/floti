@@ -93,7 +93,7 @@ it('folds the children that are done after those that are not, once there are tw
   expect(lines(panels, 1, false)).toEqual(['session 1', 'session 2', 'session 4', 'session 5', 'session 3'])
 })
 
-const task = (id: string, kind: Task['kind']): Task => ({ id, kind, name: `the ${id}`, isCommandLine: false, since: 0, backend: 'claude-code' })
+const task = (id: string, kind: Task['kind']): Task => ({ id, kind, name: `the ${id}`, isCommandLine: false, since: 0, output: null, backend: 'claude-code' })
 
 it('says which is on show, who works, and who needs the user, the longest waiting first', () => {
   const waiting = { state: 'waiting' } as const

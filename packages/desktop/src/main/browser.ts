@@ -959,9 +959,12 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   const viewFor = (id: number): View | null => views.get(id) ?? null
 
-  /** Every rule a page's navigations answer to: the pane's reach, and an agent's on a page an agent opened. */
+  /** Whether an agent's reach is a page's as well: one that a session or an agent opened. */
+  const isHeld = (entry: View): boolean => entry.openedBy !== null || entry.heldToAgents
+
+  /** Every rule a page's navigations answer to: the pane's reach, and an agent's on a page that is held to it. */
   const restrictionsFor = (entry: View): BrowserReach[] =>
-    entry.openedBy === null && !entry.heldToAgents ? [reach()] : agentReach(reach(), settings().browserMcpLocalOnly)
+    isHeld(entry) ? agentReach(reach(), settings().browserMcpLocalOnly) : [reach()]
 
   /** Whether a page may go to `url` by those rules. A refusal is said on the page. */
   const mayGo = (entry: View, url: string, restrictions: readonly BrowserReach[]): boolean => {
@@ -1036,6 +1039,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       openedBy: entry.openedBy?.name ?? null,
       openerSession: entry.openedBy?.session ?? null,
       openerRunning: entry.openedBy !== null && !entry.openerEnded,
+      held: isHeld(entry),
       sharedWith:
         entry.sharedWith === null
           ? null
@@ -2149,7 +2153,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
         entry.refused = refusedAddress(wanted)
         return { state: announce(entry), problem: resolved.problem }
       }
-      const before = was === undefined || forAgent === true ? undefined : closed.get(was)
+      const before = was === undefined ? undefined : closed.get(was)
       const next = load(entry, resolved.url, false, before?.url === resolved.url ? before : null)
       return { state: next, problem: next.problem }
     },
@@ -2338,6 +2342,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     clearHistory() {
       options.history.clear()
+      closed.clear()
     },
 
     /*

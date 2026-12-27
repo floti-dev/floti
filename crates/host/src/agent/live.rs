@@ -111,7 +111,8 @@ pub struct BackgroundLog {
 }
 
 impl BackgroundLog {
-    /// `id` was started at `at`, and goes by `called`.
+    /// `id` was started at `at`, goes by `called` and writes to the file
+    /// `output`, where the record names one.
     pub fn started(
         &mut self,
         id: &str,
@@ -119,6 +120,7 @@ impl BackgroundLog {
         called: &Called,
         at: u64,
         ends_by_ms: Option<u64>,
+        output: Option<&str>,
     ) {
         if self.ended.remove(id) || self.running.iter().any(|held| held.task.id == id) {
             return;
@@ -130,6 +132,7 @@ impl BackgroundLog {
                 name: called.name.clone(),
                 name_is_command_line: called.is_command_line,
                 started_at_ms: at,
+                output: output.map(str::to_owned),
             },
             ends_by_ms,
         });
@@ -142,6 +145,12 @@ impl BackgroundLog {
         if self.running.len() == held {
             self.ended.insert(id.to_owned());
         }
+    }
+
+    /// The subagent `id` ended. Nothing of another kind does by this.
+    pub fn agent_ended(&mut self, id: &str) {
+        self.running
+            .retain(|held| held.task.id != id || held.task.kind != BackgroundTaskKind::Agent);
     }
 
     pub fn running(&self) -> Vec<Background> {

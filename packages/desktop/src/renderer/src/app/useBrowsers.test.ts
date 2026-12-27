@@ -31,6 +31,7 @@ const view = (id: number): BrowserState => ({
   openedBy: null,
   openerSession: null,
   openerRunning: false,
+  held: false,
   sharedWith: null
 })
 

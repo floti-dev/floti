@@ -311,6 +311,15 @@ function stepped(arrangement: Arrangement, id: string, way: TrailWay, as?: Panel
 export const goBack = (arrangement: Arrangement, id: string, as?: PanelRef): Arrangement => stepped(arrangement, id, 'back', as)
 export const goForward = (arrangement: Arrangement, id: string, as?: PanelRef): Arrangement => stepped(arrangement, id, 'forward', as)
 
+/** Every trail without the web pages in it: the user cleared the browsing history. */
+export function forgetWebPages(arrangement: Arrangement): Arrangement {
+  const isOther = ({ kind }: PanelRef): boolean => kind !== 'browser'
+  return Object.entries(arrangement.marks).reduce((now, [id, { trail }]) => {
+    if ([...trail.behind, ...trail.ahead].every(isOther)) return now
+    return withMarks(now, id, { trail: { behind: trail.behind.filter(isOther), ahead: trail.ahead.filter(isOther) } })
+  }, arrangement)
+}
+
 /** The tiled panels with `ref` among them, next to its maker, the focus where it was. */
 function tileNextTo(arrangement: Arrangement, ref: PanelRef, maker: SessionRef | null): Tiled {
   const { tiled } = arrangement

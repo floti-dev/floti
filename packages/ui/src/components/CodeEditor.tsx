@@ -443,9 +443,26 @@ export function CodeEditor({
     // of the way down the box rather than at its very top - which is where a
     // person looking for it expects to find it.
     const before = area.value.slice(0, start).split('\n').length - 1
-    area.scrollTop = Math.max(0, before * lineHeightOf(area) - area.clientHeight / 3)
+    // The last line is at the end, however many rows the lines before it wrap into.
+    area.scrollTop = area.value.includes('\n', start) ? Math.max(0, before * lineHeightOf(area) - area.clientHeight / 3) : area.scrollHeight
     syncScroll()
   }, [syncScroll])
+
+  /** The text as last laid out and whether its end was in view, or null before the first. */
+  const seen = useRef<{ value: string; atEnd: boolean } | null>(null)
+
+  // A file that is only read and grows, such as a command's output, is followed
+  // while its end is in view. Before the rows are measured, which are the ones in view.
+  useLayoutEffect(() => {
+    const area = areaRef.current
+    if (!area) return
+    const before = seen.current
+    if (readOnly && before?.atEnd === true && value.length > before.value.length && value.startsWith(before.value)) {
+      area.scrollTop = area.scrollHeight
+      syncScroll()
+    }
+    seen.current = { value, atEnd: isAtEnd(area) }
+  }, [value, readOnly, syncScroll])
 
   // -------------------------------------------------------------------------
   // Applying an edit
@@ -715,9 +732,10 @@ export function CodeEditor({
    */
   const onScroll = (): void => {
     syncScroll()
-    if (!windowed) return
     const area = areaRef.current
     if (!area) return
+    if (seen.current) seen.current.atEnd = isAtEnd(area)
+    if (!windowed) return
     const lineHeight = lineHeightOf(area)
     const first = Math.max(0, Math.floor(area.scrollTop / lineHeight))
     const last = Math.min(lines.length, Math.ceil((area.scrollTop + area.clientHeight) / lineHeight))
@@ -891,6 +909,9 @@ export function CodeEditor({
     </div>
   )
 }
+
+/** Whether the last line is in view, give or take a row. */
+const isAtEnd = (area: HTMLTextAreaElement): boolean => area.scrollHeight - area.clientHeight - area.scrollTop < 24
 
 /**
  * Where a line starts, in pixels, measured on the mirror.

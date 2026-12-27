@@ -123,7 +123,7 @@ describe('useFiles: files on show', () => {
     await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('two\n'))
   })
 
-  it('keeps the answer to the latest read of a file when an older one lands after it', async () => {
+  it('keeps each answer that lands in its turn, and drops an older one that lands after a newer', async () => {
     const path = joinRoot(A, 'src/a.ts')
     const reads: Array<(view: FileView) => void> = []
     bridge.answer('files:read', () => new Promise<FileView>((resolve) => reads.push(resolve)))
@@ -131,6 +131,9 @@ describe('useFiles: files on show', () => {
     await waitFor(() => expect(reads).toHaveLength(1))
     act(() => bridge.emit('files:changed', { root: A, paths: ['src/a.ts'] }))
     await waitFor(() => expect(reads).toHaveLength(2))
+
+    act(() => bridge.emit('files:changed', { root: A, paths: ['src/a.ts'] }))
+    await waitFor(() => expect(reads).toHaveLength(3))
 
     act(() => settle(reads, 1, view(A, path, 'newer\n')))
     await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('newer\n'))

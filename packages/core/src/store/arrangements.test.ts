@@ -103,11 +103,13 @@ describe('arrangements kept', () => {
     expect(JSON.stringify(toSavedArrangement(fromSavedArrangement(readArrangement(store, 'local', 'a')!)))).toBe(row)
   })
 
-  it('come back with what a panel can go back to, and are refused with a trail that is none', () => {
-    const read = openPanel(openPanel(arrangementOf(CHAT), { kind: 'browser', page: 3, address: 'https://example.com/a' }, { maker: CHAT }), FILE, { maker: CHAT })
-    writeArrangement(store, kept('a', toSavedArrangement(read)))
+  it('come back with what a panel can go back to but its web pages, and are refused with a trail that is none', () => {
+    const NOTE: PaneRef = { kind: 'file', root: '/work', path: '/work/note.md' }
+    const saved = toSavedArrangement(openPanel(openPanel(arrangementOf(CHAT), NOTE, { maker: CHAT }), FILE, { maker: CHAT }))
+    saved.marks[paneId(FILE)]!.trail!.behind.unshift({ kind: 'page', address: 'https://example.com/a' })
+    writeArrangement(store, kept('a', saved))
     expect(fromSavedArrangement(readArrangement(store, 'local', 'a')!).marks[paneId(FILE)]!.trail).toEqual({
-      behind: [{ kind: 'browser', address: 'https://example.com/a' }],
+      behind: [NOTE],
       ahead: []
     })
     const withTrail = (trail: unknown) => kept('a', { ...one, marks: { x: { trail } } } as never)
