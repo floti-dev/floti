@@ -3,6 +3,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef,
 import type { BrowserSuggestion, BrowserSuggestions as Suggestions } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import type { Box } from '../lib/floating'
+import { useOwnWindow, windowOf } from '../lib/ownWindow'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { isMac, shortcutLabel } from '../lib/platform'
 import { SEGMENT_ON } from '../lib/segmented'
@@ -105,8 +106,6 @@ export interface BrowserPaneProps {
    * three of the four.
    */
   onBounds: (hole: PageHole) => void
-  /** The window the pane is drawn in: Floti's, or a panel's own. Its page is measured there. */
-  view?: Window & typeof globalThis
   /**
    * Send the page somewhere. When it returns a promise, the bar keeps what was
    * entered until it settles - the moment main's answer, with the address being
@@ -242,9 +241,9 @@ export function BrowserPane({
   still,
   canShare,
   onShareTargets,
-  onShare,
-  view = window
+  onShare
 }: BrowserPaneProps): JSX.Element {
+  const view = useOwnWindow()
   const holeRef = useRef<HTMLDivElement>(null)
   const addressRef = useRef<HTMLInputElement>(null)
   const findRef = useRef<HTMLInputElement>(null)
@@ -460,7 +459,7 @@ export function BrowserPane({
     const hole = holeRef.current
     if (hole === null) return
     const box = hole.getBoundingClientRect()
-    onBounds({ x: box.x, y: box.y, width: box.width, height: box.height, radius: parseFloat(getComputedStyle(hole).borderRadius) || 0 })
+    onBounds({ x: box.x, y: box.y, width: box.width, height: box.height, radius: parseFloat(windowOf(hole).getComputedStyle(hole).borderRadius) || 0 })
   }, [onBounds])
 
   useLayoutEffect(() => {
@@ -471,13 +470,12 @@ export function BrowserPane({
     observer.observe(hole)
     view.addEventListener('resize', report)
     view.addEventListener('scroll', report, true)
-    // Said in Floti's window alone, for a corner that changed as well.
-    window.addEventListener(PANES_MOVED_EVENT, report)
+    view.addEventListener(PANES_MOVED_EVENT, report)
     return () => {
       observer.disconnect()
       view.removeEventListener('resize', report)
       view.removeEventListener('scroll', report, true)
-      window.removeEventListener(PANES_MOVED_EVENT, report)
+      view.removeEventListener(PANES_MOVED_EVENT, report)
     }
   }, [report, view])
 
@@ -798,7 +796,6 @@ export function BrowserPane({
             <BrowserSuggestionsLayer
               layer={layer}
               handleRef={suggestionsLayer}
-              view={view}
               id={listId}
               rows={rows}
               highlighted={highlight.index}

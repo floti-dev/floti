@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type JSX, type RefObject } from 'react'
 import type { BrowserSuggestion } from '@floti/core/types'
 import type { LayerRect, LayerSuggestions, MenuLayerPort, SuggestionsLayerHandle } from '../lib/menuLayer'
+import { useOwnWindow } from '../lib/ownWindow'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { BrowserSuggestions } from './BrowserSuggestions'
 import { useClosedByOverlay } from './Menu'
@@ -17,8 +18,6 @@ export interface BrowserSuggestionsLayerProps {
   onClosed: () => void
   /** Where the bar finds the open list, to say it lost the keyboard (`blurred`). */
   handleRef: RefObject<SuggestionsLayerHandle | null>
-  /** The window the bar is drawn in. */
-  view?: Window & typeof globalThis
 }
 
 /**
@@ -45,9 +44,9 @@ export function BrowserSuggestionsLayer({
   onPick,
   onHover,
   onClosed,
-  handleRef,
-  view = window
+  handleRef
 }: BrowserSuggestionsLayerProps): JSX.Element {
+  const view = useOwnWindow()
   const listRef = useRef<HTMLDivElement>(null)
   // What the layer's callbacks and the sends read, as of this render. First
   // of the layout effects, so the ones below see it.
@@ -106,12 +105,12 @@ export function BrowserSuggestionsLayer({
     }
     send()
     view.addEventListener('resize', send)
-    window.addEventListener(PANES_MOVED_EVENT, send)
+    view.addEventListener(PANES_MOVED_EVENT, send)
     const observer = typeof view.ResizeObserver === 'undefined' ? null : new view.ResizeObserver(send)
     observer?.observe(node)
     return () => {
       view.removeEventListener('resize', send)
-      window.removeEventListener(PANES_MOVED_EVENT, send)
+      view.removeEventListener(PANES_MOVED_EVENT, send)
       observer?.disconnect()
     }
   }, [shown, handleRef, view])

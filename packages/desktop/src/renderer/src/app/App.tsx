@@ -153,6 +153,7 @@ import {
   hasPrimaryModifier,
   hostOs,
   isMac,
+  isHTMLElement,
   overlayMounted,
   overlayOpen,
   PlusIcon,
@@ -1777,7 +1778,7 @@ export function App(): JSX.Element {
   const openHistory = useCallback(() => {
     setHistorySeed("");
     historyReturn.current =
-      document.activeElement instanceof HTMLElement
+      isHTMLElement(document.activeElement)
         ? document.activeElement
         : null;
     setHistoryError(null);
@@ -3691,7 +3692,7 @@ export function App(): JSX.Element {
       return;
     }
     historyReturn.current =
-      document.activeElement instanceof HTMLElement
+      isHTMLElement(document.activeElement)
         ? document.activeElement
         : null;
     setHistoryError(null);

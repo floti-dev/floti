@@ -741,8 +741,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
     (`app/panels/panelBody.tsx`). That element is what moves, between places in a
     window and between windows, so a draft, a terminal and a scroll go with it. A
     frame loads its page again in another window, as Chromium does with any.
-  - What observes, listens or measures takes the window from `usePanelWindow`, and
-    is made again as it changes. A terminal is opened again in its new document
+  - A component's window is said by a context (`ui/src/lib/ownWindow.ts`). What
+    observes, listens, measures or draws outside its own element takes it from
+    `useOwnWindow`, or an element's from `windowOf`, and is made again as it
+    changes: a menu or a dialog opens in the window of what opened it, and covers
+    the web pages of that window only. A terminal is opened again in its new document
     (`followTerminals`), which `patches/` makes xterm follow.
   - Main holds a window that somebody closes until its panel is out, for two
     seconds. The page navigating or crashing ends them all.

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { isSplit, type PaneEdge, type PaneNode, type PaneRect } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { floatAt, type Floating } from '../lib/floating'
+import { useOwnWindow } from '../lib/ownWindow'
 import {
   dragShares,
   floatingAt,
@@ -108,6 +109,11 @@ function dividerName(root: PaneNode, { path, index }: SashRef, names: ReadonlyMa
   return sides.includes('') ? undefined : `Between ${sides.join(' and ')}`
 }
 
+/** What a drag sets on the page while it runs; an empty string puts it back. */
+function whileDragged({ body }: Document, set: { userSelect?: string; cursor?: string }): void {
+  Object.assign(body.style, set)
+}
+
 function apply(element: HTMLElement | undefined, box: Box): void {
   if (element === undefined) return
   const { style } = element
@@ -157,6 +163,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
   const drag = useRef<Drag | null>(null)
   const lift = useRef<Lift | null>(null)
   const covers = useRef(new Map<number, Floating>())
+  const view = useOwnWindow()
   const resizing = useRef(onResizing)
   useLayoutEffect(() => {
     resizing.current = onResizing
@@ -167,10 +174,9 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
     if (drag.current === null && lift.current === null) return
     drag.current = null
     lift.current = null
-    document.body.style.userSelect = ''
-    document.body.style.cursor = ''
+    whileDragged(view.document, { userSelect: '', cursor: '' })
     resizing.current?.(false)
-  }, [])
+  }, [view])
 
   /*
    * The tree on screen, by what it is rather than by identity. The layout is
@@ -212,7 +218,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
         height: rect.height + 2 * FLOAT_REACH_PX
       }
       const cover = covers.current.get(id)
-      if (cover === undefined) covers.current.set(id, floatAt(drawnAt, { level, page }))
+      if (cover === undefined) covers.current.set(id, floatAt(drawnAt, { level, page, view }))
       else cover.move(drawnAt, level)
     })
     for (const [id, cover] of covers.current) {
@@ -220,8 +226,8 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
       cover.remove()
       covers.current.delete(id)
     }
-    window.dispatchEvent(new Event(PANES_MOVED_EVENT))
-  }, [gap, floats])
+    view.dispatchEvent(new view.Event(PANES_MOVED_EVENT))
+  }, [gap, floats, view])
 
   useEffect(() => {
     const drawnOver = covers.current
@@ -249,10 +255,10 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
   useLayoutEffect(() => {
     const box = boxRef.current
     if (box === null) return undefined
-    const observer = new ResizeObserver(() => place())
+    const observer = new view.ResizeObserver(() => place())
     observer.observe(box)
     return () => observer.disconnect()
-  }, [place])
+  }, [place, view])
 
   const release = useCallback(() => {
     const divider = drag.current
@@ -293,7 +299,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
         if (lifted.now === null) {
           // Captured only now: the click of a press that stays is the header's own.
           paneElements.current.get(lifted.id)?.setPointerCapture(event.pointerId)
-          document.body.style.userSelect = 'none'
+          whileDragged(view.document, { userSelect: 'none' })
           resizing.current?.(true)
         }
         const room = { width: box.clientWidth, height: box.clientHeight }
@@ -308,15 +314,15 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
       drawn.current = withShares(drawn.current, current.sash.path, sizes)
       place()
     }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', release)
-    window.addEventListener('pointercancel', release)
+    view.addEventListener('pointermove', onMove)
+    view.addEventListener('pointerup', release)
+    view.addEventListener('pointercancel', release)
     return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', release)
-      window.removeEventListener('pointercancel', release)
+      view.removeEventListener('pointermove', onMove)
+      view.removeEventListener('pointerup', release)
+      view.removeEventListener('pointercancel', release)
     }
-  }, [place, release])
+  }, [place, release, view])
 
   const startDrag = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>, sash: SashRef) => {
@@ -338,12 +344,11 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
         mins: split.children.map((child) => minExtent(child, sash.axis, gap)),
         moved: null
       }
-      document.body.style.userSelect = 'none'
       // The pointer keeps the divider's cursor over whatever it crosses.
-      document.body.style.cursor = sash.axis === 'row' ? 'col-resize' : 'row-resize'
+      whileDragged(view.document, { userSelect: 'none', cursor: sash.axis === 'row' ? 'col-resize' : 'row-resize' })
       resizing.current?.(true)
     },
-    [gap]
+    [gap, view]
   )
 
   /** A press on a floating pane: on an edge it sizes it, on its handle it moves it, and anywhere else it is the pane's. */
@@ -356,11 +361,11 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
     } else {
       event.preventDefault()
       event.stopPropagation()
-      document.body.style.cursor = getComputedStyle(event.currentTarget).cursor
+      whileDragged(view.document, { cursor: view.getComputedStyle(event.currentTarget).cursor })
     }
     const start = floatingBox(at, { width: box.clientWidth, height: box.clientHeight })
     lift.current = { id, edges, from: { x: event.clientX, y: event.clientY }, start, now: null }
-  }, [])
+  }, [view])
 
   /** Double-click: the split's room shared evenly, as VS Code's divider does. */
   const even = useCallback(

@@ -31,14 +31,19 @@ const frames = new Map<string, Kept>()
 const listeners = new Set<() => void>()
 
 /**
- * An address outside, from a link or a script, is refused by the window's own
- * policy, which leaves the frame empty. The refusal is told on the window's
- * document, and the empty frame then loads.
+ * An address outside, from a link or a script, is refused by the policy of the
+ * window the frame is in, which leaves the frame empty. The refusal is told on
+ * that window's document, and the empty frame then loads.
  */
-let refusedAt = -LEFT_MS
-let hearing = false
-function onRefused(event: SecurityPolicyViolationEvent): void {
-  if (event.effectiveDirective === 'frame-src') refusedAt = event.timeStamp
+const refusedAt = new WeakMap<Document, number>()
+
+/** Hears of refusals in the window an artifact shows in, which can change with its panel. */
+export function hearRefusals(within: Document): void {
+  if (refusedAt.has(within)) return
+  refusedAt.set(within, -LEFT_MS)
+  within.addEventListener('securitypolicyviolation', (event) => {
+    if (event.effectiveDirective === 'frame-src') refusedAt.set(within, performance.now())
+  })
 }
 
 function set(kept: Kept, change: Partial<ArtifactFrameState>): void {
@@ -46,10 +51,8 @@ function set(kept: Kept, change: Partial<ArtifactFrameState>): void {
   for (const listener of listeners) listener()
 }
 
-function make(key: string, url: string): Kept {
-  if (!hearing) document.addEventListener('securitypolicyviolation', onRefused)
-  hearing = true
-  const element = document.createElement('iframe')
+function make(key: string, url: string, within: Document): Kept {
+  const element = within.createElement('iframe')
   // The page is an agent's work and is not trusted: scripts, on an origin of
   // its own, and nothing else.
   element.setAttribute('sandbox', 'allow-scripts')
@@ -58,8 +61,8 @@ function make(key: string, url: string): Kept {
   element.className = `absolute inset-0 size-full border-0 ${PAGE_GROUND}`
   element.src = url
   const kept: Kept = { element, state: { url, loads: 0, left: false } }
-  element.addEventListener('load', (event) => {
-    if (event.timeStamp - refusedAt < LEFT_MS) {
+  element.addEventListener('load', () => {
+    if (performance.now() - (refusedAt.get(element.ownerDocument) ?? -LEFT_MS) < LEFT_MS) {
       element.remove()
       set(kept, { left: true })
     } else set(kept, { loads: kept.state.loads + 1 })
@@ -72,7 +75,7 @@ export function attachArtifactFrame(key: string, url: string, title: string, slo
   let kept = frames.get(key)
   if (kept === undefined || kept.state.url !== url) {
     kept?.element.remove()
-    kept = make(key, url)
+    kept = make(key, url, slot.ownerDocument)
     frames.set(key, kept)
     for (const listener of listeners) listener()
   }

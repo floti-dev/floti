@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { StrictMode, useEffect, useState, type JSX } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useOwnWindow, type OwnWindow } from '@floti/ui'
 import { bridge } from '../bridge.testkit'
-import { createPanelBodies, PanelBody, PanelSlot, usePanelWindow, type DrawnWindow } from './panelBody'
+import { createPanelBodies, PanelBody, PanelSlot } from './panelBody'
 import { installPanelWindowCommand, type PanelWindowCommand } from './panelWindowCommand'
 
 vi.mock('../bridge', () => import('../bridge.testkit'))
@@ -11,7 +12,7 @@ const made = vi.fn()
 
 function Notes(): JSX.Element {
   const [draft, setDraft] = useState('')
-  const view = usePanelWindow()
+  const view = useOwnWindow()
   useEffect(() => made(), [])
   return (
     <div data-testid="scroller">
@@ -40,7 +41,7 @@ function Area({ bodies, column = 1, isDrawn = true, onPress }: { bodies: ReturnT
 }
 
 /** The window that main would make: another document, whose styles have loaded. */
-let child: DrawnWindow
+let child: OwnWindow
 let bodies: ReturnType<typeof createPanelBodies>
 let uninstall: () => void
 
@@ -48,7 +49,7 @@ beforeEach(() => {
   made.mockClear()
   bridge.reset()
   bridge.answer('panelWindow:open', () => 'floti-panel-1')
-  child = document.body.appendChild(document.createElement('iframe')).contentWindow as DrawnWindow
+  child = document.body.appendChild(document.createElement('iframe')).contentWindow as OwnWindow
   vi.spyOn(window, 'open').mockReturnValue(child)
   bodies = createPanelBodies()
   uninstall = installPanelWindowCommand(bodies)

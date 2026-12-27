@@ -1,6 +1,6 @@
 import type { IDisposable, Terminal } from '@xterm/xterm'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { hasPrimaryModifier } from '@floti/ui'
+import { hasPrimaryModifier, windowOf } from '@floti/ui'
 import './terminalLinks.css'
 
 /**
@@ -36,7 +36,7 @@ import './terminalLinks.css'
  * still goes to the program, which handles its own.
  */
 export function attachLinks(term: Terminal, container: HTMLElement, open: (url: string) => void): IDisposable {
-  trackLinkChord()
+  followLinkChord(container)
 
   let hovered: string | null = null
   const hover = (_event: MouseEvent, uri: string): void => {
@@ -128,37 +128,40 @@ function isLinkChord(event: MouseEvent): boolean {
 }
 
 /**
- * Set on the root while the chord is held, so the pointer over a link appears
+ * Set on the body of a window while the chord is held, so the pointer over a link appears
  * only when a click would follow it (`terminalLinks.css`). Without the chord a
  * click on a link goes to the program, and a hand there would say otherwise.
  */
 export const LINK_CHORD_CLASS = 'floti-link-chord'
 
-let chordHeld: boolean | null = null
+/** The windows followed, each with whether the chord is held in it. */
+const chordHeld = new WeakMap<Window, boolean>()
 
 /**
- * Whether the chord is held, followed from every key and pointer movement in
- * the window, once for all terminals.
+ * Whether the chord is held in the window `container` is in, followed from every
+ * key and pointer movement there, once for all its terminals. Asked again when
+ * a terminal moves to another window.
  *
  * Keys alone would miss Ctrl pressed while the window was in the background,
  * and a release while it was; the pointer catches both the moment it moves
  * again, and losing the window drops the state rather than leaving it stuck.
  */
-function trackLinkChord(): void {
-  if (chordHeld !== null) return
-  chordHeld = false
+export function followLinkChord(container: HTMLElement): void {
+  const view = windowOf(container)
+  if (chordHeld.has(view)) return
+  chordHeld.set(view, false)
   const set = (held: boolean): void => {
-    if (held === chordHeld) return
-    chordHeld = held
-    document.documentElement.classList.toggle(LINK_CHORD_CLASS, held)
+    if (held === chordHeld.get(view)) return
+    chordHeld.set(view, held)
+    view.document.body.classList.toggle(LINK_CHORD_CLASS, held)
   }
   const follow = (event: MouseEvent | KeyboardEvent): void => {
     set(isChordHeld(event))
   }
-  window.addEventListener('keydown', follow, { capture: true })
-  window.addEventListener('keyup', follow, { capture: true })
-  window.addEventListener('mousemove', follow, { capture: true, passive: true })
-  window.addEventListener('blur', () => {
+  view.addEventListener('keydown', follow, { capture: true })
+  view.addEventListener('keyup', follow, { capture: true })
+  view.addEventListener('mousemove', follow, { capture: true, passive: true })
+  view.addEventListener('blur', () => {
     set(false)
   })
 }

@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent, type JSX } from 'react'
 import type { PaneEdge } from '@floti/core/types'
 import { cn } from '../../lib/cn'
+import { isNode } from '../../lib/ownWindow'
 import { PANE_MIN_HEIGHT, PANE_MIN_WIDTH } from '../../lib/paneGeometry'
 import { SplitIcon } from '../icons'
 import type { Landing } from './types'
@@ -80,7 +81,7 @@ export function DropTarget({ active, does, empty = false, allows = () => true, o
       }}
       onDragLeave={(event) => {
         const { relatedTarget } = event
-        if (!(relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget))) setLanding(null)
+        if (!(isNode(relatedTarget) && event.currentTarget.contains(relatedTarget))) setLanding(null)
       }}
       onDrop={(event) => {
         if (!carriesPanel(event)) return

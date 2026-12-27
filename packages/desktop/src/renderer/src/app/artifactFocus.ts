@@ -1,3 +1,5 @@
+import { isHTMLElement, type OwnWindow } from '@floti/ui'
+
 /**
  * A page's script may call `focus()` with nobody having touched the page, and
  * the keys somebody is typing elsewhere would go to it. So an artifact's frame
@@ -13,6 +15,8 @@ const PRESS_MS = 1000
 const GESTURE_MS = 5000
 
 export interface FocusGuard {
+  /** The window the artifact shows in. */
+  view: OwnWindow
   /** Whether an element is the frame of the artifact guarded. */
   isFrame: (element: Element | null) => boolean
   /** How many ms ago somebody pressed a button in the window, its frames included; null when nobody has. */
@@ -20,7 +24,8 @@ export interface FocusGuard {
 }
 
 /** Follows the focus until the function returned is called. */
-export function guardFocus({ isFrame, pressedAgo }: FocusGuard): () => void {
+export function guardFocus({ view, isFrame, pressedAgo }: FocusGuard): () => void {
+  const { document } = view
   let last: HTMLElement | null = null
   /** A person gave the frame the focus it has. */
   let given = false
@@ -36,13 +41,13 @@ export function guardFocus({ isFrame, pressedAgo }: FocusGuard): () => void {
     const ago = await pressedAgo()
     if (ago !== null && ago < PRESS_MS && ago < now - ownPress) return true
     // A touch is no press to main, but a gesture that was in no part of the window's own.
-    return navigator.userActivation?.isActive === true && now - ownGesture > GESTURE_MS && !(last instanceof HTMLIFrameElement)
+    return view.navigator.userActivation?.isActive === true && now - ownGesture > GESTURE_MS && last?.localName !== 'iframe'
   }
 
   const look = async (): Promise<void> => {
     const at = document.activeElement
     if (!isFrame(at)) {
-      last = at instanceof HTMLElement && at !== document.body ? at : null
+      last = isHTMLElement(at) && at !== document.body ? at : null
       given = false
       return
     }
@@ -83,19 +88,19 @@ export function guardFocus({ isFrame, pressedAgo }: FocusGuard): () => void {
   }
   void look()
   document.addEventListener('focusin', onFocus)
-  window.addEventListener('blur', onLook)
-  window.addEventListener('pointerdown', onPress, true)
-  window.addEventListener('keydown', onGesture, true)
-  window.addEventListener('keydown', onKey)
-  window.addEventListener('keyup', onKeyUp, true)
+  view.addEventListener('blur', onLook)
+  view.addEventListener('pointerdown', onPress, true)
+  view.addEventListener('keydown', onGesture, true)
+  view.addEventListener('keydown', onKey)
+  view.addEventListener('keyup', onKeyUp, true)
   const timer = setInterval(onLook, LOOK_EVERY_MS)
   return () => {
     document.removeEventListener('focusin', onFocus)
-    window.removeEventListener('blur', onLook)
-    window.removeEventListener('pointerdown', onPress, true)
-    window.removeEventListener('keydown', onGesture, true)
-    window.removeEventListener('keydown', onKey)
-    window.removeEventListener('keyup', onKeyUp, true)
+    view.removeEventListener('blur', onLook)
+    view.removeEventListener('pointerdown', onPress, true)
+    view.removeEventListener('keydown', onGesture, true)
+    view.removeEventListener('keydown', onKey)
+    view.removeEventListener('keyup', onKeyUp, true)
     clearInterval(timer)
   }
 }

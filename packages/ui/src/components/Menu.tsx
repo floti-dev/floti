@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../lib/cn'
 import { overlayOpen, subscribeOverlay } from '../lib/overlay'
+import { isHTMLElement, isNode, useOwnWindow, windowOf } from '../lib/ownWindow'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { placePopup, usePopup, type PopupAnchor } from '../lib/popup'
 import { CheckIcon } from './icons'
@@ -35,7 +36,7 @@ import type {
  * menu - drawn hidden, once, with the same recipe - and the layer draws it in
  * exactly that rectangle. It is no overlay then, so nothing stands down.
  *
- * Portalled to `document.body` and positioned in the viewport, because the
+ * Portalled to the body of the window it stands in and positioned in its viewport, because the
  * sidebar and the rail both clip their contents and a list cut off at the
  * sidebar's edge is the failure this is here to avoid.
  */
@@ -126,6 +127,7 @@ function PopupMenu({
   onSelect,
   onDismiss
 }: MenuProps): JSX.Element {
+  const view = useOwnWindow()
   const menuRef = useRef<HTMLDivElement>(null)
   const place = usePopup({ ref: menuRef, at, anchorRef, onDismiss })
   useFocusReturns()
@@ -152,7 +154,7 @@ function PopupMenu({
       }}
       className={cn('fixed z-50', POPUP_LIMITS, MENU_FRAME)}
     />,
-    document.body
+    view.document.body
   )
 }
 
@@ -164,17 +166,18 @@ function PopupMenu({
  * opened over it keeps the focus it took.
  */
 function useFocusReturns(unlessMoved = false): void {
+  const { document: within } = useOwnWindow()
   useEffect(() => {
-    const before = document.activeElement
+    const before = within.activeElement
     return () => {
-      if (!(before instanceof HTMLElement) || !before.isConnected) return
-      const now = document.activeElement
+      if (!isHTMLElement(before) || !before.isConnected) return
+      const now = within.activeElement
       const modal = now?.closest('[aria-modal="true"]')
       if (modal != null && !modal.contains(before)) return
-      if (unlessMoved && now !== null && now !== document.body && now !== before) return
+      if (unlessMoved && now !== null && now !== within.body && now !== before) return
       before.focus({ preventScroll: true })
     }
-  }, [unlessMoved])
+  }, [unlessMoved, within])
 }
 
 /**
@@ -183,17 +186,18 @@ function useFocusReturns(unlessMoved = false): void {
  * layer shows would sit on top of it.
  */
 export function useClosedByOverlay(close: () => void): void {
+  const view = useOwnWindow()
   const latest = useRef(close)
   useLayoutEffect(() => {
     latest.current = close
   })
   useEffect(() => {
     const check = (): void => {
-      if (overlayOpen()) latest.current()
+      if (overlayOpen(view)) latest.current()
     }
     check()
     return subscribeOverlay(check)
-  }, [])
+  }, [view])
 }
 
 /** The rows the layer can draw: everything but the icons. */
@@ -235,6 +239,7 @@ function LayeredMenu({
   onSelect,
   onDismiss
 }: MenuProps & { layer: MenuLayerPort }): JSX.Element {
+  const view = useOwnWindow()
   const measureRef = useRef<HTMLDivElement>(null)
   const handle = useRef<MenuLayerHandle | null>(null)
   const menu: LayerMenu = { kind: 'menu', label, role, stayOpen, entries: layerEntries(entries) }
@@ -263,7 +268,8 @@ function LayeredMenu({
     const node = measureRef.current
     if (node === null) return null
     const { width, height } = node.getBoundingClientRect()
-    const place = placePopup(latest.current.at, { width, height }, { width: window.innerWidth, height: window.innerHeight })
+    const { innerWidth, innerHeight } = windowOf(node)
+    const place = placePopup(latest.current.at, { width, height }, { width: innerWidth, height: innerHeight })
     return { x: place.left, y: place.top, width, height }
   }
 
@@ -317,16 +323,16 @@ function LayeredMenu({
       handle.current.update(latest.current.menu, rect)
     }
     send()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(send)
+    if (typeof view.ResizeObserver === 'undefined') return
+    const observer = new view.ResizeObserver(send)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [content, at])
+  }, [content, at, view])
 
   useEffect(() => {
     const away = (): void => latest.current.onDismiss()
     const onAnchor = (event: Event): boolean =>
-      event.target instanceof Node && anchorRef?.current?.contains(event.target) === true
+      isNode(event.target) && anchorRef?.current?.contains(event.target) === true
     const down = (event: PointerEvent): void => {
       const { awaiting } = press.current
       const anchor = onAnchor(event)
@@ -345,19 +351,19 @@ function LayeredMenu({
     const key = (): void => {
       if (press.current.awaiting) latest.current.onDismiss()
     }
-    window.addEventListener('resize', away)
-    window.addEventListener(PANES_MOVED_EVENT, away)
-    document.addEventListener('pointerdown', down, true)
-    document.addEventListener('pointerup', up, true)
-    document.addEventListener('keydown', key, true)
+    view.addEventListener('resize', away)
+    view.addEventListener(PANES_MOVED_EVENT, away)
+    view.document.addEventListener('pointerdown', down, true)
+    view.document.addEventListener('pointerup', up, true)
+    view.document.addEventListener('keydown', key, true)
     return () => {
-      window.removeEventListener('resize', away)
-      window.removeEventListener(PANES_MOVED_EVENT, away)
-      document.removeEventListener('pointerdown', down, true)
-      document.removeEventListener('pointerup', up, true)
-      document.removeEventListener('keydown', key, true)
+      view.removeEventListener('resize', away)
+      view.removeEventListener(PANES_MOVED_EVENT, away)
+      view.document.removeEventListener('pointerdown', down, true)
+      view.document.removeEventListener('pointerup', up, true)
+      view.document.removeEventListener('keydown', key, true)
     }
-  }, [anchorRef])
+  }, [anchorRef, view])
 
   return createPortal(
     <div aria-hidden inert data-menu-measure={label} className="pointer-events-none fixed top-0 left-0 invisible">
@@ -374,7 +380,7 @@ function LayeredMenu({
         className={cn(POPUP_LIMITS, MENU_FRAME)}
       />
     </div>,
-    document.body
+    view.document.body
   )
 }
 

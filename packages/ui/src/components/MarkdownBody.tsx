@@ -94,7 +94,7 @@ export function MarkdownBody({
     const needle = highlight.trim().toLowerCase()
     if (needle.length < 2) return
 
-    const walker = window.document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     const targets: Text[] = []
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const value = node.nodeValue ?? ''
@@ -105,13 +105,13 @@ export function MarkdownBody({
     let first: HTMLElement | null = null
     for (const node of targets) {
       const value = node.nodeValue ?? ''
-      const fragment = window.document.createDocumentFragment()
+      const fragment = root.ownerDocument.createDocumentFragment()
       let at = 0
       for (;;) {
         const found = value.toLowerCase().indexOf(needle, at)
         if (found < 0) break
         if (found > at) fragment.append(value.slice(at, found))
-        const mark = window.document.createElement('mark')
+        const mark = root.ownerDocument.createElement('mark')
         mark.className = 'md-hit'
         mark.textContent = value.slice(found, found + needle.length)
         fragment.append(mark)

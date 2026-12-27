@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { isNode, useOwnWindow } from '../lib/ownWindow'
 import { placePopup } from '../lib/popup'
 
 /** How long the pointer rests before it is told. */
@@ -16,6 +17,7 @@ export const TOOLTIP_DELAY_MS = 500
  * browser's bar keep `title`.
  */
 export function Tooltip({ says, children }: { says: ReactNode; children: ReactNode }): JSX.Element {
+  const view = useOwnWindow()
   const id = useId()
   const anchor = useRef<HTMLSpanElement>(null)
   const tip = useRef<HTMLDivElement>(null)
@@ -35,11 +37,11 @@ export function Tooltip({ says, children }: { says: ReactNode; children: ReactNo
     if (!open || !control || !tip.current) return
     const { width, height } = tip.current.getBoundingClientRect()
     setPlace(
-      placePopup({ below: control.getBoundingClientRect() }, { width, height }, { width: window.innerWidth, height: window.innerHeight })
+      placePopup({ below: control.getBoundingClientRect() }, { width, height }, { width: view.innerWidth, height: view.innerHeight })
     )
     control.setAttribute('aria-describedby', id)
     return () => control.removeAttribute('aria-describedby')
-  }, [open, id])
+  }, [open, id, view])
 
   return (
     <span
@@ -53,7 +55,7 @@ export function Tooltip({ says, children }: { says: ReactNode; children: ReactNo
       onPointerOut={(event) => {
         // Between two parts of the same control is not off it.
         const to = event.relatedTarget
-        if (!(to instanceof Node && event.currentTarget.contains(to))) close()
+        if (!(isNode(to) && event.currentTarget.contains(to))) close()
       }}
       onPointerDown={close}
       onFocus={(event) => {
@@ -74,7 +76,7 @@ export function Tooltip({ says, children }: { says: ReactNode; children: ReactNo
           >
             {says}
           </div>,
-          document.body
+          view.document.body
         )}
     </span>
   )

@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { overlayMounted } from './overlay'
+import { isNode, useOwnWindow } from './ownWindow'
 
 /** Where a popup opens: at a point (a right-click), or under a control. */
 export type PopupAnchor = { x: number; y: number } | { below: DOMRect }
@@ -42,7 +43,7 @@ export function placePopup(
 
 /**
  * What every popup does that is not about its contents: it counts as an
- * overlay, it is placed once its size is known, and it goes away when the
+ * overlay in the window it stands in, it is placed once its size is known, and it goes away when the
  * window stops being the thing it was placed against.
  *
  * **An overlay while it is mounted.** A browser page is a native view that paints
@@ -76,46 +77,47 @@ export function usePopup({
   holdOpen?: boolean
   onDismiss: () => void
 }): { left: number; top: number } | null {
+  const view = useOwnWindow()
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
 
-  useEffect(() => overlayMounted(), [])
+  useEffect(() => overlayMounted(view), [view])
 
   useLayoutEffect(() => {
     const popup = ref.current
     if (popup === null) return
     const placeNow = (): void => {
       const { width, height } = popup.getBoundingClientRect()
-      const next = placePopup(at, { width, height }, { width: window.innerWidth, height: window.innerHeight })
+      const next = placePopup(at, { width, height }, { width: view.innerWidth, height: view.innerHeight })
       setPlace((last) => (last !== null && last.left === next.left && last.top === next.top ? last : next))
     }
     placeNow()
     // A popup that grows or shrinks once placed, as a list does when its
     // rows arrive, is placed again, so it stays inside the window.
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(placeNow)
+    if (typeof view.ResizeObserver === 'undefined') return
+    const observer = new view.ResizeObserver(placeNow)
     observer.observe(popup)
     return () => observer.disconnect()
-  }, [ref, at])
+  }, [ref, at, view])
 
   useEffect(() => {
     const outside = (event: PointerEvent): void => {
       if (holdOpen) return
-      if (event.target instanceof Node) {
+      if (isNode(event.target)) {
         if (ref.current?.contains(event.target)) return
         if (anchorRef?.current?.contains(event.target)) return
       }
       onDismiss()
     }
     const away = (): void => onDismiss()
-    document.addEventListener('pointerdown', outside, true)
-    window.addEventListener('blur', away)
-    window.addEventListener('resize', away)
+    view.document.addEventListener('pointerdown', outside, true)
+    view.addEventListener('blur', away)
+    view.addEventListener('resize', away)
     return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      window.removeEventListener('blur', away)
-      window.removeEventListener('resize', away)
+      view.document.removeEventListener('pointerdown', outside, true)
+      view.removeEventListener('blur', away)
+      view.removeEventListener('resize', away)
     }
-  }, [ref, anchorRef, holdOpen, onDismiss])
+  }, [ref, anchorRef, holdOpen, onDismiss, view])
 
   return place
 }

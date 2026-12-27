@@ -1,6 +1,7 @@
 import { useState, type JSX, type ReactNode } from 'react'
 import type { LaunchAgents } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { useOwnWindow } from '../lib/ownWindow'
 import { ROW_SELECTED } from '../lib/rows'
 import { EmptyState } from './EmptyState'
 import { AgentCardIcon, PlusIcon } from './icons'
@@ -162,6 +163,7 @@ export interface NewAgentButtonProps {
 
 /** The + in the Agents header (the design's A11): a blank agent, or a copy of any agent. */
 export function NewAgentButton({ agents, disabled, onBlank, onCopy }: NewAgentButtonProps): JSX.Element {
+  const view = useOwnWindow()
   const [at, setAt] = useState<DOMRect | null>(null)
   const entries: MenuEntry[] = [
     { kind: 'item', id: 'blank', label: 'Blank role' },
@@ -178,7 +180,7 @@ export function NewAgentButton({ agents, disabled, onBlank, onCopy }: NewAgentBu
         label="New role"
         data-new-agent
         disabled={disabled}
-        onClick={() => setAt((open) => (open === null ? (document.activeElement?.getBoundingClientRect() ?? null) : null))}
+        onClick={() => setAt((open) => (open === null ? (view.document.activeElement?.getBoundingClientRect() ?? null) : null))}
       >
         <PlusIcon width={13} height={13} />
       </SidebarAction>

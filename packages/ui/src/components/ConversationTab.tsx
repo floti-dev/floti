@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchiveMessage, ArchivedConversation, HistoryCommand, HistoryPrompt, HistorySession } from '@floti/core'
 import { HISTORY_NAME_MAX } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { isHTMLElement } from '../lib/ownWindow'
 import { showInFileManager } from '../lib/platform'
 import { clock, commandWord, endedWord, historyMoment, marks, paletteName, queryWords } from '../lib/historyPalette'
 import { formatMoment } from '../lib/time'
@@ -146,7 +147,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
   useEffect(() => {
     if (target === undefined) return
     const node = column.current?.querySelector(`[data-message="${CSS.escape(target)}"]`)
-    if (node instanceof HTMLElement) node.scrollIntoView?.({ block: 'center' })
+    if (isHTMLElement(node)) node.scrollIntoView?.({ block: 'center' })
   }, [target, turns])
 
   const step = (by: number): void => {
