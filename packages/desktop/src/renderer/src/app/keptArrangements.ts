@@ -2,7 +2,6 @@ import {
   arrangementsFromTabs,
   fromSavedArrangement,
   isPersistable,
-  OPEN_BEFORE_OWNER,
   panelsOf,
   toSavedArrangement,
   type Arrangement,
@@ -25,6 +24,11 @@ const nameOf = (host: string, owner: string): string => JSON.stringify([host, ow
 
 /** What a session's arrangement is kept by. */
 export const ownerName = (id: number, conversation: string | null | undefined): string => conversation ?? `row-${String(id)}`
+
+const GROUP = 'group:'
+/** What a group's arrangement is kept by, and the group an owner is, or null for any other. */
+export const groupOwner = (group: string): string => `${GROUP}${group}`
+export const groupOfOwner = (owner: string): string | null => (owner.startsWith(GROUP) ? owner.slice(GROUP.length) : null)
 
 const warn = (error: unknown): void => console.warn(`arrangements: ${(error as Error).message}`)
 
@@ -105,7 +109,7 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       const held = [...window.all].sort(([a], [b]) => Number(a === window.shown) - Number(b === window.shown))
       for (const [key, one] of held) {
         const { host, arrangement } = one
-        const owner = one.session === null ? OPEN_BEFORE_OWNER : ownerOf(one)
+        const owner = ownerOf(one)
         const before = ownerAt.get(key)
         if (before !== undefined && before !== owner) rename(host, before, owner)
         ownerAt.set(key, owner)

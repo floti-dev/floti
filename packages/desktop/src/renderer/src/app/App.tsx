@@ -69,7 +69,10 @@ import {
   pendingSessions,
   type FamilyRow,
   type PanelRef,
+  type PaneEdge,
   type SessionRef,
+  panelsOf,
+  placePanel,
   focusedPanel,
   drawnPanels,
   focusPanel,
@@ -158,8 +161,15 @@ import {
   SaveAsTemplateDialog,
   HistoryPalette,
   SessionsPane,
+  DropTarget,
+  EmptyState,
+  GroupBar,
+  GroupList,
+  KeepGroupBar,
   SessionList,
+  SplitIcon,
   SessionTree,
+  matchingGroups,
   matchingSessions,
   sessionTreeHostProps,
   SettingsPane,
@@ -390,6 +400,7 @@ import {
   isHeld,
   openFromPage,
   openPage,
+  sessionsOf,
   type PageRef,
 } from "./arrangements";
 import { useArrangements } from "./useArrangements";
@@ -400,7 +411,13 @@ import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
 import { SessionCapsules } from "./panels/SessionCapsules";
 import { requestOn, useHostAnswers } from "./panels/useAnswers";
-import { sidebarSessions, type HostSessions } from "./sidebar/sessionRows";
+import {
+  sidebarGroups,
+  sidebarSessions,
+  type HostSessions,
+} from "./sidebar/sessionRows";
+import { rootOfFile, type HostFacts } from "./groups/listed";
+import { useGroupLists, useGroups } from "./groups/useGroups";
 import { useFailedCommands } from "./panels/useFailedCommands";
 import { sessionSubject, type SessionNow } from "./panels/sessionSubject";
 import { useHeldFrames } from "./useHeldFrames";
@@ -1330,6 +1347,11 @@ export function App(): JSX.Element {
     ],
   );
 
+  /** This PC and the other computers that are connected. */
+  const startableHosts = useMemo(
+    () => [LOCAL_HOST_KEY, ...connectedHostIds],
+    [connectedHostIds],
+  );
   /** The arrangements of this window, what is on show and the page over it (`useArrangements`). */
   const { ownerOf, sessionOf, earlier } = useSessionOwners({
     sessions,
@@ -1339,7 +1361,14 @@ export function App(): JSX.Element {
     lost: restoreOffer,
     read: settingsLoaded && sessionsListed && restoreAnswered,
   });
-  const arrangements = useArrangements({ exists, ownerOf, sessionOf, earlier });
+  const groupLists = useGroupLists(startableHosts);
+  const arrangements = useArrangements({
+    exists,
+    hasGroup: groupLists.has,
+    ownerOf,
+    sessionOf,
+    earlier,
+  });
   const { onShow, held, live, page, change, commit, commitHeld } = arrangements;
 
   /**
@@ -1356,10 +1385,6 @@ export function App(): JSX.Element {
    * The agent CLIs each host the window can start on has installed, read
    * again when this PC's setup finds a change or a host connects.
    */
-  const startableHosts = useMemo(
-    () => [LOCAL_HOST_KEY, ...connectedHostIds],
-    [connectedHostIds],
-  );
   const installedOn = useLaunchBackends(
     startableHosts,
     JSON.stringify(setup.agents),
@@ -1932,18 +1957,22 @@ export function App(): JSX.Element {
   );
   // What a panel is saved by, once its host has listed the terminal it shows.
   useLearnStarts(held, commitHeld, plainTerminals);
+  const nextTerminalNumber = useCallback((): number => {
+    // Panels the last run left have numbers of its own.
+    const id = Math.max(
+      nextTerminalId.current,
+      ...terminalPanels(held).map((panel) => panel.id + 1),
+    );
+    nextTerminalId.current = id + 1;
+    return id;
+  }, [held]);
   const openTerminal = useCallback(
     (
       path: string,
       host: string = LOCAL_HOST_KEY,
       terminal?: Pick<PlainTerminal, "id" | "startedAtMs">,
     ) => {
-      // Tabs the last run left have ids of its own.
-      const id = Math.max(
-        nextTerminalId.current,
-        ...terminalPanels(held).map((tab) => tab.id + 1),
-      );
-      nextTerminalId.current = id + 1;
+      const id = nextTerminalNumber();
       const ref: PanelRef = {
         kind: "terminal",
         id,
@@ -1956,7 +1985,7 @@ export function App(): JSX.Element {
       };
       openPanelHere(ref, { host });
     },
-    [openPanelHere, held],
+    [openPanelHere, nextTerminalNumber],
   );
 
   /** What the last start from a project's row or page left: each start clears what the one before it did. */
@@ -4350,6 +4379,69 @@ export function App(): JSX.Element {
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
   };
+  /** What the window knows of a host, to say its groups' panels here. */
+  const terminalNumbers = useRef(new Map<string, number>());
+  const factsOf = useCallback(
+    (host: string): HostFacts => ({
+      host,
+      sessions: sessionsByHost.get(host) ?? [],
+      terminals: plainTerminals.get(host)?.open ?? [],
+      rootOf: (path) =>
+        rootOfFile(
+          path,
+          (host === LOCAL_HOST_KEY
+            ? discovery
+            : hostWork.byHost.get(host)?.discovery
+          )?.projects.map((project) => project.path) ?? [],
+        ),
+      terminalId: (terminal) => {
+        const key = `${host} ${String(terminal.id)} ${String(terminal.startedAtMs)}`;
+        const known = terminalNumbers.current.get(key);
+        if (known !== undefined) return known;
+        const id = nextTerminalNumber();
+        terminalNumbers.current.set(key, id);
+        return id;
+      },
+    }),
+    [sessionsByHost, plainTerminals, discovery, hostWork.byHost, nextTerminalNumber],
+  );
+  const groups = useGroups({
+    lists: groupLists,
+    factsOf,
+    arrangements,
+    onProblem: setMenuError,
+  });
+  const isChildSession = (ref: SessionRef): boolean =>
+    sessionAt(ref)?.record.parentId != null;
+  /** The session being dragged from the sidebar. */
+  const [carried, setCarried] = useState<{ host: string; id: string } | null>(
+    null,
+  );
+  /** The arrangement a group is being named for, by its key. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const carriedSession =
+    carried === null
+      ? undefined
+      : sessionsByHost
+          .get(carried.host)
+          ?.map(({ id }) => sessionRef(id, carried.host))
+          .find((ref) => paneId(ref) === carried.id);
+  /** Puts the dragged session beside a panel, where it has a place: on show are panels of its own computer, and it is not among them. */
+  const dropIn =
+    carriedSession === undefined ||
+    page !== null ||
+    arrangements.host !== hostOf(carriedSession) ||
+    hasPanel(onShow, paneId(carriedSession))
+      ? undefined
+      : (beside: string | null, edge: PaneEdge): void => {
+          commit((current) => placePanel(current, carriedSession, beside, edge));
+          if (
+            arrangements.group === null &&
+            groupLists.of.has(hostOf(carriedSession))
+          )
+            setNaming(arrangements.shown);
+        };
+
   /**
    * The sessions a host's part of the sidebar has: those that run, one that
    * exited while its panel is on screen, and one lost while there is something
@@ -4433,8 +4525,52 @@ export function App(): JSX.Element {
   const giveAnswer = useHostAnswers(
     sidebarPrompts.map(({ host, id, prompt }) => `${host} ${id} ${prompt.id}`).join("\n"),
   );
+  const canGroup =
+    arrangements.host !== null &&
+    arrangements.group === null &&
+    page === null &&
+    groupLists.of.has(arrangements.host);
+  const sessionsOnShow = sessionsOf(onShow, isChildSession);
+  const groupRows = sidebarGroups(
+    startableHosts.map((host) => ({
+      host,
+      computer: hasSeveralComputers
+        ? host === LOCAL_HOST_KEY
+          ? LOCAL_HOST_NAME
+          : hostName(host)
+        : null,
+      away: false,
+      groups: (groupLists.of.get(host) ?? []).map(({ id, name }) => ({
+        id,
+        name,
+        sessions: (groups.panelsIn(host, id) ?? [])
+          .filter(({ ref }) => ref.kind === "session")
+          .map(({ ref }) => paneId(ref)),
+      })),
+    })),
+    sidebarRows,
+    arrangements.host === null || arrangements.group === null || page !== null
+      ? null
+      : { host: arrangements.host, group: arrangements.group },
+  );
   const sessionList = (query: string): JSX.Element => (
+    <>
+    {groupRows.length > 0 && (
+      <GroupList
+        groups={matchingGroups(groupRows, query)}
+        onOpen={groups.show}
+        onAdd={
+          canGroup && sessionsOnShow.length > 0
+            ? () => setNaming(arrangements.shown)
+            : undefined
+        }
+      />
+    )}
     <SessionList
+      onDragging={(session) => {
+        onPanelDragging(session !== null);
+        setCarried(session);
+      }}
       sessions={matchingSessions(sidebarRows, query)}
       onOpen={treeHostActions.onOpenSession}
       onAnswer={(host, id, answer) => {
@@ -4447,6 +4583,7 @@ export function App(): JSX.Element {
       onHistory={openHistory}
       noticeActions={noticeActions}
     />
+    </>
   );
 
   /** A file's place in its project and how it stands against the last commit, over its view. */
@@ -5718,8 +5855,8 @@ change(closePage)
           isBad: (id) => badAgentTabs.has(id),
           isUnsaved: (id) => docDirty.has(id),
         });
-  /** The page over the arrangement, or the arrangement. */
-  const panels =
+  /** The page over the arrangement, or the panels of the arrangement. */
+  const pageOrPanels =
     page !== null && pageHeader !== null ? (
       <section
         data-page={paneId(page)}
@@ -5731,6 +5868,16 @@ change(closePage)
           <div className="absolute inset-0">{renderPage(page, false)}</div>
         </div>
       </section>
+    ) : arrangements.group !== null && panelsOf(onShow).length === 0 ? (
+      <>
+        <EmptyState icon={<SplitIcon width={18} height={18} />} title="No panels" />
+        <DropTarget
+          active={dropIn !== undefined}
+          does="open"
+          empty
+          onDrop={() => dropIn?.(null, "right")}
+        />
+      </>
     ) : (
       <PanelArea
         key="panels"
@@ -5756,7 +5903,47 @@ change(closePage)
           else panelBodies.current.set(id, body);
         }}
         gap={settings?.paneGap ?? DEFAULT_SETTINGS.paneGap}
+        onDropIn={dropIn && ((_, beside, edge) => dropIn(beside, edge))}
       />
+    );
+  const groupOnShow =
+    page === null && arrangements.group !== null
+      ? groupRows.find(({ shown }) => shown)
+      : undefined;
+  const isNaming = naming !== null && naming === arrangements.shown;
+  const groupBar =
+    groupOnShow !== undefined ? (
+      <GroupBar
+        key={groupOnShow.id}
+        name={groupOnShow.name}
+        sessions={sessionsOnShow.length}
+        beside={{ entries: besideEntries, onOpen: openBeside }}
+        onRename={(name) =>
+          groups.rename(groupOnShow.host, groupOnShow.id, name)
+        }
+        onRemove={() => groups.remove(groupOnShow.host, groupOnShow.id)}
+      />
+    ) : canGroup && (sessionsOnShow.length > 1 || isNaming) ? (
+      <KeepGroupBar
+        key={arrangements.shown}
+        sessions={sessionsOnShow.length}
+        naming={isNaming}
+        onNaming={(wants) => setNaming(wants ? arrangements.shown : null)}
+        onKeep={(name) =>
+          groups.make(arrangements.host!, name, (id) =>
+            isChildSession(sessionRef(id, arrangements.host!)),
+          )
+        }
+      />
+    ) : null;
+  const panels =
+    groupBar === null ? (
+      pageOrPanels
+    ) : (
+      <div className="absolute inset-0 flex flex-col">
+        {groupBar}
+        <div className="relative min-h-0 flex-1">{pageOrPanels}</div>
+      </div>
     );
 
   // A fact about the machine that qualifies the whole window: the host's

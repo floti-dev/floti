@@ -1,0 +1,41 @@
+import { useState } from 'react'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import { GroupBar, KeepGroupBar } from './GroupBar'
+
+function Keep({ onKeep }: { onKeep: (name: string) => Promise<boolean> }) {
+  const [naming, setNaming] = useState(false)
+  return <KeepGroupBar sessions={2} naming={naming} onNaming={setNaming} onKeep={onKeep} />
+}
+
+it('asks for a name, and makes the group with it', async () => {
+  const onKeep = vi.fn(() => Promise.resolve(true))
+  render(<Keep onKeep={onKeep} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Keep as group' }))
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Keep as group' }).disabled).toBe(true)
+  await userEvent.keyboard('  Morning {Enter}')
+  expect(onKeep).toHaveBeenCalledWith('Morning')
+  expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+it('keeps the name when the group was not made, and leaves on Escape', async () => {
+  render(<Keep onKeep={() => Promise.resolve(false)} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Keep as group' }))
+  await userEvent.keyboard('Morning{Enter}')
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Group name' }).value).toBe('Morning')
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+it('names a group anew and removes it from its menu', async () => {
+  const [onRename, onRemove] = [vi.fn(), vi.fn()]
+  render(<GroupBar name="Morning" sessions={1} beside={{ entries: [], onOpen: vi.fn() }} onRename={onRename} onRemove={onRemove} />)
+  expect(screen.getByText('1 session')).toBeDefined()
+  await userEvent.dblClick(screen.getByRole('heading', { name: 'Morning' }))
+  await userEvent.keyboard('Evening{Enter}')
+  expect(onRename).toHaveBeenCalledWith('Evening')
+  await userEvent.click(screen.getByRole('button', { name: 'Group menu' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Remove group' }))
+  expect(onRemove).toHaveBeenCalledOnce()
+})

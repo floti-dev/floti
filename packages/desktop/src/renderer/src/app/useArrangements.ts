@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  EMPTY_ARRANGEMENT,
   hostOf,
   OPEN_BEFORE_OWNER,
   replaceSessions,
@@ -10,8 +11,10 @@ import {
 } from '@floti/core/types'
 import {
   arrangementOnShow,
+  changeAt,
   changeHeld,
   changeOnShow,
+  groupMade,
   heldPanels,
   isHeld,
   livePanels,
@@ -21,6 +24,7 @@ import {
   sessionsReplaced,
   settledWindow,
   showChild,
+  showGroup,
   showHolding,
   showLoose,
   showSession,
@@ -31,11 +35,13 @@ import {
   type PageRef
 } from './arrangements'
 import { desktop } from './bridge'
-import { createKeptArrangements, type EarlierTabs } from './keptArrangements'
+import { createKeptArrangements, groupOfOwner, groupOwner, type EarlierTabs } from './keptArrangements'
 
 export interface ArrangementsDeps {
   /** Whether what a panel or a page shows still exists. */
   exists: (ref: PaneRef) => boolean
+  /** Whether a host has a group, true while it has not said. */
+  hasGroup?: ((host: string, group: string) => boolean) | undefined
   /** What a session's arrangement is kept by (`ownerName`). */
   ownerOf: (session: SessionRef) => string
   /** The session an owner on a host is now, or null while there is none. */
@@ -51,6 +57,12 @@ export interface ArrangementsState {
   shown: string | null
   /** The page over it, or null. */
   page: PageRef | null
+  /** The host of what is on show, or null when there is none. */
+  host: string | null
+  /** The group on show, by its host's id of it, or null. */
+  group: string | null
+  /** The groups held, on show or not, by key. */
+  groups: ReadonlyMap<string, { host: string; group: string; arrangement: Arrangement }>
   /** Every panel of every arrangement: what plugin frames, web pages and whatever ends one are read from. */
   held: readonly PanelRef[]
   /** Every panel of the arrangements that are not on show. */
@@ -65,6 +77,12 @@ export interface ArrangementsState {
   commit: (op: (arrangement: Arrangement) => Arrangement) => void
   /** Changes every arrangement held: a panel renamed, replaced or gone wherever it is. */
   commitHeld: (op: (arrangement: Arrangement) => Arrangement) => void
+  /** Changes the arrangement with this key, on show or not. */
+  commitAt: (key: string, op: (arrangement: Arrangement) => Arrangement) => void
+  /** Shows a group as it was left, brought to what its host lists by `settle`. */
+  showGroup: (host: string, group: string, settle: (arrangement: Arrangement) => Arrangement) => void
+  /** Makes what is on show the arrangement of a new group (`groupMade`). */
+  makeGroup: (group: string, isChild: (session: SessionRef) => boolean) => void
   /** Shows a session, in its arrangement as it was left. */
   show: (session: SessionRef) => void
   /** Shows a child beside the session that started it. */
@@ -93,9 +111,9 @@ export const SAVE_PANES_MS = 500
  * that started it.
  */
 export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
-  const { exists, ownerOf, sessionOf, earlier } = deps
+  const { exists, hasGroup, ownerOf, sessionOf, earlier } = deps
   const [arranged, setArranged] = useState<Arrangements>(NO_ARRANGEMENTS)
-  const window = useMemo(() => settledWindow(arranged, exists), [arranged, exists])
+  const window = useMemo(() => settledWindow(arranged, exists, hasGroup), [arranged, exists, hasGroup])
   const [kept] = useState(() => createKeptArrangements(desktop))
   const [stage, setStage] = useState<'reading' | 'tabs' | 'read'>('reading')
   /** Whether the session used last is to be shown, and what is when there is none. */
@@ -107,7 +125,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   })
 
   const change = useCallback((op: (window: Arrangements) => Arrangements) => {
-    setArranged((current) => op(settledWindow(current, latest.current.exists)))
+    setArranged((current) => op(settledWindow(current, latest.current.exists, latest.current.hasGroup)))
   }, [])
   const commit = useCallback(
     (op: (arrangement: Arrangement) => Arrangement) => change((current) => changeOnShow(current, op)),
@@ -115,6 +133,23 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   )
   const commitHeld = useCallback(
     (op: (arrangement: Arrangement) => Arrangement) => change((current) => changeHeld(current, op)),
+    [change]
+  )
+
+  const commitAt = useCallback(
+    (key: string, op: (arrangement: Arrangement) => Arrangement) => change((current) => changeAt(current, key, op)),
+    [change]
+  )
+  const showGroupHere = useCallback(
+    (host: string, group: string, settle: (arrangement: Arrangement) => Arrangement) => {
+      setWantsLast(null)
+      const made = kept.get(host, groupOwner(group)) ?? EMPTY_ARRANGEMENT
+      change((current) => showGroup(current, host, group, made, settle))
+    },
+    [change, kept]
+  )
+  const makeGroup = useCallback(
+    (group: string, isChild: (session: SessionRef) => boolean) => change((current) => groupMade(current, group, isChild)),
     [change]
   )
 
@@ -201,6 +236,12 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
         change((current) => showLoose(current, host, loose))
         return
       }
+      const group = groupOfOwner(owner)
+      if (group !== null) {
+        if (hasGroup?.(host, group) === false) continue
+        change((current) => ({ ...showGroup(current, host, group, kept.get(host, owner) ?? EMPTY_ARRANGEMENT, (same) => same), page: current.page }))
+        return
+      }
       const session = sessionOf(host, owner)
       if (session === null) continue
       const arrangement = left(session)
@@ -209,7 +250,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       return
     }
     if (wantsLast?.other != null) show(wantsLast.other)
-  }, [wantsLast, window.shown, kept, exists, sessionOf, change, left, show])
+  }, [wantsLast, window.shown, kept, exists, hasGroup, sessionOf, change, left, show])
   useEffect(() => {
     if (!isReady || wantsLast === null) return undefined
     // After this commit and before it is painted, so that neither an empty window nor two renders in a row are seen.
@@ -223,7 +264,8 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   }, [isReady, wantsLast, showFirst])
 
   const ownerOfHeld = useCallback(
-    ({ session }: HeldArrangement): string => (session === null ? OPEN_BEFORE_OWNER : ownerOf(session)),
+    ({ session, group }: HeldArrangement): string =>
+      group !== undefined ? groupOwner(group) : session === null ? OPEN_BEFORE_OWNER : ownerOf(session),
     [ownerOf]
   )
   /** The owners as one string: what a session does changes `ownerOf` several times a minute, and its name hardly ever. */
@@ -246,11 +288,19 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     },
     [change, window]
   )
+  const groups = useMemo(
+    () => new Map([...window.all].flatMap(([key, { host, group, arrangement }]) => (group === undefined ? [] : [[key, { host, group, arrangement }] as const]))),
+    [window.all]
+  )
+  const onShow = window.shown === null ? undefined : window.all.get(window.shown)
   return useMemo(
     () => ({
       onShow: arrangementOnShow(window),
       shown: window.shown,
       page: window.page,
+      host: onShow?.host ?? null,
+      group: onShow?.group ?? null,
+      groups,
       held: heldPanels(window),
       notShown: heldPanels({ ...window, all: new Map([...window.all].filter(([key]) => key !== window.shown)) }),
       live: livePanels(window),
@@ -258,6 +308,9 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       change,
       commit,
       commitHeld,
+      commitAt,
+      showGroup: showGroupHere,
+      makeGroup,
       show,
       showBeside,
       open,
@@ -266,6 +319,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showLast,
       reveal
     }),
-    [window, wantsLast, change, commit, commitHeld, show, showBeside, open, openForSession, replace, showLast, reveal]
+    [window, onShow, groups, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, show, showBeside, open, openForSession, replace, showLast, reveal]
   )
 }

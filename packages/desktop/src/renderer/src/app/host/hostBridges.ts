@@ -10,6 +10,7 @@ import { createPluginsAdapter } from './plugins'
 import { createProfilesAdapter } from './profiles'
 import { createRouteAdapter } from './route'
 import { createArtifactsAdapter } from './artifacts'
+import { createPanelsAdapter } from './panels'
 import { createSharesAdapter } from './shares'
 import type { RemoteHostsStore } from './remoteHosts'
 import { createRouter, type HostAdapter } from './router'
@@ -171,6 +172,7 @@ export function createHostBridge(
     createAgentsAdapter(link, deps.log),
     createRouteAdapter(link, deps.log),
     createSharesAdapter(link, deps.log),
+    createPanelsAdapter(link, deps.log),
     createArtifactsAdapter(link, deps.log),
     notices,
     chats,

@@ -5,6 +5,7 @@ import {
   focusedPanel,
   hasPanel,
   marksOf,
+  openPanel,
   paneId,
   panelsOf,
   sessionRef,
@@ -17,6 +18,8 @@ import {
   changeOnShow,
   closeEverywhere,
   closePage,
+  groupKey,
+  groupMade,
   heldPanels,
   KEPT_LIVE,
   livePanels,
@@ -29,6 +32,7 @@ import {
   sessionsReplaced,
   settledWindow,
   showChild,
+  showGroup,
   showHolding,
   showSession,
   takenUp,
@@ -183,5 +187,39 @@ describe('a web page another page opened', () => {
     expect(away.shown).toBe('session:2')
     expect(idsOf(away.all.get('session:1')?.arrangement)).toContain('browser:2')
     expect(openFromPage(one, page(2), 'browser:9', true)).toBe(one)
+  })
+})
+
+describe('a group', () => {
+  const same = (arrangement: Arrangement): Arrangement => arrangement
+  const beside = changeOnShow(two, (now) => openPanel(openPanel(now, sessionRef(3)), file('/work/c.ts'), { maker: sessionRef(3) }))
+  const made = groupMade(beside, 'g1', () => false)
+
+  it('is made of what is on show, and leaves the session its arrangement as it was', () => {
+    expect(made.shown).toBe(groupKey('local', 'g1'))
+    expect(idsOf(arrangementOnShow(made))).toEqual(idsOf(arrangementOnShow(beside)))
+    expect(idsOf(made.all.get('session:2')?.arrangement).sort()).toEqual(idsOf(arrangementOnShow(two)).sort())
+    expect(new Set(numbers(made)).size).toBe(numbers(made).length)
+  })
+
+  it('is come back to as it was left', () => {
+    const elsewhere = showSession(made, sessionRef(1))
+    expect(elsewhere.shown).toBe('session:1')
+    const back = showGroup(elsewhere, 'local', 'g1', EMPTY_ARRANGEMENT, same)
+    expect(arrangementOnShow(back).tiled.root).toEqual(arrangementOnShow(made).tiled.root)
+  })
+
+  it('has a session that another group has too, and shows it where it is', () => {
+    const other = showGroup(made, 'local', 'g2', openPanel(EMPTY_ARRANGEMENT, sessionRef(3)), same)
+    expect(focusOf(showSession(other, sessionRef(3)))).toBe('session:3')
+    expect(heldPanels(other).filter((ref) => paneId(ref) === 'session:3')).toHaveLength(1)
+  })
+
+  it('stays with no panels, and goes with its group', () => {
+    const empty = changeOnShow(made, () => EMPTY_ARRANGEMENT)
+    expect(settledWindow(empty, () => true).shown).toBe(groupKey('local', 'g1'))
+    const removed = settledWindow(made, () => true, () => false)
+    expect(removed.shown).toBe('session:2')
+    expect(removed.all.has('session:1')).toBe(true)
   })
 })

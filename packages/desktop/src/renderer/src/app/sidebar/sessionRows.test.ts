@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { sessionFamilies, type LiveSession, type SessionPrompt, type SessionRecord } from '@floti/core/types'
 import type { CapsuleRequest } from '@floti/ui'
 import type { SessionNow } from '../panels/sessionSubject'
-import { sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
+import { sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
 
 const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
   ({
@@ -80,5 +80,18 @@ it('lists what runs outside Floti last, never on top', () => {
   expect(rows.map(({ name, note }) => [name, note])).toEqual([
     ['s1', 'idle'],
     ['mine', 'outside Floti']
+  ])
+})
+
+it('puts a group whose session needs the user first', () => {
+  const rows = sidebarSessions([host([record(1), record(2)])], facts({ 2: { state: 'waiting' } }))
+  const on = { host: 'local', computer: null, away: false }
+  const groups = [
+    { id: 'a', name: 'Morning', sessions: ['session:1'] },
+    { id: 'b', name: 'On the road', sessions: ['session:1', 'session:2'] }
+  ]
+  expect(sidebarGroups([{ ...on, groups }], rows, { host: 'local', group: 'a' })).toMatchObject([
+    { name: 'On the road', sessions: 2, needsYou: true, shown: false },
+    { name: 'Morning', sessions: 1, needsYou: false, shown: true }
   ])
 })

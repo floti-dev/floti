@@ -56,6 +56,7 @@ export interface SidebarSession {
 
 /** One group of the sidebar. */
 export interface SidebarGroup {
+  host: string
   id: string
   name: string
   computer: string | null

@@ -10,7 +10,7 @@ import {
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
-import type { CapsuleRequest, PanelSubject, SidebarAsk, SidebarNotice, SidebarSession, TreeSession } from '@floti/ui'
+import type { CapsuleRequest, PanelSubject, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession, TreeSession } from '@floti/ui'
 import type { SessionNow } from '../panels/sessionSubject'
 import { isPlainTab, sessionNote, startedAsAgent, startedMs, statusHint, waitedFor } from '../sessionView'
 import { commandWord } from '../treeFamilies'
@@ -142,6 +142,34 @@ function outsideRow({ host, computer, away }: HostSessions, live: LiveSession, f
 /** Whether a row stands on top. What runs outside Floti is answered where it runs. */
 export const needsUser = ({ state, asks, outside, away }: SidebarSession): boolean =>
   !outside && !away && (state === 'waiting' || asks.length > 0)
+
+/** The groups of one computer, each with the sessions in it by the ids of their rows. */
+export interface HostGroups {
+  host: string
+  computer: string | null
+  away: boolean
+  groups: ReadonlyArray<{ id: string; name: string; sessions: readonly string[] }>
+}
+
+/** The sidebar's groups, in the person's order: those with a session that needs the user first. */
+export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly SidebarSession[], shown: { host: string; group: string } | null): SidebarGroup[] {
+  const asking = new Set(rows.filter(needsUser).map(({ id }) => id))
+  const all = hosts.flatMap(({ host, computer, away, groups }) =>
+    groups.map(
+      ({ id, name, sessions }): SidebarGroup => ({
+        host,
+        id,
+        name,
+        computer,
+        sessions: sessions.length,
+        needsYou: sessions.some((each) => asking.has(each)),
+        shown: shown?.host === host && shown.group === id,
+        away
+      })
+    )
+  )
+  return [...all.filter(({ needsYou }) => needsYou), ...all.filter(({ needsYou }) => !needsYou)]
+}
 
 /**
  * The sidebar's sessions, of every computer: those that need the user, then

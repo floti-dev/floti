@@ -51,6 +51,8 @@ export interface PanelAreaProps {
   /** Each panel's body as it comes and goes, by its `paneId`: what a terminal in it is sized by. */
   bodyRef: (id: string, body: HTMLElement | null) => void
   gap: number
+  /** A session dragged in from the sidebar has a place here: what puts it beside a panel. */
+  onDropIn?: ((carried: string, beside: string, edge: PaneEdge) => void) | undefined
 }
 
 /** Puts a panel beside the one on that side of it, or along that side of them all when there is none. */
@@ -64,7 +66,7 @@ export function movedToward(arrangement: Arrangement, ref: PanelRef, edge: PaneE
 /** The panels of an arrangement, each under its header, with the lines between them. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
   const { arrangement, viewOf, besideOf, onBeside, change, onFocus, onKeep, onZoom, onClose } = props
-  const { onResize, onResizing, onDragging, bodyRef, gap } = props
+  const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
   const [dragged, setDragged] = useState<string | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const { tiled, zoomed } = arrangement
@@ -138,9 +140,13 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           {body}
         </div>
         <DropTarget
-          active={dragged !== null && dragged !== id}
-          does="move"
+          active={dragged === null ? onDropIn !== undefined : dragged !== id}
+          does={dragged === null ? 'open' : 'move'}
           onDrop={(carried, at) => {
+            if (dragged === null) {
+              if (at !== 'whole') onDropIn?.(carried, id, at)
+              return
+            }
             const moved = panelsOf(arrangement).find((each) => paneId(each) === carried)
             if (moved !== undefined && at !== 'whole') change((current) => placePanel(current, moved, id, at))
           }}

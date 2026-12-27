@@ -7,7 +7,7 @@ import { IconButton } from '../IconButton'
 import { agentCliName, BackendIcon, CommandChildIcon, HistoryIcon, TerminalIcon } from '../icons'
 import { LimitNotice } from '../LimitNotice'
 import { rowClass } from '../ListRow'
-import type { CapsuleAnswer } from '../panels'
+import { usePanelDrag, type CapsuleAnswer, type PanelDragProps, type PanelSubject } from '../panels'
 import { SectionLabel } from '../SectionLabel'
 import { StateMark } from '../StateMark'
 import type { SidebarAsk, SidebarSession } from './types'
@@ -19,6 +19,8 @@ export interface SessionListProps {
   /** Answers what session `id` of `host` asks. */
   onAnswer: (host: string, id: string, answer: CapsuleAnswer) => void
   onHistory: () => void
+  /** A session is being dragged, to be put beside a panel, or null once the drag is over. */
+  onDragging: (session: { host: string; id: string } | null) => void
   noticeActions: {
     onAllowMore: (key: string) => void
     onSettings: () => void
@@ -27,7 +29,7 @@ export interface SessionListProps {
 }
 
 /** The sessions of the sidebar, each on one line, with what it asks under it. */
-export function SessionList({ sessions, onOpen, onAnswer, onHistory, noticeActions }: SessionListProps): JSX.Element {
+export function SessionList({ sessions, onOpen, onAnswer, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
   return (
     <section aria-label="Sessions" data-sidebar-sessions>
       <SectionLabel
@@ -43,7 +45,11 @@ export function SessionList({ sessions, onOpen, onAnswer, onHistory, noticeActio
       <ul className="m-0 flex list-none flex-col p-0">
         {sessions.map((session) => (
           <li key={`${session.host} ${session.id}`}>
-            <Row session={session} onOpen={onOpen} />
+            {session.drag === null ? (
+              <Row session={session} onOpen={onOpen} />
+            ) : (
+              <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onDragging={onDragging} />
+            )}
             {session.asks.map((ask) => (
               <Ask key={ask.id} ask={ask} of={session.name} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
             ))}
@@ -68,7 +74,25 @@ export function SessionList({ sessions, onOpen, onAnswer, onHistory, noticeActio
 /** Where a row's name starts, which what stands under it lines up with. */
 const INDENT = 49
 
-function Row({ session, onOpen }: { session: SidebarSession; onOpen: (host: string, id: string) => void }): JSX.Element {
+interface RowProps {
+  session: SidebarSession
+  onOpen: (host: string, id: string) => void
+  drag?: PanelDragProps | undefined
+}
+
+/** A row that can be dragged beside a panel. */
+function DraggedRow({ subject, onDragging, ...row }: Omit<RowProps, 'drag'> & { subject: PanelSubject } & Pick<SessionListProps, 'onDragging'>): JSX.Element {
+  const { host, id } = row.session
+  const { drag, ghost } = usePanelDrag(subject, id, (dragging) => onDragging(dragging ? { host, id } : null))
+  return (
+    <>
+      <Row {...row} drag={drag} />
+      {ghost}
+    </>
+  )
+}
+
+function Row({ session, onOpen, drag }: RowProps): JSX.Element {
   const { host, id, name, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown } = session
   const needsYou = state === 'waiting' || session.asks.length > 0
   const place = [parent === undefined ? null : `from ${parent}`, project, computer].filter(Boolean).join(' · ')
@@ -78,6 +102,7 @@ function Row({ session, onOpen }: { session: SidebarSession; onOpen: (host: stri
   return (
     <button
       type="button"
+      {...drag}
       data-session-row={id}
       title={hint}
       aria-current={shown === 'focused' ? 'true' : undefined}

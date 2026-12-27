@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Arrangement } from '@floti/core/types'
+import type { KeptGroup, KeptPanels } from '../../../../shared/host/protocol'
+import { bridgeFor } from '../bridge'
+import type { ArrangementsState } from '../useArrangements'
+import { useHostStates } from '../useHostStates'
+import { panelsHere, threadOf, type HostFacts, type PanelHere } from './listed'
+import { askKey, NO_MEMORY, removalRefused, syncGroup, type GroupAsk, type GroupMemory } from './sync'
+
+/** The groups each host keeps, in the person's order. A host that keeps none, or cannot be asked, has no entry. */
+export interface GroupLists {
+  of: ReadonlyMap<string, readonly KeptGroup[]>
+  panels: ReadonlyMap<string, KeptPanels>
+  /** Whether a host has a group, true while it has not said. */
+  has: (host: string, group: string) => boolean
+}
+
+export function useGroupLists(hosts: readonly string[]): GroupLists {
+  const listed = useHostStates('groups:list', hosts)
+  const panels = useHostStates('panels:list', hosts)
+  return useMemo(() => {
+    const of = new Map([...listed].map(([host, { groups }]) => [host, groups] as const))
+    return { of, panels, has: (host, group) => of.get(host)?.some(({ id }) => id === group) ?? true }
+  }, [listed, panels])
+}
+
+const panelsOfGroup = (panels: KeptPanels | undefined, group: string): KeptPanels['owners'][number] | undefined =>
+  panels?.owners.find(({ owner }) => owner.kind === 'group' && owner.group === group)
+
+export interface GroupsDeps {
+  lists: GroupLists
+  factsOf: (host: string) => HostFacts
+  arrangements: Pick<ArrangementsState, 'groups' | 'commitAt' | 'showGroup' | 'makeGroup'>
+  onProblem: (message: string) => void
+}
+
+export interface Groups {
+  /** The panels of a group this window can show, or null while its host has not said. */
+  panelsIn: (host: string, group: string) => readonly PanelHere[] | null
+  show: (host: string, group: string) => void
+  /** Makes a group of what is on show on `host`. False when the host would not. */
+  make: (host: string, name: string, isChild: (id: number) => boolean) => Promise<boolean>
+  rename: (host: string, group: string, name: string) => void
+  /** Removes a group. It ends nothing. */
+  remove: (host: string, group: string) => void
+}
+
+/** The window's groups: each brought together with its host's list for as long as it is held, and what a person does with one. */
+export function useGroups({ lists, factsOf, arrangements, onProblem }: GroupsDeps): Groups {
+  const { groups, commitAt, showGroup, makeGroup } = arrangements
+  const memory = useRef(new Map<string, GroupMemory>())
+  /** Counts what a host refused, which is read again. */
+  const [refusals, setRefusals] = useState(0)
+
+  const panelsIn = useCallback(
+    (host: string, group: string): readonly PanelHere[] | null => {
+      const owner = panelsOfGroup(lists.panels.get(host), group)
+      return owner === undefined ? null : panelsHere(owner.panels, factsOf(host))
+    },
+    [lists, factsOf]
+  )
+
+  useEffect(() => {
+    const ask = async (key: string, host: string, group: string, asked: GroupAsk): Promise<void> => {
+      const facts = factsOf(host)
+      if (asked.ask === 'keep') return void (await bridgeFor(host).invoke('panels:keep', { panel: asked.panel }))
+      if (asked.ask === 'remove') {
+        try {
+          await bridgeFor(host).invoke('panels:remove', { panel: asked.panel })
+        } catch (error) {
+          memory.current.set(key, removalRefused(memory.current.get(key) ?? NO_MEMORY, asked.panel))
+          setRefusals((count) => count + 1)
+          throw error
+        }
+        return
+      }
+      const maker = asked.maker === null ? undefined : threadOf(facts, asked.maker)
+      await bridgeFor(host).invoke('panels:add', {
+        owner: { kind: 'group', group },
+        shows: asked.shows,
+        kept: asked.kept,
+        ...(maker === undefined ? {} : { maker })
+      })
+    }
+    for (const key of memory.current.keys()) if (!groups.has(key)) memory.current.delete(key)
+    for (const [key, { host, group, arrangement }] of groups) {
+      const here = panelsIn(host, group)
+      if (here === null) continue
+      const before = memory.current.get(key) ?? NO_MEMORY
+      const facts = factsOf(host)
+      const synced = syncGroup(arrangement, here, before, facts)
+      memory.current.set(key, synced.memory)
+      if (synced.arrangement !== arrangement) {
+        // One that was changed meanwhile is brought together when it is drawn.
+        commitAt(key, (now): Arrangement =>
+          now.tiled.groups === arrangement.tiled.groups && now.marks === arrangement.marks ? syncGroup(now, here, before, facts).arrangement : now
+        )
+      }
+      for (const each of synced.asks) {
+        ask(key, host, group, each).catch((error: unknown) => console.warn(`groups: ${askKey(each)}: ${(error as Error).message}`))
+      }
+    }
+  }, [groups, panelsIn, factsOf, commitAt, refusals])
+
+  const told = useCallback(
+    (asked: Promise<unknown>): Promise<boolean> =>
+      asked.then(
+        () => true,
+        (error: unknown) => {
+          onProblem((error as Error).message)
+          return false
+        }
+      ),
+    [onProblem]
+  )
+  return {
+    panelsIn,
+    show: (host, group) =>
+      showGroup(host, group, (arrangement) => {
+        const here = panelsIn(host, group)
+        return here === null ? arrangement : syncGroup(arrangement, here, NO_MEMORY, factsOf(host)).arrangement
+      }),
+    make: (host, name, isChild) =>
+      told(
+        bridgeFor(host)
+          .invoke('groups:add', { name, sessions: [] })
+          // Its panels are added as it is shown, each with whose it is.
+          .then(({ id }) => makeGroup(id, (session) => isChild(session.id)))
+      ),
+    rename: (host, group, name) => void told(bridgeFor(host).invoke('groups:rename', { group, name })),
+    remove: (host, group) => void told(bridgeFor(host).invoke('groups:remove', { group }))
+  }
+}

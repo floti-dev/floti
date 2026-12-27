@@ -428,6 +428,12 @@ export interface SessionRecord {
    * from before it, and from a host before protocol 2.3.
    */
   launchedAs?: LaunchedAs
+  /**
+   * Its lasting id, the same through a crash, a resume and a cleared
+   * conversation: what a group knows it by. Absent for a command child and
+   * from a host before protocol 4.31.
+   */
+  thread?: string
 }
 
 /** What a session was launched with, as its launch composed it. */
