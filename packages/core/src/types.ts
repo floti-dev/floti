@@ -21,6 +21,8 @@ import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
 import { LOCAL_HOST_KEY, type RemoteHost } from './hosts'
 
+export type { SessionPrompt }
+
 /**
  * The browser pane's URL rules, re-exported here rather than from the package
  * root: the address bar and the settings pane are *renderer* code, and a value import
@@ -583,6 +585,8 @@ export interface SessionActivityState {
   message: string | null
   /** How far a `busy` session's program says it is, 0 to 100. Absent where it does not say. */
   progress?: number
+  /** The question a `waiting` session has open, where its host knows what it asks. */
+  prompt?: SessionPrompt
   /**
    * The conversation id the registry is currently reporting under.
    *
@@ -590,8 +594,6 @@ export interface SessionActivityState {
    * process a new one, and this is the live value.
    */
   claudeSessionId: string | null
-  /** The permission prompt a `waiting` session has open, where the host knows what it asks. */
-  prompt?: SessionPrompt
 }
 
 /**

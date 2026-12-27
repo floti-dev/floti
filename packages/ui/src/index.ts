@@ -344,6 +344,6 @@ export {
 export { formatAge, formatBytes, formatMoment } from './lib/time'
 export { AgentList, NewAgentButton, type AgentListProps, type NewAgentButtonProps } from './components/AgentList'
 export { AgentPage, type AgentPageProps, type AgentExternalChange } from './components/AgentPage'
+export * from './components/chat'
 export { UndoToast, type UndoToastProps } from './components/UndoToast'
 export * from './components/panels'
-export * from './components/chat'
