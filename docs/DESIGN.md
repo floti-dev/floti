@@ -1012,8 +1012,8 @@ screen. What agents read is written for them and is not held to this.
   address in mono, Open link, Copy link and Stop sharing at the right, or Share
   while it has none. While anybody can open an artifact, `Public` in `warn`
   stands in its bar, in its tab after the title and beside its title in the
-  grid. In a narrow pane Share is its icon alone and the bar leaves `Public` to
-  the tab.
+  grid. In a narrow pane Share is its icon alone, the bar leaves `Public` to the
+  tab and leaves out who made it, and in the narrowest the version is its icon.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
   screen, taken from a focused terminal as Ctrl+P is. With nothing typed it
   lists the ten sessions worked in last, each a 34px row: the state dot of one
