@@ -27,7 +27,7 @@ import { useBrowserShowing } from './useBrowserShowing'
 import { useHeldFrames } from './useHeldFrames'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
-vi.mock('./terminals', () => ({ disposeTerminal: vi.fn() }))
+vi.mock('./terminals', () => ({ releaseTerminal: vi.fn() }))
 
 const session = (id: number): PanelRef => ({ kind: 'session', id })
 const BROWSER: PanelRef = { kind: 'browser' }

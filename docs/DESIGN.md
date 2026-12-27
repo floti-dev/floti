@@ -476,7 +476,7 @@ screen. What agents read is written for them and is not held to this.
 - **An error says what went wrong and what to do, in the user's terms**:
   "Floti could not find Codex. Install it, or locate it."
 - **An empty screen has a title**, and a sentence only when it says what to do:
-  "No pages open".
+  "No sessions yet".
 - **No reassurance, metaphor, "X, not Y", lists of three for rhythm or em
   dashes.** "Nothing is lost" is left out; where work is at risk, the text says
   what is lost.
@@ -789,7 +789,7 @@ screen. What agents read is written for them and is not held to this.
   fills the surface, its shortcut after the label in mono ("New session
   Ctrl+N"), or a secondary Try again where it could not look. Each surface's
   wording is the onboarding design's: "No sessions yet", "No history yet",
-  "No profiles yet", "No roles yet", "No workspaces yet", "No pages open",
+  "No profiles yet", "No roles yet", "No workspaces yet",
   "No plugins yet". A surface that could not look says Unknown and why in the
   same pattern, never its empty state. In a detail region it centres; at the
   top of a list it sits where the eye already is. A title that says it all has

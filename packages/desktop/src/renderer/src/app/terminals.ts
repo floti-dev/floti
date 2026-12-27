@@ -44,6 +44,9 @@ interface Pane {
 
 const panes = new Map<string, Pane>()
 
+/** The line at the top of each terminal that was let go while it was scrolled up. */
+const scrolledTo = new Map<string, number>()
+
 /** One session's key across every host. */
 const keyOf = (host: string, id: number): string => `${host}\n${String(id)}`
 
@@ -109,7 +112,10 @@ export function mountTerminal(
       ...(opts.focus === false ? { focus: false } : {})
     },
     {
-      onInput: (data) => session.send('session:input', { id, data }),
+      onInput: (data) => {
+        scrolledTo.delete(key)
+        session.send('session:input', { id, data })
+      },
       onResize: (cols, rows) => session.send('session:resize', { id, cols, rows }),
       onTakeSize: (cols, rows) => session.send('session:takeSize', { id, cols, rows }),
       readClipboard: () => desktop.invoke('clipboard:read'),
@@ -124,7 +130,11 @@ export function mountTerminal(
     id,
     host,
     element,
-    detach: attachSessionSink(id, { write: (data) => host.term.write(data), grid: host.drawnAt }, on)
+    detach: attachSessionSink(
+      id,
+      { write: (data) => host.term.write(data, () => scrollBack(key, host)), grid: host.drawnAt },
+      on
+    )
   })
   return host
 }
@@ -133,9 +143,26 @@ export function getTerminal(id: number, on: string = LOCAL_HOST_KEY): TerminalHo
   return panes.get(keyOf(on, id))?.host
 }
 
-/** Ends a terminal for good. Called when its tab closes, not when it unmounts. */
+/** Puts a terminal made anew where it was scrolled to, once its host has sent that much of it again. */
+function scrollBack(key: string, { term }: TerminalHost): void {
+  const line = scrolledTo.get(key)
+  if (line === undefined || term.buffer.active.baseY < line) return
+  scrolledTo.delete(key)
+  term.scrollToLine(line)
+}
+
+/** Lets go of the terminal of a session that is not on show: the next one made for it comes back where this one was. */
+export function releaseTerminal(id: number, on: string = LOCAL_HOST_KEY): void {
+  const screen = panes.get(keyOf(on, id))?.host.term.buffer.active
+  disposeTerminal(id, on)
+  if (screen !== undefined && screen.type === 'normal' && screen.viewportY < screen.baseY)
+    scrolledTo.set(keyOf(on, id), screen.viewportY)
+}
+
+/** Ends a terminal for good, as its session goes. */
 export function disposeTerminal(id: number, on: string = LOCAL_HOST_KEY): void {
   const key = keyOf(on, id)
+  scrolledTo.delete(key)
   const pane = panes.get(key)
   if (!pane) return
   panes.delete(key)

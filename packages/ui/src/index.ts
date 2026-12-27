@@ -1,6 +1,5 @@
 export { AppShell, type AppShellProps } from './components/AppShell'
 export {
-  BrowserEmpty,
   BrowserPane,
   browserPageBlank,
   BROWSER_WIDTHS,

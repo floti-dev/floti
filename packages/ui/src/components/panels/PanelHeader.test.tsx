@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, waitFor, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { PanelAction, PanelHeader, type PanelHeaderProps } from './PanelHeader'
@@ -83,7 +83,7 @@ it('is moved by an arrow key on its handle', () => {
   expect(onMove.mock.calls).toEqual([['bottom']])
 })
 
-it('is dragged by its header, with its name at the pointer', () => {
+it('is dragged by its header, with its name at the pointer', async () => {
   const { onDragging } = show()
   const heading = screen.getByRole('heading')
   fireEvent.pointerDown(heading)
@@ -94,8 +94,18 @@ it('is dragged by its header, with its name at the pointer', () => {
   expect(dataTransfer.setData).toHaveBeenCalledWith(PANEL_MIME, 'panel-1')
   expect(dataTransfer.setDragImage.mock.calls[0]?.[0]).toBe(ghost)
   fireEvent.dragEnd(heading)
-  expect(onDragging.mock.calls).toEqual([[true], [false]])
+  await waitFor(() => expect(onDragging.mock.calls).toEqual([[true], [false]]))
   expect(document.querySelector('[data-panel-ghost]')).toBeNull()
+})
+
+it('is let go by a drop that redraws it elsewhere, whose dragend nobody hears', async () => {
+  const { onDragging } = show()
+  fireEvent.dragStart(screen.getByRole('heading'), { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } })
+  cleanup()
+  fireEvent.drop(document.body)
+  await waitFor(() => expect(onDragging.mock.calls).toEqual([[true], [false]]))
+  fireEvent.pointerDown(document.body)
+  expect(onDragging).toHaveBeenCalledTimes(2)
 })
 
 it('has what only its kind does behind its own dots, and renames in place', async () => {

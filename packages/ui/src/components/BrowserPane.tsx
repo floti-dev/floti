@@ -180,23 +180,6 @@ export function browserPageBlank(
 }
 
 /**
- * The Browser tab with no page to show (DESIGN.md 5, "Empty states"). Open a
- * page puts the caret in an address bar: the blank page's own, or a new page's.
- */
-export function BrowserEmpty({ onOpen }: { onOpen: () => void }): JSX.Element {
-  return (
-    <EmptyState
-      name="browser"
-      icon={<GlobeIcon width={18} height={18} />}
-      title="No pages open"
-      action={{ label: 'Open a page', onClick: onOpen }}
-    >
-      Type an address, or let a session open one.
-    </EmptyState>
-  )
-}
-
-/**
  * The browser pane: an address-bar island, a hole for the native view, and a
  * console under it.
  *
@@ -961,7 +944,9 @@ export function BrowserPane({
         >
           {blank && (
             <div className="absolute inset-0">
-              <BrowserEmpty onOpen={() => addressRef.current?.focus()} />
+              <EmptyState name="browser" icon={<GlobeIcon width={18} height={18} />} title="New page">
+                Type an address, or let a session open one.
+              </EmptyState>
             </div>
           )}
           {/* The page, as a picture, while the view is off the screen for

@@ -9,6 +9,7 @@ import {
   estimateGrid,
   getTerminal,
   mountTerminal,
+  releaseTerminal,
   terminalCell,
   terminalScrollback
 } from './terminals'
@@ -218,6 +219,31 @@ describe('a session terminal', () => {
     expect(getTerminal(1)).toBeUndefined()
     expect(Terminal.instances.at(-1)?.disposed).toBe(true)
     expect(host?.element.isConnected).toBe(false)
+  })
+
+  it('comes back where it was scrolled to once its host has sent that much again, unless something is typed first', () => {
+    const letGoAt = (viewportY: number) => {
+      mountTerminal(1, pane(700, 350), { windowsBuild: null })
+      Object.assign(Terminal.instances.at(-1)!.buffer.active, { viewportY, baseY: 300 })
+      releaseTerminal(1)
+      mountTerminal(1, pane(700, 350), { windowsBuild: null })
+      const made = Terminal.instances.at(-1)!
+      return { made, sent: (baseY: number) => {
+        Object.assign(made.buffer.active, { viewportY: baseY, baseY })
+        bridge.emit('session:data', { id: 1, data: 'lines' })
+        return made.buffer.active.viewportY
+      } }
+    }
+    const scrolled = letGoAt(120)
+    expect([scrolled.sent(80), scrolled.sent(300), scrolled.sent(310)]).toEqual([80, 120, 310])
+    disposeTerminal(1)
+
+    expect(letGoAt(300).sent(320)).toBe(320)
+    disposeTerminal(1)
+
+    const typed = letGoAt(120)
+    typed.made.type('a')
+    expect(typed.sent(300)).toBe(300)
   })
 
   it('puts its program’s own copy (OSC 52) on this PC’s clipboard, whichever host the session runs on', () => {

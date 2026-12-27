@@ -15,7 +15,7 @@ import {
   useSessionConfirm,
   type RemoteTabsView
 } from './hostTabs'
-import { disposeTerminal } from './terminals'
+import { releaseTerminal } from './terminals'
 
 /**
  * A session's tab on build-box, a host on another computer, as the window
@@ -25,7 +25,7 @@ import { disposeTerminal } from './terminals'
  * real ones; build-box is a fake connection behind a link the test drops.
  */
 
-vi.mock('./terminals', () => ({ disposeTerminal: vi.fn() }))
+vi.mock('./terminals', () => ({ releaseTerminal: vi.fn() }))
 
 const BUILD = 'h-build'
 
@@ -133,7 +133,7 @@ const viewOf = (sessions: readonly SessionRecord[], listed = [BUILD]): RemoteTab
 
 beforeEach(() => {
   bridge.reset()
-  vi.mocked(disposeTerminal).mockClear()
+  vi.mocked(releaseTerminal).mockClear()
 })
 
 describe('a build-box session’s tab', () => {
@@ -180,7 +180,7 @@ describe('a build-box session’s tab', () => {
     // Closing its panel ends nothing and asks nothing: its stream and its terminal are let go.
     shownTabs.rerender({ at: [] })
     await settle()
-    expect(disposeTerminal).toHaveBeenCalledExactlyOnceWith(7, BUILD)
+    expect(releaseTerminal).toHaveBeenCalledExactlyOnceWith(7, BUILD)
     expect(first.streamsFor('session:data', 7)[0]?.closed).toBe(true)
     expect(first.payloads('session:close')).toEqual([])
     expect(confirm.result.current.ask).toBeNull()

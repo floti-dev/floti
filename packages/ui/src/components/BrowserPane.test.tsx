@@ -10,7 +10,7 @@ import {
 } from '@floti/core/types'
 import { overlayMounted, overlayOpen } from '../lib/overlay'
 import { fakeMenuLayer, type FakeMenuLayer } from '../lib/menuLayer.testkit'
-import { BrowserEmpty, BrowserPane, browserPageBlank, type BrowserPaneProps, type BrowserPaneState } from './BrowserPane'
+import { BrowserPane, browserPageBlank, type BrowserPaneProps, type BrowserPaneState } from './BrowserPane'
 
 const STATE: BrowserPaneState = {
   id: 7,
@@ -597,16 +597,14 @@ describe('BrowserPane - the address bar', () => {
     expect(screen.getByRole('button', { name: 'Open in default browser' })).toHaveProperty('disabled', true)
   })
 
-  it('on an empty tab, says No pages open where the page would be, and Open a page puts the caret in the address bar', async () => {
+  it('says New page where the page would be, while there is none', () => {
     renderPane({ state: { ...STATE, url: '', title: '' } })
     const empty = document.querySelector<HTMLElement>('[data-empty-state="browser"]')!
-    expect(within(empty).getByText('No pages open')).toBeTruthy()
+    expect(within(empty).getByText('New page')).toBeTruthy()
     expect(within(empty).getByText('Type an address, or let a session open one.')).toBeTruthy()
-    await userEvent.click(within(empty).getByRole('button', { name: 'Open a page' }))
-    expect(document.activeElement).toBe(address())
   })
 
-  it('says No pages open only while the tab is going nowhere: not loading, refused or in trouble', () => {
+  it('says New page only while the page is going nowhere: not loading, refused or in trouble', () => {
     expect(browserPageBlank({ ...STATE, url: '' })).toBe(true)
     expect(browserPageBlank(STATE)).toBe(false)
     expect(browserPageBlank({ ...STATE, url: '', pendingUrl: 'http://localhost:5173/' })).toBe(false)
@@ -615,13 +613,6 @@ describe('BrowserPane - the address bar', () => {
     expect(browserPageBlank({ ...STATE, url: '', problem: 'Nothing is listening.' })).toBe(false)
     renderPane()
     expect(document.querySelector('[data-empty-state="browser"]')).toBeNull()
-  })
-
-  it('with no page at all, Open a page asks for one', async () => {
-    const onOpen = vi.fn()
-    render(<BrowserEmpty onOpen={onOpen} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Open a page' }))
-    expect(onOpen).toHaveBeenCalledOnce()
   })
 
   it('paints what is wrong with the tab as a sentence', () => {

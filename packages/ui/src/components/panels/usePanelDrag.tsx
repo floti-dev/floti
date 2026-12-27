@@ -12,7 +12,6 @@ export interface PanelDragProps {
   onPointerDown: () => void
   onPointerUp: () => void
   onDragStart: (event: DragEvent<HTMLElement>) => void
-  onDragEnd: () => void
 }
 
 /**
@@ -38,13 +37,30 @@ export function usePanelDrag(
         event.dataTransfer.effectAllowed = 'move'
         if (node !== null) event.dataTransfer.setDragImage(node, 12, 12)
         onDragging(true)
-      },
-      onDragEnd: () => {
-        setHeld(false)
-        onDragging(false)
+        whenDragEnds(() => {
+          setHeld(false)
+          onDragging(false)
+        })
       }
     },
     ghost: held ? createPortal(<PanelGhost subject={subject} nodeRef={setNode} />, document.body) : null
+  }
+}
+
+/**
+ * Calls `done` once the drag that has begun is over. Heard on the window: a
+ * drop that moves a panel redraws it, and `dragend` reaches nothing from an
+ * element that has gone. A press says so too, as a drag takes every other.
+ * After the event, so that a drop is read before what it fell on goes.
+ */
+function whenDragEnds(done: () => void): void {
+  const listening = new AbortController()
+  const end = (): void => {
+    listening.abort()
+    window.setTimeout(done, 0)
+  }
+  for (const type of ['drop', 'dragend', 'pointerdown']) {
+    window.addEventListener(type, end, { capture: true, signal: listening.signal })
   }
 }
 

@@ -91,6 +91,7 @@ import {
   AppShell,
   BROWSER_ZOOM,
   BrowserOff,
+  browserPageBlank,
   AwayList,
   type TreeNoticeActions,
   NeedsYouToast,
@@ -1766,7 +1767,7 @@ export function App(): JSX.Element {
         .then((state) => {
           if (state === null) return;
           showWebPage(state.id);
-          if (focusAddress === true)
+          if (focusAddress === true || browserPageBlank(state))
             setBrowserFocus({ page: state.id, what: "address" });
         });
     },
@@ -1875,6 +1876,17 @@ export function App(): JSX.Element {
     [arrangements.shown, openPanelHere, showSessionHere],
   );
 
+  /**
+   * Gives the keyboard to the panel in focus, once it is drawn: what was
+   * pressed to show it is a button elsewhere, which would keep it.
+   */
+  const keyboardToPanel = useCallback(() => {
+    requestAnimationFrame(() => {
+      const panel = document.querySelector<HTMLElement>("[data-panel-focused]");
+      const terminal = panel?.querySelector<HTMLElement>(".xterm textarea");
+      (terminal ?? panel)?.focus({ preventScroll: true });
+    });
+  }, []);
   /** Shows a session, or the child of one beside it (`showChildOf`). */
   const openSessionOn = useCallback(
     (host: string, id: number) => {
@@ -1892,8 +1904,15 @@ export function App(): JSX.Element {
           sessionRef(id, host),
           sessionRef(parent.id, host),
         );
+      keyboardToPanel();
     },
-    [sessions, hostWork.byHost, showSessionHere, arrangements],
+    [
+      sessions,
+      hostWork.byHost,
+      showSessionHere,
+      arrangements,
+      keyboardToPanel,
+    ],
   );
   const openSession = useCallback(
     (id: number) => openSessionOn(LOCAL_HOST_KEY, id),
@@ -5807,7 +5826,10 @@ change(closePage)
         change={commit}
         onFocus={(id) => commit((current) => focusPanel(current, id))}
         onKeep={(id) => commit((current) => keepPanel(current, id))}
-        onZoom={(id) => commit((current) => zoomPanel(current, id))}
+        onZoom={(id) => {
+          commit((current) => zoomPanel(current, id));
+          keyboardToPanel();
+        }}
         onClose={closing.close}
         onResize={(path, sizes) =>
           commit((current) => resizePanels(current, path, sizes))

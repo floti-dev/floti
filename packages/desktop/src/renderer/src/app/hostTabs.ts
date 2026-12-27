@@ -15,7 +15,7 @@ import {
 } from '@floti/core/types'
 import type { ConfirmChild } from '@floti/ui'
 import type { DesktopBridge, SessionConfirmRequest } from '../../../shared/ipc'
-import { disposeTerminal } from './terminals'
+import { releaseTerminal } from './terminals'
 import type { HostWorkspace } from './useHostWorkspaces'
 
 /**
@@ -128,7 +128,7 @@ export function useCarriedSessions(live: readonly PaneRef[], connected: readonly
   const kept = useRef(new Map<string, SessionRef>())
   useEffect(() => {
     const now = new Map(live.flatMap((ref) => (ref.kind === 'session' ? [[paneId(ref), ref] as const] : [])))
-    for (const [id, ref] of kept.current) if (!now.has(id)) disposeTerminal(ref.id, hostOf(ref))
+    for (const [id, ref] of kept.current) if (!now.has(id)) releaseTerminal(ref.id, hostOf(ref))
     kept.current = now
   }, [live])
 }
