@@ -74,7 +74,8 @@ function base(): SettingsPaneProps {
       paneGap: s.paneGap,
       cornerRadius: s.cornerRadius,
       density: s.density,
-      accentColor: s.accentColor
+      accentColor: s.accentColor,
+      messageColor: s.messageColor
     },
     onAppearanceChange: vi.fn(),
     themes: null,

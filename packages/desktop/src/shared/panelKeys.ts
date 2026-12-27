@@ -11,6 +11,8 @@ export type PanelCommand =
   | { do: 'zoom' }
   | { do: 'float' }
   | { do: 'close' }
+  /** Gives the panels their places back while one is zoomed. */
+  | { do: 'restore' }
 
 /** Main to the window: whether the next key is the panels', and what the one just pressed asks for. */
 export interface PanelKeysState {
@@ -43,6 +45,7 @@ const letterOf = ({ key, code }: KeyPress): string =>
  */
 export function panelCommand(press: KeyPress): PanelCommand | null {
   if (isModifierPress(press)) return null
+  if (press.code === 'Escape') return { do: 'restore' }
   const edge = ARROWS[press.code]
   if (edge !== undefined) {
     if (press.shift && press.alt) return null

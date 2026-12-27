@@ -8,9 +8,12 @@ import { readUserThemes, seedThemesDir, THEMES_README, writeThemeCopy } from './
 import {
   ACCENT_SWATCHES,
   BUILTIN_THEMES,
+  canvasOf,
   deriveAccent,
+  deriveMessage,
   fitMark,
   fitWords,
+  GREY_MESSAGES,
   HUE_TINT_ALPHA,
   hueForText,
   hueToken,
@@ -142,9 +145,9 @@ describe('built-in themes', () => {
   })
 
   it('opens in Black where nobody has chosen, whatever the system is in', () => {
-    const { theme: preference, themeDark, themeLight, accentColor } = DEFAULT_SETTINGS
+    const { theme: preference, themeDark, themeLight, accentColor, messageColor } = DEFAULT_SETTINGS
     for (const systemDark of [true, false]) {
-      const applied = resolveTheme({ preference, systemDark, themeDark, themeLight, accentColor }, [])
+      const applied = resolveTheme({ preference, systemDark, themeDark, themeLight, accentColor, messageColor }, [])
       expect(applied).toMatchObject({ id: 'floti-black', kind: 'dark', fallback: false })
     }
   })
@@ -152,12 +155,27 @@ describe('built-in themes', () => {
 
 const tokensOf = (id: string) => must(BUILTIN_THEMES.find((t) => t.id === id)).tokens
 
+describe('canvasOf', () => {
+  it.each([
+    ['floti-black', '#000000'],
+    ['nocturne', '#070814'],
+    ['graphite', '#1a1d23'],
+    ['daylight', '#dbdde3']
+  ])('is a step darker than a card in %s', (id, canvas) => {
+    expect(canvasOf(tokensOf(id))).toBe(canvas)
+  })
+
+  it('stops at black for a card with no step left under it', () => {
+    expect(canvasOf({ ...tokensOf('nocturne'), bg: '#000000' })).toBe('#000000')
+  })
+})
+
 describe('fitWords', () => {
   it.each([
     ['floti-black', {}],
     ['nocturne', { 'fg-subtle': '#868a9b' }],
     ['graphite', { 'fg-subtle': '#9196a0' }],
-    ['daylight', { 'fg-subtle': '#636676', success: '#2e7542', warn: '#876016', danger: '#b83a38' }]
+    ['daylight', { 'fg-subtle': '#5b5e6e', 'accent-text': '#54489c', success: '#2c6c40', warn: '#7b5819', danger: '#a83737' }]
   ])('moves in %s only what cannot be read on every ground', (id, moved) => {
     expect(fitWords(tokensOf(id))).toEqual({ ...tokensOf(id), ...moved })
   })
@@ -372,6 +390,42 @@ describe('deriveAccent', () => {
   })
 })
 
+describe('what the user’s messages stand on', () => {
+  const accents = [null, ...ACCENT_SWATCHES.map(({ hex }) => hex)]
+
+  it.each(BUILTIN_THEMES.map((t) => [t.id, t] as const))('is coloured on %s, and holds its words, links and code in every accent and choice', (id, theme) => {
+    for (const accentColor of accents) {
+      for (const messageColor of [...accents, GREY_MESSAGES]) {
+        const { tokens } = resolveTheme(
+          { preference: theme.kind, systemDark: true, themeDark: id, themeLight: id, accentColor, messageColor },
+          []
+        )
+        const ground = must(parseColor(tokens.message))
+        const fg = must(parseColor(tokens.fg))
+        const said = `${String(messageColor)} with accent ${String(accentColor)}`
+        const grey = deriveMessage(theme.tokens, theme.kind, GREY_MESSAGES)
+        if (messageColor === GREY_MESSAGES) expect(tokens.message, said).toBe(grey)
+        else expect(colorDistance(ground, must(parseColor(grey))), said).toBeGreaterThan(0.02)
+        expect(contrastRatio(fg, ground), `text, ${said}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(must(parseColor(tokens['accent-text'])), ground), `link, ${said}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(mix(ground, fg, 0.82), ground), `code, ${said}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('is from a theme file’s own accent, or the palette’s blue where that is a grey, unless the file names it', () => {
+    const messageOf = (colors: Record<string, string>): string => {
+      const parsed = parseThemeFile('mine.json', JSON.stringify({ extends: 'floti-black', colors }))
+      if (!parsed.ok) throw new Error(parsed.message)
+      return parsed.theme.tokens.message
+    }
+    expect(messageOf({})).toBe(tokensOf('floti-black').message)
+    expect(messageOf({ accent: '#dddddd' })).toBe(tokensOf('floti-black').message)
+    expect(messageOf({ accent: '#4fc3b4' })).toBe(deriveAccent(tokensOf('floti-black'), 'dark', '#4fc3b4').message)
+    expect(messageOf({ accent: '#4fc3b4', message: '#402030' })).toBe('#402030')
+  })
+})
+
 describe('resolveTheme', () => {
   const choice = (over: Partial<ThemeChoice>): ThemeChoice => ({
     preference: 'system',
@@ -379,6 +433,7 @@ describe('resolveTheme', () => {
     themeDark: 'nocturne',
     themeLight: 'daylight',
     accentColor: null,
+    messageColor: null,
     ...over
   })
   const user = (): ThemeDefinition => {
@@ -452,7 +507,7 @@ describe('user themes on disk', () => {
     const { themes, errors } = readUserThemes(dir)
     expect(errors).toEqual([])
     expect(themes.map((t) => t.id)).toEqual(['black'])
-    const choice = { preference: 'dark', systemDark: true, themeDark: 'black', themeLight: 'daylight', accentColor: null } as const
+    const choice = { preference: 'dark', systemDark: true, themeDark: 'black', themeLight: 'daylight', accentColor: null, messageColor: null } as const
     expect(resolveTheme(choice, themes).tokens.bg).toBe('#000000')
     expect(resolveTheme({ ...choice, themeDark: 'floti-black' }, themes).tokens.bg).toBe('#0b0b0b')
   })

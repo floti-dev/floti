@@ -37,6 +37,8 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       return { good: ['nocturne', 'my-theme-2'], bad: [...common, 'Nocturne', 'two  words', '-leading', null, 4] }
     case 'accent':
       return { good: [null, '#1a2b3c'], bad: [...common, '#ABCDEF', '#abc', 'red', 4] }
+    case 'message':
+      return { good: [null, 'grey', '#1a2b3c'], bad: [...common, '#ABCDEF', 'gray', 'red', 4] }
     case 'font':
       return { good: [null, 'JetBrains Mono'], bad: [...common.slice(0, 2), '', 'a; color: red', 'a,b', 'x'.repeat(101), 4] }
     case 'program':

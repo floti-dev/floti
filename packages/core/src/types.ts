@@ -15,7 +15,7 @@
 import type { SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
-import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
+import { DEFAULT_THEME_ID, type MessageColor, type ThemePreference } from './theme/themes'
 // A plugin's tab is a `WorkspaceTab`, and its rail id may be in `railHidden`.
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
@@ -1509,10 +1509,10 @@ export type ProfileDraft = Omit<Profile, 'id' | 'createdAt' | 'updatedAt'>
 export type OverlayLinkMode = 'junction' | 'symlink' | 'copy'
 
 /**
- * The canvas showing between panes, in px. At 0 they stand on one plane and a
- * single line parts them; past twelve they stop reading as one window.
+ * The canvas showing round each panel's card, in px. At 0 they stand on one
+ * plane and a single line parts them; past twelve they stop reading as one window.
  */
-export const PANE_GAP = { min: 0, max: 12, default: 0 } as const
+export const PANE_GAP = { min: 0, max: 12, default: 6 } as const
 
 /**
  * The corner of a row in a list, in px. Every other corner is a share of it
@@ -1808,13 +1808,15 @@ export interface AppSettings {
   themeDark: string
   /** The theme the light slot shows. */
   themeLight: string
-  /** Px of canvas between islands. Bounded by `PANE_GAP`. */
+  /** Px of canvas round each panel. Bounded by `PANE_GAP`. */
   paneGap: number
   /** Px of panel corner. Bounded by `CORNER_RADIUS`. */
   cornerRadius: number
   density: Density
   /** `#rrggbb` fitted to the theme by `deriveAccent`, or null for the theme's own. */
   accentColor: string | null
+  /** What the user's own messages stand on: `#rrggbb` fitted by `deriveMessage`, `grey`, or null for the theme's own. */
+  messageColor: MessageColor
   /** Directories the launcher scans. Empty means "not set up yet". */
   scanRoots: string[]
   /**
@@ -2421,6 +2423,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cornerRadius: CORNER_RADIUS.default,
   density: 'comfortable',
   accentColor: null,
+  messageColor: null,
   scanRoots: [],
   pinnedProjects: [],
   windowBounds: null,

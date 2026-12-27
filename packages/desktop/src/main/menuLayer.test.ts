@@ -169,7 +169,7 @@ describe('the menu layer - above every page', () => {
     expect(r.window.children).toHaveLength(3)
 
     // The first page asks for the whole screen: it is raised over the second, and the layer over it.
-    browsers.bounds({ id: first.id, ...RECT, visible: true })
+    browsers.bounds({ id: first.id, ...RECT, radius: 0, visible: true })
     firstView!.webContents!.enterFullscreen()
     expect(r.window.children.at(-2)).toBe(firstView)
     expect(r.window.children.at(-1)).toBe(r.view())

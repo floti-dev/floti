@@ -83,6 +83,7 @@ export function Chat(props: ChatProps): JSX.Element {
                   asks !== null && <Asks says={asks} main={main} />
                 )}
                 <MessageBox
+                  to={props.name}
                   draft={outbox.draft}
                   pictures={outbox.pictures}
                   trouble={outbox.trouble}

@@ -6,8 +6,10 @@ wrong or this file needs a deliberate amendment - not a one-off exception.
 
 What a surface looks like comes down to five rules:
 
-- **One plane.** The panels, the sidebar and the bars stand on the canvas,
-  parted by one line. Nothing has a box round it.
+- **Cards on a canvas.** The sidebar and each panel is a card with round
+  corners and one thin line, a small even gap from the next. The rail and the
+  bars stand on the canvas, a step darker, with no box. Nothing inside a card
+  has a box round it.
 - **At rest a control is only its label or its icon.** A fill says main,
   chosen, held or under the pointer. No button has an outline.
 - **One main action in view**, filled in the text colour.
@@ -28,7 +30,7 @@ not a raw hex: it is a value core parsed and re-spelled, set as an inline style.
 
 ## 1. Themes
 
-A theme is twenty-seven colour roles and nothing else: nineteen for grounds,
+A theme is twenty-eight colour roles and nothing else: twenty for grounds,
 edges, text, accent and status, and the eight hues of the categorical palette. Same roles in every theme,
 so every component maps 1:1 whichever is on screen. Themes are **data**, not
 CSS: the four built-ins are `BUILTIN_THEMES` in `core/theme/themes.ts`, a
@@ -39,7 +41,7 @@ copy that drifts.
 
 | Role            | Token / utility     | Nocturne (dark)        | Graphite (dark)        | Black (dark)           | Daylight (light)       |
 | --------------- | ------------------- | ---------------------- | ---------------------- | ---------------------- | ---------------------- |
-| canvas          | `bg`                | `#12131F`              | `#25282E`              | `#0B0B0B`              | `#E6E8EE`              |
+| card            | `bg`                | `#12131F`              | `#25282E`              | `#0B0B0B`              | `#E6E8EE`              |
 | sheet           | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#181818`              | `#FFFFFF`              |
 | raised          | `surface-raised`    | `#202233`              | `#2A2E35`              | `#222222`              | `#F4F5F8`              |
 | sunken          | `surface-sunken`    | `#0D0E17`              | `#16181C`              | `#101010`              | `#EEF0F4`              |
@@ -55,6 +57,7 @@ copy that drifts.
 | accent-soft     | `accent-soft`       | 14% accent             | 15% accent             | 13% accent             | 10% accent             |
 | accent-soft-hover | `accent-soft-hover` | 26% accent           | 27% accent             | 22% accent             | 20% accent             |
 | accent-text     | `accent-text`       | `#D2CEFD`              | `#BBD7FF`              | `#FFFFFF`              | `#5A4DA8`              |
+| message         | `message`           | `#322F4E`              | `#374860`              | `#263445`              | `#C8C6E4`              |
 | ok / warn / bad | `success` etc.      | `#8FBF7F` `#D9B36C` `#D97C76` | `#85C28B` `#E3B262` `#E57A7C` | `#74CF97` `#F3B64E` `#F77F6F` | `#2F7A43` `#9A6B12` `#C03B38` |
 | palette blue    | `hue-blue`          | `#6FA7EE`              | `#7DAFF0`              | `#76B0F3`              | `#1669C4`              |
 | palette teal    | `hue-teal`          | `#4EBCB6`              | `#64C2BC`              | `#57C4BD`              | `#0E7571`              |
@@ -79,14 +82,18 @@ ground and its own tag tint, and every two hues of a theme at least
   name.
 - **Nocturne** is a blue-violet dark, and the base of a dark theme file that
   extends nothing.
-- **Graphite** inverts the elevation: the canvas is *lighter* than `surface`. A
-  component that assumes a sheet is lighter than the plane is wrong in Graphite
+- **Graphite** inverts the elevation: a card is *lighter* than `surface`. A
+  component that assumes a sheet is lighter than a card is wrong in Graphite
   and nowhere else, which is why a UI change is looked at in Graphite too.
-- **Daylight** is the light one: a grey canvas with white sheets over it.
+- **Daylight** is the light one: grey cards with white sheets over them.
 
-Words stand on the canvas, which a theme file is not checked for, so
+The canvas is no role of a theme: `canvasOf` makes it from `bg`, 11 of 255 darker
+in each channel, so a theme file written before there were cards has one too. It is
+`bg-canvas` in a component. In Black that is black itself.
+
+Words stand on a card and on the canvas, which a theme file is not checked for, so
 `resolveTheme` passes every theme through `fitWords`: each word role moves toward
-`fg` until it holds 4.5:1 on the canvas, the surface and the raised ground.
+`fg` until it holds 4.5:1 on the canvas, a card, the surface and the raised ground.
 `fitMark` does the same at 3:1 for a colour that is not the theme's, such as an
 agent's mark. `terminalLook` says what a terminal is drawn with (§6).
 
@@ -103,8 +110,8 @@ every theme. The shares are written in `theme.css` and nowhere else.
 | `bg-fill-pressed` | 22% `fg` | a press on an ordinary button |
 | `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, page of a strip or segment, and it under the pointer |
 | `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
-| `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the plane, the sheet or the popup |
-| `bg-surface-sunken` | a field on that ground | 5.5% `fg` on the plane, `surface-sunken` on a sheet and a popup |
+| `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the card, the sheet or the popup |
+| `bg-surface-sunken` | a field on that ground | 5.5% `fg` on a card, `surface-sunken` on a sheet and a popup |
 | `bg-diff-added`, `bg-diff-removed` | 11% `success`, 11% `danger` | the lines of a diff |
 
 `bg-hover` and `bg-active` are `fill-faint` and `fill`. The theme's own `hover`,
@@ -118,7 +125,8 @@ A link, and the letters a search matched, are `text-accent-text`.
 **The accent marks and never floods.** It is the track of a switch that is on, a
 ticked checkbox, the tick in a menu, the line round a field being written in, the
 focus ring, the text cursor and a drop preview's edge. Area fills come only from
-`accent-soft`. `accent-fg` is what stands on a solid accent, the knob and the
+`accent-soft`, and from `message`, which is the ground of what the user says in a
+chat and of nothing else. `accent-fg` is what stands on a solid accent, the knob and the
 check, and nothing else.
 
 **Two slots and a switch.** The setting is not one theme. `themeDark` and
@@ -133,6 +141,13 @@ accent, and `deriveAccent` fits it to the theme: the nearest value that holds
 3:1 for marks and 4.5:1 for `accent-text` against that theme's island, with the
 tints at the theme's own alphas. One swatch is therefore a different hex on
 Nocturne and on Daylight, by design.
+
+**What the user says is on a tint of the accent**, `message`: 25% of it over a card,
+stronger than `accent-soft`, so a message is
+no chosen row. An accent without a hue, as Black's, leaves it to `hue-blue`. A theme
+file may name it. Your messages in Appearance (`messageColor`) sets it to grey, the
+weight of `fill`, or to one of the accents. Text, links and code in a message hold
+4.5:1.
 
 **User themes** are `*.json` in `~/.config/floti/themes` (beside the exe for a
 portable build), watched while the app runs - a save repaints the window. A
@@ -209,27 +224,36 @@ Mono is not decoration: if a value is machine data (a path, a branch, a hash,
 a size, a duration, a command), it is mono. If it is a name or a sentence, it
 is Geist.
 
-## 3. The plane
+## 3. The canvas and its cards
 
-The window paints the canvas, and the title bar, the rail, the sidebar, the panels
-and the status bar stand on it. One line in `border` parts each from the next:
-the sidebar has one on its right, a divider between panels is one, and a header
-has one under it. A line is never drawn twice, and nothing has one on all four
-sides unless it floats.
+The window paints the canvas. The title bar, the rail and the status bar
+stand on it, with no ground and no line of their own.
 
-**A page draws no box.** The panel it sits in has its place already, so every page
-(a conversation, settings, a project, the browser) is drawn on the plane, edge to
-edge. Its bar is a row under the header with no line of its own; a list beside
-its detail is split by the list's right edge; a long page such as Settings is
-sections, each with its heading, set apart by space or by an `.island-rule`. A
-filled block stays for what is a thing in itself - a theme to pick, a notice -
-never as the way a page groups its parts. `lib/page.ts` holds the bar and the
-list edge.
+**The sidebar and each panel is a card**, one panel alone too, and so is a page
+drawn over the panels (Settings, Artifacts, a project, an agent, History). A card is the
+utility `card`: `bg`, one line in `border` and round corners, with the same gap to
+its neighbours and to the window's right edge. The line is thin because the step
+from the canvas already shows the edge.
 
-**The panels may stand apart.** With `Space between panels` above 0 the sidebar and
-each panel take a line round them and corners, with canvas between. `<html>` says
-which in `data-panes`, and a component draws the difference with the `joined:` and
-`apart:` variants. Everything inside a panel is the same in both.
+**What is in a card follows its corners.** A terminal, an artifact's frame, a
+plugin's page and a drop target are cut to `rounded-card-in`, the corner inside the
+line, by the card or by `pane-body`. A web page is a native view that no CSS
+reaches: the hole it stands in has `rounded-card-in`, its computed corner goes to
+main with its place, and main gives the view and its still the same one. A page
+with the whole screen has square corners.
+
+**A page in a card draws no box.** The card is the box, so every page (a
+conversation, settings, a project, the browser) goes to its edges. Its bar is a row
+under the header with no line of its own; a list beside its detail is split by the
+list's right edge; a long page such as Settings is sections, each with its heading,
+set apart by space or by an `.island-rule`. A filled block stays for what is a thing
+in itself - a theme to pick, a notice - never as the way a page groups its parts.
+`lib/page.ts` holds the bar and the list edge.
+
+**With `Space between panels` at 0 they are joined**: no corners and no line round
+them, and one line in `border` parts each from the next. `<html>` says which in
+`data-panes`, and a component draws the difference with the `joined:` and `apart:`
+variants. Everything inside a card is the same in both.
 
 **What floats** is a sheet or a popup, and each is one utility:
 
@@ -248,7 +272,7 @@ Three settings, all custom properties on `<html>` that `applyShape` writes, so
 every gutter, corner and dense row in the app moves with them and nothing has
 to be told:
 
-- **Gap** (`paneGap`, 0-12px, default **0**) - `--floti-gap`, the
+- **Gap** (`paneGap`, 0-12px, default **6**) - `--floti-gap`, the
   `gutter` spacing token. A divider keeps an 8px hit target through a `::before`
   whatever the gap is.
 - **Corner radius** (`cornerRadius`, 0-8px, default **8**) - `--floti-radius`.
@@ -263,7 +287,8 @@ to be told:
   | `rounded-field` | 1.25 | 10 | a field, a session's row, a notice in a page |
   | `rounded-popup` | 1.75 | 14 | `popup` |
   | `rounded-sheet` | 2.25 | 18 | `sheet` |
-  | `rounded-island` | 1.25, and 0 with no gap | 0 | a panel and the sidebar |
+  | `rounded-card` | 1.25, and 0 with no gap | 10 | a panel and the sidebar |
+  | `rounded-card-in` | the card's, less its line | 9 | what reaches a card's corner |
 
   Tailwind's own `rounded` and `rounded-xs` to `rounded-xl` are folded onto the
   same shares. `rounded-full` is for a mark, a swatch and a switch.
@@ -274,7 +299,7 @@ to be told:
   The window's own corner is Windows 11's to draw, and DWM offers square, 4px
   and 8px and nothing between. Floti asks for 4px (`main/corners.ts`), and it does
   not follow the setting. The window's
-  1px edge is the theme's `border` composited over `bg` (`main/chrome.ts`), so
+  1px edge is the theme's `border` composited over the canvas (`main/chrome.ts`), so
   it is a hairline like every other rather than the OS accent colour.
 - **Density** (`comfortable` / `compact`) - `--floti-row-y` (a list row's
   vertical padding, `py-row`: 6px / 3px), `--floti-line` (one line of the
@@ -282,7 +307,7 @@ to be told:
   list's header, `h-strip`: 44px / 36px). Text size and controls' own padding never change
   with it; density is how tightly the repeated things pack, not a zoom.
 
-**One shadow**, `--floti-shadow`, on what floats. Nothing on the plane has one.
+**One shadow**, `--floti-shadow`, on what floats. Nothing on the canvas has one, a card neither.
 
 **`Overlay` is the one owner of that treatment.** The scrim, the centring, the
 z-index, the sheet, and Escape-to-dismiss all live in
@@ -550,7 +575,15 @@ screen. What agents read is written for them and is not held to this.
   the mark of what it is, its name in `text-heading`, and under the name one
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
   or "Lost" where there is one, `Public` in `warn` on an artifact anybody can open, whose it is ("from CI cache"), then its facts.
-  At the right are the panel's own actions, then what every panel has: Keep,
+  **Nothing is said twice.** A fact that equals the name or whose it is, or that
+  stands in the line already, is left out, whatever its case (`saidOnce`). A
+  file's line is `Not saved`, its project, its folder there, its host and its
+  changes since the last commit; its view has no line of its own over it.
+
+  At the right are the panel's own actions, then the ways its thing can be shown
+  where there are several (a note's Preview, Source and Edit, a `Segmented`;
+  below 480px a menu, below 190px rows of the panel's menu), then what every
+  panel has: Keep,
   while it stands in the reused spot, Open beside, Float and Zoom while there is
   another panel, a menu with what only its kind does, and the cross.
 
@@ -789,7 +822,7 @@ screen. What agents read is written for them and is not held to this.
     names: they are interfaces, not words a person reads.
 - **Stat groups**: a tabular figure in `text-page` over its label in
   `text-meta`, `fg-subtle`. No card.
-- **Status bar**: `text-meta` in `fg-muted` straight on the plane, 28px tall,
+- **Status bar**: `text-meta` in `fg-muted` straight on the canvas, 28px tall,
   with no line over it and none in it: what belongs together stands together,
   16px from the next. On the left, which Floti this is: "Floti 1.2.0", then a
   build that is not an ordinary install (`dev`, `dev · live`, `portable`), both
@@ -961,8 +994,8 @@ screen. What agents read is written for them and is not held to this.
   line number in mono, the line with the match in `accent-text` at 500. A row
   opens the file on that line, the words selected in source and marked in a
   rendered note. The last answer stays on screen while the next is asked.
-- **Artifacts** are the pages agents made, in a panel the rail opens and each in
-  a panel of its own. Neither knows what it is drawn in: they are a pane's whole
+- **Artifacts** are the pages agents made: all of them on a page the rail opens,
+  and each in a panel of its own. Neither knows what it is drawn in: they are a pane's whole
   content and read only their own width.
 
   **The grid** is pictures, not rows: what a page looks like is how it is
@@ -971,13 +1004,14 @@ screen. What agents read is written for them and is not held to this.
   the session and, where it is not this PC, the computer. One to four columns
   by the pane's width, 20px between them and 28px between rows. Until a
   version has a picture its tile holds words: what it is, its title and its
-  line. Over them are the title and count, one search and the order. The host
+  line. Over them are one search, the count and the order; the title is
+  the page's header's. The host
   has a picture from the first desktop that shows the version; nothing is
   drawn out of sight to make one.
 
   **One artifact** is its page to the pane's edges, under a bar: who made the
   version and when, then `Version N`, which lists the versions in a 242px
-  column at the right, then **Ask for changes**, the main button, and a menu
+  column at the right, then **Ask for changes**, a quiet button, and a menu
   with Delete. In a narrow pane, as beside its session, the bar starts with
   the version, a menu, and leaves out who made it. Ask for changes opens a
   field under the button with where it goes at its foot (`To CI cache`,
@@ -1013,16 +1047,23 @@ screen. What agents read is written for them and is not held to this.
 ## 5b. Shell chrome
 
 - **The frame**, left to right: the **rail**, the **sidebar** (256px), then the
-  **panels**, all on one plane with one line in `border` between the sidebar and
-  the panels and between one panel and the next. The title strip is above it all
-  and the status bar below. With space between panels set, the sidebar and each
-  panel have an edge of their own and the canvas shows between them.
-- **Title bar**: Floti draws its own 36px strip - the accent mark alone, at
-  24px, and the drag region. Nothing else lives in it: the theme
-  toggle went to Appearance, and Settings to the rail. Each OS puts its window
-  controls into it its own way (`main/chrome.ts`):
+  **panels**. The sidebar and each panel is a card; the rail stands on the canvas,
+  as do the title strip above it all and the status bar below.
+- **Title bar**: Floti draws its own 36px strip: the accent mark at 24px, the
+  button that puts the sidebar away and brings it back, and what is on show.
+  Anywhere without a control it drags the window.
+  - A session is its project, a chevron and its name (`TitlePath`).
+  - A group is its icon, which draws its panels, its name, which a double click
+    renames, what it holds, its menu and Add panel (`GroupBar`). Sessions side by side
+    in no named group have their path, and at the right Keep as a group.
+  - A zoomed panel adds its name, a small map of the panels with it filled,
+    how many others there are, and **Restore panels** (`ZoomTitle`). The
+    sidebar's button is away, as the sidebar is.
+  - Under a page over the panels it names nothing: the page's header does.
+
+  Each OS puts its window controls into it its own way (`main/chrome.ts`):
   - **Windows**: the native bar is hidden and the Window Controls Overlay
-    paints the min/max/close buttons at the right in the theme's `bg` and
+    paints the min/max/close buttons at the right in the canvas's colour and
     `fg-muted`, retinted on every theme change. The strip keeps 144px clear
     at its right for them, and the mark sits centred over the rail so the two
     read as one column.
@@ -1033,9 +1074,8 @@ screen. What agents read is written for them and is not held to this.
   - **Linux**: the native frame stays, and the strip sits under it as on
     Windows.
 - **The mark** (`FlotiMarkIcon`): the longship in one colour, filled with
-  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd), `fg-muted` in
-  the New workspace and profile dialogs' headers (16px), `fg-subtle` at 35%
-  opacity as the welcome pane's 192px watermark. Never under 16px: below it
+  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd) and
+  `fg-muted` in the New workspace and profile dialogs' headers (16px). Never under 16px: below it
   the shields and waves close up. A filled mark in accent is a glyph, not a
   flood: at 24px it lays about 210px² of ink, under the 256 a checked 16px
   checkbox fills solid, so it sits on the near side of §1's line as the
@@ -1066,19 +1106,21 @@ screen. What agents read is written for them and is not held to this.
   Ctrl+N and every other way in still work.
 
   An item is one of two kinds and says "here" differently. A **view** swaps
-  what the sidebar shows - Sessions, Profiles, Roles, Settings - and is current
+  what the sidebar shows - Sessions, Profiles, Roles - and is current
   with the chosen fill; pressed again, it puts the sidebar away. A **page** is
-  drawn over the panels and is current, with `fill-faint`, while it is in
-  front; Artifacts opens a panel.
+  drawn over the panels - Artifacts, Settings, a plugin's - and is current, with
+  `fill-faint`, while it is in front; pressed again, it closes and the panels
+  are back as they were.
 
   **Showing a session leaves the sidebar alone**, on whichever view it is. A
   put-away sidebar stays put away: only a rail icon, the sidebar's own controls
-  or a request for one of its views (a link to Files or Settings, a session's
+  or a request for one of its views (a link to Files, a session's
   `floti desktop open`) opens it, and only the user closes it.
 
-  **Settings is a view with a page.** The sidebar lists its sections as
-  sidebar rows in two groups, each under its label, and the pane shows the
-  one picked: its title in `text-page`, then its groups, each with a
+  **Settings is one page** (`SettingsFrame`), and the sidebar beside it stays as
+  it is. Its sections are a list at its left, sidebar rows in two groups, each
+  under its label, and beside them is the one picked; under 640px it shows one
+  or the other, with **Sections** leading back to the list. A section has its title in `text-page`, then its groups, each with a
   `text-heading` and set apart by an `.island-rule`. A setting is a row with its
   label and hint at the left and its control at the right, with no box and no
   line between rows. One that is on or off is a `Switch`; a list of things to
@@ -1097,7 +1139,7 @@ screen. What agents read is written for them and is not held to this.
   saying that it cannot be reached, with a link to Settings › Hosts - never
   defaults. A section that is one group is that
   group: the title is the page's and its hint is the line under it, with no
-  heading of its own. Opening Settings from anywhere opens both.
+  heading of its own.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
   shows one host at a time uses: History, Files, Roles and Settings' Floti
@@ -1115,7 +1157,7 @@ screen. What agents read is written for them and is not held to this.
   titled buttons, and inside the `aside` every "first project row" selector
   would land on it.
 - **Start-up** (`StartupSteps`): from the window's first frame until its
-  layout arrives, the panels' place holds one island, as the welcome page is,
+  layout arrives, the panels' place holds one island,
   saying what Floti is doing: the label "Starting Floti" over the steps of
   main's connect to this PC's host (`hostLink:step`). Installing the host and
   connecting are always listed; starting it, or updating it to `<version>`,
@@ -1159,7 +1201,7 @@ screen. What agents read is written for them and is not held to this.
   last panel shows the session used before.
 
   **What belongs to no session is a page over the panels**: a project, the
-  sessions pane, settings, a role, a past conversation, the restore offer,
+  sessions pane, Settings, Artifacts, a role, a past conversation, the restore offer,
   opened by the user's own click. Its
   cross, or a press on a session, goes back to the panels.
 
@@ -1169,8 +1211,10 @@ screen. What agents read is written for them and is not held to this.
   for it ("Move to the left"), sliding between edges in 100ms. An edge too
   close to share shows nothing. A web page is a native view over all of this,
   so it is off the screen for the length of the drag, with a still of itself in
-  its place. **Zoom** has one panel fill the window's part; again gives the
-  others their place back.
+  its place. **Zoom** has one panel fill the window beside the rail, the
+  sidebar's part too. Again, Restore panels in the title bar or Escape after the
+  panels' key gives the others their place back, and so does asking the rail for
+  a view.
 
   **A panel can float over the others**: **Float** in its header, or F after the
   panels' key; the same again (**Stop floating**) sets it back where it stood.
@@ -1189,19 +1233,20 @@ screen. What agents read is written for them and is not held to this.
   Settings has another (**Panel key**, General), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** menu, as "Split
-  right" or "Split below"), Z zooms it, F floats it, X closes it and Escape leaves. It works
+  right" or "Split below"), Z zooms it, F floats it, X closes it and Escape restores the panels
+  while one is zoomed, and else only leaves. It works
   whatever has the keyboard. Moving and sizing stay on for the next arrow;
   anything else ends it, and a key that means nothing types nothing. Pressed
-  twice, the key goes to the program. While it is on, the status bar names it at
-  its right, after a keyboard icon; when half a second passes with no next key,
+  twice, the key goes to the program. The status bar names the key at its right,
+  after a keyboard icon, in `fg` while it is on and `fg-muted` otherwise; when half a second passes with no next key,
   the keys are listed (`PanelKeyList`) in the window's bottom right corner, over
   a web page too, with the panel they act on. The list takes neither the
   keyboard nor a press's place.
 
-  Every divider is the line between two panels, 1px of its own that nothing
-  painted over a panel covers, with a 9px target; it goes accent under the
-  pointer. Where the panels stand apart it is the gutter, with a 3px
-  `border-strong` grip. Dragging one moves only the two panels either
+  Every divider is the gap between two panels, empty at rest, with a short grip
+  in the accent under the pointer and a 9px target. Where the panels are joined it
+  is the line between them, 1px of its own that nothing painted over a panel
+  covers, and it goes accent. Dragging one moves only the two panels either
   side of it, neither below its minimum; double-clicking shares its split
   evenly. The shares are part of the saved arrangement, written once when the
   drag ends.
@@ -1320,9 +1365,8 @@ screen. What agents read is written for them and is not held to this.
   third gives a tall display the 15 rows PSReadLine needs before it will draw
   its ListView, while a small window keeps most of its height for the project
   pane. What that never justified was being the only value, so the line
-  between the two is a **drag handle** - the split view's divider turned: one
-  `border` line, or a 3px grip in the gutter where the panels stand apart, accent
-  under the pointer, with an 8px target. Dragging moves the shell's top edge,
+  between the two is a **drag handle** - one `border` line
+  across the page's card, accent under the pointer, with an 8px target. Dragging moves the shell's top edge,
   double-clicking returns it to the default.
 
   It is bounded at both ends and the two bounds are different in kind. The
@@ -1389,15 +1433,34 @@ screen. What agents read is written for them and is not held to this.
   is one line naming how many sessions are on this machine and how many are not
   Floti's, which opens the sessions pane.
 
-  A **group** is one line: its name, how many sessions it has, and the waiting
-  mark while one of them needs the user. Pressing it shows it as it was left. A
-  **session** is one line, `h-line` high: its state's mark, the program's, its
-  name in `text-body`, its project in `fg-subtle`, and one short word at the
-  right in `text-meta`: "needs you" in `warn`, how long it has been working
-  ("4m"), "waiting 10m", "idle", "ended". The ones that need the user come first.
-  What a session asks, or a child of it, stands under its row with the answers it
-  takes (Allow once, Deny), only while the host says it waits; they are plain, as
-  the main button in view is the panel's. A row names its computer only while
+  **Groups** is always there, with its +, which takes a name in place; with no
+  group one quiet row says "Drag a session beside another". A **group** is one
+  line: an icon that draws its panels as they stand, its name, and at the right
+  how many sessions it has, or "3 panels", "2 ended" or "empty" where it has
+  none. Pressing it shows it as it was left.
+
+  A **session** is one line, `h-line` high: its state's mark, the program's,
+  whose name is its tooltip, its name in `text-body`, its project in `fg-subtle`,
+  and one short word at the right in `text-meta`: how long it has been working
+  ("4m"), "waiting 10m", "idle", "ended". A row says nothing twice: the project
+  is left out where it is the name.
+
+  **Needs you** is the waiting mark and those words in `fg`, medium, the same in
+  a group's row, a session's, a capsule and the status bar (`NeedsYou`); a
+  session's row has the mark at its left already. The rows that need the user
+  come first. What a session asks stands under its row, and what a child or a
+  terminal of it asks under a ↳ and the child's name, with the answers it takes
+  (Allow once, Deny), only while the host says it waits; they are plain, as the
+  main button in view is the panel's.
+
+  A **terminal** has a row while it is no session's, numbered where several share
+  a name ("app 1", "app 2"); a session's is among its panels. A file, a web page
+  or an artifact open with no session has a row too, after them.
+
+  Every row has a right-click menu: Open, Open beside, and what its panel's or
+  its group's menu does. Rename takes the name in the row.
+
+  A row names its computer only while
   several are connected, and says `Public` in `warn` before the word at its right
   while an artifact of its session is public. A session started outside Floti is dimmed and opens the
   sessions pane. A session's children are in its panel and have no row; one whose
@@ -1406,7 +1469,7 @@ screen. What agents read is written for them and is not held to this.
   the pointer. The session in focus
   has the chosen fill, the others on show `fill-faint`.
 
-  A row can be **dragged beside a panel**, which shows where it would stand. One
+  A session's, a terminal's or another panel's row can be **dragged beside a panel**, which shows where it would stand. One
   that cannot stand there, as a session of another computer in a group, shows no
   target.
 
@@ -1461,13 +1524,16 @@ screen. What agents read is written for them and is not held to this.
   started, then "Loading sessions…", or Unknown. A listing that fails never says
   loading for ever.
 
-- **The group bar** stands over the panels of a group: its name, how many
-  sessions it has, Open beside, and a menu with Rename and Remove. Removing a
-  group ends nothing and asks nothing. Over two or more sessions that are no
-  group it offers **Keep as group**, which takes a name in place. What was opened
-  with no session is the group **Open before**, on this device alone: it counts
-  panels, has no Rename, and its row goes with its last panel. Panels set aside
-  where no session on show has them as capsules are in a menu in the bar, "3 more".
+- **A group's bar** stands in the title bar: its icon and what it holds, as in
+  its row, its name, Add panel, and a menu with Rename, its ended
+  sessions to resume, and Remove group. Removing a group ends nothing and asks
+  nothing. A group with no panels lists its ended sessions, each with Resume, and
+  has Add panel. Over two or more sessions that are no group the bar offers
+  **Keep as group**, which takes a name in place. Panels set aside where no
+  session on show has them as capsules are in a menu in the bar, "3 more".
+- **Open before** is the tabs an earlier version left with no session, as a group
+  on this device alone, with only Open and Remove group. Once it is opened it is
+  a group no more: what is in it are ordinary rows and panels.
 
 ## 5c. Plugin surfaces
 
@@ -1532,12 +1598,12 @@ a website inside it.
 
 **The primitives.** Every plugin page gets `/__floti/floti.css`, linked before
 its own styles. The theme arrives as CSS variables on `<html>` - the
-twenty-seven roles as `--floti-<role>` (`--floti-surface`, `--floti-fg-muted`,
+roles but `message` as `--floti-<role>` (`--floti-surface`, `--floti-fg-muted`,
 `--floti-accent-soft`, ..., and the palette as `--floti-hue-blue` to
 `--floti-hue-violet`), `--floti-radius`, `data-density` and `data-theme`
 for light and dark - and is rewritten in place when the theme changes, so a
 page never reloads for it. The page stands on `--floti-ground`: `bg` on a
-computer, where it is on the plane, and `surface` on a phone, where it is a sheet.
+computer, where it is in a card, and `surface` on a phone, where it is a sheet.
 The classes are Floti's controls by another name:
 
 | class | is |
@@ -1577,7 +1643,7 @@ with focus anywhere.
 
 ## 5d. The phone
 
-The phone app (`packages/mobile`) draws with the same twenty-seven roles, quieter:
+The phone app (`packages/mobile`) draws with the same twenty-eight roles, quieter:
 what is on a page stands on the canvas itself, with no box around it and no line
 between rows. A fill says that something is the main action, chosen, held or
 pressed. It is in Black until the user chooses another built-in, whatever the
@@ -1590,7 +1656,7 @@ control is written; a component gets them through `makeStyles`.
   | Name | Is | For |
   |---|---|---|
   | `faint` | 5.5% `fg` | a field on the page, a disabled button |
-  | `plain` | 8.5% `fg` | an ordinary button, the user's own message; a press on what has no fill |
+  | `plain` | 8.5% `fg` | an ordinary button; a press on what has no fill |
   | `strong` | 15% `fg` | the track of a switch that is off, the Enter key |
   | `pressed` | 22% `fg` | a press on an ordinary button or Enter |
   | `chosen`, `chosenPressed` | `accent-soft`, `accent-soft-hover` | the chosen tab or segment |
@@ -1648,7 +1714,8 @@ control is written; a component gets them through `makeStyles`.
 - **Appearance** in Settings opens a sheet: each built-in theme behind a 44 by 30
   sample of its ground, text and accent, Match phone behind a half of each of its
   two, and under Accent the theme's own and the ones the desktop offers, as
-  rounds of 26 with a ring around the chosen one. A choice shows at once, in an
+  rounds of 26 with a ring around the chosen one, and under Your messages the same
+  with Grey. A choice shows at once, in an
   open plugin page and the phone's own bars too, so the sheet stays.
 - **A session's state** is a mark of its own shape: a warn disc needs the user, an
   open success ring is working, an open `hue-blue` ring waits on work of its own, a
@@ -1915,7 +1982,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   What the session started stands over the message box as capsules, in at most
   40% of the chat's height.
 - **One column** no wider than 746, in the middle of its panel, set in
-  `text-chat`. What the user says is at the right on `fill`, 85% of it at most,
+  `text-chat`. What the user says is at the right on `message`, 85% of it at most,
   with a sheet's corners. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.
@@ -1927,7 +1994,8 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   named in the line itself.
 - **An artifact** is a row with its mark, title and version. It opens at that
   version, and reads Deleted once it is gone.
-- **The message box** is one field with a sheet's corners: `/`, a picture, a file
+- **The message box** is one field with a sheet's corners, which says whom it
+  writes to ("Message CI cache"): `/`, a picture, a file
   on this PC, the text, Stop in danger while the agent works, and Send. The glyphs
   stay on its last line as the text grows. Send has the main fill once there is
   something to send, and `fill` while the agent asks, as the answer is then the one
@@ -1969,14 +2037,14 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
   A module is a whole number of pixels.
 - A rendered document or artifact paints whatever ground it declares; never
   invert it, never theme it.
-- The hairline edge and the island radius are what make a foreign surface
+- The card's hairline edge and its corners are what make a foreign surface
   belong; the sandbox strip marks the seam.
 
 ## 7. Do / Don't
 
 Do:
 
-- One plane, and one line between two things that stand on it
+- A card for the sidebar and for each panel, and one line between two parts of a card
 - One main button in view; every other action ordinary or quiet
 - The shared component of §4 before an element of your own
 - A mark's shape as well as its colour for a state
@@ -1989,7 +2057,7 @@ Don't:
 
 - No outline on a button, a tag or a segmented control
 - No fill on a control at rest that is not main, ordinary, chosen or held
-- No box round a page, a section or a group of settings
+- No box round a section or a group of settings, and no card in a card
 - No accent fill but a switch that is on and a ticked checkbox
 - No shadow on anything but what floats
 - No share of a colour written in a component (`bg-fg/10`): name it in `theme.css`

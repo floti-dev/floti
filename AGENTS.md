@@ -120,8 +120,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 
 - Follow DESIGN.md: draw with the shared controls its §4 lists, and semantic
   tokens only (no raw hex and no share of a colour in components outside its
-  foreign-ground islands). Panes and pages stand on one plane parted by one line
-  in `border`, with no box round them; a button has a fill or nothing, never an
+  foreign-ground islands). The sidebar and each panel is a card on the canvas,
+  and nothing inside a card has a box round it; a button has a fill or nothing, never an
   outline, and one main button is in view; the accent fills only a switch that
   is on and a ticked checkbox; only what floats (menu, tooltip, toast, dialog)
   has a shadow; no capitals as a style, no weight past 500 but a title's and a

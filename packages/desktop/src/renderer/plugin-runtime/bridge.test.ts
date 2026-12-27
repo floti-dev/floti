@@ -419,7 +419,7 @@ describe('events', () => {
   it('carry the palette onto <html> as --floti-hue-<name> in the theme on screen, and rewrite it in place on a change', () => {
     const themeFor = (kind: ThemeKind, id: string): FlotiTheme =>
       pluginThemeOf(
-        resolveTheme({ preference: kind, systemDark: kind === 'dark', themeDark: id, themeLight: id, accentColor: null }, BUILTIN_THEMES),
+        resolveTheme({ preference: kind, systemDark: kind === 'dark', themeDark: id, themeLight: id, accentColor: null, messageColor: null }, BUILTIN_THEMES),
         { cornerRadius: 3, density: 'comfortable' }
       )
     const nocturne = themeFor('dark', 'nocturne')

@@ -2,11 +2,14 @@ import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { arrangementOf, EMPTY_ARRANGEMENT, openPanel, panelsOf, type PanelRef, type TerminalRef } from '@floti/core/types'
 import { arrangementOnShow, closeEverywhere, type Arrangements, type PageRef } from './arrangements'
-import { disposeShell } from './pterms'
+import { bridge } from './bridge.testkit'
+import { disposeShell, holdsShell } from './pterms'
 import { useClosing } from './useClosing'
 
+vi.mock('./bridge', () => import('./bridge.testkit'))
 vi.mock('./pterms', () => ({
   disposeShell: vi.fn(() => Promise.resolve()),
+  holdsShell: vi.fn(() => true),
   shellRuns: () => true,
   terminalShellKey: (id: number) => `terminal:${String(id)}`
 }))
@@ -85,6 +88,16 @@ describe('closing a panel', () => {
     expect(onShow()).toEqual([browser])
     expect(did.closePage).not.toHaveBeenCalled()
   })
+})
+
+it('ends a terminal that was not drawn here on its host', () => {
+  vi.mocked(holdsShell).mockReturnValueOnce(false)
+  bridge.reset()
+  bridge.answer('pterm:close', () => undefined)
+  const { result } = openWindow([])
+  act(() => result.current.endTerminal(terminal))
+  expect(bridge.invoked('pterm:close')).toEqual([{ id: 5 }])
+  expect(disposeShell).not.toHaveBeenCalled()
 })
 
 it('ending a terminal ends its shell and closes it in every arrangement', () => {

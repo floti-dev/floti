@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { destination, expect, expectPanels, focusedPanel, named, page, panel, startSession, test } from './desktop'
 
-/** A section of Settings, picked in the sidebar the way a person picks it. */
+/** A section of Settings, picked in its page the way a person picks it. */
 const section = (window: Page, name: string): Locator =>
   window.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name, exact: true })
 
@@ -16,7 +16,7 @@ test('the gear opens Settings over the panels with its sections beside it, Ctrl+
   await destination(window, 'Settings').click()
   await expect(page(window, 'Settings')).toBeVisible()
   await expectPanels(window, [])
-  // The sections in the sidebar, the first of them on the page.
+  // The sections, the first of them shown.
   await expect(section(window, 'General')).toHaveAttribute('aria-current', 'page')
   await expect(window.getByRole('heading', { level: 1, name: 'General' })).toBeVisible()
   await section(window, 'Terminal').click()

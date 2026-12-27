@@ -52,7 +52,7 @@
 @custom-variant hover (&:hover);
 
 /*
- * `joined:` where the panes stand on one plane, parted by one line, and
+ * `joined:` where the user has the panes on one plane, parted by one line, and
  * `apart:` where the user has put canvas between them. `applyShape` stamps
  * which on `<html>` from the pane-gap setting.
  */
@@ -81,7 +81,7 @@
  * Tokens - "Quiet" (docs/DESIGN.md)
  *
  * **No palette is declared here.** Colours are data: every theme - the
- * built-ins and any the user writes - is a set of twenty-seven values in
+ * built-ins and any the user writes - is a set of twenty-eight values in
  * `core/theme/themes.ts` or a JSON file, and the renderer paints the one on
  * screen onto `<html>` as `--floti-*` custom properties before React's first
  * frame (`renderer/app/theme.ts`). A second copy of the default in this file
@@ -108,17 +108,25 @@
   --floti-qr-ground: #ffffff;
   --floti-qr-ink: #000000;
 
-  /* What a thing stands on, and a field on it. The window is one plane; a
-   * `sheet` and a `popup` set these again for whatever is inside them, so a
-   * view is written the same for both. */
+  /* What the window's cards lie on, a step darker than they are. `applyTheme`
+   * paints it from core's `canvasOf`. */
+  --floti-canvas: var(--floti-bg);
+
+  /* What a thing stands on, and a field on it: a card's ground, and a `sheet`
+   * and a `popup` set these again for whatever is inside them, so a view is
+   * written the same for all. */
   --floti-ground: var(--floti-bg);
   --floti-field: color-mix(in srgb, var(--floti-fg) 5.5%, var(--floti-bg));
   --floti-field-hint: var(--floti-fg-muted);
 
   /* Shape (DESIGN.md "Shape"). Overwritten from settings by `applyShape`;
    * these are the defaults, and what stands in until settings arrive. */
-  --floti-gap: 0px;
+  --floti-gap: 6px;
   --floti-radius: 8px;
+  /* A card's corner, and that of what fills it, inside its line. Square where
+   * no canvas shows round it. */
+  --floti-card: min(calc(var(--floti-radius) * 1.25), calc(var(--floti-gap) * 99));
+  --floti-card-in: max(0px, calc(var(--floti-card) - 1px));
 
   /* Density: how tightly the repeated things pack - list rows, the sidebar
    * tree's lines and each pane's tab strip. Text size and every control's own
@@ -139,7 +147,8 @@
  * at every call site. */
 @theme inline {
   --color-bg: var(--floti-bg);
-  /* The ground of whatever this is in: the plane, or the sheet or popup. */
+  --color-canvas: var(--floti-canvas);
+  /* The ground of whatever this is in: a card, or the sheet or popup. */
   --color-surface: var(--floti-ground);
   --color-surface-raised: var(--floti-surface-raised);
   /* A field or a well on that ground. */
@@ -181,6 +190,8 @@
   --color-accent-soft: var(--floti-accent-soft);
   --color-accent-soft-hover: var(--floti-accent-soft-hover);
   --color-accent-text: var(--floti-accent-text);
+  /* What the user's own messages stand on. */
+  --color-message: var(--floti-message);
 
   --color-success: var(--floti-success);
   --color-warn: var(--floti-warn);
@@ -210,8 +221,8 @@
 
   /* The corner scale (DESIGN.md "Shape"): every step is a share of the one
    * radius, so 0 is square everywhere. At the default 8: a mark 4, a small
-   * control 6, a row or a segment 8, a button 9, a field 10, a popup 14, a
-   * sheet 18. A pane has corners only where canvas shows round it. */
+   * control 6, a row or a segment 8, a button 9, a field 10, a card 10, a
+   * popup 14, a sheet 18. */
   --radius-mark: calc(var(--floti-radius) * 0.5);
   --radius-small: calc(var(--floti-radius) * 0.75);
   --radius-raised: var(--floti-radius);
@@ -219,7 +230,8 @@
   --radius-field: calc(var(--floti-radius) * 1.25);
   --radius-popup: calc(var(--floti-radius) * 1.75);
   --radius-sheet: calc(var(--floti-radius) * 2.25);
-  --radius-island: min(var(--radius-field), calc(var(--floti-gap) * 99));
+  --radius-card: var(--floti-card);
+  --radius-card-in: var(--floti-card-in);
 
   /* Tailwind's own scale, folded onto the same knob so a `rounded-md` written
    * tomorrow follows the setting rather than escaping it. */
@@ -230,7 +242,7 @@
   --radius-lg: var(--radius-field);
   --radius-xl: var(--radius-popup);
 
-  /* `gap-gutter`, `px-gutter`, `w-gutter`: the canvas between islands.
+  /* `gap-gutter`, `px-gutter`, `w-gutter`: the canvas round the cards.
    * `py-row`: a list row's vertical padding. `h-line`: one line of the
    * sidebar tree. `h-strip`: a pane's header, with its tabs
    * in it. */
@@ -319,6 +331,19 @@
  * What floats, and what is written in
  * ------------------------------------------------------------------------ */
 
+/* The sidebar, a panel, or a page in place of the panels: round, with one line
+ * round it, on the canvas. With no space between panels it has neither, and the lines
+ * between them part them (DESIGN.md 3). */
+@utility card {
+  border: 1px solid var(--floti-border);
+  border-radius: var(--floti-card);
+  background-color: var(--floti-ground);
+
+  :where([data-panes='joined']) & {
+    border-width: 0;
+  }
+}
+
 /* A dialog or a palette: a sheet over the dimmed window. */
 @utility sheet {
   --floti-ground: var(--floti-surface);
@@ -395,7 +420,7 @@ body,
 
 body {
   margin: 0;
-  background: var(--floti-bg);
+  background: var(--floti-canvas);
   color: var(--floti-fg);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -614,22 +639,21 @@ select option[data-agent-bad]::after {
 }
 
 /* A pane's body: the page's focus ring (2px at 2px offset) is drawn whole past
- * its top, left and right edges, and its bottom corners follow the island's
- * own inner corner, so a terminal's ground never shows square inside a rounded
- * island. `overflow-clip-margin` cannot do both: it widens the clip's rounded
- * corners with the margin, a curve outside the island's. The notch where the
+ * its top, left and right edges, and its bottom corners follow the card's
+ * own inner corner, so a terminal's ground never shows square inside a round
+ * card. `overflow-clip-margin` cannot do both: it widens the clip's rounded
+ * corners with the margin, a curve outside the card's. The notch where the
  * extra room ends sits one corner radius above the bottom. */
 .pane-body {
-  --pane-body-corner: max(0px, calc(min(var(--floti-radius) * 1.25, var(--floti-gap) * 99) - 1px));
   clip-path: shape(
     from -4px -4px,
     line to calc(100% + 4px) -4px,
-    line to calc(100% + 4px) calc(100% - var(--pane-body-corner)),
-    line to 100% calc(100% - var(--pane-body-corner)),
-    arc to calc(100% - var(--pane-body-corner)) 100% of var(--pane-body-corner) cw,
-    line to var(--pane-body-corner) 100%,
-    arc to 0px calc(100% - var(--pane-body-corner)) of var(--pane-body-corner) cw,
-    line to -4px calc(100% - var(--pane-body-corner)),
+    line to calc(100% + 4px) calc(100% - var(--floti-card-in)),
+    line to 100% calc(100% - var(--floti-card-in)),
+    arc to calc(100% - var(--floti-card-in)) 100% of var(--floti-card-in) cw,
+    line to var(--floti-card-in) 100%,
+    arc to 0px calc(100% - var(--floti-card-in)) of var(--floti-card-in) cw,
+    line to -4px calc(100% - var(--floti-card-in)),
     close
   );
 }

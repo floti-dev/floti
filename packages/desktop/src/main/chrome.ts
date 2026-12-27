@@ -1,5 +1,5 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions, MenuItemConstructorOptions } from 'electron'
-import { formatColor, mix, parseColor, type AppliedTheme } from '@floti/core'
+import { canvasOf, formatColor, mix, parseColor, type AppliedTheme } from '@floti/core'
 
 /**
  * The window's chrome, one answer per OS.
@@ -119,7 +119,7 @@ export function titleBarOverlayFor(theme: AppliedTheme): {
   symbolColor: string
   height: number
 } {
-  return { color: theme.tokens.bg, symbolColor: theme.tokens['fg-muted'], height: TITLEBAR_HEIGHT }
+  return { color: canvasOf(theme.tokens), symbolColor: theme.tokens['fg-muted'], height: TITLEBAR_HEIGHT }
 }
 
 /**
@@ -127,15 +127,15 @@ export function titleBarOverlayFor(theme: AppliedTheme): {
  * "Show accent colour on title bars and window borders" is on - a line in a
  * colour from no theme, all the way round the app. It is the theme's hairline
  * instead, as the hairline lands on the canvas: `border` is translucent and
- * Windows takes no alpha, so it is composited over `bg` here. Null, which
+ * Windows takes no alpha, so it is composited over the canvas here. Null, which
  * hands the edge back to the system, only for a colour that does not parse -
  * and a loaded theme's always do.
  */
 export function windowBorderFor(theme: AppliedTheme): string | null {
-  const bg = parseColor(theme.tokens.bg)
+  const canvas = parseColor(canvasOf(theme.tokens))
   const border = parseColor(theme.tokens.border)
-  if (bg === null || border === null) return null
-  return formatColor(mix(bg, border, border.a))
+  if (canvas === null || border === null) return null
+  return formatColor(mix(canvas, border, border.a))
 }
 
 /**
@@ -146,7 +146,7 @@ export function windowBorderFor(theme: AppliedTheme): string | null {
  */
 export function applyWindowTheme(win: BrowserWindow | null, theme: AppliedTheme): void {
   if (win === null || win.isDestroyed()) return
-  win.setBackgroundColor(theme.tokens.bg)
+  win.setBackgroundColor(canvasOf(theme.tokens))
   if (process.platform !== 'win32') return
   win.setAccentColor(windowBorderFor(theme))
   try {

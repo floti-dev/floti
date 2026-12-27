@@ -1,7 +1,8 @@
 import { useCallback } from 'react'
 import { closePanel, hostOf, paneId, panelsOf, type SessionRef, type TerminalRef } from '@floti/core/types'
 import { closeEverywhere, closePage, isHeld } from './arrangements'
-import { disposeShell, shellRuns, terminalShellKey } from './pterms'
+import { bridgeFor } from './bridge'
+import { disposeShell, holdsShell, shellRuns, terminalShellKey } from './pterms'
 import type { ArrangementsState } from './useArrangements'
 
 export interface ClosingDeps {
@@ -53,7 +54,10 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
 
   const endTerminal = useCallback(
     (ref: TerminalRef) => {
-      void disposeShell(terminalShellKey(ref.id), hostOf(ref))
+      const [shell, host] = [terminalShellKey(ref.id), hostOf(ref)]
+      if (holdsShell(shell, host)) void disposeShell(shell, host)
+      // One that was not drawn here since the window opened.
+      else if (ref.pterm !== undefined) void bridgeFor(host).invoke('pterm:close', { id: ref.pterm })
       change((current) => closeEverywhere(current, paneId(ref)))
     },
     [change]

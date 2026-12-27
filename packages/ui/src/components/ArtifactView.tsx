@@ -141,7 +141,7 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
         )}
         <Button
           ref={askRef}
-          kind="main"
+          kind="quiet"
           size="sm"
           aria-haspopup="dialog"
           aria-expanded={asking !== null}

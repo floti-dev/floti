@@ -1,6 +1,7 @@
 import { hostOf, LOCAL_HOST_KEY, paneId, type ProjectKind } from '@floti/core/types'
 import {
   AgentCardIcon,
+  ArtifactIcon,
   GearIcon,
   HistoryIcon,
   PROJECT_KIND_ICON,
@@ -35,6 +36,8 @@ export function pageHead(ref: PageRef, { hostName, projectOf, isBad, isUnsaved }
     }
     case 'sessions':
       return { name: 'Sessions', icon: <TerminalIcon {...BOX} />, facts: [] }
+    case 'artifacts':
+      return { name: 'Artifacts', icon: <ArtifactIcon {...BOX} />, facts: [] }
     case 'settings':
       return { name: 'Settings', icon: <GearIcon {...BOX} />, facts: [] }
     case 'agent':

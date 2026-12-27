@@ -28,7 +28,7 @@ import {
 import { movedToward } from './panelMoves'
 
 /** What the window draws of one panel. */
-export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'menu' | 'onRename'> {
+export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'menu' | 'onRename'> {
   subject: PanelSubject
   body: ReactNode
 }
@@ -59,7 +59,7 @@ export interface PanelAreaProps {
   onDropIn?: ((carried: string, beside: string, edge: PaneEdge) => void) | undefined
 }
 
-/** The panels of an arrangement, each under its header, with the lines between them. */
+/** The panels of an arrangement, each under its header, on a card each. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
   const { arrangement, viewOf, besideOf, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
   const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
@@ -100,8 +100,8 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
         // Before anything in it sees the press, so that none of it has to know there are panels.
         onPointerDownCapture={isFocused ? undefined : () => onFocus(id)}
         className={cn(
-          'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip border border-border bg-surface outline-none',
-          isOver ? 'rounded-popup shadow-(--floti-shadow)' : 'rounded-island joined:border-0',
+          'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip outline-none',
+          isOver ? 'rounded-popup border border-border bg-surface shadow-(--floti-shadow)' : 'card',
           // A web page is drawn by the system, square, over any corner.
           isOver && ref.kind === 'browser' && 'rounded-b-none',
           FOCUS_RING_ROOM

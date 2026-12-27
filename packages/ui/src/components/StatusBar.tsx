@@ -7,6 +7,7 @@ import {
 import { cn } from "../lib/cn";
 import { commandTone } from "../lib/sessionstate";
 import { CommandChildIcon, KeyboardIcon } from "./icons";
+import { NeedsYou } from "./NeedsYou";
 import { StateMark } from "./StateMark";
 
 /** Something on the bar that is pressed: only its words, and a fill under the pointer. */
@@ -56,8 +57,8 @@ export interface StatusBarProps {
    * first. Pressing one opens the setting that decides.
    */
   hosts?: readonly StatusHostItem[] | undefined;
-  /** The panels' key as it reads, while the next key is the panels'. */
-  keysOn?: string | null | undefined;
+  /** The panels' key as it reads, and whether the next key is the panels'. */
+  panelKey?: { label: string; on: boolean } | undefined;
 }
 
 export interface StatusHostItem {
@@ -136,7 +137,7 @@ export function StatusBar({
   onOpenUpdate,
   plugins = [],
   hosts = [],
-  keysOn = null,
+  panelKey,
 }: StatusBarProps): JSX.Element {
   const running = sessions.running ?? 0;
   const pending = sessions.pending ?? 0;
@@ -208,8 +209,7 @@ export function StatusBar({
               title="Show the session that needs you"
               className={cn(ITEM, "text-fg")}
             >
-              <StateMark state="waiting" />
-              {sessions.waiting} needs you
+              <NeedsYou count={sessions.waiting} />
             </button>
           )}
           {sessions.error > 0 && (
@@ -366,10 +366,14 @@ export function StatusBar({
         </button>
       ))}
 
-      {keysOn !== null && (
-        <span data-status-panel-keys className="flex shrink-0 items-center gap-1.5 text-fg">
+      {panelKey !== undefined && (
+        <span
+          data-status-panel-keys={panelKey.on ? "on" : "off"}
+          title="Panel key"
+          className={cn("flex shrink-0 items-center gap-1.5", panelKey.on && "text-fg")}
+        >
           <KeyboardIcon />
-          {keysOn}
+          {panelKey.label}
         </span>
       )}
     </footer>

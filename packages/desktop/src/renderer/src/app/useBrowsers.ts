@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrowserSuggestions } from '@floti/core/types'
-import type { Box, ConsoleEntry, MenuLayerPort } from '@floti/ui'
+import type { ConsoleEntry, MenuLayerPort, PageHole } from '@floti/ui'
 import type {
   BrowserAvailability,
   BrowserLayerClosed,
@@ -98,7 +98,7 @@ export interface BrowserPanesState {
   share: (id: number, session: number | null) => void
   evaluate: (id: number, source: string) => Promise<{ ok: boolean; value: string; error: string | null }>
   /** Report where the placeholder is. `showing` is the caller's half of "visible". */
-  sendBounds: (id: number, rect: Box, showing: boolean) => void
+  sendBounds: (id: number, hole: PageHole, showing: boolean) => void
   /**
    * Whether this page is on show.
    *

@@ -1,14 +1,14 @@
 import type { FlotiTheme, PaletteHue as SdkPaletteHue, ThemeTokenName } from '@floti-dev/plugin-sdk'
 import type { AppSettings } from '../types'
-import { THEME_TOKENS, type AppliedTheme, type PaletteHue, type ThemeToken } from '../theme/themes'
+import { PAGE_TOKENS, type AppliedTheme, type PageToken, type PaletteHue } from '../theme/themes'
 
 /**
  * The SDK's names for the theme's colours and palette are the ones core
- * paints, no more and no fewer: a plugin author reads `ThemeTokenName`, and a
+ * gives a page, no more and no fewer: a plugin author reads `ThemeTokenName`, and a
  * name there Floti never writes would be a variable that is always unset.
  */
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
-const sdkNamesTheTokens: Same<ThemeToken, ThemeTokenName> = true
+const sdkNamesTheTokens: Same<PageToken, ThemeTokenName> = true
 const sdkNamesTheHues: Same<PaletteHue, SdkPaletteHue> = true
 void sdkNamesTheTokens
 void sdkNamesTheHues
@@ -26,6 +26,6 @@ export function pluginThemeOf(
   settings: Pick<AppSettings, 'cornerRadius' | 'density'>
 ): FlotiTheme {
   const tokens = {} as FlotiTheme['tokens']
-  for (const token of THEME_TOKENS) tokens[token] = applied.tokens[token]
+  for (const token of PAGE_TOKENS) tokens[token] = applied.tokens[token]
   return { kind: applied.kind, tokens, radius: settings.cornerRadius, density: settings.density }
 }

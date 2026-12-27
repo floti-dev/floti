@@ -1,4 +1,5 @@
-import { terminalLook, THEME_TOKENS, type AppSettings, type ThemeState } from '@floti/core/types'
+import { canvasOf, terminalLook, THEME_TOKENS, type AppSettings, type ThemeState } from '@floti/core/types'
+import { PANES_MOVED_EVENT } from '@floti/ui'
 import type { BrowserLayerLook } from '../../../shared/ipc'
 
 /**
@@ -19,6 +20,7 @@ export function applyTheme(state: ThemeState): void {
   for (const token of THEME_TOKENS) {
     root.style.setProperty(`--floti-${token}`, state.applied.tokens[token])
   }
+  root.style.setProperty('--floti-canvas', canvasOf(state.applied.tokens))
   root.style.setProperty('--floti-shadow', state.applied.shadow)
   // The page round a terminal's grid is the grid's own ground, so there is no seam.
   const look = terminalLook(state.applied.tokens, state.applied.kind)
@@ -37,7 +39,7 @@ export function applyTheme(state: ThemeState): void {
 /**
  * The shape settings, as what every gutter, corner and dense row in the app
  * reads (`theme.css`, "Shape"), and whether the panes stand on one plane
- * (`joined:`) or apart on the canvas (`apart:`). Separate from the theme
+ * (`joined:`) or are cards apart on the canvas (`apart:`). Separate from the theme
  * because they are not part of one: a person's corners survive a change of
  * colours.
  */
@@ -49,6 +51,8 @@ export function applyShape(
   root.style.setProperty('--floti-radius', `${String(settings.cornerRadius)}px`)
   root.dataset['density'] = settings.density
   root.dataset['panes'] = settings.paneGap === 0 ? 'joined' : 'apart'
+  // A web page's view takes the corner its panel has now.
+  window.dispatchEvent(new Event(PANES_MOVED_EVENT))
 }
 
 /**

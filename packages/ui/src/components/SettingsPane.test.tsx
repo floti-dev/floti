@@ -44,7 +44,8 @@ const APPEARANCE: AppearanceSettings = {
   paneGap: PANE_GAP.default,
   cornerRadius: CORNER_RADIUS.default,
   density: 'comfortable',
-  accentColor: null
+  accentColor: null,
+  messageColor: null
 }
 
 const DISCOVERED: AgentSetup = {
@@ -551,6 +552,23 @@ describe('SettingsPane', () => {
 
       await userEvent.click(own)
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ accentColor: null })
+    })
+
+    it('writes what the user’s messages stand on: grey, a swatch, or the theme’s own', async () => {
+      const { props, rerender } = renderPane({ section: 'appearance' })
+      const pick = (name: string): HTMLElement =>
+        within(screen.getByRole('radiogroup', { name: 'Your messages' })).getByRole('radio', { name })
+      expect(pick("Nocturne's own").getAttribute('aria-checked')).toBe('true')
+
+      await userEvent.click(pick('Teal'))
+      expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ messageColor: '#4fc3b4' })
+      await userEvent.click(pick('Grey'))
+      expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ messageColor: 'grey' })
+
+      rerender({ appearance: { ...props.appearance, messageColor: 'grey' } })
+      expect(pick('Grey').getAttribute('aria-checked')).toBe('true')
+      await userEvent.click(pick("Nocturne's own"))
+      expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ messageColor: null })
     })
   })
 

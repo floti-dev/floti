@@ -420,7 +420,7 @@ export const SAID_LINE = 23
 /** How far what a line opens onto stands in: under its words. */
 const UNDER = control.lead + control.leadGap
 
-const useStyles = makeStyles(({ fills }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   pictures: { paddingTop: space.sm },
   said: { alignItems: 'flex-end', paddingLeft: 50 },
   bubble: {
@@ -428,7 +428,7 @@ const useStyles = makeStyles(({ fills }) => ({
     paddingHorizontal: 15,
     paddingTop: 10,
     paddingBottom: 11,
-    backgroundColor: fills.plain,
+    backgroundColor: colors.message,
     borderRadius: radius.bubble
   },
   saidText: { lineHeight: SAID_LINE },

@@ -1,16 +1,35 @@
-import type { JSX } from 'react'
+import { useState, type JSX, type MouseEvent } from 'react'
 import { cn } from '../../lib/cn'
 import { SESSION_STATE_LABEL, commandTone } from '../../lib/sessionstate'
 import { AgentTag } from '../AgentTag'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
-import { agentCliName, BackendIcon, CloseIcon, CommandChildIcon, HistoryIcon, TerminalIcon } from '../icons'
+import { agentCliName, BackendIcon, ChildIcon, CloseIcon, CommandChildIcon, HistoryIcon, TerminalIcon } from '../icons'
 import { LimitNotice } from '../LimitNotice'
 import { rowClass } from '../ListRow'
+import type { MenuEntry } from '../Menu'
+import { NeedsYou } from '../NeedsYou'
 import { usePanelDrag, type CapsuleAnswer, type PanelDragProps, type PanelSubject } from '../panels'
+import { PanelIconView } from '../panels/PanelIconView'
+import { RenameField } from '../panels/RenameField'
 import { SectionLabel } from '../SectionLabel'
 import { StateMark } from '../StateMark'
 import type { SidebarAsk, SidebarSession } from './types'
+
+/** What a right-click on a row offers, and does. */
+export interface RowMenus {
+  /** `RENAME_ROW` turns the row's name into a field. */
+  entriesOf: (host: string, id: string) => MenuEntry[]
+  onSelect: (host: string, id: string, item: string) => void
+  /** Names a session, or with null has it go by its own name again. */
+  onRename: (host: string, id: string, name: string | null) => void
+}
+
+/** The menu's row that renames in place. */
+export const RENAME_ROW = 'rename'
+
+/** Opens a menu at the pointer. */
+export type OpenRowMenu = (event: MouseEvent, menu: { label: string; entries: readonly MenuEntry[]; onSelect: (item: string) => void }) => void
 
 export interface SessionListProps {
   /** In the order they are listed: `needsUserFirst`. */
@@ -20,6 +39,8 @@ export interface SessionListProps {
   onAnswer: (host: string, id: string, answer: CapsuleAnswer) => void
   /** Closes a session that has ended. */
   onClose: (host: string, id: string) => void
+  menus: RowMenus
+  openMenu: OpenRowMenu
   onHistory: () => void
   /** A session is being dragged, to be put beside a panel, or null once the drag is over. */
   onDragging: (session: { host: string; id: string } | null) => void
@@ -31,7 +52,8 @@ export interface SessionListProps {
 }
 
 /** The sessions of the sidebar, each on one line, with what it asks under it. */
-export function SessionList({ sessions, onOpen, onAnswer, onClose, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
+export function SessionList({ sessions, onOpen, onAnswer, onClose, menus, openMenu, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
+  const [renaming, setRenaming] = useState<string | null>(null)
   return (
     <section aria-label="Sessions" data-sidebar-sessions>
       <SectionLabel
@@ -45,38 +67,63 @@ export function SessionList({ sessions, onOpen, onAnswer, onClose, onHistory, on
         Sessions
       </SectionLabel>
       <ul className="m-0 flex list-none flex-col p-0">
-        {sessions.map((session) => (
-          <li key={`${session.host} ${session.id}`}>
-            <div className="group/row relative">
-              {session.drag === null ? (
-                <Row session={session} onOpen={onOpen} />
-              ) : (
-                <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onDragging={onDragging} />
+        {sessions.map((session) => {
+          const { host, id, name } = session
+          const key = `${host} ${id}`
+          return (
+            <li key={key}>
+              <div
+                className="group/row relative"
+                onContextMenu={(event) =>
+                  openMenu(event, {
+                    label: name,
+                    entries: menus.entriesOf(host, id),
+                    onSelect: (item) => (item === RENAME_ROW ? setRenaming(key) : menus.onSelect(host, id, item))
+                  })
+                }
+              >
+                {renaming === key ? (
+                  <div className={rowClass('line', session.shown === 'focused')}>
+                    <Marks session={session} />
+                    <RenameField
+                      what="session"
+                      initial={name}
+                      onDone={(next) => {
+                        setRenaming(null)
+                        if (next !== undefined) menus.onRename(host, id, next)
+                      }}
+                    />
+                  </div>
+                ) : session.drag === null ? (
+                  <Row session={session} onOpen={onOpen} />
+                ) : (
+                  <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onDragging={onDragging} />
+                )}
+                {session.ended && (
+                  <span className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+                    <IconButton size="xs" label={`Close ${session.name}`} title="Close" onClick={() => onClose(session.host, session.id)}>
+                      <CloseIcon width={12} height={12} />
+                    </IconButton>
+                  </span>
+                )}
+              </div>
+              {session.asks.map((ask) => (
+                <Ask key={ask.id} ask={ask} of={session.name} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
+              ))}
+              {session.notice !== undefined && (
+                <LimitNotice
+                  text={session.notice.text}
+                  detail={session.notice.detail}
+                  allowMore={session.notice.allowMore}
+                  indent={INDENT}
+                  onAllowMore={() => noticeActions.onAllowMore(session.notice!.key)}
+                  onSettings={noticeActions.onSettings}
+                  onDismiss={() => noticeActions.onDismiss(session.notice!.key)}
+                />
               )}
-              {session.ended && (
-                <span className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
-                  <IconButton size="xs" label={`Close ${session.name}`} title="Close" onClick={() => onClose(session.host, session.id)}>
-                    <CloseIcon width={12} height={12} />
-                  </IconButton>
-                </span>
-              )}
-            </div>
-            {session.asks.map((ask) => (
-              <Ask key={ask.id} ask={ask} of={session.name} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
-            ))}
-            {session.notice !== undefined && (
-              <LimitNotice
-                text={session.notice.text}
-                detail={session.notice.detail}
-                allowMore={session.notice.allowMore}
-                indent={INDENT}
-                onAllowMore={() => noticeActions.onAllowMore(session.notice!.key)}
-                onSettings={noticeActions.onSettings}
-                onDismiss={() => noticeActions.onDismiss(session.notice!.key)}
-              />
-            )}
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
@@ -103,12 +150,37 @@ function DraggedRow({ subject, onDragging, ...row }: Omit<RowProps, 'drag'> & { 
   )
 }
 
+/** The marks a row starts with: its state's, and its program's, whose name is under the pointer. */
+function Marks({ session: { kind, icon, backend, state, asks, outside } }: { session: SidebarSession }): JSX.Element {
+  return (
+    <>
+      <span aria-hidden className={cn('grid size-3 shrink-0 place-items-center', outside && 'opacity-70')}>
+        {kind !== 'panel' && <StateMark state={asks.length > 0 ? 'waiting' : state} />}
+      </span>
+      <span
+        aria-hidden
+        title={kind === 'agent' ? (backend === null ? undefined : agentCliName(backend)) : kind === 'command' ? 'Command' : kind === 'terminal' ? 'Terminal' : undefined}
+        className={cn('grid size-[13px] shrink-0 place-items-center', kind === 'agent' || kind === 'panel' ? 'text-fg-muted' : commandTone(state))}
+      >
+        {icon !== undefined ? (
+          <PanelIconView icon={icon} size={13} />
+        ) : kind === 'command' ? (
+          <CommandChildIcon />
+        ) : kind === 'terminal' ? (
+          <TerminalIcon width={13} height={13} />
+        ) : (
+          <BackendIcon backend={backend} width={13} height={13} />
+        )}
+      </span>
+    </>
+  )
+}
+
 function Row({ session, onOpen, drag }: RowProps): JSX.Element {
   const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown, isPublic = false } = session
   const needsYou = state === 'waiting' || session.asks.length > 0
   const place = [parent === undefined ? null : `from ${parent}`, project, computer].filter(Boolean).join(' · ')
-  const word = needsYou ? 'needs you' : note
-  const spoken = needsYou ? 'needs you' : note !== '' ? note : state === null ? 'state unknown' : SESSION_STATE_LABEL[state]
+  const spoken = needsYou ? 'needs you' : note !== '' ? note : kind === 'panel' ? null : state === null ? 'state unknown' : SESSION_STATE_LABEL[state]
   const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, isPublic ? 'has a public artifact' : null, place, backend === null ? null : agentCliName(backend)]
   return (
     <button
@@ -121,33 +193,22 @@ function Row({ session, onOpen, drag }: RowProps): JSX.Element {
       onClick={() => onOpen(host, id)}
       className={cn(rowClass('line', shown === 'focused'), shown === 'visible' && 'bg-fill-faint hover:bg-fill', away && 'opacity-50')}
     >
-      <span aria-hidden className={cn('grid size-3 shrink-0 place-items-center', outside && 'opacity-70')}>
-        <StateMark state={needsYou ? 'waiting' : state} />
-      </span>
-      <span aria-hidden className={cn('grid size-[13px] shrink-0 place-items-center', kind === 'agent' ? 'text-fg-muted' : commandTone(state))}>
-        {kind === 'agent' ? (
-          <BackendIcon backend={backend} width={13} height={13} />
-        ) : kind === 'command' ? (
-          <CommandChildIcon />
-        ) : (
-          <TerminalIcon width={13} height={13} />
-        )}
-      </span>
+      <Marks session={session} />
       {/* The place gives way before the name does. */}
       <span className={cn('min-w-0 shrink truncate', outside ? 'text-fg-muted' : 'text-fg')}>{name}</span>
       {role !== undefined && <AgentTag name={role} className="max-w-[72px]" />}
       <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-fg-subtle">{place}</span>
       {isPublic && <span className="shrink-0 text-meta text-warn">Public</span>}
-      {word !== '' && (
+      {(needsYou || note !== '') && (
         <span
           className={cn(
             'shrink-0 text-meta tabular-nums',
             // Close takes its place.
             session.ended && 'group-focus-within/row:invisible group-hover/row:invisible',
-            needsYou ? 'text-warn' : state === 'failed' || state === 'error' ? 'text-danger' : 'text-fg-subtle'
+            state === 'failed' || state === 'error' ? 'text-danger' : 'text-fg-subtle'
           )}
         >
-          {word}
+          {needsYou ? <NeedsYou mark={false} /> : note}
         </span>
       )}
     </button>
@@ -172,9 +233,10 @@ function Ask({ ask, of, onOpen, onAnswer }: AskProps): JSX.Element | null {
         <button
           type="button"
           onClick={() => onOpen(id)}
-          className="-ml-1 max-w-full truncate rounded-small px-1 text-secondary text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg"
+          className="-ml-1 flex max-w-full items-center gap-1.5 rounded-small px-1 text-secondary text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg"
         >
-          {child}
+          <ChildIcon width={13} height={13} className="shrink-0" />
+          <span className="truncate">{child}</span>
         </button>
       )}
       {request !== null && (

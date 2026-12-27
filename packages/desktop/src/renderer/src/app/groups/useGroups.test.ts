@@ -72,7 +72,7 @@ function start(first: Told) {
       sessionOf: () => null,
       earlier: { saved: null, ownerOf: () => null }
     })
-    useGroups({
+    const { inside } = useGroups({
       lists,
       hasTold: () => sessions !== undefined && terminals !== undefined,
       factsOf: (host): HostFacts => ({
@@ -86,7 +86,7 @@ function start(first: Told) {
       arrangements,
       onProblem: () => undefined
     })
-    return arrangements
+    return { ...arrangements, inside }
   }
   return renderHook(useWindow, { initialProps: first })
 }
@@ -199,6 +199,20 @@ it('saves nothing of a group until its host has told its sessions, terminals and
   tellGroup()
   settle()
   expect(saved()).toEqual([layoutOf(result.current.onShow)])
+})
+
+it('has the sessions of a group that ended to resume, but for what the restore offer has', async () => {
+  const { result, rerender } = start({ sessions: [row(1, 'a')], terminals: [SHELL] })
+  await act(async () => undefined)
+  tellGroup()
+  expect(result.current.inside('local', 'g')).toMatchObject({
+    sessions: ['session:1'],
+    panels: 2,
+    ended: [{ panel: 2, id: 2, conversation: 'c2', backend: 'codex' }]
+  })
+  expect(panelsOf(result.current.inside('local', 'g').arrangement)).toHaveLength(2)
+  rerender({ sessions: [row(1, 'a')], terminals: [SHELL], lost: [2] })
+  expect(result.current.inside('local', 'g').ended).toEqual([])
 })
 
 it('forgets the arrangement of a group its host has no more', async () => {

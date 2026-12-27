@@ -1,6 +1,6 @@
-import type { PaneRef, ReportedState, TerminalRef } from '@floti/core/types'
+import type { PaneRef, ReportedState, SessionRef, TerminalRef } from '@floti/core/types'
 import { isReportedState, LOCAL_HOST_KEY, paneId, reportedWord, runsIn } from '@floti/core/types'
-import type { MenuEntry, SidebarSession } from '@floti/ui'
+import type { MenuEntry, SidebarAsk, SidebarSession } from '@floti/ui'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
 import { statusHint } from './sessionView'
@@ -109,18 +109,51 @@ export const tabOfRow = (id: string, tabs: readonly TerminalRef[]): TerminalRef 
 export const terminalOfRow = (id: string): number | null => (id.startsWith(ROW) ? Number(id.slice(ROW.length)) : null)
 
 /** A terminal as the sidebar lists it. */
-export type TerminalRow = Pick<SidebarSession, 'id' | 'name' | 'apart' | 'state' | 'note' | 'hint' | 'shown'> & { folder: string }
+export type TerminalRow = Pick<SidebarSession, 'id' | 'name' | 'apart' | 'state' | 'note' | 'hint' | 'shown'> & {
+  folder: string
+  /** What tells it from the others of its name, which it is said with. */
+  number?: number
+}
+
+/** A terminal that stands beside a session as its own. */
+export interface OwnedTerminal {
+  ref: TerminalRef
+  maker: SessionRef
+}
+
+/** The id of the row a terminal has, or would have. */
+function rowOf(terminal: PlainTerminal, tabs: readonly TerminalRef[], there: HostTerminals): string {
+  const tab = tabs.find((ref) => shows(ref, terminal, there))
+  return tab === undefined ? `${ROW}${String(terminal.id)}` : paneId(tab)
+}
+
+/** The terminals of session `maker` whose program needs the user, as its row says them. */
+export function terminalAsks(
+  terminals: HostTerminals | undefined,
+  tabs: readonly TerminalRef[],
+  owned: readonly OwnedTerminal[],
+  maker: SessionRef,
+  folderName: (path: string) => string
+): SidebarAsk[] {
+  if (terminals === undefined) return []
+  const its = owned.filter((each) => paneId(each.maker) === paneId(maker))
+  return (terminals.open ?? [])
+    .filter((terminal) => terminalState(terminal) === 'waiting' && its.some(({ ref }) => shows(ref, terminal, terminals)))
+    .map((terminal) => ({ id: rowOf(terminal, tabs, terminals), child: terminalName(terminal, folderName(terminal.folder)), request: null }))
+}
 
 /**
- * One host's terminals as rows of the sidebar: those with a panel here, and those with none, which a press opens
- * here. One drawn on its project's page is not listed twice.
+ * One host's terminals of no session as rows of the sidebar: those with a panel here, and those with none, which a
+ * press opens here. One drawn on its project's page is not listed twice, and one of a session (`owned`) is found there.
  */
 export function terminalRows(
   terminals: HostTerminals | undefined,
   tabs: readonly TerminalRef[],
-  view: { folderName: (path: string) => string; shown: (tab: string) => SidebarSession['shown'] }
+  view: { folderName: (path: string) => string; shown: (tab: string) => SidebarSession['shown'] },
+  owned: readonly OwnedTerminal[] = []
 ): TerminalRow[] {
-  return (terminals?.open ?? []).flatMap((terminal) => {
+  const rows = (terminals?.open ?? []).flatMap((terminal): TerminalRow[] => {
+    if (terminals !== undefined && owned.some(({ ref }) => shows(ref, terminal, terminals))) return []
     const tab = tabs.find((ref) => terminals !== undefined && shows(ref, terminal, terminals))
     const drawn = terminals?.here.has(terminal.id) === true
     if (tab === undefined && drawn) return []
@@ -131,13 +164,17 @@ export function terminalRows(
         folder: terminal.folder,
         id,
         name: terminalName(terminal, view.folderName(terminal.folder)),
-        apart: `terminal ${String(terminal.id)}`,
+        apart: 'terminal',
         state: terminalState(terminal),
         note: [terminalWord(terminal), from].filter(Boolean).join(' · '),
         hint: terminalHint(`Terminal · ${terminal.folder}`, terminal),
         shown: tab === undefined ? null : view.shown(id)
       }
     ]
+  })
+  return rows.map((row) => {
+    const same = rows.filter(({ name }) => name === row.name)
+    return same.length === 1 ? row : { ...row, number: same.indexOf(row) + 1 }
   })
 }
 

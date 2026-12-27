@@ -1,4 +1,4 @@
-import { floatsOver, overlayOpen, subscribeFloating, subscribeOverlay, type Box } from '@floti/ui'
+import { floatsOver, overlayOpen, subscribeFloating, subscribeOverlay, type PageHole } from '@floti/ui'
 
 /**
  * Whether each web page's native view paints, and what is in its place while
@@ -34,14 +34,14 @@ export const NO_STILLS: Stills = new Map()
 export type SuppressReason = 'tab-drag' | 'pane-resize'
 
 export interface PageCoversDeps {
-  send: (bounds: Box & { id: number; visible: boolean }) => void
+  send: (bounds: PageHole & { id: number; visible: boolean }) => void
   /** A picture of the page, or null when there is none to be had. */
   capture: (id: number) => Promise<string | null>
   onStills: (stills: Stills) => void
 }
 
 export interface PageCovers {
-  place: (id: number, rect: Box, showing: boolean) => void
+  place: (id: number, rect: PageHole, showing: boolean) => void
   /** Says a page went on show or off it. The last rectangle is kept, so it comes back where it was. */
   show: (id: number, showing: boolean) => void
   suppress: (reason: SuppressReason, on: boolean) => void
@@ -52,7 +52,7 @@ export interface PageCovers {
 }
 
 interface Page {
-  rect: Box
+  rect: PageHole
   showing: boolean
   /** Up, on its way down behind its still, or down. */
   view: 'up' | 'going' | 'down'
@@ -171,7 +171,7 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     for (const [id, page] of pages) settle(id, page)
   }
 
-  const place = (id: number, rect: Box, showing: boolean): void => {
+  const place = (id: number, rect: PageHole, showing: boolean): void => {
     let page = pages.get(id)
     const appears = showing && page?.showing !== true
     const isResized = page !== undefined && (page.rect.width !== rect.width || page.rect.height !== rect.height)
