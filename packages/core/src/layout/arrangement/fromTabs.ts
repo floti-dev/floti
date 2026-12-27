@@ -1,6 +1,6 @@
 import { hostOf, paneId, savedGroups, savedTree, type PaneRef, type SavedPaneLayout, type SessionRef } from '../panes'
 import { placeRects, placesIn, prune, survivor, type PaneEdge, type PaneRect } from '../tree'
-import { arrangementOf, isPage, PLAIN_MARKS, settled, type Arrangement, type PanelRef } from './model'
+import { arrangementOf, isPage, isPanel, PLAIN_MARKS, settled, type Arrangement, type PanelRef, type TabsBehind } from './model'
 import { focusPanel, placePanel } from './rules'
 
 /** What the group of tabs that had no session is called. */
@@ -75,11 +75,15 @@ interface Strip {
   at: PaneRect
 }
 
+/** The pages of each plugin that kept them in one tab, behind the one in front, by the `paneId` of that. They are tabs of one panel. */
+type PluginPages = ReadonlyMap<string, TabsBehind>
+
 /** The panes of a saved window of tabs, in reading order, and the one with the keyboard. A tab that is in two is in the first. */
-function stripsOf(saved: SavedPaneLayout | null): { strips: Strip[]; focused: Strip | undefined } {
-  if (saved === null) return { strips: [], focused: undefined }
+function stripsOf(saved: SavedPaneLayout | null): { strips: Strip[]; focused: Strip | undefined; pages: PluginPages } {
+  if (saved === null) return { strips: [], focused: undefined, pages: new Map() }
   const seen = new Set<string>()
-  const panes = savedGroups(saved).map(({ panes: tabs, activeId }) => ({
+  const groups = savedGroups(saved)
+  const panes = groups.map(({ panes: tabs, activeId }) => ({
     activeId,
     tabs: tabs.filter((ref) => {
       const id = paneId(ref)
@@ -96,7 +100,11 @@ function stripsOf(saved: SavedPaneLayout | null): { strips: Strip[]; focused: St
     })
   )
   const focused = survivor(placesIn(tree), keep, saved.focused)
-  return { strips: [...strips.values()], focused: focused === null ? undefined : strips.get(focused) }
+  const pages = groups.flatMap((group) => group.pages ?? []).map(({ front, before, after }) => {
+    const behind = (refs: readonly PaneRef[]): PanelRef[] => refs.filter(isPanel)
+    return [paneId(front), { before: behind(before), after: behind(after) }] as const
+  })
+  return { strips: [...strips.values()], focused: focused === null ? undefined : strips.get(focused), pages: new Map(pages) }
 }
 
 /**
@@ -112,7 +120,7 @@ function stripsOf(saved: SavedPaneLayout | null): { strips: Strip[]; focused: St
  * the first of them, as when one is dragged there, each with what is its own.
  */
 export function arrangementsFromTabs(saved: SavedPaneLayout | null, { ownerOf, claimOf = () => 0 }: TabFacts): TabsBroughtOver {
-  const { strips, focused } = stripsOf(saved)
+  const { strips, focused, pages: pluginPages } = stripsOf(saved)
   const tabs = strips.flatMap((strip) => strip.tabs)
   const owners = new Map<string, string>()
   for (const ref of tabs) {
@@ -180,7 +188,7 @@ export function arrangementsFromTabs(saved: SavedPaneLayout | null, { ownerOf, c
   const keys = [...taken.keys()]
   return {
     arrangements: [...taken.values()].map(({ session, owner, host, joined }, at) => {
-      const arrangement = sideBySide(session, [...(guests.get(keys[at]!) ?? []), ...joined])
+      const arrangement = sideBySide(session, [...(guests.get(keys[at]!) ?? []), ...joined], pluginPages)
       return {
         session,
         owner,
@@ -224,7 +232,7 @@ function nearestInStrip({ tabs, front }: Strip, at: number, owns: (session: Sess
  * session the one seen last is the first. None stands in the reused spot:
  * every one of them was a tab the person had open.
  */
-function sideBySide(session: SessionRef | null, joined: readonly Joined[]): Arrangement {
+function sideBySide(session: SessionRef | null, joined: readonly Joined[], pages: PluginPages): Arrangement {
   const last = [...joined].sort((a, b) => a.far - b.far)
   const placed = new Set(last.slice(0, BESIDE + (session === null ? 1 : 0)))
   const standing = joined.filter((each) => placed.has(each))
@@ -240,8 +248,13 @@ function sideBySide(session: SessionRef | null, joined: readonly Joined[]): Arra
     if (edge === undefined) beside = id
   }
   const marks = Object.fromEntries(
-    joined.map(({ ref, maker, edge }) => [paneId(ref), { ...PLAIN_MARKS, maker, placed: edge !== undefined }])
+    joined.flatMap(({ ref, maker, edge }) => {
+      const behind = pages.get(paneId(ref))
+      const mark = { ...PLAIN_MARKS, maker, placed: edge !== undefined, strip: behind !== undefined }
+      return [ref, ...(behind?.before ?? []), ...(behind?.after ?? [])].map((each) => [paneId(each), mark])
+    })
   )
+  const tabs = Object.fromEntries(pages)
   const aside = last.filter((each) => !placed.has(each)).map(({ ref }) => ref)
-  return focusPanel(settled({ ...arrangement, aside, marks }), paneId(start))
+  return focusPanel(settled({ ...arrangement, aside, tabs, marks }), paneId(start))
 }

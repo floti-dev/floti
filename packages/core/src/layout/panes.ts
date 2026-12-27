@@ -175,12 +175,6 @@ export const storedPane = (ref: KeptPane): SavedPane => {
   return { kind: 'content', shows: 'artifact', artifact, ...(host === undefined ? {} : { on: host }) }
 }
 
-/** Where the page in front is among a plugin's: the last one when that is gone. */
-export const frontPageAt = ({ plugin, pages, active }: StoredPluginPages): number => {
-  const at = pages.findIndex((page) => pluginPageId(plugin, page) === active)
-  return at < 0 ? pages.length - 1 : at
-}
-
 /** What a stored one opens, or nothing for a kind that opens nothing now. */
 export const reopenedPanes = (pane: SavedPane): KeptPane[] => {
   if (pane.kind === 'plugin-pages') {
@@ -194,6 +188,20 @@ export const reopenedPanes = (pane: SavedPane): KeptPane[] => {
   // Layouts of older builds hold this kind with neither.
   if (pane.shows !== 'artifact' || typeof pane.artifact !== 'string') return []
   return [{ kind: 'artifact', artifact: pane.artifact, ...host }]
+}
+
+/** A plugin's pages as tabs: the one in front, the last when that is gone, and those on either side of it. */
+export interface KeptPages {
+  front: KeptPane
+  before: KeptPane[]
+  after: KeptPane[]
+}
+
+export function keptPages(stored: StoredPluginPages): KeptPages {
+  const pages = reopenedPanes(stored)
+  const active = stored.pages.findIndex((page) => pluginPageId(stored.plugin, page) === stored.active)
+  const at = active < 0 ? pages.length - 1 : active
+  return { front: pages[at]!, before: pages.slice(0, at), after: pages.slice(at + 1) }
 }
 
 /** The kinds that belong to one host and carry `host` when it is not this PC. */
@@ -314,8 +322,11 @@ export interface SavedPaneLayout {
 
 /** A saved place with what the window would hold there. */
 export interface KeptPaneGroup {
+  /** Of a plugin's pages that were kept in one, the page in front. */
   panes: KeptPane[]
   activeId: string | null
+  /** Those pages, for each such plugin. Absent for none. */
+  pages?: KeptPages[]
 }
 
 /** A saved layout's places, in reading order. */
@@ -323,9 +334,20 @@ export function savedGroups(saved: SavedPaneLayout | null): KeptPaneGroup[] {
   if (saved === null) return []
   const walk = (node: SavedPaneNode): KeptPaneGroup[] => {
     if (isSavedSplit(node)) return node.children.flatMap(walk)
-    const strip = node.panes.find((pane) => pane.kind === 'plugin-pages' && pluginPagesId(pane.plugin) === node.activeId)
-    const front = strip?.kind === 'plugin-pages' ? reopenedPanes(strip)[frontPageAt(strip)] : undefined
-    return [{ panes: node.panes.flatMap(reopenedPanes), activeId: front === undefined ? node.activeId : paneId(front) }]
+    return [
+      node.panes.reduce<KeptPaneGroup>(
+        (group, pane) => {
+          if (pane.kind !== 'plugin-pages') return { ...group, panes: [...group.panes, ...reopenedPanes(pane)] }
+          const kept = keptPages(pane)
+          return {
+            panes: [...group.panes, kept.front],
+            activeId: node.activeId === pluginPagesId(pane.plugin) ? paneId(kept.front) : group.activeId,
+            pages: [...(group.pages ?? []), kept]
+          }
+        },
+        { panes: [], activeId: node.activeId }
+      )
+    ]
   }
   return walk(saved.root)
 }

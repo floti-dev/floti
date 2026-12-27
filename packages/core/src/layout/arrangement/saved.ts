@@ -1,8 +1,8 @@
 import { pluginPagesId } from '../../plugins/tabs'
 import {
-  frontPageAt,
   isPersistable,
   isSavedSplit,
+  keptPages,
   paneId,
   reopenedPanes,
   storedPane,
@@ -164,12 +164,10 @@ function pagesAsTabs(saved: SavedArrangement): SavedArrangement {
   const names = new Map<string, string>()
   const opened = (pane: SavedPane): SavedPane => {
     if (pane.kind !== 'plugin-pages') return pane
-    const pages = reopenedPanes(pane)
-    const at = frontPageAt(pane)
-    const front = pages[at]!
+    const { front, before, after } = keptPages(pane)
     const { trail, spot: _, ...strip } = marks[pluginPagesId(pane.plugin)] ?? {}
-    for (const page of pages) marks[paneId(page)] = { ...strip, strip: true, ...(page === front && trail !== undefined ? { trail } : {}) }
-    if (pages.length > 1) tabs[paneId(front)] = { before: pages.slice(0, at).map(storedPane), after: pages.slice(at + 1).map(storedPane) }
+    for (const page of [...before, front, ...after]) marks[paneId(page)] = { ...strip, strip: true, ...(page === front && trail !== undefined ? { trail } : {}) }
+    if (before.length + after.length > 0) tabs[paneId(front)] = { before: before.map(storedPane), after: after.map(storedPane) }
     names.set(pluginPagesId(pane.plugin), paneId(front))
     return storedPane(front)
   }
