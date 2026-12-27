@@ -21,6 +21,7 @@ const facts = (sessions = [row(1, 'a'), row(2, 'b'), row(3, 'c', { parentId: 1 }
   sessions,
   terminals: [{ id: 7, startedAtMs: 70, folder: '/work' } as HostFacts['terminals'][number]],
   rootOf: () => '/work',
+  awaited: [],
   terminalId: () => 40
 })
 const kept = (id: number, shows: PanelShows, more: Partial<KeptPanel> = {}): KeptPanel => ({ id, shows, maker: null, kept: true, openedAt: '', session: null, ...more })
@@ -85,6 +86,14 @@ it('keeps a session in the group when it goes on in another row, or its host doe
   const after = sync(closePanel(before.arrangement, 'session:2'), [A, B], before.memory, resumed)
   expect(after.asks).toEqual([])
   expect(ids(after.arrangement)).toEqual(['session:1', 'session:9'])
+})
+
+it('puts a session that went on in another row where it stood', () => {
+  const before = drawn([A, B])
+  const after = sync(before.arrangement, [A, B], before.memory, facts([row(1, 'a'), row(2, 'b'), row(9, 'a')]))
+  expect(ids(before.arrangement)).toEqual(['session:1', 'session:2'])
+  expect(ids(after.arrangement)).toEqual(['session:9', 'session:2'])
+  expect(after.asks).toEqual([])
 })
 
 it('keeps on the host what was kept here', () => {

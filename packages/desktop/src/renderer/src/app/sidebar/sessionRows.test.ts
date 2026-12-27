@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { sessionFamilies, type LiveSession, type SessionPrompt, type SessionRecord } from '@floti/core/types'
 import type { CapsuleRequest } from '@floti/ui'
 import type { SessionNow } from '../panels/sessionSubject'
-import { sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
+import { overRequests, sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
 
 const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
   ({
@@ -94,4 +94,17 @@ it('puts a group whose session needs the user first', () => {
     { name: 'On the road', sessions: 2, needsYou: true, shown: false },
     { name: 'Morning', sessions: 1, needsYou: false, shown: true }
   ])
+})
+
+it('tells what stands over the requests, with or without one of its own', () => {
+  const over = (states: Record<number, Partial<SessionNow>>, more: Partial<SidebarFacts> = {}): string =>
+    overRequests([], sidebarSessions([host([record(1), record(2), record(3)])], { ...facts(states), ...more }))
+  const asks = { state: 'waiting', prompt: PROMPT } as const
+  const before = over({ 1: asks })
+  expect(over({})).toBe('')
+  // Another that needs the user, with nothing to answer here, comes over it.
+  expect(over({ 1: asks, 3: { state: 'waiting' } })).not.toBe(before)
+  expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 1 ? { key: 'limit', text: '', allowMore: null } : undefined) })).not.toBe(before)
+  // What is under it moves nothing.
+  expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 2 ? { key: 'limit', text: '', allowMore: null } : undefined) })).toBe(before)
 })

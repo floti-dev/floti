@@ -184,3 +184,16 @@ export function sidebarSessions(hosts: readonly HostSessions[], facts: SidebarFa
   ]
   return [...rows.filter(needsUser), ...rows.filter((row) => !needsUser(row))]
 }
+
+/**
+ * All that stands over the last request of the sidebar, each thing that takes
+ * a line in its place. As it changes the requests under it move.
+ */
+export function overRequests(groups: readonly SidebarGroup[], rows: readonly SidebarSession[]): string {
+  const last = rows.findLastIndex(({ asks }) => asks.some(({ request }) => request !== null))
+  if (last < 0) return ''
+  const lines = rows
+    .slice(0, last + 1)
+    .map(({ host, id, asks, notice }) => [host, id, notice?.key ?? null, asks.map((ask) => [ask.id, ask.request !== null, ask.request?.problem ?? null])])
+  return JSON.stringify([groups.length, lines])
+}

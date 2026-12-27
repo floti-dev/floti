@@ -39,6 +39,10 @@ import { createKeptArrangements, groupOfOwner, groupOwner, type EarlierTabs } fr
 export interface ArrangementsDeps {
   /** Whether what a panel or a page shows still exists. */
   exists: (ref: PaneRef) => boolean
+  /** Whether what is gone may still come back, as a session the restore offer has: it keeps its place. */
+  mayReturn?: ((ref: PaneRef) => boolean) | undefined
+  /** Whether the host of an arrangement has told all that says what of it is still there: until then it is not saved. */
+  hasTold?: ((held: HeldArrangement) => boolean) | undefined
   /** Whether a host has a group, true while it has not said. */
   hasGroup?: ((host: string, group: string) => boolean) | undefined
   /** What a session's arrangement is kept by (`ownerName`). */
@@ -103,6 +107,15 @@ export interface ArrangementsState {
 /** How long the panels stand still before they are kept: a divider let go is a change, and each write is a round trip. */
 export const SAVE_PANES_MS = 500
 
+const never = (): boolean => false
+const always = (): boolean => true
+
+/** Whether a panel stays: what it shows exists, or may come back. */
+const staysBy =
+  ({ exists, mayReturn = never }: Pick<ArrangementsDeps, 'exists' | 'mayReturn'>) =>
+  (ref: PaneRef): boolean =>
+    exists(ref) || mayReturn(ref)
+
 /**
  * The one place that holds the window's arrangements, which is on show and the
  * page over it, and that keeps them on this device.
@@ -112,9 +125,10 @@ export const SAVE_PANES_MS = 500
  * that started it.
  */
 export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
-  const { exists, hasGroup, ownerOf, sessionOf, earlier } = deps
+  const { exists, mayReturn, hasTold = always, hasGroup, ownerOf, sessionOf, earlier } = deps
+  const stays = useMemo(() => staysBy({ exists, mayReturn }), [exists, mayReturn])
   const [arranged, setArranged] = useState<Arrangements>(NO_ARRANGEMENTS)
-  const window = useMemo(() => settledWindow(arranged, exists, hasGroup), [arranged, exists, hasGroup])
+  const window = useMemo(() => settledWindow(arranged, stays, hasGroup), [arranged, stays, hasGroup])
   const [kept] = useState(() => createKeptArrangements(desktop))
   const [stage, setStage] = useState<'reading' | 'tabs' | 'read'>('reading')
   /** Whether the session used last is to be shown, and what is when there is none. */
@@ -126,7 +140,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   })
 
   const change = useCallback((op: (window: Arrangements) => Arrangements) => {
-    setArranged((current) => op(settledWindow(current, latest.current.exists, latest.current.hasGroup)))
+    setArranged((current) => op(settledWindow(current, staysBy(latest.current), latest.current.hasGroup)))
   }, [])
   const commit = useCallback(
     (op: (arrangement: Arrangement) => Arrangement) => change((current) => changeOnShow(current, op)),
@@ -233,7 +247,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     for (const { host, owner } of kept.owners()) {
       if (owner === OPEN_BEFORE_OWNER) {
         const loose = kept.get(host, owner)
-        if (loose === undefined || settledWindow(showLoose(NO_ARRANGEMENTS, host, loose), exists).shown === null) continue
+        if (loose === undefined || settledWindow(showLoose(NO_ARRANGEMENTS, host, loose), stays).shown === null) continue
         change((current) => showLoose(current, host, loose))
         return
       }
@@ -251,7 +265,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       return
     }
     if (wantsLast?.other != null) show(wantsLast.other)
-  }, [wantsLast, window.shown, kept, exists, hasGroup, sessionOf, change, left, show])
+  }, [wantsLast, window.shown, kept, stays, hasGroup, sessionOf, change, left, show])
   useEffect(() => {
     if (!isReady || wantsLast === null) return undefined
     // After this commit and before it is painted, so that neither an empty window nor two renders in a row are seen.
@@ -270,16 +284,19 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     [ownerOf]
   )
   /** The owners as one string: what a session does changes `ownerOf` several times a minute, and its name hardly ever. */
-  const owners = [...window.all.values()].map(ownerOfHeld).join('\n')
-  const keeping = useRef({ window, ownerOfHeld })
+  const owners = [...window.all.values()].map((one) => `${String(hasTold(one))} ${ownerOfHeld(one)}`).join('\n')
+  const keeping = useRef({ window, ownerOfHeld, hasTold })
   useLayoutEffect(() => {
-    keeping.current = { window, ownerOfHeld }
+    keeping.current = { window, ownerOfHeld, hasTold }
   })
   useEffect(() => {
     if (stage !== 'read') return undefined
-    const timer = setTimeout(() => kept.save(keeping.current.window, keeping.current.ownerOfHeld), SAVE_PANES_MS)
+    const timer = setTimeout(() => kept.save(keeping.current.window, keeping.current.ownerOfHeld, keeping.current.hasTold), SAVE_PANES_MS)
     return () => clearTimeout(timer)
   }, [stage, window.all, window.shown, owners, kept])
+  useEffect(() => {
+    if (stage === 'read' && hasGroup !== undefined) kept.dropGroups(hasGroup)
+  }, [stage, hasGroup, kept])
 
   const showLast = useCallback((other: SessionRef | null) => setWantsLast({ other }), [])
   const reveal = useCallback(

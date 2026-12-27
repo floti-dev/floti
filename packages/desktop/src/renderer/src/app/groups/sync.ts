@@ -1,4 +1,4 @@
-import { marksOf, paneId, panelIdOf, panelsOf, settleListed, type Arrangement, type SessionRef } from '@floti/core/types'
+import { marksOf, paneId, panelIdOf, panelsOf, replaceSessions, settleListed, type Arrangement, type SessionRef } from '@floti/core/types'
 import type { PanelShows } from '../../../../shared/host/protocol'
 import { showsOf, type HostFacts, type PanelHere } from './listed'
 
@@ -27,17 +27,28 @@ export interface Synced {
   asks: GroupAsk[]
 }
 
+/** The arrangement with each session that went on in another row, as after a restore, where it stood in the one before. */
+function takenUpBy(arrangement: Arrangement, here: readonly PanelHere[], { seen }: GroupMemory, host: string): Arrangement {
+  const pairs = here.flatMap(({ panel, ref }): Array<[number, number]> => {
+    if (ref.kind !== 'session' || panelIdOf(arrangement, ref) !== null) return []
+    const before = panelsOf(arrangement).find((each) => paneId(each) === seen.get(panel))
+    return before?.kind === 'session' ? [[before.id, ref.id]] : []
+  })
+  return pairs.length === 0 ? arrangement : replaceSessions(arrangement, new Map(pairs), host)
+}
+
 /**
  * A group's arrangement and its host's list brought together: what another
  * device opened or closed is done here, and what was opened, kept or closed
  * here is what the host is asked for.
  */
 export function syncGroup(
-  arrangement: Arrangement,
+  before: Arrangement,
   here: readonly PanelHere[],
   memory: GroupMemory,
   facts: Pick<HostFacts, 'host' | 'sessions'>
 ): Synced {
+  const arrangement = takenUpBy(before, here, memory, facts.host)
   const listed = new Set(here.map(({ panel }) => panel))
   // One whose session was taken up by another row is a new panel here, not one that was closed.
   const isClosed = ({ panel, ref }: PanelHere): boolean =>

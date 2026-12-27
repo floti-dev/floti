@@ -399,6 +399,7 @@ import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
 import { requestOn, useHostAnswers } from "./panels/useAnswers";
 import {
+  overRequests,
   sidebarGroups,
   sidebarSessions,
   type HostSessions,
@@ -1357,9 +1358,45 @@ export function App(): JSX.Element {
     read: settingsLoaded && sessionsListed && restoreAnswered,
   });
   const groupLists = useGroupLists(startableHosts);
+  /** Whether the restore offer is read: until then any session may be in it. */
+  const isOfferRead = restoreAnswered && restoreUnread === null;
+  const mayReturn = useCallback(
+    (ref: PaneRef): boolean =>
+      isSessionOn(ref, LOCAL_HOST_KEY) &&
+      (!isOfferRead ||
+        (restoreOffer?.sessions.some(({ id }) => id === ref.id) ?? false)),
+    [isOfferRead, restoreOffer],
+  );
+  /** Whether a host has said which sessions it has. */
+  const hasListed = (host: string): boolean =>
+    host === LOCAL_HOST_KEY
+      ? sessionsListed && isOfferRead
+      : (hostWork.byHost.get(host)?.listed ?? false);
+  /** Whether it has said which sessions and terminals it has. */
+  const hasToldAll = useCallback(
+    (host: string): boolean =>
+      (plainTerminals.get(host)?.open ?? null) !== null &&
+      (host === LOCAL_HOST_KEY
+        ? sessionsListed && isOfferRead
+        : (hostWork.byHost.get(host)?.listed ?? false)),
+    [plainTerminals, sessionsListed, isOfferRead, hostWork.byHost],
+  );
+  const hasGroup = useCallback(
+    (host: string, group: string): boolean =>
+      (!settingsLoaded ||
+        host === LOCAL_HOST_KEY ||
+        listedHostIds.includes(host)) &&
+      groupLists.has(host, group),
+    [settingsLoaded, listedHostIds, groupLists],
+  );
   const arrangements = useArrangements({
     exists,
-    hasGroup: groupLists.has,
+    mayReturn,
+    hasTold: ({ host, group }) =>
+      group === undefined
+        ? hasListed(host)
+        : hasToldAll(host) && groupLists.known.has(host),
+    hasGroup,
     ownerOf,
     sessionOf,
     earlier,
@@ -4447,6 +4484,8 @@ export function App(): JSX.Element {
       host,
       sessions: sessionsByHost.get(host) ?? [],
       terminals: plainTerminals.get(host)?.open ?? [],
+      awaited:
+        host === LOCAL_HOST_KEY ? (restoreOffer?.sessions ?? []) : [],
       rootOf: (path) =>
         rootOfFile(
           path,
@@ -4464,10 +4503,18 @@ export function App(): JSX.Element {
         return id;
       },
     }),
-    [sessionsByHost, plainTerminals, discovery, hostWork.byHost, nextTerminalNumber],
+    [
+      sessionsByHost,
+      plainTerminals,
+      restoreOffer,
+      discovery,
+      hostWork.byHost,
+      nextTerminalNumber,
+    ],
   );
   const groups = useGroups({
     lists: groupLists,
+    hasTold: hasToldAll,
     factsOf,
     arrangements,
     onProblem: setMenuError,
@@ -4583,9 +4630,6 @@ export function App(): JSX.Element {
         : [{ host, id, session: session.id, prompt }];
     }),
   );
-  const giveAnswer = useHostAnswers(
-    sidebarPrompts.map(({ host, id, prompt }) => `${host} ${id} ${prompt.id}`).join("\n"),
-  );
   const canGroup =
     arrangements.host !== null &&
     arrangements.group === null &&
@@ -4593,26 +4637,30 @@ export function App(): JSX.Element {
     groupLists.of.has(arrangements.host);
   const sessionsOnShow = sessionsOf(onShow, isChildSession);
   const groupRows = sidebarGroups(
-    startableHosts.map((host) => ({
+    [LOCAL_HOST_KEY, ...listedHostIds].map((host) => ({
       host,
       computer: hasSeveralComputers
         ? host === LOCAL_HOST_KEY
           ? LOCAL_HOST_NAME
           : hostName(host)
         : null,
-      away: false,
-      groups: (groupLists.of.get(host) ?? []).map(({ id, name }) => ({
-        id,
-        name,
-        sessions: (groups.panelsIn(host, id) ?? [])
-          .filter(({ ref }) => ref.kind === "session")
-          .map(({ ref }) => paneId(ref)),
-      })),
+      away: !startableHosts.includes(host),
+      groups: (groupLists.known.get(host)?.groups ?? []).map(
+        ({ id, name }) => ({ id, name, sessions: groups.sessionsIn(host, id) }),
+      ),
     })),
     sidebarRows,
     arrangements.host === null || arrangements.group === null || page !== null
       ? null
       : { host: arrangements.host, group: arrangements.group },
+  );
+  const giveAnswer = useHostAnswers(
+    [
+      overRequests(groupRows, sidebarRows),
+      ...sidebarPrompts.map(
+        ({ host, id, prompt }) => `${host} ${id} ${prompt.id}`,
+      ),
+    ].join("\n"),
   );
   /** How this PC's host stands until it has listed its sessions. */
   const localPhase = ((): HostPhase => {

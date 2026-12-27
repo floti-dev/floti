@@ -12,6 +12,7 @@ const holds = (owner: PanelOwner, ...panels: [number, PanelShows][]): KeptPanels
 const session = (thread: string): PanelShows => ({ kind: 'session', session: thread })
 const lists: GroupLists = {
   of: new Map(),
+  known: new Map(),
   has: () => true,
   panels: new Map([
     [

@@ -253,7 +253,7 @@ describe('NewSessionDialog', () => {
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     expect(props.onStart).toHaveBeenLastCalledWith(expect.objectContaining({ project: builder, beside: true }))
 
-    await userEvent.click(within(dialog()).getByRole('button', { name: /Open in split view/ }))
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Open beside/ }))
     expect(props.onStart).toHaveBeenCalledTimes(2)
 
     await userEvent.dblClick(within(list()).getByRole('option', { name: 'dev' }))
@@ -724,7 +724,7 @@ describe('NewSessionDialog: the Agent picker', () => {
       'worker needs a Git repository, and ~\\.harness\\dev\\repos\\floti is not in one. Pick another folder, or No role.'
     )
     expect(within(dialog()).getByRole('button', { name: /Start$/ })).toHaveProperty('disabled', true)
-    expect(within(dialog()).getByRole('button', { name: /Open in split view/ })).toHaveProperty('disabled', true)
+    expect(within(dialog()).getByRole('button', { name: /Open beside/ })).toHaveProperty('disabled', true)
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).not.toHaveBeenCalled()
   })

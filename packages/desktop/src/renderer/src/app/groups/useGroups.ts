@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Arrangement } from '@floti/core/types'
+import { paneId, type Arrangement } from '@floti/core/types'
 import type { KeptGroup, KeptPanels } from '../../../../shared/host/protocol'
 import { bridgeFor } from '../bridge'
 import type { ArrangementsState } from '../useArrangements'
@@ -7,10 +7,18 @@ import { useHostStates } from '../useHostStates'
 import { panelsHere, threadOf, type HostFacts, type PanelHere } from './listed'
 import { askKey, NO_MEMORY, removalRefused, syncGroup, type GroupAsk, type GroupMemory } from './sync'
 
+/** What a host said of its groups. */
+export interface KnownGroups {
+  groups: readonly KeptGroup[]
+  panels: KeptPanels
+}
+
 /** The groups each host keeps, in the person's order. A host that keeps none, or cannot be asked, has no entry. */
 export interface GroupLists {
   of: ReadonlyMap<string, readonly KeptGroup[]>
   panels: ReadonlyMap<string, KeptPanels>
+  /** What each host said last, one that is away now with them. */
+  known: ReadonlyMap<string, KnownGroups>
   /** Whether a host has a group, true while it has not said. */
   has: (host: string, group: string) => boolean
 }
@@ -18,10 +26,20 @@ export interface GroupLists {
 export function useGroupLists(hosts: readonly string[]): GroupLists {
   const listed = useHostStates('groups:list', hosts)
   const panels = useHostStates('panels:list', hosts)
+  const [last, setLast] = useState<{ listed: typeof listed; panels: typeof panels; known: GroupLists['known'] }>({ listed, panels, known: new Map() })
+  let { known } = last
+  if (last.listed !== listed || last.panels !== panels) {
+    const told = [...listed].flatMap(([host, { groups }]) => {
+      const there = panels.get(host)
+      return there === undefined ? [] : [[host, { groups, panels: there }] as const]
+    })
+    known = new Map([...known, ...told])
+    setLast({ listed, panels, known })
+  }
   return useMemo(() => {
     const of = new Map([...listed].map(([host, { groups }]) => [host, groups] as const))
-    return { of, panels, has: (host, group) => of.get(host)?.some(({ id }) => id === group) ?? true }
-  }, [listed, panels])
+    return { of, panels, known, has: (host, group) => of.get(host)?.some(({ id }) => id === group) ?? true }
+  }, [listed, panels, known])
 }
 
 const panelsOfGroup = (panels: KeptPanels | undefined, group: string): KeptPanels['owners'][number] | undefined =>
@@ -43,14 +61,16 @@ export function leaveGroups(lists: GroupLists, host: string, thread: string | un
 
 export interface GroupsDeps {
   lists: GroupLists
+  /** Whether a host has said which sessions and terminals it has. Until then none of a group's is taken for gone. */
+  hasTold: (host: string) => boolean
   factsOf: (host: string) => HostFacts
   arrangements: Pick<ArrangementsState, 'groups' | 'commitAt' | 'showGroup' | 'makeGroup'>
   onProblem: (message: string) => void
 }
 
 export interface Groups {
-  /** The panels of a group this window can show, or null while its host has not said. */
-  panelsIn: (host: string, group: string) => readonly PanelHere[] | null
+  /** The sessions of a group, by their panels' ids, as its host said last. */
+  sessionsIn: (host: string, group: string) => string[]
   show: (host: string, group: string) => void
   /** Makes a group of what is on show on `host`. False when the host would not. */
   make: (host: string, name: string, isChild: (id: number) => boolean) => Promise<boolean>
@@ -60,18 +80,19 @@ export interface Groups {
 }
 
 /** The window's groups: each brought together with its host's list for as long as it is held, and what a person does with one. */
-export function useGroups({ lists, factsOf, arrangements, onProblem }: GroupsDeps): Groups {
+export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: GroupsDeps): Groups {
   const { groups, commitAt, showGroup, makeGroup } = arrangements
   const memory = useRef(new Map<string, GroupMemory>())
   /** Counts what a host refused, which is read again. */
   const [refusals, setRefusals] = useState(0)
 
+  /** The panels of a group this window can show, or null while its host has not said all it takes to know them. */
   const panelsIn = useCallback(
     (host: string, group: string): readonly PanelHere[] | null => {
-      const owner = panelsOfGroup(lists.panels.get(host), group)
+      const owner = hasTold(host) ? panelsOfGroup(lists.panels.get(host), group) : undefined
       return owner === undefined ? null : panelsHere(owner.panels, factsOf(host))
     },
-    [lists, factsOf]
+    [lists, hasTold, factsOf]
   )
 
   useEffect(() => {
@@ -128,7 +149,10 @@ export function useGroups({ lists, factsOf, arrangements, onProblem }: GroupsDep
     [onProblem]
   )
   return {
-    panelsIn,
+    sessionsIn: (host, group) =>
+      panelsHere(panelsOfGroup(lists.known.get(host)?.panels, group)?.panels ?? [], factsOf(host))
+        .filter(({ ref }) => ref.kind === 'session')
+        .map(({ ref }) => paneId(ref)),
     show: (host, group) =>
       showGroup(host, group, (arrangement) => {
         const here = panelsIn(host, group)

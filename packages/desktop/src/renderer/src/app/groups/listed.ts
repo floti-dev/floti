@@ -1,4 +1,4 @@
-import { hostOf, LOCAL_HOST_KEY, sessionRef, type PanelRef, type SessionRecord, type SessionRef } from '@floti/core/types'
+import { hostOf, LOCAL_HOST_KEY, sessionRef, type PanelRef, type RestorableSession, type SessionRecord, type SessionRef } from '@floti/core/types'
 import type { KeptPanel, PanelShows, PlainTerminal } from '../../../../shared/host/protocol'
 
 /** What the window knows of a host, to say its panels in the window's words and back. */
@@ -6,6 +6,8 @@ export interface HostFacts {
   host: string
   sessions: readonly SessionRecord[]
   terminals: readonly PlainTerminal[]
+  /** What a crash took and a restore may bring back. Until that is answered each stands as the row it was. */
+  awaited: ReadonlyArray<Pick<RestorableSession, 'id' | 'conversationId'>>
   /** The project a file is in, or its folder. */
   rootOf: (path: string) => string
   /** The window's own number for a terminal it has not drawn. */
@@ -36,11 +38,19 @@ export function sessionOfThread({ host, sessions }: Pick<HostFacts, 'host' | 'se
   return row === undefined ? null : sessionRef(row.id, host)
 }
 
-function refOf(shows: PanelShows, facts: HostFacts): PanelRef | null {
+function sessionOfPanel(thread: string, session: KeptPanel['session'], facts: HostFacts): SessionRef | null {
+  const lost =
+    session == null
+      ? undefined
+      : facts.awaited.find(({ id, conversationId }) => id === session.id || (conversationId !== undefined && conversationId === session.conversationId))
+  return lost === undefined ? sessionOfThread(facts, thread) : sessionRef(lost.id, facts.host)
+}
+
+function refOf({ shows, session }: KeptPanel, facts: HostFacts): PanelRef | null {
   const on = facts.host === LOCAL_HOST_KEY ? {} : { host: facts.host }
   switch (shows.kind) {
     case 'session':
-      return sessionOfThread(facts, shows.session)
+      return sessionOfPanel(shows.session, session, facts)
     case 'file':
       return { kind: 'file', root: facts.rootOf(shows.path), path: shows.path, ...on }
     case 'terminal': {
@@ -56,11 +66,14 @@ function refOf(shows: PanelShows, facts: HostFacts): PanelRef | null {
 }
 
 /** The panels a host lists that can be shown here. One of a session or terminal it no longer lists is left out, and is not taken for closed. */
-export const panelsHere = (panels: readonly KeptPanel[], facts: HostFacts): PanelHere[] =>
-  panels.flatMap(({ id, shows, maker, kept }): PanelHere[] => {
-    const ref = refOf(shows, facts)
-    return ref === null ? [] : [{ panel: id, ref, maker: maker === null ? null : sessionOfThread(facts, maker), kept }]
+export const panelsHere = (panels: readonly KeptPanel[], facts: HostFacts): PanelHere[] => {
+  const makerOf = (thread: string): SessionRef | null =>
+    sessionOfPanel(thread, panels.find(({ shows }) => shows.kind === 'session' && shows.session === thread)?.session ?? null, facts)
+  return panels.flatMap((panel): PanelHere[] => {
+    const ref = refOf(panel, facts)
+    return ref === null ? [] : [{ panel: panel.id, ref, maker: panel.maker === null ? null : makerOf(panel.maker), kept: panel.kept }]
   })
+}
 
 export const threadOf = ({ sessions }: Pick<HostFacts, 'sessions'>, { id }: SessionRef): string | undefined =>
   sessions.find((each) => each.id === id)?.thread

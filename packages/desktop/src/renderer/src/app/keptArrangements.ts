@@ -58,8 +58,14 @@ export interface KeptArrangements {
   read: () => Promise<boolean>
   /** Brings those over, and answers the page that was in front, if one was. */
   bringOver: (tabs: EarlierTabs) => Promise<PageRef | null>
-  /** Writes what changed since the last time, the one on show last, so that it is read first. */
-  save: (window: Arrangements, ownerOf: (held: HeldArrangement) => string) => void
+  /**
+   * Writes what changed since the last time, the one on show last, so that it
+   * is read first. One that is not `known` yet, as its host has not told what
+   * is there, is left as it was written.
+   */
+  save: (window: Arrangements, ownerOf: (held: HeldArrangement) => string, known?: (held: HeldArrangement) => boolean) => void
+  /** Forgets the arrangements of groups that are gone. */
+  dropGroups: (hasGroup: (host: string, group: string) => boolean) => void
 }
 
 export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): KeptArrangements {
@@ -138,8 +144,17 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       }
       return pageShown as PageRef | null
     },
-    save: (window, ownerOf) => {
-      const held = [...window.all].sort(([a], [b]) => Number(a === window.shown) - Number(b === window.shown))
+    dropGroups: (hasGroup) => {
+      for (const name of [...kept.keys()]) {
+        const [host, owner] = JSON.parse(name) as [string, string]
+        const group = groupOfOwner(owner)
+        if (group === null || hasGroup(host, group)) continue
+        kept.delete(name)
+        if (written.delete(name)) bridge.invoke('ownArrangements:remove', { host, owner }).catch(warn)
+      }
+    },
+    save: (window, ownerOf, known = () => true) => {
+      const held = [...window.all].filter(([, one]) => known(one)).sort(([a], [b]) => Number(a === window.shown) - Number(b === window.shown))
       for (const [key, one] of held) {
         const { host, arrangement } = one
         const owner = ownerOf(one)
@@ -159,7 +174,7 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
         written.set(name, json)
         bridge.invoke('ownArrangements:write', { host, owner, layout }).catch(warn)
       }
-      lastShown = window.shown
+      if (window.shown === null || held.some(([key]) => key === window.shown)) lastShown = window.shown
     }
   }
 }

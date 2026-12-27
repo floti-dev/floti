@@ -715,7 +715,7 @@ export function NewSessionDialog({
           onClick={() => start(true)}
           disabled={busy || selected === null || refused !== null}
         >
-          Open in split view
+          Open beside
         </KeyButton>
         {onTerminal !== undefined && (
           <KeyButton keys={isMac() ? '⌥↵' : 'Alt ↵'} onClick={() => terminal(false)} disabled={busy || selected === null}>

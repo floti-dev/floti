@@ -722,6 +722,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   away here, and one opened or closed here is told to the host. A web page is
   left out, as each device opens its own. A session in two groups is one session
   drawn by both arrangements, of which one is on show.
+- Nothing in an arrangement is taken for gone before its host has told what is
+  there: its sessions and terminals, and for a group its panels too. Until then
+  the arrangement is neither changed by what is missing nor saved. A session in
+  the restore offer keeps its place until the offer is answered, and one that
+  comes back in another row stands where it stood.
 - What is read one after another opens in its session's one reused spot; a
   session, a command and a terminal have a panel each. What an agent opens goes
   in that agent's session's arrangement, on show or not, and never takes the
