@@ -111,19 +111,18 @@ export interface NeedsYouAlert {
  * The notifications to show now: each needs-you notice that began since the
  * window's connection to its host opened (those standing then are listed under
  * While you were away) and has not been shown yet. `seen` is the keys already
- * shown; the caller keeps it. Nothing is shown while the window is in front.
+ * shown; the caller keeps it. Nothing is shown of one that is seen (`inFront`).
  */
 export function needsYouAlerts<T extends ChildMember>(
   hosts: readonly HostAttention<T>[],
   seen: ReadonlySet<string>,
-  inFront: boolean
+  inFront: InView<T>
 ): NeedsYouAlert[] {
-  if (inFront) return []
   const alerts: NeedsYouAlert[] = []
   for (const attention of hosts) {
     for (const { notice, child } of needsYouOf(attention)) {
       const key = toastKey(attention.host, notice)
-      if (seen.has(key) || attention.notices.atConnect.has(noticeKey(notice))) continue
+      if (seen.has(key) || attention.notices.atConnect.has(noticeKey(notice)) || inFront(attention.host, child)) continue
       alerts.push({
         key,
         host: attention.host,
@@ -148,8 +147,8 @@ export function needsYouKeys(hosts: ReadonlyArray<Pick<HostAttention<ChildMember
 export interface UseNeedsYouDeps<T extends ChildMember> {
   hosts: readonly HostAttention<T>[]
   isInView: InView<T>
-  /** Whether the window is in front. */
-  inFront: () => boolean
+  /** Whether somebody is in a window where they see what a child needs. */
+  inFront: InView<T>
   /** Hands main the notification to show (`windowSessions:needsYou`). */
   notify: (alert: NeedsYouAlert) => void
 }
@@ -162,9 +161,8 @@ export interface NeedsYou {
 
 /**
  * The window's needs-you state: its toasts, and the OS notification for each
- * child that begins to need a person while the window is not in front. A
- * notice is told of once; the notification of one that began while the window
- * was in front is not shown when the window is left.
+ * child that begins to need a person where nobody looks. A notice is told of
+ * once; one that began where somebody looked is not told of when they leave.
  */
 export function useNeedsYou<T extends ChildMember>(deps: UseNeedsYouDeps<T>): NeedsYou {
   const { hosts, isInView } = deps
@@ -183,13 +181,14 @@ export function useNeedsYou<T extends ChildMember>(deps: UseNeedsYouDeps<T>): Ne
     const standing = new Set(keys)
     // A notice that ended is forgotten, so the same child waiting again is told of again.
     for (const key of [...seen.current]) if (!standing.has(key)) seen.current.delete(key)
-    const front = inFront()
-    for (const alert of needsYouAlerts(hosts, seen.current, front)) {
+    for (const alert of needsYouAlerts(hosts, seen.current, inFront)) {
       seen.current.add(alert.key)
       notify(alert)
     }
-    // What began while the window was in front was seen there, and is not told of when it is left.
-    if (front) for (const key of keys) seen.current.add(key)
+    // What began where somebody looked was seen there, and is not told of when they leave.
+    for (const attention of hosts) {
+      for (const { notice, child } of needsYouOf(attention)) if (inFront(attention.host, child)) seen.current.add(toastKey(attention.host, notice))
+    }
   }, [hosts])
 
   // What was closed is forgotten with the notice, each time another is closed.

@@ -1,6 +1,5 @@
 import type { JSX } from 'react'
 import type { PaneRect } from '@floti/core/types'
-import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { UnmaximizeIcon } from '../icons'
 import { TitlePath, type TitlePathProps } from './TitlePath'
@@ -10,12 +9,10 @@ export interface MappedPanel {
   at: PaneRect
   /** It is the one that is zoomed. */
   zoomed: boolean
-  /** It lies over the others. */
-  floats: boolean
 }
 
 export interface ZoomTitleProps extends TitlePathProps {
-  /** Every panel with a place, those that float last. */
+  /** Every panel with a place. */
   panels: readonly MappedPanel[]
   onRestore: () => void
 }
@@ -45,7 +42,7 @@ const MAP = { width: 27, height: 18 }
 function PanelMap({ panels }: Pick<ZoomTitleProps, 'panels'>): JSX.Element {
   return (
     <svg aria-hidden data-panel-map width={MAP.width} height={MAP.height} viewBox={`0 0 ${String(MAP.width)} ${String(MAP.height)}`} className="shrink-0">
-      {panels.map(({ at, zoomed, floats }, index) => (
+      {panels.map(({ at, zoomed }, index) => (
         <rect
           key={index}
           x={at.x * MAP.width + 0.5}
@@ -53,9 +50,7 @@ function PanelMap({ panels }: Pick<ZoomTitleProps, 'panels'>): JSX.Element {
           width={Math.max(1, at.width * MAP.width - 1)}
           height={Math.max(1, at.height * MAP.height - 1)}
           rx={1.5}
-          // One that floats is parted from what it lies over.
-          strokeWidth={floats ? 1 : 0}
-          className={cn('stroke-canvas', zoomed ? 'fill-fg' : 'fill-fg-subtle')}
+          className={zoomed ? 'fill-fg' : 'fill-fg-subtle'}
         />
       ))}
     </svg>

@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { arrangementOf, EMPTY_ARRANGEMENT, openPanel, panelsOf, type PanelRef, type TerminalRef } from '@floti/core/types'
-import { arrangementOnShow, closeEverywhere, type Arrangements, type PageRef } from './arrangements'
+import { arrangementOf, closePanel, EMPTY_ARRANGEMENT, openPanel, paneId, panelsOf, type PanelRef, type TerminalRef } from '@floti/core/types'
+import { arrangementOnShow, closeEverywhere, type Arrangements, type OutPanel, type PageRef } from './arrangements'
 import { bridge } from './bridge.testkit'
 import { disposeShell, holdsShell } from './pterms'
 import { useClosing } from './useClosing'
@@ -19,29 +19,35 @@ const terminal: TerminalRef = { kind: 'terminal', id: 3, path: '/work/alpha', pt
 const browser: PanelRef = { kind: 'browser', page: 3 }
 
 /** The window with these panels on show, `elsewhere` in another arrangement, and `page` over it. */
-function openWindow(panels: PanelRef[], { elsewhere = [], page = null, ended = false }: { elsewhere?: PanelRef[]; page?: PageRef | null; ended?: boolean } = {}) {
+function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null, ended = false }: { elsewhere?: PanelRef[]; out?: OutPanel[]; page?: PageRef | null; ended?: boolean } = {}) {
   let onShow = panels.reduce((now, ref) => openPanel(now, ref, { maker: null, keep: true }), EMPTY_ARRANGEMENT)
   let window: Arrangements = {
     all: new Map(elsewhere.map((ref) => ['other', { session: null, host: 'local', arrangement: arrangementOf(ref) }])),
-    shown: null,
+    shown: 'here',
     page,
     recent: ['other']
   }
+  const closedAt: string[] = []
   const did = { forget: vi.fn(), closePage: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn() }
   const { result } = renderHook(() =>
     useClosing({
       arrangements: {
         onShow,
-        notShown: elsewhere,
+        shown: 'here',
+        out,
         page,
-        commit: (op) => void (onShow = op(onShow)),
+        closeAt: (key, id) => {
+          closedAt.push(key)
+          if (key === 'here') onShow = closePanel(onShow, id)
+          return !elsewhere.some((ref) => paneId(ref) === id && key === 'here')
+        },
         change: (op) => void (window = op(window))
       },
       hasEnded: () => ended,
       ...did
     })
   )
-  return { did, result, onShow: () => panelsOf(onShow), window: () => window }
+  return { did, closedAt, result, onShow: () => panelsOf(onShow), window: () => window }
 }
 
 beforeEach(() => vi.clearAllMocks())
@@ -70,6 +76,13 @@ describe('closing a panel', () => {
     act(() => result.current.close(ref.kind === 'browser' ? 'browser:3' : `${ref.kind}:${String((ref as TerminalRef).id)}`))
     expect(onShow()).toEqual([])
     for (const each of [did.forget, did.closePage, disposeShell]) expect(each).not.toHaveBeenCalled()
+  })
+
+  it('closes one in a window of its own where that has its place, though something else is on show', () => {
+    const { did, closedAt, result } = openWindow([session], { out: [{ id: 'browser:3', ref: browser, window: null, key: 'other' }] })
+    act(() => result.current.close('browser:3'))
+    expect(closedAt).toEqual(['other'])
+    expect(did.closePage.mock.calls).toEqual([[3]])
   })
 
   it('does nothing for a panel that is not on show', () => {

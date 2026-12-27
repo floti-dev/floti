@@ -11,9 +11,10 @@ import {
   type SavedPaneLayout,
   type SessionRef
 } from '../panes'
-import { isPanel, marksOf, PLAIN_MARKS, settled, type Arrangement, type FloatingPanel, type PanelMarks } from './model'
+import { focusedPanel, isPanel, marksOf, PLAIN_MARKS, settled, type Arrangement, type FloatingPanel, type FloatingWindow, type PanelMarks } from './model'
+import { dockPanel, focusPanel } from './rules'
 
-/** The number of the form below. A row of any other is not read. */
+/** The number of the form below. A row of any other is not read. A build that floated panels inside its window reads this one too. */
 export const ARRANGEMENT_FORMAT = 1
 
 /**
@@ -26,6 +27,7 @@ export interface SavedArrangement {
   format: typeof ARRANGEMENT_FORMAT
   tiled: SavedPaneLayout
   floating: SavedFloatingPanel[]
+  /** For the builds that floated panels inside their window, which want it there: null from this one. */
   floatFocused: string | null
   /** The panels set aside. Absent for none. */
   aside?: SavedPane[]
@@ -35,9 +37,14 @@ export interface SavedArrangement {
 
 export interface SavedFloatingPanel {
   pane: SavedPane
+  /** Where a build that floats panels inside its window puts it: always `FLOATING_AT` from this one. */
   at: PaneRect
   home: FloatingPanel['home']
+  /** Where its window is, or null for wherever one opens. Absent from a build that floated it inside its window. */
+  window?: FloatingWindow | null
 }
+
+const FLOATING_AT: PaneRect = { x: 0.2, y: 0.15, width: 0.6, height: 0.7 }
 
 /** A panel's marks, those that are not plain. */
 export interface SavedMarks {
@@ -58,10 +65,10 @@ function savedMarks({ maker, spot, placed, listed }: PanelMarks): SavedMarks {
 
 export function toSavedArrangement(arrangement: Arrangement): SavedArrangement {
   const kept = new Set<string>()
-  const floating = arrangement.floating.flatMap(({ ref, at, home }): SavedFloatingPanel[] => {
+  const floating = arrangement.floating.flatMap(({ ref, window, home }): SavedFloatingPanel[] => {
     if (!isPersistable(ref)) return []
     kept.add(paneId(ref))
-    return [{ pane: storedPane(ref), at, home }]
+    return [{ pane: storedPane(ref), at: FLOATING_AT, home, window }]
   })
   for (const ref of arrangement.tiled.groups.flatMap((group) => group.tabs)) if (isPersistable(ref)) kept.add(paneId(ref))
   const aside = arrangement.aside.flatMap((ref): SavedPane[] => {
@@ -74,7 +81,7 @@ export function toSavedArrangement(arrangement: Arrangement): SavedArrangement {
     format: ARRANGEMENT_FORMAT,
     tiled: toSaved(arrangement.tiled),
     floating,
-    floatFocused: named(arrangement.floatFocused),
+    floatFocused: null,
     ...(aside.length === 0 ? {} : { aside }),
     zoomed: named(arrangement.zoomed),
     marks: Object.fromEntries(
@@ -86,20 +93,30 @@ export function toSavedArrangement(arrangement: Arrangement): SavedArrangement {
   }
 }
 
-/** A saved arrangement, checked by the store, as the window holds it. */
+/**
+ * A saved arrangement, checked by the store, as the window holds it. A panel
+ * that floated inside the window goes back among the others.
+ */
 export function fromSavedArrangement(saved: SavedArrangement): Arrangement {
-  const tiled = reconcile(fromSaved(saved.tiled), isPanel, [])
-  let nextId = tiled.nextId
-  const floating = saved.floating.flatMap(({ pane, at, home }) =>
-    reopenedPanes(pane).flatMap((ref): FloatingPanel[] => (isPanel(ref) ? [{ id: nextId++, ref, at, home }] : []))
+  const inside = new Set<string>()
+  const floating = saved.floating.flatMap(({ pane, home, window }) =>
+    reopenedPanes(pane).flatMap((ref): FloatingPanel[] => {
+      if (!isPanel(ref)) return []
+      if (window === undefined) inside.add(paneId(ref))
+      return [{ ref, window: window ?? null, home }]
+    })
   )
-  return settled({
-    tiled: { ...tiled, nextId },
+  const read = settled({
+    tiled: reconcile(fromSaved(saved.tiled), isPanel, []),
     floating,
-    floatFocused: saved.floatFocused,
     aside: (saved.aside ?? []).flatMap((pane) => reopenedPanes(pane).filter((ref) => isPanel(ref))),
     used: [],
     zoomed: saved.zoomed,
     marks: Object.fromEntries(Object.entries(saved.marks).map(([id, marks]) => [id, { ...PLAIN_MARKS, ...marks }]))
   })
+  if (inside.size === 0) return read
+  const docked = [...inside].reduce(dockPanel, read)
+  const before = focusedPanel(read)
+  const focused = saved.floatFocused ?? (before === null ? null : paneId(before))
+  return { ...(focused === null ? docked : focusPanel(docked, focused)), used: [], zoomed: read.zoomed }
 }

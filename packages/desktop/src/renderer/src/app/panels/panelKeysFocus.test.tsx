@@ -13,7 +13,7 @@ const two = focusPanel(openPanel(arrangementOf(sessionRef(1)), sessionRef(2), { 
 function Panels(): JSX.Element {
   const [now, commit] = useState(two)
   const keyboardToPanel = useKeyboardToPanel(() => false)
-  usePanelKeys({ onShow: now, covered: false, commit, close: () => undefined, keyboardToPanel, onSplit: () => undefined, gap: 0 })
+  usePanelKeys({ onShow: now, covered: false, commit, close: () => undefined, float: () => undefined, keyboardToPanel, onSplit: () => undefined, gap: 0 })
   const inFocus = paneId(focusedPanel(now)!)
   return (
     <>

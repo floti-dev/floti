@@ -9,10 +9,12 @@ import {
   type PaneNode,
   type SessionRef
 } from '@floti/core/types'
-import { minExtent, type Room } from '@floti/ui'
+import { minExtent } from '@floti/ui'
 
 /** The room panels stand in, with the pixels between two of them. */
-export interface PanelRoom extends Room {
+export interface PanelRoom {
+  width: number
+  height: number
   gap: number
 }
 

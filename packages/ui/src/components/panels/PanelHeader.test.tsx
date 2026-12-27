@@ -1,7 +1,7 @@
-import { cleanup, waitFor, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, createEvent, waitFor, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { PanelHeader, type PanelHeaderProps, type PanelPopup } from './PanelHeader'
+import { PanelHeader, PanelWindowHeader, type PanelHeaderProps, type PanelPopup } from './PanelHeader'
 import type { PanelSubject } from './types'
 import { PANEL_MIME } from './usePanelDrag'
 
@@ -42,9 +42,32 @@ it('offers only what the panel can do', () => {
 
 it('does what its buttons say', async () => {
   const [onKeep, onZoom, onFloat, view] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()]
-  const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, floating: true, actions: [{ id: 'view', label: 'Terminal', icon: null, onPress: view }] })
-  for (const name of ['Terminal', 'Keep', 'Stop floating', 'Restore panels', 'Close Waveform']) await userEvent.click(screen.getByRole('button', { name }))
+  const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, actions: [{ id: 'view', label: 'Terminal', icon: null, onPress: view }] })
+  for (const name of ['Terminal', 'Keep', 'Float', 'Restore panels', 'Close Waveform']) await userEvent.click(screen.getByRole('button', { name }))
   for (const each of [view, onKeep, onFloat, onZoom, onClose]) expect(each).toHaveBeenCalledOnce()
+})
+
+it('has in its own window what the panel does, and a way back, but nothing of the other panels', async () => {
+  const onReturn = vi.fn()
+  render(<PanelWindowHeader subject={child} actions={[{ id: 'view', label: 'Terminal', icon: null, onPress: vi.fn() }]} onReturn={onReturn} />)
+  expect(screen.getAllByRole('button').map((each) => each.getAttribute('aria-label') ?? each.textContent)).toEqual(['Terminal', 'Panel menu', 'Return'])
+  await userEvent.click(screen.getByRole('button', { name: 'Return' }))
+  expect(onReturn).toHaveBeenCalledOnce()
+})
+
+it('floats where it is let go outside the window, and not when something took it', async () => {
+  const onFloat = vi.fn()
+  show({ onFloat })
+  Object.assign(window, { screenX: 0, screenY: 0, outerWidth: 800, outerHeight: 600 })
+  const handle = screen.getByRole('heading').closest('[draggable]')!
+  const drop = (x: number, dropEffect: string): void => {
+    fireEvent.dragStart(handle, { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } })
+    const event = createEvent.dragEnd(handle, { dataTransfer: { dropEffect } })
+    Object.defineProperties(event, { screenX: { value: x }, screenY: { value: 100 } })
+    fireEvent(handle, event)
+  }
+  for (const [x, effect] of [[400, 'none'], [900, 'move'], [900, 'none']] as const) drop(x, effect)
+  await waitFor(() => expect(onFloat).toHaveBeenCalledExactlyOnceWith({ x: 900, y: 100 }))
 })
 
 it('has everything but the cross in one menu too, for a narrow panel', async () => {

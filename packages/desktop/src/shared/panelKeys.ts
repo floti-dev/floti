@@ -18,6 +18,15 @@ export type PanelCommand =
 export interface PanelKeysState {
   on: boolean
   command: PanelCommand | null
+  /** The panel window it was pressed in, by its name. Absent for Floti's. */
+  window?: string
+}
+
+/** The window to main: whether the keys after the panels' key have something to act on there. */
+export interface PanelKeysUsable {
+  isUsable: boolean
+  /** A panel window, by its name. Absent for Floti's. */
+  window?: string
 }
 
 const ARROWS: Readonly<Record<string, PaneEdge>> = {

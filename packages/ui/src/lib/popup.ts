@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { overlayMounted } from './overlay'
-import { isNode, useOwnWindow } from './ownWindow'
+import { isNode, useClosedWithWindow, useOwnWindow } from './ownWindow'
 
 /** Where a popup opens: at a point (a right-click), or under a control. */
 export type PopupAnchor = { x: number; y: number } | { below: DOMRect }
@@ -81,6 +81,7 @@ export function usePopup({
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
 
   useEffect(() => overlayMounted(view), [view])
+  useClosedWithWindow(onDismiss)
 
   useLayoutEffect(() => {
     const popup = ref.current

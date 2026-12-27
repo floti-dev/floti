@@ -16,8 +16,8 @@ interface Body {
   element: HTMLElement
   /** Its place in this window, while there is one. */
   home: HTMLElement | null
-  /** Its place in another window, and what is told if the panel goes meanwhile. */
-  away: { slot: HTMLElement; onGone: () => void } | null
+  /** Its place in another window, while it is there. */
+  away: HTMLElement | null
 }
 
 export interface PanelBodies {
@@ -25,8 +25,8 @@ export interface PanelBodies {
   elementOf: (id: string) => HTMLElement
   /** Gives a panel its place in this window. Returns what takes it away again. */
   settle: (id: string, slot: HTMLElement) => () => void
-  /** Moves a panel to a slot in another window. `onGone` hears if it stops being drawn there. */
-  sendTo: (id: string, slot: HTMLElement, onGone: () => void) => void
+  /** Moves a panel to a slot in another window. */
+  sendTo: (id: string, slot: HTMLElement) => void
   /** Moves it back to its place in this window. */
   bringBack: (id: string) => void
   /** The panels that are drawn: the others' elements go. */
@@ -90,7 +90,7 @@ export function createPanelBodies(): PanelBodies {
   }
 
   const place = ({ element, home, away }: Body): void => {
-    const slot = away?.slot ?? home
+    const slot = away ?? home
     if (slot !== null) {
       move(element, slot)
       return
@@ -122,13 +122,9 @@ export function createPanelBodies(): PanelBodies {
       }
     },
 
-    sendTo(id, slot, onGone) {
-      const body = bodies.get(id)
-      if (body === undefined) {
-        onGone()
-        return
-      }
-      body.away = { slot, onGone }
+    sendTo(id, slot) {
+      const body = bodyOf(id)
+      body.away = slot
       place(body)
       changed()
     },
@@ -146,13 +142,12 @@ export function createPanelBodies(): PanelBodies {
         if (ids.includes(id)) continue
         bodies.delete(id)
         body.element.remove()
-        body.away?.onGone()
       }
     },
 
     windowOf: (id) => {
-      const slot = bodies.get(id)?.away?.slot
-      return slot === undefined ? window : windowOf(slot)
+      const slot = bodies.get(id)?.away
+      return slot == null ? window : windowOf(slot)
     },
 
     subscribe(listener) {

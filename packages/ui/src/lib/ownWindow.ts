@@ -1,4 +1,4 @@
-import { createContext, use } from 'react'
+import { createContext, use, useLayoutEffect, useState } from 'react'
 
 /**
  * The window a component stands in. A panel can stand in a window of its own,
@@ -20,6 +20,18 @@ export const InWindow = StandsIn.Provider
 
 /** The window the component stands in, which changes as its panel moves: what observes or listens is made again from it. */
 export const useOwnWindow = (): OwnWindow => use(StandsIn) ?? homeWindow()
+
+/**
+ * Calls `onLeft` when the panel of the component goes to another window: what
+ * was open over it closes with the window it was opened in.
+ */
+export function useClosedWithWindow(onLeft: () => void): void {
+  const view = useOwnWindow()
+  const [opened] = useState(() => view)
+  useLayoutEffect(() => {
+    if (view !== opened) onLeft()
+  }, [view, opened, onLeft])
+}
 
 /** The window an element is in now. Floti's for one whose window has closed. */
 export const windowOf = (element: Node): OwnWindow => element.ownerDocument?.defaultView ?? homeWindow()

@@ -1,4 +1,4 @@
-import { isSplit, type PaneAxis, type PaneEdge, type PaneNode, type PaneRect } from '@floti/core/types'
+import { isSplit, type PaneAxis, type PaneEdge, type PaneNode } from '@floti/core/types'
 
 /**
  * Pixels for the pane tree: where each pane and each divider goes, how far a
@@ -187,53 +187,6 @@ export function nudged(
     split.children.map((child) => minExtent(child, axis, gap))
   )
   return { path: found.path, sizes }
-}
-
-/** The area panels float in, in pixels. */
-export interface Room {
-  width: number
-  height: number
-}
-
-const between = (value: number, least: number, most: number): number => Math.max(least, Math.min(most, value))
-
-/** Where a floating panel is drawn in `room`: never past its edges, nor smaller than a panel may be while there is room for that. */
-export function floatingBox(at: PaneRect, room: Room): Box {
-  const width = Math.round(between(at.width * room.width, Math.min(PANE_MIN_WIDTH, room.width), room.width))
-  const height = Math.round(between(at.height * room.height, Math.min(PANE_MIN_HEIGHT, room.height), room.height))
-  return {
-    left: Math.round(between(at.x * room.width, 0, room.width - width)),
-    top: Math.round(between(at.y * room.height, 0, room.height - height)),
-    width,
-    height
-  }
-}
-
-/** The same place as shares of `room`, which is how it is kept. */
-export const floatingAt = (box: Box, room: Room): PaneRect => ({
-  x: box.left / room.width,
-  y: box.top / room.height,
-  width: box.width / room.width,
-  height: box.height / room.height
-})
-
-/** A floating panel moved by `x` and `y` pixels, as far as `room` goes. */
-export const movedBox = (box: Box, x: number, y: number, room: Room): Box => ({
-  ...box,
-  left: between(box.left + x, 0, room.width - box.width),
-  top: between(box.top + y, 0, room.height - box.height)
-})
-
-/** A floating panel with the edges named moved by `x` and `y` pixels, the others where they were. */
-export function sizedBox(box: Box, edges: readonly PaneEdge[], x: number, y: number, room: Room): Box {
-  let { left, top } = box
-  let right = left + box.width
-  let bottom = top + box.height
-  if (edges.includes('left')) left = between(left + x, 0, Math.max(0, right - PANE_MIN_WIDTH))
-  if (edges.includes('top')) top = between(top + y, 0, Math.max(0, bottom - PANE_MIN_HEIGHT))
-  if (edges.includes('right')) right = between(right + x, Math.min(room.width, left + PANE_MIN_WIDTH), room.width)
-  if (edges.includes('bottom')) bottom = between(bottom + y, Math.min(room.height, top + PANE_MIN_HEIGHT), room.height)
-  return { left, top, width: right - left, height: bottom - top }
 }
 
 /** The split at `path`, or null. */

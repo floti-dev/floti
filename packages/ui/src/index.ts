@@ -192,19 +192,13 @@ export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
 export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
 export { NeedsYou, type NeedsYouProps } from './components/NeedsYou'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
-export { PaneGrid, type FloatingPane, type PaneGridProps } from './components/PaneGrid'
+export { PaneGrid, type PaneGridProps } from './components/PaneGrid'
 export {
-  floatingAt,
-  floatingBox,
   minExtent,
-  movedBox,
   nudged,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
-  PANES_MOVED_EVENT,
-  sizedBox,
-  type Box as PaneBox,
-  type Room
+  PANES_MOVED_EVENT
 } from './lib/paneGeometry'
 export { Rail, RAIL_ICON, type RailItem, type RailProps } from './components/Rail'
 export {
@@ -271,8 +265,6 @@ export {
 // browser pane's `WebContentsView` first. `Overlay` is the only writer.
 export { InWindow, isHTMLElement, useOwnWindow, windowOf, type OwnWindow } from './lib/ownWindow'
 export { overlayMounted, overlayOpen, subscribeOverlay, useOverlayOpen } from './lib/overlay'
-// The same for what floats without being modal, by where it is.
-export { floatAt, floatsOver, subscribeFloating, type Box, type Floating } from './lib/floating'
 export { parkFrame, placeFrame } from './lib/frameParking'
 export { artifactFrameUrl, disposeArtifactFrames } from './lib/artifactFrames'
 export {

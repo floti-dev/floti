@@ -50,13 +50,13 @@ export class FakeChannel {
 }
 
 /** A `message` event with the fields a browser sets, which jsdom's MessageEvent will not take from a test. */
-function windowMessage(init: { data: unknown; origin: string; source: unknown }): Event {
+function windowMessage(init: { data: unknown; origin: string; source: unknown; ports: unknown[] }): Event {
   const event = new Event('message')
   Object.defineProperties(event, {
     data: { value: init.data },
     origin: { value: init.origin },
     source: { value: init.source },
-    ports: { value: [] }
+    ports: { value: init.ports }
   })
   return event
 }
@@ -69,12 +69,11 @@ function windowMessage(init: { data: unknown; origin: string; source: unknown })
 export function sayHello(element: HTMLIFrameElement, origin: string): { port: FakePort; connect: ConnectMessage } {
   const win = element.contentWindow
   if (win === null) throw new Error('the frame has no window: is it in the document?')
-  const post = vi.spyOn(win, 'postMessage').mockImplementation(() => undefined)
-  window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin, source: win }))
-  const last = post.mock.calls.at(-1) as unknown as [ConnectMessage, string, FakePort[]] | undefined
-  post.mockRestore()
+  const answered = vi.fn<(message: ConnectMessage, transfer: FakePort[]) => void>()
+  window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin, source: win, ports: [{ postMessage: answered }] }))
+  const last = answered.mock.calls.at(-1)
   if (last === undefined) throw new Error('the relay did not answer HELLO')
-  const port = last[2][0]
+  const port = last[1][0]
   if (port === undefined) throw new Error('the relay answered HELLO without a port')
   return { port, connect: last[0] }
 }

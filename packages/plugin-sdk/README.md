@@ -194,8 +194,9 @@ The icons are Floti's: `refresh`, `plus`, `search`, `list`, `settings`,
 ### Tabs
 
 Each entry of `tabs` is a page that opens as a panel, beside the session on
-show. It moves, floats and fills the window like Floti's own panels, keeps its
-state while it does, and is reopened when Floti starts again.
+show. It moves and fills the window like Floti's own panels, keeps its state
+while it does, and is reopened when Floti starts again. Put in a window of its
+own, or back, it loads once more.
 
 A plugin opens these pages itself:
 

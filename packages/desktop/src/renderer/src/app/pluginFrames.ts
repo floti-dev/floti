@@ -4,6 +4,7 @@ import { parkFrame, placeFrame } from '@floti/ui'
 import { createPluginRelay, type FrameState, type PluginRelay, type RelayHooks, type SurfaceSpec } from '../plugins/relay'
 import { hostFrameKey } from '../../../shared/plugins/origin'
 import { bridgeFor, desktop } from './bridge'
+import { eachWindow } from './panels/flotiWindows'
 
 /**
  * The window's plugin frames: one iframe per open panel or tab, owned outside
@@ -41,7 +42,7 @@ let relay: PluginRelay | null = null
 
 function frames(): PluginRelay {
   // A remote host's page calls and hears that host alone, over its bridge.
-  relay ??= createPluginRelay({ win: window, ipc: desktop, hostIpc: bridgeFor })
+  relay ??= createPluginRelay({ win: window, eachWindow, ipc: desktop, hostIpc: bridgeFor })
   return relay
 }
 

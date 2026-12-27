@@ -8,6 +8,12 @@ import type { PanelSubject } from './types'
 /** What a drag of a panel or a session carries: whatever its caller knows it by. */
 export const PANEL_MIME = 'application/x-floti-panel'
 
+/** On the screens, in the window's own pixels. */
+export interface ScreenPoint {
+  x: number
+  y: number
+}
+
 export interface PanelDragProps {
   draggable: true
   onPointerDown: () => void
@@ -23,7 +29,9 @@ export interface PanelDragProps {
 export function usePanelDrag(
   subject: PanelSubject,
   carries: string,
-  onDragging: (dragging: boolean) => void
+  onDragging: (dragging: boolean) => void,
+  /** It was let go outside the window, at this place on the screens. */
+  onOut?: (at: ScreenPoint) => void
 ): { drag: PanelDragProps; ghost: JSX.Element | null } {
   // Drawn from the press on: the browser takes its picture as the drag starts.
   const view = useOwnWindow()
@@ -39,9 +47,10 @@ export function usePanelDrag(
         event.dataTransfer.effectAllowed = 'move'
         if (node !== null) event.dataTransfer.setDragImage(node, 12, 12)
         onDragging(true)
-        whenDragEnds(view, () => {
+        whenDragEnds(view, (out) => {
           setHeld(false)
           onDragging(false)
+          if (out !== null) onOut?.(out)
         })
       }
     },
@@ -53,17 +62,25 @@ export function usePanelDrag(
  * Calls `done` once the drag that has begun is over. Heard on the window: a
  * drop that moves a panel redraws it, and `dragend` reaches nothing from an
  * element that has gone. A press says so too, as a drag takes every other.
- * After the event, so that a drop is read before what it fell on goes.
+ * After the event, so that a drop is read before what it fell on goes. It says
+ * where, when that was outside the window and nothing there took it.
  */
-function whenDragEnds(view: OwnWindow, done: () => void): void {
+function whenDragEnds(view: OwnWindow, done: (out: ScreenPoint | null) => void): void {
   const listening = new AbortController()
-  const end = (): void => {
+  const end = (event: Event): void => {
     listening.abort()
-    setTimeout(done, 0)
+    const out = event.type === 'dragend' ? droppedOutside(view, event as globalThis.DragEvent) : null
+    setTimeout(() => done(out), 0)
   }
   for (const type of ['drop', 'dragend', 'pointerdown']) {
     view.addEventListener(type, end, { capture: true, signal: listening.signal })
   }
+}
+
+function droppedOutside(view: OwnWindow, { dataTransfer, screenX: x, screenY: y }: globalThis.DragEvent): ScreenPoint | null {
+  const { screenX: left, screenY: top, outerWidth, outerHeight } = view
+  const isInside = x >= left && x < left + outerWidth && y >= top && y < top + outerHeight
+  return isInside || dataTransfer?.dropEffect !== 'none' ? null : { x, y }
 }
 
 /** A panel as it follows the pointer: out of sight, for the browser to take its picture. */

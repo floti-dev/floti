@@ -26,7 +26,8 @@ import {
   sessionInFocus,
   settleListed,
   withOwnPanel,
-  toggleFloat,
+  toSavedArrangement,
+  fromSavedArrangement,
   zoomPanel,
   type Arrangement,
   type ListedPanel,
@@ -243,90 +244,50 @@ describe('zoom', () => {
   })
 })
 
-describe('floating', () => {
+describe('out in a window', () => {
   const open = openPanel(arrangementOf(CHAT), A, quiet())
-  const floats = floatPanel(open, paneId(A))
+  const out = floatPanel(open, paneId(A))
+  const PLACE = { x: -1200, y: 40, width: 900, height: 640, state: 'maximized' } as const
 
-  it('lifts a panel out of the split and sets it back where it stood', () => {
-    expect(at(floats, CHAT)).toEqual([0, 0, 100, 100])
-    expect(focus(floats)).toBe(paneId(A))
-    const docked = dockPanel(floats, paneId(A))
-    expect(at(docked, A)).toEqual([50, 0, 50, 100])
-    expect(docked.floating).toEqual([])
+  it('leaves its place to the others, belongs here still, and goes back where it stood', () => {
+    expect(at(out, CHAT)).toEqual([0, 0, 100, 100])
+    expect([focus(out), drawnPanels(out).map(paneId), ids(out)]).toEqual([paneId(CHAT), [paneId(CHAT)], [CHAT, A].map(paneId)])
+    const back = dockPanel(out, paneId(A))
+    expect([at(back, A), back.floating, focus(back)]).toEqual([[50, 0, 50, 100], [], paneId(A)])
   })
 
-  it('moves inside the arrangement only', () => {
-    const moved = floatPanel(floats, paneId(A), { x: 0.9, y: -1, width: 0.5, height: 3 })
-    expect(moved.floating[0]!.at).toEqual({ x: 0.5, y: 0, width: 0.5, height: 1 })
+  it('may be all there is, and stands on the left of what was opened since', () => {
+    const none = floatPanel(out, paneId(CHAT))
+    expect([drawnPanels(none), focus(none), ids(none)]).toEqual([[], null, [A, CHAT].map(paneId)])
+    expect(sessionInFocus(none)).toEqual(CHAT)
+    const back = dockPanel(openPanel(none, B, quiet()), paneId(CHAT))
+    expect([at(back, CHAT), at(back, B)]).toEqual([[0, 0, 50, 100], [50, 0, 50, 100]])
   })
 
-  it('leaves the last tiled panel, and never floats over nothing', () => {
-    expect(floatPanel(floats, paneId(CHAT))).toBe(floats)
-    const alone = closePanel(floats, paneId(CHAT))
-    expect(alone.floating).toEqual([])
-    expect(at(alone, A)).toEqual([0, 0, 100, 100])
+  it('keeps where its window has got to', () => {
+    expect(out.floating[0]!.window).toBeNull()
+    expect(floatPanel(out, paneId(A), PLACE).floating[0]!.window).toEqual(PLACE)
+    expect(floatPanel(out, paneId(A))).toBe(out)
   })
 
-  it('is lifted and set back by the same key', () => {
-    expect(toggleFloat(open, paneId(A))).toEqual(floats)
-    expect(toggleFloat(floats, paneId(A)).floating).toEqual([])
+  it('takes neither the keyboard nor the zoom of the panels here, and is not opened twice', () => {
+    const zoomed = zoomPanel(openPanel(out, B, quiet()), paneId(CHAT))
+    expect(focusPanel(zoomed, paneId(A))).toBe(zoomed)
+    expect(zoomPanel(zoomed, paneId(A))).toBe(zoomed)
+    expect(ids(openPanel(out, A, { maker: CHAT }))).toEqual(ids(out))
+    expect(panelToward(out, paneId(CHAT), 'right')).toBeNull()
   })
 
-  it('is on the way of an arrow by where it is, and reached by any when it stands right over the only other', () => {
-    const [chat, a, b] = [CHAT, A, B].map(paneId)
-    expect((['left', 'right', 'top', 'bottom'] as const).map((edge) => panelToward(floats, chat!, edge))).toEqual([a, a, a, a])
-    expect(panelToward(floats, a!, 'left')).toBe(chat)
+  it('comes back from what is kept with its window, and one kept from inside the window among the others', () => {
+    const saved = toSavedArrangement(floatPanel(out, paneId(A), PLACE))
+    expect(fromSavedArrangement(saved).floating).toEqual([{ ref: A, window: PLACE, home: { beside: paneId(CHAT), edge: 'right' } }])
+    // Never moved: it opens wherever a window does.
+    expect(fromSavedArrangement(toSavedArrangement(out)).floating[0]!.window).toBeNull()
 
-    // Chat on the left, B on the right, A over the line between them.
-    const over = openPanel(floats, B, { maker: CHAT, at: { beside: chat!, edge: 'right' } })
-    expect([panelToward(over, chat!, 'right'), panelToward(over, a!, 'right'), panelToward(over, b!, 'left')]).toEqual([a, b, a])
-    expect(panelToward(over, a!, 'left')).toBe(chat)
-    // Off to the far side it is no longer nearer than the one beside.
-    const aside = floatPanel(over, a!, { x: 0.8, y: 0, width: 0.2, height: 0.3 })
-    expect(panelToward(aside, chat!, 'right')).toBe(b)
-    expect(panelToward(open, chat!, 'left')).toBeNull()
-  })
-
-  it('stands off from one that floats already, inside the arrangement, so that none hides another', () => {
-    const files = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => file(`${name}.ts`))
-    const many = files.reduce((now, ref) => floatPanel(openPanel(now, ref, { maker: CHAT, keep: true }), paneId(ref)), arrangementOf(CHAT))
-    const places = many.floating.map((panel) => panel.at)
-    expect(places).toHaveLength(6)
-    for (const [index, { x, y, width, height }] of places.entries()) {
-      expect(x >= 0 && y >= 0 && x + width <= 1 && y + height <= 1).toBe(true)
-      for (const other of places.slice(0, index)) expect(Math.max(Math.abs(other.x - x), Math.abs(other.y - y))).toBeGreaterThan(0.04)
-    }
-  })
-
-  it('is reached by arrows however the floating ones cover each other, and comes to the front', () => {
-    const [a, b, c] = [A, B, C].map(paneId)
-    const start = [A, B, C].reduce((now, ref) => openPanel(now, ref, { maker: CHAT, keep: true }), arrangementOf(CHAT))
-    const exact = { x: 0.2, y: 0.15, width: 0.6, height: 0.7 }
-    const near = { ...exact, x: 0.205 }
-    for (const places of [[exact, exact, exact], [exact, near, exact], [exact, { ...exact, x: 0.05 }, { ...exact, x: 0.05 }]]) {
-      const stacked = [a!, b!, c!].reduce((now, id, index) => floatPanel(now, id, places[index]), start)
-      const reached = new Set<string>()
-      const seen = new Set<string>()
-      const from = [focusPanel(stacked, paneId(CHAT))]
-      for (let now = from.pop(); now !== undefined; now = from.pop()) {
-        const state = `${String(focus(now))} ${now.floating.map(({ id }) => id).join()}`
-        if (seen.has(state)) continue
-        seen.add(state)
-        reached.add(focus(now)!)
-        if (now.floatFocused !== null) expect(paneId(now.floating.at(-1)!.ref)).toBe(now.floatFocused)
-        for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
-          const to = panelToward(now, focus(now)!, edge)
-          if (to !== null) from.push(focusPanel(now, to))
-        }
-      }
-      expect(reached).toEqual(new Set([paneId(CHAT), a, b, c]))
-    }
-  })
-
-  it('raises the one in focus', () => {
-    const two = floatPanel(openPanel(floats, B, { maker: CHAT }), paneId(B))
-    expect(focusPanel(two, paneId(A)).floating.map((panel) => paneId(panel.ref))).toEqual([B, A].map(paneId))
-    expect(focus(focusPanel(two, paneId(CHAT)))).toBe(paneId(CHAT))
+    const { window: _, ...inside } = saved.floating[0]!
+    const back = fromSavedArrangement({ ...saved, floating: [inside], floatFocused: paneId(A) })
+    expect([back.floating, at(back, A), focus(back)]).toEqual([[], [50, 0, 50, 100], paneId(A)])
+    expect(focus(fromSavedArrangement({ ...saved, floating: [inside] }))).toBe(paneId(CHAT))
   })
 })
 
@@ -362,12 +323,11 @@ describe('as things change', () => {
     expect(renameOwner(all, 'gone', 'new')).toBe(all)
   })
 
-  it('numbers every panel anew, the floating ones too', () => {
-    const open = floatPanel(openPanel(openPanel(arrangementOf(CHAT), CHILD, quiet()), A, quiet(CHILD)), paneId(A))
+  it('numbers every panel anew', () => {
+    const open = openPanel(arrangementOf(CHAT), CHILD, quiet())
     const next = renumbered(open, 20)
     expect(next.tiled.groups.map((group) => group.id)).toEqual([20, 21])
-    expect(next.floating[0]!.id).toBe(22)
-    expect(next.tiled.nextId).toBe(23)
+    expect(next.tiled.nextId).toBe(22)
     expect(at(next, CHILD)).toEqual(at(open, CHILD))
   })
 })

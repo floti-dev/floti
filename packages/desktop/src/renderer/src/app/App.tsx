@@ -93,7 +93,9 @@ import {
   EMPTY_ARRANGEMENT,
   OPEN_BEFORE_OWNER,
   standingPanels,
-  toggleFloat,
+  dockPanel,
+  floatPanel,
+  type Arrangement,
   zoomPanel,
 } from "@floti/core/types";
 import {
@@ -110,6 +112,7 @@ import {
   HistoryToast,
   LineToast,
   cn,
+  type ScreenPoint,
   CommandPalette,
   EyeIcon,
   ExternalIcon,
@@ -145,7 +148,6 @@ import {
   hostOs,
   isMac,
   overlayMounted,
-  overlayOpen,
   PlusIcon,
   ProfileEditor,
   ProfileList,
@@ -411,12 +413,25 @@ import { useSessionOwners } from "./sessionOwners";
 import { changePages, openInStrip, pagesPanel, retitled } from "./pluginPanels";
 import { useKeyboardToPanel } from "./panels/panelKeyboard";
 import { PanelKeysHelp } from "./panels/PanelKeysHelp";
+import { PanelApart } from "./panels/PanelApart";
+import { PanelBody } from "./panels/panelBody";
+import { panelWindowName } from "./panels/flotiWindows";
+import {
+  allOut,
+  panelViews,
+  type DrawnAt,
+  type ViewOf,
+} from "./panels/panelViews";
+import { followDrag } from "./panels/followDrag";
+import { usePanelWindows, useWindowsFollow } from "./panels/usePanelWindows";
+import { useStandIns } from "./panels/useStandIns";
+import { comeHome, keysTaken, useWindowKeys } from "./panels/useWindowKeys";
 import { usePanelKeys } from "./panels/usePanelKeys";
 import { useKeyboardReturn } from "./panels/useKeyboardReturn";
 import { PluginPagesPane, pluginPagesMenu } from "./panels/PluginPagesPane";
 import { useSplitPlace } from "./panels/useSplitPlace";
 import { useStartBeside, type PlaceStarted } from "./picker/useStartBeside";
-import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
+import { InOwnWindow, PanelArea } from "./panels/PanelArea";
 import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
@@ -679,6 +694,10 @@ const UPDATE_DEPS = { updates };
 const NO_HOSTS: readonly RemoteHost[] = [];
 const NO_HOST_IDS: readonly string[] = [];
 
+/** How large a panel's window is that was dragged out, and where in it the pointer let go. */
+const FLOAT_SIZE = { width: 900, height: 640 };
+const FLOAT_GRIP = { x: 40, y: 24 };
+
 export function App(): JSX.Element {
   const launcher = useLauncher();
   /**
@@ -786,6 +805,10 @@ export function App(): JSX.Element {
   const launchBox = useRef<HTMLDivElement>(null);
   /** Each panel's body on screen, by its `paneId`. */
   const panelBodies = useRef(new Map<string, HTMLElement>());
+  /** The windows of the panels that are out in one, and where every panel's body is drawn. */
+  const panelWindows = usePanelWindows();
+  const { bodies, inFront, inFrontNow, open: windowsOpen, raise: raiseWindow } =
+    panelWindows;
 
   const profileState = useProfiles();
   const newSession = useNewSession();
@@ -1387,8 +1410,14 @@ export function App(): JSX.Element {
     sessionOf,
     earlier,
     roomOf,
+    raise: raiseWindow,
+    windowInFront: useCallback(
+      () => inFrontNow()?.panel ?? null,
+      [inFrontNow],
+    ),
   });
-  const { onShow, held, live, page, change, commit, commitHeld } = arrangements;
+  const { onShow, held, live, out, page, change, commit, commitAt, commitHeld } =
+    arrangements;
 
   /**
    * The default agent CLI of `host` (Settings > Sessions), which its
@@ -1436,16 +1465,29 @@ export function App(): JSX.Element {
   /** One panel, or a page, has the room of them all. */
   const zoomed = page === null && onShow.zoomed !== null;
   const sidebarShown = !sidebarHidden && !zoomed;
-  /** What the keyboard is in: the page, or the panel in focus. */
+  /** The panel whose own window somebody is in. */
+  const apart = out.find(({ id }) => id === inFront?.panel);
+  const apartRef = apart?.ref ?? null;
+  /** What the keyboard is in: a panel in its own window, the page, or the panel in focus. */
   const front = useMemo<PaneRef | null>(
-    () => page ?? focusedPanel(onShow),
-    [page, onShow],
+    () => apartRef ?? page ?? focusedPanel(onShow),
+    [apartRef, page, onShow],
   );
   const frontId = front === null ? null : paneId(front);
-  /** What is on screen. */
+  /** What is drawn in this window. */
+  const drawnHere = useMemo<readonly PaneRef[]>(
+    () =>
+      page === null
+        ? drawnPanels(onShow).filter(
+            (ref) => !out.some(({ id }) => id === paneId(ref)),
+          )
+        : [page],
+    [page, onShow, out],
+  );
+  /** What is on screen, in this window or its own. */
   const visible = useMemo<readonly PaneRef[]>(
-    () => (page === null ? drawnPanels(onShow) : [page]),
-    [page, onShow],
+    () => [...drawnHere, ...out.map(({ ref }) => ref)],
+    [drawnHere, out],
   );
 
   /**
@@ -1503,6 +1545,7 @@ export function App(): JSX.Element {
     isOnShowFor,
     show: showSessionHere,
     reveal,
+    at: arrangementAt,
   } = arrangements;
   const openPane = useCallback(
     (ref: PaneRef) => {
@@ -1568,7 +1611,12 @@ export function App(): JSX.Element {
       if (host === LOCAL_HOST_KEY && plugins.get(plugin)?.pageStrip === true) {
         const opened = { tab, params, title };
         const id = pluginPageId(plugin, opened);
-        const strip = pagesPanel(onShow, plugin);
+        // Its panel is found where it is, in a window of its own too.
+        const away = out.find(
+          ({ ref }) => ref.kind === "plugin-pages" && ref.plugin === plugin,
+        );
+        const at = away === undefined ? onShow : arrangementAt(away.key);
+        const strip = pagesPanel(at, plugin);
         if (strip === undefined) {
           openPanelHere(
             { kind: "plugin-pages", plugin, pages: [opened], active: id },
@@ -1580,15 +1628,19 @@ export function App(): JSX.Element {
           return;
         }
         const was = pagePreviews.get(plugin) ?? null;
-        const placed = openInStrip(onShow, strip, opened, was, !asPreview);
-        change((current) =>
-          changeOnShow(closePage(current), (now) => {
-            const there = pagesPanel(now, plugin);
-            return there === undefined
-              ? now
-              : openInStrip(now, there, opened, was, !asPreview).arrangement;
-          }),
-        );
+        const placed = openInStrip(at, strip, opened, was, !asPreview);
+        const place = (now: Arrangement): Arrangement => {
+          const there = pagesPanel(now, plugin);
+          return there === undefined
+            ? now
+            : openInStrip(now, there, opened, was, !asPreview).arrangement;
+        };
+        if (away === undefined)
+          change((current) => changeOnShow(closePage(current), place));
+        else {
+          commitAt(away.key, place);
+          raiseWindow(away.id);
+        }
         setPagePreviews((current) =>
           withPreview(current, plugin, placed.preview),
         );
@@ -1602,7 +1654,18 @@ export function App(): JSX.Element {
       if (title !== null)
         commit((current) => retitled(current, paneId(ref), title));
     },
-    [plugins, pagePreviews, onShow, change, commit, openPanelHere],
+    [
+      plugins,
+      pagePreviews,
+      onShow,
+      out,
+      arrangementAt,
+      change,
+      commit,
+      commitAt,
+      raiseWindow,
+      openPanelHere,
+    ],
   );
 
   useHeldFrames(held);
@@ -1655,9 +1718,12 @@ export function App(): JSX.Element {
   // notification, and which window a session's desktop tools open in, and
   // both turn on which of its sessions are actually on screen - which only
   // this side knows (`focusByHost.ts`).
+  // Somebody in one window looks at what is in that one, whatever the others show.
+  const watched =
+    inFront === null ? visible : inFront.panel === null ? drawnHere : [apartRef];
   const visibleSessionKey = JSON.stringify(
-    visible.flatMap((ref) =>
-      ref.kind === "session" ? [[hostOf(ref), ref.id] as const] : [],
+    watched.flatMap((ref) =>
+      ref?.kind === "session" ? [[hostOf(ref), ref.id] as const] : [],
     ),
   );
   const focusTold = useRef<ReadonlySet<string>>(new Set());
@@ -1680,14 +1746,14 @@ export function App(): JSX.Element {
    * costs `openBrowser` its memoization.
    */
   const frontProject = useMemo(() => {
-    const ref = page ?? focusedPanel(onShow);
+    const ref = apartRef ?? page ?? focusedPanel(onShow);
     if (ref?.kind === "project" || ref?.kind === "terminal") return ref.path;
     if (ref?.kind === "file" || ref?.kind === "files") return ref.root;
     if (ref?.kind === "session" && hostOf(ref) !== LOCAL_HOST_KEY) return null;
     if (ref?.kind === "session")
       return sessionsById.get(ref.id)?.projectPath ?? null;
     return null;
-  }, [page, onShow, sessionsById]);
+  }, [apartRef, page, onShow, sessionsById]);
 
   // ---------------------------------------------------------------------------
   // Opening things
@@ -1703,9 +1769,36 @@ export function App(): JSX.Element {
   const keyboardToPanel = useKeyboardToPanel((id) => {
     const shown = browserViews.get(id);
     if (shown === undefined || browserPageBlank(shown)) return false;
+    // Somebody who is in a panel's window stays there.
+    if (inFrontNow()?.panel != null) return false;
     desktop.send("browser:focus", { id });
     return true;
   });
+  /** Gives a panel on show a window of its own: where it was let go, or in the middle of the screen. */
+  const floatOut = async (id: string, at?: ScreenPoint): Promise<void> => {
+    const key = arrangements.shown;
+    if (key === null) return;
+    if (at !== undefined && (await desktop.invoke("panelWindow:dragCancelled")))
+      return;
+    await panelWindows.float(
+      id,
+      {
+        bounds:
+          at === undefined
+            ? null
+            : { ...FLOAT_SIZE, x: at.x - FLOAT_GRIP.x, y: at.y - FLOAT_GRIP.y },
+        state: "normal",
+      },
+      () => commitAt(key, (current) => floatPanel(current, id)),
+    );
+  };
+  /** Puts a panel back from its window, and goes with it. */
+  const returnPanel = (id: string): void => {
+    void panelWindows.giveBack(id).then(() => {
+      desktop.send("panelWindow:show", { name: null });
+      keyboardToPanel();
+    });
+  };
   /** Each gives the keyboard back to where it was when it closes with nothing chosen. */
   const { note: noteForHistory, end: endHistory } =
     useKeyboardReturn(keyboardToPanel);
@@ -2797,7 +2890,11 @@ export function App(): JSX.Element {
           ended: ended.id,
           warn: (warnings) => setResumeWarning(warnings.join(" ")),
           grid: () =>
-            estimateGrid(panelBodies.current.get(tab) ?? launchBox.current),
+            estimateGrid(
+              panelBodies.current.get(tab) ??
+                windowsOpen.get(tab)?.slot ??
+                launchBox.current,
+            ),
           adopt: (_, record) => {
             const local = host === LOCAL_HOST_KEY;
             goOnInPlace(host, ended.id, record, {
@@ -2829,6 +2926,7 @@ export function App(): JSX.Element {
       showSessionHere,
       endRemoteSession,
       setResumeWarning,
+      windowsOpen,
     ],
   );
   /** What an ended session's panel is given for its Resume: nothing where there is no conversation to resume. */
@@ -2953,6 +3051,7 @@ export function App(): JSX.Element {
     covered: page !== null,
     commit,
     close: closing.close,
+    float: (id) => void floatOut(id),
     keyboardToPanel,
     onSplit: (edge) =>
       openPicker(edge === "right" ? "Open beside" : "Open below", edge),
@@ -3060,6 +3159,17 @@ export function App(): JSX.Element {
     [suppressBrowsers],
   );
 
+  const endDrag = useRef<(() => void) | null>(null);
+  /** A panel is dragged by its header, which may be let go outside the window. */
+  const onHeaderDragging = useCallback(
+    (dragging: boolean) => {
+      onPanelDragging(dragging);
+      endDrag.current?.();
+      endDrag.current = dragging ? followDrag(window) : null;
+    },
+    [onPanelDragging],
+  );
+
   /**
    * A panel divider held or let go. A native view takes the mouse at the OS
    * level, before any pointer capture in this window, so a divider dragged
@@ -3158,33 +3268,28 @@ export function App(): JSX.Element {
    */
   /** The web page in focus, or null. */
   const frontPage = front?.kind === "browser" ? (front.page ?? null) : null;
-  useEffect(() => {
-    if (frontPage === null) return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const command = browserKeyCommand(
-        {
-          key: event.key,
-          code: event.code,
-          control: event.ctrlKey,
-          shift: event.shiftKey,
-          alt: event.altKey,
-          meta: event.metaKey,
-        },
-        hostOs(),
-      );
-      if (command === null || overlayOpen()) return;
-      // Escape here is the focused field's: the address bar's, the find field's.
-      if (COMMANDS_FOR_THE_PAGE_ONLY.has(command)) return;
-      if (document.activeElement?.closest(".xterm")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.repeat && !COMMANDS_THAT_REPEAT.has(command)) return;
-      runBrowserCommand(frontPage, command);
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [frontPage, runBrowserCommand]);
+  useWindowKeys((event, view) => {
+    if (frontPage === null) return;
+    const command = browserKeyCommand(
+      {
+        key: event.key,
+        code: event.code,
+        control: event.ctrlKey,
+        shift: event.shiftKey,
+        alt: event.altKey,
+        meta: event.metaKey,
+      },
+      hostOs(),
+    );
+    if (command === null || keysTaken(view)) return;
+    // Escape here is the focused field's: the address bar's, the find field's.
+    if (COMMANDS_FOR_THE_PAGE_ONLY.has(command)) return;
+    if (view.document.activeElement?.closest(".xterm")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat && !COMMANDS_THAT_REPEAT.has(command)) return;
+    runBrowserCommand(frontPage, command);
+  });
 
   useBrowserPointerCommands(pagesOnShow, runBrowserCommand);
 
@@ -3203,28 +3308,24 @@ export function App(): JSX.Element {
     frontPagesPlugin === null || frontStripPage === null
       ? null
       : pluginPageId(frontPagesPlugin, frontStripPage);
-  useEffect(() => {
-    if (frontPagesPlugin === null || frontStripPageId === null)
-      return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (!hasPrimaryModifier(event) || event.shiftKey || event.altKey) return;
-      // Ctrl+F4 is Windows' second close chord; a Mac has only Cmd+W.
-      if (event.key.toLowerCase() !== "w" && (event.key !== "F4" || isMac()))
-        return;
-      if (overlayOpen() || document.activeElement?.closest(".xterm")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.repeat) return;
-      commit((current) =>
-        changePages(current, frontPagesPlugin, (strip) =>
-          closePluginPage(strip, frontPagesPlugin, frontStripPageId),
-        ),
+  useWindowKeys((event, view) => {
+    if (frontPagesPlugin === null || frontStripPageId === null) return;
+    if (!hasPrimaryModifier(event) || event.shiftKey || event.altKey) return;
+    // Ctrl+F4 is Windows' second close chord; a Mac has only Cmd+W.
+    if (event.key.toLowerCase() !== "w" && (event.key !== "F4" || isMac()))
+      return;
+    if (keysTaken(view) || view.document.activeElement?.closest(".xterm"))
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    const close = (current: Arrangement): Arrangement =>
+      changePages(current, frontPagesPlugin, (strip) =>
+        closePluginPage(strip, frontPagesPlugin, frontStripPageId),
       );
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [frontPagesPlugin, frontStripPageId, commit]);
+    if (apart === undefined) commit(close);
+    else commitAt(apart.key, close);
+  });
 
   /** The folder the panel in focus is about, or the session it belongs to, and the host it is on. */
   const frontPlace = useMemo((): FolderAt | null => {
@@ -3682,18 +3783,15 @@ export function App(): JSX.Element {
    * A web page is the exception: keys typed into it go to that page's
    * own process, not this window, so Ctrl+N there is the page's.
    */
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (!hasPrimaryModifier(event) || event.altKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== "n") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!overlayOpen()) openLauncher();
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [openLauncher]);
+  useWindowKeys((event, view) => {
+    if (!hasPrimaryModifier(event) || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() !== "n") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (keysTaken(view)) return;
+    comeHome(view);
+    openLauncher();
+  });
 
   /**
    * Ctrl+P, from anywhere in the window, a focused terminal included - in
@@ -3704,63 +3802,54 @@ export function App(): JSX.Element {
    * terminal that has the keyboard; nothing in Claude Code or a shell binds
    * it, as they do Ctrl+F.
    */
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (!hasPrimaryModifier(event) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      const mode =
-        !event.shiftKey && key === "p"
-          ? "files"
-          : event.shiftKey && key === "f"
-            ? "text"
-            : null;
-      if (mode === null) return;
-      event.preventDefault();
-      event.stopPropagation();
-      // In a terminal it finds in the terminal, and in its find bar, all files.
-      if (mode === "text" && !overlayOpen() && findInFocusedTerminal()) return;
-      if (!overlayOpen()) openQuickOpen(mode);
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [openQuickOpen]);
+  useWindowKeys((event, view) => {
+    if (!hasPrimaryModifier(event) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const mode =
+      !event.shiftKey && key === "p"
+        ? "files"
+        : event.shiftKey && key === "f"
+          ? "text"
+          : null;
+    if (mode === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // In a terminal it finds in the terminal, and in its find bar, all files.
+    if (keysTaken(view)) return;
+    if (mode === "text" && findInFocusedTerminal(view)) return;
+    comeHome(view);
+    openQuickOpen(mode);
+  });
 
   /**
    * Ctrl+Shift+P, the plugins' commands - in capture, as Ctrl+P is. Nothing in
    * Claude Code or a shell binds it.
    */
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (!hasPrimaryModifier(event) || !event.shiftKey || event.altKey) return;
-      if (event.key.toLowerCase() !== "p") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!overlayOpen()) setPaletteOpen(true);
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, []);
+  useWindowKeys((event, view) => {
+    if (!hasPrimaryModifier(event) || !event.shiftKey || event.altKey) return;
+    if (event.key.toLowerCase() !== "p") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (keysTaken(view)) return;
+    comeHome(view);
+    setPaletteOpen(true);
+  });
 
   /**
    * Ctrl+H, History - in capture, as Ctrl+P is, so a focused terminal never
    * gets it. Ctrl on every OS: Cmd+H hides the app on macOS. Backspace is its
    * own key and still sends a terminal what it sends.
    */
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (!event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
-        return;
-      if (event.key.toLowerCase() !== "h") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!overlayOpen()) openHistory();
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [openHistory]);
+  useWindowKeys((event, view) => {
+    if (!event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+      return;
+    if (event.key.toLowerCase() !== "h") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (keysTaken(view)) return;
+    comeHome(view);
+    openHistory();
+  });
 
   /**
    * Ctrl+Tab goes through the panels on show as one ring. In capture, so it
@@ -3768,24 +3857,20 @@ export function App(): JSX.Element {
    * Code; Shift+Tab alone is (it cycles permission modes) and is deliberately
    * left alone. Ctrl on every OS: Cmd+Tab is the system's app switcher.
    */
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Tab" || !event.ctrlKey || event.altKey || event.metaKey)
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      const step = event.shiftKey ? -1 : 1;
-      change((current) =>
-        changeOnShow(closePage(current), (now) => {
-          const next = panelAfter(now, step);
-          return next === null ? now : focusPanel(now, next);
-        }),
-      );
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () =>
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [change]);
+  useWindowKeys((event, view) => {
+    if (event.key !== "Tab" || !event.ctrlKey || event.altKey || event.metaKey)
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    comeHome(view);
+    const step = event.shiftKey ? -1 : 1;
+    change((current) =>
+      changeOnShow(closePage(current), (now) => {
+        const next = panelAfter(now, step);
+        return next === null ? now : focusPanel(now, next);
+      }),
+    );
+  });
 
   // ---------------------------------------------------------------------------
   // What the tree, the panels and the status bar say
@@ -3937,7 +4022,13 @@ export function App(): JSX.Element {
   const needsYou = useNeedsYou({
     hosts: attentionHosts,
     isInView,
-    inFront: () => document.hasFocus(),
+    inFront: (host, child) => {
+      const at = inFrontNow();
+      if (at === null || at.panel === null) return at !== null;
+      return [child.id, child.parentId].some(
+        (id) => typeof id === "number" && at.panel === paneId(sessionRef(id, host)),
+      );
+    },
     notify: ({ host, id, title, body }) =>
       desktop.send("windowSessions:needsYou", { host, id, title, body }),
   });
@@ -5708,16 +5799,19 @@ change(closePage)
     add(sessionFamilies(there, new Set(shown)));
   }
 
-  const firstOnShow = standingPanels(onShow).find(
-    (ref) => ref.kind === "session",
-  );
-  /** The panels set aside that are found at `session`: its own, and at the first on show the rest. Null for those no session on show has. */
-  const asideAt = (session: SessionRef | null): PanelCapsule[] =>
-    onShow.aside.flatMap((ref): PanelCapsule[] => {
+  /** The panels of an arrangement set aside that are found at `session`: its own, and at the first there the rest. Null for those no session there has. */
+  const asideAt = (
+    session: SessionRef | null,
+    arrangement: Arrangement,
+  ): PanelCapsule[] => {
+    const first = standingPanels(arrangement).find(
+      (ref) => ref.kind === "session",
+    );
+    return arrangement.aside.flatMap((ref): PanelCapsule[] => {
       const id = paneId(ref);
-      const { maker } = marksOf(onShow, id);
+      const { maker } = marksOf(arrangement, id);
       const at =
-        maker !== null && hasPanel(onShow, paneId(maker)) ? maker : firstOnShow;
+        maker !== null && hasPanel(arrangement, paneId(maker)) ? maker : first;
       if ((at === undefined ? null : paneId(at)) !== (session && paneId(session)))
         return [];
       // A child has its capsule already.
@@ -5740,6 +5834,7 @@ change(closePage)
             },
           ];
     });
+  };
   /** Opens what a session serves on `port`: from another computer over this PC's loopback, where main brings it. */
   const openPort = (host: string, session: number, port: number): void => {
     if (host === LOCAL_HOST_KEY)
@@ -5755,7 +5850,10 @@ change(closePage)
     keyboardToPanel();
   };
 
-  const renderSession = (ref: SessionRef, focused: boolean): ReactNode => {
+  const renderSession = (
+    ref: SessionRef,
+    { arrangement, focused, isOut }: DrawnAt,
+  ): ReactNode => {
     const host = hostOf(ref);
     const record = sessionAt(ref)?.record;
     if (record === undefined) return null;
@@ -5796,18 +5894,18 @@ change(closePage)
         artifacts={artifacts.get(host)}
         family={familiesById.get(paneId(ref))}
         pages={isLocal ? drivenPages(ref.id, browserViews, held, browsers.icons) : NO_PAGES}
-        panels={asideAt(ref)}
+        panels={asideAt(ref, arrangement)}
         side={{
           pages: isLocal
             ? drivenPages(
                 ref.id,
                 browserViews,
-                held.filter((each) => !hasPanel(onShow, paneId(each))),
+                held.filter((each) => !hasPanel(arrangement, paneId(each))),
                 browsers.icons,
               )
             : NO_PAGES,
           publicArtifacts: publicArtifacts(shares.get(host)),
-          shown: shownPanels(onShow, host),
+          shown: shownPanels(arrangement, host),
           resources: isLocal
             ? machineSessions.resources
             : (remoteView[host]?.resources ?? NO_RESOURCES),
@@ -5816,9 +5914,12 @@ change(closePage)
           onHidden: (chatSideHidden) => writeSettings({ chatSideHidden }),
           onOpenPort: openPort,
         }}
-        onOpenPanel={showAside}
+        // From its own window it is shown here, where it has its place.
+        onOpenPanel={isOut ? reveal : showAside}
         nowOf={(session) => nowOf(host, session)}
-        isOpen={(child) => hasPanel(onShow, paneId(sessionRef(child, host)))}
+        isOpen={(child) =>
+          hasPanel(arrangement, paneId(sessionRef(child, host)))
+        }
         now={now}
         onOpenChild={(child) => {
           const opened = sessionRef(child, host);
@@ -5898,9 +5999,9 @@ change(closePage)
     }
   };
 
-  /** A panel of the arrangement on show, as `PanelArea` draws it. */
-  const viewOf: PanelAreaProps["viewOf"] = (ref, { focused, alone }) => {
-    const { maker } = marksOf(onShow, paneId(ref));
+  /** A panel as it is drawn: here, or in a window of its own. */
+  const viewOf: ViewOf = (ref, at) => {
+    const { maker, focused, alone } = at;
     const subject = panelSubject(ref, maker, panelFacts);
     if (subject === undefined) return null;
     const host = hostOf(ref);
@@ -5925,7 +6026,7 @@ change(closePage)
           };
         return {
           subject,
-          body: renderSession(ref, focused),
+          body: renderSession(ref, at),
           actions: hasChat(record)
             ? [
                 viewSwitch(sessionViews.viewOf(host, record), (view) =>
@@ -6026,7 +6127,7 @@ change(closePage)
               }
               onOpen={(path, keep) => {
                 // The file opens beside the tree, never in its place.
-                commit((current) => keepPanel(current, paneId(ref)));
+                at.commit((current) => keepPanel(current, paneId(ref)));
                 openFileAt(ref.root, path, keep, undefined, host);
               }}
               onReveal={onReveal}
@@ -6058,7 +6159,7 @@ change(closePage)
       case "plugin-pages": {
         const plugin = plugins.get(ref.plugin);
         const onPages = (op: Parameters<typeof changePages>[2]): void =>
-          commit((current) => changePages(current, ref.plugin, op));
+          at.commit((current) => changePages(current, ref.plugin, op));
         return {
           subject,
           body: <div className="absolute inset-0">{renderPage(ref, !alone)}</div>,
@@ -6098,6 +6199,46 @@ change(closePage)
         };
     }
   };
+
+  const known = panelViews({
+    onShow: page === null ? onShow : null,
+    out,
+    inFront: apart?.id ?? null,
+    arrangementAt,
+    commit,
+    commitAt,
+    viewOf,
+  });
+  const views = useStandIns(known, out, (ref) =>
+    hostOf(ref) === LOCAL_HOST_KEY ||
+    connectedHostIds.includes(hostOf(ref)) ? null : (
+      <p className="absolute inset-0 grid place-content-center text-fg-muted">
+        {hostName(hostOf(ref))} is not connected
+      </p>
+    ),
+  );
+  const outIds = new Set(out.map(({ id }) => id));
+  /** What is drawn somewhere: a panel that is out has to have its window first. */
+  const bodied = [...views].filter(
+    ([id]) => !outIds.has(id) || windowsOpen.has(id),
+  );
+  useWindowsFollow(
+    panelWindows,
+    out.map(({ id, window }) => ({
+      id,
+      window,
+      title: views.get(id)?.subject.name ?? null,
+    })),
+    bodied.map(([id]) => id),
+    {
+      onReturn: (id) => commitHeld((current) => dockPanel(current, id)),
+      onMoved: (id, window) => {
+        const key = out.find((panel) => panel.id === id)?.key;
+        if (key !== undefined)
+          commitAt(key, (current) => floatPanel(current, id, window));
+      },
+    },
+  );
 
   const inFocus = focusedPanel(onShow);
   /** What the picker opens is of the host of the arrangement it opens in. */
@@ -6290,6 +6431,8 @@ change(closePage)
           isBad: (id) => badAgentTabs.has(id),
           isUnsaved: (id) => docDirty.has(id),
         });
+  /** The panels on show, where each of them is in a window of its own. */
+  const apartHere = allOut(onShow);
   /** The page over the arrangement, or the panels of the arrangement. */
   const pageOrPanels =
     page !== null && pageHeader !== null ? (
@@ -6323,11 +6466,36 @@ change(closePage)
           onDrop={() => dropping !== null && placeRow(dropping, null, "right")}
         />
       </div>
+    ) : apartHere.length > 0 ? (
+      <div className="absolute inset-0 flex flex-wrap place-content-center card">
+        {apartHere.map((ref) => {
+          const id = paneId(ref);
+          const subject = views.get(id)?.subject;
+          return subject === undefined ? null : (
+            <InOwnWindow
+              key={id}
+              subject={subject}
+              onShow={() => raiseWindow(id)}
+              onReturn={() => returnPanel(id)}
+            />
+          );
+        })}
+        <DropTarget
+          active={dropping !== null}
+          does="open"
+          empty
+          onDrop={() => dropping !== null && placeRow(dropping, null, "right")}
+        />
+      </div>
     ) : (
       <PanelArea
         key="panels"
         arrangement={onShow}
-        viewOf={viewOf}
+        views={views}
+        bodies={bodies}
+        out={outIds}
+        onShowWindow={raiseWindow}
+        onReturn={returnPanel}
         onBeside={() => openPicker("Open beside")}
         change={commit}
         onFocus={(id) => commit((current) => focusPanel(current, id))}
@@ -6336,10 +6504,7 @@ change(closePage)
           commit((current) => zoomPanel(current, id));
           keyboardToPanel();
         }}
-        onFloat={(id) => {
-          commit((current) => toggleFloat(current, id));
-          keyboardToPanel();
-        }}
+        onFloat={(id, at) => void floatOut(id, at)}
         onClose={(id) => {
           closing.close(id);
           keyboardToPanel();
@@ -6348,7 +6513,7 @@ change(closePage)
           commit((current) => resizePanels(current, path, sizes))
         }
         onResizing={onPaneResizing}
-        onDragging={onPanelDragging}
+        onDragging={onHeaderDragging}
         bodyRef={(id, body) => {
           if (body === null) panelBodies.current.delete(id);
           else panelBodies.current.set(id, body);
@@ -6376,7 +6541,7 @@ change(closePage)
         sessions={sessionsOnShow.length}
         panels={panelsOf(onShow).length}
         ended={groupOnShow.ended}
-        aside={{ entries: asideAt(null), onOpen: showAside }}
+        aside={{ entries: asideAt(null, onShow), onOpen: showAside }}
         onAdd={() => openPicker("Add panel")}
         onRename={(name) =>
           groups.rename(groupOnShow.host, groupOnShow.id, name)
@@ -7102,6 +7267,38 @@ change(closePage)
         ) : (
           pageOrPanels
         )}
+        {/* Beside what lays them out, so that a panel keeps what it shows wherever it goes: another place, or a window. */}
+        {bodied.map(([id, view]) => (
+          <PanelBody
+            key={id}
+            id={id}
+            bodies={bodies}
+            onPress={
+              outIds.has(id) || (inFocus !== null && paneId(inFocus) === id)
+                ? undefined
+                : () => commit((current) => focusPanel(current, id))
+            }
+          >
+            {view.body}
+          </PanelBody>
+        ))}
+        {[...windowsOpen].map(([id, at]) => {
+          const view = views.get(id);
+          return view === undefined ? null : (
+            <PanelApart
+              key={id}
+              at={at}
+              view={view}
+              panelKey={panelKey}
+              layer={
+                id.startsWith("browser:")
+                  ? browsers.menuLayerIn(panelWindowName(at.view))
+                  : null
+              }
+              onReturn={() => returnPanel(id)}
+            />
+          );
+        })}
         {panelKeys.on && inFocus !== null && (
           <PanelKeysHelp
             panelKey={panelKey}

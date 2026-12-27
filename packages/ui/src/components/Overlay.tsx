@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { cn } from '../lib/cn'
 import { keepTabInside } from '../lib/keepFocus'
 import { overlayMounted } from '../lib/overlay'
-import { useOwnWindow } from '../lib/ownWindow'
+import { useClosedWithWindow, useOwnWindow } from '../lib/ownWindow'
 
 export interface OverlayProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'className'> {
   /**
@@ -62,6 +62,7 @@ export function Overlay({
   ...island
 }: OverlayProps): JSX.Element {
   const view = useOwnWindow()
+  useClosedWithWindow(onDismiss)
   // Mount and unmount are the whole protocol; the cleanup React already
   // guarantees is what says the overlay is gone.
   useEffect(() => overlayMounted(view), [view])

@@ -242,13 +242,31 @@ export default tseslint.config(
   // ---------------------------------------------------------------------------
   {
     name: 'own-window',
-    files: ['packages/ui/src/**/*.{ts,tsx}'],
-    ignores: ['packages/ui/src/lib/ownWindow.ts', '**/*.test.{ts,tsx}', '**/*.testkit.{ts,tsx}'],
+    files: [
+      'packages/ui/src/**/*.{ts,tsx}',
+      // What a panel's body is made of in the desktop.
+      'packages/desktop/src/renderer/src/app/{panels,files,chat,agents}/**/*.{ts,tsx}',
+      'packages/desktop/src/renderer/src/app/{ArtifactPane,ArtifactShare,BrowserPage,ConversationPane,DocumentTab,PluginFrame,TerminalBars,TerminalPane,TerminalTabPane}.tsx',
+      'packages/desktop/src/renderer/src/app/{artifactFocus,artifactPicture,useDocument}.ts'
+    ],
+    ignores: [
+      // What lays the panels out in Floti's window, and moves one between it and its own.
+      'packages/desktop/src/renderer/src/app/panels/{PanelArea,flotiWindows,panelBody,panelKeyboard,panelMoves,panelWindows,useKeyboardReturn,useWindowKeys}.{ts,tsx}',
+      'packages/ui/src/lib/ownWindow.ts', '**/*.test.{ts,tsx}', '**/*.testkit.{ts,tsx}'],
     rules: {
       'no-restricted-globals': [
         'error',
         ...ownToAWindow.map((name) => ({
           name,
+          message: 'Take it from the window the component stands in: `useOwnWindow()`, or `windowOf(element)` (packages/ui/src/lib/ownWindow.ts).'
+        }))
+      ],
+      // The same by its longer name.
+      'no-restricted-properties': [
+        'error',
+        ...ownToAWindow.map((property) => ({
+          object: 'globalThis',
+          property,
           message: 'Take it from the window the component stands in: `useOwnWindow()`, or `windowOf(element)` (packages/ui/src/lib/ownWindow.ts).'
         }))
       ],

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { BrowserWindow, BrowserWindowConstructorOptions, WindowOpenHandlerResponse } from 'electron'
+import type { BrowserWindow, BrowserWindowConstructorOptions, WebContents, WindowOpenHandlerResponse } from 'electron'
 import type { PanelWindowMoved, PanelWindowPlace, PanelWindowState, WindowBounds } from '../shared/panelWindows'
 
 /**
@@ -20,21 +20,28 @@ const LEAST = { width: 320, height: 240 } as const
 const USUAL = { width: 900, height: 640 } as const
 /** How much of a window's top edge has to be on a screen for it to be taken hold of. */
 const HOLD = { width: 100, height: 36 } as const
+/** How far a window with no place of its own is set off from one that stands there. */
+export const CASCADE = 32
 /** How long Floti's window has to take a panel back before its window goes anyway. */
 export const TAKE_BACK_MS = 2000
 /** How long a window rests before where it is is told. */
 export const MOVED_MS = 200
 
-/** Where a window goes: where it was asked for if it can be taken hold of there, else the middle of `home`. */
+/**
+ * Where a window goes: where it was asked for if it can be taken hold of there,
+ * brought down when its strip is partly over the top of that screen, else the
+ * middle of `home`.
+ */
 export function onScreen(asked: WindowBounds | null, screens: readonly WindowBounds[], home: WindowBounds): WindowBounds {
   const width = Math.max(LEAST.width, asked?.width ?? USUAL.width)
   const height = Math.max(LEAST.height, asked?.height ?? USUAL.height)
   const holds = (screen: WindowBounds): boolean =>
     asked !== null &&
     Math.min(asked.x + width, screen.x + screen.width) - Math.max(asked.x, screen.x) >= HOLD.width &&
-    asked.y >= screen.y &&
+    asked.y > screen.y - HOLD.height &&
     asked.y + HOLD.height <= screen.y + screen.height
-  if (asked !== null && screens.some(holds)) return { x: asked.x, y: asked.y, width, height }
+  const on = screens.filter(holds)
+  if (asked !== null && on.length > 0) return { x: asked.x, y: Math.max(asked.y, Math.min(...on.map(({ y }) => y))), width, height }
   const [fitsWidth, fitsHeight] = [Math.min(width, home.width), Math.min(height, home.height)]
   return {
     x: Math.round(home.x + (home.width - fitsWidth) / 2),
@@ -65,10 +72,12 @@ export interface PanelWindowsDeps {
   window: () => BrowserWindow | null
   /** How a Floti window looks before anything is drawn in it: its chrome, ground and icon. */
   look: () => BrowserWindowConstructorOptions
+  /** The window these web contents are in, a web page's too. */
+  windowOf: (contents: WebContents) => BrowserWindow | null
   /** Each screen's room for windows, and that of the screen Floti's window is on. */
   screens: () => { all: readonly WindowBounds[]; home: WindowBounds }
   /** One was made, and has not been shown. */
-  onMade: (window: BrowserWindow) => void
+  onMade: (window: BrowserWindow, name: string) => void
   /** One is about to go: the web pages in it go back to Floti's window. */
   onLeaving: (name: string) => void
   /** Somebody closed one. Floti's window takes its panel back and says so with `close`. */
@@ -85,13 +94,17 @@ export interface PanelWindows {
   windowOpen(contentsId: number, details: { url: string; frameName: string }): WindowOpenHandlerResponse | null
   /** Follows Floti's window, as it is made: what its page opens, and when the page goes. */
   follow(window: BrowserWindow): void
-  /** What is in it is drawn: it comes on screen. */
-  show(name: string): void
+  /** What is in it is drawn: it comes on screen, or to the front. Null is Floti's window. A `quiet` one takes no keyboard. */
+  show(name: string | null, quiet?: boolean): void
+  /** Fills its screen with it, or gives it its size back. */
+  zoom(name: string): void
   /** Its panel is out of it: it goes. */
   close(name: string): void
   /** The app is quitting: a window that closes now is not held for its panel. */
   quit(): void
   find(name: string): BrowserWindow | null
+  /** The name of the one these web contents are in, a web page's too, or null for none. */
+  nameOf(contents: WebContents): string | null
   /** Whether these web contents are one of these windows'. */
   has(contentsId: number): boolean
   all(): BrowserWindow[]
@@ -99,6 +112,7 @@ export interface PanelWindows {
 
 interface Held {
   window: BrowserWindow
+  /** As it was last, minimized or not. */
   state: PanelWindowState
   shown: boolean
   /** Set while Floti's window is taking the panel back. */
@@ -133,12 +147,19 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
     return { x, y, width, height }
   }
 
+  /** Minimized, a window says it is neither maximized nor full screen: it comes back as it was. */
+  const noteState = (one: Held): void => {
+    const { window } = one
+    if (window.isMinimized()) return
+    one.state = window.isFullScreen() ? 'fullscreen' : window.isMaximized() ? 'maximized' : 'normal'
+  }
+
   const tellMoved = (name: string, one: Held): void => {
     if (one.moved !== null) clearTimeout(one.moved)
     one.moved = null
     if (one.window.isDestroyed()) return
-    const state = one.window.isFullScreen() ? 'fullscreen' : one.window.isMaximized() ? 'maximized' : 'normal'
-    deps.onMoved({ name, bounds: boundsNow(one.window), state })
+    noteState(one)
+    deps.onMoved({ name, bounds: boundsNow(one.window), state: one.state })
   }
 
   const end = (name: string, one: Held): void => {
@@ -146,6 +167,19 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
     if (one.window.isDestroyed()) return
     deps.onLeaving(name)
     one.window.destroy()
+  }
+
+  /** Where a window goes, clear of the top corner of any other when it asks for no place. */
+  const placed = (asked: WindowBounds | null): WindowBounds => {
+    const { all, home } = deps.screens()
+    const at = onScreen(asked, all, home)
+    if (asked !== null) return at
+    const taken = [...held.values()].flatMap(({ window }) => (window.isDestroyed() ? [] : [window.getBounds()]))
+    while (taken.some(({ x, y }) => x === at.x && y === at.y)) {
+      at.x += CASCADE
+      at.y += CASCADE
+    }
+    return at
   }
 
   /** The page that draws them is going, and nothing could draw them again. */
@@ -162,18 +196,18 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
       window.destroy()
       return
     }
+    const bounds = placed(place.bounds)
     const one: Held = { window, state: place.state, shown: false, leaving: null, moved: null }
     held.set(name, one)
     keepPace()
 
     // Put on a screen of another scale, a window can come out another size: it is asked again once it is there.
-    const { all, home } = deps.screens()
-    const bounds = onScreen(place.bounds, all, home)
     window.setBounds(bounds)
     if (!isSame(window.getBounds(), bounds)) window.setBounds(bounds)
 
     const rests = (): void => {
       if (!one.shown || one.leaving !== null) return
+      noteState(one)
       if (one.moved !== null) clearTimeout(one.moved)
       one.moved = setTimeout(() => tellMoved(name, one), MOVED_MS)
     }
@@ -197,9 +231,10 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
       if (one.moved !== null) clearTimeout(one.moved)
       held.delete(name)
       keepPace()
-      deps.onClosed(name)
+      // Its panel is out in a window still, and is again at the next start.
+      if (!isQuitting) deps.onClosed(name)
     })
-    deps.onMade(window)
+    deps.onMade(window, name)
   }
 
   return {
@@ -218,13 +253,12 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
       given.delete(frameName)
       if (url !== 'about:blank') return null
       opening.set(frameName, place)
-      const { all, home } = deps.screens()
       return {
         action: 'allow',
         outlivesOpener: false,
         overrideBrowserWindowOptions: {
           ...deps.look(),
-          ...onScreen(place.bounds, all, home),
+          ...placed(place.bounds),
           minWidth: LEAST.width,
           minHeight: LEAST.height,
           // It has a place of its own in the taskbar and behind Alt+Tab, so it names no parent.
@@ -240,13 +274,30 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
       window.webContents.on('render-process-gone', endAll)
     },
 
-    show(name) {
-      const one = held.get(name)
-      if (one === undefined || one.shown || one.window.isDestroyed()) return
+    show(name, quiet = false) {
+      const one = name === null ? undefined : held.get(name)
+      const window = name === null ? deps.window() : one?.window
+      if (window == null || window.isDestroyed()) return
+      if (window.isMinimized()) window.restore()
+      if (quiet) window.showInactive()
+      else window.show()
+      if (name === null || one === undefined || one.shown) {
+        if (!quiet) window.focus()
+        return
+      }
       one.shown = true
-      one.window.show()
-      if (one.state === 'maximized') one.window.maximize()
-      if (one.state === 'fullscreen') one.window.setFullScreen(true)
+      if (one.state === 'maximized') window.maximize()
+      if (one.state === 'fullscreen') window.setFullScreen(true)
+      // Told once for where it opened, which may be where nobody asked for.
+      if (one.moved === null) one.moved = setTimeout(() => tellMoved(name, one), MOVED_MS)
+    },
+
+    zoom(name) {
+      const window = held.get(name)?.window
+      if (window === undefined || window.isDestroyed()) return
+      if (window.isFullScreen()) window.setFullScreen(false)
+      else if (window.isMaximized()) window.unmaximize()
+      else window.maximize()
     },
 
     close(name) {
@@ -262,6 +313,11 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
     find(name) {
       const window = held.get(name)?.window
       return window === undefined || window.isDestroyed() ? null : window
+    },
+
+    nameOf(contents) {
+      const window = deps.windowOf(contents)
+      return [...held].find(([, one]) => one.window === window)?.[0] ?? null
     },
 
     has: (contentsId) =>

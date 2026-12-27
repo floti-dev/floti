@@ -1,34 +1,20 @@
 import type { JSX, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { isSplit, type PaneEdge, type PaneNode, type PaneRect } from '@floti/core/types'
+import { isSplit, type PaneNode } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { floatAt, type Floating } from '../lib/floating'
 import { useOwnWindow } from '../lib/ownWindow'
 import {
   dragShares,
-  floatingAt,
-  floatingBox,
   gridGeometry,
   minExtent,
-  movedBox,
   pathKey,
   PANES_MOVED_EVENT,
   sashesOf,
-  sizedBox,
   splitAt,
   withShares,
   type Box,
   type SashRef
 } from '../lib/paneGeometry'
-
-/** A pane over the others. */
-export interface FloatingPane {
-  /** Its group's id, which no other pane on screen has. */
-  id: number
-  at: PaneRect
-  /** The web page drawn in it, which it does not cover. */
-  page: number | null
-}
 
 export interface PaneGridProps {
   /** The arrangement (`PaneLayout.root`). */
@@ -43,11 +29,7 @@ export interface PaneGridProps {
   names?: ReadonlyMap<number, string>
   /** A divider was let go, or double-clicked: the split at `path` now shares its room as `sizes`. */
   onResize: (path: readonly number[], sizes: readonly number[]) => void
-  /** The panes over the others, the topmost last. */
-  floating?: readonly FloatingPane[]
-  /** A floating pane was let go: it was moved by what in it is marked `data-float-handle`, or sized by an edge. */
-  onFloated?: (id: number, at: PaneRect) => void
-  /** A divider or a floating pane was pressed (`true`), or its drag is over however it ended (`false`). */
+  /** A divider was pressed (`true`), or its drag is over however it ended (`false`). */
   onResizing?: (resizing: boolean) => void
 }
 
@@ -65,37 +47,6 @@ interface Drag {
   /** The shares the pointer has got to, or null for a press that has not moved. */
   moved: number[] | null
 }
-
-/** A floating pane being moved, or sized by `edges`. */
-interface Lift {
-  id: number
-  edges: readonly PaneEdge[]
-  from: { x: number; y: number }
-  start: Box
-  /** Where the pointer has got it to, or null for a press that has not moved. */
-  now: Box | null
-}
-
-/** How far the pointer goes before a press on a header moves it, so that a click and a double click stay that. */
-const SLOP_PX = 3
-/** How far outside a floating pane its edges can be taken hold of, so no web page may be there. */
-const FLOAT_REACH_PX = 8
-
-const HANDLES: readonly { edges: readonly PaneEdge[]; className: string }[] = [
-  { edges: ['left'], className: 'inset-y-0 -left-1.5 w-2 cursor-ew-resize' },
-  { edges: ['right'], className: 'inset-y-0 -right-1.5 w-2 cursor-ew-resize' },
-  { edges: ['top'], className: 'inset-x-0 -top-1.5 h-2 cursor-ns-resize' },
-  { edges: ['bottom'], className: 'inset-x-0 -bottom-1.5 h-2 cursor-ns-resize' },
-  { edges: ['left', 'top'], className: '-top-1.5 -left-1.5 size-3.5 cursor-nwse-resize' },
-  { edges: ['right', 'bottom'], className: '-right-1.5 -bottom-1.5 size-3.5 cursor-nwse-resize' },
-  { edges: ['right', 'top'], className: '-top-1.5 -right-1.5 size-3.5 cursor-nesw-resize' },
-  { edges: ['left', 'bottom'], className: '-bottom-1.5 -left-1.5 size-3.5 cursor-nesw-resize' }
-]
-
-/** Over all that a pane draws over itself or its neighbour, inside the grid. */
-const FLOAT_Z = 50
-
-const NONE: readonly FloatingPane[] = []
 
 /** The panes in a part of the tree, in reading order. */
 const groupsIn = (node: PaneNode): number[] => (isSplit(node) ? node.children.flatMap(groupsIn) : [node.group])
@@ -148,12 +99,9 @@ function apply(element: HTMLElement | undefined, box: Box): void {
  * with a live session in a pane something re-renders constantly, and every
  * render pulled the pane back to the value React held. A property React never
  * renders has no second writer, and that is what a box's position is here.
- *
- * A pane that floats is one more of the same boxes, over the rest, so lifting
- * one draws nothing anew.
  */
 export function PaneGrid(props: PaneGridProps): JSX.Element {
-  const { root, maximized, gap: apart, panes, names, onResize, floating = NONE, onFloated, onResizing } = props
+  const { root, maximized, gap: apart, panes, names, onResize, onResizing } = props
   // The line has room of its own: a browser's native view paints over
   // whatever is laid across it.
   const gap = Math.max(LINE_PX, apart)
@@ -161,8 +109,6 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
   const paneElements = useRef(new Map<number, HTMLDivElement>())
   const sashElements = useRef(new Map<string, HTMLDivElement>())
   const drag = useRef<Drag | null>(null)
-  const lift = useRef<Lift | null>(null)
-  const covers = useRef(new Map<number, Floating>())
   const view = useOwnWindow()
   const resizing = useRef(onResizing)
   useLayoutEffect(() => {
@@ -171,9 +117,8 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
 
   /** The drag is over, by release or because its divider went: everything it set, put back. */
   const finish = useCallback((): void => {
-    if (drag.current === null && lift.current === null) return
+    if (drag.current === null) return
     drag.current = null
-    lift.current = null
     whileDragged(view.document, { userSelect: '', cursor: '' })
     resizing.current?.(false)
   }, [view])
@@ -191,13 +136,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
   /** The tree as drawn: `shown`, except mid-drag, when the dragged split's shares are the pointer's. */
   const drawn = useRef(shown)
 
-  // By what they are too, for the same reason.
-  const over = JSON.stringify(maximized === null ? floating : [])
-  const floats = useMemo(() => JSON.parse(over) as FloatingPane[], [over])
-
-  const ids = useMemo(() => {
-    return [...groupsIn(shown), ...floats.map(({ id }) => id)].sort((a, b) => a - b)
-  }, [shown, floats])
+  const ids = useMemo(() => groupsIn(shown).sort((a, b) => a - b), [shown])
   const sashes = useMemo(() => sashesOf(shown), [shown])
 
   const place = useCallback(() => {
@@ -206,36 +145,8 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
     const geometry = gridGeometry(drawn.current, box.clientWidth, box.clientHeight, gap)
     for (const [id, rect] of geometry.panes) apply(paneElements.current.get(id), rect)
     for (const [key, rect] of geometry.sashes) apply(sashElements.current.get(key), rect)
-    const room = { width: box.clientWidth, height: box.clientHeight }
-    const origin = box.getBoundingClientRect()
-    floats.forEach(({ id, at, page }, level) => {
-      const rect = (lift.current?.id === id ? lift.current.now : null) ?? floatingBox(at, room)
-      apply(paneElements.current.get(id), rect)
-      const drawnAt = {
-        x: origin.left + rect.left - FLOAT_REACH_PX,
-        y: origin.top + rect.top - FLOAT_REACH_PX,
-        width: rect.width + 2 * FLOAT_REACH_PX,
-        height: rect.height + 2 * FLOAT_REACH_PX
-      }
-      const cover = covers.current.get(id)
-      if (cover === undefined) covers.current.set(id, floatAt(drawnAt, { level, page, view }))
-      else cover.move(drawnAt, level)
-    })
-    for (const [id, cover] of covers.current) {
-      if (floats.some((each) => each.id === id)) continue
-      cover.remove()
-      covers.current.delete(id)
-    }
     view.dispatchEvent(new view.Event(PANES_MOVED_EVENT))
-  }, [gap, floats, view])
-
-  useEffect(() => {
-    const drawnOver = covers.current
-    return () => {
-      for (const cover of drawnOver.values()) cover.remove()
-      drawnOver.clear()
-    }
-  }, [])
+  }, [gap, view])
 
   // A tree that changed under a drag keeps the drag while the divider being
   // held is still there, and ends it when it is not.
@@ -245,12 +156,11 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
     if (held !== null && split !== null && split.axis === held.sash.axis && split.children.length === held.sizes.length) {
       drawn.current = held.moved === null ? shown : withShares(shown, held.sash.path, held.moved)
     } else {
-      // A floating pane is held whatever the tree under it does, while it is there.
-      if (held !== null || (lift.current !== null && !ids.includes(lift.current.id))) finish()
+      if (held !== null) finish()
       drawn.current = shown
     }
     place()
-  }, [shown, ids, place, finish])
+  }, [shown, place, finish])
 
   useLayoutEffect(() => {
     const box = boxRef.current
@@ -262,15 +172,10 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
 
   const release = useCallback(() => {
     const divider = drag.current
-    const lifted = lift.current
-    const box = boxRef.current
     finish()
     // One write for the whole gesture, and none for a press that never moved.
     if (divider !== null && divider.moved !== null) onResize(divider.sash.path, divider.moved)
-    if (lifted !== null && lifted.now !== null && box !== null) {
-      onFloated?.(lifted.id, floatingAt(lifted.now, { width: box.clientWidth, height: box.clientHeight }))
-    }
-  }, [finish, onResize, onFloated])
+  }, [finish, onResize])
 
   // Unmounted mid-drag: nothing else would ever say the drag is over.
   useEffect(
@@ -283,8 +188,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
   useEffect(() => {
     const onMove = (event: PointerEvent): void => {
       const current = drag.current
-      const lifted = lift.current
-      if (current === null && lifted === null) return
+      if (current === null) return
       // A move with no button held is a release that happened outside the
       // window, where no `mouseup` is delivered. The panes stay where the
       // pointer left them, so that is where they are written down.
@@ -292,22 +196,6 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
         release()
         return
       }
-      if (lifted !== null) {
-        const box = boxRef.current
-        const [x, y] = [event.clientX - lifted.from.x, event.clientY - lifted.from.y]
-        if (box === null || (lifted.now === null && Math.hypot(x, y) < SLOP_PX)) return
-        if (lifted.now === null) {
-          // Captured only now: the click of a press that stays is the header's own.
-          paneElements.current.get(lifted.id)?.setPointerCapture(event.pointerId)
-          whileDragged(view.document, { userSelect: 'none' })
-          resizing.current?.(true)
-        }
-        const room = { width: box.clientWidth, height: box.clientHeight }
-        lifted.now = lifted.edges.length === 0 ? movedBox(lifted.start, x, y, room) : sizedBox(lifted.start, lifted.edges, x, y, room)
-        place()
-        return
-      }
-      if (current === null) return
       const along = current.sash.axis === 'row' ? event.clientX : event.clientY
       const sizes = dragShares(current.sizes, current.sash.index, along - current.from, current.room, current.mins)
       current.moved = sizes
@@ -351,22 +239,6 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
     [gap, view]
   )
 
-  /** A press on a floating pane: on an edge it sizes it, on its handle it moves it, and anywhere else it is the pane's. */
-  const startLift = useCallback((event: ReactPointerEvent<HTMLElement>, { id, at }: FloatingPane, edges: readonly PaneEdge[]): void => {
-    const box = boxRef.current
-    if (box === null || event.button !== 0) return
-    if (edges.length === 0) {
-      const pressed = event.target as HTMLElement
-      if (pressed.closest('[data-float-handle]') === null || pressed.closest('input') !== null) return
-    } else {
-      event.preventDefault()
-      event.stopPropagation()
-      whileDragged(view.document, { cursor: view.getComputedStyle(event.currentTarget).cursor })
-    }
-    const start = floatingBox(at, { width: box.clientWidth, height: box.clientHeight })
-    lift.current = { id, edges, from: { x: event.clientX, y: event.clientY }, start, now: null }
-  }, [view])
-
   /** Double-click: the split's room shared evenly, as VS Code's divider does. */
   const even = useCallback(
     (sash: SashRef) => {
@@ -379,36 +251,19 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
 
   return (
     <div ref={boxRef} data-pane-grid className="absolute inset-0 isolate">
-      {ids.map((id) => {
-        const level = floats.findIndex((each) => each.id === id)
-        const float = floats[level]
-        return (
-          <div
-            key={id}
-            data-pane-slot={id}
-            ref={(element) => {
-              if (element === null) paneElements.current.delete(id)
-              else paneElements.current.set(id, element)
-            }}
-            data-pane-floating={float === undefined ? undefined : ''}
-            className="absolute flex min-h-0 min-w-0"
-            style={float === undefined ? undefined : { zIndex: FLOAT_Z + level }}
-            onPointerDown={float === undefined ? undefined : (event) => startLift(event, float, [])}
-          >
-            {panes.get(id)}
-            {float !== undefined &&
-              HANDLES.map(({ edges, className }) => (
-                <div
-                  key={edges.join()}
-                  aria-hidden
-                  data-float-edge={edges.join(' ')}
-                  onPointerDown={(event) => startLift(event, float, edges)}
-                  className={cn('absolute', className)}
-                />
-              ))}
-          </div>
-        )
-      })}
+      {ids.map((id) => (
+        <div
+          key={id}
+          data-pane-slot={id}
+          ref={(element) => {
+            if (element === null) paneElements.current.delete(id)
+            else paneElements.current.set(id, element)
+          }}
+          className="absolute flex min-h-0 min-w-0"
+        >
+          {panes.get(id)}
+        </div>
+      ))}
       {sashes.map((sash) => {
         const upright = sash.axis === 'row'
         return (
