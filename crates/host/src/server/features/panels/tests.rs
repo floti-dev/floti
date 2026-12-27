@@ -241,6 +241,28 @@ fn a_panel_that_cannot_be_opened_is_refused_and_leaves_the_list_as_it_was() {
 }
 
 #[test]
+fn a_path_or_an_address_past_what_a_list_can_carry_is_refused() {
+    let world = World::new();
+    let lead = of(&world.session("lead").1);
+    let start = "http://a.example/";
+    let whole = format!("{start}{}", "a".repeat(book::SHOWN_MAX - start.len()));
+    let there = world.add(beside(&lead, page(&whole))).unwrap();
+    // It is as long as it is kept, where one letter may take six characters.
+    let letters = format!("{start}{}", "é".repeat(book::SHOWN_MAX / 6));
+    let folder = world.dirs.folder("work");
+    let path = folder.join("a".repeat(book::SHOWN_MAX));
+    let path = path.to_str().unwrap().to_owned();
+    for (shows, reason) in [
+        (page(&format!("{whole}a")), "That address is too long"),
+        (page(&letters), "That address is too long"),
+        (PanelShows::File { path }, "That path is too long"),
+    ] {
+        assert!(why(world.add(beside(&lead, shows))).contains(reason));
+    }
+    assert_eq!(world.ids(&lead), [there.id]);
+}
+
+#[test]
 fn an_address_is_kept_without_the_name_and_password_in_it() {
     let world = World::new();
     let lead = of(&world.session("lead").1);
