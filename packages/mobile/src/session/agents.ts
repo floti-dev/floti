@@ -33,6 +33,10 @@ export function tasksOf(
   }))
 }
 
+/** The running child session that `parent` started as `name`, or null: a name is given to one of its child sessions only. */
+export const startedAs = (list: readonly HostSession[], parent: number, name: string): HostSession | null =>
+  list.findLast((each) => each.parentId === parent && each.command === null && each.name === name) ?? null
+
 /** What a task does, in the words of an agent and a command that say nothing of themselves. */
 export const taskDoes = ({ kind }: Pick<Task, 'kind'>): string => doingOf({ state: kind === 'agent' ? 'working' : 'unknown' })
 

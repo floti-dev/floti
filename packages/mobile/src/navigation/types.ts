@@ -39,8 +39,8 @@ export type RootParams = {
   TerminalMenu: { hostId: HostId; terminalId: number; startedAtMs: number | null }
   /** Starts a session or a plain terminal, in a sheet: on `hostId`, with `message` in the box of a session it starts. */
   NewSession: { hostId: HostId; message: string } | undefined
-  /** Makes a group, in a sheet. */
-  NewGroup: undefined
+  /** Makes a group, in a sheet, with one session picked where it is made for that one. `session` is its `thread`. */
+  NewGroup: { hostId: HostId; session: string } | undefined
   /** What can be done with a group, in a sheet over its pages or the list. */
   GroupMenu: { hostId: HostId; group: string }
   /** What can be done with a session, in a sheet over its page or the list. */

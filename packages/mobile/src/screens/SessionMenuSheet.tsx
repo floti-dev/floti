@@ -11,6 +11,7 @@ import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
 import { useCopy } from '../components/useCopy'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
+import { addToGroup, isInGroup, joinable } from '../hosts/groups'
 import { calledOf } from '../hosts/home'
 import { type Ending, endingOf, listed } from '../launch/ending'
 import { Options } from '../launch/Options'
@@ -24,7 +25,7 @@ import { useShares } from '../session/useShares'
 import { control, makeStyles, space } from '../theme'
 
 /** What the menu goes on to ask. */
-type Asking = 'end' | 'rename' | 'notify' | { readonly server: ServerShare }
+type Asking = 'end' | 'rename' | 'notify' | 'group' | { readonly server: ServerShare }
 
 /** What can be done with a session, from its page or its row in the list. */
 export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>) {
@@ -68,6 +69,21 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
         gone={now === null}
         onBack={() => setAsking(null)}
         onChosen={() => {
+          if (navigation.isFocused()) close()
+        }}
+      />
+    )
+  }
+  if (asking === 'group') {
+    return (
+      <AddToGroup
+        runtime={runtime}
+        host={host}
+        session={now ?? session}
+        gone={now === null}
+        onBack={() => setAsking(null)}
+        onNew={(thread) => navigation.replace('NewGroup', { hostId, session: thread })}
+        onAdded={() => {
           if (navigation.isFocused()) close()
         }}
       />
@@ -136,7 +152,8 @@ interface MainMenuProps extends MenuProps {
 }
 
 function Menu({ runtime, host, session, gone, onAsk, group, onGroup }: MainMenuProps) {
-  const inGroup = useStore(runtime.panels).groups?.find(({ id }) => id === group)
+  const { groups } = useStore(runtime.panels)
+  const inGroup = groups?.find(({ id }) => id === group)
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
   const off = gone || away !== null
@@ -170,6 +187,7 @@ function Menu({ runtime, host, session, gone, onAsk, group, onGroup }: MainMenuP
           />
         ))}
         {inGroup && <MenuItem icon="group" label="Group" value={inGroup.name} onPress={() => onGroup(inGroup.id)} />}
+        {groups !== null && joinable([session]).length > 0 && <MenuItem icon="plus" label="Add to group" off={off} onPress={() => onAsk('group')} />}
         <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted">
@@ -177,6 +195,51 @@ function Menu({ runtime, host, session, gone, onAsk, group, onGroup }: MainMenuP
           </Text>
         )}
       </View>
+    </Sheet>
+  )
+}
+
+interface AddToGroupProps extends MenuProps {
+  onBack: () => void
+  /** Makes a group with the session, which is `thread`, in it. */
+  onNew: (thread: string) => void
+  onAdded: () => void
+}
+
+/** The groups the session can be put in, and a new one. */
+function AddToGroup({ runtime, host, session, gone, onBack, onNew, onAdded }: AddToGroupProps) {
+  const { height } = useWindowDimensions()
+  const state = useHostState(runtime)
+  const panels = useStore(runtime.panels)
+  const [saving, setSaving] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const away = state && whyAway(state, host)
+  const { thread } = session
+  const problem = gone ? 'This session has ended.' : (away ?? refusal)
+  if (thread === undefined) return null
+  const off = saving || gone || away !== null
+  const add = (group: string) => {
+    setSaving(true)
+    setRefusal(null)
+    addToGroup(runtime, group, thread).then(onAdded, (error: unknown) => {
+      setSaving(false)
+      setRefusal(whyFailed(error, host))
+    })
+  }
+  return (
+    <Sheet title="Add to group" detail={calledOf(session)} onBack={onBack}>
+      <ScrollView nestedScrollEnabled style={{ maxHeight: height * 0.5, marginHorizontal: -space.xl }} contentContainerStyle={{ paddingHorizontal: space.xl }}>
+        {(panels.groups ?? []).map(({ id, name }) => {
+          const isIn = isInGroup(panels, id, thread)
+          return <MenuItem key={id} icon="group" label={name} value={isIn ? 'Added' : undefined} off={off || isIn} onPress={() => add(id)} />
+        })}
+        <MenuItem icon="plus" label="New group" off={off} onPress={() => onNew(thread)} />
+      </ScrollView>
+      {problem !== null && (
+        <Text size="secondary" tone={gone || away ? 'warn' : 'danger'} accessibilityLiveRegion="polite" selectable>
+          {problem}
+        </Text>
+      )}
     </Sheet>
   )
 }

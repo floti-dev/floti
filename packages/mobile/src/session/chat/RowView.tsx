@@ -20,8 +20,9 @@ import { FolderContext } from './folder'
 import { MarkdownView } from './MarkdownView'
 import { parse, take } from '../../../../core/src/chat/markdown'
 import { More } from './More'
-import type { Answered, Row, ToolBlock } from '../../../../core/src/chat/rows'
-import { glyphOf, isPath } from '../../../../core/src/chat/summary'
+import { type Answered, type Row, startedSays, type ToolBlock } from '../../../../core/src/chat/rows'
+import { glyphOf, isPath, runSays } from '../../../../core/src/chat/summary'
+import { StartedChild, StartedChildren } from './StartedChildren'
 import { TodoCard } from './TodoCard'
 
 const RISE = FadeInDown.duration(motion.quick)
@@ -93,6 +94,8 @@ function contentOf(row: Row, conversation: Conversation) {
       return <EditRow tool={row.tool} />
     case 'artifact':
       return <ArtifactCard {...row.artifact} />
+    case 'started':
+      return <StartedRow id={row.key} names={row.children} />
     case 'todos':
       return <TodoCard todos={row.calls.at(-1)?.todos ?? []} />
     case 'answered':
@@ -194,21 +197,23 @@ function ToolRun({ id, tools }: { id: string; tools: readonly ToolBlock[] }) {
   const names = [...new Set(tools.map(({ name }) => name))].join(', ')
   const failed = tools.filter(({ state }) => state === 'failed').length
   const running = tools.some(({ state }) => state === 'running')
-  const title = `Used ${tools.length} tools`
+  const { says: title, glyph } = runSays(tools)
   const state = running ? 'running' : failed > 0 ? `${failed} failed` : null
   return (
     <Expandable
       id={`run ${id}`}
       label={[title, names, state].filter(Boolean).join(', ')}
-      glyph="layers"
+      glyph={glyph ?? 'layers'}
       head={
         <>
           <Text size="secondary" tone="fgMuted">
             {title}
           </Text>
-          <Text size="secondary" numberOfLines={1} style={styles.subject}>
-            {names}
-          </Text>
+          {glyph === null && (
+            <Text size="secondary" numberOfLines={1} style={styles.subject}>
+              {names}
+            </Text>
+          )}
           {running ? <State state="running" /> : failed > 0 && <State state="failed" count={failed} />}
         </>
       }
@@ -282,6 +287,27 @@ function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
           <Files edits={edits} />
         </View>
       )}
+    </Expandable>
+  )
+}
+
+/** The child sessions the agent started: the one there is to go to, or a line that opens onto them. */
+function StartedRow({ id, names }: { id: string; names: readonly string[] }) {
+  const says = startedSays(names.length)
+  const [only] = names
+  if (names.length === 1 && only !== undefined) return <StartedChild name={only} says={says} />
+  return (
+    <Expandable
+      id={`started ${id}`}
+      label={says}
+      glyph="children"
+      head={
+        <Text size="secondary" tone="fgMuted">
+          {says}
+        </Text>
+      }
+    >
+      {() => <StartedChildren names={names} />}
     </Expandable>
   )
 }
@@ -394,7 +420,7 @@ export const SAID_LINE = 23
 /** How far what a line opens onto stands in: under its words. */
 const UNDER = control.lead + control.leadGap
 
-const useStyles = makeStyles(({ fills }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   pictures: { paddingTop: space.sm },
   said: { alignItems: 'flex-end', paddingLeft: 50 },
   bubble: {
@@ -402,7 +428,7 @@ const useStyles = makeStyles(({ fills }) => ({
     paddingHorizontal: 15,
     paddingTop: 10,
     paddingBottom: 11,
-    backgroundColor: fills.plain,
+    backgroundColor: colors.message,
     borderRadius: radius.bubble
   },
   saidText: { lineHeight: SAID_LINE },

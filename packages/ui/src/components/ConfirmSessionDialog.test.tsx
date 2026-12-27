@@ -7,7 +7,7 @@ function renderDialog(overrides: Partial<ConfirmSessionDialogProps> = {}): Confi
   const props: ConfirmSessionDialogProps = {
     kind: 'close-session',
     message: '“review” is still running.',
-    detail: 'Closing the tab ends the Claude Code session in C:\\work\\shop.',
+    detail: 'Ending it stops the Claude Code session in C:\\work\\shop.',
     confirmLabel: 'End session',
     sessionNames: ['review'],
     onConfirm: vi.fn(),
@@ -22,7 +22,7 @@ describe('ConfirmSessionDialog', () => {
   it('asks under the session’s name, with Cancel in focus so a stray Enter ends nothing', async () => {
     const props = renderDialog()
     const dialog = screen.getByRole('alertdialog', { name: '“review” is still running.' })
-    expect(dialog.textContent).toContain('Closing the tab ends the Claude Code session in C:\\work\\shop.')
+    expect(dialog.textContent).toContain('Ending it stops the Claude Code session in C:\\work\\shop.')
     // One session is already named in the question; it is not listed again.
     expect(within(dialog).queryByRole('list')).toBeNull()
 

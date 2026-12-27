@@ -15,7 +15,7 @@
 import type { SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
-import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
+import { DEFAULT_THEME_ID, type MessageColor, type ThemePreference } from './theme/themes'
 // A plugin's tab is a `WorkspaceTab`, and its rail id may be in `railHidden`.
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
@@ -1815,6 +1815,8 @@ export interface AppSettings {
   density: Density
   /** `#rrggbb` fitted to the theme by `deriveAccent`, or null for the theme's own. */
   accentColor: string | null
+  /** What the user's own messages stand on: `#rrggbb` fitted by `deriveMessage`, `grey`, or null for the theme's own. */
+  messageColor: MessageColor
   /** Directories the launcher scans. Empty means "not set up yet". */
   scanRoots: string[]
   /**
@@ -2421,6 +2423,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cornerRadius: CORNER_RADIUS.default,
   density: 'comfortable',
   accentColor: null,
+  messageColor: null,
   scanRoots: [],
   pinnedProjects: [],
   windowBounds: null,

@@ -635,10 +635,10 @@ const floti = ObjectFreeze({
     return call("exec", [command, args === undefined ? [] : args, options ?? {}]);
   },
 
-  open: needsClient("open", "a background script has no Browser tab to open a link in"),
+  open: needsClient("open", "a background script has no window to open a link in"),
 
   tabs: ObjectFreeze({
-    open: needsClient("tabs.open", "a background script has no window to open a tab in"),
+    open: needsClient("tabs.open", "a background script has no window to open a page in"),
   }),
 
   surface: ObjectFreeze({

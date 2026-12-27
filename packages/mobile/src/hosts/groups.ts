@@ -1,6 +1,6 @@
 import type { KeptGroup, KeptPanel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { ownerKey } from '../runtime/panels'
-import type { Host, HostPanels, HostSession } from '../runtime/types'
+import type { Host, HostPanels, HostRuntime, HostSession } from '../runtime/types'
 import { calledOf, finder, type HostNow, isLive } from './home'
 
 /** A group in the list. */
@@ -18,6 +18,24 @@ export interface GroupInHome {
 /** What a host keeps in `group`. */
 export const panelsIn = (panels: HostPanels, group: string): readonly KeptPanel[] =>
   panels.owners.get(ownerKey({ kind: 'group', group })) ?? []
+
+/** A session that can be put in a group. */
+export interface Joinable {
+  readonly session: HostSession
+  readonly thread: string
+}
+
+/** The sessions that can be put in a group: a child session and a command come with the one that started them. */
+export const joinable = (list: readonly HostSession[]): readonly Joinable[] =>
+  list.flatMap((session) => (session.parentId === null && session.command === null && session.thread !== undefined ? [{ session, thread: session.thread }] : []))
+
+/** Whether the session that is `thread` is in `group`. */
+export const isInGroup = (panels: HostPanels, group: string, thread: string): boolean =>
+  panelsIn(panels, group).some(({ shows }) => shows.kind === 'session' && shows.session === thread)
+
+/** Puts the session that is `session` at the end of a group. One that is in it stays where it is. */
+export const addToGroup = (host: Pick<HostRuntime, 'request'>, group: string, session: string): Promise<unknown> =>
+  host.request('panels:add', { owner: { kind: 'group', group }, shows: { kind: 'session', session }, kept: true })
 
 /** The groups of every host, in each one's order: those with every word of `typed` in their own name or their sessions'. */
 export function groupsOf(hosts: readonly HostNow[], typed = ''): readonly GroupInHome[] {

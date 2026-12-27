@@ -42,7 +42,7 @@ impl Hosted {
         let program = launcher::Native.resolve(&program, &args);
         let folder = record.cwd.as_deref().map(PathBuf::from).ok_or_else(|| {
             format!(
-                "{} did not record the folder background session {} runs in, so it cannot be opened in a tab.",
+                "{} did not record the folder background session {} runs in, so it cannot be opened in a terminal.",
                 backend.name(),
                 request.job_id
             )

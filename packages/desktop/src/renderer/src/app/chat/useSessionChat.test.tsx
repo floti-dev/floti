@@ -40,10 +40,12 @@ function open(more: Partial<Parameters<typeof useSessionChat>[0]> = {}) {
     activity: activity(),
     since: 1,
     artifacts: null,
+    childSessions: new Map(),
     main: true,
     onResume: null,
     onTerminal,
     onOpenArtifact: vi.fn(),
+    onOpenChild: vi.fn(),
     onOpenFile: vi.fn(),
     ...more
   }

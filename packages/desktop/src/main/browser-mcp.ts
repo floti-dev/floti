@@ -139,7 +139,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
     if (id === null) {
       return {
         problem:
-          'This session has no web page yet. Call browser_open with a URL, then pass the id it gives you. A tab the user shares with you is listed by browser_tabs.'
+          'This session has no web page yet. Call browser_open with a URL, then pass the id it gives you. A page the user shares with you is listed by browser_tabs.'
       }
     }
     const current = browsers.states(id)[0]
@@ -160,7 +160,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
           opener !== null
             ? `Web page ${String(id)} belongs to the session "${
                 opener.name
-              }". A session may only drive the tabs it opened itself and the ones the user shares with it.`
+              }". A session may only drive the pages it opened itself and the ones the user shares with it.`
             : shared !== null
               ? `Web page ${String(id)} was opened by the user and is shared with the session "${
                   shared.name
@@ -257,13 +257,13 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
         const tab = drivenTab(session, args)
         if ('problem' in tab) return fail(tab.problem)
         const answer = browsers.navigateFor(session.opener, tab.id, wanted.url)
-        if (answer.state === null) return fail(answer.problem ?? 'That tab is gone.')
+        if (answer.state === null) return fail(answer.problem ?? 'That page is gone.')
         const settled = await settleTab(tab.id)
         return ok(describeTab(settled ?? answer.state))
       }
 
       const answer = await browsers.openFor(session.opener, wanted.url)
-      if (answer.state === null) return fail(answer.problem ?? 'Floti could not open that tab.')
+      if (answer.state === null) return fail(answer.problem ?? 'Floti could not open that page.')
       session.lastTab = answer.state.id
       const settled = await settleTab(answer.state.id)
       return ok(describeTab(settled ?? answer.state))
@@ -281,15 +281,15 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
         const wanted = allowedUrl(args.url, 'browser_navigate')
         if ('problem' in wanted) return fail(wanted.problem)
         const answer = browsers.navigateFor(session.opener, tab.id, wanted.url)
-        if (answer.state === null) return fail(answer.problem ?? 'That tab is gone.')
+        if (answer.state === null) return fail(answer.problem ?? 'That page is gone.')
         return ok(describeTab((await settleTab(tab.id)) ?? answer.state))
       }
 
       const before = browsers.states(tab.id)[0]
-      if (before === undefined) return fail('That tab is gone.')
-      if (go === 'back' && !before.canGoBack) return fail(`Tab #${String(tab.id)} has nothing to go back to.`)
+      if (before === undefined) return fail('That page is gone.')
+      if (go === 'back' && !before.canGoBack) return fail(`Web page #${String(tab.id)} has nothing to go back to.`)
       if (go === 'forward' && !before.canGoForward) {
-        return fail(`Tab #${String(tab.id)} has nothing to go forward to.`)
+        return fail(`Web page #${String(tab.id)} has nothing to go forward to.`)
       }
       if (go === 'back') browsers.back(tab.id)
       else if (go === 'forward') browsers.forward(tab.id)
@@ -384,14 +384,14 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
         return fail(
           `Floti captured a ${String(shot.width)}x${String(
             shot.height
-          )} image, which means that tab has no rectangle to paint into. This is a bug in Floti rather than something to work around.`
+          )} image, which means that page has no rectangle to paint into. This is a bug in Floti rather than something to work around.`
         )
       }
       return {
         content: [
           {
             type: 'text',
-            text: `Tab #${String(tab.id)}, ${String(shot.width)}x${String(shot.height)}.`
+            text: `Web page #${String(tab.id)}, ${String(shot.width)}x${String(shot.height)}.`
           },
           { type: 'image', data: shot.png.toString('base64'), mimeType: 'image/png' }
         ]
@@ -490,7 +490,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
         : []
       await browsers.press(tab.id, key, modifiers)
       return ok(
-        `Pressed ${modifiers.length === 0 ? key : `${modifiers.join('+')}+${key}`} in tab #${String(
+        `Pressed ${modifiers.length === 0 ? key : `${modifiers.join('+')}+${key}`} in web page #${String(
           tab.id
         )}.`
       )
@@ -544,7 +544,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
         return fail('browser_scroll needs dy or dx in pixels, or an element to bring into view.')
       }
       const view = browsers.viewport(tab.id)
-      if (view === null) return fail('That tab is gone.')
+      if (view === null) return fail('That page is gone.')
       // The point in the page's pixels, for the page; in the view's for the
       // wheel. The same conversion `pointFor` makes.
       const page = {
@@ -582,7 +582,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
       const took = (): string => `${(Math.round((Date.now() - started) / 100) / 10).toFixed(1)}s`
       for (;;) {
         const state = browsers.states(tab.id)[0]
-        if (state === undefined) return fail(`Tab #${String(tab.id)} closed while this was waiting.`)
+        if (state === undefined) return fail(`Web page #${String(tab.id)} closed while this was waiting.`)
         if (looking === null) {
           if (!state.loading) return ok(`Loaded after ${took()}.\n${describeTab(state)}`)
         } else {
@@ -598,7 +598,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
           return fail(
             `Waited ${String(limit)}s, and ${
               looking === null ? 'the page was still loading' : notYet(looking.condition, target)
-            } in tab #${String(tab.id)}.`
+            } in web page #${String(tab.id)}.`
           )
         }
         await pause(WAIT_POLL_MS)
@@ -619,9 +619,9 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
       const tab = drivenTab(session, args)
       if ('problem' in tab) return fail(tab.problem)
       const answer = browsers.closeFor(session.opener, tab.id)
-      if (!answer.closed) return fail(answer.problem ?? 'That tab could not be closed.')
+      if (!answer.closed) return fail(answer.problem ?? 'That page could not be closed.')
       if (session.lastTab === tab.id) session.lastTab = null
-      return ok(`Closed tab #${String(tab.id)}.`)
+      return ok(`Closed web page #${String(tab.id)}.`)
     }
   }
 

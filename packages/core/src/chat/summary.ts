@@ -25,6 +25,18 @@ export function glyphOf(tool: string): ToolGlyph {
   return GLYPHS.find(([names]) => names.test(tool))?.[1] ?? 'tool'
 }
 
+/** What a run of calls did, in a few words: how many files were read where that is all of it. `glyph` is null where no one kind of call says what it did. */
+export function runSays(tools: readonly { readonly name: string }[]): { readonly says: string; readonly glyph: ToolGlyph | null } {
+  const [glyph, ...others] = new Set(tools.map(({ name }) => glyphOf(name)))
+  const count = String(tools.length)
+  if (others.length === 0) {
+    if (glyph === 'file') return { says: `Read ${count} files`, glyph }
+    if (glyph === 'terminal') return { says: `Ran ${count} commands`, glyph }
+    if (glyph === 'search') return { says: `Searched ${count} times`, glyph }
+  }
+  return { says: `Used ${count} tools`, glyph: null }
+}
+
 /** The file a call read or wrote, or null for any other call and for a path that was cut. */
 export function fileOf({ name, summary }: { readonly name: string; readonly summary: string }): string | null {
   const glyph = glyphOf(name)

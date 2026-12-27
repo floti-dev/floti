@@ -60,7 +60,7 @@ export function createClientCalls(deps: ClientCallsDeps): ClientCalls {
       title,
       preview
     })
-    if (!shown) throw new PluginCallError('unavailable', 'there is no window to open a tab in')
+    if (!shown) throw new PluginCallError('unavailable', 'there is no window to open a page in')
     return undefined
   }
 
@@ -73,7 +73,7 @@ export function createClientCalls(deps: ClientCallsDeps): ClientCalls {
    */
   const open = (caller: ClientCaller, [url]: readonly unknown[]): undefined => {
     if (caller.surface === 'background') {
-      throw new PluginCallError('not-allowed', 'only a panel or a tab can open a link, from a click')
+      throw new PluginCallError('not-allowed', "only a plugin's page can open a link, from a click")
     }
     const href = readLink(url)
     const now = Date.now()

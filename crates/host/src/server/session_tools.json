@@ -5,7 +5,7 @@
   "tools": [
     {
       "name": "sessions_list",
-      "description": "Every agent session running on this machine right now - what it is called, which directory it is working in, whether it is busy, idle or waiting on the user, and how long it has been that way. Sessions started outside Floti are listed too, because one of those holds a working tree exactly as hard as a Floti tab does. Read-only: this tells you what is happening and gives you no way to affect it, and it never returns any part of another session’s conversation. Worth calling before you start long work in a directory somebody else may already be in.",
+      "description": "Every agent session running on this machine right now - what it is called, which directory it is working in, whether it is busy, idle or waiting on the user, and how long it has been that way. Sessions started outside Floti are listed too, because one of those holds a working tree exactly as hard as one Floti hosts does. Read-only: this tells you what is happening and gives you no way to affect it, and it never returns any part of another session’s conversation. Worth calling before you start long work in a directory somebody else may already be in.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
@@ -28,7 +28,7 @@
     },
     {
       "name": "session_title",
-      "description": "Titles your own session: the user sees the title beside its name in the sessions list and in History, so a list of sessions says what each was for. Say what is being done, such as \"Agents page: edit and delete agents\" - never the folder's name. One line, at most 60 characters. Set it once you know what the session is for, and again when the work changes. It titles only the session that calls it: which one that is comes from the token this session was given. A name the user gave the session in History is shown instead of the title.",
+      "description": "Titles your own session: the user sees the title on its panel, in the sidebar and in History, so a list of sessions says what each was for. Say what is being done, such as \"Agents page: edit and delete agents\" - never the folder's name. One line, at most 60 characters. Set it once you know what the session is for, and again when the work changes. It titles only the session that calls it: which one that is comes from the token this session was given. A name the user gave the session in History is shown instead of the title.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -43,7 +43,7 @@
     },
     {
       "name": "sessions_send",
-      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"in Floti tab\" in sessions_list, or Floti tab in session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued and why; with wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Nothing of the other session is returned: not its transcript, not its screen.",
+      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"session number\" in sessions_list and session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued and why; with wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Nothing of the other session is returned: not its transcript, not its screen.",
       "inputSchema": {
         "type": "object",
         "properties": {

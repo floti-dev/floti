@@ -720,11 +720,11 @@ describe("SessionsPane backends", () => {
       "codex",
     ]);
     expect(marks.map((each) => each.getAttribute("aria-label"))).toEqual([
-      "Plain tab",
+      "Terminal",
       "Claude Code",
       "Codex",
     ]);
-    expect(build.textContent).not.toContain("Plain tab");
+    expect(build.textContent).not.toContain("Terminal");
     expect(build.textContent).not.toContain("Claude Code");
   });
 });

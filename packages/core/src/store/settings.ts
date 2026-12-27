@@ -56,6 +56,7 @@ import {
   type AppSettings,
   type HostSettingKey
 } from '../types'
+import { GREY_MESSAGES } from '../theme/themes'
 import type { Store } from './db'
 import { appSettings } from './schema'
 
@@ -373,6 +374,10 @@ export const SETTING_VALIDATORS: SettingValidators = {
     value === null || (typeof value === 'string' && ACCENT_HEX.test(value))
       ? null
       : `expected null or a lower-case #rrggbb, got ${describe(value)}`,
+  messageColor: (value) =>
+    value === null || value === GREY_MESSAGES || (typeof value === 'string' && ACCENT_HEX.test(value))
+      ? null
+      : `expected null, ${GREY_MESSAGES} or a lower-case #rrggbb, got ${describe(value)}`,
 
   /**
    * Absolute paths only. A relative root would be resolved against whatever

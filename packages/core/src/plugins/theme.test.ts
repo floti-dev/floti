@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_THEMES, hueToken, PALETTE_HUES, THEME_TOKENS, type AppliedTheme } from '../theme/themes'
+import { BUILTIN_THEMES, hueToken, PALETTE_HUES, PAGE_TOKENS, type AppliedTheme } from '../theme/themes'
 import { pluginThemeOf } from './theme'
 
 const applied = (id: string): AppliedTheme => {
@@ -14,7 +14,7 @@ describe('pluginThemeOf', () => {
   it.each(BUILTIN_THEMES.map((t) => [t.id] as const))('hands a plugin page every palette hue of %s', (id) => {
     const theme = pluginThemeOf(applied(id), { cornerRadius: 3, density: 'compact' })
     for (const hue of PALETTE_HUES) expect(theme.tokens[hueToken(hue)], hue).toBe(applied(id).tokens[hueToken(hue)])
-    expect(Object.keys(theme.tokens)).toEqual([...THEME_TOKENS])
+    expect(Object.keys(theme.tokens)).toEqual([...PAGE_TOKENS])
   })
 })
 
@@ -28,7 +28,7 @@ describe("the plugin SDK's authoring guide", () => {
   })()
 
   it('names every theme token in Theme and styling', () => {
-    for (const token of THEME_TOKENS) expect(section, token).toContain(`\`${token}\``)
+    for (const token of PAGE_TOKENS) expect(section, token).toContain(`\`${token}\``)
   })
 
   it('names the attribute the primitives take a palette hue by', () => {

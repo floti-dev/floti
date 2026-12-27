@@ -390,7 +390,7 @@ fn detail_says_what_is_knowable_about_a_session_the_host_did_not_start_and_no_mo
     // claiming to know it.
     assert!(!has_line_starting(&text, "branch "), "{text}");
     assert!(!has_line_starting(&text, "profile "), "{text}");
-    assert!(!has_line_starting(&text, "Floti tab "), "{text}");
+    assert!(!has_line_starting(&text, "session number "), "{text}");
     assert!(!has_line_starting(&text, "Holding"), "{text}");
 }
 

@@ -85,7 +85,7 @@ function ItemView({ options, id }: { options: Options; id: string }): JSX.Elemen
 }
 
 /**
- * An address, opened in Floti's Browser tab. Like a session, only the click
+ * An address, opened as a web page in Floti. Like a session, only the click
  * itself can ask: Floti refuses the call from anywhere else.
  */
 function OpenLink(): JSX.Element {
