@@ -37,6 +37,7 @@ function renderColumn(overrides: Partial<ProjectColumnProps> = {}): {
   const props: ProjectColumnProps = {
     path: ALPHA,
     windowsBuild: null,
+    focused: true,
     shells: [],
     heightPct: 30,
     onHeightChange: vi.fn(),

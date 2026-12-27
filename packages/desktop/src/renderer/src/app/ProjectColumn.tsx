@@ -11,6 +11,8 @@ export interface ProjectColumnProps {
   /** The project directory - the shell's working directory and registry key. */
   path: string
   windowsBuild: number | null
+  /** Whether the page has the keyboard. */
+  focused: boolean
   /** This PC's shells, for a project on this PC; a host on another computer's are asked of it here. */
   shells?: DetectedShell[] | undefined
   /** `projectShellHeightPct`, as last written. */
@@ -63,6 +65,7 @@ function shellHeightFor(column: DOMRect, top: number): number {
 export function ProjectColumn({
   path,
   windowsBuild,
+  focused,
   shells,
   heightPct,
   onHeightChange,
@@ -176,6 +179,7 @@ export function ProjectColumn({
         path={path}
         windowsBuild={windowsBuild}
         visible
+        focused={focused}
         shells={host === LOCAL_HOST_KEY ? (shells ?? hostShells) : hostShells}
         heightPct={heightPct}
         host={host}

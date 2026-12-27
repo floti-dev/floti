@@ -63,9 +63,9 @@ export function TerminalTabPane({
   const boxRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState<TerminalHost | null>(null)
   // Read as the shell mounts: a tab is told its terminal's id once, by its own opening.
-  const latest = useRef({ pterm, startedAtMs, onOpened })
+  const latest = useRef({ pterm, startedAtMs, onOpened, active })
   useLayoutEffect(() => {
-    latest.current = { pterm, startedAtMs, onOpened }
+    latest.current = { pterm, startedAtMs, onOpened, active }
   })
   const key = terminalShellKey(id)
   const [failed, setFailed] = useState(false)
@@ -84,6 +84,7 @@ export function TerminalTabPane({
       cols: grid.cols,
       rows: grid.rows,
       key: terminalShellKey(id),
+      focus: latest.current.active,
       host
     }).then(
       (opened) => {

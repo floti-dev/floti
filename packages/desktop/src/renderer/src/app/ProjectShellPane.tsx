@@ -1,5 +1,5 @@
 import type { JSX, Ref } from 'react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { DetectedShell } from '@floti/core'
 import { CaretIcon, cn, ShellLostBar, WarnIcon } from '@floti/ui'
 import { TerminalBars } from './TerminalBars'
@@ -29,6 +29,8 @@ export interface ProjectShellPaneProps {
   windowsBuild: number | null
   /** Panes hide rather than unmount; a newly shown one has to re-measure. */
   visible: boolean
+  /** Whether its page has the keyboard, which a shell that opens then takes. */
+  focused: boolean
   /** Shells this machine has, for the header's override picker. */
   shells: DetectedShell[]
   /**
@@ -66,6 +68,7 @@ export function ProjectShellPane({
   path,
   windowsBuild,
   visible,
+  focused,
   shells,
   heightPct,
   ref,
@@ -74,6 +77,11 @@ export function ProjectShellPane({
 }: ProjectShellPaneProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
   const [running, setRunning] = useState<MountedShell | null>(null)
+  // Read as the shell mounts: focus that comes or goes later mounts nothing.
+  const latest = useRef(focused)
+  useLayoutEffect(() => {
+    latest.current = focused
+  })
   /** What this pane was told to run, as opposed to what it is running. */
   const [override, setOverride] = useState('')
   const [swapping, setSwapping] = useState(false)
@@ -85,7 +93,7 @@ export function ProjectShellPane({
     if (!box) return
     setOverride('')
     const grid = estimateGrid(box)
-    void mountShell(path, box, { windowsBuild, cols: grid.cols, rows: grid.rows, host }).then(setRunning)
+    void mountShell(path, box, { windowsBuild, cols: grid.cols, rows: grid.rows, host, focus: latest.current }).then(setRunning)
   }, [path, windowsBuild, host])
 
   useEffect(() => {
