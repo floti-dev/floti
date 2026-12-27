@@ -67,7 +67,7 @@ export interface BrowserPanesState {
   openings: ReadonlyMap<number, PageOpening>
   /**
    * The page closed last, opened again: Ctrl+Shift+T. Its address comes back,
-   * not its history. Null when none is left to bring back.
+   * not its history, held to an agent's reach if it was. Null when none is left to bring back.
    */
   reopen: () => Promise<BrowserState | null>
   /** A picture of each page whose view is standing down for something drawn over it. */
@@ -164,7 +164,7 @@ export function useBrowsers(): BrowserPanesState {
     latest.current = views
   }, [views])
   /** Pages the window closed, for Ctrl+Shift+T. */
-  const closedPages = useRef<Array<{ url: string; project: string | null }>>([])
+  const closedPages = useRef<Array<{ url: string; project: string | null; forAgent?: true }>>([])
 
   /** Made once, like the views it speaks for; nothing renders from it but the stills. */
   const [covers] = useState(() =>
@@ -310,7 +310,7 @@ export function useBrowsers(): BrowserPanesState {
   const close = useCallback((id: number) => {
     const page = latest.current.get(id)
     if (page !== undefined && page.url !== '' && page.url !== 'about:blank') {
-      closedPages.current.push({ url: page.url, project: page.project })
+      closedPages.current.push({ url: page.url, project: page.project, ...(page.held && { forAgent: true }) })
       if (closedPages.current.length > CLOSED_PAGES_MAX) closedPages.current.shift()
     }
     void desktop.invoke('browser:close', { id }).catch(() => undefined) // the page is gone from this map either way
