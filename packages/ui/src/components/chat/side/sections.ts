@@ -1,0 +1,120 @@
+import type { ChangedFile, TodoItem } from '@floti/core/chat'
+import { counted, groupCapsules, needsYou, type CapsuleGroups } from '../../panels/capsuleGroups'
+import type { Capsule, CapsuleAnswer, PageCapsule, PanelCapsule, PanelState } from '../../panels/types'
+
+/** An artifact the session made. */
+export interface SideArtifact {
+  readonly id: string
+  readonly title: string
+  readonly version: number
+  readonly isPublic: boolean
+  readonly open: boolean
+}
+
+/** A web page the session drives. */
+export interface SidePage extends PageCapsule {
+  readonly open: boolean
+}
+
+/** A command, or a server where nothing says which command serves it. */
+export interface SideRun {
+  readonly key: string
+  readonly name: string
+  /** The name is a command line or an address, not words. */
+  readonly isLine: boolean
+  readonly kind: 'command' | 'agent' | 'server'
+  readonly state: PanelState
+  /** What came of it, where that is not that it runs. */
+  readonly says: string | null
+  /** How long it has run. */
+  readonly age: string | null
+  /** The port it serves on, and the session that holds it. */
+  readonly port: { readonly session: number; readonly port: number } | null
+  /** The session whose panel shows it, or null for one that has none. */
+  readonly child: number | null
+  readonly open: boolean
+}
+
+/** What a session has beside its conversation. */
+export interface SideHolds {
+  readonly todos: readonly TodoItem[]
+  readonly files: readonly (ChangedFile & { readonly open: boolean })[]
+  /** Whether `files` are all there are. */
+  readonly allFiles: boolean
+  readonly artifacts: readonly SideArtifact[]
+  readonly pages: readonly SidePage[]
+  /** The panels set aside here, which are nothing else of these. */
+  readonly panels: readonly PanelCapsule[]
+  readonly runs: readonly SideRun[]
+  readonly children: readonly Capsule[]
+  /** The child sessions and commands that wait on the user, the first one first. */
+  readonly asks: readonly Capsule[]
+}
+
+/** What a side does when something in it is pressed. A file and a child session are opened as the chat opens them. */
+export interface SideActs {
+  onAnswer: (child: number, answer: CapsuleAnswer) => void
+  onOpenArtifact: (artifact: string) => void
+  onOpenPage: (page: number) => void
+  onOpenPanel: (panel: string) => void
+  onOpenPort: (session: number, port: number) => void
+}
+
+export type SideKind = 'todos' | 'files' | 'pages' | 'runs' | 'children'
+
+/** What each section is of, in the order they stand in: about this session first. What needs the user is over them all. */
+const HAS: readonly (readonly [SideKind, (holds: SideHolds) => boolean])[] = [
+  ['todos', ({ todos }) => todos.length > 0],
+  ['files', ({ files }) => files.length > 0],
+  ['pages', ({ artifacts, pages, panels }) => artifacts.length + pages.length + panels.length > 0],
+  ['runs', ({ runs }) => runs.length > 0],
+  ['children', ({ children }) => children.length > 0]
+]
+
+/** The sections there is something for. */
+export const sectionsOf = (holds: SideHolds): SideKind[] => HAS.filter(([, has]) => has(holds)).map(([kind]) => kind)
+
+/** The child sessions as their section has them: all of them, but for the finished ones, which are folded. */
+export function childRows(children: readonly Capsule[]): Pick<CapsuleGroups, 'rows' | 'finished'> {
+  const byId = new Map(children.map((child) => [child.id, child]))
+  // One with a panel keeps its row here, marked.
+  const { rows, finished } = groupCapsules(children.map((child) => ({ ...child, open: false })))
+  const drawn = (each: Capsule): Capsule => ({ ...(byId.get(each.id) ?? each), request: null })
+  return { rows: rows.map(drawn), finished: finished.map(drawn) }
+}
+
+/** What an item of the one line says of its section. */
+export function itemWords(kind: SideKind, holds: SideHolds): string {
+  const { todos, files, allFiles, artifacts, pages, panels, runs, children } = holds
+  switch (kind) {
+    case 'todos':
+      return `${String(todos.filter(({ state }) => state === 'done').length)} of ${String(todos.length)} done`
+    case 'files':
+      return allFiles ? counted(files.length, 'file') : 'Changed files'
+    case 'pages':
+      return [
+        artifacts.length > 0 && counted(artifacts.length, 'artifact'),
+        pages.length > 0 && counted(pages.length, 'page'),
+        panels.length > 0 && counted(panels.length, 'panel')
+      ]
+        .filter(Boolean)
+        .join(', ')
+    case 'runs': {
+      const running = runs.filter(isRunning).length
+      if (running === 0) return `${String(runs.length)} ${runs.some(({ state }) => state === 'failed') ? 'failed' : 'ended'}`
+      return runs.length === 1 && runs[0]?.port != null ? 'Dev server' : `${String(running)} running`
+    }
+    case 'children':
+      return counted(children.length, 'child session')
+  }
+}
+
+export const isRunning = ({ state }: SideRun): boolean => state !== 'ended' && state !== 'failed' && state !== 'lost'
+
+/** The state an item of the one line is marked with: what most wants a look in its section, or null. */
+export function itemState(kind: SideKind, { runs, children }: SideHolds): 'waiting' | 'failed' | 'busy' | null {
+  const states = kind === 'children' ? children.map(({ state }) => state) : kind === 'runs' ? runs.map(({ state }) => state) : []
+  if (kind === 'children' && children.some(needsYou)) return 'waiting'
+  if (states.some((state) => state === 'failed' || state === 'error' || state === 'lost')) return 'failed'
+  return kind === 'children' && states.includes('busy') ? 'busy' : null
+}

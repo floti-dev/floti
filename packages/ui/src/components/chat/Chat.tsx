@@ -10,10 +10,13 @@ import { MessageBox } from './MessageBox'
 import { Asks, Request } from './Request'
 import { RowSlot } from './Row'
 import type { ChatProps } from './types'
+import { SessionSide, SideAsks, SideLine } from './side/SessionSide'
+import { sectionsOf } from './side/sections'
+import { useWide } from './side/useWide'
 import { isNews, useReading } from './useReading'
 
-/** Text runs no wider than this, whatever the panel's width. */
-const COLUMN = 'mx-auto w-full max-w-[758px]'
+/** Everything said stands in one column, whatever the panel's width. Words in it are set narrower (`READS`). */
+const COLUMN = 'mx-auto w-full max-w-[1028px]'
 /** How many rows each side of the reader are drawn at once as a chat comes back. */
 const AROUND = 30
 
@@ -23,7 +26,7 @@ const AROUND = 30
  * is told: it knows nothing of hosts, panels or how an agent is reached.
  */
 export function Chat(props: ChatProps): JSX.Element {
-  const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, childSessions, takesPictures, actions } = props
+  const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, childSessions, takesPictures, side, actions } = props
   const { phase, rows } = conversation
   const { backend, name } = agent
   const world = useMemo<ChatWorld>(
@@ -31,14 +34,27 @@ export function Chat(props: ChatProps): JSX.Element {
     [backend, name, folder, artifacts, childSessions, enters, place, revealing, pictures, actions]
   )
   const going = pending(outbox.items, rows)
+  const { ref, wide } = useWide()
+  const sections = side === undefined ? [] : sectionsOf(side.holds)
+  const children = side?.holds.asks ?? []
+  // Each its own: a press meant for one is not on the next.
+  const own =
+    ended !== null ? null : request !== null ? (
+      <Request key={request.prompt.id} prompt={request.prompt} state={request.state} live={live} main={main} />
+    ) : asks !== null ? (
+      <Asks says={asks} main={main} />
+    ) : null
+  const hasSide = sections.length > 0 || own !== null || children.length > 0
+  const beside = side !== undefined && hasSide && wide && !side.hidden
   // While something asks for the user, its answer is the one main button.
-  const asking = request !== null || asks !== null
+  const asking = own !== null || children.some((child) => child.request !== null && child.request.answers.length > 0)
   const [dropping, setDropping] = useState(false)
   const takesDrop = (event: DragEvent): boolean => takesPictures && ended === null && event.dataTransfer.types.includes('Files')
 
   return (
     <ChatContext value={world}>
       <div
+        ref={ref}
         data-chat
         onDragOver={(event) => {
           if (!takesDrop(event)) return
@@ -55,33 +71,39 @@ export function Chat(props: ChatProps): JSX.Element {
           event.preventDefault()
           actions.onAddPictures([...event.dataTransfer.files])
         }}
-        className={cn('relative flex h-full min-h-0 min-w-0 flex-col text-chat text-fg', dropping && 'outline-2 -outline-offset-2 outline-accent')}
+        className={cn('relative flex h-full min-h-0 min-w-0 text-chat text-fg', dropping && 'outline-2 -outline-offset-2 outline-accent')}
       >
-        {phase === 'ready' ? (
-          <Talk conversation={conversation} going={going} sends={outbox.sends} live={live && ended === null} status={status} />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
-            <div className="min-h-0 flex-1">
-              <Nothing phase={phase} ended={ended !== null} status={status} onTerminal={actions.onTerminal} />
-            </div>
-            {going.length > 0 && (
-              <div className={cn(COLUMN, 'px-1.5 pb-6')}>
-                <Going items={going} live={live && ended === null} />
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {phase === 'ready' ? (
+            <Talk conversation={conversation} going={going} sends={outbox.sends} live={live && ended === null} status={status} />
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
+              <div className="min-h-0 flex-1">
+                <Nothing phase={phase} ended={ended !== null} status={status} onTerminal={actions.onTerminal} />
               </div>
-            )}
-          </div>
-        )}
-        <div className="shrink-0 px-4 pb-4">
-          <div className={cn(COLUMN, 'flex flex-col gap-2')}>
-            {props.above}
-            {ended === null ? (
-              <>
-                {request !== null ? (
-                  // Each its own: a press meant for one is not on the next.
-                  <Request key={request.prompt.id} prompt={request.prompt} state={request.state} live={live} main={main} />
-                ) : (
-                  asks !== null && <Asks says={asks} main={main} />
-                )}
+              {going.length > 0 && (
+                <div className={cn(COLUMN, 'px-1.5 pb-6')}>
+                  <Going items={going} live={live && ended === null} />
+                </div>
+              )}
+            </div>
+          )}
+          <div className={cn('shrink-0 px-4 pb-4', side !== undefined && !beside && hasSide && 'bg-canvas pt-2')}>
+            <div className={cn(COLUMN, 'flex flex-col gap-2')}>
+              {side !== undefined && !beside && (
+                <>
+                  {(sections.length > 0 || (wide && hasSide)) && (
+                    <SideLine sections={sections} holds={side.holds} acts={side.acts} onShow={wide ? () => side.onHidden(false) : null} />
+                  )}
+                  {children.length > 0 && (
+                    <div className="max-h-[40cqh] overflow-y-auto">
+                      <SideAsks holds={side.holds} acts={side.acts} main={main && own === null} />
+                    </div>
+                  )}
+                </>
+              )}
+              {!beside && own}
+              {ended === null ? (
                 <MessageBox
                   to={props.name}
                   draft={outbox.draft}
@@ -94,12 +116,13 @@ export function Chat(props: ChatProps): JSX.Element {
                   main={main && !asking}
                   boxRef={props.boxRef}
                 />
-              </>
-            ) : (
-              <Ended {...ended} main={main} />
-            )}
+              ) : (
+                <Ended {...ended} main={main && !asking} />
+              )}
+            </div>
           </div>
         </div>
+        {beside && <SessionSide sections={sections} holds={side.holds} acts={side.acts} main={main} request={own} onHide={() => side.onHidden(true)} />}
       </div>
     </ChatContext>
   )

@@ -408,17 +408,17 @@ impl Followee {
     }
 
     fn snapshot(&self) -> ConversationSnapshot {
-        let (blocks, has_earlier) = self
+        let tail = self
             .tail
             .as_ref()
-            .filter(|_| self.state == ConversationState::Ready)
-            .map(Tail::latest)
-            .unwrap_or_default();
+            .filter(|_| self.state == ConversationState::Ready);
+        let (blocks, has_earlier) = tail.map(Tail::latest).unwrap_or_default();
         ConversationSnapshot {
             state: self.state,
             conversation_id: self.conversation(),
             blocks,
             has_earlier,
+            before: tail.and_then(Tail::before),
         }
     }
 }

@@ -12,6 +12,10 @@ export const linksOf = (status: SharesStatus | undefined, artifact: string): Lin
 export const isPublic = (status: SharesStatus | undefined, artifact: string): boolean =>
   (linksOf(status, artifact)?.public?.phase ?? 'private') !== 'private'
 
+/** Every public artifact of a host, by its id. */
+export const publicArtifacts = (status: SharesStatus | undefined): ReadonlySet<string> =>
+  new Set((status?.artifacts ?? []).filter((each) => isPublic(status, each.artifact)).map(({ artifact }) => artifact))
+
 /** The public artifacts a session made, by their titles. */
 export const publicTitles = (
   status: SharesStatus | undefined,

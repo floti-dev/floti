@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { sessionFamilies, type SessionActivityState, type SessionPrompt, type SessionRecord } from '@floti/core/types'
@@ -31,6 +31,16 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
   artifacts: [],
   family: sessionFamilies([lead, child], new Set())[0],
   pages: [],
+  side: {
+    pages: [],
+    publicArtifacts: new Set(),
+    shown: { artifacts: new Set(), files: new Set(), pages: new Set() },
+    resources: new Map(),
+    onLook: vi.fn(),
+    hidden: false,
+    onHidden: vi.fn(),
+    onOpenPort: vi.fn()
+  },
   panels: [],
   nowOf: () => ({ state: 'idle', since: null, message: null }),
   isOpen: () => false,
@@ -58,11 +68,13 @@ beforeEach(async () => {
   window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia
 })
 
-it('draws the chat in place of the terminal, with the capsules over its box and the keyboard in it', () => {
+it('draws the chat in place of the terminal, with what it started in a line over its box and the keyboard in it', () => {
   const { rerender } = render(<SessionPanel {...props()} />)
   const box = screen.getByRole('textbox', { name: 'Message worker-1' })
   expect(document.activeElement).toBe(box)
   expect(screen.queryByText('Terminal of worker-1')).toBeNull()
+  expect(screen.queryByRole('button', { name: /worker-2/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '1 child session' }))
   expect(screen.getByRole('button', { name: /worker-2/ })).toBeDefined()
   rerender(<SessionPanel {...props({ view: 'terminal' })} />)
   expect(screen.getByText('Terminal of worker-1')).toBeDefined()

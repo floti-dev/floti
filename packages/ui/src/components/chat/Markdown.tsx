@@ -8,6 +8,9 @@ import { StateMark } from '../StateMark'
 import { useChatWorld } from './context'
 import { More, useWhole } from './More'
 
+/** How wide words are set: a line longer than this is hard to read. Code, tables and changes take the whole column. */
+export const READS = 'max-w-[700px]'
+
 /**
  * An answer's Markdown, from its blocks: no HTML of a conversation is ever
  * drawn, unlike a note's, whose page `MarkdownBody` shows as main rendered it.
@@ -27,13 +30,13 @@ const BlockView = memo(function BlockView({ id, block }: { id: string; block: Bl
   switch (block.kind) {
     case 'paragraph':
       return (
-        <p className="break-words whitespace-pre-wrap">
+        <p className={cn(READS, 'break-words whitespace-pre-wrap')}>
           <Spans spans={block.spans} />
         </p>
       )
     case 'heading':
       return (
-        <p role="heading" aria-level={Math.min(6, block.level + 2)} className={cn('mt-1.5 break-words text-fg', block.level <= 2 ? 'text-title' : 'text-heading')}>
+        <p role="heading" aria-level={Math.min(6, block.level + 2)} className={cn(READS, 'mt-1.5 break-words text-fg', block.level <= 2 ? 'text-title' : 'text-heading')}>
           <Spans spans={block.spans} />
         </p>
       )
@@ -117,7 +120,7 @@ function Code({ id, language, text }: { id: string; language: string; text: stri
   const [copied, copy] = useCopyFeedback(() => actions.onCopy(text))
   const { whole, more } = useWhole(`code ${id}`, clip(text, CODE).more)
   return (
-    <div className="my-0.5 overflow-hidden rounded-field bg-fill-faint">
+    <div className="my-0.5 overflow-hidden rounded-field bg-canvas">
       <div className="flex h-8 items-center justify-between pr-1 pl-3 text-meta text-fg-muted">
         <span className="truncate">{language || 'text'}</span>
         <Button

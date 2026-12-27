@@ -43,7 +43,7 @@ export function groupCapsules(capsules: readonly Capsule[]): CapsuleGroups {
   }
 }
 
-const counted = (count: number, what: string): string => `${String(count)} ${what}${count === 1 ? '' : 's'}`
+export const counted = (count: number, what: string): string => `${String(count)} ${what}${count === 1 ? '' : 's'}`
 
 /** How many there are: "3 child sessions, 1 command, 1 web page, 2 panels". */
 export function capsuleCount(capsules: readonly Capsule[], pages: readonly PageCapsule[] = [], panels: readonly PanelCapsule[] = []): string {

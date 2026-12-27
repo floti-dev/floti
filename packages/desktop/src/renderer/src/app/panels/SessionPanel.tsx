@@ -13,9 +13,12 @@ import {
 import { agentCliName, Chat, ChatIcon, ConsoleIcon, HostLostBanner, ReportNote, type ChatProps, type PanelAction } from '@floti/ui'
 import { useSessionChat } from '../chat/useSessionChat'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
-import { asksHere, SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
+import { SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
+import { useSessionSide, type SessionSideOf } from './useSessionSide'
 
 export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'panels' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage' | 'onOpenPanel'> {
+  /** What only its chat's side is given. */
+  side: Pick<SessionSideOf, 'pages' | 'publicArtifacts' | 'shown' | 'resources' | 'onLook' | 'hidden' | 'onHidden' | 'onOpenPort'>
   host: string
   session: SessionRecord
   /** Its keyboard is here. */
@@ -65,7 +68,7 @@ function ChatView({
   activity,
   artifacts,
   family,
-  pages,
+  side,
   panels,
   nowOf,
   isOpen,
@@ -83,9 +86,6 @@ function ChatView({
   const backend = session.backend ?? CLAUDE_CODE_BACKEND
   const box = useRef<HTMLTextAreaElement>(null)
   const isRunning = status === 'running'
-  // The one main button is in the session's own question, or in the first capsule that asks, or in its message box.
-  const asks = isRunning && activity?.activity === 'waiting'
-  const childAsks = asksHere(family, nowOf)
 
   const resume = (): void => {
     void onResume?.()?.then((why) => {
@@ -110,15 +110,13 @@ function ChatView({
     since: nowOf(session).since,
     artifacts: useMemo(() => (artifacts === undefined ? null : new Map(artifacts.map((each) => [each.id, each.title]))), [artifacts]),
     childSessions,
-    main: focused && (asks || !childAsks),
+    main: focused,
     onResume: restore ?? (onResume === undefined ? null : resume),
     onTerminal: useCallback(() => onView(host, id, 'terminal'), [onView, host, id]),
     onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
     onOpenChild: useCallback((child: number) => openChild.current(child), []),
     onOpenFile: useCallback((path: string, line: number | null) => onOpenFile(host, { id, cwd }, path, line), [onOpenFile, host, id, cwd]),
-    above: (pages.length > 0 || panels.length > 0 || (family !== undefined && family.children.length > 0)) && (
-      <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused && !asks} onOpen={onOpenChild} over="message" />
-    ),
+    side: useSessionSide({ host, session, artifacts, family, panels, nowOf, isOpen, now, onOpenArtifact, onOpenPage, onOpenPanel, ...side }),
     boxRef: box
   })
 

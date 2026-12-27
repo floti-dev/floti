@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 32 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 33 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1739,7 +1739,12 @@ blocks: Array<ConversationBlock>,
  * Whether the conversation holds blocks before the first of these,
  * which `conversation:before` answers.
  */
-hasEarlier: boolean, };
+hasEarlier: boolean, 
+/**
+ * What the blocks before the first of these came to. Left out when there
+ * are none, and by a host before protocol 4.33, which does not say.
+ */
+before?: EarlierWork, };
 
 /**
  * Whether a session's conversation could be read.
@@ -1871,6 +1876,21 @@ export type DismissNoticeRequest = {
  * The notice's `id`.
  */
 id: string, };
+
+/**
+ * What a part of a conversation came to, for a client that has not read it.
+ * Added in 4.33.
+ */
+export type EarlierWork = { 
+/**
+ * The files its calls changed, in order, without their lines: `hunks` is
+ * empty. Changes to one file may be counted together in one entry.
+ */
+edits: Array<FileEdit>, 
+/**
+ * The agent's to-do list as it stood after it, empty when it had none.
+ */
+todos: Array<TodoItem>, };
 
 /**
  * What became of an edited file.
