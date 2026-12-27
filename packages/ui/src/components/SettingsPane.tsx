@@ -50,6 +50,7 @@ import {
   type ThemeTokens
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { homeWindow } from '../lib/ownWindow'
 import { isMac, showInFileManager } from '../lib/platform'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './SettingsSections'
 import { formatAge, formatBytes } from '../lib/time'
@@ -2627,7 +2628,7 @@ function fontInstalled(family: string): boolean {
   if (cached !== undefined) return cached
 
   let answer = true
-  const context = document.createElement('canvas').getContext('2d')
+  const context = homeWindow().document.createElement('canvas').getContext('2d')
   if (context !== null) {
     const width = (font: string): number => {
       context.font = font

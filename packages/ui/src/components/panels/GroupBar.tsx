@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import type { PaneRect } from '@floti/core/types'
+import { useOwnWindow } from '../../lib/ownWindow'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
 import { MoreIcon, PlusIcon } from '../icons'
@@ -110,13 +111,14 @@ export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBa
   const [name, setName] = useState('')
   const [isKeeping, setIsKeeping] = useState(false)
   const field = useRef<HTMLInputElement>(null)
+  const view = useOwnWindow()
   // On the next frame too: a panel that was just opened gives its terminal the keyboard by then.
   useEffect(() => {
     if (!naming) return
     field.current?.focus()
-    const frame = requestAnimationFrame(() => field.current?.focus())
-    return () => cancelAnimationFrame(frame)
-  }, [naming])
+    const frame = view.requestAnimationFrame(() => field.current?.focus())
+    return () => view.cancelAnimationFrame(frame)
+  }, [naming, view])
   const leave = (): void => {
     setName('')
     onNaming(false)

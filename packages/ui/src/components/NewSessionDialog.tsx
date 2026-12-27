@@ -17,6 +17,7 @@ import {
   type Project
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { isHTMLElement, useOwnWindow } from '../lib/ownWindow'
 import { hasPrimaryModifier, isMac, shortcutLabel } from '../lib/platform'
 import {
   homePath,
@@ -215,13 +216,14 @@ export function NewSessionDialog({
   defaultBackend = DEFAULT_SETTINGS.defaultBackend
 }: NewSessionDialogProps): JSX.Element {
   const ids = useId()
+  const view = useOwnWindow()
   const inputRef = useRef<HTMLInputElement>(null)
   /**
    * Where focus was, to hand it back when this closes without starting
    * anything. Read while rendering, because by the first effect the field
    * has already taken it.
    */
-  const [returnTo] = useState(() => document.activeElement)
+  const [returnTo] = useState(() => view.document.activeElement)
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState<Cursor | null>(
     initialPath === null ? null : { path: initialPath, resume: null }
@@ -233,7 +235,7 @@ export function NewSessionDialog({
   const hostName = hosts?.find((each) => each.id === host)?.name ?? 'This PC'
 
   const dismiss = (): void => {
-    if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus()
+    if (isHTMLElement(returnTo) && returnTo.isConnected) returnTo.focus()
     onDismiss()
   }
 
@@ -300,8 +302,8 @@ export function NewSessionDialog({
   const highlightedId = highlighted?.id ?? null
   useEffect(() => {
     if (highlightedId === null) return
-    document.getElementById(highlightedId)?.scrollIntoView?.({ block: 'nearest' })
-  }, [highlightedId])
+    view.document.getElementById(highlightedId)?.scrollIntoView?.({ block: 'nearest' })
+  }, [highlightedId, view])
 
   // Another host's agents (A25): the agent picked stays only where that
   // host has one by its name, and the line under the pickers says when it

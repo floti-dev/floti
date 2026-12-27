@@ -745,7 +745,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
     observes, listens, measures or draws outside its own element takes it from
     `useOwnWindow`, or an element's from `windowOf`, and is made again as it
     changes: a menu or a dialog opens in the window of what opened it, and covers
-    the web pages of that window only. A terminal is opened again in its new document
+    the web pages of that window only. A lint rule refuses the globals in
+    `packages/ui`. A terminal is opened again in its new document
     (`followTerminals`), which `patches/` makes xterm follow.
   - Main holds a window that somebody closes until its panel is out, for two
     seconds. The page navigating or crashing ends them all.
