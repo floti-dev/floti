@@ -1488,6 +1488,27 @@ async fn the_switch_ends_the_links_and_brings_them_back_but_for_what_was_stopped
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_ask_made_right_after_the_switch_goes_on_is_taken_as_on() {
+    let world = World::new();
+    let (shares, _exits) = sharing(&world).await;
+    shares
+        .link(
+            vec![3],
+            ShareOf::Artifact("a".to_owned()),
+            LinkWish::Tailnet,
+        )
+        .await;
+    for _ in 0..50 {
+        shares.switch(false);
+        // Told once all that going off takes is done, so the task waits again.
+        once(&shares, |state| !state.on && !state.artifacts.is_empty()).await;
+        // The task has no turn between the two.
+        shares.switch(true);
+        share_again(&shares).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_agents_public_ask_that_comes_to_nothing_leaves_no_link_unless_there_was_one() {
     let world = World::new();
     let (shares, _exits) = sharing(&world).await;
