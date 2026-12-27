@@ -137,6 +137,21 @@ export function isNamed(before: Row | undefined, row: Row): boolean {
   return answers(row) && !answers(before)
 }
 
+/** The rows with the agent's name over them where a turn has it once: the first answer after each thing the user says. */
+export function namedOnce(rows: readonly Row[]): ReadonlySet<string> {
+  const named = new Set<string>()
+  let answered = false
+  for (const row of rows) {
+    if (row.kind !== 'text') continue
+    if (row.block.kind === 'user') answered = false
+    else if (row.block.kind === 'assistant' && !answered) {
+      answered = true
+      named.add(row.key)
+    }
+  }
+  return named
+}
+
 export const answerKey = (promptId: string) => `answer ${promptId}`
 
 /** What a row is found again by. */

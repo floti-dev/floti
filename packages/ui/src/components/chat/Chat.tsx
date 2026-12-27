@@ -1,10 +1,10 @@
 import { useMemo, useState, type DragEvent, type JSX } from 'react'
-import { gapOver, isNamed, pending, type Row } from '@floti/core/chat'
+import { gapOver, namedOnce, pending, type Outgoing, type Row } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { EmptyState } from '../EmptyState'
 import { BehindIcon, ConsoleIcon, ResumeIcon } from '../icons'
-import { ChatContext, type ChatWorld } from './context'
+import { ChatContext, HoldContext, useChatWorld, type ChatWorld } from './context'
 import { Going, StatusLine } from './Foot'
 import { MessageBox } from './MessageBox'
 import { Asks, Request } from './Request'
@@ -24,12 +24,11 @@ const AROUND = 30
  */
 export function Chat(props: ChatProps): JSX.Element {
   const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, takesPictures, actions } = props
-  const { phase, rows, earlier } = conversation
-  const { scroller, content, onScroll, watch, holds, leftAt, toEnd } = useReading({ rows, earlier, place, sends: outbox.sends, onEarlier: actions.onEarlier, onLatest: actions.onLatest })
+  const { phase, rows } = conversation
   const { backend, name } = agent
   const world = useMemo<ChatWorld>(
-    () => ({ agent: { backend, name }, folder, artifacts, enters, place, revealing, pictures, actions, holds }),
-    [backend, name, folder, artifacts, enters, place, revealing, pictures, actions, holds]
+    () => ({ agent: { backend, name }, folder, artifacts, enters, place, revealing, pictures, actions }),
+    [backend, name, folder, artifacts, enters, place, revealing, pictures, actions]
   )
   const going = pending(outbox.items, rows)
   // While something asks for the user, its answer is the one main button.
@@ -58,29 +57,18 @@ export function Chat(props: ChatProps): JSX.Element {
         }}
         className={cn('relative flex h-full min-h-0 min-w-0 flex-col text-chat text-fg', dropping && 'outline-2 -outline-offset-2 outline-accent')}
       >
-        {phase === 'ready' || going.length > 0 ? (
-          <div className="relative min-h-0 flex-1">
-            <div
-              ref={scroller}
-              role="region"
-              aria-label="Conversation"
-              tabIndex={0}
-              onScroll={onScroll}
-              // The reading keeps its own place: the browser's anchor would move the list a second time.
-              className="h-full overflow-y-auto px-4 outline-none [overflow-anchor:none]"
-            >
-              <div ref={content} className={cn(COLUMN, 'px-1.5 pt-[22px] pb-6')}>
-                <Earlier earlier={earlier} onAgain={actions.onEarlier} />
-                <Rows rows={rows} at={place.at?.key ?? null} watch={watch} />
-                <Going items={going} live={live && ended === null} />
-                {status !== null && <StatusLine status={status} />}
-              </div>
-            </div>
-            {leftAt !== null && <ToLatest rows={rows} leftAt={leftAt} onPress={toEnd} />}
-          </div>
+        {phase === 'ready' ? (
+          <Talk conversation={conversation} going={going} sends={outbox.sends} live={live && ended === null} status={status} />
         ) : (
-          <div className="min-h-0 flex-1">
-            <Nothing phase={phase} ended={ended !== null} status={status} onTerminal={actions.onTerminal} />
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
+            <div className="min-h-0 flex-1">
+              <Nothing phase={phase} ended={ended !== null} status={status} onTerminal={actions.onTerminal} />
+            </div>
+            {going.length > 0 && (
+              <div className={cn(COLUMN, 'px-1.5 pb-6')}>
+                <Going items={going} live={live && ended === null} />
+              </div>
+            )}
           </div>
         )}
         <div className="shrink-0 px-4 pb-4">
@@ -116,11 +104,56 @@ export function Chat(props: ChatProps): JSX.Element {
   )
 }
 
+interface TalkProps {
+  conversation: ChatProps['conversation']
+  going: readonly Outgoing[]
+  sends: number
+  live: boolean
+  status: ChatProps['status']
+}
+
+/** What was said, from its end or from where the user was. */
+function Talk({ conversation: { rows, earlier }, going, sends, live, status }: TalkProps): JSX.Element {
+  const { place, actions } = useChatWorld()
+  const { scroller, content, onScroll, watch, holds, leftAt, toEnd } = useReading({
+    rows,
+    earlier,
+    place,
+    sends,
+    onEarlier: actions.onEarlier,
+    onLatest: actions.onLatest
+  })
+  return (
+    <HoldContext value={holds}>
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scroller}
+          role="region"
+          aria-label="Conversation"
+          tabIndex={0}
+          onScroll={onScroll}
+          // The reading keeps its own place: the browser's anchor would move the list a second time.
+          className="h-full overflow-y-auto px-4 outline-none [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
+        >
+          <div ref={content} className={cn(COLUMN, 'px-1.5 pt-[22px] pb-6')}>
+            <Earlier earlier={earlier} onAgain={actions.onEarlier} />
+            <Rows rows={rows} at={place.at?.key ?? null} watch={watch} />
+            <Going items={going} live={live} />
+            {status !== null && <StatusLine status={status} />}
+          </div>
+        </div>
+        {leftAt !== null && <ToLatest rows={rows} leftAt={leftAt} onPress={toEnd} />}
+      </div>
+    </HoldContext>
+  )
+}
+
 function Rows({ rows, at, watch }: { rows: readonly Row[]; at: string | null; watch: Parameters<typeof RowSlot>[0]['watch'] }): JSX.Element[] {
   const found = at === null ? -1 : rows.findIndex(({ key }) => key === at)
   const reader = found < 0 ? rows.length - 1 : found
+  const named = namedOnce(rows)
   return rows.map((row, index) => (
-    <RowSlot key={row.key} row={row} gap={gapOver(rows[index - 1], row)} named={isNamed(rows[index - 1], row)} first={Math.abs(index - reader) <= AROUND} watch={watch} />
+    <RowSlot key={row.key} row={row} gap={gapOver(rows[index - 1], row)} named={named.has(row.key)} first={Math.abs(index - reader) <= AROUND} watch={watch} />
   ))
 }
 

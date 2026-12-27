@@ -6,7 +6,7 @@ import type {
   TodoState
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { lastOf } from './outbox'
-import { gapOver, isNamed, type Row, rowsOf, type ToolBlock } from './rows'
+import { gapOver, isNamed, namedOnce, type Row, rowsOf, type ToolBlock } from './rows'
 
 const user = (id: string): ConversationBlock => ({ id, at: 1, kind: 'user', text: id })
 const tool = (id: string, more: Partial<ToolBlock> = {}): ToolBlock => ({
@@ -139,4 +139,10 @@ describe('what stands over a row', () => {
   it('is the agent’s name, once over answers that go straight on', () => {
     expect(over(isNamed)).toEqual([false, false, false, true, false, false])
   })
+})
+
+it('names the agent once a turn, whatever it did between its answers', () => {
+  const says = (id: string): ConversationBlock => ({ id, at: 1, kind: 'assistant', text: id })
+  const rows = rowsOf([says('a'), user('u'), tool('t'), says('b'), edit('e'), says('c'), user('v'), says('d')], [])
+  expect([...namedOnce(rows)]).toEqual(['a', 'b', 'd'])
 })

@@ -163,7 +163,10 @@ export function MessageBox({ draft, pictures, trouble, commands, takesPictures, 
 
 function Commands({ id, commands, at, onChoose }: { id: string; commands: readonly Command[]; at: number; onChoose: (command: Command) => void }): JSX.Element {
   const list = useRef<HTMLUListElement>(null)
-  useEffect(() => list.current?.children[at]?.scrollIntoView({ block: 'nearest' }), [at])
+  useEffect(() => {
+    // Chromium answers a promise, which an effect must not return.
+    void list.current?.children[at]?.scrollIntoView({ block: 'nearest' })
+  }, [at])
   return (
     <ul
       ref={list}

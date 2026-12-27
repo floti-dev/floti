@@ -180,7 +180,10 @@ it('comes back to the row that was read, after the terminal was on show', () => 
 })
 
 it('draws only the rows near what is on show, and the others hold their place', () => {
-  render(<Chat {...chatProps({ conversation: talk(many(0, 300)) })} />)
+  // As it is while the host is asked.
+  const props = chatProps({ conversation: { phase: 'loading', rows: [], earlier: 'none' } })
+  const { rerender } = render(<Chat {...props} />)
+  rerender(<Chat {...props} conversation={talk(many(0, 300))} />)
   settle()
   expect(drawn()).toBeLessThan(20)
   const far = document.querySelector<HTMLElement>('[data-row="b10"]')

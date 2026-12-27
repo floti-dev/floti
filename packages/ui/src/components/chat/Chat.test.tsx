@@ -111,6 +111,8 @@ it('sends with Enter and breaks a line with Shift+Enter, and sends nothing while
 })
 
 it('offers the commands that match, chosen with the keys, and leaves them with Escape', async () => {
+  // As Chromium has it.
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => Promise.resolve() as unknown as void)
   const command = (name: string) => ({ name, aliases: [], description: `Does ${name}`, opensScreen: false })
   const { calls } = show({ commands: [command('compact'), command('review'), command('resume')] })
   await press('Commands and skills')
@@ -123,6 +125,7 @@ it('offers the commands that match, chosen with the keys, and leaves them with E
   await userEvent.clear(box())
   await userEvent.type(box(), '/re{Escape}')
   expect(screen.queryByRole('listbox')).toBeNull()
+  vi.restoreAllMocks()
 })
 
 it('takes pictures from the button, the clipboard and a drop, and takes one out again', async () => {
@@ -188,7 +191,9 @@ it('stops the agent while it works, and says how long it has', async () => {
 it('says why there is no conversation, and how a session ended', async () => {
   const { calls, props, rerender } = show({ conversation: { phase: 'loading', rows: [], earlier: 'none' } })
   screen.getByText('Loading conversation…')
-  rerender(<Written {...props} conversation={{ phase: 'unknown', rows: [], earlier: 'none' }} />)
+  rerender(<Written {...props} conversation={{ phase: 'unknown', rows: [], earlier: 'none' }} outbox={{ ...EMPTY, items: [outgoing('m1', 'Go on')] }} />)
+  screen.getByText('Can’t show this conversation')
+  screen.getByText('Go on')
   await press('Open terminal')
   expect(calls.onTerminal).toHaveBeenCalledTimes(1)
   const onResume = vi.fn()

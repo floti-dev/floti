@@ -47,14 +47,14 @@ export function Request({ prompt, state: { standing, reason }, live, main }: Req
           </Button>
         ) : (
           <>
-            {prompt.answers.includes('deny') && (
-              <Button size="sm" kind="quiet" className="px-2.5 font-medium text-fg" disabled={rests} onClick={() => actions.onAnswer(prompt, 'deny')}>
-                Deny
-              </Button>
-            )}
             {prompt.answers.includes('allowOnce') && (
               <Button size="sm" kind={kind} disabled={rests} onClick={() => actions.onAnswer(prompt, 'allowOnce')}>
                 Allow once
+              </Button>
+            )}
+            {prompt.answers.includes('deny') && (
+              <Button size="sm" kind="quiet" className="px-2.5 font-medium text-fg" disabled={rests} onClick={() => actions.onAnswer(prompt, 'deny')}>
+                Deny
               </Button>
             )}
           </>

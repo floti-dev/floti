@@ -2039,7 +2039,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
 - **One column** no wider than 746, in the middle of its panel, set in
   `text-chat`. What the user says is at the right on `fill`, 85% of it at most,
   with a sheet's corners. An answer has the agent's mark, its name in
-  `text-heading` and the time over it, once for answers that go straight on. No
+  `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.
 - **What the agent did** is one line in `text-secondary` and `fg-muted` behind a
   chevron: "Read 4 files", "Edited Player.tsx and trim.ts". It opens in place, and
@@ -2053,7 +2053,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   something to send, and `fill` while the agent asks, as the answer is then the one
   main action. Commands float over the box. Enter sends and Shift+Enter breaks a line.
 - **A request** stands over the box on `fill-faint`: who wants to do what, the
-  command or the diff, then Deny and Allow once. One that is higher than its room
+  command or the diff, then Allow once and Deny. One that is higher than its room
   has a down mark until its end is in sight.
 - **Reading.** At its end it follows what comes. Anywhere else the first row on
   show stays where it is, whatever comes in or opens, and Jump to latest floats at
