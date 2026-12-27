@@ -12,6 +12,15 @@ const BACK = 1.5
 /** How far past the view rows are drawn, in its heights. */
 const BEYOND = '150% 0px'
 
+/** What in a row the reader is at, as it stood: a paragraph, some code, a line of a table. */
+interface ReadLine {
+  readonly element: Element
+  readonly top: number
+  readonly height: number
+}
+/** What a reader's place is kept by when the text takes another width. */
+const LINES = 'p, pre, tr'
+
 interface Slot {
   readonly element: HTMLElement
   readonly show: (drawn: boolean) => void
@@ -51,6 +60,9 @@ export function useReading({ rows, earlier, place, sends, onEarlier, onLatest }:
   const last = useRef(0)
   /** Something the user pressed is changing its height. */
   const pressed = useRef(false)
+  /** How wide the words were, and what the reader was at then. */
+  const width = useRef(0)
+  const reading = useRef<ReadLine | null>(null)
   const [leftAt, setLeftAt] = useState<string | null>(null)
   const now = useRef({ rows, earlier, onEarlier })
   useLayoutEffect(() => {
@@ -76,6 +88,26 @@ export function useReading({ rows, earlier, place, sends, onEarlier, onLatest }:
       const slot = key === undefined ? undefined : slots.current.get(key)
       return key === undefined || slot === undefined ? null : { key, top: topOf(list, slot.element) }
     }
+    /** The innermost thing the reader is at in the row of their place. */
+    const lineAt = (list: HTMLElement): ReadLine | null => {
+      const row = place.at === null ? undefined : slots.current.get(place.at.key)?.element
+      let element: Element | undefined = row
+      while (element !== undefined && !element.matches(LINES)) {
+        element = [...element.children].find((child) => {
+          const { height } = child.getBoundingClientRect()
+          return height > 0 && topOf(list, child) + height > 0
+        })
+      }
+      return element === undefined ? null : { element, top: topOf(list, element), height: element.getBoundingClientRect().height }
+    }
+    /** How far the list is to move for the reader's line to stand where it did, as far through it as they were, in text that took another width. */
+    const strayed = (list: HTMLElement): number | null => {
+      const was = reading.current
+      const row = place.at === null ? undefined : slots.current.get(place.at.key)?.element
+      if (was === null || row === undefined || !row.contains(was.element) || (content.current?.clientWidth ?? 0) === width.current) return null
+      const { height } = was.element.getBoundingClientRect()
+      return topOf(list, was.element) - (was.top < 0 ? (was.top * height) / was.height : was.top)
+    }
     const look = (list: HTMLElement): void => {
       const far = place.at !== null && left(list) > FAR
       setLeftAt((at) => (far ? (at ?? now.current.rows.at(-1)?.key ?? '') : null))
@@ -89,11 +121,17 @@ export function useReading({ rows, earlier, place, sends, onEarlier, onLatest }:
       // What was read is not here any more: a new conversation, or only its end is drawn.
       if (place.at !== null && slot === undefined && now.current.rows.length > 0) place.readAt(null)
       if (place.at === null) list.scrollTop = list.scrollHeight
-      else if (slot !== undefined) list.scrollTop += topOf(list, slot.element) - place.at.top
+      else if (slot !== undefined) {
+        const by = strayed(list)
+        list.scrollTop += by ?? topOf(list, slot.element) - place.at.top
+        if (by !== null) place.readAt({ key: place.at.key, top: topOf(list, slot.element) })
+      }
       if (pressed.current) {
         pressed.current = false
         if (left(list) < NEAR) place.readAt(null)
       }
+      width.current = content.current?.clientWidth ?? 0
+      reading.current = lineAt(list)
       last.current = list.scrollTop
       look(list)
     }
@@ -104,6 +142,7 @@ export function useReading({ rows, earlier, place, sends, onEarlier, onLatest }:
       last.current = list.scrollTop
       const atEnd = left(list) < (up ? 1 : NEAR)
       place.readAt(atEnd ? null : (firstShown(list) ?? place.at))
+      reading.current = lineAt(list)
       look(list)
     }
     const holds = (element: Element): void => {

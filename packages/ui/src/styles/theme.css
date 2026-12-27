@@ -4,6 +4,7 @@
  * styles HTML that arrives as a string from the main process, so none of it
  * can be expressed as a utility on a call site - there is no call site. */
 @import './markdown.css';
+@import './chat.css';
 
 /* The editors. Separated for a different reason: none of it can be a utility
  * either, because the claim these rules make is that four boxes are laying
