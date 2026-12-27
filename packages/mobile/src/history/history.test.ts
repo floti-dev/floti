@@ -271,7 +271,8 @@ test('sessions stand under their day, with the year for another year’s', () =>
 test('a found line is cut to shortly before its word, with every word found apart', () => {
   const said = (line: string, typed: string) => piecesOf(line, typed).map(({ text, found }) => (found ? `[${text}]` : text)).join('')
   expect(said('After a timeout we send a fresh key.', 'timeout')).toBe('After a [timeout] we send a fresh key.')
-  expect(said('One line\nand then we wait for the Timeout to end', 'timeout end')).toBe('…we wait for the [Timeout] to [end]')
+  expect(said('Use cached tiles after a network timeout.', 'timeout')).toBe('Use cached tiles after a network [timeout].')
+  expect(said('One line\nand another, and then we wait for the Timeout to end', 'timeout end')).toBe('…another, and then we wait for the [Timeout] to [end]')
   // A word is found by its start, and inside another only when there is no such place.
   expect(said('a retimeout and a timeouts', 'timeout')).toBe('a retimeout and a [timeout]s')
   expect(said('a retimeout', 'timeout')).toBe('a re[timeout]')

@@ -82,7 +82,7 @@ export interface Piece {
 }
 
 /** How much of a line is kept before the word it was found by: a row shows one line. */
-const LEAD = 20
+const LEAD = 34
 
 /** A line of a conversation on one line, from shortly before the first of the words `typed`, with each of them apart. */
 export function piecesOf(line: string, typed: string): readonly Piece[] {
@@ -112,6 +112,6 @@ export function piecesOf(line: string, typed: string): readonly Piece[] {
 /** Where a line that is cut before `index` begins: at a word, `LEAD` before it at most. */
 function startOf(text: string, index: number): number {
   if (index <= LEAD) return 0
-  const space = text.indexOf(' ', index - LEAD)
+  const space = text.indexOf(' ', index - LEAD - 1)
   return space >= 0 && space < index ? space + 1 : index
 }
