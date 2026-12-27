@@ -4,6 +4,7 @@ import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@
 import { useEffect, useMemo } from 'react'
 import { Linking } from 'react-native'
 import { ArtifactScreen } from '../artifacts/ArtifactScreen'
+import { ArtifactShareSheet } from '../artifacts/ArtifactShareSheet'
 import { ArtifactOrderSheet, ArtifactVersionsSheet } from '../artifacts/ArtifactSheets'
 import { ArtifactsScreen } from '../artifacts/ArtifactsScreen'
 import { HistoryScreen } from '../history/HistoryScreen'
@@ -99,6 +100,7 @@ export function Navigation() {
         <Stack.Screen name="Terminal" component={TerminalScreen} />
         <Stack.Screen name="Artifact" component={ArtifactScreen} />
         <Stack.Screen name="ArtifactVersions" component={ArtifactVersionsSheet} options={sheet} />
+        <Stack.Screen name="ArtifactShare" component={ArtifactShareSheet} options={sheet} />
         <Stack.Screen name="ArtifactOrder" component={ArtifactOrderSheet} options={sheet} />
         <Stack.Screen name="Plugin" component={PluginScreen} getId={({ params }) => pageKey(params)} />
         <Stack.Screen name="PluginMenu" component={PluginMenuSheet} options={sheet} />

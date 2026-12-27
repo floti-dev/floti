@@ -44,6 +44,8 @@ export interface SidebarFacts {
   shownOf: (id: string) => SidebarSession['shown']
   requestOf: (host: string, session: number, prompt: SessionPrompt) => CapsuleRequest | null
   noticeOf: (host: string, session: number) => SidebarNotice | undefined
+  /** The public artifacts a session made, by their titles. */
+  publicOf: (host: string, session: SessionRecord) => readonly string[]
 }
 
 /** What a session and those it started ask, the session itself first. */
@@ -64,6 +66,12 @@ function asksOf(host: string, family: FamilyRow<SessionRecord>, facts: SidebarFa
   return asks
 }
 
+/** The public artifacts of a session and those it started, which have no row of their own. */
+const publicIn = (host: string, { session, children }: FamilyRow<SessionRecord>, facts: SidebarFacts): string[] => [
+  ...facts.publicOf(host, session),
+  ...children.flatMap((child) => publicIn(host, child, facts))
+]
+
 function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<SessionRecord>, facts: SidebarFacts): SidebarSession {
   const { session, parentName } = family
   const { state, since, progress } = facts.nowOf(host, session)
@@ -79,6 +87,7 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
   const role = startedAsAgent(session)
   const notice = facts.noticeOf(host, session.id)
   const status = facts.statusOf(host, session)
+  const open = publicIn(host, family, facts)
   return {
     host,
     id,
@@ -89,7 +98,8 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
     backend: isCommand || isPlain ? null : (session.backend ?? null),
     state,
     note: waited === undefined ? note : `${note} ${waited}`,
-    hint: status === null ? session.cwd : `${session.cwd}\n${status}`,
+    hint: [session.cwd, status, open.length === 0 ? null : `Public: ${open.join(', ')}`].filter((line) => line !== null).join('\n'),
+    ...(open.length > 0 && { isPublic: true }),
     ...(role === undefined ? {} : { role }),
     ...(parentName === null ? {} : { parent: parentName }),
     outside: false,

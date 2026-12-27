@@ -64,7 +64,7 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
 export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   const { subject, focused, alone = false, actions, onKeep, beside, onZoom, zoomed = false, onFloat, floating = false } = props
   const { menu: own, onRename, onClose, onMove, carries, onDragging } = props
-  const { name, icon, state, owner, facts } = subject
+  const { name, icon, state, owner, facts, isPublic = false } = subject
   const { drag, ghost } = usePanelDrag(subject, carries, onDragging)
   const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
   const [isRenaming, setIsRenaming] = useState(false)
@@ -151,10 +151,15 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
                 {name}
               </h2>
             )}
-            {(line !== '' || state !== undefined) && (
-              <p title={line} className="flex min-w-0 items-center gap-1.5 text-secondary">
+            {(line !== '' || state !== undefined || isPublic) && (
+              <p title={isPublic ? `Public · ${line}` : line} className="flex min-w-0 items-center gap-1.5 overflow-hidden text-secondary">
                 {state !== undefined && <StateMark state={state} size={11} />}
                 {state !== undefined && spoken === null && <span className="sr-only">{stateWord(state)}</span>}
+                {isPublic && (
+                  <span data-panel-public className="shrink-0 text-warn">
+                    Public
+                  </span>
+                )}
                 <span className="truncate">{line}</span>
               </p>
             )}

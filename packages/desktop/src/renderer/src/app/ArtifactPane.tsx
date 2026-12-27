@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from 'react'
+import { useEffect, useState, type JSX } from 'react'
 import { paneId, type ArtifactVersion, type KeptArtifact } from '@floti/core/types'
 import { artifactFrameUrl, ArtifactView, type ArtifactPage } from '@floti/ui'
 import { artifactPageUrl, sameArtifact } from '../../../shared/artifacts/origin'
@@ -21,11 +21,10 @@ export interface ArtifactPaneProps {
   onPick: (version: number | null) => void
   routeOf: (version: ArtifactVersion | undefined) => AskRoute
   onAsk: (artifact: KeptArtifact, version: number, route: AskRoute, text: string, leave: () => void) => Promise<string | null>
-  share?: ReactNode | undefined
 }
 
 /** An artifact read from the host that keeps it, wherever the window shows it. */
-export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPick, routeOf, onAsk, share }: ArtifactPaneProps): JSX.Element {
+export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPick, routeOf, onAsk }: ArtifactPaneProps): JSX.Element {
   const [versions, setVersions] = useState<readonly ArtifactVersion[] | null>(null)
   const [read, setRead] = useState<{ of: string; page: ArtifactPage } | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -120,7 +119,6 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
             (error: unknown) => readable(error)
           )
       }
-      share={share}
     />
   )
 }

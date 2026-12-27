@@ -5,6 +5,8 @@
 //! that is given none here finds none.
 
 use std::ffi::OsString;
+use std::io::{Read as _, Write as _};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,13 +16,14 @@ use floti_host::server::{HostConfig, HostRun, TailscaleAt, TailscaleProgram};
 use floti_host::testkit::{FakeAgent, RunningHost, TestClient, TestDirs, eventually};
 use floti_protocol::Message;
 use floti_protocol::channel::from_payload;
+use floti_protocol::channels::artifacts::{ArtifactShareRequest, ArtifactsShare};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, SessionClose, SessionStart, StartSessionRequest,
 };
 use floti_protocol::channels::shares::{
-    SharePhase, ShareSource, SharesAsk, SharesAskRequest, SharesState,
+    ArtifactShareLink, SharePhase, ShareSource, SharesAsk, SharesAskRequest, SharesState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use serde_json::{Value, json};
@@ -351,4 +354,124 @@ async fn a_public_link_is_a_command_of_its_own_and_where_none_may_be_made_the_pa
         (listed(&dirs) == json!({})).then_some(())
     })
     .await;
+}
+
+/// The address and what is behind it of each link of `artifact`, the
+/// tailnet's first, once both are up.
+async fn links_of(client: &mut TestClient, stream: u64, artifact: &str) -> [String; 2] {
+    let up = |link: &Option<ArtifactShareLink>| link.as_ref().and_then(|link| link.address.clone());
+    let state = client
+        .state_on(
+            stream,
+            "shares:state",
+            "both links to be up",
+            |state: &SharesState| {
+                (state.artifacts.iter())
+                    .any(|share| up(&share.tailnet).is_some() && up(&share.public).is_some())
+            },
+        )
+        .await;
+    let share = state
+        .artifacts
+        .into_iter()
+        .find(|share| share.artifact == artifact)
+        .expect("the artifact is shared");
+    [up(&share.tailnet).unwrap(), up(&share.public).unwrap()]
+}
+
+/// The status and body of `address`, asked for where the fake would lead its
+/// visitor: the listener shared at that address's port.
+fn open(dirs: &TestDirs, address: &str) -> (u16, String) {
+    let below = address.strip_prefix("https://").unwrap();
+    let (host, path) = below.split_once('/').unwrap();
+    let port = host.split_once(':').map_or("443", |(_, port)| port);
+    let listed = listed(dirs);
+    let target = listed["Foreground"]
+        .as_object()
+        .into_iter()
+        .flat_map(|running| running.values())
+        .find_map(|share| share["Web"][format!("{NAME}:{port}")]["Handlers"]["/"]["Proxy"].as_str())
+        .expect("something is shared there");
+    let mut stream = TcpStream::connect(target.strip_prefix("http://").unwrap()).unwrap();
+    write!(
+        stream,
+        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let status = answer.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, answer)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_artifacts_links_open_it_and_are_the_same_after_a_restart_until_they_are_stopped() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let artifact = super::artifacts::kept_before(&dirs, b"big");
+    stands(&dirs, &json!({}));
+    let share = |share, public| ArtifactShareRequest {
+        artifact: artifact.clone(),
+        share,
+        public,
+    };
+    let started = config(&dirs, &agent);
+    let endpoint = started.endpoint.clone();
+    let host = RunningHost::start(started);
+    let mut client = TestClient::connect(&endpoint, &[]).await;
+    let refused = client
+        .request::<ArtifactsShare>(&share(true, None))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.message, "Sharing web pages is off.");
+    share_pages(&mut client, true).await;
+    for public in [None, Some(true)] {
+        client
+            .request::<ArtifactsShare>(&share(true, public))
+            .await
+            .unwrap();
+    }
+    let links = links_of(&mut client, SHARES, &artifact).await;
+    for link in &links {
+        let (status, page) = open(&dirs, link);
+        assert!(
+            status == 200 && page.contains("<title>Page</title>"),
+            "{page}"
+        );
+    }
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+
+    let again = config(&dirs, &agent);
+    let endpoint = again.endpoint.clone();
+    let host = RunningHost::start(again);
+    let mut client = TestClient::connect(&endpoint, &[]).await;
+    assert_eq!(links_of(&mut client, SHARES, &artifact).await, links);
+    let [tailnet, public] = links;
+    assert_eq!(open(&dirs, &tailnet).0, 200);
+    // Each opens only what is shared for it.
+    let id = |link: &str| {
+        link.trim_end_matches('/')
+            .rsplit_once('/')
+            .unwrap()
+            .1
+            .to_owned()
+    };
+    assert_eq!(
+        open(&dirs, &tailnet.replace(&id(&tailnet), &id(&public))).0,
+        404
+    );
+    client
+        .request::<ArtifactsShare>(&share(false, Some(true)))
+        .await
+        .unwrap();
+    assert_eq!(listed(&dirs)["Foreground"].as_object().unwrap().len(), 1);
+    assert_eq!(open(&dirs, &tailnet).0, 200);
+    client
+        .request::<ArtifactsShare>(&share(false, None))
+        .await
+        .unwrap();
+    assert_eq!(listed(&dirs)["Foreground"], Value::Null);
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
 }

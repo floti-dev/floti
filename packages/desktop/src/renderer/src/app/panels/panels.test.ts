@@ -76,6 +76,7 @@ describe('what a panel’s header says', () => {
     projectAt: (_, path) => (path === '/work' ? { name: 'floti', kind: 'repo' } : undefined),
     terminalOf: () => undefined,
     artifactOf: () => ({ title: 'Costs' }),
+    isPublic: ({ artifact }) => artifact === 'open',
     pluginOf: (_, id) => (id === 'notes' ? { name: 'Notes', icon: null, tabs: { board: { title: 'Board' } } } : undefined),
     pageOf: (page) => ({
       title: '',
@@ -102,6 +103,11 @@ describe('what a panel’s header says', () => {
     [{ kind: 'plugin', plugin: 'notes', tab: 'board', params: {}, title: null }, ['Board', 'Clip editor', 'Notes']]
   ])('names a panel and whose it is: %o', (ref, expected) => {
     expect(said(ref)).toEqual(expected)
+  })
+
+  it('says that an artifact is public, and nothing of one that is not', () => {
+    const isPublic = (artifact: string) => panelSubject({ kind: 'artifact', artifact }, null, facts)?.isPublic
+    expect([isPublic('open'), isPublic('x')]).toEqual([true, undefined])
   })
 
   it('says what tells two of one name apart', () => {

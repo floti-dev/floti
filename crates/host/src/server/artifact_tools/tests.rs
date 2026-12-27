@@ -52,6 +52,7 @@ impl ArtifactWorld for OneSession {
 struct Fixture {
     /// Before the folder its database is in, so that it is let go of first.
     tools: ArtifactTools,
+    book: Arc<ArtifactBook>,
     folder: PathBuf,
     _dirs: TestDirs,
 }
@@ -70,6 +71,7 @@ fn ruled(writes: bool, rules: Option<&str>) -> Fixture {
     let roots = KnownRoots::new(Arc::clone(&store), move || vec![known.clone()]);
     let book =
         ArtifactBook::open(&dirs.data, store, Reach::new(Arc::new(roots), Vec::new)).unwrap();
+    let book = Arc::new(book);
     let tools = ArtifactTools::new(Arc::new(DesktopRelay::new(
         &Arc::new(Events::new()),
         Arc::new(Mutex::new(Default::default())),
@@ -78,7 +80,7 @@ fn ruled(writes: bool, rules: Option<&str>) -> Fixture {
     tools.switch(true, true);
     tools.answer_from(Arc::new(OneSession {
         folder: folder.clone(),
-        book: Arc::new(book),
+        book: Arc::clone(&book),
         writes,
         rules: rules.map(|text| {
             let (working, home) = (folder.to_str().unwrap(), dirs.home.to_str().unwrap());
@@ -92,6 +94,7 @@ fn ruled(writes: bool, rules: Option<&str>) -> Fixture {
     }));
     Fixture {
         tools,
+        book,
         folder,
         _dirs: dirs,
     }
@@ -427,4 +430,22 @@ fn a_copy_is_written_in_every_mode_but_the_ones_that_forbid_it_as_the_agent_runs
         || None,
         path
     ));
+}
+
+#[tokio::test]
+async fn a_version_of_a_public_artifact_is_said_to_be_seen_by_everybody() {
+    use crate::server::features::Audience;
+    use floti_protocol::channels::shares::ShareAsker;
+
+    let fixture = fixture(true);
+    fixture.write("page.html", "<title>P</title>one");
+    let answer = fixture.publish(json!({ "path": "page.html" })).await;
+    let id = id_of(&answer.unwrap());
+    let next = json!({ "path": "page.html", "id": id });
+    let user = ShareAsker::User;
+    for (reach, says) in [(Audience::Tailnet, false), (Audience::Public, true)] {
+        fixture.book.link(&id, reach, 443, user).unwrap();
+        let answer = fixture.publish(next.clone()).await.unwrap();
+        assert_eq!(answer.contains("public link"), says, "{answer}");
+    }
 }

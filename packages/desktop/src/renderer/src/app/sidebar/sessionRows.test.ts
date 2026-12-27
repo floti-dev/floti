@@ -37,7 +37,8 @@ const facts = (states: Record<number, Partial<SessionNow>> = {}): SidebarFacts =
   subjectOf: () => null,
   shownOf: () => null,
   requestOf: () => REQUEST,
-  noticeOf: () => undefined
+  noticeOf: () => undefined,
+  publicOf: () => []
 })
 
 const names = (hosts: HostSessions[], states?: Record<number, Partial<SessionNow>>): string[] =>
@@ -55,6 +56,15 @@ it('has a child under its parent only while it asks', () => {
   const rows = (states: Record<number, Partial<SessionNow>>) => sidebarSessions([host(sessions)], facts(states))
   expect(rows({ 2: { state: 'busy' } })).toMatchObject([{ name: 's1', asks: [] }])
   expect(rows({ 3: { state: 'waiting', prompt: PROMPT } })).toMatchObject([{ name: 's1', asks: [{ id: 'session:3', child: 's3', request: REQUEST }] }])
+})
+
+it('says that an artifact of a session, or of a child of it, is public', () => {
+  const sessions = [record(1), record(2, { parentId: 1 }), record(3)]
+  const rows = sidebarSessions([host(sessions)], { ...facts(), publicOf: (_, { id }) => (id === 2 ? ['Costs'] : []) })
+  expect(rows.map(({ name, isPublic, hint }) => [name, isPublic, hint])).toEqual([
+    ['s3', undefined, 'C:\\work\\cove-web'],
+    ['s1', true, 'C:\\work\\cove-web\nPublic: Costs']
+  ])
 })
 
 it('offers no answer where the host does not say what is asked', () => {

@@ -4,7 +4,9 @@ The host serves its sessions' agent tools as MCP over HTTP
 (`crates/host/src/agent_tools`): `floti-browser` at `/mcp`, `floti-desktop` at
 `/mcp/desktop`, `floti-sessions` at `/mcp/sessions`, `floti-artifacts` at
 `/mcp/artifacts`, `floti-agents` at `/mcp/agents` and each plugin's tools at `/mcp/plugin/<id>`, on one port. It is the one inbound listener the host has
-besides its local socket and the relay socket beside it. Main binds no
+besides its local socket, the relay socket beside it and, while an artifact is
+shared, the ones that serve what is
+([ARCHITECTURE.md](ARCHITECTURE.md#sharing-an-artifact)). Main binds no
 listener for them, mints no token and writes no `--mcp-config`, and never
 serves `floti-agents`: only the host does.
 
@@ -319,15 +321,21 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`mcp__floti-sessions__notify_user`, `Bash(floti session notify:*)`).
   [ARCHITECTURE.md](ARCHITECTURE.md#notifications-sent-to-a-phone) says what
   becomes of it.
-- `share_link` (`floti session share [--public] <port>`) makes a link to a server the
-  caller's session tree runs, or answers the one there is, and `share_stop`
-  (`floti session unshare <port>`) ends it. The tree is the session at the top
+- `share_link` (`floti session share [--public] <port>|--artifact <id>`) makes a
+  link to a server the caller's session tree runs or to an artifact, or answers the
+  one there is, and `share_stop` (`floti session unshare <port>|--artifact <id>`)
+  ends it. The tree is the session at the top
   and every one under it; a port of any other session is refused as one nothing
   listens on. A server that is no page is shared too, a debugger's never. With `public` the link opens
   for anyone on the internet: the description says to use it when the user wants
   somebody outside their tailnet to open the page, never otherwise, and to say so
   in the answer. A public link that is not there when the tool answers is
-  called off, so none appears later. `share_stop` ends both links. While
+  called off, so none appears later, and so is one whose call was cancelled or
+  cut off. `share_stop` ends both links. Any session may share any artifact, as
+  every one may change it; its link lasts until it is stopped, and a public one
+  that was there before the ask is not called off. A stop of an artifact says
+  whether it was stopped, was not shared, is not there or could not be stopped,
+  and holds with the setting off too; one of a port does not. While
   the user's **Share web pages** is off both say so and where it is turned on,
   which no tool can do. When there is no link the answer says why and what to
   change. Each is allowed at launch by rules of its own

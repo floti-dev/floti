@@ -81,9 +81,9 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
             <QuietRow name={name} icon={{ kind: 'page', picture }} what={site} said={['web page', site]} onOpen={() => onOpenPage(page)} />
           </li>
         ))}
-        {panels.map(({ panel, name, icon, what }) => (
+        {panels.map(({ panel, name, icon, what, isPublic }) => (
           <li key={`panel:${panel}`} data-panel-capsule={panel}>
-            <QuietRow name={name} icon={icon} what={what} said={[what]} onOpen={() => onOpenPanel?.(panel)} />
+            <QuietRow name={name} icon={icon} what={what} said={isPublic === true ? [what, 'public'] : [what]} isPublic={isPublic} onOpen={() => onOpenPanel?.(panel)} />
           </li>
         ))}
         {finished.length > 0 && (
@@ -115,11 +115,12 @@ interface QuietRowProps {
   what: string
   /** The same for its accessible name. */
   said: readonly string[]
+  isPublic?: boolean | undefined
   onOpen: () => void
 }
 
 /** One with no state: a web page or a panel. */
-function QuietRow({ name, icon, what, said, onOpen }: QuietRowProps): JSX.Element {
+function QuietRow({ name, icon, what, said, isPublic = false, onOpen }: QuietRowProps): JSX.Element {
   return (
     <button type="button" aria-label={[name, ...said].filter(Boolean).join(', ')} title={what} onClick={onOpen} className={cn(ROW, rowFill())}>
       <span className="grid size-4 shrink-0 place-items-center text-fg-muted">
@@ -127,6 +128,7 @@ function QuietRow({ name, icon, what, said, onOpen }: QuietRowProps): JSX.Elemen
       </span>
       <span className="min-w-0 truncate text-control @[300px]:max-w-[60%]">{name}</span>
       {what !== '' && what !== name && <span className="hidden min-w-0 truncate text-secondary text-fg-muted @[300px]:inline">{what}</span>}
+      {isPublic && <span className="shrink-0 text-secondary text-warn">Public</span>}
       <CaretIcon width={11} height={11} className="ml-auto shrink-0 text-fg-muted" />
     </button>
   )

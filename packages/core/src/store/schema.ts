@@ -1039,6 +1039,28 @@ export const artifactVersions = sqliteTable(
 )
 
 /**
+ * The links artifacts are shared by, at most one for each audience, from when
+ * it is asked for until it is stopped. One stopped is gone: shared again, the
+ * artifact gets another.
+ */
+export const artifactLinks = sqliteTable(
+  'artifact_links',
+  {
+    artifact: text('artifact')
+      .notNull()
+      .references(() => artifacts.id, { onDelete: 'cascade' }),
+    reach: text('reach', { enum: ['tailnet', 'public'] }).notNull(),
+    /** What its address names it by, which nobody can guess. */
+    id: text('id').notNull(),
+    /** The port of its address, which it keeps through a restart. */
+    port: integer('port').notNull(),
+    askedBy: text('asked_by', { enum: ['user', 'agent'] }).notNull(),
+    madeAt: text('made_at').notNull()
+  },
+  (t) => [primaryKey({ columns: [t.artifact, t.reach] }), uniqueIndex('artifact_links_id_idx').on(t.id)]
+)
+
+/**
  * How the panels of each session and group are laid out on this device, one
  * row for each. `desktop.db` alone uses it: what belongs to a session or group
  * is its host's to keep, and where it stands is this device's.

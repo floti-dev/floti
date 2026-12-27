@@ -52,6 +52,8 @@ export interface SidebarSession {
   /** Its computer cannot be reached: this is what it was last heard to be. */
   away: boolean
   shown: 'focused' | 'visible' | null
+  /** It, or a child of it, made an artifact anybody who has its link can open. */
+  isPublic?: boolean | undefined
   asks: readonly SidebarAsk[]
   notice?: SidebarNotice | undefined
   /** What follows the pointer when it is dragged beside a panel, or null when it cannot be. */

@@ -30,7 +30,8 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<ArtifactsFiles>()
         .request::<ArtifactsFile>()
         .request::<ArtifactsPicture>()
-        .request::<ArtifactsDelete>();
+        .request::<ArtifactsDelete>()
+        .request::<ArtifactsShare>();
 }
 
 event_channel! {
@@ -68,6 +69,15 @@ request_channel! {
     /// Deletes an artifact with every version. Fails with a sentence when
     /// there is no such artifact.
     ArtifactsDelete = "artifacts:delete", ArtifactDeleteRequest => ()
+}
+
+request_channel! {
+    /// Shares an artifact by a link, or stops. What is shared is told on
+    /// `shares:state`. A link opens the newest version and stays, through a
+    /// restart of the host too, until it is stopped or the artifact is
+    /// deleted; an artifact shared again gets another. A share is refused
+    /// while `sharePages` is off, a stop never is.
+    ArtifactsShare = "artifacts:share", ArtifactShareRequest => ()
 }
 
 /// The most body bytes one `artifacts:file` answer carries: 4 MiB, as a
@@ -253,4 +263,17 @@ pub struct ArtifactPicture {
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactDeleteRequest {
     pub artifact: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactShareRequest {
+    pub artifact: String,
+    /// Whether to share it, or to stop.
+    pub share: bool,
+    /// Whether the link for anybody on the internet is meant, or the one on
+    /// the tailnet. Absent, a share is on the tailnet and a stop ends both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub public: Option<bool>,
 }

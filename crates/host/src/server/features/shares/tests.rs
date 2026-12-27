@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use floti_protocol::channels::sessions::{SessionPort, SessionResources};
@@ -12,17 +12,19 @@ use floti_protocol::channels::shares::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, broadcast, watch};
 use tokio_rustls::TlsAcceptor;
 
 use super::book::Book;
 use super::page::{self, Answer, Found};
+use super::pages::Pages;
 use super::stopped::Stopped;
 use super::{
-    Ask, Checked, Held, Later, LinkWish, NotShared, PublicPorts, Reach, ShareLink, Sharer, Shares,
-    Shown, Target, Want, link_in, lock,
+    ArtifactAsk, Ask, Checked, Did, Held, Later, LinkWish, NotShared, PublicPorts, Reach,
+    ShareLink, ShareOf, Sharer, Shares, Shown, Target, Want, link_in, lock,
 };
 use crate::platform::process_table::PortRow;
+use crate::server::features::artifacts::{ArtifactLink, Door};
 use crate::server::features::resources::Pass;
 use crate::server::records::ExitNotice;
 use crate::testkit::{TestDirs, tls_config};
@@ -69,6 +71,75 @@ struct World {
     told: Mutex<Vec<SharesState>>,
     /// The command behind each share has ended by itself.
     broken: Arc<AtomicBool>,
+    /// The artifacts' links, kept as a host keeps them.
+    links: Mutex<Vec<ArtifactLink>>,
+    links_moved: watch::Sender<()>,
+    /// No link can be taken away.
+    stuck_links: AtomicBool,
+    /// Links made ever, for the next one's id.
+    made: AtomicU64,
+}
+
+/// Every artifact but `none` is there, and each reach is served at an address
+/// of its own.
+impl Pages for World {
+    fn moved(&self) -> watch::Receiver<()> {
+        self.links_moved.subscribe()
+    }
+
+    fn links(&self) -> Result<Vec<ArtifactLink>, String> {
+        Ok(lock(&self.links).clone())
+    }
+
+    fn has(&self, artifact: &str) -> Result<(), String> {
+        if artifact == "none" {
+            return Err("There is no artifact none.".to_owned());
+        }
+        Ok(())
+    }
+
+    fn link(&self, artifact: &str, reach: Reach, port: u16, by: ShareAsker) -> Result<(), String> {
+        let mut links = lock(&self.links);
+        if !(links.iter()).any(|link| link.artifact == artifact && link.reach == reach) {
+            links.push(ArtifactLink {
+                artifact: artifact.to_owned(),
+                reach,
+                id: format!("k{}", self.made.fetch_add(1, Ordering::SeqCst) + 1),
+                port,
+                by,
+            });
+        }
+        drop(links);
+        self.links_moved.send_replace(());
+        Ok(())
+    }
+
+    fn unlink(&self, artifact: &str, reach: Option<Reach>) -> Result<bool, String> {
+        if self.stuck_links.load(Ordering::SeqCst) {
+            return Err("The link could not be stopped, and still opens.".to_owned());
+        }
+        self.has(artifact)?;
+        let had = lock(&self.links).len();
+        lock(&self.links).retain(|link| {
+            link.artifact != artifact || reach.is_some_and(|reach| link.reach != reach)
+        });
+        self.links_moved.send_replace(());
+        Ok(lock(&self.links).len() < had)
+    }
+
+    fn open(&self, reach: Reach, name: &str) -> std::io::Result<Door> {
+        assert_eq!(name, NAME);
+        Ok(Door::new(door(reach), tokio::spawn(async {})))
+    }
+}
+
+/// Where the artifacts for `reach` are served in this world.
+fn door(reach: Reach) -> SocketAddr {
+    let port = match reach {
+        Reach::Tailnet => 50_001,
+        Reach::Public => 50_002,
+    };
+    ([127, 0, 0, 1], port).into()
 }
 
 struct Share {
@@ -178,6 +249,7 @@ fn book(world: &Arc<World>) -> (Book, Arc<Shown>) {
         ports_of(world),
         answers_of(world),
         Stopped::load(world.dirs.data.join(super::stopped::FILE)),
+        Arc::clone(world) as Arc<dyn Pages>,
         Arc::clone(&shown),
     );
     (book, shown)
@@ -221,6 +293,7 @@ async fn sharing(world: &Arc<World>) -> (Shares, broadcast::Sender<ExitNotice>) 
         answers_of(world),
         Box::new(|_| {}),
         Stopped::load(world.dirs.data.join(super::stopped::FILE)),
+        Arc::clone(world) as Arc<dyn Pages>,
         exited,
     );
     world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
@@ -230,7 +303,9 @@ async fn sharing(world: &Arc<World>) -> (Shares, broadcast::Sender<ExitNotice>) 
 }
 
 async fn share_again(shares: &Shares) {
-    let shared = shares.link(vec![3], 5173, LinkWish::Tailnet).await;
+    let shared = shares
+        .link(vec![3], ShareOf::Port(5173), LinkWish::Tailnet)
+        .await;
     assert_eq!(shared, ShareLink::Known(SharePhase::Shared, at(5173)));
 }
 
@@ -241,14 +316,20 @@ async fn step(book: &mut Book) {
 }
 
 async fn settle(book: &mut Book) {
-    while book.is_busy() {
-        let done = book.next().await;
-        book.apply(done);
+    loop {
+        while book.is_busy() {
+            let done = book.next().await;
+            book.apply(done);
+        }
+        book.keep_pending().await;
+        if !book.is_busy() {
+            return;
+        }
     }
 }
 
 /// An ask, and all that follows from it.
-async fn wish(book: &mut Book, ask: &Ask) -> Result<(), String> {
+async fn wish(book: &mut Book, ask: &Ask) -> Result<Did, String> {
     let asked = book.ask(ask).await;
     settle(book).await;
     asked
@@ -308,6 +389,10 @@ impl World {
             asked: Mutex::default(),
             told: Mutex::default(),
             broken: Arc::default(),
+            links: Mutex::default(),
+            links_moved: watch::Sender::new(()),
+            stuck_links: AtomicBool::default(),
+            made: AtomicU64::default(),
         })
     }
 
@@ -1023,17 +1108,22 @@ async fn a_public_ask_a_stop_or_the_switch_overtook_comes_to_nothing_however_lat
     let (shares, _exits) = sharing(&world).await;
     for goes_off in [false, true] {
         let gate = world.hold_the_next_start();
-        let (became, ()) = tokio::join!(shares.link(vec![3], 5173, LinkWish::Public), async {
-            // Tailscale is still being asked where it may be made.
-            world.waits.notified().await;
-            if goes_off {
-                shares.switch(false);
-                shares.switch(true);
-            } else {
-                shares.link(vec![3], 5173, LinkWish::Stop).await;
+        let (became, ()) = tokio::join!(
+            shares.link(vec![3], ShareOf::Port(5173), LinkWish::Public),
+            async {
+                // Tailscale is still being asked where it may be made.
+                world.waits.notified().await;
+                if goes_off {
+                    shares.switch(false);
+                    shares.switch(true);
+                } else {
+                    shares
+                        .link(vec![3], ShareOf::Port(5173), LinkWish::Stop)
+                        .await;
+                }
+                drop(gate);
             }
-            drop(gate);
-        });
+        );
         let says = if goes_off { "turned off" } else { "stopped" };
         assert!(
             matches!(&became, ShareLink::Refused(why) if why.contains(says)),
@@ -1044,7 +1134,9 @@ async fn a_public_ask_a_stop_or_the_switch_overtook_comes_to_nothing_however_lat
         assert!(lock(&world.public).is_empty());
     }
     // One asked since is made.
-    let public = shares.link(vec![3], 5173, LinkWish::Public).await;
+    let public = shares
+        .link(vec![3], ShareOf::Port(5173), LinkWish::Public)
+        .await;
     let first = Some(format!("https://{NAME}"));
     assert_eq!(public, ShareLink::Known(SharePhase::Shared, first));
     // Off and on again at once ends it too.
@@ -1059,7 +1151,9 @@ async fn an_agent_told_there_is_no_public_link_is_not_given_one_later() {
     let world = World::new();
     let (shares, _exits) = sharing(&world).await;
     world.unlisted.store(true, Ordering::SeqCst);
-    let became = shares.link(vec![3], 5173, LinkWish::Public).await;
+    let became = shares
+        .link(vec![3], ShareOf::Port(5173), LinkWish::Public)
+        .await;
     assert_eq!(became, ShareLink::CalledOff);
     assert_eq!(world.shared().len(), 1, "the one on the tailnet");
     let started = *lock(&world.started);
@@ -1141,6 +1235,440 @@ async fn why_there_is_no_public_link_is_said_and_the_users_own_are_left_alone() 
     assert_eq!(public(&shown)[0].2, at(10000));
 }
 
+// ---------------------------------------------------------------------------
+// The artifacts
+// ---------------------------------------------------------------------------
+
+fn of_artifact(artifact: &str, want: Want) -> ArtifactAsk {
+    ArtifactAsk {
+        begun: 0,
+        artifact: artifact.to_owned(),
+        want,
+    }
+}
+
+fn on_the_tailnet(artifact: &str) -> ArtifactAsk {
+    of_artifact(artifact, Want::Share(ShareAsker::User))
+}
+
+fn publicly(artifact: &str) -> ArtifactAsk {
+    let ports = PublicPorts::Allowed(vec![443, 8443, 10000]);
+    of_artifact(artifact, Want::Publish(ShareAsker::Agent, ports))
+}
+
+/// An ask for an artifact as the feature does it, and all that follows.
+async fn wish_for(book: &mut Book, ask: &ArtifactAsk) -> Result<(), String> {
+    book.call_off(ask).await?;
+    let asked = book.ask_artifact(ask).await;
+    settle(book).await;
+    asked
+}
+
+type Seen = (String, Reach, SharePhase, Option<String>, Option<String>);
+
+/// Each link of an artifact clients see: whose, for whom, how far it is,
+/// where it opens and why not.
+fn links(shown: &Shown) -> Vec<Seen> {
+    let artifacts = lock(&shown.state).artifacts.clone();
+    artifacts
+        .into_iter()
+        .flat_map(|share| {
+            [
+                (Reach::Tailnet, share.tailnet),
+                (Reach::Public, share.public),
+            ]
+            .into_iter()
+            .filter_map(move |(reach, link)| {
+                let link = link?;
+                Some((
+                    share.artifact.clone(),
+                    reach,
+                    link.phase,
+                    link.address,
+                    link.problem,
+                ))
+            })
+        })
+        .collect()
+}
+
+/// A link of `artifact` that is up at `address` below this computer's name.
+fn up(artifact: &str, reach: Reach, address: &str) -> Seen {
+    let address = Some(format!("https://{NAME}{address}"));
+    (
+        artifact.to_owned(),
+        reach,
+        SharePhase::Shared,
+        address,
+        None,
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn artifacts_share_one_link_each_way_which_ends_with_the_last_of_them() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    step(&mut book).await;
+    assert!(world.shared().is_empty() && links(&shown).is_empty());
+    let refused = wish_for(&mut book, &on_the_tailnet("none")).await;
+    assert_eq!(refused.unwrap_err(), "There is no artifact none.");
+    wish_for(&mut book, &on_the_tailnet("a")).await.unwrap();
+    wish_for(&mut book, &on_the_tailnet("b")).await.unwrap();
+    wish_for(&mut book, &publicly("a")).await.unwrap();
+    // Asked for again, it is the same link.
+    wish_for(&mut book, &on_the_tailnet("a")).await.unwrap();
+    let (tailnet, internet) = (Reach::Tailnet, Reach::Public);
+    let served = [
+        (443, door(internet).to_string()),
+        (7440, door(tailnet).to_string()),
+    ];
+    assert_eq!(world.shared(), served);
+    assert_eq!(
+        links(&shown),
+        [
+            up("a", tailnet, ":7440/k1/"),
+            up("a", internet, "/k3/"),
+            up("b", tailnet, ":7440/k2/"),
+        ]
+    );
+    let by = lock(&shown.state).artifacts[0].public.clone().unwrap();
+    assert!(by.asked_by == ShareAsker::Agent && by.settling);
+    // A server beside them is told as before.
+    assert!(lock(&shown.state).shares.is_empty());
+
+    let stop = of_artifact("a", Want::Stop(Some(tailnet)));
+    wish_for(&mut book, &stop).await.unwrap();
+    assert_eq!(world.shared(), served, "b is still there");
+    wish_for(&mut book, &of_artifact("a", Want::Stop(None)))
+        .await
+        .unwrap();
+    assert_eq!(world.shared(), served[1..]);
+    assert_eq!(links(&shown), [up("b", tailnet, ":7440/k2/")]);
+    // One that is deleted is ended by what is said of the links.
+    world.unlink("b", None).unwrap();
+    book.relink().await;
+    settle(&mut book).await;
+    assert!(world.shared().is_empty() && links(&shown).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_comes_back_at_its_address_after_a_restart_and_after_it_ended_by_itself() {
+    let world = World::new();
+    let (tailnet, internet) = (Reach::Tailnet, Reach::Public);
+    let (mut first, _) = book(&world);
+    // The user has the first port for public links.
+    *lock(&world.checked) = Some(ready(&[443]));
+    step(&mut first).await;
+    wish_for(&mut first, &on_the_tailnet("a")).await.unwrap();
+    wish_for(&mut first, &publicly("a")).await.unwrap();
+    wish_for(&mut first, &publicly("b")).await.unwrap();
+    let stop = of_artifact("b", Want::Stop(None));
+    wish_for(&mut first, &stop).await.unwrap();
+    drop(first);
+    assert!(world.shared().is_empty());
+
+    // By now the user's is free, and a session has servers at both ports.
+    *lock(&world.checked) = None;
+    let servers = [(7440, 40, "127.0.0.1"), (8443, 41, "127.0.0.1")];
+    world.serve(vec![session(3, &servers)]);
+    let (mut book, shown) = book(&world);
+    book.relink().await;
+    step(&mut book).await;
+    let same = [
+        up("a", tailnet, ":7440/k1/"),
+        up("a", internet, ":8443/k2/"),
+    ];
+    assert_eq!(links(&shown), same);
+    let beside: Vec<u16> = world.shared().iter().map(|(port, _)| *port).collect();
+    assert_eq!(beside, [7440, 8443, 17440, 18443]);
+    // A server's public link gets another port than theirs.
+    wish(&mut book, &publish(7440)).await.unwrap();
+    assert_eq!(public(&shown).len(), 1);
+
+    world.broken.store(true, Ordering::SeqCst);
+    book.look().await;
+    world.broken.store(false, Ordering::SeqCst);
+    settle(&mut book).await;
+    for _ in 0..3 {
+        step(&mut book).await;
+    }
+    assert_eq!(links(&shown), same);
+    // The server's does not.
+    assert_eq!(public(&shown)[0].1, SharePhase::Failed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_port_that_was_taken_is_said_to_be_and_the_link_comes_back_once_it_is_free() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    step(&mut book).await;
+    wish_for(&mut book, &on_the_tailnet("a")).await.unwrap();
+    *lock(&world.checked) = Some(ready(&[7440]));
+    for _ in 0..17 {
+        step(&mut book).await;
+    }
+    assert!(world.shared().is_empty());
+    let (_, _, phase, address, problem) = links(&shown).remove(0);
+    assert_eq!((phase, address), (SharePhase::Failed, None));
+    assert_eq!(problem.unwrap(), "Port 7440 is in use on this computer.");
+    // Another one asked for joins it.
+    wish_for(&mut book, &on_the_tailnet("b")).await.unwrap();
+    assert_eq!(links(&shown)[1].2, SharePhase::Failed);
+    *lock(&world.checked) = None;
+    for _ in 0..7 {
+        step(&mut book).await;
+    }
+    let tailnet = Reach::Tailnet;
+    let both = [up("a", tailnet, ":7440/k1/"), up("b", tailnet, ":7440/k2/")];
+    assert_eq!(links(&shown), both);
+    // One that comes to nothing is tried again too.
+    lock(&world.refuses).push(NotShared::This("no".into()));
+    wish_for(&mut book, &publicly("a")).await.unwrap();
+    assert_eq!(links(&shown)[1].2, SharePhase::Failed);
+    for _ in 0..17 {
+        step(&mut book).await;
+    }
+    assert_eq!(links(&shown)[1], up("a", Reach::Public, "/k3/"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn where_public_links_are_not_allowed_none_is_kept_and_the_page_that_allows_them_is_told() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    step(&mut book).await;
+    let page = Some("https://login.example.com/f".to_owned());
+    let not_allowed = Want::Publish(ShareAsker::User, PublicPorts::NotAllowed(page.clone()));
+    wish_for(&mut book, &of_artifact("a", not_allowed))
+        .await
+        .unwrap();
+    let told = lock(&shown.state).artifacts[0].public.clone().unwrap();
+    assert_eq!((told.phase, told.allow_at), (SharePhase::Private, page));
+    assert!(told.problem.is_some());
+    assert!(lock(&world.links).is_empty() && world.shared().is_empty());
+    wish_for(&mut book, &publicly("a")).await.unwrap();
+    assert_eq!(links(&shown), [up("a", Reach::Public, "/k1/")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_switch_ends_the_links_and_brings_them_back_but_for_what_was_stopped_meanwhile() {
+    let world = World::new();
+    let (shares, _exits) = sharing(&world).await;
+    let link =
+        |artifact: &str, wish| shares.link(vec![3], ShareOf::Artifact(artifact.to_owned()), wish);
+    let shared = |address: &str| {
+        ShareLink::Known(SharePhase::Shared, Some(format!("https://{NAME}{address}")))
+    };
+    assert_eq!(link("a", LinkWish::Public).await, shared("/k1/"));
+    assert_eq!(link("b", LinkWish::Tailnet).await, shared(":7440/k2/"));
+    shares.switch(false);
+    assert_eq!(link("b", LinkWish::Tailnet).await, ShareLink::Off);
+    assert!(world.shared().is_empty());
+    // Off, clients see what comes back, a stop holds too, and a public ask
+    // leaves nothing behind.
+    once(&shares, |state| !state.on && !state.artifacts.is_empty()).await;
+    let off = lock(&shares.shown.state).clone();
+    let told: Vec<_> = off
+        .artifacts
+        .iter()
+        .map(|share| share.artifact.as_str())
+        .collect();
+    assert_eq!((off.on, told), (false, vec!["a", "b"]));
+    let public = off.artifacts[0].public.as_ref().unwrap();
+    assert_eq!((public.phase, &public.address), (SharePhase::Failed, &None));
+    assert_eq!(link("b", LinkWish::Stop).await, ShareLink::Stopped);
+    assert_eq!(link("c", LinkWish::Public).await, ShareLink::Off);
+    shares.switch(true);
+    share_again(&shares).await;
+    assert_eq!(link("a", LinkWish::Public).await, shared("/k1/"));
+    let kept: Vec<String> = lock(&world.links)
+        .iter()
+        .map(|link| link.artifact.clone())
+        .collect();
+    assert_eq!(kept, ["a"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agents_public_ask_that_comes_to_nothing_leaves_no_link_unless_there_was_one() {
+    let world = World::new();
+    let (shares, _exits) = sharing(&world).await;
+    let ask = |artifact: &str| {
+        shares.link(
+            vec![3],
+            ShareOf::Artifact(artifact.to_owned()),
+            LinkWish::Public,
+        )
+    };
+    world.unlisted.store(true, Ordering::SeqCst);
+    assert_eq!(ask("a").await, ShareLink::CalledOff);
+    assert!(lock(&world.links).is_empty());
+    assert_eq!(world.shared().len(), 1, "the server's");
+    // One the user made before, which is not up now, stays.
+    world
+        .link("b", Reach::Public, 443, ShareAsker::User)
+        .unwrap();
+    let became = ask("b").await;
+    assert!(
+        !matches!(
+            became,
+            ShareLink::Known(SharePhase::Shared, _) | ShareLink::CalledOff
+        ),
+        "{became:?}"
+    );
+    assert_eq!(lock(&world.links).len(), 1);
+}
+
+/// Waits until clients see what `seen` says of them.
+async fn once(shares: &Shares, seen: impl Fn(&SharesState) -> bool) {
+    loop {
+        let moved = shares.shown.moved.notified();
+        tokio::pin!(moved);
+        moved.as_mut().enable();
+        if seen(&lock(&shares.shown.state)) {
+            return;
+        }
+        moved.await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_public_ask_whose_call_ends_before_its_answer_leaves_nothing() {
+    let world = World::new();
+    let (shares, _exits) = sharing(&world).await;
+    world.unlisted.store(true, Ordering::SeqCst);
+    let artifact = |id: &str| ShareOf::Artifact(id.to_owned());
+    for of in [artifact("a"), ShareOf::Port(5173)] {
+        let asked = |state: &SharesState| {
+            state.artifacts.iter().any(|share| share.public.is_some())
+                || state.shares.iter().any(|share| share.public.is_some())
+        };
+        // The call is dropped while its link is on its way, as a cancelled
+        // one is.
+        tokio::select! {
+            became = shares.link(vec![3], of.clone(), LinkWish::Public) => panic!("{became:?}"),
+            () = once(&shares, asked) => {}
+        }
+        assert!(
+            lock(&world.links).is_empty(),
+            "nothing is kept before it is up"
+        );
+        once(&shares, |state| !asked(state)).await;
+        // Behind the end of it.
+        share_again(&shares).await;
+        assert_eq!(world.shared().len(), 1, "the one on the tailnet");
+    }
+    world.unlisted.store(false, Ordering::SeqCst);
+
+    let ask = || shares.link(vec![3], artifact("b"), LinkWish::Public);
+    let became = ask().await;
+    assert!(
+        matches!(became, ShareLink::Known(SharePhase::Shared, Some(_))),
+        "{became:?}"
+    );
+    assert_eq!(lock(&world.links).len(), 1);
+    // Up and answered, it stays past any later call.
+    assert_eq!(ask().await, became);
+    assert_eq!(lock(&world.links).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_public_ask_the_host_stops_during_is_never_kept() {
+    let world = World::new();
+    let (shares, exits) = sharing(&world).await;
+    world.unlisted.store(true, Ordering::SeqCst);
+    let of = ShareOf::Artifact("a".to_owned());
+    tokio::select! {
+        became = shares.link(vec![3], of, LinkWish::Public) => panic!("{became:?}"),
+        () = once(&shares, |state| !state.artifacts.is_empty()) => {}
+    }
+    drop(exits);
+    let keeping = lock(&shares.keeping).take().unwrap();
+    keeping.await.unwrap();
+    assert!(lock(&world.links).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_user_keeps_a_public_link_an_agents_ask_began() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    step(&mut book).await;
+    let ports = PublicPorts::Allowed(vec![443]);
+    let by = |begun, by| ArtifactAsk {
+        begun,
+        ..of_artifact("a", Want::Publish(by, ports.clone()))
+    };
+    let take_back = of_artifact("a", Want::Withdraw(1));
+    // Asked by the user while the agent's is on its way.
+    book.ask_artifact(&by(1, ShareAsker::Agent)).await.unwrap();
+    wish_for(&mut book, &by(2, ShareAsker::User)).await.unwrap();
+    assert_eq!(book.call_off(&take_back).await, Ok(Did::Nothing));
+    // Or once the agent's is there.
+    wish_for(&mut book, &of_artifact("a", Want::Stop(None)))
+        .await
+        .unwrap();
+    wish_for(&mut book, &by(1, ShareAsker::Agent))
+        .await
+        .unwrap();
+    wish_for(&mut book, &by(2, ShareAsker::User)).await.unwrap();
+    assert_eq!(book.call_off(&take_back).await, Ok(Did::Nothing));
+    assert_eq!(links(&shown), [up("a", Reach::Public, "/k2/")]);
+    wish_for(&mut book, &of_artifact("a", Want::Stop(None)))
+        .await
+        .unwrap();
+    // Two agents': it goes once both are taken back, also one that is up.
+    book.ask_artifact(&by(3, ShareAsker::Agent)).await.unwrap();
+    book.ask_artifact(&by(1, ShareAsker::Agent)).await.unwrap();
+    let other = of_artifact("a", Want::Withdraw(3));
+    wish_for(&mut book, &other).await.unwrap();
+    assert_eq!(links(&shown), [up("a", Reach::Public, "/k3/")]);
+    wish_for(&mut book, &take_back).await.unwrap();
+    assert!(links(&shown).is_empty() && lock(&world.links).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_of_an_artifact_says_what_it_came_to_whatever_can_be_shared_now() {
+    let world = World::new();
+    let (shares, _exits) = sharing(&world).await;
+    let stop = |artifact: &str| {
+        shares.link(
+            vec![3],
+            ShareOf::Artifact(artifact.to_owned()),
+            LinkWish::Stop,
+        )
+    };
+    let share = |artifact: &str| {
+        shares.link(
+            vec![3],
+            ShareOf::Artifact(artifact.to_owned()),
+            LinkWish::Tailnet,
+        )
+    };
+    let none = ShareLink::Refused("There is no artifact none.".to_owned());
+    for artifact in ["a", "b", "c"] {
+        share(artifact).await;
+    }
+    assert_eq!(stop("a").await, ShareLink::Stopped);
+    assert_eq!(stop("a").await, ShareLink::NotShared);
+    assert_eq!(stop("none").await, none);
+    world.stuck_links.store(true, Ordering::SeqCst);
+    let stuck = stop("b").await;
+    assert!(
+        matches!(&stuck, ShareLink::Refused(why) if why.contains("still opens")),
+        "{stuck:?}"
+    );
+    world.stuck_links.store(false, Ordering::SeqCst);
+
+    // Tailscale is gone: the link is ended here all the same.
+    *lock(&world.checked) = Some(Checked::Cannot("Tailscale is not running.".to_owned()));
+    world.broken.store(true, Ordering::SeqCst);
+    once(&shares, |state| state.problem.is_some()).await;
+    assert_eq!(stop("b").await, ShareLink::Stopped);
+    assert_eq!(stop("none").await, none);
+    shares.switch(false);
+    assert_eq!(stop("c").await, ShareLink::Stopped);
+    assert_eq!(stop("c").await, ShareLink::NotShared);
+    assert!(lock(&world.links).is_empty());
+}
+
 #[test]
 fn an_agent_is_told_of_a_port_only_in_the_sessions_it_may_ask_about() {
     let share =
@@ -1159,6 +1687,7 @@ fn an_agent_is_told_of_a_port_only_in_the_sessions_it_may_ask_about() {
             share(3, 5173, SharePhase::Shared, Some("https://a:5173")),
             share(4, 9229, SharePhase::Private, None),
         ],
+        artifacts: Vec::new(),
     };
     assert_eq!(
         link_in(&state, &[2, 3], 5173, Reach::Tailnet),

@@ -104,12 +104,12 @@ function DraggedRow({ subject, onDragging, ...row }: Omit<RowProps, 'drag'> & { 
 }
 
 function Row({ session, onOpen, drag }: RowProps): JSX.Element {
-  const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown } = session
+  const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown, isPublic = false } = session
   const needsYou = state === 'waiting' || session.asks.length > 0
   const place = [parent === undefined ? null : `from ${parent}`, project, computer].filter(Boolean).join(' · ')
   const word = needsYou ? 'needs you' : note
   const spoken = needsYou ? 'needs you' : note !== '' ? note : state === null ? 'state unknown' : SESSION_STATE_LABEL[state]
-  const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, place, backend === null ? null : agentCliName(backend)]
+  const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, isPublic ? 'has a public artifact' : null, place, backend === null ? null : agentCliName(backend)]
   return (
     <button
       type="button"
@@ -137,6 +137,7 @@ function Row({ session, onOpen, drag }: RowProps): JSX.Element {
       <span className={cn('min-w-0 shrink truncate', outside ? 'text-fg-muted' : 'text-fg')}>{name}</span>
       {role !== undefined && <AgentTag name={role} className="max-w-[72px]" />}
       <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-fg-subtle">{place}</span>
+      {isPublic && <span className="shrink-0 text-meta text-warn">Public</span>}
       {word !== '' && (
         <span
           className={cn(

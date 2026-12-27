@@ -2,6 +2,7 @@ import { createContext, type ReactNode, use } from 'react'
 import { useStore } from '../hosts'
 import { Cell } from '../runtime/store'
 import type { HostId } from '../runtime/types'
+import type { SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { ArtifactList, Artifacts, HostArtifacts } from './artifacts'
 
 const ArtifactsContext = createContext<Artifacts | null>(null)
@@ -32,5 +33,10 @@ export function useHostArtifacts(id: HostId): HostArtifacts | null {
 }
 
 const NO_LIST = new Cell<ArtifactList>({ artifacts: null, current: false, tooOld: false })
+
+const NO_SHARES = new Cell<SharesState | null>(null)
+
+/** What an artifact's host shares. */
+export const useArtifactShares = (of: HostArtifacts | null): SharesState | null => useStore(of?.shares ?? NO_SHARES)
 
 export const useArtifactList = (of: HostArtifacts | null): ArtifactList => useStore(of?.list ?? NO_LIST)

@@ -88,7 +88,12 @@ export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRe
           label="More panels"
           at={menu.at}
           anchorRef={asideRef}
-          entries={aside.entries.map(({ panel, name }) => ({ kind: 'item', id: panel, label: name }))}
+          entries={aside.entries.map(({ panel, name, isPublic }) => ({
+            kind: 'item',
+            id: panel,
+            label: name,
+            ...(isPublic === true && { hint: 'Public', hintTone: 'warn', hintSans: true })
+          }))}
           onSelect={aside.onOpen}
           onDismiss={() => setMenu(null)}
         />

@@ -483,7 +483,8 @@ select:focus-visible {
  * whole popup that followed marked nothing the row did not. Set here rather
  * than with the utility on the menu, because this sheet's `:focus-visible`
  * is unlayered and outranks every Tailwind utility. */
-[data-menu]:focus-visible {
+[data-menu]:focus-visible,
+[data-artifact-sharing]:focus-visible {
   outline: none;
 }
 

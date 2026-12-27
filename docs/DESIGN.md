@@ -549,7 +549,7 @@ screen. What agents read is written for them and is not held to this.
   than a strip, with a line under it. From the left: the grip it is dragged by,
   the mark of what it is, its name in `text-heading`, and under the name one
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
-  or "Lost" where there is one, whose it is ("from CI cache"), then its facts.
+  or "Lost" where there is one, `Public` in `warn` on an artifact anybody can open, whose it is ("from CI cache"), then its facts.
   At the right are the panel's own actions, then what every panel has: Keep,
   while it stands in the reused spot, Open beside, Float and Zoom while there is
   another panel, a menu with what only its kind does, and the cross.
@@ -981,6 +981,15 @@ screen. What agents read is written for them and is not held to this.
   `Resumes CI cache`, `Starts a session`); what was typed stays until it is
   sent. Delete asks first. A page brings its own colours: its frame is a
   foreign ground, white under a page that sets none, on the phone too.
+
+  **Share**, in its panel's header, opens what it is shared by under the
+  button, at 424px: **Tailnet** and **Public**, parted by a line, each with its
+  address in mono, Open link, Copy link and Stop sharing at the right, or Share
+  while it has none. While anybody can open an artifact, `Public` in `warn`
+  starts the line under its name in its panel's header, and stands beside its
+  title in the grid, on its panel's capsule while that is set aside, and in the
+  sidebar on the row of the session that made it, or whose child did. In a narrow
+  panel Share is its icon alone, and in the narrowest the version is its icon.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
   screen, taken from a focused terminal as Ctrl+P is. With nothing typed it
   lists the ten sessions worked in last, each a 34px row: the state dot of one
@@ -1206,7 +1215,7 @@ screen. What agents read is written for them and is not held to this.
   failed keeps its capsule until it was opened, or the session starts a later
   command. A web page the session still drives that has no panel has a row
   after them, with its icon, title and site, and so has a panel that was set
-  aside because there was no room for it, with what it is; pressing it gives it
+  aside because there was no room for it, with what it is, and `Public` on a public artifact's; pressing it gives it
   a place again. Capsules never take room beside the session, so starting a child
   never resizes its terminal by a column. Pressing one opens the child's panel,
   or goes to it.
@@ -1386,7 +1395,8 @@ screen. What agents read is written for them and is not held to this.
   What a session asks, or a child of it, stands under its row with the answers it
   takes (Allow once, Deny), only while the host says it waits; they are plain, as
   the main button in view is the panel's. A row names its computer only while
-  several are connected. A session started outside Floti is dimmed and opens the
+  several are connected, and says `Public` in `warn` before the word at its right
+  while an artifact of its session is public. A session started outside Floti is dimmed and opens the
   sessions pane. A session's children are in its panel and have no row; one whose
   parent has ended has, with "from" and the parent's name. One that has ended
   keeps its row until it is closed, with a Close button where its word is, under

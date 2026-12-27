@@ -2,7 +2,7 @@ import type { ServerShare, SessionRecord, SharesStatus } from '@floti/core/types
 import type { DesktopBridge } from '../../../shared/ipc'
 import { useHostStates } from './useHostStates'
 
-/** What each of `hosts` shares of its sessions' servers. One that does not say has no entry. */
+/** What each of `hosts` shares: its sessions' servers and its artifacts. One that does not say has no entry. */
 export function useShares(
   hosts: readonly string[],
   bridges?: (host: string) => DesktopBridge

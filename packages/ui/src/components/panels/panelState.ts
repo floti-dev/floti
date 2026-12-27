@@ -17,6 +17,6 @@ export function spokenState(state: PanelState): string | null {
   return word.charAt(0).toUpperCase() + word.slice(1)
 }
 
-/** A panel's accessible name: what it shows, what tells it apart, and its state where it has one. */
-export const panelName = ({ name, apart, state }: Pick<PanelSubject, 'name' | 'apart' | 'state'>): string =>
-  [name, apart, state === undefined ? undefined : stateWord(state)].filter((part) => part !== undefined).join(', ')
+/** A panel's accessible name: what it shows, what tells it apart, its state where it has one, and that it is public. */
+export const panelName = ({ name, apart, state, isPublic }: Pick<PanelSubject, 'name' | 'apart' | 'state' | 'isPublic'>): string =>
+  [name, apart, state === undefined ? undefined : stateWord(state), isPublic === true ? 'public' : undefined].filter((part) => part !== undefined).join(', ')

@@ -1,17 +1,22 @@
 //! The book over a store and folders of its own: what it keeps, what it
 //! refuses and what it leaves behind.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::artifacts::{KeptArtifactKind, KeptArtifacts};
+use floti_protocol::channels::shares::ShareAsker;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 
 use super::page::READ_MAX;
 use super::*;
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use crate::platform::folders::{self, FolderOverrides};
 use crate::platform::process_tree;
+use crate::server::features::shares::Reach as Audience;
 use crate::store::Store;
 use crate::testkit::{TestDirs, link_file, link_folder};
 use crate::workspace::roots::KnownRoots;
@@ -743,4 +748,269 @@ fn a_search_finds_every_word_in_what_an_artifact_says_with_titles_first() {
     assert_eq!(found(Some("sync Plan")), ids[..2]);
     assert_eq!(found(Some("nothing")), Vec::<String>::new());
     assert_eq!(found(None).len(), 3);
+}
+
+// ---------------------------------------------------------------------------
+// The links, and what they open
+// ---------------------------------------------------------------------------
+
+const NAME: &str = "computer.example.ts.net";
+
+/// What a listener answers `method path` asked under `host`: its status, its
+/// headers in lower case, and its body.
+async fn answer(at: SocketAddr, method: &str, path: &str, host: &str) -> (u16, String, Vec<u8>) {
+    let mut stream = TcpStream::connect(at).await.unwrap();
+    let ask = format!("{method} {path} HTTP/1.1\r\n{host}Connection: close\r\n\r\n");
+    stream.write_all(ask.as_bytes()).await.unwrap();
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).await.unwrap();
+    let end = bytes
+        .windows(4)
+        .position(|at| at == b"\r\n\r\n")
+        .expect("an answer's headers");
+    let head = String::from_utf8(bytes[..end].to_vec()).unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, head.to_lowercase(), bytes.split_off(end + 4))
+}
+
+async fn get(at: SocketAddr, path: &str) -> (u16, String) {
+    let host = format!("Host: {NAME}:7440\r\n");
+    let (status, _, body) = answer(at, "GET", path, &host).await;
+    (status, String::from_utf8(body).unwrap())
+}
+
+/// The id of the link `artifact` has for `reach`.
+fn link_of(book: &ArtifactBook, artifact: &str, reach: Audience) -> Option<String> {
+    let links = book.links().unwrap();
+    links
+        .into_iter()
+        .find(|link| link.artifact == artifact && link.reach == reach)
+        .map(|link| link.id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_opens_the_newest_version_for_its_reach_until_it_is_stopped_and_nothing_else_does() {
+    let world = World::new();
+    let page = world.write("page.html", "<title>P</title><img src='a b.svg'>one");
+    world.write("a b.svg", "<svg/>");
+    let id = world.publish(&page).unwrap().id;
+    let other = world.write("other.html", "<title>Other</title>other");
+    let other = world.publish(&other).unwrap().id;
+    let (user, agent) = (ShareAsker::User, ShareAsker::Agent);
+    world.book.link(&id, Audience::Tailnet, 7440, user).unwrap();
+    world.book.link(&id, Audience::Tailnet, 1, agent).unwrap();
+    world
+        .book
+        .link(&other, Audience::Public, 443, agent)
+        .unwrap();
+    let links = world.book.links().unwrap();
+    assert_eq!(links.len(), 2, "a second ask leaves the link as it is");
+    assert_eq!((links[0].port, links[0].by), (7440, user));
+    let link = link_of(&world.book, &id, Audience::Tailnet).unwrap();
+    let public = link_of(&world.book, &other, Audience::Public).unwrap();
+    assert!(link.len() >= 22 && link != public);
+
+    let world = world.restarted();
+    page_again(&world, &id);
+    let book = Arc::new(world.book);
+    let tailnet = open_door(Arc::downgrade(&book), Audience::Tailnet, NAME).unwrap();
+    let internet = open_door(Arc::downgrade(&book), Audience::Public, NAME).unwrap();
+    assert!(tailnet.at.ip().is_loopback() && internet.at.ip().is_loopback());
+    let (status, body) = get(tailnet.at, &format!("/{link}/")).await;
+    assert!(status == 200 && body.contains("two"), "{body}");
+    assert_eq!(
+        get(tailnet.at, &format!("/{link}/a%20b.svg?x=1")).await,
+        (200, "<svg/>".to_owned())
+    );
+    assert_eq!(get(internet.at, &format!("/{public}/")).await.0, 200);
+    for path in [
+        "/",
+        "/artifacts",
+        &format!("/{id}/"),
+        &format!("/{link}/other.html"),
+        &format!("/{link}/../{link}/none"),
+        &format!("/{link}/%2e%2e/page.html"),
+        &format!("/{link}/%zz"),
+        &format!("//{link}//"),
+        // Another reach's.
+        &format!("/{public}/"),
+    ] {
+        assert_eq!(get(tailnet.at, path).await.0, 404, "{path}");
+    }
+    assert_eq!(get(internet.at, &format!("/{link}/")).await.0, 404);
+
+    let at = format!("/{link}/");
+    let named = format!("Host: {}\r\n", NAME.to_uppercase());
+    let (status, head, body) = answer(tailnet.at, "HEAD", &at, &named).await;
+    assert_eq!((status, body.len()), (200, 0));
+    for header in [
+        "content-security-policy: sandbox",
+        "connect-src 'none'",
+        "content-type: text/html; charset=utf-8",
+        "referrer-policy: no-referrer",
+        "x-robots-tag: noindex",
+        "x-content-type-options: nosniff",
+        "cache-control: no-cache",
+    ] {
+        assert!(head.contains(header), "{header}: {head}");
+    }
+    let tag = head.lines().find_map(|line| line.strip_prefix("etag: "));
+    let known = format!("{named}If-None-Match: W/{}\r\n", tag.unwrap());
+    let (status, _, body) = answer(tailnet.at, "GET", &at, &known).await;
+    assert_eq!((status, body.len()), (304, 0));
+    let (status, head, _) = answer(tailnet.at, "GET", at.trim_end_matches('/'), &named).await;
+    assert!(status == 308 && head.contains(&format!("location: {}", at.to_lowercase())));
+    assert_eq!(answer(tailnet.at, "POST", &at, &named).await.0, 404);
+    for host in [
+        "127.0.0.1",
+        "evil.example.com",
+        "computer.example.ts.net.evil.example.com",
+    ] {
+        let host = format!("Host: {host}\r\n");
+        assert_eq!(answer(tailnet.at, "GET", &at, &host).await.0, 404, "{host}");
+    }
+
+    // Stopped, it answers no more, and shared again it is at another address.
+    assert!(!book.unlink(&id, Some(Audience::Public)).unwrap());
+    assert_eq!(get(tailnet.at, &at).await.0, 200, "the other is left");
+    assert!(!book.is_public(&id) && book.is_public(&other));
+    assert!(book.unlink(&id, None).unwrap());
+    assert!(book.unlink("none", None).unwrap_err().contains("none"));
+    assert_eq!(get(tailnet.at, &at).await.0, 404);
+    book.link(&id, Audience::Tailnet, 7440, user).unwrap();
+    assert_eq!(get(tailnet.at, &at).await.0, 404);
+    assert_ne!(link_of(&book, &id, Audience::Tailnet), Some(link));
+    // And a deleted one has none.
+    let mut moved = book.links_moved();
+    moved.borrow_and_update();
+    book.delete(&other).unwrap();
+    assert!(moved.has_changed().unwrap());
+    assert_eq!(link_of(&book, &other, Audience::Public), None);
+    assert_eq!(get(internet.at, &format!("/{public}/")).await.0, 404);
+    let unknown = book.link("none", Audience::Public, 443, agent);
+    assert!(unknown.unwrap_err().contains("none"));
+}
+
+/// Publishes a next version of the page `id`, which says two.
+fn page_again(world: &World, id: &str) {
+    let page = world.write("page.html", "<title>P</title><img src='a b.svg'>two");
+    assert_eq!(world.again(id, &page).version, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_markdown_artifact_opens_as_its_page_and_never_as_its_source() {
+    let world = World::new();
+    let page = world.write("notes.md", "# Notes\n\nSome **text**.");
+    let id = world.publish(&page).unwrap().id;
+    let user = ShareAsker::User;
+    world.book.link(&id, Audience::Tailnet, 7440, user).unwrap();
+    let link = link_of(&world.book, &id, Audience::Tailnet).unwrap();
+    let files = world.paths(&id, 1);
+    assert!(files.iter().any(|path| path == "notes.md"), "{files:?}");
+    let book = Arc::new(world.book);
+    let door = open_door(Arc::downgrade(&book), Audience::Tailnet, NAME).unwrap();
+    let (status, body) = get(door.at, &format!("/{link}/")).await;
+    assert!(
+        status == 200 && body.contains("<strong>text</strong>"),
+        "{body}"
+    );
+    for path in ["notes.md", "notes%2emd", "NOTES.md"] {
+        assert_eq!(get(door.at, &format!("/{link}/{path}")).await.0, 404);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_of_several_pieces_arrives_whole() {
+    let world = World::new();
+    let page = world.write("page.html", "<title>P</title><img src='big.svg'>");
+    let len = serve::PIECE_LEN * 3 + 17;
+    let big: String = ('a'..='z').cycle().take(len).collect();
+    world.write("big.svg", &big);
+    let id = world.publish(&page).unwrap().id;
+    let user = ShareAsker::User;
+    world.book.link(&id, Audience::Public, 443, user).unwrap();
+    let link = link_of(&world.book, &id, Audience::Public).unwrap();
+    let book = Arc::new(world.book);
+    let door = open_door(Arc::downgrade(&book), Audience::Public, NAME).unwrap();
+    let host = format!("Host: {NAME}\r\n");
+    let (status, head, body) = answer(door.at, "GET", &format!("/{link}/big.svg"), &host).await;
+    assert_eq!(status, 200);
+    assert!(head.contains(&format!("content-length: {len}")), "{head}");
+    assert!(body == big.as_bytes());
+}
+
+/// The start of what a listener answers `path`, on a connection that takes no
+/// more of it yet.
+async fn begin(at: SocketAddr, path: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(at).await.unwrap();
+    let ask = format!("GET {path} HTTP/1.1\r\nHost: {NAME}\r\nConnection: close\r\n\r\n");
+    stream.write_all(ask.as_bytes()).await.unwrap();
+    let mut start = [0; 12];
+    stream.read_exact(&mut start).await.unwrap();
+    assert_eq!(&start, b"HTTP/1.1 200");
+    stream
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_a_download_under_way_and_the_stop_of_another_does_not() {
+    let world = World::new();
+    let page = world.write("page.html", "<title>P</title><img src='big.svg'>");
+    // More than a connection's buffers hold on either side.
+    let len = 11 * 1024 * 1024;
+    world.write("big.svg", &"x".repeat(len));
+    let id = world.publish(&page).unwrap().id;
+    let other = world.write("other.html", "<title>Other</title>");
+    let other = world.publish(&other).unwrap().id;
+    for id in [&id, &other] {
+        let agent = ShareAsker::Agent;
+        world.book.link(id, Audience::Public, 443, agent).unwrap();
+    }
+    let path = format!(
+        "/{}/big.svg",
+        link_of(&world.book, &id, Audience::Public).unwrap()
+    );
+    let book = Arc::new(world.book);
+    let door = open_door(Arc::downgrade(&book), Audience::Public, NAME).unwrap();
+
+    let mut goes_on = begin(door.at, &path).await;
+    book.unlink(&other, None).unwrap();
+    let mut rest = Vec::new();
+    goes_on.read_to_end(&mut rest).await.unwrap();
+    assert!(rest.len() > len, "{}", rest.len());
+
+    let mut ends = begin(door.at, &path).await;
+    book.unlink(&id, None).unwrap();
+    let mut rest = Vec::new();
+    // Cut off, whichever way the OS says so.
+    let _ = ends.read_to_end(&mut rest).await;
+    assert!(rest.len() < len, "{}", rest.len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_on_which_nothing_moves_is_given_up() {
+    let (moves, seen) = tokio::sync::watch::channel(());
+    let begun = tokio::time::Instant::now();
+    let given_up = tokio::spawn(serve::stalled(seen));
+    for _ in 0..3 {
+        tokio::time::sleep(serve::STALLED_AFTER / 2).await;
+        moves.send_replace(());
+    }
+    given_up.await.unwrap();
+    assert_eq!(begun.elapsed(), serve::STALLED_AFTER * 5 / 2);
+}
+
+#[test]
+fn a_links_address_is_not_printed() {
+    let link = ArtifactLink {
+        artifact: "a1".to_owned(),
+        reach: Audience::Public,
+        id: "k7secret".to_owned(),
+        port: 443,
+        by: ShareAsker::User,
+    };
+    let printed = format!("{link:?}");
+    assert!(
+        printed.contains("a1") && !printed.contains("k7"),
+        "{printed}"
+    );
 }

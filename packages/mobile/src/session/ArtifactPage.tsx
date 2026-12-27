@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { useHostArtifacts } from '../artifacts'
-import { ArtifactBody } from '../artifacts/ArtifactScreen'
+import { useArtifactShares, useHostArtifacts } from '../artifacts'
+import { ArtifactBody, Public } from '../artifacts/ArtifactScreen'
 import { changeOf, draftWith } from '../artifacts/list'
+import { isPublic } from '../artifacts/sharing'
 import { Button } from '../components/Button'
 import { Icon } from '../components/Icon'
+import { IconButton } from '../components/IconButton'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
 import { useAppNavigation } from '../navigation/types'
@@ -38,6 +40,7 @@ export function ArtifactPage({ runtime, host, state, panel, panels, goTo, page, 
   const styles = useStyles()
   const navigation = useAppNavigation()
   const of = useHostArtifacts(host.id)
+  const shares = useArtifactShares(of)
   const [whole, setWhole] = useState(false)
   const { artifact, maker, key } = panel
   const shown = version ?? artifact.version
@@ -66,6 +69,9 @@ export function ArtifactPage({ runtime, host, state, panel, panels, goTo, page, 
               </>
             )}
           </Pressable>
+          {isPublic(shares, artifact.id) && <Public />}
+          <View style={styles.room} />
+          <IconButton icon="share" label="Share" onPress={() => navigation.navigate('ArtifactShare', { hostId: host.id, artifact: artifact.id })} />
           {maker && <Button small kind="quiet" icon="pencil" label="Ask for changes" onPress={askForChanges} />}
         </View>
       </Pinned>
@@ -89,7 +95,8 @@ export function ArtifactPage({ runtime, host, state, panel, panels, goTo, page, 
 const useStyles = makeStyles(({ colors }) => ({
   // The line between two pages ends under it.
   head: { backgroundColor: colors.bg },
-  bar: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: space.xl, paddingRight: space.xs },
+  bar: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.xl, paddingRight: space.xs },
+  room: { flex: 1 },
   version: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: space.sm },
   body: { flex: 1, backgroundColor: colors.bg }
 }))

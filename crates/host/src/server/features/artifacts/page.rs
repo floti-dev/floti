@@ -688,7 +688,7 @@ pub fn leads(from: &str, address: &str) -> Leads {
     Leads::To(parts.join("/"))
 }
 
-fn percent_decoded(text: &str) -> Option<String> {
+pub(super) fn percent_decoded(text: &str) -> Option<String> {
     let mut out = Vec::with_capacity(text.len());
     let mut bytes = text.bytes();
     while let Some(byte) = bytes.next() {

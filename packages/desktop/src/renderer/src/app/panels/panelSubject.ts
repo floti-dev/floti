@@ -22,6 +22,8 @@ export interface PanelFacts {
   projectAt: (host: string, path: string) => { name: string; kind: ProjectKind } | undefined
   terminalOf: (ref: TerminalRef) => PlainTerminal | undefined
   artifactOf: (ref: ArtifactRef) => { title: string } | undefined
+  /** Whether anybody who has its link can open an artifact. */
+  isPublic: (ref: ArtifactRef) => boolean
   pluginOf: (host: string, id: string) => { name: string; icon: string | null; tabs: Readonly<Record<string, { title: string } | undefined>> } | undefined
   /** A web page, by its number. */
   pageOf: (page: number) => { title: string; url: string; icon: string | null; sharedWith: { name: string } | null } | undefined
@@ -72,7 +74,13 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
     case 'artifacts':
       return { name: 'Artifacts', icon: { kind: 'artifact' }, owner, facts: [] }
     case 'artifact':
-      return { name: facts.artifactOf(ref)?.title ?? 'Artifact', icon: { kind: 'artifact' }, owner, facts: ['Artifact', ...there] }
+      return {
+        name: facts.artifactOf(ref)?.title ?? 'Artifact',
+        icon: { kind: 'artifact' },
+        owner,
+        facts: ['Artifact', ...there],
+        ...(facts.isPublic(ref) && { isPublic: true })
+      }
     case 'browser': {
       const page = ref.page === undefined ? undefined : facts.pageOf(ref.page)
       return {

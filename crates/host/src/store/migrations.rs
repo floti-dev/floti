@@ -103,6 +103,7 @@ pub static MIGRATIONS: &[Migration] = drizzle_migrations![
     "0043_artifacts",
     "0044_arrangements",
     "0045_host_panels",
+    "0046_artifact_links",
 ];
 
 /// What opening a database applied.

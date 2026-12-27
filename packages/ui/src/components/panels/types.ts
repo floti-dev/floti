@@ -28,6 +28,8 @@ export interface PanelSubject {
   owner: string | null
   /** What is said after the owner: its program and project, or what it is ("Child session", "Artifact"). */
   facts: readonly string[]
+  /** An artifact anybody who has its link can open. */
+  isPublic?: boolean | undefined
 }
 
 /** Where a panel lands: beside one of a panel's edges, or all of an empty arrangement. */
@@ -75,6 +77,8 @@ export interface PanelCapsule {
   icon: PanelIcon
   /** What it is, or where it is from. */
   what: string
+  /** An artifact anybody who has its link can open. */
+  isPublic?: boolean | undefined
 }
 
 /** A child session or command of the session its capsules stand in. */

@@ -371,6 +371,7 @@ import { serversOf, useShares } from "./useShares";
 import { useHasAnswered, useHostStates } from "./useHostStates";
 import { NOT_SENT, useFirstTurn } from "./useFirstTurn";
 import { ArtifactPane } from "./ArtifactPane";
+import { ArtifactShare, isPublic, publicTitles } from "./ArtifactShare";
 import { ArtifactsPane } from "./ArtifactsPane";
 import {
   artifactRef,
@@ -4562,6 +4563,7 @@ export function App(): JSX.Element {
         : remoteProjectOf(host, path),
     terminalOf: (ref) => terminalOfTab(ref, plainTerminals),
     artifactOf,
+    isPublic: (ref) => isPublic(shares.get(hostOf(ref)), ref.artifact),
     pluginOf: (host, id) => pluginsOn(host).get(id),
     pageOf: (page) => {
       const view = browserViews.get(page);
@@ -4713,6 +4715,8 @@ export function App(): JSX.Element {
         id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
       requestOf: requestOn,
       noticeOf: (host, id) => limitNotices.get(host)?.get(id),
+      publicOf: (host, session) =>
+        publicTitles(shares.get(host), artifacts.get(host), session),
     },
   );
   /** What waits for an answer in the sidebar, in its order. */
@@ -5608,6 +5612,7 @@ export function App(): JSX.Element {
             kept={artifacts}
             unknownOn={artifactsUnknownOn}
             hostName={hostName}
+            shares={shares}
             onOpen={(host, artifact) => openPane(artifactRef(host, artifact))}
           />
         );
@@ -5916,6 +5921,7 @@ change(closePage)
               name: subject.name,
               icon: subject.icon,
               what: subject.facts[0] ?? "",
+              isPublic: subject.isPublic,
             },
           ];
     });
@@ -6099,6 +6105,22 @@ change(closePage)
           },
         };
       }
+      case "artifact":
+        return {
+          subject,
+          body: <div className="absolute inset-0">{renderPage(ref, !alone, focused)}</div>,
+          actions: (
+            <ArtifactShare
+              host={host}
+              artifact={ref.artifact}
+              title={subject.name}
+              status={shares.get(host)}
+              onOpen={openLink}
+              onCopy={copyCommand}
+              onSettings={() => openSettings("hosts")}
+            />
+          ),
+        };
       default:
         return {
           subject,

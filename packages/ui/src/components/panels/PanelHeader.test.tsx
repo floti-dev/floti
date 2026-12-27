@@ -24,6 +24,11 @@ it('names the panel, its state and its parent', () => {
   screen.getByText('Needs you · Clip editor · Child session')
 })
 
+it('says that an artifact is public, before whose it is', () => {
+  show({ subject: { name: 'Costs', icon: { kind: 'artifact' }, owner: 'CI cache', facts: ['Artifact'], isPublic: true } })
+  expect(screen.getByTitle('Public · CI cache · Artifact').textContent).toBe('PublicCI cache · Artifact')
+})
+
 it('says a quiet state to a screen reader only', () => {
   show({ subject: { ...child, state: 'busy' } })
   screen.getByText('Clip editor · Child session')

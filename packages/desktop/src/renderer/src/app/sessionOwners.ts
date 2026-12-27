@@ -38,11 +38,15 @@ export interface SessionOwners {
   earlier: EarlierTabs | null
 }
 
+/** Whether a session made an artifact's newest version, under the number it has now or one it had before. */
+export const isMadeBy = (artifact: Pick<KeptArtifact, 'session' | 'thread'>, session: { id: number; thread?: string }): boolean =>
+  artifact.session === session.id || (artifact.thread !== undefined && artifact.thread === session.thread)
+
 /** How much `ref` is this session's by itself: an artifact it made, or a file in its folder by how deep that is. */
 export function claimOf(ref: PanelRef, session: { id: number; cwd: string; thread?: string }, artifacts: readonly KeptArtifact[]): number {
   if (ref.kind === 'artifact') {
     const made = artifacts.find(({ id }) => id === ref.artifact)
-    return made !== undefined && (made.session === session.id || (made.thread !== undefined && made.thread === session.thread)) ? 1 : 0
+    return made !== undefined && isMadeBy(made, session) ? 1 : 0
   }
   if (ref.kind !== 'file') return 0
   const folder = session.cwd.replace(/[\\/]+$/, '')
