@@ -1844,7 +1844,7 @@ control is written; a component gets them through `makeStyles`.
   user stands with the sessions that do. It says what runs in it, by the title that gave or else its name,
   or its shell at the prompt, over its folder. One that was opened on the phone and
   exited since says `exited` at the right until it has been looked at.
-- **Find session** stands over the list while there is a session or a terminal. It
+- **Find session**, or Find group or session, stands over the list while there is a session or a terminal. It
   keeps the rows whose name, title, folder, branch or computer holds every word
   typed.
 - **A host that is away** reads Reconnecting… with a turning ring while it is
@@ -1860,8 +1860,9 @@ control is written; a component gets them through `makeStyles`.
   the computer, the folder and the shell, which is the computer's own choice until
   another is made.
 - **A session's pages** lie side by side: the session at the top of its family,
-  each child session with what it started, its commands, then the artifacts they
-  made, the oldest first. Each is the page it is anywhere else, and a session's has
+  each child session with what it started, its commands, the files, terminals,
+  shared web pages and other sessions that were opened beside them on any device,
+  then the artifacts they made, the oldest first. Each is the page it is anywhere else, and a session's has
   its own chat, terminal, draft and place in the text. A swipe goes to the next: on
   the header, on the strip, and on a page wherever nothing scrolls sideways, as a
   terminal, a wide table, a code block and an artifact do. The screen's edges are
@@ -1887,6 +1888,19 @@ control is written; a component gets them through `makeStyles`.
 - **An artifact's page** beside a session has its name over who made it, then a row
   with its version, which opens the others, and Ask for changes as a quiet button.
   Its foot is the strip alone.
+- **A file's page** has its name over whose it is, then its path in mono `fg-muted`
+  and its text in mono with the lines' numbers, long lines wrapped; Markdown is set
+  as an answer is, and a folder lists what is in it. A shared web page's has its
+  link and Open. The foot of both is the strip alone.
+- **Groups** come first in the list, while there is one or one can be made, with
+  their count and a plus. A group's row has the group glyph, its name over its
+  sessions' names, Needs you at the right when one of them does, and a chevron. The
+  plus opens a sheet with a name and the running sessions to pick. The search finds
+  groups too.
+- **An open group** is the pages of each of its sessions, one session after another,
+  then those of the group's own. A session's header has the group's name before its
+  program. In the strip a hairline stands between two sessions' lines, and a line
+  goes down from a session's mark along those under it.
 - **A session that has ended** keeps its chat and its terminal, with a sheet at the
   foot of both in place of the message box and the keys. It says Session ended,
   Session stopped, or after a danger cross Session crashed and its exit code, over

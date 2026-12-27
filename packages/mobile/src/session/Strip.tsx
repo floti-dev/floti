@@ -115,7 +115,7 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
   const more = says.asking.length - 1
   const matters =
     asking !== undefined
-      ? { state: 'waiting' as const, text: open ? (more > 0 ? `${says.asking.length} need you` : `${asking} needs you`) : more > 0 ? `${asking} +${more}` : asking }
+      ? { state: 'waiting' as const, text: more > 0 ? `${asking} +${more}` : asking }
       : failed !== undefined
         ? { state: 'error' as const, text: failed }
         : null
@@ -172,7 +172,7 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
                 </View>
               )}
               {matters && (
-                <View style={[styles.word, !open && styles.matters]}>
+                <View style={[styles.word, styles.matters]}>
                   <StateDot session={matters} />
                   <Text size="label" numberOfLines={1} style={styles.shrinks}>
                     {matters.text}

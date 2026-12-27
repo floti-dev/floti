@@ -107,6 +107,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   var showing = false
     set(value) {
       field = value
+      // The focus it gives up would come back to it, and the keyboard with it.
+      if (value) canFocus(true)
       turns(value)
       if (value) {
         invalidate()
@@ -115,8 +117,14 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
         stop()
         unselect()
         keyboard.close()
+        canFocus(false)
       }
     }
+
+  private fun canFocus(can: Boolean) {
+    isFocusable = can
+    isFocusableInTouchMode = can
+  }
 
   /** Whether it can be typed into. */
   var types = false
@@ -147,8 +155,6 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   init {
     setWillNotDraw(false)
-    isFocusable = true
-    isFocusableInTouchMode = true
     // Its own cursor says that it is typed in.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
     contentDescription = "Terminal"
