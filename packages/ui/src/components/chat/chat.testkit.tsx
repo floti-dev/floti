@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { vi } from 'vitest'
-import { Cell, type Attachment, type ConversationView, type OutboxView, type Outgoing, type Revealing, type Row, type TextBlock, type ToolBlock } from '@floti/core/chat'
+import { Cell, type Attachment, type ConversationView, type OutboxView, type Outgoing, type Revealing, type Row, type ToolBlock } from '@floti/core/chat'
 import { Chat } from './Chat'
 import { ChatPlace } from './place'
 import type { ChatActions, ChatProps, DrawnPicture } from './types'
 
 export const AT = new Date(2026, 11, 27, 9, 6).getTime()
 
-export const said = (id: string, text: string, more: Partial<Pick<TextBlock, 'pictures'>> = {}): Row => ({
+export const said = (id: string, text: string, more: Partial<Pick<Extract<Row, { kind: 'text' }>['block'], 'pictures'>> = {}): Row => ({
   kind: 'text',
   key: id,
   block: { kind: 'user', id, at: AT, text, ...more }

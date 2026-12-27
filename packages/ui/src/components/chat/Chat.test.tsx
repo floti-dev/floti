@@ -88,7 +88,7 @@ it('shows a published artifact by its title and opens it at its version, until i
 })
 
 it('opens a picture large, and goes through a message’s with the arrows', async () => {
-  show({ conversation: talk([said('u1', 'Look', { pictures: [{ width: 4, height: 3 }, { width: 4, height: 3 }] })]) })
+  show({ conversation: talk([said('u1', 'Look', { pictures: [{ type: 'image/png', width: 4, height: 3 }, { type: 'image/png', width: 4, height: 3 }] })]) })
   await press('Picture 1 of 2')
   within(screen.getByRole('dialog', { name: 'Picture 1 of 2' }))
   await userEvent.keyboard('{ArrowRight}')
