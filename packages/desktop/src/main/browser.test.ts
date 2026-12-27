@@ -658,8 +658,9 @@ describe('browser host - where the view is', () => {
     expect(view.getBounds()).toEqual({ x: 0, y: 0, width: 0, height: 0 })
 
     // A phone-width placeholder: 390 CSS pixels at 150% is 585 DIPs.
-    h.host.bounds({ id, x: 10, y: 100, width: 390, height: 400, visible: true })
+    h.host.bounds({ id, x: 10, y: 100, width: 390, height: 400, radius: 10, visible: true })
     expect(view.getBounds()).toEqual({ x: 15, y: 150, width: 585, height: 600 })
+    expect(view.radius).toBe(15)
     expect(view.visible).toBe(true)
   })
 
@@ -676,9 +677,9 @@ describe('browser host - where the view is', () => {
   it('never lets the view into the top 36px, whatever the window reports', () => {
     const h = workspace()
     const { id, view } = openTab(h, 'http://localhost:3000/')
-    h.host.bounds({ id, x: 0, y: 0, width: 800, height: 500, visible: true })
+    h.host.bounds({ id, x: 0, y: 0, width: 800, height: 500, radius: 0, visible: true })
     expect(view.getBounds()).toEqual({ x: 0, y: 36, width: 800, height: 464 })
-    h.host.bounds({ id, x: 0, y: 10, width: 800, height: 20, visible: true })
+    h.host.bounds({ id, x: 0, y: 10, width: 800, height: 20, radius: 0, visible: true })
     expect(view.getBounds()).toEqual({ x: 0, y: 36, width: 800, height: 0 })
   })
 
@@ -687,15 +688,15 @@ describe('browser host - where the view is', () => {
     const { id, view, wc } = openTab(h, 'http://localhost:3000/')
     wc.commit('http://localhost:3000/')
     wc.commit('http://localhost:3000/two')
-    h.host.bounds({ id, x: 0, y: 80, width: 800, height: 500, visible: true })
+    h.host.bounds({ id, x: 0, y: 80, width: 800, height: 500, radius: 0, visible: true })
 
-    h.host.bounds({ id, x: 0, y: 80, width: 800, height: 500, visible: false })
+    h.host.bounds({ id, x: 0, y: 80, width: 800, height: 500, radius: 0, visible: false })
     expect(view.visible).toBe(false)
     expect(h.window.children).toContain(view)
     expect(wc.isDestroyed()).toBe(false)
     expect(stateOf(h, id)).toMatchObject({ url: 'http://localhost:3000/two', canGoBack: true })
 
-    h.host.bounds({ id, x: 0, y: 80, width: 800, height: 500, visible: true })
+    h.host.bounds({ id, x: 0, y: 80, width: 800, height: 500, radius: 0, visible: true })
     expect(view.visible).toBe(true)
   })
 
@@ -1099,7 +1100,7 @@ describe('browser host - the keyboard inside a page', () => {
   it('leaves Escape to a page that has the whole screen, even while it loads', () => {
     const h = workspace()
     const { id, wc } = openTab(h, 'http://localhost:3000/')
-    h.host.bounds({ id, x: 0, y: 100, width: 800, height: 500, visible: true })
+    h.host.bounds({ id, x: 0, y: 100, width: 800, height: 500, radius: 0, visible: true })
     wc.enterFullscreen()
     expect(wc.press({ key: 'Escape' })).toBe(false)
     expect(h.commands).toEqual([])
@@ -1334,7 +1335,7 @@ describe('browser host - a page with the whole screen', () => {
     const h = workspace()
     const { id, view, wc } = openTab(h, 'http://localhost:3000/')
     const other = openTab(h, 'http://localhost:3000/two')
-    h.host.bounds({ id, x: 100, y: 80, width: 800, height: 500, visible: true })
+    h.host.bounds({ id, x: 100, y: 80, width: 800, height: 500, radius: 9, visible: true })
     expect(h.window.children.at(-1)).toBe(other.view)
 
     h.window.fullScreen = true
@@ -1342,11 +1343,12 @@ describe('browser host - a page with the whole screen', () => {
     wc.enterFullscreen()
     // The whole window, the top 36px included, above every other view.
     expect(view.getBounds()).toEqual({ x: 0, y: 0, width: 2560, height: 1440 })
+    expect(view.radius).toBe(0)
     expect(view.visible).toBe(true)
     expect(h.window.children.at(-1)).toBe(view)
 
     // The pane re-measures in a window laid out at that size; that is not where the page goes.
-    h.host.bounds({ id, x: 0, y: 80, width: 2560, height: 1300, visible: false })
+    h.host.bounds({ id, x: 0, y: 80, width: 2560, height: 1300, radius: 0, visible: false })
     expect(view.getBounds()).toEqual({ x: 0, y: 0, width: 2560, height: 1440 })
     expect(view.visible).toBe(true)
 
@@ -1358,19 +1360,20 @@ describe('browser host - a page with the whole screen', () => {
     h.window.fullScreen = false
     wc.leaveFullscreen()
     expect(view.getBounds()).toEqual({ x: 100, y: 80, width: 800, height: 500 })
+    expect(view.radius).toBe(9)
     expect(view.visible).toBe(true)
     h.window.emit('resize')
     expect(view.getBounds()).toEqual({ x: 100, y: 80, width: 800, height: 500 })
 
     // And the pane is heard again.
-    h.host.bounds({ id, x: 120, y: 80, width: 700, height: 500, visible: true })
+    h.host.bounds({ id, x: 120, y: 80, width: 700, height: 500, radius: 0, visible: true })
     expect(view.getBounds()).toEqual({ x: 120, y: 80, width: 700, height: 500 })
   })
 
   it('gives the screen back when a page closes while it has it', () => {
     const h = workspace()
     const { id, wc } = openTab(h, 'http://localhost:3000/')
-    h.host.bounds({ id, x: 100, y: 80, width: 800, height: 500, visible: true })
+    h.host.bounds({ id, x: 100, y: 80, width: 800, height: 500, radius: 0, visible: true })
     h.window.fullScreen = true
     wc.enterFullscreen()
     h.host.close(id)
@@ -1388,7 +1391,7 @@ describe('browser host - popups and pages that close themselves', () => {
     expect(h.closed).toEqual([id])
     expect(h.host.states().map((state) => state.id)).not.toContain(id)
     expect(h.host.states(id)).toEqual([])
-    expect(() => h.host.bounds({ id, x: 0, y: 80, width: 400, height: 300, visible: true })).not.toThrow()
+    expect(() => h.host.bounds({ id, x: 0, y: 80, width: 400, height: 300, radius: 0, visible: true })).not.toThrow()
     expect(h.host.navigate(id, 'http://127.0.0.1:8080/')).toBeNull()
     expect(h.host.back(id)).toBeNull()
     expect(h.host.zoom(id, 1)).toBeNull()
@@ -1407,7 +1410,7 @@ describe('browser host - popups and pages that close themselves', () => {
 
     expect(() => h.host.states()).not.toThrow()
     expect(stateOf(h, id).url).toBe('')
-    expect(() => h.host.bounds({ id, x: 0, y: 80, width: 400, height: 300, visible: true })).not.toThrow()
+    expect(() => h.host.bounds({ id, x: 0, y: 80, width: 400, height: 300, radius: 0, visible: true })).not.toThrow()
     expect(h.host.navigate(id, 'http://127.0.0.1:8080/')?.problem).toContain('closed itself')
     expect(h.host.zoom(id, 1)).toBeNull()
     expect(() => h.host.find(id, 'x', true)).not.toThrow()

@@ -249,17 +249,17 @@ describe('settings over IPC', () => {
       expect(nativeTheme.themeSource).toBe('light')
       expect(lastTheme()?.applied).toMatchObject({ id: 'daylight', kind: 'light' })
       // Daylight's canvas and its muted foreground, from its palette.
-      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#e6e8ee')
+      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#dbdde3')
       if (process.platform === 'win32') {
-        expect(win.setTitleBarOverlay).toHaveBeenLastCalledWith({ color: '#e6e8ee', symbolColor: '#555a69', height: 36 })
+        expect(win.setTitleBarOverlay).toHaveBeenLastCalledWith({ color: '#dbdde3', symbolColor: '#555a69', height: 36 })
         // The window's edge: Daylight's hairline as it lands on its canvas, opaque.
-        expect(win.setAccentColor).toHaveBeenLastCalledWith('#d1d3da')
+        expect(win.setAccentColor).toHaveBeenLastCalledWith('#c7c9d0')
       }
 
       await invoke('ownSettings:write', { theme: 'dark', themeDark: 'graphite' })
       expect(nativeTheme.themeSource).toBe('dark')
       expect(lastTheme()?.applied).toMatchObject({ id: 'graphite', kind: 'dark' })
-      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#25282e')
+      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#1a1d23')
       expect(stored()).toMatchObject({ theme: 'dark', themeDark: 'graphite', themeLight: 'daylight' })
     })
 
@@ -275,7 +275,7 @@ describe('settings over IPC', () => {
       electron.windowsDark = true
       for (const listener of electron.windowsModeListeners) listener()
       expect(lastTheme()).toMatchObject({ preference: 'system', resolved: 'dark', applied: { id: 'graphite' } })
-      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#25282e')
+      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#1a1d23')
     })
 
     it('turns a theme file saved into the folder into a theme, and repaints on every later save', async () => {
@@ -291,9 +291,9 @@ describe('settings over IPC', () => {
 
       writeFileSync(file, JSON.stringify({ name: 'Ink', kind: 'dark', colors: { bg: '#101820' } }))
       await vi.waitFor(() => expect(lastTheme()?.applied.tokens.bg).toBe('#101820'), { timeout: PATIENCE })
-      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#101820')
+      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#050d15')
       if (process.platform === 'win32') {
-        expect(win.setTitleBarOverlay).toHaveBeenLastCalledWith(expect.objectContaining({ color: '#101820' }))
+        expect(win.setTitleBarOverlay).toHaveBeenLastCalledWith(expect.objectContaining({ color: '#050d15' }))
       }
     })
 
@@ -313,7 +313,7 @@ describe('settings over IPC', () => {
         expect(listing?.themes.map((t) => t.id)).not.toContain('ink')
       }, { timeout: PATIENCE })
       await vi.waitFor(() => expect(lastTheme()?.applied).toMatchObject({ id: 'floti-black', kind: 'dark', fallback: true }), { timeout: PATIENCE })
-      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#0b0b0b')
+      expect(win.setBackgroundColor).toHaveBeenLastCalledWith('#000000')
     })
 
     it('duplicates a theme into the folder, where it is a new theme at once', async () => {

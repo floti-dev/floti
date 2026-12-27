@@ -228,6 +228,14 @@ describe('settings', () => {
     expect(writeSettings(store, { firstRunCompletedAt })).toEqual({ ...DEFAULT_SETTINGS, firstRunCompletedAt })
   })
 
+  it('stands the panels apart unless the user chose a space, and keeps the one they chose', () => {
+    expect(writeSettings(store, { theme: 'dark' }).paneGap).toBe(6)
+    for (const paneGap of [0, 4]) {
+      writeSettings(store, { paneGap })
+      expect(readSettings(store).paneGap).toBe(paneGap)
+    }
+  })
+
   it('round-trips every value type in AppSettings', () => {
     const written = {
       theme: 'light',

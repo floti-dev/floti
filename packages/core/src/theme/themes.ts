@@ -603,17 +603,31 @@ export function deriveAccent(
 /** The roles that are drawn as words, and must be readable on every ground words stand on. */
 const WORD_TOKENS = ['fg-muted', 'fg-subtle', 'accent-text', 'success', 'warn', 'danger'] as const
 
+/** How far the canvas is under `bg`, of 255 in each channel. */
+const CANVAS_STEP = 11
+
+/**
+ * The canvas the window's cards lie on: a step darker than their ground, `bg`,
+ * in every theme. A theme has no role for it, so it is told from `bg`.
+ */
+export function canvasOf(tokens: ThemeTokens): string {
+  const { r, g, b } = colorOf(tokens, 'bg')
+  const under = (channel: number): number => Math.max(0, channel - CANVAS_STEP)
+  return formatColor({ r: under(r), g: under(g), b: under(b), a: 1 })
+}
+
 /**
  * A theme's words, readable where text stands on the canvas too.
  *
  * A built-in's floors, and what a person looks at in their own file, are for
  * text on an island. Where the canvas itself carries text, each word role moves
- * toward `fg` until it holds **4.5:1** on `bg`, `surface` and `surface-raised`.
+ * toward `fg` until it holds **4.5:1** on the canvas, `bg`, `surface` and
+ * `surface-raised`.
  * A role that holds it already is left as the theme has it.
  */
 export function fitWords(tokens: ThemeTokens): ThemeTokens {
   const fg = colorOf(tokens, 'fg')
-  const grounds = [colorOf(tokens, 'bg'), colorOf(tokens, 'surface'), colorOf(tokens, 'surface-raised')]
+  const grounds = [parseColor(canvasOf(tokens))!, colorOf(tokens, 'bg'), colorOf(tokens, 'surface'), colorOf(tokens, 'surface-raised')]
   const fitted = { ...tokens }
   for (const token of WORD_TOKENS) {
     fitted[token] = formatColor(reach(colorOf(tokens, token), fg, grounds, 4.5, 0))
@@ -645,7 +659,7 @@ export interface TerminalLook {
 const TERMINAL_DIMMEST: Rgba = { r: 0x5c, g: 0x63, b: 0x70, a: 1 }
 
 /**
- * The terminal on the theme's canvas, or null where it keeps its own fixed look.
+ * The terminal on its panel's own ground, or null where it keeps its own fixed look.
  *
  * Its ground is `bg`, or `surface-sunken` where the palette's dimmest colour
  * does not hold **2.9:1** on `bg`. A light theme, and one where neither ground

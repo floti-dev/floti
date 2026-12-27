@@ -6328,17 +6328,17 @@ change(closePage)
       <section
         data-page={paneId(page)}
         aria-label={panelName(pageHeader)}
-        className="absolute inset-0 flex flex-col bg-surface"
+        className="absolute inset-0 flex flex-col overflow-clip card"
       >
         <PageHeader {...pageHeader} onClose={closing.leavePage} />
-        <div className="relative min-h-0 flex-1 overflow-clip">
+        <div className="pane-body relative min-h-0 flex-1 overflow-clip">
           <div className="absolute inset-0">{renderPage(page, false, true)}</div>
         </div>
       </section>
     ) : arrangements.host !== null &&
       arrangements.group !== null &&
       panelsOf(onShow).length === 0 ? (
-      <>
+      <div className="absolute inset-0 card">
         <GroupEmpty
           ended={groupOnShow?.ended ?? []}
           resuming={historyResume.resuming !== null}
@@ -6354,7 +6354,7 @@ change(closePage)
           empty
           onDrop={() => dropping !== null && placeRow(dropping, null, "right")}
         />
-      </>
+      </div>
     ) : (
       <PanelArea
         key="panels"

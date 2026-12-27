@@ -6,8 +6,10 @@ wrong or this file needs a deliberate amendment - not a one-off exception.
 
 What a surface looks like comes down to five rules:
 
-- **One plane.** The panels, the sidebar and the bars stand on the canvas,
-  parted by one line. Nothing has a box round it.
+- **Cards on a canvas.** The sidebar and each panel is a card with round
+  corners and one thin line, a small even gap from the next. The rail and the
+  bars stand on the canvas, a step darker, with no box. Nothing inside a card
+  has a box round it.
 - **At rest a control is only its label or its icon.** A fill says main,
   chosen, held or under the pointer. No button has an outline.
 - **One main action in view**, filled in the text colour.
@@ -39,7 +41,7 @@ copy that drifts.
 
 | Role            | Token / utility     | Nocturne (dark)        | Graphite (dark)        | Black (dark)           | Daylight (light)       |
 | --------------- | ------------------- | ---------------------- | ---------------------- | ---------------------- | ---------------------- |
-| canvas          | `bg`                | `#12131F`              | `#25282E`              | `#0B0B0B`              | `#E6E8EE`              |
+| card            | `bg`                | `#12131F`              | `#25282E`              | `#0B0B0B`              | `#E6E8EE`              |
 | sheet           | `surface`           | `#1A1C2B`              | `#1C1F24`              | `#181818`              | `#FFFFFF`              |
 | raised          | `surface-raised`    | `#202233`              | `#2A2E35`              | `#222222`              | `#F4F5F8`              |
 | sunken          | `surface-sunken`    | `#0D0E17`              | `#16181C`              | `#101010`              | `#EEF0F4`              |
@@ -79,14 +81,18 @@ ground and its own tag tint, and every two hues of a theme at least
   name.
 - **Nocturne** is a blue-violet dark, and the base of a dark theme file that
   extends nothing.
-- **Graphite** inverts the elevation: the canvas is *lighter* than `surface`. A
-  component that assumes a sheet is lighter than the plane is wrong in Graphite
+- **Graphite** inverts the elevation: a card is *lighter* than `surface`. A
+  component that assumes a sheet is lighter than a card is wrong in Graphite
   and nowhere else, which is why a UI change is looked at in Graphite too.
-- **Daylight** is the light one: a grey canvas with white sheets over it.
+- **Daylight** is the light one: grey cards with white sheets over them.
 
-Words stand on the canvas, which a theme file is not checked for, so
+The canvas is no role of a theme: `canvasOf` makes it from `bg`, 11 of 255 darker
+in each channel, so a theme file written before there were cards has one too. It is
+`bg-canvas` in a component. In Black that is black itself.
+
+Words stand on a card and on the canvas, which a theme file is not checked for, so
 `resolveTheme` passes every theme through `fitWords`: each word role moves toward
-`fg` until it holds 4.5:1 on the canvas, the surface and the raised ground.
+`fg` until it holds 4.5:1 on the canvas, a card, the surface and the raised ground.
 `fitMark` does the same at 3:1 for a colour that is not the theme's, such as an
 agent's mark. `terminalLook` says what a terminal is drawn with (§6).
 
@@ -103,8 +109,8 @@ every theme. The shares are written in `theme.css` and nowhere else.
 | `bg-fill-pressed` | 22% `fg` | a press on an ordinary button |
 | `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, page of a strip or segment, and it under the pointer |
 | `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
-| `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the plane, the sheet or the popup |
-| `bg-surface-sunken` | a field on that ground | 5.5% `fg` on the plane, `surface-sunken` on a sheet and a popup |
+| `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the card, the sheet or the popup |
+| `bg-surface-sunken` | a field on that ground | 5.5% `fg` on a card, `surface-sunken` on a sheet and a popup |
 | `bg-diff-added`, `bg-diff-removed` | 11% `success`, 11% `danger` | the lines of a diff |
 
 `bg-hover` and `bg-active` are `fill-faint` and `fill`. The theme's own `hover`,
@@ -209,27 +215,36 @@ Mono is not decoration: if a value is machine data (a path, a branch, a hash,
 a size, a duration, a command), it is mono. If it is a name or a sentence, it
 is Geist.
 
-## 3. The plane
+## 3. The canvas and its cards
 
-The window paints the canvas, and the title bar, the rail, the sidebar, the panels
-and the status bar stand on it. One line in `border` parts each from the next:
-the sidebar has one on its right, a divider between panels is one, and a header
-has one under it. A line is never drawn twice, and nothing has one on all four
-sides unless it floats.
+The window paints the canvas. The title bar, the rail, a group's header and the
+status bar stand on it, with no ground and no line of their own.
 
-**A page draws no box.** The panel it sits in has its place already, so every page
-(a conversation, settings, a project, the browser) is drawn on the plane, edge to
-edge. Its bar is a row under the header with no line of its own; a list beside
-its detail is split by the list's right edge; a long page such as Settings is
-sections, each with its heading, set apart by space or by an `.island-rule`. A
-filled block stays for what is a thing in itself - a theme to pick, a notice -
-never as the way a page groups its parts. `lib/page.ts` holds the bar and the
-list edge.
+**The sidebar and each panel is a card**, one panel alone too, and so is a page
+drawn over the panels (Settings, a project, an agent, History). A card is the
+utility `card`: `bg`, one line in `border` and round corners, with the same gap to
+its neighbours and to the window's right edge. The line is thin because the step
+from the canvas already shows the edge.
 
-**The panels may stand apart.** With `Space between panels` above 0 the sidebar and
-each panel take a line round them and corners, with canvas between. `<html>` says
-which in `data-panes`, and a component draws the difference with the `joined:` and
-`apart:` variants. Everything inside a panel is the same in both.
+**What is in a card follows its corners.** A terminal, an artifact's frame, a
+plugin's page and a drop target are cut to `rounded-card-in`, the corner inside the
+line, by the card or by `pane-body`. A web page is a native view that no CSS
+reaches: the hole it stands in has `rounded-card-in`, its computed corner goes to
+main with its place, and main gives the view and its still the same one. A page
+with the whole screen has square corners.
+
+**A page in a card draws no box.** The card is the box, so every page (a
+conversation, settings, a project, the browser) goes to its edges. Its bar is a row
+under the header with no line of its own; a list beside its detail is split by the
+list's right edge; a long page such as Settings is sections, each with its heading,
+set apart by space or by an `.island-rule`. A filled block stays for what is a thing
+in itself - a theme to pick, a notice - never as the way a page groups its parts.
+`lib/page.ts` holds the bar and the list edge.
+
+**With `Space between panels` at 0 they are joined**: no corners and no line round
+them, and one line in `border` parts each from the next. `<html>` says which in
+`data-panes`, and a component draws the difference with the `joined:` and `apart:`
+variants. Everything inside a card is the same in both.
 
 **What floats** is a sheet or a popup, and each is one utility:
 
@@ -248,7 +263,7 @@ Three settings, all custom properties on `<html>` that `applyShape` writes, so
 every gutter, corner and dense row in the app moves with them and nothing has
 to be told:
 
-- **Gap** (`paneGap`, 0-12px, default **0**) - `--floti-gap`, the
+- **Gap** (`paneGap`, 0-12px, default **6**) - `--floti-gap`, the
   `gutter` spacing token. A divider keeps an 8px hit target through a `::before`
   whatever the gap is.
 - **Corner radius** (`cornerRadius`, 0-8px, default **8**) - `--floti-radius`.
@@ -263,7 +278,8 @@ to be told:
   | `rounded-field` | 1.25 | 10 | a field, a session's row, a notice in a page |
   | `rounded-popup` | 1.75 | 14 | `popup` |
   | `rounded-sheet` | 2.25 | 18 | `sheet` |
-  | `rounded-island` | 1.25, and 0 with no gap | 0 | a panel and the sidebar |
+  | `rounded-card` | 1.25, and 0 with no gap | 10 | a panel and the sidebar |
+  | `rounded-card-in` | the card's, less its line | 9 | what reaches a card's corner |
 
   Tailwind's own `rounded` and `rounded-xs` to `rounded-xl` are folded onto the
   same shares. `rounded-full` is for a mark, a swatch and a switch.
@@ -274,7 +290,7 @@ to be told:
   The window's own corner is Windows 11's to draw, and DWM offers square, 4px
   and 8px and nothing between. Floti asks for 4px (`main/corners.ts`), and it does
   not follow the setting. The window's
-  1px edge is the theme's `border` composited over `bg` (`main/chrome.ts`), so
+  1px edge is the theme's `border` composited over the canvas (`main/chrome.ts`), so
   it is a hairline like every other rather than the OS accent colour.
 - **Density** (`comfortable` / `compact`) - `--floti-row-y` (a list row's
   vertical padding, `py-row`: 6px / 3px), `--floti-line` (one line of the
@@ -282,7 +298,7 @@ to be told:
   list's header, `h-strip`: 44px / 36px). Text size and controls' own padding never change
   with it; density is how tightly the repeated things pack, not a zoom.
 
-**One shadow**, `--floti-shadow`, on what floats. Nothing on the plane has one.
+**One shadow**, `--floti-shadow`, on what floats. Nothing on the canvas has one, a card neither.
 
 **`Overlay` is the one owner of that treatment.** The scrim, the centring, the
 z-index, the sheet, and Escape-to-dismiss all live in
@@ -789,7 +805,7 @@ screen. What agents read is written for them and is not held to this.
     names: they are interfaces, not words a person reads.
 - **Stat groups**: a tabular figure in `text-page` over its label in
   `text-meta`, `fg-subtle`. No card.
-- **Status bar**: `text-meta` in `fg-muted` straight on the plane, 28px tall,
+- **Status bar**: `text-meta` in `fg-muted` straight on the canvas, 28px tall,
   with no line over it and none in it: what belongs together stands together,
   16px from the next. On the left, which Floti this is: "Floti 1.2.0", then a
   build that is not an ordinary install (`dev`, `dev · live`, `portable`), both
@@ -1013,16 +1029,14 @@ screen. What agents read is written for them and is not held to this.
 ## 5b. Shell chrome
 
 - **The frame**, left to right: the **rail**, the **sidebar** (256px), then the
-  **panels**, all on one plane with one line in `border` between the sidebar and
-  the panels and between one panel and the next. The title strip is above it all
-  and the status bar below. With space between panels set, the sidebar and each
-  panel have an edge of their own and the canvas shows between them.
+  **panels**. The sidebar and each panel is a card; the rail stands on the canvas,
+  as do the title strip above it all and the status bar below.
 - **Title bar**: Floti draws its own 36px strip - the accent mark alone, at
   24px, and the drag region. Nothing else lives in it: the theme
   toggle went to Appearance, and Settings to the rail. Each OS puts its window
   controls into it its own way (`main/chrome.ts`):
   - **Windows**: the native bar is hidden and the Window Controls Overlay
-    paints the min/max/close buttons at the right in the theme's `bg` and
+    paints the min/max/close buttons at the right in the canvas's colour and
     `fg-muted`, retinted on every theme change. The strip keeps 144px clear
     at its right for them, and the mark sits centred over the rail so the two
     read as one column.
@@ -1198,10 +1212,10 @@ screen. What agents read is written for them and is not held to this.
   a web page too, with the panel they act on. The list takes neither the
   keyboard nor a press's place.
 
-  Every divider is the line between two panels, 1px of its own that nothing
-  painted over a panel covers, with a 9px target; it goes accent under the
-  pointer. Where the panels stand apart it is the gutter, with a 3px
-  `border-strong` grip. Dragging one moves only the two panels either
+  Every divider is the gap between two panels, empty at rest, with a short grip
+  in the accent under the pointer and a 9px target. Where the panels are joined it
+  is the line between them, 1px of its own that nothing painted over a panel
+  covers, and it goes accent. Dragging one moves only the two panels either
   side of it, neither below its minimum; double-clicking shares its split
   evenly. The shares are part of the saved arrangement, written once when the
   drag ends.
@@ -1320,9 +1334,8 @@ screen. What agents read is written for them and is not held to this.
   third gives a tall display the 15 rows PSReadLine needs before it will draw
   its ListView, while a small window keeps most of its height for the project
   pane. What that never justified was being the only value, so the line
-  between the two is a **drag handle** - the split view's divider turned: one
-  `border` line, or a 3px grip in the gutter where the panels stand apart, accent
-  under the pointer, with an 8px target. Dragging moves the shell's top edge,
+  between the two is a **drag handle** - one `border` line
+  across the page's card, accent under the pointer, with an 8px target. Dragging moves the shell's top edge,
   double-clicking returns it to the default.
 
   It is bounded at both ends and the two bounds are different in kind. The
@@ -1559,7 +1572,7 @@ twenty-seven roles as `--floti-<role>` (`--floti-surface`, `--floti-fg-muted`,
 `--floti-hue-violet`), `--floti-radius`, `data-density` and `data-theme`
 for light and dark - and is rewritten in place when the theme changes, so a
 page never reloads for it. The page stands on `--floti-ground`: `bg` on a
-computer, where it is on the plane, and `surface` on a phone, where it is a sheet.
+computer, where it is in a card, and `surface` on a phone, where it is a sheet.
 The classes are Floti's controls by another name:
 
 | class | is |
@@ -1982,14 +1995,14 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
   A module is a whole number of pixels.
 - A rendered document or artifact paints whatever ground it declares; never
   invert it, never theme it.
-- The hairline edge and the island radius are what make a foreign surface
+- The card's hairline edge and its corners are what make a foreign surface
   belong; the sandbox strip marks the seam.
 
 ## 7. Do / Don't
 
 Do:
 
-- One plane, and one line between two things that stand on it
+- A card for the sidebar and for each panel, and one line between two parts of a card
 - One main button in view; every other action ordinary or quiet
 - The shared component of §4 before an element of your own
 - A mark's shape as well as its colour for a state
@@ -2002,7 +2015,7 @@ Don't:
 
 - No outline on a button, a tag or a segmented control
 - No fill on a control at rest that is not main, ordinary, chosen or held
-- No box round a page, a section or a group of settings
+- No box round a section or a group of settings, and no card in a card
 - No accent fill but a switch that is on and a ticked checkbox
 - No shadow on anything but what floats
 - No share of a colour written in a component (`bg-fg/10`): name it in `theme.css`
