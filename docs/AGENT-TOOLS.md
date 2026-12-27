@@ -100,9 +100,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   Floti's views for the user: `file` (a path and an optional line: the file
   beside the caller, scrolled to the line), `folder` (the Files view on
   the known folder holding it, that folder opened, its changed files marked),
-  `project` (the page of the workspace or project holding it, over
-  the caller's panels), `history` (the History palette with a search typed in) or
-  `settings` (Settings on a section, over the caller's panels). The
+  `project` (the page of the workspace or project holding it, beside the
+  caller), `history` (a notice whose Show opens the History palette with a search
+  typed in) or `settings` (Settings on a section, beside the caller). The
   family's instructions say in a sentence what each view is for.
 - Paths are the host's to judge. A relative path is resolved against the
   caller's folder, folded, and must sit under a folder the host knows
@@ -133,10 +133,14 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   show or not, in its reused spot, where the next one the agent opens takes its
   place until the user keeps it. The user keeps typing where they were, and a
   panel they are in is never taken: it is kept, and the new one opens beside it.
-  A project's page and Settings belong to no session and open over the panels.
-  A line is scrolled to without taking the keyboard.
-  History is the window's palette, so it opens over the window and takes the
-  keyboard until it is closed, which gives it back to where it was.
+  A project's page and Settings stand there too, as panels; only the user's own
+  click opens them as a page over the panels. A line is scrolled to without
+  taking the keyboard. History is a palette that takes the keyboard, so the
+  user gets a notice, and its Show opens it.
+  While the caller is not on show, or a page is over the panels, nothing on show
+  changes: the panel stands in the caller's arrangement, and the line, the
+  folder in Files, the section of Settings and the notice wait until the user
+  goes to it (`app/useAgentViews.ts`). The answer says that it waits.
 - A launch is given the family only while a window that takes its calls is
   attached, and only while `desktopMcp` is on (Settings > Floti host > Tools, kept
   per host, on by default). A call with none attached, or waiting on a window that leaves,

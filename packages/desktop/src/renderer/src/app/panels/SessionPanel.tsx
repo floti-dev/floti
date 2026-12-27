@@ -4,7 +4,6 @@ import {
   CLAUDE_CODE_BACKEND,
   PLAIN_BACKEND,
   reportNote,
-  type FamilyRow,
   type KeptArtifact,
   type SessionActivityState,
   type SessionRecord,
@@ -15,7 +14,7 @@ import { useSessionChat } from '../chat/useSessionChat'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { asksHere, SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
 
-export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'nowOf' | 'isOpen' | 'now'> {
+export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage'> {
   host: string
   session: SessionRecord
   /** Its keyboard is here. */
@@ -26,8 +25,6 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'nowOf' | 
   activity: SessionActivityState | null
   /** The pages its host keeps, or undefined while that is not known. */
   artifacts: readonly KeptArtifact[] | undefined
-  /** The session with what it started, once the window has it in a tree. */
-  family: FamilyRow<SessionRecord> | undefined
   onOpenChild: (child: number) => void
   onView: (host: string, session: number, view: SessionView) => void
   onOpenArtifact: (host: string, session: number, artifact: Published) => void
@@ -37,10 +34,8 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'nowOf' | 
 
 /** A session's panel: its terminal or its chat, under what it last reported and with what it started. */
 export function SessionPanel(props: SessionPanelProps): JSX.Element {
-  const { host, session, focused, view, terminal, family, nowOf, isOpen, now, onOpenChild } = props
+  const { host, session, focused, view, terminal, family, pages, nowOf, isOpen, now, onOpenChild, onOpenPage } = props
   const note = reportNote(session)
-  const capsules = { host, nowOf, isOpen, now, onOpen: onOpenChild }
-  const hasFamily = family !== undefined && family.children.length > 0
   return (
     <div className="absolute inset-0 flex flex-col">
       {/* A later report is another note, which starts folded. */}
@@ -52,7 +47,7 @@ export function SessionPanel(props: SessionPanelProps): JSX.Element {
           <div className="relative min-h-0 flex-1">
             <TerminalPane session={session} host={host} active={focused} {...terminal} />
           </div>
-          {hasFamily && <SessionCapsules {...capsules} family={family} main={focused} />}
+          <SessionCapsules {...{ host, family, pages, nowOf, isOpen, now, onOpenPage }} main={focused} onOpen={onOpenChild} />
         </>
       )}
     </div>
@@ -67,10 +62,12 @@ function ChatView({
   activity,
   artifacts,
   family,
+  pages,
   nowOf,
   isOpen,
   now,
   onOpenChild,
+  onOpenPage,
   onView,
   onOpenArtifact,
   onTrouble
@@ -82,7 +79,7 @@ function ChatView({
   const isRunning = status === 'running'
   // The one main button is in the session's own question, or in the first capsule that asks, or in its message box.
   const asks = isRunning && activity?.activity === 'waiting'
-  const childAsks = family !== undefined && asksHere(family, nowOf)
+  const childAsks = asksHere(family, nowOf)
 
   const resume = (): void => {
     void onResume?.()?.then((why) => {
@@ -102,8 +99,8 @@ function ChatView({
     onResume: restore ?? (onResume === undefined ? null : resume),
     onTerminal: useCallback(() => onView(host, id, 'terminal'), [onView, host, id]),
     onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
-    above: family !== undefined && family.children.length > 0 && (
-      <SessionCapsules host={host} family={family} nowOf={nowOf} isOpen={isOpen} main={focused && !asks} now={now} onOpen={onOpenChild} over="message" />
+    above: (pages.length > 0 || (family !== undefined && family.children.length > 0)) && (
+      <SessionCapsules {...{ host, family, pages, nowOf, isOpen, now, onOpenPage }} main={focused && !asks} onOpen={onOpenChild} over="message" />
     ),
     boxRef: box
   })

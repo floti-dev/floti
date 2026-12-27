@@ -10,6 +10,7 @@ import { basename } from 'node:path'
 import {
   bringTabsOver,
   pluginThemeOf,
+  pruneArrangements,
   readArrangements,
   removeArrangement,
   renameArrangementOwner,
@@ -355,10 +356,10 @@ export function registerIpc(ctx: IpcContext): void {
     'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
-    'ownArrangements:read': () => ({
-      kept: readArrangements(services.store),
-      tabsBroughtOver: tabsWereBroughtOver(services.store)
-    }),
+    'ownArrangements:read': () => {
+      pruneArrangements(services.store)
+      return { kept: readArrangements(services.store), tabsBroughtOver: tabsWereBroughtOver(services.store) }
+    },
     'ownArrangements:write': (kept) => writeArrangement(services.store, kept),
     'ownArrangements:remove': ({ host, owner }) => removeArrangement(services.store, host, owner),
     'ownArrangements:rename': ({ host, from, to }) => {

@@ -498,7 +498,7 @@ function build(): readonly SettingEntry[] {
       key: 'desktopMcp',
       label: 'Let sessions open views and change settings',
       description:
-        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, Files, a project's page, History or Settings beside it, and the keyboard stays in its terminal. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
+        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, a project's page or Settings beside it, shows a folder in Files or offers History. The keyboard stays where it is, and a session you are not looking at changes nothing on show. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
       section: 'tools',
       values: { kind: 'boolean' },
       ...NARROW_AGENTS

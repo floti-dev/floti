@@ -1127,13 +1127,16 @@ screen. What agents read is written for them and is not held to this.
   140px.
 
   **What opens stands beside the session that made it.** What is read one after
-  another - a file, a web page, an artifact, a plugin's page - goes in that
+  another - a file, a web page, an artifact, a plugin's page, a project or
+  settings an agent opened - goes in that
   session's one reused spot, in place of what was there, until it is kept or
   moved. A session, a command and a terminal have a panel each. The first panel
   takes half of the session's side, and the next ones stack below it, taking no
   room from a panel a person placed. One that closes gives its room back to its
   stack, each in proportion. What an agent opens never takes the
-  keyboard, nor the panel the user is in.
+  keyboard, nor the panel the user is in, and changes nothing on show while its
+  session is not. History, which takes the keyboard, is offered in a notice
+  (`HistoryToast`) with **Show**.
 
   **Closing a panel ends nothing.** A session runs on and keeps its row in the
   sidebar; ending it is **End session**, last in its header's menu. One that
@@ -1141,7 +1144,8 @@ screen. What agents read is written for them and is not held to this.
   last panel shows the session used before.
 
   **What belongs to no session is a page over the panels**: a project, the
-  sessions pane, settings, a role, a past conversation, the restore offer. Its
+  sessions pane, settings, a role, a past conversation, the restore offer,
+  opened by the user's own click. Its
   cross, or a press on a session, goes back to the panels.
 
   **A panel is moved by dragging its header**, or with the arrow keys on its
@@ -1171,7 +1175,8 @@ screen. What agents read is written for them and is not held to this.
   the like at 500 with no pill, and at the right for how long, or "Open". The
   ones that finished are one row, "3 finished", which unfolds. A command that
   failed keeps its capsule until it was opened, or the session starts a later
-  command. Capsules never take room beside the session, so starting a child
+  command. A web page the session still drives that has no panel has a row
+  after them, with its icon, title and site. Capsules never take room beside the session, so starting a child
   never resizes its terminal by a column. Pressing one opens the child's panel,
   or goes to it.
 

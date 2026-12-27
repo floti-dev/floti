@@ -20,14 +20,13 @@ import {
   withOwnPanel,
   type Arrangement,
   type OpenPanel,
-  type PageKind,
+  type PageRef,
   type PanelRef,
   type PaneRef,
   type SessionRef
 } from '@floti/core/types'
 
-/** What belongs to no session: a project, the settings, an agent, a past conversation. It is shown over the arrangement. */
-export type PageRef = Extract<PaneRef, { kind: PageKind }>
+export type { PageRef }
 
 /**
  * The arrangements this window holds, which of them is on show, and the page
@@ -235,6 +234,19 @@ export function openHere(window: Arrangements, ref: PanelRef, { host, loose, ...
 }
 
 /**
+ * The key of the arrangement a session is in, on show or not: its own or that
+ * of the nearest it was started by. `line` is the session and those, nearest first.
+ */
+const keyFor = (window: Arrangements, line: readonly SessionRef[]): string | undefined =>
+  line
+    .map(paneId)
+    .flatMap((id) => window.recent.find((each) => hasPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id)) ?? [])[0]
+
+/** Whether what opens for a session (`openFor`) is seen at once: its arrangement is on show, with no page over it. */
+export const isOnShowFor = (window: Arrangements, line: readonly SessionRef[]): boolean =>
+  window.page === null && window.shown !== null && keyFor(window, line) === window.shown
+
+/**
  * Opens a panel for the session that asked, in the arrangement it is in, on
  * show or not, with the keyboard left where it is. `line` is that session and
  * those it was started by, nearest first; where none of them is in an
@@ -244,8 +256,7 @@ export function openFor(window: Arrangements, ref: PanelRef, line: readonly Sess
   const [maker] = line
   const root = line.at(-1)
   if (maker === undefined || root === undefined) return window
-  const holds = (key: string, id: string): boolean => hasPanel(window.all.get(key)?.arrangement ?? EMPTY_ARRANGEMENT, id)
-  const key = line.map(paneId).flatMap((id) => window.recent.find((each) => holds(each, id)) ?? [])[0]
+  const key = keyFor(window, line)
   const next = freeId(window.all)
   const held = key === undefined ? undefined : window.all.get(key)
   const { arrangement, ...whose } = held ?? { session: root, host: hostOf(root), arrangement: renumbered(kept ?? arrangementOf(root), next) }

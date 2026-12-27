@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
-import { ArtifactIcon, BackendIcon, CommandChildIcon, DocIcon, GlobeIcon, PlugIcon, TerminalIcon } from '../icons'
+import { PROJECT_KIND_ICON } from '../../lib/projectIcons'
+import { ArtifactIcon, BackendIcon, CommandChildIcon, DocIcon, GearIcon, GlobeIcon, PlugIcon, TerminalIcon } from '../icons'
 import type { PanelIcon } from './types'
 
 /** What a panel is, as its icon. Its name and the facts beside it say the same in words. */
@@ -16,6 +17,12 @@ export function PanelIconView({ icon, size = 16 }: { icon: PanelIcon; size?: num
       return <DocIcon {...box} />
     case 'artifact':
       return <ArtifactIcon {...box} />
+    case 'settings':
+      return <GearIcon {...box} />
+    case 'project': {
+      const Icon = PROJECT_KIND_ICON[icon.project]
+      return <Icon {...box} />
+    }
     case 'page':
     case 'plugin': {
       if (icon.picture !== null) return <img src={icon.picture} alt="" draggable={false} style={box} className="object-contain" />

@@ -3,6 +3,7 @@ import {
   LOCAL_HOST_KEY,
   frontPluginPage,
   type ArtifactRef,
+  type ProjectKind,
   type PanelRef,
   type SessionRef,
   type TerminalRef
@@ -17,6 +18,8 @@ export interface PanelFacts {
   hostName: (host: string) => string
   /** What a folder's project is called, or the folder's own name. */
   projectOf: (host: string, path: string) => string
+  /** A project the window has found, or undefined. */
+  projectAt: (host: string, path: string) => { name: string; kind: ProjectKind } | undefined
   terminalOf: (ref: TerminalRef) => PlainTerminal | undefined
   artifactOf: (ref: ArtifactRef) => { title: string } | undefined
   pluginOf: (host: string, id: string) => { name: string; icon: string | null; tabs: Readonly<Record<string, { title: string } | undefined>> } | undefined
@@ -58,6 +61,13 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
         owner,
         facts: [facts.projectOf(host, ref.root), ...there, ...(facts.isUnsaved(ref) ? ['Not saved'] : [])]
       }
+    case 'project': {
+      const project = facts.projectAt(host, ref.path)
+      if (project === undefined) return undefined
+      return { name: project.name, icon: { kind: 'project', project: project.kind }, owner, facts: [...there, ref.path] }
+    }
+    case 'settings':
+      return { name: 'Settings', icon: { kind: 'settings' }, owner, facts: [] }
     case 'artifacts':
       return { name: 'Artifacts', icon: { kind: 'artifact' }, owner, facts: [] }
     case 'artifact':

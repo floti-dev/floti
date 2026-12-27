@@ -61,13 +61,13 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
 
   const leavePage = useCallback(() => {
     if (page === null) return
-    // The shell on a project's page ends when that is closed, not when something is opened over it.
-    if (page.kind === 'project') void disposeShell(page.path, hostOf(page))
+    // The shell on a project's page ends when that is closed, not when something is opened over it, and not while a panel shows it too.
+    if (page.kind === 'project' && !isHeld([...panelsOf(onShow), ...notShown], paneId(page))) void disposeShell(page.path, hostOf(page))
     if (page.kind === 'agent' || page.kind === 'agent-draft') forgetAgentPage(paneId(page))
     // Closing the offer is "not now", the same as its button.
     if (page.kind === 'restore') notNow()
     change(closePage)
-  }, [page, change, forgetAgentPage, notNow])
+  }, [page, onShow, notShown, change, forgetAgentPage, notNow])
 
   return { close, leavePage, endTerminal }
 }

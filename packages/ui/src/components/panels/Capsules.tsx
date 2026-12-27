@@ -7,24 +7,28 @@ import { rowFill } from '../ListRow'
 import { StateMark } from '../StateMark'
 import { capsuleCount, groupCapsules, needsYou } from './capsuleGroups'
 import { spokenState, stateWord } from './panelState'
-import type { Capsule, CapsuleAnswer } from './types'
+import { PanelIconView } from './PanelIconView'
+import type { Capsule, CapsuleAnswer, PageCapsule } from './types'
 
 export interface CapsulesProps {
-  /** The session's child sessions and commands. Nothing is drawn when it has none. */
+  /** The session's child sessions and commands. */
   capsules: readonly Capsule[]
+  /** The web pages it drives that have no panel. Nothing is drawn when it has none of either. */
+  pages: readonly PageCapsule[]
   /** Whether its first request has the window's one main button. */
   main: boolean
   /** Opens a capsule's panel, or goes to it when it is open. */
   onOpen: (id: number) => void
+  onOpenPage: (page: number) => void
   onAnswer: (id: number, answer: CapsuleAnswer) => void
 }
 
 /** What a session started, over its terminal or message box: the one that needs the user first, with its answers. */
-export function Capsules({ capsules, main, onOpen, onAnswer }: CapsulesProps): JSX.Element | null {
+export function Capsules({ capsules, pages, main, onOpen, onOpenPage, onAnswer }: CapsulesProps): JSX.Element | null {
   const listId = useId()
   const [folded, setFolded] = useState(false)
   const [showsFinished, setShowsFinished] = useState(false)
-  if (capsules.length === 0) return null
+  if (capsules.length === 0 && pages.length === 0) return null
   const { rows, open, finished } = groupCapsules(capsules)
   const asking = capsules.filter(needsYou).length
   const first = rows.find(({ request }) => request !== null && request.answers.length > 0)
@@ -32,7 +36,7 @@ export function Capsules({ capsules, main, onOpen, onAnswer }: CapsulesProps): J
     <CapsuleRow key={capsule.id} capsule={capsule} main={main && capsule === first} onOpen={onOpen} onAnswer={onAnswer} />
   )
   return (
-    <section aria-label="Child sessions and commands" data-capsules className="@container flex min-h-0 flex-col text-fg">
+    <section aria-label={capsules.length === 0 ? 'Web pages' : 'Child sessions and commands'} data-capsules className="@container flex min-h-0 flex-col text-fg">
       <div className="flex h-9 shrink-0 items-center gap-2.5 text-secondary text-fg-muted">
         <button
           type="button"
@@ -42,7 +46,7 @@ export function Capsules({ capsules, main, onOpen, onAnswer }: CapsulesProps): J
           className="flex min-w-0 items-center gap-2.5 rounded-small py-1 pr-1.5 pl-0.5 hover:bg-fill-faint"
         >
           <CaretIcon width={11} height={11} className={cn('shrink-0', !folded && 'rotate-90')} />
-          <span className="truncate text-label text-fg">{capsuleCount(capsules)}</span>
+          <span className="truncate text-label text-fg">{capsuleCount(capsules, pages)}</span>
         </button>
         {open.length > 0 && <span className="shrink-0">{open.length} open</span>}
         {folded && asking > 0 && (
@@ -69,6 +73,18 @@ export function Capsules({ capsules, main, onOpen, onAnswer }: CapsulesProps): J
       </div>
       <ul id={listId} hidden={folded} className="m-0 flex min-h-0 list-none flex-col gap-[3px] overflow-y-auto p-0">
         {rows.map(draw)}
+        {pages.map(({ page, name, site, picture }) => (
+          <li key={`page:${String(page)}`} data-page-capsule={page}>
+            <button type="button" aria-label={[name, 'web page', site].filter(Boolean).join(', ')} title={site} onClick={() => onOpenPage(page)} className={cn(ROW, rowFill())}>
+              <span className="grid size-4 shrink-0 place-items-center text-fg-muted">
+                <PanelIconView icon={{ kind: 'page', picture }} />
+              </span>
+              <span className="min-w-0 truncate text-control @[300px]:max-w-[60%]">{name}</span>
+              {site !== '' && site !== name && <span className="hidden min-w-0 truncate text-secondary text-fg-muted @[300px]:inline">{site}</span>}
+              <CaretIcon width={11} height={11} className="ml-auto shrink-0 text-fg-muted" />
+            </button>
+          </li>
+        ))}
         {finished.length > 0 && (
           <li>
             <button

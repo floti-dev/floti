@@ -12,6 +12,7 @@ import {
 import { paneId, sessionRef, type PaneRef } from '../layout/panes'
 import {
   bringTabsOver,
+  pruneArrangements,
   readArrangement,
   readArrangements,
   removeArrangement,
@@ -71,6 +72,19 @@ describe('arrangements kept', () => {
     expect(readArrangements(store).map(({ host, owner }) => `${host}/${owner}`)).toEqual(['local/a', 'h-build/a', 'local/b'])
     expect(readArrangement(store, 'local', 'newer')).toBeNull()
     expect(() => writeArrangement(store, kept('a', { ...one, floating: [{}] } as never))).toThrow(/rejected/)
+  })
+
+  it('are kept for the conversations used last, and for every group', () => {
+    for (const owner of ['open-before', 'group:4', 'a', 'b', 'c']) writeArrangement(store, kept(owner), now)
+    writeArrangement(store, kept('a', one, 'h-build'), now)
+    writeArrangement(store, kept('a'), now)
+    pruneArrangements(store, 2)
+    expect(readArrangements(store).map(({ host, owner }) => `${host}/${owner}`)).toEqual([
+      'local/a',
+      'h-build/a',
+      'local/group:4',
+      'local/open-before'
+    ])
   })
 
   it('move to the new id of their owner, and go with it', () => {

@@ -1,4 +1,4 @@
-import type { PaneEdge, UrgentState } from '@floti/core/types'
+import type { PaneEdge, ProjectKind, UrgentState } from '@floti/core/types'
 
 /**
  * What the parts of a panel are drawn from: its header, the capsules of a
@@ -12,7 +12,8 @@ export type PanelState = UrgentState | 'lost' | null
 /** What a panel shows, which its icon says. A page's and a plugin's icon may be a picture. */
 export type PanelIcon =
   | { kind: 'session'; backend: string | null }
-  | { kind: 'command' | 'terminal' | 'file' | 'artifact' }
+  | { kind: 'command' | 'terminal' | 'file' | 'artifact' | 'settings' }
+  | { kind: 'project'; project: ProjectKind }
   | { kind: 'page' | 'plugin'; picture: string | null }
 
 /** A panel or a session by its name, as its header and what follows the pointer in a drag say it. */
@@ -53,6 +54,15 @@ export interface CapsuleRequest {
   answered: boolean
   /** Why the last answer was not taken, or null. */
   problem: string | null
+}
+
+/** A web page the session its capsules stand in still drives, with no panel of its own. */
+export interface PageCapsule {
+  page: number
+  name: string
+  /** The site it is on. */
+  site: string
+  picture: string | null
 }
 
 /** A child session or command of the session its capsules stand in. */

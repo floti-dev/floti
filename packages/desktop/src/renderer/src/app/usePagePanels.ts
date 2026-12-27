@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { hostOf, LOCAL_HOST_KEY, type PanelRef } from '@floti/core/types'
+import type { PageCapsule } from '@floti/ui'
 import type { BrowserState } from '../../../shared/ipc'
 import type { PageOpening } from './useBrowsers'
 
@@ -19,6 +20,23 @@ export interface PagePanelsDeps {
 
 /** Whether a running session drives the page, or may. */
 const isDriven = ({ openerRunning, sharedWith }: BrowserState): boolean => openerRunning || sharedWith !== null
+
+export const NO_PAGES: readonly PageCapsule[] = []
+
+/** The web pages a session of this PC drives that no arrangement holds: its capsules lead back to them. */
+export function drivenPages(
+  session: number,
+  views: PagePanelsDeps['views'],
+  held: readonly PanelRef[],
+  icons: ReadonlyMap<number, string>
+): readonly PageCapsule[] {
+  const shown = new Set(held.flatMap((ref) => (ref.kind === 'browser' ? [ref.page] : [])))
+  const pages = [...views.values()].filter(
+    (page) =>
+      !shown.has(page.id) && ((page.openerRunning && page.openerSession === session) || page.sharedWith?.session === session)
+  )
+  return pages.map(({ id, title, url, host }) => ({ page: id, name: title || url || 'New page', site: host, picture: icons.get(id) ?? null }))
+}
 
 /**
  * One panel for each web page. A page that a page or a session opened gets

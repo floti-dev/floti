@@ -13,6 +13,7 @@ export type {
   CapsuleAnswer,
   CapsuleRequest,
   Landing,
+  PageCapsule,
   PanelIcon,
   PanelState,
   PanelSubject
