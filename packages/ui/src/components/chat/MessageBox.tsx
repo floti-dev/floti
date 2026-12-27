@@ -92,12 +92,12 @@ export function MessageBox({ to, draft, pictures, trouble, commands, takesPictur
             focus()
           }}
         >
-          <SlashIcon width={16} height={16} />
+          <SlashIcon width={20} height={20} />
         </IconButton>
         {takesPictures && (
           <>
             <IconButton label="Add pictures" disabled={pictures.length >= MOST_PICTURES} onClick={() => chooser.current?.click()}>
-              <PictureIcon width={16} height={16} />
+              <PictureIcon width={20} height={20} />
             </IconButton>
             <input
               ref={chooser}
@@ -117,7 +117,7 @@ export function MessageBox({ to, draft, pictures, trouble, commands, takesPictur
         )}
         {actions.onAddFile !== undefined && (
           <IconButton label="Add a file" onClick={actions.onAddFile}>
-            <DocIcon width={16} height={16} />
+            <DocIcon width={20} height={20} />
           </IconButton>
         )}
         <textarea

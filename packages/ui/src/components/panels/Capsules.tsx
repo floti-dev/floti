@@ -1,15 +1,10 @@
 import { useId, useState, type JSX } from 'react'
 import { cn } from '../../lib/cn'
-import { commandTone } from '../../lib/sessionstate'
-import { Button } from '../Button'
-import { BackendIcon, CaretIcon, ChildIcon, CommandChildIcon } from '../icons'
-import { rowFill } from '../ListRow'
+import { CaretIcon, ChildIcon } from '../icons'
 import { NeedsYou } from '../NeedsYou'
-import { StateMark } from '../StateMark'
 import { capsuleCount, groupCapsules, needsYou } from './capsuleGroups'
-import { spokenState, stateWord } from './panelState'
-import { PanelIconView } from './PanelIconView'
-import type { Capsule, CapsuleAnswer, PageCapsule, PanelCapsule, PanelIcon } from './types'
+import { CapsuleRow, FinishedRow, QuietRow } from './CapsuleRow'
+import type { Capsule, CapsuleAnswer, PageCapsule, PanelCapsule } from './types'
 
 export interface CapsulesProps {
   /** The session's child sessions and commands. */
@@ -84,120 +79,11 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
         ))}
         {finished.length > 0 && (
           <li>
-            <button
-              type="button"
-              aria-expanded={showsFinished}
-              onClick={() => setShowsFinished(!showsFinished)}
-              className={cn(ROW, rowFill(), 'text-secondary text-fg-muted')}
-            >
-              <StateMark state="ended" size={13} className="mx-px" />
-              <span className="flex-1">{finished.length} finished</span>
-              <CaretIcon width={11} height={11} className={cn('shrink-0', showsFinished && 'rotate-90')} />
-            </button>
+            <FinishedRow count={finished.length} open={showsFinished} onPress={() => setShowsFinished(!showsFinished)} />
           </li>
         )}
         {showsFinished && finished.map(draw)}
       </ul>
     </section>
-  )
-}
-
-const ROW = 'flex min-h-[calc(var(--floti-line)+4px)] w-full min-w-0 items-center gap-2.5 rounded-sheet px-3 text-left transition-colors'
-
-interface QuietRowProps {
-  name: string
-  icon: PanelIcon
-  /** What it is, or where it is from. */
-  what: string
-  /** The same for its accessible name. */
-  said: readonly string[]
-  isPublic?: boolean | undefined
-  onOpen: () => void
-}
-
-/** One with no state: a web page or a panel. */
-function QuietRow({ name, icon, what, said, isPublic = false, onOpen }: QuietRowProps): JSX.Element {
-  return (
-    <button type="button" aria-label={[name, ...said].filter(Boolean).join(', ')} title={what} onClick={onOpen} className={cn(ROW, rowFill())}>
-      <span className="grid size-4 shrink-0 place-items-center text-fg-muted">
-        <PanelIconView icon={icon} />
-      </span>
-      <span className="min-w-0 truncate text-control @[300px]:max-w-[60%]">{name}</span>
-      {what !== '' && what !== name && <span className="hidden min-w-0 truncate text-secondary text-fg-muted @[300px]:inline">{what}</span>}
-      {isPublic && <span className="shrink-0 text-secondary text-warn">Public</span>}
-      <CaretIcon width={11} height={11} className="ml-auto shrink-0 text-fg-muted" />
-    </button>
-  )
-}
-
-interface CapsuleRowProps extends Pick<CapsulesProps, 'onOpen' | 'onAnswer'> {
-  capsule: Capsule
-  /** Its answer is the main button. */
-  main: boolean
-}
-
-function CapsuleRow({ capsule, main, onOpen, onAnswer }: CapsuleRowProps): JSX.Element {
-  const { id, name, backend, state, below, doing, age, request, open } = capsule
-  const isCommand = backend === null
-  const spoken = spokenState(state)
-  const belowSays = below === 'waiting' && state !== 'waiting' ? 'One it started needs you' : null
-  const says = spoken ?? doing ?? (state === null ? null : stateWord(state))
-  const label = [name, stateWord(state), belowSays, doing, open && 'open', age].filter(Boolean).join(', ')
-  return (
-    <li data-capsule={id} className={cn(request !== null && 'rounded-sheet bg-fill-faint pb-1.5')}>
-      <button type="button" aria-label={label} title={belowSays ?? doing ?? undefined} onClick={() => onOpen(id)} className={cn(ROW, rowFill())}>
-        <span className={cn('grid size-4 shrink-0 place-items-center', isCommand && commandTone(state === 'lost' ? null : state))}>
-          {isCommand ? <CommandChildIcon width={14} height={14} /> : <BackendIcon backend={backend} width={16} height={16} />}
-        </span>
-        <span className={cn('min-w-0 truncate text-control @[300px]:max-w-[60%]', isCommand && 'font-mono')}>{name}</span>
-        {needsYou(capsule) ? (
-          <span className="flex min-w-0 shrink-0 text-secondary @[300px]:shrink">
-            <NeedsYou wordClass="hidden @[300px]:inline" />
-          </span>
-        ) : (
-          says !== null && (
-            <span
-              className={cn(
-                // Where there is no room for words, the mark says it, and a command's glyph does.
-                'min-w-0 items-center gap-1.5 text-secondary',
-                isCommand ? 'hidden @[300px]:flex' : 'flex shrink-0 @[300px]:shrink',
-                spoken !== null ? 'font-medium' : 'text-fg-muted @[300px]:rounded-sheet @[300px]:bg-fill-faint @[300px]:px-2.5 @[300px]:py-0.5'
-              )}
-            >
-              {!isCommand && <StateMark state={state} size={12} />}
-              <span className={'hidden truncate @[300px]:inline'}>{says}</span>
-            </span>
-          )
-        )}
-        <span className="ml-auto flex shrink-0 items-center gap-2.5 text-meta text-fg-muted tabular-nums">
-          {open ? 'Open' : age}
-          <CaretIcon width={11} height={11} />
-        </span>
-      </button>
-      {request !== null && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pr-2 pl-3 @[220px]:pl-[38px]">
-          <span className={cn('min-w-0 flex-[1_1_140px] break-words', request.isCommand ? 'font-mono text-code' : 'text-secondary')}>{request.text}</span>
-          {request.answers.length > 0 && (
-            <span className="ml-auto flex shrink-0 items-center gap-1">
-              {request.answers.includes('allowOnce') && (
-                <Button size="sm" kind={main ? 'main' : 'plain'} disabled={request.answered} aria-label={`Allow once: ${name}`} onClick={() => onAnswer(id, 'allowOnce')}>
-                  Allow once
-                </Button>
-              )}
-              {request.answers.includes('deny') && (
-                <Button size="sm" kind="quiet" className="px-2.5 font-medium text-fg" disabled={request.answered} aria-label={`Deny: ${name}`} onClick={() => onAnswer(id, 'deny')}>
-                  Deny
-                </Button>
-              )}
-            </span>
-          )}
-          {request.problem !== null && (
-            <p role="alert" className="w-full text-secondary text-danger">
-              {request.problem}
-            </p>
-          )}
-        </div>
-      )}
-    </li>
   )
 }

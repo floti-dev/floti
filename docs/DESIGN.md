@@ -1979,28 +1979,52 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
 - **The switch** in a session's header names the other view, Chat or Terminal. A
   session keeps the view last chosen for it, and a new one opens in the view
   chosen in Settings. A command and a terminal have no chat, and so no switch.
-  What the session started stands over the message box as capsules, in at most
-  40% of the chat's height.
-- **One column** no wider than 746, in the middle of its panel, set in
-  `text-chat`. What the user says is at the right on `message`, 85% of it at most,
-  with a sheet's corners. An answer has the agent's mark, its name in
+- **Its width** is its panel's, never the window's. From 980 on (`useWide`) the
+  session's side stands at the chat's right, 29% of it, from 320 to 456 wide, on
+  `canvas`, and scrolls by itself. A narrower chat has the side as one line over
+  the message box, "1 of 3 done", "4 files", "1 artifact", "Dev server", "3 child
+  sessions", with a state's mark where something failed, works or needs the user;
+  pressing an item opens its list over the line, and pressing it again closes it.
+  Hide side does the same to a wide chat, and Show side at the line's end brings
+  it back; each device keeps that choice. A session with nothing for a side has
+  neither, and its chat has the whole width.
+- **The side** has, in this order, each only while it holds something:
+  1. **Needs you**: the session's own request, then each child's, with its
+     answers. Where there is no side it stands in full over the message box, so a
+     request is always whole and is never in a chat twice.
+  2. **To-do**: the agent's list, with the current step marked.
+  3. **Changed files**: what the session's own edits changed, with the lines
+     added and removed. The count is of the whole conversation; from a host that
+     does not say what came before the part that is here, there is none.
+  4. **Artifacts and pages**, a line each, and the panels set aside.
+  5. **Running**: commands and dev servers, for how long, and a server's address,
+     which opens it.
+  6. **Child sessions**, a line each, with the finished ones in one row.
+
+  A line in `border` stands between the sections, and one folds at its heading.
+  What has a panel on show says Open, and
+  pressing it goes there. The terminal keeps its capsules (§5).
+- **One column** no wider than 1016, in the middle of the chat, set in
+  `text-chat`. Words run no wider than 700, and code, tables, diffs and the
+  message box take all of the column. What the user says is at the right on
+  `message`, 85% of the column and 700 at most, with a sheet's corners. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.
 - **What the agent did** is one line in `text-secondary` and `fg-muted` behind a
   chevron: "Read 4 files", "Edited Player.tsx and trim.ts". It opens in place, and
-  stays where it was pressed. An edit opens onto its diff on `fill-faint`, one
-  column of numbers, then the sign, then the line, which wraps. "Started 3 child
-  sessions" opens onto their names, and a press on one goes to it; a single one is
-  named in the line itself.
+  stays where it was pressed. An edit opens onto its diff on `canvas`, as code
+  stands on it, one column of numbers, then the sign, then the line, which wraps.
+  "Started 3 child sessions" opens onto their names, and a press on one goes to it;
+  a single one is named in the line itself.
 - **An artifact** is a row with its mark, title and version. It opens at that
   version, and reads Deleted once it is gone.
 - **The message box** is one field with a sheet's corners, which says whom it
   writes to ("Message CI cache"): `/`, a picture, a file
   on this PC, the text, Stop in danger while the agent works, and Send. The glyphs
-  stay on its last line as the text grows. Send has the main fill once there is
+  are 20 in buttons of 32 and stay on its last line as the text grows. Send has the main fill once there is
   something to send, and `fill` while the agent asks, as the answer is then the one
   main action. Commands float over the box. Enter sends and Shift+Enter breaks a line.
-- **A request** stands over the box on `fill-faint`: who wants to do what, the
+- **A request** stands on `fill-faint`, in the side or over the box: who wants to do what, the
   command or the diff, then Allow once and Deny. One that is higher than its room
   has a down mark until its end is in sight.
 - **Reading.** At its end it follows what comes. Anywhere else the first row on

@@ -42,6 +42,9 @@ export interface SessionOwners {
 export const isMadeBy = (artifact: Pick<KeptArtifact, 'session' | 'thread'>, session: { id: number; thread?: string }): boolean =>
   artifact.session === session.id || (artifact.thread !== undefined && artifact.thread === session.thread)
 
+/** A path to compare with another: a folder is spelled as whoever started the session typed it, and a file as it was found. */
+export const spelled = (path: string): string => (/^[a-z]:/i.test(path) ? path.replaceAll('/', '\\').toLowerCase() : path)
+
 /** How much `ref` is this session's by itself: an artifact it made, or a file in its folder by how deep that is. */
 export function claimOf(ref: PanelRef, session: { id: number; cwd: string; thread?: string }, artifacts: readonly KeptArtifact[]): number {
   if (ref.kind === 'artifact') {
@@ -50,8 +53,6 @@ export function claimOf(ref: PanelRef, session: { id: number; cwd: string; threa
   }
   if (ref.kind !== 'file') return 0
   const folder = session.cwd.replace(/[\\/]+$/, '')
-  // A folder is spelled as whoever started the session typed it, and a file as it was found.
-  const spelled = (path: string): string => (/^[a-z]:/i.test(path) ? path.replaceAll('/', '\\').toLowerCase() : path)
   return /[\\/]/.test(ref.path.charAt(folder.length)) && spelled(ref.path).startsWith(spelled(folder)) ? folder.length : 0
 }
 

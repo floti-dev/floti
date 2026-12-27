@@ -31,9 +31,10 @@ import { StateMark } from '../StateMark'
 import { useChatWorld } from './context'
 import { Counts, FileLink, Files } from './Diff'
 import { Line } from './Line'
-import { Markdown, TodoMark } from './Markdown'
+import { Markdown, READS } from './Markdown'
 import { More, useWhole } from './More'
 import { Thumbs } from './Pictures'
+import { TodoList } from './TodoList'
 import type { Reading } from './useReading'
 
 interface RowProps {
@@ -136,7 +137,7 @@ function contentOf(row: Row): JSX.Element | null {
 
 /** Around what the user says, at the right. */
 export function Bubble({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="ml-auto w-fit max-w-[85%] rounded-sheet bg-message px-[15px] py-2.5 break-words whitespace-pre-wrap select-text">{children}</div>
+  return <div className="ml-auto w-fit max-w-[min(85%,700px)] rounded-sheet bg-message px-[15px] py-2.5 break-words whitespace-pre-wrap select-text">{children}</div>
 }
 
 function Said({ id, text }: { id: string; text: string }): JSX.Element {
@@ -179,7 +180,7 @@ function Thought({ id, text }: { id: string; text: string }): JSX.Element {
   const start = clip(text, THOUGHT)
   const { whole, more } = useWhole(`thought ${id}`, start.more)
   return (
-    <div className="text-secondary break-words whitespace-pre-wrap text-fg-muted select-text">
+    <div className={cn(READS, 'text-secondary break-words whitespace-pre-wrap text-fg-muted select-text')}>
       {whole ? text : start.text}
       {more !== null && <More {...more} className="mt-1 -ml-2 flex" />}
     </div>
@@ -278,7 +279,7 @@ function EditLine({ tool: { id, state, edits = [] } }: { tool: ToolBlock }): JSX
       title={edits.map((edit) => pathOf(edit, folder)).join('\n')}
       label={[verb, what, countsSpoken(total), running && 'running'].filter(Boolean).join(', ')}
       under={() => (
-        <div className="overflow-hidden rounded-field bg-fill-faint pb-1">
+        <div className="overflow-hidden rounded-field bg-canvas pb-1">
           <Files id={id} edits={edits} />
         </div>
       )}
@@ -388,17 +389,7 @@ function Todos({ todos }: { todos: NonNullable<ToolBlock['todos']> }): JSX.Eleme
           {done} of {todos.length} done
         </span>
       </p>
-      <ul className="m-0 list-none p-0">
-        {todos.map(({ text, state }, index) => (
-          // By its place: two may say the same.
-          <li key={index} className={cn('flex gap-2 py-1', state === 'done' ? 'text-fg-subtle' : state === 'now' ? 'text-fg' : 'text-fg-muted')}>
-            <span role="img" aria-label={state === 'done' ? 'Done' : state === 'now' ? 'Now' : 'To do'} className="grid h-[18px] w-4 shrink-0 place-items-center">
-              <TodoMark done={state === 'done'} now={state === 'now'} />
-            </span>
-            <span className={cn('min-w-0 break-words', state === 'done' && 'line-through')}>{text}</span>
-          </li>
-        ))}
-      </ul>
+      <TodoList todos={todos} />
     </div>
   )
 }
