@@ -267,7 +267,9 @@ function LayeredMenu({
   const measure = (): LayerRect | null => {
     const node = measureRef.current
     if (node === null) return null
-    const { width, height } = node.getBoundingClientRect()
+    // The layer is as large as whole pixels: a fraction less would cut the longest row.
+    const box = node.getBoundingClientRect()
+    const [width, height] = [Math.ceil(box.width), Math.ceil(box.height)]
     const { innerWidth, innerHeight } = windowOf(node)
     const place = placePopup(latest.current.at, { width, height }, { width: innerWidth, height: innerHeight })
     return { x: place.left, y: place.top, width, height }
