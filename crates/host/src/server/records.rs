@@ -243,8 +243,10 @@ impl HostLedger {
     }
 
     /// Adds `lost` to the restore offer, which is made again if it had been
-    /// answered, and stamps the offer with now.
-    pub fn offer_lost(&self, lost: Vec<LostRow>) {
+    /// answered, and stamps the offer with now. A command is not offered:
+    /// it has no conversation to resume, and its parent is told it was lost.
+    pub fn offer_lost(&self, mut lost: Vec<LostRow>) {
+        lost.retain(|row| !row.is_command());
         if lost.is_empty() {
             return;
         }
@@ -365,6 +367,15 @@ pub(crate) struct LostRow {
     /// The name it ran Remote Control under, when it did: the line a child
     /// inherited from its parent, which it runs under again.
     pub remote_control_name: Option<String>,
+}
+
+impl LostRow {
+    /// Whether it is a command another session started, not an agent.
+    fn is_command(&self) -> bool {
+        self.parent
+            .as_ref()
+            .is_some_and(|link| link.command.is_some())
+    }
 }
 
 /// What an update to `lost` returns and [`ended_row`] reads, in [`lost_row`]'s order.
