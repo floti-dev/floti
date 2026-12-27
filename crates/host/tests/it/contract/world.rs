@@ -394,11 +394,12 @@ impl<S: Subject> World<S> {
                 named
             }
         };
-        let run = eventually("the agent to record its run", || {
-            runs()
-                .into_iter()
-                .rev()
-                .find(|run| run.conversation == conversation && !seen.contains(&run.pid))
+        // An agent records its run as it starts and what it reads as it reads
+        // it. It listens once it has read everything.
+        let run = eventually("the agent to have read what it starts with", || {
+            runs().into_iter().rev().find(|run| {
+                run.listening && run.conversation == conversation && !seen.contains(&run.pid)
+            })
         })
         .await;
         Session { record, run }
