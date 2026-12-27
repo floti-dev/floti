@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { parkFrame, placeFrame } from './frameParking'
+import { PAGE_GROUND } from './pageGround'
 
 /**
  * The frames of the artifacts open in the window, one for each (`key`), owned
@@ -54,7 +55,7 @@ function make(key: string, url: string): Kept {
   element.setAttribute('sandbox', 'allow-scripts')
   element.referrerPolicy = 'no-referrer'
   element.dataset['artifactFrame'] = key
-  element.className = 'absolute inset-0 size-full border-0'
+  element.className = `absolute inset-0 size-full border-0 ${PAGE_GROUND}`
   element.src = url
   const kept: Kept = { element, state: { url, loads: 0, left: false } }
   element.addEventListener('load', (event) => {

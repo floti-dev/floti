@@ -3,8 +3,10 @@
  * with no origin, takes nothing it says, and tells the app once it has loaded.
  */
 
+/** White is under a page that says nothing of its ground, as in a browser. A page that is dark, or has a ground, draws its own over it. */
 const STYLE =
-  'html,body{height:100%;margin:0;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}'
+  'html,body{height:100%;margin:0;overflow:hidden;background:transparent}' +
+  'iframe{display:block;width:100%;height:100%;border:0;background:#fff}'
 
 const HEAD =
   '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">' +
