@@ -57,11 +57,11 @@ export interface ConfirmRequest {
    * word the same decision two different ways.
    */
   confirmLabel: string
-  /** The quit question's Quit and keep sessions running; absent from a tab's close question. */
+  /** The quit question's Quit and keep sessions running; absent from the question before one session is ended. */
   keepLabel?: string
   /** The sessions the answer decides the fate of. */
   sessions: SessionRecord[]
-  /** Those on hosts on other computers, by what their tab says and the host's name, listed after `sessions`. */
+  /** Those on hosts on other computers, by what their panel says and the host's name, listed after `sessions`. */
   otherNames?: readonly string[]
 }
 
@@ -89,10 +89,10 @@ export interface SessionHost {
   launch: (req: LaunchSessionRequest) => Promise<LaunchedSession>
   /** Synthesises the profile's overlays, then spawns against them. */
   launchProfile: (req: LaunchProfileRequest) => Promise<LaunchedProfile>
-  /** Reopens a conversation from the history index in a new tab. */
+  /** Reopens a conversation from the history index in a new panel. */
   resume: (req: ResumeSessionRequest) => Promise<ResumedSession>
   close: (req: CloseSessionRequest) => Promise<CloseSessionResult>
-  /** The desktop's own label for a tab. Never rewrites the `-n` name. */
+  /** The desktop's own label for a panel. Never rewrites the `-n` name. */
   rename: (req: RenameSessionRequest) => SessionRecord
   /** Sessions this process is hosting, running or exited-but-not-yet-closed. */
   list: () => SessionRecord[]
@@ -129,7 +129,7 @@ export interface SessionHost {
    */
   onChanged: (listener: () => void) => void
   /**
-   * The sessions on screen - the front tab of each pane showing one. Decides
+   * The sessions on screen - the front panel of each pane showing one. Decides
    * whether an exit notifies: an exit in a pane somebody is looking at needs
    * no toast to be seen.
    */

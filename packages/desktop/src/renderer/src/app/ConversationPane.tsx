@@ -6,10 +6,10 @@ import { bridgeFor } from './bridge'
 import { readable } from './errors'
 
 /**
- * A conversation tab's reads, on the tab's own host: the archived
+ * A conversation page's reads, on the page's own host: the archived
  * conversation, what was typed where the archive has none, and the children
- * and commands its sessions started. Read once when the tab opens; an
- * archived conversation does not change. Keyed by its tab, so another
+ * and commands its sessions started. Read once when the page opens; an
+ * archived conversation does not change. Keyed by its page, so another
  * conversation is another mount.
  */
 export interface ConversationPaneProps {
@@ -24,17 +24,17 @@ export interface ConversationPaneProps {
   onShow: (tab: ConversationRef) => void
   /** A resume is in flight. */
   resuming: boolean
-  /** Names it by hand, or clears the name; the tab takes the new title. Resolves to the sentence a refusal gave, or null. */
+  /** Names it by hand, or clears the name; the page takes the new title. Resolves to the sentence a refusal gave, or null. */
   onRename: (tab: ConversationRef, name: string | null) => Promise<string | null>
   /** Absent where its folder cannot be shown from here. */
   onReveal?: ((path: string) => void) | undefined
-  /** Opens a child's conversation in a tab of its own, on this tab's host. */
+  /** Opens a child's conversation as a page, on this page's host. */
   onReadChild: (tab: ConversationRef, child: HistorySession) => void
-  /** Whether a conversation runs now on this tab's host. */
+  /** Whether a conversation runs now on this page's host. */
   runsNow: (tab: ConversationRef, conversationId: string) => boolean
 }
 
-/** How many children and commands a parent's tab lists, as History lists a parent's children. */
+/** How many children and commands a parent's page lists, as History lists a parent's children. */
 const FAMILY_LIMIT = 50
 
 export function ConversationPane({

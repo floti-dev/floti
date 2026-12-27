@@ -38,14 +38,14 @@ import { createTerminalsAdapter, type HostTerminals, type ShellShelf } from './t
  * Sessions and terminals, over the
  * window's own connection: the host owns each session's process, its row and
  * its terminal, and every client sees every session it runs. Which of them
- * have a tab here is this device's own (its saved layout), so the window says
+ * have a panel here is this device's own (its saved layout), so the window says
  * (`show`) and the adapter carries only those sessions' terminals, each on a
  * stream of its own. The host starts each new stream with a redraw of the
  * terminal's screen as it is, so a page that has just loaded, or a session
  * opened here from the sessions pane, draws what is there and then streams.
- * A tab closed with the session kept running lets its stream go (`release`).
+ * A panel closed with the session kept running lets its stream go (`release`).
  *
- * Asked in the window: the question before a running session's tab is closed,
+ * Asked in the window: the question before a running session is ended,
  * after which the host is told to end it without asking again; a question the
  * host asks for another client's close; and main's question before the desktop quits
  * with sessions running, which main sends on `windowSessions:quitConfirm`
@@ -63,7 +63,7 @@ import { createTerminalsAdapter, type HostTerminals, type ShellShelf } from './t
  *
  * When the host goes without a stop or a quit (it crashed or was killed), its
  * sessions keep running in its session keeper. Each stream ends with the
- * connection, so a tab keeps its last screen and its keys reach nothing, under
+ * connection, so a panel keeps its last screen and its keys reach nothing, under
  * the host-stopped notice. Once the link has reconnected, the new host's list
  * is the word on each: one still running is carried again on a new stream,
  * which starts with the host's redraw of its screen as it is now. One the
@@ -139,7 +139,7 @@ export type SessionsAdapters = HostAdapter[] & {
 const isRunning = (record: SessionRecord): boolean => record.status === 'running'
 
 /**
- * What closing a running session's tab says it does: it stops the session in
+ * What ending a running session says it does: it stops the session in
  * its folder and, when it has running children that end with it, how many,
  * leading to the list the question draws under it.
  */
@@ -197,7 +197,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
 
   /** Every session the host listed or this window started, until it is ended here. */
   const records = new Map<number, SessionRecord>()
-  /** The sessions whose tab was closed: an exit that comes after is not theirs to show. */
+  /** The sessions whose panel was closed: an exit that comes after is not theirs to show. */
   const closed = new Set<number>()
   /** The sessions this window started or has shown, until it closes them: the user is told of their end. */
   const opened = new Set<number>()
@@ -446,7 +446,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     const record = sessionFromHost(row)
     streams.close('session:data', record.id)
     forgetSize(record.id)
-    // A session whose tab was closed has nobody to tell. A command a session started that
+    // A session whose panel was closed has nobody to tell. A command a session started that
     // ended before the window was told of it is the one exit nobody was told of (the host
     // lists running sessions only), and it is kept like any other, to show how it ended.
     if (!records.has(record.id) && (!isCommandChild(record) || closed.has(record.id))) {

@@ -11,7 +11,7 @@ export interface EndedConversation {
 /**
  * The conversation an ended session can be resumed by, whether it crashed,
  * ended or was stopped. Null for one that runs, one lost with its host (the
- * restore offer brings that back), a command and a plain tab.
+ * restore offer brings that back), a command and a plain session.
  */
 export function endedConversation(session: SessionRecord): EndedConversation | null {
   const { status, claudeSessionId: id, agent } = session

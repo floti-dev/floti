@@ -76,7 +76,7 @@ describe('the agents on a host being added', () => {
 })
 
 describe('a backend as a row names it', () => {
-  it('names the backends Floti knows and the plain tab, and gives any other by its id, which is machine data', () => {
+  it('names the backends Floti knows and the plain terminal, and gives any other by its id, which is machine data', () => {
     expect(backendName('claude-code')).toBe('Claude Code')
     expect(backendName('shell')).toBe('Plain tab')
     expect(backendName('codex')).toBe('Codex')

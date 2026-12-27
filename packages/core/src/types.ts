@@ -317,7 +317,7 @@ export interface SessionRecord {
   label: string | null
   /**
    * What the session is doing, in its agent's words (`session_title`): one
-   * line of at most 60 characters. Its tab and tree row show it when nobody
+   * line of at most 60 characters. Its panel and tree row show it when nobody
    * named the session (`sessionLabel`), and the Sessions pane draws it beside
    * the name. Absent until the agent sets one, and from a host before
    * protocol 2.2.
@@ -383,7 +383,7 @@ export interface SessionRecord {
   agent?: string | null
   /**
    * The backend running it, by the host's id (`claude-code`, `shell` for a
-   * plain tab). Absent from a record made before the window heard it.
+   * plain session). Absent from a record made before the window heard it.
    */
   backend?: string
   /**
@@ -533,7 +533,7 @@ export interface SessionRegistryEntry {
    * Those two are deliberately the same value here and are told apart by
    * `rawStatus`: both mean "Floti has nothing to say", which is the only honest
    * answer to a status it cannot interpret. A CLI that renames one of the four
-   * therefore degrades to painting what the tab painted before this existed,
+   * therefore degrades to painting what the panel painted before this existed,
    * never to a guess.
    */
   activity: SessionActivity | null
@@ -561,11 +561,11 @@ export interface SessionRegistryEntry {
 }
 
 /**
- * What one of Floti's own sessions is doing, ready for the tab.
+ * What one of Floti's own sessions is doing, ready for the panel.
  *
  * Null activity is the ordinary state, not an error: a session whose registry
  * record has not appeared yet, whose process cannot be proved alive, or that is
- * publishing a status this build does not know. All three paint what the tab
+ * publishing a status this build does not know. All three paint what the panel
  * painted before any of this existed.
  */
 export interface SessionActivityState {
@@ -605,7 +605,7 @@ export interface SessionActivityState {
 export interface RestorableSession {
   /** Its row, now `lost`. */
   id: number
-  /** What its tab said: `sessionLabel` of the row. */
+  /** What its panel said: `sessionLabel` of the row. */
   name: string
   cwd: string
   /** The branch it was started on, as it was listed. */
@@ -643,7 +643,7 @@ export interface RestorableSession {
 
 /** What a crash took, offered back once at the next start. */
 export interface RestoreOffer {
-  /** In the order their tabs were in. */
+  /** In the order their panels were in. */
   sessions: RestorableSession[]
   /**
    * How many more the record calls lost whose conversation is still running -
@@ -737,7 +737,7 @@ export interface LiveSession {
   /**
    * A session its agent runs in the background, with no terminal of its own
    * (Claude Code's `claude --bg`), or null for any other. Open shows it in a
-   * tab through the agent's own attach, and Stop ends it through its own stop.
+   * panel through the agent's own attach, and Stop ends it through its own stop.
    */
   background: BackgroundJob | null
   /**
@@ -890,12 +890,12 @@ export interface SessionResources {
  * What to call a session on screen: the name a person gave it, else the title
  * its agent gave it (`session_title`), else its `-n` name. A child's `-n` name
  * is the one its parent gave it, and it is kept like a person's: a lead reports
- * on its children by those names, so their tabs must say them too.
+ * on its children by those names, so their panels must say them too.
  *
  * One function rather than the rule written out at each call site, and that is
- * the whole reason it exists. A session is named in many places - the tab, the
- * sidebar's tree row, the tab's hover hint, the confirmation before it is ended
- * - and the failure a shared helper prevents is the one where the tab says "PR
+ * the whole reason it exists. A session is named in many places - the panel, the
+ * sidebar's tree row, the panel's hover hint, the confirmation before it is ended
+ * - and the failure a shared helper prevents is the one where the panel says "PR
  * review", the dialog asking to end it says "dev 2", and the user has to work
  * out that those are the same session before answering a question whose cost is
  * whatever the session had not finished saying.
@@ -917,7 +917,7 @@ export function sessionLabel(session: Pick<SessionRecord, 'name' | 'label' | 'ti
 /**
  * The name a session was given, by a person (`label`) or at launch (`name`),
  * leaving its agent's title out: for a surface that draws the title beside the
- * name, and for the tab's hover hint under a tab that shows the title.
+ * name, and for the panel's hover hint under a panel that shows the title.
  */
 export function sessionGivenName(session: Pick<SessionRecord, 'name' | 'label'>): string {
   return session.label ?? session.name
@@ -1083,7 +1083,7 @@ export interface HistoryMatchLine {
  * The cap on a hand-given session name.
  *
  * Long enough for a sentence about what a session was, short enough that the
- * list stays a list. `sanitizeSessionName`'s 60 is a tab's width; this is a
+ * list stays a list. `sanitizeSessionName`'s 60 is a panel's width; this is a
  * row's, and the row is wider. Here rather than beside the write because the
  * field enforcing it is in the renderer and the write enforcing it is in main -
  * one number, imported by both, or the field lets you type what the write will
@@ -1096,7 +1096,7 @@ export const HISTORY_NAME_MAX = 120
  * else the title its agent gave it, else the one derived from its prompts.
  *
  * `sessionLabel`'s twin, and it exists for the same reason - the list row, the
- * detail heading and the tab a resume opens all name the same session, and a
+ * detail heading and the panel a resume opens all name the same session, and a
  * `label ?? agentTitle ?? title` written out three times is three places for
  * them to disagree. In `types.ts` because the renderer imports it (CLAUDE.md
  * "Boundaries").
@@ -1310,7 +1310,7 @@ export interface LaunchAgent {
   cannotRun: string | null
   /**
    * The command line it runs when it is one: such an agent starts as a plain
-   * tab, with no tools, rules, history or workspace parts. Null for an agent
+   * panel, with no tools, rules, history or workspace parts. Null for an agent
    * that runs on an agent backend.
    */
   command: string | null
@@ -1958,7 +1958,7 @@ export interface AppSettings {
    * wraps, because a paragraph is one very long line.
    *
    * The toggle in a file's status line writes this, so the choice holds for
-   * the next file and the next start rather than resetting per tab.
+   * the next file and the next start rather than resetting per panel.
    */
   filesWrap: boolean
 
@@ -2140,7 +2140,7 @@ export interface AppSettings {
   /**
    * Whether the sessions a host starts can use Floti's window: the host's
    * floti-desktop tools and `floti desktop`, which open a file beside the
-   * session's tab, Files on a folder, a project's page, History or a Settings
+   * session's panel, Files on a folder, a project's page, History or a Settings
    * section, and read and change the settings (`settingsTable.ts`). Told to the
    * host like the other families' switches; off, a session started from then
    * on has no route, entry or tool, and a running one is answered 404. On by

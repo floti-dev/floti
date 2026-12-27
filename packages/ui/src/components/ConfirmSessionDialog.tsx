@@ -4,7 +4,7 @@ import { Button } from './Button'
 import { ChildMarkIcon, type ChildMarkView } from './ChildMark'
 import { Overlay } from './Overlay'
 
-/** A session started by the one whose tab closes, as the question lists it. */
+/** A session started by the one being ended, as the question lists it. */
 export interface ConfirmChild {
   id: number
   name: string
@@ -16,7 +16,7 @@ export interface ConfirmChild {
 
 export interface ConfirmSessionDialogProps {
   /**
-   * Ending one tab's session, ending sessions because Floti is quitting, or
+   * Ending one session, ending sessions because Floti is quitting, or
    * stopping this PC's host, which ends every session in it.
    */
   kind: 'close-session' | 'quit' | 'stop-host' | 'restart-host'

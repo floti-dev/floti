@@ -4,7 +4,7 @@ import { parkFrame, placeFrame } from './frameParking'
 /**
  * The frames of the artifacts open in the window, one for each (`key`), owned
  * outside React so that a page moved to another pane, or put behind another
- * tab, is not loaded again (`frameParking.ts`). A frame
+ * panel, is not loaded again (`frameParking.ts`). A frame
  * ends when another version takes its place or when its owner says so
  * (`disposeArtifactFrames`), never because a render unmounted its slot.
  */

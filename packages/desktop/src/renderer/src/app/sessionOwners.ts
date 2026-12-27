@@ -19,7 +19,7 @@ export interface OwnersDeps {
   byHost: ReadonlyMap<string, Pick<HostWorkspace, 'sessions' | 'activity' | 'listed'>>
   /** `AppSettings.paneLayout`: the tabs of an earlier build. */
   saved: SavedPaneLayout | null
-  /** What a crash took, whose tabs are kept too. */
+  /** What a crash took, whose panels are kept too. */
   lost: RestoreOffer | null
   /** Whether this PC's sessions, settings and restore offer have all been read. */
   read: boolean

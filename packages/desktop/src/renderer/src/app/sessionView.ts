@@ -22,7 +22,7 @@ import type { TabIndicator } from '@floti/ui'
  * While it runs, the session's own answer is preferred and `running` is the
  * fallback for every way of not having one - a record that has not appeared
  * yet, a process that cannot be proved alive, a status this build does not
- * recognise. All three paint what a tab painted before the registry was read,
+ * recognise. All three paint what a panel painted before the registry was read,
  * which is the point: a CLI that renames a status degrades to the old
  * behaviour rather than to a guess.
  *
@@ -42,10 +42,10 @@ export function indicatorOf(
 }
 
 /**
- * A plain tab: a command line run as a session of its own on the host's plain
+ * A plain session: a command line run as a session of its own on the host's plain
  * backend (an agent file with a command line), not a command child. It has no
  * conversation, so it paints only what its program reports (OSC 7501), and
- * says it is a plain tab where its program reports nothing.
+ * says it is a plain session where its program reports nothing.
  */
 export function isPlainTab(session: Pick<SessionRecord, 'backend' | 'command'>): boolean {
   return session.backend === PLAIN_BACKEND && !isCommandChild(session)
@@ -214,7 +214,7 @@ export function useSecondsClock(now: number, active: boolean): number {
 /**
  * The agent a person started this session as, for its agent tag: set only for
  * a session with no parent. A child is named after its agent already, and is
- * marked by its family (the tree's guide, its tab's parent badge), so it has
+ * marked by its family (the tree's guide, its panel's parent badge), so it has
  * no tag of its own there.
  */
 export function startedAsAgent(

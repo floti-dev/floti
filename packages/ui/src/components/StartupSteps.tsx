@@ -30,7 +30,7 @@ export type StartupView = 'steps' | 'waiting' | null
  *   refused this Floti, or could not be reached; `hostUnusable` stays through
  *   main's retries, whose steps would otherwise bring the steps back) and
  *   there are no panes to draw: the layout has not arrived, or it holds no
- *   tab, where the welcome page would offer to add folders the host cannot
+ *   panel, where the welcome page would offer to add folders the host cannot
  *   read. Why it cannot be used is the host notice's to say, once.
  * - null: the panes, or the welcome page when there are none.
  */
@@ -128,7 +128,7 @@ function useElapsed(since: number | null): number {
   return since === null ? 0 : Math.max(0, now - since)
 }
 
-/** A quarter arc turning on a faint ring: the step under way (DESIGN.md, the page tab's spinner). */
+/** A quarter arc turning on a faint ring: the step under way. */
 function Spinner(): JSX.Element {
   return (
     <svg

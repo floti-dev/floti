@@ -682,7 +682,7 @@ function startApp(options: AppOptions = {}): void {
    * Settings are read through a function and written through one, for the two
    * different reasons both shapes exist elsewhere in this file. The reach
    * posture can change while a view is open, so a captured value would make it
-   * a property of when the tab was made. And the addresses a view has been to
+   * a property of when the panel was made. And the addresses a view has been to
    * are written by *main*, because main is the side that knows a navigation
    * succeeded - a redirect, a retry that finally connected and a `window.open`
    * are all invisible to a window that only saw what it asked for.
@@ -856,7 +856,7 @@ function startApp(options: AppOptions = {}): void {
 
     /**
      * Closing the window ends every hosted session, so it asks first - once, for
-     * all of them, rather than a dialog per tab - through the quit gate, so a
+     * all of them, rather than a dialog per panel - through the quit gate, so a
      * quit already agreed to from the menu is not asked about again.
      *
      * `close` is also the last moment the window still exists, so this is where
@@ -1013,7 +1013,7 @@ function startApp(options: AppOptions = {}): void {
      * torn down after the store closed would be a `did-navigate` writing a
      * remembered URL into a shut database).
      *
-     * A tab closed by hand goes through `browser:close`; this is the sweep for
+     * A panel closed by hand goes through `browser:close`; this is the sweep for
      * whatever is still open when the app ends. Both end at the same
      * `destroy()`.
      */

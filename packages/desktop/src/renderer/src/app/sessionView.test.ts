@@ -62,7 +62,7 @@ describe('indicatorOf', () => {
     expect(indicatorOf(session(), said('idle'), true)).toBe('pending')
   })
 
-  it('paints a plain tab with what its program reports: working, idle, needs you or error', () => {
+  it('paints a plain terminal with what its program reports: working, idle, needs you or error', () => {
     expect(indicatorOf(session(), said('busy'))).toBe('busy')
     expect(indicatorOf(session(), said('idle'))).toBe('idle')
     expect(indicatorOf(session(), said('waiting', 'question'))).toBe('waiting')

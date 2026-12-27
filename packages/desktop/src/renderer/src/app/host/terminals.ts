@@ -12,7 +12,7 @@ import type { HostAdapter } from './router'
  * and then streams.
  *
  * Every shell this window opens is its own: a project's page has the one this
- * window opened for that folder, never one another device or tab has there. The
+ * window opened for that folder, never one another device or panel has there. The
  * shells it had are kept in its session storage, which a reload keeps, and
  * given back to the first asks for their folder, one each, before any new shell
  * is opened.
@@ -23,7 +23,7 @@ import type { HostAdapter } from './router'
  * has said it is the same.
  */
 
-/** Where the window keeps its terminal tabs' shells across a reload: its session storage. */
+/** Where the window keeps its terminal panels' shells across a reload: its session storage. */
 export interface ShellShelf {
   read(): string | null
   write(text: string): void
@@ -43,7 +43,7 @@ interface Shell {
   id: number
   path: string
   shell: string
-  /** A terminal tab's, rather than a project's page's. */
+  /** A terminal panel's, rather than a project's page's. */
   separate: boolean
   /** When it started, as its host says it; null until it has, and where it cannot. */
   startedAtMs: number | null
@@ -88,7 +88,7 @@ const ranOn = (shell: Shell, now: PlainTerminal | undefined): boolean =>
 export interface HostTerminals {
   /** The host's list, or null until it has said one. One that cannot (before protocol 4.23) never does. */
   open: readonly PlainTerminal[] | null
-  /** The terminals drawn in this window, in a tab of their own or on a project's page. */
+  /** The terminals drawn in this window, in a panel of their own or on a project's page. */
   here: ReadonlySet<number>
   /** This device's key on that host, as `openedBy` names a device. */
   device: string | null
@@ -118,9 +118,9 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
   /**
    * The connection to open a shell on. While the host refuses this window's
    * protocol (a protocol-1.x host before Restart host to update replaces it),
-   * a tab's shell waits for the host that connects next rather than failing:
-   * the tab mounted once, and its shell is opened, or the folder's shell the
-   * keeper kept running is joined, when the carried host connects. A tab
+   * a panel's shell waits for the host that connects next rather than failing:
+   * the panel mounted once, and its shell is opened, or the folder's shell the
+   * keeper kept running is joined, when the carried host connects. A panel
    * (`waits`) waits the same way for a host that is not connected yet.
    */
   const reached = (waits: boolean): Promise<HostConnection> =>

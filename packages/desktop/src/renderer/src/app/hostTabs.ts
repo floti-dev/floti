@@ -25,7 +25,7 @@ import type { HostWorkspace } from './useHostWorkspaces'
  * is tested here without the window.
  */
 
-/** What the window knows of the hosts on other computers, for deciding whether one of their tabs stays. */
+/** What the window knows of the hosts on other computers, for deciding whether one of their panels stays. */
 export interface RemoteTabsView {
   /** Whether this device's settings have been read: until then, no host is known to be gone. */
   settingsLoaded: boolean
@@ -43,11 +43,11 @@ export interface RemoteTabsView {
 }
 
 /**
- * Whether a tab of a host on another computer stays, or undefined for any tab
+ * Whether a panel of a host on another computer stays, or undefined for any panel
  * that is not one (this PC's are App's own to decide).
  *
- * A tab stays while its host is away: a session there is still running, and
- * its tab keeps its last screen and reattaches once the host is back. It goes
+ * A panel stays while its host is away: a session there is still running, and
+ * its panel keeps its last screen and reattaches once the host is back. It goes
  * once its host is removed from this device, or once that host's own word
  * (its scan, its session list, its plugin list) says its thing is gone. An
  * agent's page, or a new agent's, stays while its host is listed: the page
@@ -190,8 +190,8 @@ export function useSessionConfirm(reach: HostBridgeReach): SessionConfirm {
 }
 
 /**
- * The children a close question names: those that end with the session whose
- * tab closes (`endingIds`), and those started to outlive it (`outlivingIds`),
+ * The children a close question names: those that end with the session being
+ * ended (`endingIds`), and those started to outlive it (`outlivingIds`),
  * each with the dot or glyph it wears. The ids are the host's, from its own
  * question for a close another client made and from the window's for its own,
  * so the dialog draws the same list for both. A child this window does not list

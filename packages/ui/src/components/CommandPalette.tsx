@@ -9,7 +9,7 @@ import { Overlay } from './Overlay'
  * Ctrl+Shift+P: a command, by a few letters of its name.
  *
  * The commands are the plugins' - each manifest's `commands` - and running one
- * is the plugin's business: a tab it opens, or an event its page handles.
+ * is the plugin's business: a panel it opens, or an event its page handles.
  * Drawn as Quick Open is (a palette at the top of the window, the field over
  * its list) so the two read as one family, and kept apart from it because
  * Quick Open is about a project's files and a command is about no project.

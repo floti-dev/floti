@@ -45,7 +45,7 @@ import { PAGE_BAR, PAGE_LIST_BESIDE } from "../lib/page";
  *
  * **Listing is machine-wide.** A `claude` started in Windows Terminal registers
  * beside anything Floti hosts, and it collides with a working tree exactly as
- * hard as a tab does. Leaving it out would make this pane answer the one
+ * hard as a panel does. Leaving it out would make this pane answer the one
  * question it exists for - "is anybody else in this repository" - wrongly, and
  * quietly. Same rule `browser_tabs` established from the other side: listing is
  * not driving.
@@ -105,18 +105,18 @@ export interface SessionsPaneProps {
   /** The row on screen, by its `liveSessionId`. Null for none. */
   selectedId: string | null;
   onSelect: (session: LiveSession | null) => void;
-  /** Brings a hosted session's terminal tab forward, opening one here when it has none. */
+  /** Brings a hosted session's terminal panel forward, opening one here when it has none. */
   onOpenSession?: ((id: number) => void) | undefined;
   /**
-   * With sessions in a host: the running sessions this device has no tab for.
-   * Every device sees every session, and which have a tab is each device's
+   * With sessions in a host: the running sessions this device has no panel for.
+   * Every device sees every session, and which have a panel is each device's
    * own, so these are listed as not open here, with Open and End.
    */
   notOpenHere?: readonly SessionRecord[] | undefined;
   /** Ends a session, after the confirmation naming its host. */
   onEndSession?: ((id: number) => void) | undefined;
   /**
-   * Shows a session its agent runs in the background in a new tab, through
+   * Shows a session its agent runs in the background in a new panel, through
    * the agent's own attach. Rejects with a sentence when it could not.
    */
   onOpenBackground?: ((session: LiveSession) => Promise<void>) | undefined;
@@ -166,7 +166,7 @@ export interface SessionsPaneHost {
   floti?: HostFlotiVerdict | null | undefined;
   /** Starts the yes-first update of its floti, in Settings > Hosts. */
   onUpdateFloti?: (() => void) | undefined;
-  /** Opens a tab here for one of its sessions this device has none for, through that host. */
+  /** Opens a panel here for one of its sessions this device has none for, through that host. */
   onOpenSession?: ((key: string) => void) | undefined;
   /** Ends one of its sessions, through that host, after the confirmation naming it. */
   onEndSession?: ((key: string) => void) | undefined;
@@ -191,7 +191,7 @@ export interface SessionsPaneRemoteSession {
   cwd: string;
   state: SessionState;
   /**
-   * Whether this device has a tab for it. One without is listed as not open
+   * Whether this device has a panel for it. One without is listed as not open
    * here, with Open and End, as this PC's are.
    */
   openHere?: boolean | undefined;
@@ -213,7 +213,7 @@ const THIS_PC = "This PC";
  * What a live session's dot says.
  *
  * `running` for a session that is alive and publishing nothing, which is the
- * same fallback the tab uses and for the same reason: a status this build does
+ * same fallback the panel uses and for the same reason: a status this build does
  * not recognise, or a record that has not appeared yet, must degrade to "alive"
  * rather than to a guess.
  */
@@ -781,7 +781,7 @@ function HostSection({
 
 /**
  * A running session on another computer's host: its state, name and folder.
- * One this device has no tab for is not open here, and offers Open and End,
+ * One this device has no panel for is not open here, and offers Open and End,
  * each through that host. Under it, each port it listens on there, with Open
  * in browser.
  */
@@ -999,7 +999,7 @@ function Row({
         {session.waitingFor !== null && (
           // The CLI's own sentence, verbatim and never matched against - it
           // comes from whichever dialog is on top. It fits here where it does
-          // not fit on a 240px tab, which is why the tab puts it in a hint.
+          // not fit on a 240px panel, which is why the panel puts it in a hint.
           <Chip
             tone="warn"
             dense
@@ -1080,8 +1080,8 @@ function Row({
 }
 
 /**
- * A session running in the host that this device has no tab for. The one row
- * in this pane that carries buttons: there is no tab to bring forward, and
+ * A session running in the host that this device has no panel for. The one row
+ * in this pane that carries buttons: there is no panel to bring forward, and
  * opening one or ending the session are the two things there are to do.
  */
 function NotOpenRow({
@@ -1160,7 +1160,7 @@ function backgroundHint(attached: boolean): string {
 }
 
 /**
- * A background session's two actions: Open shows it in a tab here through its
+ * A background session's two actions: Open shows it in a panel here through its
  * agent's own attach, and Stop ends it through its agent's own stop. Each
  * says it is working while it runs, and a failure stays under the buttons in
  * the agent's or the host's own words until the next press.

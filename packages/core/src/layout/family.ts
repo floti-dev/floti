@@ -144,7 +144,7 @@ export function stoppedText(session: {
 
 /**
  * The tree's rows: each session that has one (`inSessionTree`, with the ids
- * of the sessions whose tabs are in front on screen as `onScreen`) nested
+ * of the sessions whose panels are in front on screen as `onScreen`) nested
  * under its parent by `parentId`, in whatever folder either runs, with the
  * rest at the top level in the order given.
  *
@@ -268,7 +268,7 @@ export function hasEnded(child: Pick<FamilyMember, 'status'>): boolean {
 /**
  * Whether session `id` is a child of a session that is running and listed: the
  * Sessions tree nests it under that parent, and it is a child of a family
- * whether or not any tab here holds it.
+ * whether or not any panel here holds it.
  */
 export function hasRunningParent<T extends FamilyMember>(byId: ReadonlyMap<number, T>, id: number): boolean {
   const session = byId.get(id)

@@ -21,10 +21,10 @@ import { copyToClipboard } from './clipboardNotice'
  * window: its own helper textarea, where xterm takes keys, is the document's
  * active element. Every client attached to a session sees the same bytes, and
  * a window nobody is using must not have its clipboard replaced by a copy made
- * at another; within the window, neither may a tab behind the one in front or
+ * at another; within the window, neither may a panel behind the one in front or
  * a child's card beside the parent that has the keyboard.
  *
- * The host's redraw for a tab that attaches is written out from its parsed
+ * The host's redraw for a panel that attaches is written out from its parsed
  * screen (`crates/host/src/session/redraw.rs`), which keeps cells and modes
  * and no clipboard writes, so attaching never replays an old copy.
  */

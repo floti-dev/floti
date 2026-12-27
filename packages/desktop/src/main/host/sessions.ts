@@ -38,7 +38,7 @@ import type { TerminalStreams } from './streams'
  * the window has always talked to, answered by the host over the protocol.
  *
  * The host owns each session's process, its row and its terminal; this side
- * keeps what the window shows - the tabs it lists, as the host last said -
+ * keeps what the window shows - the panels it lists, as the host last said -
  * and carries each running session's terminal on a stream (`streams.ts`).
  *
  * What stays the desktop's own, by design (P5): the confirmation before a running
@@ -65,7 +65,7 @@ import type { TerminalStreams } from './streams'
  * it - an id the host minted at launch, its label and its folder - never the
  * host's row id, its token or anything of its conversation. A session a
  * plugin's page asked for, which the host started once the user agreed, is
- * adopted here (`adoptSession`) so the window opens it as a tab.
+ * adopted here (`adoptSession`) so the window opens it as a panel.
  */
 
 /** The one backend the desktop launches. */
@@ -188,9 +188,9 @@ const isRunning = (record: SessionRecord): boolean => record.status === 'running
 
 export function createHostSessions(deps: HostSessionsDeps): HostSessions {
   const { link, streams } = deps
-  /** The tabs: every session the host listed or started, until its tab is closed. */
+  /** The panels: every session the host listed or started, until its panel is closed. */
   const records = new Map<number, SessionRecord>()
-  /** The sessions whose tab was closed: an exit that comes after is not theirs to show. */
+  /** The sessions whose panel was closed: an exit that comes after is not theirs to show. */
   const closed = new Set<number>()
   const grids = new Map<number, { cols: number; rows: number }>()
   let focused: readonly number[] = []
@@ -262,7 +262,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
     const record = sessionFromHost(row)
     streams?.close('session:data', record.id)
     dropOpener(record.id)
-    // A session whose tab was closed has nobody to tell. A command a session
+    // A session whose panel was closed has nobody to tell. A command a session
     // started that ended before the host was asked for its list is the one
     // exit nobody was told of (the host lists running sessions only), and it
     // is kept like any other, to show how it ended.

@@ -679,7 +679,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
     if (typeof value !== 'string' || !BACKEND_ID_PATTERN.test(value)) {
       return `expected a program's id, got ${describe(value)}`
     }
-    if (value === PLAIN_BACKEND) return `expected a program's id, got the plain tab's`
+    if (value === PLAIN_BACKEND) return `expected a program's id, got the plain terminal's`
     return null
   },
 

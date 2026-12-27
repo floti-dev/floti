@@ -24,7 +24,7 @@ import type {
  * app's light text on it, in every theme. This one is the `popup` of
  * `theme.css` (DESIGN.md "Menus"), with rows that answer the pointer.
  *
- * **It counts as an overlay while it is open.** A browser tab is a native view
+ * **It counts as an overlay while it is open.** A browser page is a native view
  * that paints over every bit of renderer DOM, and a menu opened from the rail
  * or the sidebar can reach across a pane holding one - so it registers in
  * `lib/overlay.ts` exactly as a dialog does, and the view gets out of the way.

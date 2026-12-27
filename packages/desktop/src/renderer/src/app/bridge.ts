@@ -36,7 +36,7 @@ export const localHostStep: LocalHostStepStore = createLocalHostStep(window.desk
 /**
  * Whether this PC's host can be used, from main's steps, kept through main's
  * retries: what the window's one notice, the Sessions pane and the Restore
- * tab say while it cannot be (`host/localHostUsable.ts`).
+ * panel say while it cannot be (`host/localHostUsable.ts`).
  */
 export const localHostUsable: LocalHostUsableStore = createLocalHostUsable(localHostStep)
 
@@ -155,7 +155,7 @@ export const localHostConnection = (): ReturnType<typeof link.connection> => lin
 export const reconnectLocalHost = (): void => link.reconnectNow()
 
 /**
- * Which of a host's sessions have a tab in this window: the layout is this
+ * Which of a host's sessions have a panel in this window: the layout is this
  * device's own, so the window tells that host's connection which terminals to
  * carry. This PC's by default.
  */

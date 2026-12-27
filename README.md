@@ -19,7 +19,7 @@
 
 Floti is a desktop app for coding-agent sessions, such as
 [Claude Code](https://claude.com/claude-code), Codex and Antigravity. It runs each program's
-own terminal in tabs, keeps your sessions running when the app closes, and
+own terminal in a panel, keeps your sessions running when the app closes, and
 shows the ones on your servers and WSL distros beside the ones on this PC.
 
 Floti is Old Norse for a fleet, said FLOH-tee.
@@ -39,7 +39,7 @@ Floti is Old Norse for a fleet, said FLOH-tee.
 - **History across every folder.** Search and resume any session you've run (Ctrl+H).
 - **Files.** Browse and search a project, and read the Markdown and HTML your agents write, rendered.
 - **A browser pane** your agents can drive.
-- **Agents that start agents**, each in a tab you can watch.
+- **Agents that start agents**, each in a panel you can watch.
 - **Plugins, themes and workspace templates.** Plugins are built with the [plugin SDK](packages/plugin-sdk/README.md).
 
 ## Install

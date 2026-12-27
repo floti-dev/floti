@@ -7,7 +7,7 @@ import { eachHostBridge, eachTerminalGrid } from './bridge'
  *
  * The order of events at launch is: the renderer asks main to start a session,
  * main spawns the pty and its first bytes arrive immediately, and only then
- * does the `session:start` promise resolve, React render the tab, and the
+ * does the `session:start` promise resolve, React render the panel, and the
  * terminal exist to write to. Everything Claude Code printed in that window -
  * which on a cold start is its banner and often a trust prompt - would go
  * nowhere.

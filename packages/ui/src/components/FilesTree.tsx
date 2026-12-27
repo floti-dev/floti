@@ -23,7 +23,7 @@ import { Menu } from './Menu'
  *
  * Every row carries its own hand-offs on hover - VS Code, Explorer, the path -
  * because "open this somewhere better" is half of what the view is for, and a
- * file you have to open in a tab before you can send it elsewhere is a click
+ * file you have to open in a panel before you can send it elsewhere is a click
  * spent on nothing.
  */
 

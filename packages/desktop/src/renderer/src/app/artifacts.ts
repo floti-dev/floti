@@ -10,7 +10,7 @@ import {
 import type { DesktopBridge } from '../../../shared/ipc'
 import { readable } from './errors'
 
-/** The tab of an artifact on `host`. */
+/** The panel of an artifact on `host`. */
 export function artifactRef(host: string, artifact: string): ArtifactRef {
   return host === LOCAL_HOST_KEY ? { kind: 'artifact', artifact } : { kind: 'artifact', artifact, host }
 }

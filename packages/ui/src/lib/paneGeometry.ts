@@ -2,7 +2,7 @@ import { isSplit, type PaneAxis, type PaneEdge, type PaneNode, type PaneRect } f
 
 /**
  * Pixels for the pane tree: where each pane and each divider goes, how far a
- * divider may be dragged, and which part of a pane a dragged tab is over.
+ * divider may be dragged, and which part of a pane a dragged panel is over.
  *
  * Pure, so the arithmetic is tested without a window. `PaneGrid` writes what
  * comes out of here straight onto the DOM.
@@ -10,7 +10,7 @@ import { isSplit, type PaneAxis, type PaneEdge, type PaneNode, type PaneRect } f
 
 /**
  * The smallest a pane is dragged or split to: a strip, a crumb and a few rows
- * of terminal, and a strip wide enough for a tab and the pane's own buttons.
+ * of terminal, and a strip wide enough for a panel and the pane's own buttons.
  * A window made smaller than its panes need shrinks them anyway; this bounds
  * what a gesture may do, not what a monitor may.
  */

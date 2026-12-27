@@ -192,7 +192,7 @@ export interface SentenceWorktree {
  * pickers' when given, and the profile's when left out.
  *
  * An agent file with a command line (`command`) runs that line as a plain
- * tab, and the sentence says only that.
+ * panel, and the sentence says only that.
  *
  * On a backend other than Claude Code the program and its argv are that
  * backend's adapter's, which the client never sees, so the sentence names the
@@ -210,7 +210,7 @@ export function launchSentence(options: {
   agent?: SentenceAgent | null
   rules?: 'flags' | 'named'
   worktree?: SentenceWorktree | null
-  /** The command line an agent file runs as a plain tab. */
+  /** The command line an agent file runs as a plain terminal. */
   command?: string | null
   /**
    * The backend the launch runs on, Claude Code when left out; for a resume,
@@ -227,7 +227,7 @@ export function launchSentence(options: {
       { text: options.command, mono: true },
       { text: ' in ' },
       { text: homePath(cwd, home), mono: true },
-      { text: agent === null ? ' as a plain tab.' : ` as a plain tab, as the ${agent.name} role.` }
+      { text: agent === null ? ' as a plain terminal.' : ` as a plain terminal, as the ${agent.name} role.` }
     ]
   }
   const rules = options.rules ?? 'flags'

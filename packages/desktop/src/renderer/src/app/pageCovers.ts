@@ -28,7 +28,7 @@ export type Stills = ReadonlyMap<number, string>
 export const NO_STILLS: Stills = new Map()
 
 /**
- * Why every view is off the screen: a tab being dragged, or a pane divider
+ * Why every view is off the screen: a panel being dragged, or a pane divider
  * being dragged.
  */
 export type SuppressReason = 'tab-drag' | 'pane-resize'

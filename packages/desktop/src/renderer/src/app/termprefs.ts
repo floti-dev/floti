@@ -11,7 +11,7 @@ import { setGrayText, terminalFontStack, TERMINAL_DEFAULTS, type TerminalPrefs }
  * React state and stops there; this is the other half of that push.
  *
  * Deliberately a store rather than a lookup into settings: a terminal is
- * created at some arbitrary later moment (a tab opening, a project pane
+ * created at some arbitrary later moment (a panel opening, a project pane
  * mounting) and has to be born with the current preferences, not the defaults
  * plus a correction one frame later.
  *
