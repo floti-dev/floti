@@ -3,6 +3,9 @@ import { createNavigationContainerRef, DefaultTheme, NavigationContainer, type T
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { useEffect, useMemo } from 'react'
 import { Linking } from 'react-native'
+import { ArtifactScreen } from '../artifacts/ArtifactScreen'
+import { ArtifactOrderSheet, ArtifactVersionsSheet } from '../artifacts/ArtifactSheets'
+import { ArtifactsScreen } from '../artifacts/ArtifactsScreen'
 import { HistoryScreen } from '../history/HistoryScreen'
 import { useStore, useHosts } from '../hosts'
 import { onTapped, tapped } from '../native/tapped'
@@ -92,6 +95,9 @@ export function Navigation() {
         <Stack.Screen name="Session" component={SessionScreen} />
         <Stack.Screen name="History" component={HistoryScreen} />
         <Stack.Screen name="Terminal" component={TerminalScreen} />
+        <Stack.Screen name="Artifact" component={ArtifactScreen} />
+        <Stack.Screen name="ArtifactVersions" component={ArtifactVersionsSheet} options={sheet} />
+        <Stack.Screen name="ArtifactOrder" component={ArtifactOrderSheet} options={sheet} />
         <Stack.Screen name="Plugin" component={PluginScreen} getId={({ params }) => pageKey(params)} />
         <Stack.Screen name="PluginMenu" component={PluginMenuSheet} options={sheet} />
         <Stack.Screen name="PluginAsk" component={PluginAskSheet} options={sheet} />
@@ -122,6 +128,7 @@ function Tabs() {
   return (
     <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
       <Tab.Screen name="Sessions" component={SessionsScreen} />
+      <Tab.Screen name="Artifacts" component={ArtifactsScreen} />
       <Tab.Screen name="Plugins" component={PluginsScreen} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>

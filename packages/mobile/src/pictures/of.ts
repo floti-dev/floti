@@ -17,6 +17,7 @@ export function picturesOf(row: Row): readonly PictureOf[] {
     case 'tools':
       return row.tools.flatMap(inBlock)
     case 'edit':
+    case 'artifact':
       return inBlock(row.tool)
     case 'todos':
       return row.calls.flatMap(inBlock)

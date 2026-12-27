@@ -1,14 +1,13 @@
 import Foundation
 import WebKit
 
-/** Every plugin's page has an origin of this scheme (`src/plugins/address.ts`), whose requests come to the app and never to the network. */
+/** Every page has an origin of this scheme (`src/plugins/address.ts`, `src/artifacts/address.ts`), whose requests come to the app and never to the network. */
 let pluginScheme = "floti-plugin"
 
-/** What a plugin's page may do: the desktop's policy, word for word (`main/plugins/protocol.ts`). */
-let pluginPolicy =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-  "font-src 'self' data:; media-src 'self' blob:; worker-src 'self'; connect-src 'none'; frame-src 'none'; " +
-  "object-src 'none'; form-action 'none'; base-uri 'none'"
+private let policyHeader = "Content-Security-Policy"
+
+/** What a page may do that was given no policy: nothing. */
+private let nothing = [policyHeader: "default-src 'none'"]
 
 /** Blocks every load but the ones the app answers and what a page has within itself, whatever a page's policy says of it. */
 private let nothingElse = """
@@ -64,29 +63,30 @@ extension URL {
 
 /** One request of a page's, until it is answered. */
 extension WKURLSchemeTask {
-  func answer(_ status: Int, _ contentType: String, _ body: Data, policy: String) {
+  /** `given` are the page's own headers, its policy among them. None takes the place of one that is here. */
+  func answer(_ status: Int, _ contentType: String, _ body: Data, headers given: [String: String]) {
     guard let url = request.url else { return }
     // It is given no redirect.
-    let given = (200...299).contains(status) || (400...599).contains(status) ? status : 404
-    let headers = [
+    let code = (200...299).contains(status) || (400...599).contains(status) ? status : 404
+    let always = [
       "Content-Type": contentType,
       "Content-Length": String(body.count),
-      "Content-Security-Policy": policy,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-store",
       "X-DNS-Prefetch-Control": "off"
     ]
-    guard let response = HTTPURLResponse(url: url, statusCode: given, httpVersion: "HTTP/1.1", headerFields: headers) else { return }
+    let headers = nothing.merging(given) { $1 }.merging(always) { $1 }
+    guard let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: headers) else { return }
     didReceive(response)
     didReceive(body)
     didFinish()
   }
 
   func answer(html: String, policy: String) {
-    answer(200, "text/html; charset=utf-8", Data(html.utf8), policy: policy)
+    answer(200, "text/html; charset=utf-8", Data(html.utf8), headers: [policyHeader: policy])
   }
 
   func answerMissing() {
-    answer(404, "text/plain; charset=utf-8", Data("Not found".utf8), policy: pluginPolicy)
+    answer(404, "text/plain; charset=utf-8", Data("Not found".utf8), headers: nothing)
   }
 }

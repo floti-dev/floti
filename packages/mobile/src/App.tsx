@@ -4,10 +4,13 @@ import { AppState, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { ArtifactsProvider } from './artifacts'
+import type { Artifacts } from './artifacts/artifacts'
 import { Details } from './components/Details'
 import { Text } from './components/Text'
 import { HostsProvider, useStore } from './hosts'
 import { appearance } from './native/appearance'
+import { startArtifacts } from './native/artifacts'
 import { startPages } from './native/pages'
 import { startPlugins } from './native/plugins'
 import { startHosts } from './native/start'
@@ -21,7 +24,8 @@ import { space, ThemeProvider } from './theme'
 
 // The splash stays until the saved hosts are read, so no page is drawn twice.
 void SplashScreen.preventAutoHideAsync()
-const start = () => startHosts().then((hosts) => ({ hosts, plugins: startPlugins(hosts), pages: startPages(hosts) }))
+const start = () =>
+  startHosts().then((hosts) => ({ hosts, plugins: startPlugins(hosts), artifacts: startArtifacts(hosts), pages: startPages(hosts) }))
 const starting = start()
 
 export function App() {
@@ -40,7 +44,7 @@ export function App() {
 }
 
 function Started() {
-  const [started, setStarted] = useState<{ hosts: HostsRuntime; plugins: Plugins; pages: Pages } | null>(null)
+  const [started, setStarted] = useState<{ hosts: HostsRuntime; plugins: Plugins; artifacts: Artifacts; pages: Pages } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
     let failed = false
@@ -63,9 +67,11 @@ function Started() {
   return (
     <HostsProvider hosts={started.hosts}>
       <PluginsProvider plugins={started.plugins}>
-        <PagesProvider pages={started.pages}>
-          <Navigation />
-        </PagesProvider>
+        <ArtifactsProvider artifacts={started.artifacts}>
+          <PagesProvider pages={started.pages}>
+            <Navigation />
+          </PagesProvider>
+        </ArtifactsProvider>
       </PluginsProvider>
     </HostsProvider>
   )

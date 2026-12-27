@@ -34,12 +34,26 @@ const shape = (rows: readonly Row[]) =>
         return row.tools.map(({ id }) => id)
       case 'edit':
         return `edit ${row.tool.id}`
+      case 'artifact':
+        return `${row.artifact.id} ${row.artifact.version}`
       case 'todos':
         return `list ${row.calls.map(({ id }) => id).join('+')}`
       case 'answered':
         return row.key
     }
   })
+
+describe('an artifact', () => {
+  const published = (id: string, more: Partial<ToolBlock> = {}) => tool(id, { artifact: { id: 'art', version: 2 }, ...more })
+
+  it('stands outside the runs around the call that published it, and one that failed is a plain call', () => {
+    const blocks = [tool('a'), published('b'), tool('c'), published('d', { state: 'failed' })]
+    const rows = rowsOf(blocks, [])
+    expect(shape(rows)).toEqual([['a'], 'art 2', ['c', 'd']])
+    expect(rowsOf([...blocks, user('e')], rows)[1]).toBe(rows[1])
+    expect([gapOver(rows[0], rows[1] as Row), gapOver(rows[1], rows[2] as Row)]).toEqual(['fromAct', 'toAct'])
+  })
+})
 
 describe('an edit', () => {
   it('stands outside the runs around it, and one that failed or has no files is a plain call', () => {

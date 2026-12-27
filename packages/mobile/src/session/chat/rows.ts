@@ -4,7 +4,13 @@ import type {
   SessionPrompt
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
-export type ToolBlock = Extract<ConversationBlock, { kind: 'tool' }>
+/** The version of an artifact that a call published. */
+export interface Published {
+  readonly id: string
+  readonly version: number
+}
+
+export type ToolBlock = Extract<ConversationBlock, { kind: 'tool' }> & { artifact?: Published }
 type TextBlock = Exclude<ConversationBlock, { kind: 'tool' }>
 
 /** A prompt the user answered from this phone, which nothing else records. */
@@ -22,6 +28,8 @@ export type Row =
   | { readonly kind: 'tools'; readonly key: string; readonly tools: readonly ToolBlock[] }
   /** A call that changed files. */
   | { readonly kind: 'edit'; readonly key: string; readonly tool: ToolBlock }
+  /** A call that published an artifact. */
+  | { readonly kind: 'artifact'; readonly key: string; readonly tool: ToolBlock; readonly artifact: Published }
   /** The latest to-do list. `calls` wrote it, all in one turn, and the last has it as it stands. */
   | { readonly kind: 'todos'; readonly key: string; readonly calls: readonly ToolBlock[] }
   | { readonly kind: 'answered'; readonly key: string; readonly answered: Answered }
@@ -31,9 +39,14 @@ function isEdit(block: ConversationBlock): boolean {
   return block.kind === 'tool' && block.state !== 'failed' && (block.edits?.length ?? 0) > 0
 }
 
+/** What a call published. One that failed published nothing. */
+function publishedBy(block: ToolBlock): Published | null {
+  return block.state === 'failed' ? null : (block.artifact ?? null)
+}
+
 /** Whether a block is of a run of tool calls, which is never drawn in part. */
 export function isInRun(block: ConversationBlock | undefined): boolean {
-  return block?.kind === 'tool' && !isEdit(block)
+  return block?.kind === 'tool' && !isEdit(block) && publishedBy(block) === null
 }
 
 function hasList(block: ConversationBlock): block is ToolBlock {
@@ -78,10 +91,15 @@ export function rowsOf(
   const list = latestList(blocks)
   answeredAfter(null)
   for (const block of blocks) {
+    const artifact = block.kind === 'tool' ? publishedBy(block) : null
     if (block.kind !== 'tool') {
       endRun()
       const same = held.get(block.id)
       rows.push(same?.kind === 'text' && same.block === block ? same : { kind: 'text', key: block.id, block })
+    } else if (artifact) {
+      endRun()
+      const same = held.get(block.id)
+      rows.push(same?.kind === 'artifact' && same.tool === block ? same : { kind: 'artifact', key: block.id, tool: block, artifact })
     } else if (isEdit(block)) {
       endRun()
       const same = held.get(block.id)
@@ -100,7 +118,7 @@ export function rowsOf(
 
 /** Whether a row is a line of what the agent or the user did, and not what was said. */
 function isAct(row: Row): boolean {
-  return row.kind === 'text' ? row.block.kind === 'thinking' : row.kind !== 'todos'
+  return row.kind === 'text' ? row.block.kind === 'thinking' : row.kind !== 'todos' && row.kind !== 'artifact'
 }
 
 /** The room over a row: what was done stands together, and close to what was said before it. */
@@ -126,6 +144,7 @@ function idsOf(row: Row): readonly string[] {
     case 'tools':
       return row.tools.map(({ id }) => id)
     case 'edit':
+    case 'artifact':
       return [row.tool.id]
     case 'todos':
       return row.calls.map(({ id }) => id)

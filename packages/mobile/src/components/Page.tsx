@@ -33,15 +33,23 @@ export function TabPage({ title, action, children, refreshControl }: TabPageProp
         refreshControl={refreshControl}
         contentContainerStyle={[styles.tab, { paddingBottom: tabFoot(insets.bottom) }]}
       >
-        <View style={styles.head}>
-          <FlotiMark size={24} />
-          <Text size="large" accessibilityRole="header" style={styles.title}>
-            {title}
-          </Text>
-          {action !== undefined && <View style={styles.action}>{action}</View>}
-        </View>
+        <TabHead title={title} action={action} />
         <View style={styles.groups}>{children}</View>
       </ScrollView>
+    </View>
+  )
+}
+
+/** What a tab begins with: Floti's mark and the tab's title. */
+export function TabHead({ title, action }: Pick<TabPageProps, 'title' | 'action'>) {
+  const styles = useStyles()
+  return (
+    <View style={styles.head}>
+      <FlotiMark size={24} />
+      <Text size="large" accessibilityRole="header" style={styles.title}>
+        {title}
+      </Text>
+      {action !== undefined && <View style={styles.action}>{action}</View>}
     </View>
   )
 }

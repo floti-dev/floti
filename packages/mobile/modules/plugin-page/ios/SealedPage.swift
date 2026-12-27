@@ -38,8 +38,8 @@ for (let at = 0; at < text.length; at++) bytes[at] = text.charCodeAt(at)
 """
 
 /**
- * One plugin page. Every request it makes is answered by the app, never by the
- * network.
+ * One page, of a plugin or an artifact. Every request it makes is answered by
+ * the app, never by the network.
  *
  * WebKit keeps what a frame stores only while the page around it is of the
  * same origin. So the outer page is an empty one of the plugin's own origin,
@@ -60,6 +60,7 @@ final class SealedPage: NSObject {
   private let wrapper: String
   private let script: String
   private let origin: String
+  private let headers: [String: String]
   private var web: WKWebView?
   private var asked: [Int: WKURLSchemeTask] = [:]
   private var lastAsked = 0
@@ -70,11 +71,12 @@ final class SealedPage: NSObject {
   private var loaded = false
   private var ended = false
 
-  /** `wrapper` is the outer page, `script` what runs in it, and `origin` the one it may frame. */
-  init(wrapper: String, script: String, origin: String) {
+  /** `wrapper` is the outer page, `script` what runs in it, `origin` the one it may frame, and `headers` go with each answer from there. */
+  init(wrapper: String, script: String, origin: String, headers: [String: String]) {
     self.wrapper = wrapper
     self.script = script
     self.origin = origin
+    self.headers = headers
   }
 
   /** Shows it, filling `view`. */
@@ -101,7 +103,7 @@ final class SealedPage: NSObject {
   private var outer: String { "\(origin)/" }
 
   func answer(_ id: Int, _ status: Int, _ contentType: String, _ body: Data) {
-    asked.removeValue(forKey: id)?.answer(status, contentType, body, policy: pluginPolicy)
+    asked.removeValue(forKey: id)?.answer(status, contentType, body, headers: headers)
   }
 
   func take(_ id: Int) -> Data? {

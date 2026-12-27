@@ -27,12 +27,12 @@ export interface NewSession {
   readonly keep: (folder: Folder) => void
 }
 
-/** A new session or terminal as the user is putting it together, on each host by itself. */
-export function useNewSession(): NewSession {
+/** A new session or terminal as the user is putting it together, on each host by itself: first on `asked`, where there is one. */
+export function useNewSession(asked: HostId | null): NewSession {
   const runtimes = useHosts()
   const hosts = useHostsNow()
   const [last, setLast] = useState<ReadonlyMap<HostId, LastStart>>(new Map())
-  const [hostId, setHostId] = useState<HostId | null>(null)
+  const [hostId, setHostId] = useState(asked)
   const [drafts, setDrafts] = useState<ReadonlyMap<HostId, Draft>>(new Map())
   const [offered, setOffered] = useState<ReadonlyMap<HostId, Choices>>(new Map())
   const [failures, setFailures] = useState<ReadonlyMap<HostId, string>>(new Map())

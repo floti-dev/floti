@@ -19,14 +19,13 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 
-/** The app's own page, which holds the plugin's in a frame. No plugin's origin can be this one: theirs have a label more. */
+/** The app's own page, which holds the one shown in a frame. No page's origin can be this one: theirs have a label more. */
 internal const val WRAPPER = "https://floti-wrapper.invalid"
 
-/** What a plugin's page may do: the desktop's policy, word for word (`main/plugins/protocol.ts`). */
-internal const val PLUGIN_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-    "font-src 'self' data:; media-src 'self' blob:; worker-src 'self'; connect-src 'none'; frame-src 'none'; " +
-    "object-src 'none'; form-action 'none'; base-uri 'none'"
+private const val POLICY = "Content-Security-Policy"
+
+/** What a page may do that was given no policy: nothing. */
+private val NOTHING = mapOf(POLICY to "default-src 'none'")
 
 /** Whether this WebView can be closed off as one that holds a plugin's page has to be. */
 internal val supported: Boolean by lazy {
@@ -94,15 +93,16 @@ internal fun sealedWebView(context: Context): WebView {
 
 internal fun originOf(request: WebResourceRequest) = "${request.url.scheme}://${request.url.encodedAuthority}"
 
-internal fun missing() = response(404, "text/plain; charset=utf-8", "Not found".toByteArray(), PLUGIN_CSP)
+internal fun missing() = response(404, "text/plain; charset=utf-8", "Not found".toByteArray(), NOTHING)
 
-internal fun html(page: String, policy: String) = response(200, "text/html; charset=utf-8", page.toByteArray(), policy)
+internal fun html(page: String, policy: String) =
+  response(200, "text/html; charset=utf-8", page.toByteArray(), mapOf(POLICY to policy))
 
-internal fun response(status: Int, contentType: String, body: ByteArray, policy: String): WebResourceResponse {
+/** `given` are the page's own headers, its policy among them. None takes the place of one that is here. */
+internal fun response(status: Int, contentType: String, body: ByteArray, given: Map<String, String>): WebResourceResponse {
   // It takes no redirect, and a page is given none.
-  val given = if (status in 200..299 || status in 400..599) status else 404
-  val headers = mapOf(
-    "Content-Security-Policy" to policy,
+  val code = if (status in 200..299 || status in 400..599) status else 404
+  val headers = NOTHING + given + mapOf(
     "X-Content-Type-Options" to "nosniff",
     "Cache-Control" to "no-store",
     // Once it is off the browser takes no page's word to turn it on.
@@ -110,5 +110,5 @@ internal fun response(status: Int, contentType: String, body: ByteArray, policy:
   )
   val type = contentType.substringBefore(';').trim()
   val charset = contentType.substringAfter("charset=", "").trim().ifEmpty { null }
-  return WebResourceResponse(type, charset, given, if (given < 300) "OK" else "Refused", headers, ByteArrayInputStream(body))
+  return WebResourceResponse(type, charset, code, if (code < 300) "OK" else "Refused", headers, ByteArrayInputStream(body))
 }

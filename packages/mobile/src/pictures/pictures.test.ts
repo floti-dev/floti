@@ -108,8 +108,10 @@ function loading({ side = 100 } = {}) {
   const asked: { at: ConversationPictureRequest; answer: (piece: PicturePiece) => void; fail: (error: Error) => void }[] = []
   const released = vi.fn()
   const decode = vi.fn((_bytes: Uint8Array): Promise<Drawn> => Promise.resolve({ width: side, height: side, release: released }))
-  const loader = new Loader({
-    ask: (at) => new Promise((answer, fail) => asked.push({ at, answer, fail })),
+  const loader = new Loader<Drawn>({
+    nameOf: ({ sessionId, blockId, index }) => `${sessionId} ${blockId} ${index}`,
+    ask: ({ sessionId: hostSessionId, blockId, index }, offset) =>
+      new Promise((answer, fail) => asked.push({ at: { hostSessionId, blockId, index, offset }, answer, fail })),
     state,
     decode
   })

@@ -14,11 +14,11 @@ import { control, makeStyles, radius, space, type } from '../theme'
 import type { TabParams } from './types'
 
 /** How much larger the phone's text size makes a tab's name: past it, it no longer fits its tab on a narrow phone. */
-const LARGEST = 1.4
+const LARGEST = 1.25
 
-const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Plugins: 'plug', Settings: 'gear' }
+const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Artifacts: 'window', Plugins: 'plug', Settings: 'gear' }
 
-/** At the foot of the three tabs, over their lists: a bar with the tabs, and New session beside it. */
+/** At the foot of the tabs, over their lists: a bar with the tabs, and New session beside it. */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()

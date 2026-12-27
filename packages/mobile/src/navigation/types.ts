@@ -8,6 +8,7 @@ import type { HostAddress, HostCode, HostId } from '../runtime/types'
 
 export type TabParams = {
   Sessions: undefined
+  Artifacts: undefined
   Plugins: undefined
   Settings: undefined
 }
@@ -23,8 +24,8 @@ export type RootParams = {
   Terminal: { hostId: HostId; terminalId: number; startedAtMs?: number | null }
   /** What can be done with a plain terminal, in a sheet over its page or the list. */
   TerminalMenu: { hostId: HostId; terminalId: number; startedAtMs: number | null }
-  /** Starts a session or a plain terminal, in a sheet. */
-  NewSession: undefined
+  /** Starts a session or a plain terminal, in a sheet: on `hostId`, with `message` in the box of a session it starts. */
+  NewSession: { hostId: HostId; message: string } | undefined
   /** What can be done with a session, in a sheet over its page or the list. */
   SessionMenu: { hostId: HostId; sessionId: number }
   /** Which keys a terminal has over the keyboard, in a sheet over it. */
@@ -33,6 +34,12 @@ export type RootParams = {
   Pictures: { hostId: HostId; sessionId: number; pictures: readonly PictureOf[]; index: number }
   /** Where the pictures of a message come from, in a sheet over its session. */
   AddPictures: { hostId: HostId; sessionId: number }
+  /** One artifact: its newest version, or `version`. */
+  Artifact: { hostId: HostId; artifact: string; version?: number | undefined }
+  /** Which version of an artifact its page shows, in a sheet over it. */
+  ArtifactVersions: { hostId: HostId; artifact: string; shown: number }
+  /** The order of the artifacts, in a sheet over them. */
+  ArtifactOrder: undefined
   /** One page of a plugin: `params` and `title` are of one that another page opened. */
   Plugin: PageAddress & { params?: Params; title?: string | null }
   /** What can be done with a plugin's page, in a sheet over it: `page` names the one on the screen. */
