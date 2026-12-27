@@ -71,6 +71,61 @@ export interface MenuLayerOptions {
   onEvent: (event: BrowserLayerEvent) => void
 }
 
+/** What `createMenuLayers` keeps of each window: the layer over it. */
+export interface MenuLayers {
+  /** The window asked for a menu in one of its windows, new content for the one open, or a close. */
+  request(payload: BrowserLayerRequest): void
+  report(contentsId: number, payload: BrowserLayerReport): void
+  /** A browser view was added or raised in a window: its layer goes back above it. */
+  raise(window: string | null): void
+  /** A person's mouse press reached one of the browser's pages, in whichever window. */
+  pagePressed(): void
+  destroy(): void
+}
+
+export interface MenuLayersOptions extends Omit<MenuLayerOptions, 'window'> {
+  /** Floti's window, or a panel window by its name. */
+  window: (name: string | null) => BrowserWindow | null
+}
+
+/** A menu layer over each window that has shown a page: one menu is open in all of them together. */
+export function createMenuLayers({ window, ...options }: MenuLayersOptions): MenuLayers {
+  const layers = new Map<string | null, MenuLayer>()
+  const layerOf = (name: string | null): MenuLayer | null => {
+    const existing = layers.get(name)
+    if (existing !== undefined) return existing
+    const over = window(name)
+    if (over === null) return null
+    const made = createMenuLayer({ ...options, window: () => window(name) })
+    layers.set(name, made)
+    // A panel window's name is never given again.
+    if (name !== null) over.once('closed', () => layers.delete(name))
+    return made
+  }
+  return {
+    request(payload) {
+      if (!('open' in payload)) {
+        for (const layer of layers.values()) layer.request(payload)
+        return
+      }
+      const over = layerOf(payload.open.window ?? null)
+      for (const layer of layers.values()) if (layer !== over) layer.dismiss()
+      over?.request(payload)
+    },
+    report(contentsId, payload) {
+      for (const layer of layers.values()) if (layer.isLayer(contentsId)) layer.report(payload)
+    },
+    raise: (name) => layerOf(name)?.raise(),
+    pagePressed() {
+      for (const layer of layers.values()) layer.pagePressed()
+    },
+    destroy() {
+      for (const layer of layers.values()) layer.destroy()
+      layers.clear()
+    }
+  }
+}
+
 export interface MenuLayer {
   /** The window asked for a menu, a new rectangle or content for the one open, or a close. */
   request(payload: BrowserLayerRequest): void
@@ -90,6 +145,8 @@ export interface MenuLayer {
    * to its own blur, which reads where the press put the keyboard.
    */
   pagePressed(): void
+  /** Another menu opened, in another window: what is open here goes, and nobody is told. */
+  dismiss(): void
   /** Whether these web contents are the layer page's. */
   isLayer(contentsId: number): boolean
   /** Closes the layer's page. Called from `before-quit`, beside the browser views. */
@@ -355,6 +412,10 @@ export function createMenuLayer(options: MenuLayerOptions): MenuLayer {
 
     pagePressed() {
       if (open?.content.kind === 'suggestions') closed('blur')
+    },
+
+    dismiss() {
+      if (open !== null) hide()
     },
 
     isLayer(contentsId) {

@@ -305,6 +305,11 @@ export interface TerminalHost {
    * `repaintTerminals`.
    */
   repaint: () => void
+  /**
+   * Its element may have moved to another window: the terminal is opened again
+   * in the one it is in now. Called wherever its element is put in a place.
+   */
+  follow: () => void
   /** Releases the terminal, its addons, and the resize observer. */
   dispose: () => void
 }
@@ -343,6 +348,11 @@ function takeWebglPlace(holder: WebglHolder): boolean {
 
 /** Every terminal this window has made and not yet disposed, whoever holds it. */
 const liveTerminals = new Set<TerminalHost>()
+
+/** Opens again each terminal whose element is in another window now. */
+export function followTerminals(): void {
+  for (const host of liveTerminals) host.follow()
+}
 
 /**
  * Draws every terminal in the window again with a fresh glyph atlas.
@@ -724,11 +734,18 @@ export function createTerminal(
     })
   }
 
+  let drawnIn = container.ownerDocument.defaultView ?? window
   let observer: ResizeObserver | null = null
+  /** Made in the window the terminal is in: one of another window hears nothing of it. */
+  const watchSize = (): void => {
+    if (!fit) return
+    observer?.disconnect()
+    observer = new drawnIn.ResizeObserver(applyFit)
+    observer.observe(container)
+  }
   if (fit) {
     applyFit()
-    observer = new ResizeObserver(applyFit)
-    observer.observe(container)
+    watchSize()
   } else {
     drawWithWebgl()
   }
@@ -792,6 +809,20 @@ export function createTerminal(
     element: container,
     lastWheel: () => wheel,
     refit: applyFit,
+    follow: () => {
+      const now = container.ownerDocument.defaultView
+      // None while it is still in the document of a window that has closed: whoever puts it in a place calls again.
+      if (now === null || now === drawnIn) return
+      // A GPU context goes with the window its canvas is in, and nothing says so: the renderer is made again.
+      const wasLost = drawnIn.closed && renderer.webgl !== null
+      if (wasLost) dropWebgl()
+      drawnIn = now
+      // Opened already, it only takes the window and document it is in now (`patches/`).
+      term.open(container)
+      watchSize()
+      if (wasLost) drawWithWebgl()
+      applyFit()
+    },
     drawnAt,
     elsewhere: () => away,
     onElsewhere: (listener) => {

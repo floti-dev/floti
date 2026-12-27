@@ -76,7 +76,7 @@ let current: Workspace | null = null
  * does - Windows' table unless a test asks for the Mac's - never as the OS the
  * tests happen to run on.
  */
-function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform = 'win32'): Workspace {
+function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform = 'win32', panelWindow: (name: string) => FakeBrowserWindow | null = () => null): Workspace {
   let settings: AppSettings = { ...DEFAULT_SETTINGS, browserProjectUrls: {}, ...patch }
   const window = new FakeBrowserWindow()
   const store = openStore({ file: ':memory:' })
@@ -91,6 +91,7 @@ function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform =
   const host = createBrowserHost({
     platform,
     window: () => window as unknown as BrowserWindow,
+    panelWindow: (name) => panelWindow(name) as unknown as BrowserWindow | null,
     settings: () => settings,
     writeSettings: (next) => {
       settings = { ...settings, ...next }
@@ -1901,5 +1902,29 @@ describe("browser host - a page's icon", () => {
       { id, icon: PNG_URL },
       { id, icon: null }
     ])
+  })
+})
+
+describe('browser host - a page in a panel’s window', () => {
+  const at = { x: 0, y: 80, width: 800, height: 500, radius: 0, visible: true }
+
+  it('puts the page in the window its panel is in, loaded once, and brings it home before that window goes', () => {
+    const panel = new FakeBrowserWindow()
+    const h = workspace({}, 'win32', (name) => (name === 'panel' ? panel : null))
+    const { id, view, wc } = openTab(h, 'http://localhost:3000/')
+    const holds = (window: FakeBrowserWindow): boolean => window.children.includes(view)
+    h.host.bounds({ id, ...at })
+    h.host.bounds({ id, ...at, window: 'panel' })
+    expect([holds(h.window), holds(panel)]).toEqual([false, true])
+    h.host.leaveWindow('panel')
+    expect([holds(h.window), holds(panel)]).toEqual([true, false])
+    expect(wc.loads).toEqual(['http://localhost:3000/'])
+  })
+
+  it('leaves the page where it is for a window that is gone', () => {
+    const h = workspace({}, 'win32', () => null)
+    const { id, view } = openTab(h)
+    h.host.bounds({ id, ...at, window: 'gone' })
+    expect(h.window.children.includes(view)).toBe(true)
   })
 })

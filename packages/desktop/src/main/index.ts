@@ -65,8 +65,9 @@ import {
 } from './browser'
 import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
 import { createLastUse, followInput } from './lastUse'
-import { createMenuLayer } from './menuLayer'
+import { createMenuLayers } from './menuLayer'
 import { createPanelKeys } from './panelKeys'
+import { createPanelWindows, type PanelWindows } from './panelWindows'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
 import { followHostUpdate } from './update'
@@ -229,6 +230,10 @@ protocol.registerSchemesAsPrivileged([
  * into a real popup window - both keeping `window.opener`, on the same
  * partition, under the same reach rule, in the same registry.
  *
+ * The window has one registry of its own: it opens `about:blank` by a name main
+ * gave it, once, to draw a panel in (`panelWindows.ts`). Everything else it
+ * asks for is refused.
+ *
  * Allowing those opens is the one deliberate widening in this file and it was
  * measured into existence: denied, `window.open` returns `null` and every
  * OAuth library reports a blocked popup, and a page the desktop loaded fresh instead
@@ -239,7 +244,7 @@ protocol.registerSchemesAsPrivileged([
  * is what lets the registry be filled in the view's own constructor path.
  */
 app.on('web-contents-created', (_e, contents) => {
-  contents.setWindowOpenHandler((details) => browserWindowOpen(contents.id, details))
+  contents.setWindowOpenHandler((details) => panelWindowOpen(contents.id, details) ?? browserWindowOpen(contents.id, details))
   contents.on('will-navigate', (event, url) => {
     if (!browserWillNavigate(contents.id, url)) event.preventDefault()
   })
@@ -251,10 +256,13 @@ app.on('web-contents-created', (_e, contents) => {
   guardArtifactFrames(contents, (id) => artifactFrameHost(id))
 })
 
+/** Whether a page may open a panel's window (`panelWindows.ts`); null, once there is a window too, for any other. */
+let panelWindowOpen: PanelWindows['windowOpen'] = () => null
+
 /** Set once the plugin host exists; until then no web contents frames plugins. */
 let pluginFrameHosts: (contentsId: number) => boolean = () => false
 
-/** Whether a web contents is the window, which frames artifacts; until there is one, none is. */
+/** Whether a web contents is the window or a panel's, which frame artifacts; until there is one, none is. */
 let artifactFrameHost: (contentsId: number) => boolean = () => false
 
 /**
@@ -284,6 +292,23 @@ function flotiPagePreferences(): WebPreferences {
  * boundary), and the spike harness.
  */
 type WindowPage = 'index' | 'setup' | 'spike'
+
+/**
+ * A packaged Electron window does NOT inherit the exe's icon: given no
+ * `icon` it uses Electron's own, which is what the taskbar showed on
+ * 2026-08-10 while the exe itself was correctly stamped.
+ *
+ * `.ico` on Windows, not the PNG. The taskbar and title bar want 16 and 32
+ * pixel variants, and a lone 256px PNG leaves Windows to invent them - it
+ * kept showing Electron's default instead. The .ico carries every size.
+ * Packaged, the file arrives through `extraResources`; unpackaged it is
+ * read out of `build/` directly.
+ */
+const windowIcon = (): string =>
+  join(
+    app.isPackaged ? process.resourcesPath : join(__dirname, '../../build'),
+    process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+  )
 
 /** The setup window's size: one question at a time, the design's 560px column and its foot. */
 const SETUP_WINDOW = { width: 600, height: 600 } as const
@@ -324,19 +349,7 @@ function createWindow(
     // pages keep the native frame: their drivers predate the strip and measure
     // a page, not the chrome.
     ...(page !== 'spike' && theme !== undefined ? windowChromeFor(process.platform, theme) : {}),
-    // A packaged Electron window does NOT inherit the exe's icon: given no
-    // `icon` it uses Electron's own, which is what the taskbar showed on
-    // 2026-08-10 while the exe itself was correctly stamped.
-    //
-    // `.ico` on Windows, not the PNG. The taskbar and title bar want 16 and 32
-    // pixel variants, and a lone 256px PNG leaves Windows to invent them - it
-    // kept showing Electron's default instead. The .ico carries every size.
-    // Packaged, the file arrives through `extraResources`; unpackaged it is
-    // read out of `build/` directly.
-    icon: join(
-      app.isPackaged ? process.resourcesPath : join(__dirname, '../../build'),
-      process.platform === 'win32' ? 'icon.ico' : 'icon.png'
-    ),
+    icon: windowIcon(),
     webPreferences: flotiPagePreferences()
   })
 
@@ -454,6 +467,34 @@ function startApp(options: AppOptions = {}): void {
       if (folder.trim() !== '' && isAbsolute(folder.trim())) addPluginFolder(services.store, folder.trim())
     }
   }
+  /** The windows that hold a panel each, which the shell window draws. */
+  const panelWindows = createPanelWindows({
+    window: () => win,
+    look: () => {
+      const theme = windowTheme()
+      return {
+        ...windowChromeFor(process.platform, theme),
+        backgroundColor: canvasOf(theme.tokens),
+        autoHideMenuBar: true,
+        icon: windowIcon()
+      }
+    },
+    screens: () => ({
+      all: screen.getAllDisplays().map(({ workArea }) => workArea),
+      home: (win === null || win.isDestroyed() ? screen.getPrimaryDisplay() : screen.getDisplayMatching(win.getBounds())).workArea
+    }),
+    onMade: (made) => {
+      void requestSmallCorners(made)
+      attachArtifactConsole(made, (entry) => emit(win, 'content:artifactConsole', entry))
+      if (win !== null) followPresses(made.webContents, undefined, win.webContents)
+    },
+    onLeaving: (name) => browsers.leaveWindow(name),
+    onClosing: (name) => emit(win, 'panelWindow:closing', { name }),
+    onClosed: (name) => emit(win, 'panelWindow:closed', { name }),
+    onMoved: (moved) => emit(win, 'panelWindow:moved', moved)
+  })
+  panelWindowOpen = (id, details) => panelWindows.windowOpen(id, details)
+
   /**
    * The answer to the browser calls the host relays, reached through a getter:
    * it drives the browser host, which is created further down because it needs
@@ -467,6 +508,7 @@ function startApp(options: AppOptions = {}): void {
    */
   const plugins = createPluginHost({
     window: () => win,
+    isPanelWindow: (id) => panelWindows.has(id),
     theme: () => pluginThemeOf(windowTheme(), services.settings),
     bridge: pluginBridge,
     stylesheet: pluginStylesheet + pluginFaces,
@@ -557,7 +599,7 @@ function startApp(options: AppOptions = {}): void {
    */
   const isWindow = (page: BrowserWindow | null, id: number): boolean =>
     page !== null && !page.isDestroyed() && page.webContents.id === id
-  artifactFrameHost = (id) => isWindow(win, id)
+  artifactFrameHost = (id) => isWindow(win, id) || panelWindows.has(id)
   const isFlotiPage = (id: number): boolean => isWindow(win, id) || isWindow(setupWin, id)
   // One counter for every host's page connections, so a number names one.
   let nextPageConnection = 1
@@ -653,8 +695,8 @@ function startApp(options: AppOptions = {}): void {
    * Floti page of their own, never a browser view - not in the exemption
    * registry, so `will-navigate` and `setWindowOpenHandler` stay denied for it.
    */
-  const menuLayer = createMenuLayer({
-    window: () => win,
+  const menuLayer = createMenuLayers({
+    window: (name) => (name === null ? win : panelWindows.find(name)),
     createView: () => new WebContentsView({ webPreferences: flotiPagePreferences() }),
     load: (contents) => {
       const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -691,7 +733,8 @@ function startApp(options: AppOptions = {}): void {
    */
   const browsers: BrowserHost = createBrowserHost({
     window: () => win,
-    onViewRaised: () => menuLayer.raise(),
+    panelWindow: (name) => panelWindows.find(name),
+    onViewRaised: (window) => menuLayer.raise(window),
     onPagePress: (id) => {
       menuLayer.pagePressed()
       panelKeys.leave()
@@ -743,6 +786,7 @@ function startApp(options: AppOptions = {}): void {
     browsers,
     menuLayer,
     panelKeys,
+    panelWindows,
     browserMcp,
     // The folders the window's picker chose go to the host's scan roots.
     workspace: desktopHost.workspace,
@@ -781,7 +825,7 @@ function startApp(options: AppOptions = {}): void {
     wslDistros: () => readDesktopWslDistros(() => services.settings.hosts, remoteHosts),
     forwards,
     rendererReady: () => {
-      pushTheme({ services, themes, plugins, window: () => win })
+      pushTheme({ services, themes, plugins, panelWindows, window: () => win })
       // The window reads its settings and starts its first scan over its own
       // connection (`renderer/src/app/host/workspace.ts`).
 
@@ -847,6 +891,7 @@ function startApp(options: AppOptions = {}): void {
     shellWindow.on('focus', () => lastUse.front())
     followInput(shellWindow.webContents, (type) => lastUse.input(type))
     followPresses(shellWindow.webContents)
+    panelWindows.follow(shellWindow)
     shellWindow.webContents.on('before-input-event', (event, input) => panelKeys.press(shellWindow.webContents, event, input))
     shellWindow.webContents.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type === 'mouseDown') panelKeys.pressed()
@@ -970,6 +1015,8 @@ function startApp(options: AppOptions = {}): void {
    * start reattaches.
    */
   app.on('before-quit', (event) => {
+    // Asked and answered by now, so the panels' windows close with the rest.
+    panelWindows.quit()
     if (hostStop !== 'stopped') {
       event.preventDefault()
       if (hostStop === 'running') {

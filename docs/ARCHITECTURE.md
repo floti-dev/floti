@@ -733,6 +733,23 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   (`aside`, `app/panels/panelRoom.ts`): the one longest out of focus is, as a
   capsule of its session, and is still open. This is done as an arrangement comes
   on show or its panels change, and not as the window is sized.
+- A panel can stand in a window of its own. The window is `about:blank`, opened by
+  Floti's page (`app/panels/panelWindows.ts`) under a name main gives it and
+  takes back at the first use (`main/panelWindows.ts`), and Floti's page draws
+  into it. It runs no script of its own and has no `window.desktop`.
+  - What a panel shows is drawn into one element that the panel keeps
+    (`app/panels/panelBody.tsx`). That element is what moves, between places in a
+    window and between windows, so a draft, a terminal and a scroll go with it. A
+    frame loads its page again in another window, as Chromium does with any.
+  - What observes, listens or measures takes the window from `usePanelWindow`, and
+    is made again as it changes. A terminal is opened again in its new document
+    (`followTerminals`), which `patches/` makes xterm follow.
+  - Main holds a window that somebody closes until its panel is out, for two
+    seconds. The page navigating or crashing ends them all.
+  - Floti's window is not slowed in the background while one is open: every timer
+    and frame in them is its own.
+  - There is no button for it yet: a development build has
+    `panelWindow.out(id?)` and `panelWindow.back(id?)` on `window`.
 - Every client sees every session in the host. Arrangements are kept per device,
   a row each in `desktop.db`'s `arrangements` table (`keptArrangements.ts`), and
   never reach the host. A row is kept by its owner, which outlives the session's row id (`ownerName` in
@@ -984,6 +1001,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - A view can lose its web contents (a page that called `window.close()`). Reach
   them only through `contentsOf` in `browser.ts`. `registerIpc` wraps every
   send handler, because a throw there is an uncaught main-process exception.
+- A page belongs to the window its panel is in: `browser:bounds` names a panel
+  window, and `leaveWindow` brings its pages back to Floti's before it goes. Each
+  window has a menu layer of its own, with one menu open in all of them together.
 - Any number of pages can be on screen, each a `BrowserPage` with its own bar.
   `useBrowserShowing` is told which are on show: those whose panel is drawn,
   and none while a page of Floti's lies over the arrangement.

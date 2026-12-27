@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, openBrowserHistory, openStore, type AppSettings } fro
 import { FakeBrowserWindow, FakeWebContentsView, type FakeWebContents } from '../../test/browser-electron'
 import { createBrowserHost } from './browser'
 import { TITLEBAR_HEIGHT } from './chrome'
-import { createMenuLayer, layerBounds, type MenuLayer } from './menuLayer'
+import { createMenuLayer, createMenuLayers, layerBounds, type MenuLayer } from './menuLayer'
 import type { BrowserLayerEvent, BrowserLayerLook, BrowserLayerMenu, BrowserLayerRequest } from '../shared/ipc'
 
 vi.mock('electron', async () => ({
@@ -588,5 +588,50 @@ describe('the menu layer - the address suggestions', () => {
     r.contents().emit('focus')
     await nextTurn()
     expect(r.window.webContents.focused).toBe(0)
+  })
+})
+
+describe('createMenuLayers - a layer over each window', () => {
+  function windows() {
+    const [floti, panel] = [new FakeBrowserWindow(), new FakeBrowserWindow()]
+    const views: FakeWebContentsView[] = []
+    const events: BrowserLayerEvent[] = []
+    const layers = createMenuLayers({
+      window: (name) => (name === null ? floti : name === 'panel' ? panel : null) as unknown as BrowserWindow | null,
+      createView: () => {
+        const view = new FakeWebContentsView()
+        views.push(view)
+        return view as unknown as WebContentsView
+      },
+      load: () => undefined,
+      onEvent: (event) => events.push(event)
+    })
+    return { floti, panel, views, events, layers }
+  }
+  const openIn = (window: string, turn: number): BrowserLayerRequest => {
+    const request = open(turn)
+    return 'open' in request ? { open: { ...request.open, window } } : request
+  }
+
+  it('draws a menu over the window it was asked for in, and takes down the one open in another', () => {
+    const { views, events, layers } = windows()
+    layers.request(open(1))
+    layers.request(openIn('panel', 2))
+    expect(views).toHaveLength(2)
+    const [flotis, panels] = views as [FakeWebContentsView, FakeWebContentsView]
+    layers.report(flotis.webContents!.id, { ready: true })
+    layers.report(panels.webContents!.id, { ready: true })
+    const shownIn = (view: FakeWebContentsView) => view.webContents!.sent.filter((m) => m.channel === 'browser:layer-show')
+    expect(shownIn(flotis)).toHaveLength(0)
+    expect(shownIn(panels)).toHaveLength(1)
+    // The window that asked for the second knows the first is gone.
+    expect(events).toEqual([])
+  })
+
+  it('opens nothing over a window that is gone', () => {
+    const { views, layers } = windows()
+    layers.request(openIn('gone', 1))
+    layers.raise('gone')
+    expect(views).toHaveLength(0)
   })
 })

@@ -82,6 +82,8 @@ export function mountTerminal(
   if (existing) {
     if (existing.element.parentElement !== container) {
       container.appendChild(existing.element)
+      // It may have been let go of while its panel stood in a window that has closed since.
+      existing.host.follow()
       existing.host.refit()
     }
     return existing.host

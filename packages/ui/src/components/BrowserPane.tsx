@@ -105,6 +105,8 @@ export interface BrowserPaneProps {
    * three of the four.
    */
   onBounds: (hole: PageHole) => void
+  /** The window the pane is drawn in: Floti's, or a panel's own. Its page is measured there. */
+  view?: Window & typeof globalThis
   /**
    * Send the page somewhere. When it returns a promise, the bar keeps what was
    * entered until it settles - the moment main's answer, with the address being
@@ -240,7 +242,8 @@ export function BrowserPane({
   still,
   canShare,
   onShareTargets,
-  onShare
+  onShare,
+  view = window
 }: BrowserPaneProps): JSX.Element {
   const holeRef = useRef<HTMLDivElement>(null)
   const addressRef = useRef<HTMLInputElement>(null)
@@ -261,10 +264,10 @@ export function BrowserPane({
       setFits((before) => (before.moves === now.moves && before.actions === now.actions ? before : now))
     }
     measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new view.ResizeObserver(measure)
     observer.observe(bar)
     return () => observer.disconnect()
-  }, [])
+  }, [view])
   /**
    * What is in the address bar, as an override rather than a copy.
    *
@@ -464,18 +467,19 @@ export function BrowserPane({
     report()
     const hole = holeRef.current
     if (hole === null) return
-    const observer = new ResizeObserver(() => report())
+    const observer = new view.ResizeObserver(() => report())
     observer.observe(hole)
-    window.addEventListener('resize', report)
-    window.addEventListener('scroll', report, true)
+    view.addEventListener('resize', report)
+    view.addEventListener('scroll', report, true)
+    // Said in Floti's window alone, for a corner that changed as well.
     window.addEventListener(PANES_MOVED_EVENT, report)
     return () => {
       observer.disconnect()
-      window.removeEventListener('resize', report)
-      window.removeEventListener('scroll', report, true)
+      view.removeEventListener('resize', report)
+      view.removeEventListener('scroll', report, true)
       window.removeEventListener(PANES_MOVED_EVENT, report)
     }
-  }, [report])
+  }, [report, view])
 
   // A width preset changes the placeholder's box, which the observer above
   // turns into a `setBounds`. Reported here as well so the first frame after a
@@ -730,7 +734,7 @@ export function BrowserPane({
             // hands it straight back, which is no close; anywhere else closes
             // it (`onClosed`).
             onBlur={() => {
-              if (suggestionsLayer.current !== null && !document.hasFocus()) suggestionsLayer.current.blurred()
+              if (suggestionsLayer.current !== null && !view.document.hasFocus()) suggestionsLayer.current.blurred()
               else closeSuggestions()
             }}
             onKeyDown={(event) => {
@@ -794,6 +798,7 @@ export function BrowserPane({
             <BrowserSuggestionsLayer
               layer={layer}
               handleRef={suggestionsLayer}
+              view={view}
               id={listId}
               rows={rows}
               highlighted={highlight.index}
