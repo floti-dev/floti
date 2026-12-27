@@ -39,8 +39,19 @@ const WIDEST = 640
 
 const EASE = Easing.bezier(...motion.curve)
 
+/** Where a chat was left, and what was open in it, to come back to. */
+export interface ChatPlace {
+  atEnd: boolean
+  offset: number
+  readonly open: OpenRows['rows']
+}
+
+export const newPlace = (): ChatPlace => ({ atEnd: true, offset: 0, open: new Map() })
+
 interface ChatProps {
   conversation: Conversation
+  /** Where it was left, which it keeps up to date. */
+  place: ChatPlace
   /** What stands under the last row. */
   foot: ReactNode
   /** How many texts the user has sent: at each, it goes to its end. */
@@ -48,7 +59,7 @@ interface ChatProps {
 }
 
 /** A conversation, from its end. It stays at the end as more comes, unless the user has scrolled up. */
-export function Chat({ conversation, foot, sends }: ChatProps) {
+export function Chat({ conversation, place, foot, sends }: ChatProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { rows, earlier } = useStore(conversation.view)
@@ -59,7 +70,11 @@ export function Chat({ conversation, foot, sends }: ChatProps) {
    * many rows are changing their height. It follows nothing during either.
    * `dragged`: a finger moved it last, so its gliding on is the user's.
    */
-  const at = useRef({ pinned: true, touched: false, moving: 0, dragged: false, offset: 0, height: 0, content: 0 })
+  const at = useRef({ pinned: place.atEnd, touched: false, moving: 0, dragged: false, offset: 0, height: 0, content: 0 })
+  /** Where it goes back to before it is seen, or null once it is there. */
+  const back = useRef(place.atEnd ? null : place.offset)
+  /** All that was drawn when it was left has to be there to go back to. */
+  const [drawnAtFirst] = useState(() => (place.atEnd ? DRAWN : Math.max(DRAWN, rows.length)))
   const following = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [placed, setPlaced] = useState(false)
   /** Counts the lists: one begins at the end again rather than go back through all that was read. */
@@ -80,6 +95,7 @@ export function Chat({ conversation, foot, sends }: ChatProps) {
     if (following.current !== null) clearTimeout(following.current)
     following.current = null
     const { pinned, touched, moving, offset, height, content } = at.current
+    if (back.current !== null) return goBackTo()
     if (!pinned || touched || moving > 0 || height === 0 || content === 0) return
     const left = content - height - offset
     if (left < 1 || tries === 0) return setPlaced(true)
@@ -93,6 +109,16 @@ export function Chat({ conversation, foot, sends }: ChatProps) {
       moves ? 320 : 32
     )
   }
+  const goBackTo = () => {
+    const { height, content } = at.current
+    if (back.current === null || height === 0 || content === 0) return
+    const offset = Math.max(0, Math.min(back.current, content - height))
+    back.current = null
+    at.current.offset = offset
+    list.current?.scrollToOffset({ offset, animated: false })
+    setPlaced(true)
+    look()
+  }
   const followNow = useRef(follow)
   useEffect(() => {
     followNow.current = follow
@@ -105,6 +131,7 @@ export function Chat({ conversation, foot, sends }: ChatProps) {
   )
   const look = () => {
     const { pinned, offset, height, content } = at.current
+    Object.assign(place, { atEnd: pinned, offset })
     const far = !pinned && content - height - offset > FAR
     setLeftAt((left) => (far ? (left ?? rowsNow.current.at(-1)?.key ?? '') : null))
   }
@@ -125,6 +152,7 @@ export function Chat({ conversation, foot, sends }: ChatProps) {
 
   const scrolled = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const where = at.current
+    if (back.current !== null) return
     // Its sizes in here can be older than the ones it was told of below.
     where.offset = nativeEvent.contentOffset.y
     const near = where.content - where.height - where.offset < NEAR
@@ -147,7 +175,7 @@ export function Chat({ conversation, foot, sends }: ChatProps) {
     ({ viewableItems }: { viewableItems: ListViewToken[] }) => seenRows.set(new Set(viewableItems.map(({ key }) => key))),
     [seenRows]
   )
-  const [open] = useState((): OpenRows['rows'] => new Map())
+  const { open } = place
   const openRows = useMemo<OpenRows>(
     () => ({
       rows: open,
@@ -223,7 +251,7 @@ export function Chat({ conversation, foot, sends }: ChatProps) {
               keyExtractor={({ key }) => key}
               renderItem={drawRow}
               // The end is found by drawing down to it, so all there is at first is drawn.
-              initialNumToRender={DRAWN}
+              initialNumToRender={drawnAtFirst}
               windowSize={9}
               onViewableItemsChanged={nowSeen}
               viewabilityConfig={ON_SCREEN}

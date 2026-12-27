@@ -1,6 +1,7 @@
 import { use, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, PixelRatio, Pressable, ScrollView, View } from 'react-native'
+import { type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, PixelRatio, Pressable, View } from 'react-native'
 import { PictureView } from '../../modules/pictures/src'
+import { Sideways } from '../components/Sideways'
 import { Text } from '../components/Text'
 import { useStore } from '../hosts'
 import { loaderOf } from '../native/pictures'
@@ -42,9 +43,7 @@ export function Thumbs({ row, pictures, atEnd }: ThumbsProps) {
     setView((now) => ({ ...now, width }))
   }
   return (
-    <ScrollView
-      horizontal
-      nestedScrollEnabled
+    <Sideways
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       onScroll={scrolled}
@@ -64,7 +63,7 @@ export function Thumbs({ row, pictures, atEnd }: ThumbsProps) {
           onOpen={() => navigation.navigate('Pictures', { hostId: host.id, sessionId, pictures, index })}
         />
       ))}
-    </ScrollView>
+    </Sideways>
   )
 }
 

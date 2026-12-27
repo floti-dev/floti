@@ -75,7 +75,7 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
       ) : shown === null ? (
         online ? <Loading /> : <View style={styles.page} />
       ) : (
-        <Pages key={shown} of={of} host={host} state={state} artifact={artifact} version={shown} onWhole={setWhole} />
+        <ArtifactBody key={shown} of={of} host={host} state={state} artifact={artifact} version={shown} onWhole={setWhole} />
       )}
       {kept && (
         <Foot>
@@ -108,7 +108,7 @@ function Version({ hostId, artifact, shown }: { hostId: string; artifact: string
   )
 }
 
-interface PagesProps {
+interface ArtifactBodyProps {
   of: HostArtifacts
   host: Host
   state: HostState
@@ -119,7 +119,7 @@ interface PagesProps {
 }
 
 /** One version's page, once what it is made of is known. */
-function Pages({ of, host, state, artifact, version, onWhole }: PagesProps) {
+export function ArtifactBody({ of, host, state, artifact, version, onWhole }: ArtifactBodyProps) {
   const styles = useStyles()
   const begin = () => new PageLoad(of.host, of.pages, artifact, version)
   const [{ turn, load }, setTurn] = useState(() => ({ turn: 0, load: begin() }))

@@ -96,7 +96,7 @@ function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedA
           gone={standing === 'closed'}
           // Its number may be another terminal's until the host has said that it is not.
           showing={live && focused}
-          agents={null}
+          strip={null}
           messageBox={null}
           onHeld={setScreen}
         />

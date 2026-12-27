@@ -18,12 +18,11 @@ import { useStore } from '../../hosts'
 import { useAppNavigation } from '../../navigation/types'
 import { MOST_PICTURES } from '../../pictures/attachment'
 import { Attached } from '../../pictures/Attached'
-import { calledOf } from '../../hosts/home'
 import type { HostRuntime, HostSession } from '../../runtime/types'
 import { control, makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
-import type { Agents as Beside } from '../agents'
-import { Agents } from '../AgentsLine'
 import { clock } from '../clock'
+import { Dimmed } from '../Pager'
+import { type Strip, StripOver } from '../Strip'
 import { Answering, stateOf } from '../../../../core/src/chat/answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from '../../../../core/src/chat/commands'
 import type { Outbox } from '../../../../core/src/chat/outbox'
@@ -34,6 +33,8 @@ interface ComposerProps {
   host: HostRuntime
   sessionId: number
   session: HostSession | null
+  /** What the session is called, or null where that is not known. */
+  name: string | null
   /** What the session's program is called. */
   agent: string
   outbox: Outbox
@@ -43,8 +44,8 @@ interface ComposerProps {
   live: boolean
   /** Whether the user is looking at it, with no page over it. */
   showing: boolean
-  /** Who runs beside the session. */
-  agents: Beside | null
+  /** What stands over it, or null for a session that is the only page. */
+  strip: Strip | null
   onTerminal: () => void
   /** The host gave the user's answer to a prompt. */
   onAnswered: (prompt: SessionPrompt, answer: PromptAnswer) => void
@@ -53,9 +54,10 @@ interface ComposerProps {
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, showing, agents, onTerminal, onAnswered, onClose }: ComposerProps) {
+export function Composer({ host, sessionId, session, name, agent, outbox, takesPictures, live, showing, strip, onTerminal, onAnswered, onClose }: ComposerProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
+  const to = name === null ? 'Message' : `Message ${name}`
   const { draft, pictures, trouble } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
   const typed = commandTyped(draft)
@@ -88,6 +90,8 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
     startTyping()
   }
   const send = () => {
+    // Another page may be over it by now: what is sent goes to the session on show, and to no other.
+    if (!showing) return
     const command = commandIn(commands, draft)
     // With pictures it is a message that names them first.
     const opens = command?.opensScreen === true && pictures.length === 0
@@ -98,8 +102,8 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
   return (
     <OnSheet value={true}>
       <View style={styles.sheet}>
-        <Agents host={host} agents={agents} showing={showing} />
-        <View style={styles.column}>
+        <StripOver strip={strip} showing={showing} />
+        <Dimmed style={styles.column}>
           {!onClose && live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
           {card && (
             // Each its own: a finger on one is not on the next.
@@ -109,7 +113,9 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
               agent={agent}
               state={card.state}
               live={live}
-              onAnswer={(answer) => answering.give(card.prompt, answer)}
+              onAnswer={(answer) => {
+                if (showing) answering.give(card.prompt, answer)
+              }}
               onTerminal={onTerminal}
             />
           )}
@@ -155,8 +161,8 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
               onChangeText={(text) => outbox.write(text)}
               onFocus={() => setWriting(true)}
               onBlur={() => setWriting(false)}
-              accessibilityLabel={session ? `Message ${calledOf(session)}` : 'Message'}
-              placeholder="Message"
+              accessibilityLabel={to}
+              placeholder={to}
               placeholderTextColor={styles.placeholder.color}
               cursorColor={styles.caret.color}
               selectionHandleColor={styles.caret.color}
@@ -178,7 +184,7 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
             {/* While the agent asks, the answer is the one main action. */}
             <Send ready={canSend} main={card === null} onPress={send} />
           </View>
-        </View>
+        </Dimmed>
         <OverKeyboard />
       </View>
     </OnSheet>

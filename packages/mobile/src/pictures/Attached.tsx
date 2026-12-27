@@ -1,6 +1,7 @@
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { type Picture, PictureView } from '../../modules/pictures/src'
 import { Icon } from '../components/Icon'
+import { Sideways } from '../components/Sideways'
 import { Spinner } from '../components/Spinner'
 import { useStore } from '../hosts'
 import { makeStyles, radius, space } from '../theme'
@@ -11,7 +12,7 @@ import { boxOf, type Size } from './box'
 export function Attached({ pictures, onRemove }: { pictures: readonly Attachment[]; onRemove: (key: string) => void }) {
   const styles = useStyles()
   return (
-    <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+    <Sideways keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
       {pictures.map(({ key, thumb }, index) => (
         <View key={key}>
           <Local thumb={thumb} size={TILE} label={`Picture ${index + 1} of ${pictures.length}`} />
@@ -26,7 +27,7 @@ export function Attached({ pictures, onRemove }: { pictures: readonly Attachment
           </Pressable>
         </View>
       ))}
-    </ScrollView>
+    </Sideways>
   )
 }
 
@@ -34,9 +35,7 @@ export function Attached({ pictures, onRemove }: { pictures: readonly Attachment
 export function Going({ pictures }: { pictures: readonly Attachment[] }) {
   const styles = useStyles()
   return (
-    <ScrollView
-      horizontal
-      nestedScrollEnabled
+    <Sideways
       showsHorizontalScrollIndicator={false}
       style={styles.going}
       contentContainerStyle={[styles.row, styles.atEnd]}
@@ -44,7 +43,7 @@ export function Going({ pictures }: { pictures: readonly Attachment[] }) {
       {pictures.map(({ key, thumb }, index) => (
         <Local key={key} thumb={thumb} size={null} label={`Picture ${index + 1} of ${pictures.length}`} />
       ))}
-    </ScrollView>
+    </Sideways>
   )
 }
 

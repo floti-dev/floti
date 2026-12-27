@@ -19,10 +19,12 @@ export function useAskForChanges(host: HostRuntime): (artifact: KeptArtifact) =>
     const outbox = outboxOf(host, session)
     outbox.write(draftWith(outbox.view.get().draft, change))
     const to = { hostId: host.id, sessionId: session }
+    // On that session's page, and on none of what it made.
+    const at = { ...to, panel: undefined, version: undefined }
     // The artifact may have been opened from that session's chat.
     const under = navigation.getState().routes.at(-2)
     const params = under?.params as Partial<typeof to> | undefined
-    if (under?.name === 'Session' && params?.hostId === to.hostId && params.sessionId === session) navigation.goBack()
+    if (under?.name === 'Session' && params?.hostId === to.hostId && params.sessionId === session) navigation.dispatch(StackActions.popTo('Session', at))
     else navigation.dispatch(StackActions.push('Session', to))
   }
 }

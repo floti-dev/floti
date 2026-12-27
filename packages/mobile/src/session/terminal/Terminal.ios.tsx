@@ -9,8 +9,8 @@ import { useStore } from '../../hosts'
 import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { OnSheet } from '../../components/ground'
 import { makeStyles, radius, useReducedMotion, useTheme } from '../../theme'
-import type { Agents } from '../agents'
-import { AgentsLine } from '../AgentsLine'
+import { Pinned } from '../Pager'
+import { type Strip, StripView } from '../Strip'
 import { clock } from '../clock'
 import { KeysRow } from './KeysRow'
 import { bytesOf } from './keys'
@@ -52,8 +52,8 @@ interface TerminalProps {
   gone?: boolean
   /** What stands at its foot in place of the keys, for a session that has ended. */
   foot?: ReactNode
-  /** Who runs beside the session. */
-  agents: Agents | null
+  /** What stands over the keys, or null for one that is the only page. */
+  strip: Strip | null
   /** Told what screen there is to see, and with null when this goes away. */
   onHeld: (held: Held | null) => void
 }
@@ -63,14 +63,14 @@ interface TerminalProps {
  * double tap for its whole width, or laid out for the phone, over the keys a
  * prompt takes. The last screen stays while nobody looks at it.
  */
-export function Terminal({ host, terminal, live, showing, gone = false, foot = null, agents, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal, live, showing, gone = false, foot = null, strip, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
   const theme = useTheme()
   const colors = useMemo(() => terminalColors(theme), [theme])
   const [opened, setOpened] = useState(false)
-  const unfolded = opened && agents !== null
+  const unfolded = opened && strip !== null
   const inFront = useInFront()
   const web = useRef<WebView<object>>(null)
   /** Counts the pages: Android ends one that is short of memory, and another takes its place. */
@@ -154,25 +154,27 @@ export function Terminal({ host, terminal, live, showing, gone = false, foot = n
         />
         {ended && <Ended host={host} terminal={terminal} held={held} says={!foot} />}
       </View>
-      {foot || (
-        <OnSheet value={true}>
-          <View style={[styles.sheet, { paddingBottom: bottom }]}>
-            {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
-            {!unfolded && (
-              <KeysRow
-                live={live && !ended}
-                fits={fits}
-                canFit={canFit}
-                onFit={(on) => {
-                  keepFit(on)
-                  screen.fit(on)
-                }}
-                onKey={(key) => screen.press(bytesOf(key, application.current))}
-              />
-            )}
-          </View>
-        </OnSheet>
-      )}
+      <Pinned>
+        {foot || (
+          <OnSheet value={true}>
+            <View style={[styles.sheet, { paddingBottom: bottom }]}>
+              {strip && <StripView strip={strip} open={unfolded} onOpen={setOpened} />}
+              {!unfolded && (
+                <KeysRow
+                  live={live && !ended}
+                  fits={fits}
+                  canFit={canFit}
+                  onFit={(on) => {
+                    keepFit(on)
+                    screen.fit(on)
+                  }}
+                  onKey={(key) => screen.press(bytesOf(key, application.current))}
+                />
+              )}
+            </View>
+          </OnSheet>
+        )}
+      </Pinned>
     </View>
   )
 }

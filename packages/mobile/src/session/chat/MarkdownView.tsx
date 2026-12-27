@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react'
-import { Pressable, ScrollView, type TextStyle, useWindowDimensions, View } from 'react-native'
+import { Pressable, type TextStyle, useWindowDimensions, View } from 'react-native'
 import { Icon } from '../../components/Icon'
+import { Sideways } from '../../components/Sideways'
 import { Text } from '../../components/Text'
 import { useCopy } from '../../components/useCopy'
 import { useOpenLink } from '../../pages'
@@ -159,11 +160,11 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
           </Text>
         </Pressable>
       </View>
-      <ScrollView horizontal nestedScrollEnabled contentContainerStyle={styles.codeBody}>
+      <Sideways contentContainerStyle={styles.codeBody}>
         <Text mono tone="soft" style={styles.codeText}>
           {whole ? text : start.text}
         </Text>
-      </ScrollView>
+      </Sideways>
       {!whole && start.more !== null && (
         <More label={start.more} onPress={() => setWhole(true)} style={styles.codeMore} />
       )}
@@ -176,7 +177,7 @@ function Table({ rows, selectable }: { rows: Extract<Block, { kind: 'table' }>['
   const { fontScale } = useWindowDimensions()
   const widths = useMemo(() => columnWidths(rows, fontScale), [rows, fontScale])
   return (
-    <ScrollView horizontal nestedScrollEnabled>
+    <Sideways>
       <View>
         {rows.map((row, index) => (
           <View key={index} style={[styles.tableRow, index > 0 && styles.tableLine]}>
@@ -192,7 +193,7 @@ function Table({ rows, selectable }: { rows: Extract<Block, { kind: 'table' }>['
           </View>
         ))}
       </View>
-    </ScrollView>
+    </Sideways>
   )
 }
 

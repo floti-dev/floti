@@ -274,6 +274,8 @@ function Arrows({ live, onStep }: { live: boolean; onStep: (direction: Direction
   const start = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
     from.current = { x: pageX, y: pageY }
     setHeld(true)
+    // The finger is its own, and turns no page.
+    return true
   }
   const move = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
     const [dx, dy] = [pageX - from.current.x, pageY - from.current.y]

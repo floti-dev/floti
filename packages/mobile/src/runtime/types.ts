@@ -118,6 +118,8 @@ export type SessionState = 'working' | 'waiting' | 'pending' | 'idle' | 'error' 
 export interface HostSession {
   /** The host's id for it, the `hostSessionId` its channels take. */
   readonly id: number
+  /** What stays the same through its restarts and resumes. Absent for a command, and from a host before protocol 4.31. */
+  readonly thread?: string | undefined
   /** What the user, or who started it, called it. It stands beside `title`; by itself, a session is what `calledOf` says. */
   readonly name: string
   /** The name the user gave it, or null. */

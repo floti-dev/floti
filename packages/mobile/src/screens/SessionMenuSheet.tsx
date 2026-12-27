@@ -83,7 +83,13 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
         onCancel={close}
         // The sheet goes, unless the user closed it meanwhile, and the session's page where it is under it.
         onEnded={() => {
-          if (navigation.isFocused()) navigation.pop(pagesOfEnded(navigation.getState().routes, hostId, sessionId))
+          if (!navigation.isFocused()) return
+          const pages = pagesOfEnded(navigation.getState().routes, hostId, sessionId)
+          const { parentId } = session
+          // A child was one of the pages of its parent, which is gone back to.
+          if (pages > 1 && parentId !== null && runtime.sessions.get().list.some(({ id }) => id === parentId)) {
+            navigation.popTo('Session', { hostId, sessionId: parentId })
+          } else navigation.pop(pages)
         }}
       />
     )
