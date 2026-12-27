@@ -46,6 +46,10 @@ export function useGroupLists(hosts: readonly string[]): GroupLists {
 const panelsOfGroup = (panels: KeptPanels | undefined, group: string): KeptPanels['owners'][number] | undefined =>
   panels?.owners.find(({ owner }) => owner.kind === 'group' && owner.group === group)
 
+/** The sessions a host lists in a group, by their threads. */
+export const groupThreads = (panels: KeptPanels | undefined, group: string): string[] =>
+  (panelsOfGroup(panels, group)?.panels ?? []).flatMap(({ shows }) => (shows.kind === 'session' ? [shows.session] : []))
+
 /** Takes a session a person closed out of the groups of its host. One that comes back by itself, after a crash or a resume, was not closed. */
 export function leaveGroups(lists: GroupLists, host: string, thread: string | undefined): void {
   if (thread === undefined) return
@@ -58,6 +62,21 @@ export function leaveGroups(lists: GroupLists, host: string, thread: string | un
         .catch((error: unknown) => console.warn(`groups: panel ${String(id)} stays: ${(error as Error).message}`))
     }
   }
+}
+
+/** What a person or an agent changes of a host's groups. Each fails with the host's sentence. */
+export const groupAsks = {
+  /** Makes a group with these sessions in it, by their threads, and answers its id. */
+  make: async (host: string, name: string, sessions: string[] = []): Promise<string> =>
+    (await bridgeFor(host).invoke('groups:add', { name, sessions })).id,
+  rename: (host: string, group: string, name: string): Promise<void> => bridgeFor(host).invoke('groups:rename', { group, name }),
+  /** Ends no session and no terminal. */
+  remove: (host: string, group: string): Promise<void> => bridgeFor(host).invoke('groups:remove', { group }),
+  order: (host: string, groups: string[]): Promise<void> => bridgeFor(host).invoke('groups:order', { groups }),
+  /** Puts a session in a group, by its thread, and answers the number of its panel. */
+  addSession: async (host: string, group: string, session: string): Promise<number> =>
+    (await bridgeFor(host).invoke('panels:add', { owner: { kind: 'group', group }, shows: { kind: 'session', session }, kept: true })).id,
+  removePanel: (host: string, panel: number): Promise<void> => bridgeFor(host).invoke('panels:remove', { panel })
 }
 
 export interface GroupsDeps {
@@ -83,6 +102,8 @@ export interface GroupInside {
 export interface Groups {
   /** What a group has, as its host said last. */
   inside: (host: string, group: string) => GroupInside
+  /** Whether a group that is held was brought together with its host's list: from then on what goes from it goes there too. */
+  isSynced: (host: string, group: string) => boolean
   show: (host: string, group: string) => void
   /** Makes a group of what is on show on `host`. False when the host would not. */
   make: (host: string, name: string, isChild: (id: number) => boolean) => Promise<boolean>
@@ -180,21 +201,18 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: 
         arrangement: held ?? syncGroup(groupLeft(host, group) ?? EMPTY_ARRANGEMENT, here, NO_MEMORY, facts).arrangement
       }
     },
+    isSynced: (host, group) => memory.current.has(groupKey(host, group)),
     show,
     make: (host, name, isChild) =>
       told(
-        bridgeFor(host)
-          .invoke('groups:add', { name, sessions: [] })
+        groupAsks
+          .make(host, name)
           // Its panels are added as it is shown, each with whose it is.
-          .then(({ id }) => makeGroup(id, (session) => isChild(session.id)))
+          .then((id) => makeGroup(id, (session) => isChild(session.id)))
       ),
     makeEmpty: (host, name) =>
-      told(
-        bridgeFor(host)
-          .invoke('groups:add', { name, sessions: [] })
-          .then(({ id }) => show(host, id))
-      ),
-    rename: (host, group, name) => void told(bridgeFor(host).invoke('groups:rename', { group, name })),
-    remove: (host, group) => void told(bridgeFor(host).invoke('groups:remove', { group }))
+      told(groupAsks.make(host, name).then((id) => show(host, id))),
+    rename: (host, group, name) => void told(groupAsks.rename(host, group, name)),
+    remove: (host, group) => void told(groupAsks.remove(host, group))
   }
 }

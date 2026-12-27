@@ -103,6 +103,10 @@ export interface ArrangementsState {
   held: readonly PanelRef[]
   /** The panels in windows of their own, whichever arrangement is on show. */
   out: readonly OutPanel[]
+  /** The window as it was drawn last, for what is asked outside a render. */
+  now: () => Arrangements
+  /** What the last run left of a session's arrangement, or undefined. */
+  leftOf: (session: SessionRef) => Arrangement | undefined
   /** An arrangement that is held, by its key. */
   at: (key: string) => Arrangement
   /** Those of the arrangements whose terminals and streams are kept (`KEPT_LIVE`). */
@@ -192,9 +196,12 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   const [wantsLast, setWantsLast] = useState<{ other: SessionRef | null } | null>({ other: null })
 
   const latest = useRef(deps)
+  const drawn = useRef(window)
   useLayoutEffect(() => {
     latest.current = deps
+    drawn.current = window
   })
+  const now = useCallback(() => drawn.current, [])
 
   const change = useCallback((op: (window: Arrangements) => Arrangements) => {
     setArranged((current) => {
@@ -506,6 +513,8 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       terminalsOfSessions,
       held: heldPanels(window),
       out,
+      now,
+      leftOf: left,
       at: (key) => window.all.get(key)?.arrangement ?? EMPTY_ARRANGEMENT,
       live: livePanels(window),
       settled: wantsLast === null,
@@ -528,6 +537,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showLast,
       reveal
     }),
-    [window, out, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showBeside, open, openForSession, replace, showLast, reveal]
+    [window, out, now, left, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showBeside, open, openForSession, replace, showLast, reveal]
   )
 }

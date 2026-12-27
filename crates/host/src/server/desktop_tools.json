@@ -1,7 +1,7 @@
 {
   "name": "floti-desktop",
   "path": "/mcp/desktop",
-  "instructions": "These tools open Floti's views, in the window of Floti, the app hosting this session, so you can show the user what you are talking about instead of describing where to find it. What you open appears beside this session and the keyboard stays where it is, so the user can keep typing to you. While the user looks at another session it waits here, and they see it when they come to this one. The next thing you open takes its place, unless the user has kept it, so show things one at a time. Floti's views: a file shows its text with its changed lines marked, scrolled to a line when you give one - use it to show code you wrote, read or are asking about; Files is a panel with the tree of a project's folders, every changed file marked - use it to show what changed in a folder or where files are; a project's page shows a project at a glance - its git state, its configuration, the skills, agents and commands it gives a session, and its agent worktrees - with a button to start a session in it; History is the palette that searches every past session's conversation, and as it takes the keyboard, the user gets a notice that opens it; Settings is where the user changes how Floti behaves, one section at a time. Paths may be relative to your own folder. A file may be anywhere on this computer; a folder must be under one Floti knows. desktop_settings lists every one of Floti's settings with what it does, its value, the values it takes and its default, and desktop_set changes one or several by name: use them when the user asks you to change how Floti behaves, such as \"turn off agents\". A setting that decides what agents may reach or do (the tool families' switches, Sessions can start agents, the browser's reach, the agent limits, plugins' switches and the folders Floti scans), or what Floti or its sessions do on their own (updating by itself, address-bar search, keeping sessions running on quit, resuming after a crash without asking), you may narrow but never widen: only the user widens one, in Settings. Every change shows the user a toast naming your session, with Undo. When the user asks why something in Floti is not working, look before you guess: desktop_status says which versions run, each agent CLI against the range Floti was tested with and whether it is signed in, the hosts the window knows with how each is connected and its last error, which plugin failed to load and why, which tool families are on, and the agent limits; desktop_log answers the latest lines of the host's log and of the desktop's own (main.log), only lines holding a word when you give one. The same tools run from your shell as `floti desktop open`, `floti desktop settings`, `floti desktop set`, `floti desktop status` and `floti desktop log`, with `--json` for an answer as JSON.",
+  "instructions": "These tools open Floti's views, in the window of Floti, the app hosting this session, so you can show the user what you are talking about instead of describing where to find it. What you open appears beside this session and the keyboard stays where it is, so the user can keep typing to you. While the user looks at another session it waits here, and they see it when they come to this one. The next thing you open takes its place, unless the user has kept it, so show things one at a time. Floti's views: a file shows its text with its changed lines marked, scrolled to a line when you give one - use it to show code you wrote, read or are asking about; Files is a panel with the tree of a project's folders, every changed file marked - use it to show what changed in a folder or where files are; a project's page shows a project at a glance - its git state, its configuration, the skills, agents and commands it gives a session, and its agent worktrees - with a button to start a session in it; History is the palette that searches every past session's conversation, and as it takes the keyboard, the user gets a notice that opens it; Settings is where the user changes how Floti behaves, one section at a time. Paths may be relative to your own folder. A file may be anywhere on this computer; a folder must be under one Floti knows. desktop_settings lists every one of Floti's settings with what it does, its value, the values it takes and its default, and desktop_set changes one or several by name: use them when the user asks you to change how Floti behaves, such as \"turn off agents\". A setting that decides what agents may reach or do (the tool families' switches, Sessions can start agents, the browser's reach, the agent limits, plugins' switches and the folders Floti scans), or what Floti or its sessions do on their own (updating by itself, address-bar search, keeping sessions running on quit, resuming after a crash without asking), you may narrow but never widen: only the user widens one, in Settings. Every change shows the user a toast naming your session, with Undo. When the user asks why something in Floti is not working, look before you guess: desktop_status says which versions run, each agent CLI against the range Floti was tested with and whether it is signed in, the hosts the window knows with how each is connected and its last error, which plugin failed to load and why, which tool families are on, and the agent limits; desktop_log answers the latest lines of the host's log and of the desktop's own (main.log), only lines holding a word when you give one. The same tools run from your shell as `floti desktop open`, `floti desktop settings`, `floti desktop set`, `floti desktop status`, `floti desktop log`, `floti desktop panels` and `floti desktop arrange '<steps>'`, with `--json` for an answer as JSON. desktop_panels and desktop_arrange see and change the user's groups and panels.",
   "tools": [
     {
       "name": "desktop_open",
@@ -112,6 +112,59 @@
             "description": "Only lines holding this word, in any case."
           }
         },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "desktop_panels",
+      "readOnly": true,
+      "description": "The user's groups, what is on show, and the panels there with where each stands. Name a session or a group for its panels instead.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session": { "type": "integer", "minimum": 1 },
+          "group": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "desktop_arrange",
+      "description": "Changes the user's groups and panels: the steps in order, all or none. The user gets a toast with one Undo. Steps by do: group_make (name, sessions), group_rename (group, name), group_remove (group), group_order (groups), group_add and group_take_out (group, sessions); open (one of file, address, artifact, or panel \"session:12\"; beside, side), move (panel, side, beside), size (panel, width, height), zoom, float, dock, keep and close (panel), unzoom; show (session, group or panel). Panel steps are about your own session's panels unless session or group names others. Without beside, side is that of the whole room. close and group_remove end nothing. Use show only when the user asked to be taken there: no other step changes what they look at.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "do": {
+                  "enum": ["group_make", "group_rename", "group_remove", "group_order", "group_add", "group_take_out", "open", "move", "size", "zoom", "unzoom", "float", "dock", "keep", "close", "show"]
+                },
+                "ref": { "type": "string", "description": "Your name for the group or panel made, for later steps" },
+                "group": { "type": "string", "description": "Id or ref" },
+                "session": { "type": "integer" },
+                "name": { "type": "string" },
+                "sessions": { "type": "array", "items": { "type": "integer" } },
+                "groups": { "type": "array", "items": { "type": "string" } },
+                "panel": { "type": "string", "description": "Id or ref" },
+                "beside": { "type": "string", "description": "A panel" },
+                "side": { "enum": ["left", "right", "top", "bottom"] },
+                "file": { "type": "string" },
+                "address": { "type": "string" },
+                "artifact": { "type": "string" },
+                "width": { "type": "number", "description": "Share of the room, 0 to 1" },
+                "height": { "type": "number" }
+              },
+              "required": ["do"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["steps"],
         "additionalProperties": false
       }
     }

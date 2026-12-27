@@ -97,6 +97,8 @@ const DESKTOP_SETTINGS: &str = "desktop_settings";
 const DESKTOP_SET: &str = "desktop_set";
 const DESKTOP_STATUS: &str = "desktop_status";
 const DESKTOP_LOG: &str = "desktop_log";
+const DESKTOP_PANELS: &str = "desktop_panels";
+const DESKTOP_ARRANGE: &str = "desktop_arrange";
 
 /// The command that runs `desktop_open` from a session's shell.
 pub(crate) const OPEN_COMMAND: &str = "floti desktop open";
@@ -108,6 +110,13 @@ pub(crate) const SET_COMMAND: &str = "floti desktop set";
 pub(crate) const STATUS_COMMAND: &str = "floti desktop status";
 /// The command that runs `desktop_log` from a session's shell.
 pub(crate) const LOG_COMMAND: &str = "floti desktop log";
+/// The command that runs `desktop_panels` from a session's shell.
+pub(crate) const PANELS_COMMAND: &str = "floti desktop panels";
+/// The command that runs `desktop_arrange` from a session's shell.
+pub(crate) const ARRANGE_COMMAND: &str = "floti desktop arrange";
+
+/// The most steps one `desktop_arrange` call takes, as its schema says.
+const STEPS_MOST: usize = 30;
 
 /// How many lines `desktop_log` answers of each log when not told.
 const LOG_LINES: usize = 100;
@@ -241,6 +250,40 @@ impl DesktopTools {
         .await;
         let caller = match caller {
             Ok(Ok(caller)) => caller,
+            Ok(Err(refused)) => return problem(&refused),
+            Err(_) => return problem(STILL_STARTING),
+        };
+        let arguments = match to_payload(&arguments) {
+            Ok(arguments) => arguments,
+            Err(err) => return problem(&format!("Floti could not pass that call on: {err}.")),
+        };
+        tool_result(self.relay.call(&caller, tool, arguments).await)
+    }
+
+    /// `desktop_panels` and `desktop_arrange`: checked for their shape, with
+    /// every file a step opens found as Floti reads it, and passed on to the
+    /// window, which has the panels and judges the rest.
+    async fn arrange(
+        &self,
+        session: u64,
+        tool: &'static str,
+        arguments: JsonObject,
+    ) -> CallToolResult {
+        let Some(world) = self.world.get().cloned() else {
+            return problem(STILL_STARTING);
+        };
+        let resolved = tokio::task::spawn_blocking(move || {
+            let mine = world.session(session)?.ok_or(NO_RECORD)?;
+            let asked = if tool == DESKTOP_PANELS {
+                panels_shape(&arguments).map(|()| arguments)?
+            } else {
+                resolve_steps(world.as_ref(), Path::new(&mine.cwd), arguments)?
+            };
+            Ok::<_, String>((caller_of(world.as_ref(), session, mine), asked))
+        })
+        .await;
+        let (caller, arguments) = match resolved {
+            Ok(Ok(resolved)) => resolved,
             Ok(Err(refused)) => return problem(&refused),
             Err(_) => return problem(STILL_STARTING),
         };
@@ -536,7 +579,8 @@ impl ToolFamily for DesktopTools {
     /// caller; listing the settings, the status and the logs changes
     /// nothing; and a set can only narrow what agents may reach or do, shows
     /// the user a toast with Undo, and is refused for anything else the
-    /// window does not allow.
+    /// window does not allow; and arranging panels and groups ends nothing
+    /// and shows the user a toast with Undo.
     fn allowed_tools(&self) -> Vec<String> {
         vec![
             DESKTOP_OPEN.to_owned(),
@@ -544,6 +588,8 @@ impl ToolFamily for DesktopTools {
             DESKTOP_SET.to_owned(),
             DESKTOP_STATUS.to_owned(),
             DESKTOP_LOG.to_owned(),
+            DESKTOP_PANELS.to_owned(),
+            DESKTOP_ARRANGE.to_owned(),
         ]
     }
 
@@ -554,6 +600,8 @@ impl ToolFamily for DesktopTools {
             SET_COMMAND.to_owned(),
             STATUS_COMMAND.to_owned(),
             LOG_COMMAND.to_owned(),
+            PANELS_COMMAND.to_owned(),
+            ARRANGE_COMMAND.to_owned(),
         ]
     }
 
@@ -571,6 +619,8 @@ impl ToolFamily for DesktopTools {
                 DESKTOP_SET => self.pass_on(session, DESKTOP_SET, arguments).await,
                 DESKTOP_STATUS => self.status(session, arguments).await,
                 DESKTOP_LOG => self.log(session, arguments).await,
+                DESKTOP_PANELS => self.arrange(session, DESKTOP_PANELS, arguments).await,
+                DESKTOP_ARRANGE => self.arrange(session, DESKTOP_ARRANGE, arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -654,17 +704,7 @@ fn resolve_open(
                         })?,
                 ),
             };
-            let place = world.place(&path)?;
-            match std::fs::metadata(&path) {
-                Ok(meta) if meta.is_file() => {}
-                Ok(_) => {
-                    return Err(format!(
-                        "{} is a folder: open it with view folder.",
-                        path.display()
-                    ));
-                }
-                Err(_) => return Err(format!("There is no file at {}.", path.display())),
-            }
+            let place = file_at(world, &path, "open it with view folder")?;
             Ok(DesktopOpen::File {
                 root: place.root.display().to_string(),
                 path: path.display().to_string(),
@@ -723,6 +763,83 @@ fn resolve_open(
             Ok(DesktopOpen::Settings { section })
         }
     }
+}
+
+/// The file at `path` as Floti reads it, or the sentence saying why it does
+/// not. `instead` is what to do with a folder.
+fn file_at(world: &dyn DesktopWorld, path: &Path, instead: &str) -> Result<Place, String> {
+    let place = world.place(path)?;
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(place),
+        Ok(_) => Err(format!("{} is a folder: {instead}.", path.display())),
+        Err(_) => Err(format!("There is no file at {}.", path.display())),
+    }
+}
+
+/// Whether `arguments` have the shape `desktop_panels` takes, or the sentence
+/// saying why not.
+fn panels_shape(arguments: &JsonObject) -> Result<(), String> {
+    for (name, value) in arguments {
+        match (name.as_str(), value) {
+            ("session", Value::Number(number)) if number.as_u64().is_some() => {}
+            ("group", Value::String(_)) => {}
+            ("session", _) => return Err("session is a session's number.".to_owned()),
+            ("group", _) => return Err("group is a group's id.".to_owned()),
+            (stray, _) => {
+                return Err(format!(
+                    "`{stray}` is not something {DESKTOP_PANELS} takes: it takes session or group."
+                ));
+            }
+        }
+    }
+    if arguments.len() > 1 {
+        return Err("Name a session or a group, not both.".to_owned());
+    }
+    Ok(())
+}
+
+/// `desktop_arrange`'s steps with the path of every file they open resolved
+/// against `cwd` and checked, and the folder it is read as part of in `root`,
+/// or the sentence saying why nothing changes. The rest of a step is the
+/// window's to judge.
+fn resolve_steps(
+    world: &dyn DesktopWorld,
+    cwd: &Path,
+    mut arguments: JsonObject,
+) -> Result<JsonObject, String> {
+    if let Some(stray) = arguments.keys().find(|key| *key != "steps") {
+        return Err(format!(
+            "`{stray}` is not something {DESKTOP_ARRANGE} takes: it takes steps."
+        ));
+    }
+    let steps = arguments
+        .get_mut("steps")
+        .and_then(Value::as_array_mut)
+        .filter(|steps| (1..=STEPS_MOST).contains(&steps.len()))
+        .ok_or_else(|| format!("steps is a list of 1 to {STEPS_MOST} steps."))?;
+    for (at, step) in steps.iter_mut().enumerate() {
+        let refused = |why: &str| format!("Step {}: {why} Nothing changed.", at + 1);
+        let step = step
+            .as_object_mut()
+            .ok_or_else(|| refused("it is not a step."))?;
+        // Only the host says what folder a file is read as part of.
+        if step.contains_key("root") {
+            return Err(refused("it does not take root."));
+        }
+        let Some(file) = step.get("file") else {
+            continue;
+        };
+        let path = file
+            .as_str()
+            .map(str::trim)
+            .filter(|file| !file.is_empty())
+            .map(|file| path_from(file, cwd))
+            .ok_or_else(|| refused("file is the path of a file."))?;
+        let place = file_at(world, &path, "open opens files").map_err(|why| refused(&why))?;
+        step.insert("file".to_owned(), json!(path.display().to_string()));
+        step.insert("root".to_owned(), json!(place.root.display().to_string()));
+    }
+    Ok(arguments)
 }
 
 /// Whether `arguments` have the shape `tool`'s schema gives them, or the
@@ -1072,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_five_tools() {
+    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_seven_tools() {
         assert_eq!(TABLE.name, DESKTOP_FAMILY);
         assert_eq!(TABLE.path, "/mcp/desktop");
         let names: Vec<&str> = TABLE.tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -1083,11 +1200,22 @@ mod tests {
                 DESKTOP_SETTINGS,
                 DESKTOP_SET,
                 DESKTOP_STATUS,
-                DESKTOP_LOG
+                DESKTOP_LOG,
+                DESKTOP_PANELS,
+                DESKTOP_ARRANGE
             ]
         );
         // The instructions name the diagnosis tools and their commands.
-        for said in [DESKTOP_STATUS, DESKTOP_LOG, STATUS_COMMAND, LOG_COMMAND] {
+        for said in [
+            DESKTOP_STATUS,
+            DESKTOP_LOG,
+            DESKTOP_PANELS,
+            DESKTOP_ARRANGE,
+            STATUS_COMMAND,
+            LOG_COMMAND,
+            PANELS_COMMAND,
+            ARRANGE_COMMAND,
+        ] {
             assert!(TABLE.instructions.contains(said), "{said}");
         }
         // The instructions say what each view is for.
@@ -1113,7 +1241,12 @@ mod tests {
         let tools = DesktopTools::new(Arc::new(DesktopRelay::new(&events, focus, |_| None)));
         assert_eq!(
             crate::agent_tools::read_only_tools(&tools.tools()),
-            [DESKTOP_SETTINGS, DESKTOP_STATUS, DESKTOP_LOG]
+            [
+                DESKTOP_SETTINGS,
+                DESKTOP_STATUS,
+                DESKTOP_LOG,
+                DESKTOP_PANELS
+            ]
         );
     }
 
@@ -1306,7 +1439,9 @@ mod tests {
                 DESKTOP_SETTINGS,
                 DESKTOP_SET,
                 DESKTOP_STATUS,
-                DESKTOP_LOG
+                DESKTOP_LOG,
+                DESKTOP_PANELS,
+                DESKTOP_ARRANGE
             ]
         );
         assert_eq!(
@@ -1316,11 +1451,96 @@ mod tests {
                 "floti desktop settings",
                 "floti desktop set",
                 "floti desktop status",
-                "floti desktop log"
+                "floti desktop log",
+                "floti desktop panels",
+                "floti desktop arrange"
             ]
         );
         // No window attached: a launch now is not given it.
         assert!(!tools.grantable());
+    }
+
+    #[test]
+    fn the_panels_tools_say_at_most_700_tokens_of_themselves() {
+        // Four characters make a token of English and JSON, near enough.
+        let said: usize = TABLE
+            .tools
+            .iter()
+            .filter(|tool| [DESKTOP_PANELS, DESKTOP_ARRANGE].contains(&tool.name.as_str()))
+            .map(|tool| {
+                json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })
+                    .to_string()
+                    .chars()
+                    .count()
+            })
+            .sum();
+        assert!(said <= 2_800, "{said} characters");
+    }
+
+    #[test]
+    fn a_step_that_opens_a_file_names_it_whole_and_the_folder_it_is_read_in() {
+        let fixture = fixture();
+        let arrange = |steps: Value| {
+            resolve_steps(
+                &fixture.world,
+                &fixture.project,
+                object(json!({ "steps": steps })),
+            )
+        };
+        let resolved = arrange(json!([
+            { "do": "group_make", "name": "Release", "sessions": [4] },
+            { "do": "open", "file": "src dir/main.rs", "side": "right" },
+        ]))
+        .unwrap();
+        assert_eq!(
+            Value::Object(resolved),
+            json!({ "steps": [
+                { "do": "group_make", "name": "Release", "sessions": [4] },
+                {
+                    "do": "open",
+                    "file": fixture.project.join("src dir").join("main.rs").display().to_string(),
+                    "root": fixture.project.display().to_string(),
+                    "side": "right",
+                },
+            ] })
+        );
+        for (steps, says) in [
+            (json!([]), "1 to 30 steps"),
+            (json!(vec![json!({ "do": "unzoom" }); 31]), "1 to 30 steps"),
+            (json!(["zoom"]), "Step 1: it is not a step."),
+            (
+                json!([{ "do": "unzoom" }, { "do": "open", "file": "src dir" }]),
+                "Step 2: ",
+            ),
+            (
+                json!([{ "do": "open", "file": "gone.rs" }]),
+                "There is no file at",
+            ),
+            (
+                json!([{ "do": "open", "file": "a", "root": "C:/" }]),
+                "does not take root",
+            ),
+        ] {
+            let refused = arrange(steps.clone()).unwrap_err();
+            assert!(refused.contains(says), "{steps}: {refused}");
+        }
+    }
+
+    #[test]
+    fn desktop_panels_takes_a_session_or_a_group() {
+        let shape = |arguments: Value| panels_shape(&object(arguments));
+        assert_eq!(shape(json!({})), Ok(()));
+        assert_eq!(shape(json!({ "session": 4 })), Ok(()));
+        assert_eq!(shape(json!({ "group": "ab12" })), Ok(()));
+        for (arguments, says) in [
+            (json!({ "session": "4" }), "a session's number"),
+            (json!({ "group": 4 }), "a group's id"),
+            (json!({ "session": 4, "group": "ab12" }), "not both"),
+            (json!({ "text": true }), "takes session or group"),
+        ] {
+            let refused = shape(arguments).unwrap_err();
+            assert!(refused.contains(says), "{refused}");
+        }
     }
 
     #[test]

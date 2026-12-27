@@ -134,6 +134,7 @@ describe('settings over IPC', () => {
       browsers: {} as never,
       menuLayer: {} as never,
       panelWindows: { all: () => [] } as never,
+      lastUse: {} as never,
       panelDrag: {} as never,
       panelKeys: {} as never,
       browserMcp: null,
