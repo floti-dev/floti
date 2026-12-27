@@ -813,10 +813,14 @@ export function createTerminal(
       const now = container.ownerDocument.defaultView
       // None while it is still in the document of a window that has closed: whoever puts it in a place calls again.
       if (now === null || now === drawnIn) return
+      // A GPU context goes with the window its canvas is in, and nothing says so: the renderer is made again.
+      const wasLost = drawnIn.closed && renderer.webgl !== null
+      if (wasLost) dropWebgl()
       drawnIn = now
       // Opened already, it only takes the window and document it is in now (`patches/`).
       term.open(container)
       watchSize()
+      if (wasLost) drawWithWebgl()
       applyFit()
     },
     drawnAt,
