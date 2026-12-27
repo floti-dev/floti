@@ -118,7 +118,7 @@ function Session({ runtime, host, state, asked, onResumed }: SessionProps) {
   // Until its list has come, the host may know more of the session than the phone.
   const live = isLive({ state, sessions: useStore(runtime.sessions) })
   const asOf = view === 'chat' ? (phase === 'loading' ? null : awaySince) : screenSince(screen, awaySince)
-  const backend = useBackendName(state, session?.backend ?? null)
+  const backend = useBackendName(runtime, session?.backend ?? null)
   const gone = live && now === null
   const ending = useEnding(runtime, sessionId, gone && crashed === null)
   // One that a notification opened may never have been in a list.

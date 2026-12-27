@@ -104,6 +104,8 @@ export interface HostFacts {
   readonly flotiHostKey: string
   /** The Floti host's version. */
   readonly version: string
+  /** What its agents are called. Absent in what an older app kept. */
+  readonly backends?: readonly { readonly id: BackendId; readonly name: string }[]
 }
 
 /** A value that changes, in the shape `useSyncExternalStore` takes. */

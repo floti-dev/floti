@@ -158,8 +158,9 @@ export class OneHost implements HostRuntime {
         if (this.#code && !this.#known) this.host.set({ ...this.host.get(), name: owner.nameFor(welcome.computer) })
         this.#code = null
         // The host says its address anew on each connection, which may end first.
-        this.#known = { ...known, route: this.#known?.route ?? null }
-        this.facts.set(known.facts)
+        const facts = { ...known.facts, backends: welcome.backends.map(({ id, name }) => ({ id, name })) }
+        this.#known = { ...known, facts, route: this.#known?.route ?? null }
+        this.facts.set(facts)
         this.owner.learned(this.saved)
       },
       failed: (link) => this.#say({ connected: false, times: link.steps() }),

@@ -3,7 +3,7 @@ import { Button } from '../components/Button'
 import { Sheet } from '../components/Sheet'
 import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
-import { useHostState, useStore } from '../hosts'
+import { useHostFacts, useStore } from '../hosts'
 import { agoOf } from '../history/past'
 import { Options } from '../launch/Options'
 import { whyFailed } from '../launch/reasons'
@@ -17,8 +17,7 @@ export function ArtifactVersionsSheet({ navigation, route }: PageProps<'Artifact
   const { hostId, artifact, shown } = route.params
   const of = useHostArtifacts(hostId)
   const newest = useArtifactList(of).artifacts?.find(({ id }) => id === artifact)?.version
-  const state = useHostState(of?.host ?? null)
-  const names = state?.state === 'online' ? state.welcome.backends : []
+  const names = useHostFacts(of?.host ?? null)?.backends
   const [versions, setVersions] = useState<readonly ArtifactVersion[] | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [turn, setTurn] = useState(0)
@@ -46,7 +45,7 @@ export function ArtifactVersionsSheet({ navigation, route }: PageProps<'Artifact
           options={versions.map(({ number, backend, sessionTitle, madeAt }) => ({
             value: number,
             name: `Version ${number}`,
-            detail: [names.find(({ id }) => id === backend)?.name ?? backend, sessionTitle, agoOf(Date.parse(madeAt) + ahead, now)]
+            detail: [names?.find(({ id }) => id === backend)?.name ?? backend, sessionTitle, agoOf(Date.parse(madeAt) + ahead, now)]
               .filter(Boolean)
               .join(' · '),
             backend

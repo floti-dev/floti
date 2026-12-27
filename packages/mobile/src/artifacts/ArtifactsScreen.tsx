@@ -131,7 +131,7 @@ interface ArtifactRowProps {
 const ArtifactRow = memo(function ArtifactRow({ host, artifact, now, onOpen }: ArtifactRowProps) {
   const styles = useStyles()
   const { id, title, kind, version, backend, sessionTitle, updatedAt, picture } = artifact
-  const program = useBackendName(useStore(host.state), backend) ?? backend
+  const program = useBackendName(host, backend) ?? backend
   const by = [program, sessionTitle].filter(Boolean).join(' · ')
   const age = agoOf(Date.parse(updatedAt) + host.ahead(), now)
   return (

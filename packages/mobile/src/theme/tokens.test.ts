@@ -75,7 +75,7 @@ describe('the controls and the screens', () => {
     ...readdirSync(`${src}/components`)
       .filter((name) => name.endsWith('.tsx'))
       .map((name) => `components/${name}`),
-    ...['screens', 'launch', 'notify', 'plugins', 'pictures'].flatMap((folder) =>
+    ...['screens', 'artifacts', 'launch', 'notify', 'plugins', 'pictures'].flatMap((folder) =>
       readdirSync(`${src}/${folder}`)
         .filter((name) => name.endsWith('.tsx'))
         .map((name) => `${folder}/${name}`)

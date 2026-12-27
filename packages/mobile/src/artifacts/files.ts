@@ -80,7 +80,7 @@ export class ArtifactPages {
     const file = path !== null && files && Object.hasOwn(files, path) ? files[path] : undefined
     if (path === null || !file) return refusal(404, 'Not found')
     if (file.contentType !== null) {
-      const body = await this.store.read(this.host.id, artifact, file.sha256).catch(() => null)
+      const body = await this.#stored(artifact, file)
       if (body) return { status: 200, contentType: file.contentType, body }
     }
     const key = `${artifact} ${version} ${path}`
@@ -121,13 +121,19 @@ export class ArtifactPages {
     return served
   }
 
+  /** What is kept of a file, or null for one that was cut short as it was written. */
+  async #stored(artifact: string, { sha256, bytes }: KeptFile): Promise<Uint8Array | null> {
+    const body = await this.store.read(this.host.id, artifact, sha256).catch(() => null)
+    return body?.length === bytes ? body : null
+  }
+
   /** The same file as another version of the artifact had it. */
   async #sameAs(artifact: string, { sha256 }: KeptFile): Promise<Served | null> {
     const { versions } = await this.#keptOf(artifact)
     const same = Object.values(versions)
       .flatMap(({ files }) => Object.values(files))
       .find((each) => each.sha256 === sha256 && each.contentType !== null)
-    const body = same && (await this.store.read(this.host.id, artifact, sha256).catch(() => null))
+    const body = same && (await this.#stored(artifact, same))
     return same?.contentType != null && body ? { status: 200, contentType: same.contentType, body } : null
   }
 

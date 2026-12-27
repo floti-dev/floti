@@ -75,6 +75,20 @@ describe("an artifact's page", () => {
     expect(from.asked).toEqual(['index.html@0'])
   })
 
+  it('asks again for a file that was kept cut short', async () => {
+    const from = host({ 1: { 'index.html': 'page' } })
+    const store = new Store()
+    const pages = new ArtifactPages(from, store, new FakeClock())
+    await pages.open('art', 1)
+    await pages.read('art', 1, '/index.html')
+    await settle()
+    const key = `art/${shaOf('page')}`
+    store.blobs.set(key, bytes('pa'))
+    expect(text((await pages.read('art', 1, '/index.html')).body)).toBe('page')
+    await settle()
+    expect(store.blobs.get(key)).toEqual(bytes('page'))
+  })
+
   it('has only the files its version lists, and none that came incomplete is kept', async () => {
     const from = host({ 1: { 'index.html': 'page' } })
     const store = new Store()

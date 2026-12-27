@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import { View } from 'react-native'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
 import { Loading } from '../components/Loading'
-import type { HostSession, HostState } from '../runtime/types'
+import { useStore } from '../hosts'
+import type { HostRuntime, HostSession } from '../runtime/types'
 import { StatusLine } from './chat/StatusLine'
 
 interface NoConversationProps {
@@ -44,9 +44,6 @@ export function NoConversation({ phase, online, live, ended, folder, session, on
 }
 
 /** What the session's program is called, as its host last said. */
-export function useBackendName(state: HostState, id: string | null): string | null {
-  const names = state.state === 'online' ? state.welcome.backends : null
-  const [held, setHeld] = useState(names)
-  if (names !== null && names !== held) setHeld(names)
-  return (names ?? held)?.find((backend) => backend.id === id)?.name ?? id
+export function useBackendName(host: HostRuntime, id: string | null): string | null {
+  return useStore(host.facts)?.backends?.find((backend) => backend.id === id)?.name ?? id
 }

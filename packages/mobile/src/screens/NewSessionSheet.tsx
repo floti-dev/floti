@@ -116,7 +116,8 @@ export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) 
         ? on.runtime
             .request('session:launch', requestOf(plan, folder, grid))
             .then(({ session: { id }, warnings }) => {
-              if (message !== undefined) outboxOf(on.runtime, id).write(message)
+              // What it is about is not on another host.
+              if (message !== undefined && host.id === route.params?.hostId) outboxOf(on.runtime, id).write(message)
               answered(warnings, () => navigation.replace('Session', { hostId: host.id, sessionId: id }))
             })
         : on.runtime

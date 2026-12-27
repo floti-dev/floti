@@ -8,7 +8,7 @@ import { Loading } from '../components/Loading'
 import { Foot } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
-import { useHostDetails, useHostState } from '../hosts'
+import { useHostDetails, useHostState, useStore } from '../hosts'
 import { whyFailed } from '../launch/reasons'
 import { type PageProps, useAppNavigation } from '../navigation/types'
 import { type Host, type HostState, RequestFailed } from '../runtime/types'
@@ -18,6 +18,7 @@ import { useArtifactList, useHostArtifacts } from '.'
 import { ArtifactView, type ViewState } from './ArtifactView'
 import type { HostArtifacts } from './artifacts'
 import type { KeptVersion } from './files'
+import { PageLoad } from './load'
 import { useAskForChanges } from './useAskForChanges'
 
 /** One artifact, whole, under Floti's header. */
@@ -51,7 +52,7 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
   const { artifacts, current } = useArtifactList(of)
   const kept = artifacts?.find(({ id }) => id === artifact) ?? null
   const askForChanges = useAskForChanges(of.host)
-  const [loaded, setLoaded] = useState<string | null>(null)
+  const [whole, setWhole] = useState(false)
   const shown = version ?? kept?.version ?? null
   const online = state.state === 'online'
   return (
@@ -65,7 +66,7 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
           host={host}
           state={state}
           asOf={null}
-          note={loaded === `${shown}` ? 'This page is the copy on your phone.' : null}
+          note={whole ? 'This page is the copy on your phone.' : null}
           onRetry={() => of.host.retry()}
         />
       )}
@@ -74,7 +75,7 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
       ) : shown === null ? (
         online ? <Loading /> : <View style={styles.page} />
       ) : (
-        <Pages key={shown} of={of} host={host} online={online} artifact={artifact} version={shown} onLoaded={() => setLoaded(`${shown}`)} />
+        <Pages key={shown} of={of} host={host} state={state} artifact={artifact} version={shown} onWhole={setWhole} />
       )}
       {kept && (
         <Foot>
@@ -110,28 +111,31 @@ function Version({ hostId, artifact, shown }: { hostId: string; artifact: string
 interface PagesProps {
   of: HostArtifacts
   host: Host
-  online: boolean
+  state: HostState
   artifact: string
   version: number
-  onLoaded: () => void
+  /** Told whether the page is shown with all it is made of. It is to be the same function each time. */
+  onWhole: (whole: boolean) => void
 }
 
 /** One version's page, once what it is made of is known. */
-function Pages({ of, host, online, artifact, version, onLoaded }: PagesProps) {
+function Pages({ of, host, state, artifact, version, onWhole }: PagesProps) {
   const styles = useStyles()
-  const [turn, setTurn] = useState(0)
+  const begin = () => new PageLoad(of.host, of.pages, artifact, version)
+  const [{ turn, load }, setTurn] = useState(() => ({ turn: 0, load: begin() }))
+  const missing = useStore(load.missing)
   const [files, setFiles] = useState<KeptVersion | null>(null)
   const [failure, setFailure] = useState<{ away: boolean; why: string } | null>(null)
   const [view, setView] = useState<ViewState>('loading')
-  const { pages } = of
   const reload = () => {
     setFailure(null)
     setView('loading')
-    setTurn((now) => now + 1)
+    setFiles(null)
+    setTurn({ turn: turn + 1, load: begin() })
   }
   useEffect(() => {
     let left = false
-    pages.open(artifact, version).then(
+    load.open().then(
       (opened) => {
         if (!left) setFiles(opened)
       },
@@ -142,13 +146,10 @@ function Pages({ of, host, online, artifact, version, onLoaded }: PagesProps) {
     return () => {
       left = true
     }
-  }, [pages, artifact, version, turn, of])
-  // What could not be asked for is once the host is back.
-  const [wasOnline, setWasOnline] = useState(online)
-  if (online !== wasOnline) {
-    setWasOnline(online)
-    if (online && (failure?.away || view === 'notLoaded')) reload()
-  }
+  }, [load, of])
+  const whole = view === 'shown' && missing === null
+  useEffect(() => onWhole(whole), [onWhole, whole])
+  if (load.isDue(state)) reload()
   if (!pluginPages.supported) {
     return <Empty title="This phone can’t show artifacts">Update Android System WebView, then reopen Floti.</Empty>
   }
@@ -171,13 +172,9 @@ function Pages({ of, host, online, artifact, version, onLoaded }: PagesProps) {
           key={turn}
           hostId={host.id}
           artifact={artifact}
-          version={version}
           files={files}
-          pages={pages}
-          onState={(state) => {
-            setView(state)
-            if (state === 'shown') onLoaded()
-          }}
+          load={load}
+          onState={setView}
         />
       )}
       {view === 'loading' && (

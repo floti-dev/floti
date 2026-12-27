@@ -6,7 +6,7 @@ import { useStore } from '../hosts'
 import { artifactLoaderOf } from '../native/pictures'
 import type { Most } from '../pictures/box'
 import type { HostRuntime } from '../runtime/types'
-import { makeStyles } from '../theme'
+import { makeStyles, radius } from '../theme'
 import type { KeptArtifact } from './artifacts'
 
 /** How wide a picture is over how high, as a desktop draws it for the list. */
@@ -47,6 +47,6 @@ function mostOf(width: number): Most {
 }
 
 const useStyles = makeStyles(({ fills }) => ({
-  box: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 9, backgroundColor: fills.plain },
+  box: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: radius.segment, backgroundColor: fills.plain },
   fill: { alignSelf: 'stretch', flex: 1 }
 }))

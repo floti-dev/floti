@@ -1,25 +1,25 @@
 import { useRef, useState } from 'react'
 import { Platform, StyleSheet } from 'react-native'
 import { type PluginPageHandle, PluginPageView } from '../../modules/plugin-page/src'
-import { fileOf, refusal } from '../plugins/serve'
+import { fileOf } from '../plugins/serve'
 import type { HostId } from '../runtime/types'
 import { addressOf, artifactOrigin } from './address'
-import type { ArtifactPages, KeptVersion } from './files'
+import type { KeptVersion } from './files'
 import { frameFor } from './frame'
+import type { PageLoad } from './load'
 
 export type ViewState = 'loading' | 'shown' | 'notLoaded' | 'ended'
 
 interface ArtifactViewProps {
   hostId: HostId
   artifact: string
-  version: number
   files: KeptVersion
-  pages: ArtifactPages
+  load: PageLoad
   onState: (state: ViewState) => void
 }
 
-/** One version of an artifact, from its first request to its end. Another version is another of these. */
-export function ArtifactView({ hostId, artifact, version, files, pages, onState }: ArtifactViewProps) {
+/** One version of an artifact, from its first request to its end. Another version, or another load of it, is another of these. */
+export function ArtifactView({ hostId, artifact, files, load, onState }: ArtifactViewProps) {
   const view = useRef<PluginPageHandle>(null)
   const [page] = useState(() => {
     const os = Platform.OS === 'ios' ? 'ios' : 'android'
@@ -27,7 +27,7 @@ export function ArtifactView({ hostId, artifact, version, files, pages, onState 
     return { ...frameFor(os, addressOf(origin, files.entry)), origin, headers: files.headers }
   })
   const answer = async (id: number, asked: string) => {
-    const served = await pages.read(artifact, version, asked).catch(() => refusal(500, 'Floti could not read this file'))
+    const served = await load.read(asked)
     if (served.status !== 200 && fileOf(asked) === files.entry) onState('notLoaded')
     await view.current?.answer(id, served.status, served.contentType, served.body)
   }
