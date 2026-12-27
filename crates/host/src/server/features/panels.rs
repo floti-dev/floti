@@ -25,6 +25,7 @@ use floti_protocol::channels::panels::{
     PanelsAdd, PanelsKeep, PanelsList, PanelsOrder, PanelsRemove,
 };
 use rusqlite::Connection;
+use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
 
 use super::blocking::{BlockingRoutes, Ordered};
@@ -32,6 +33,7 @@ use super::{Caller, Feature, FeatureContext};
 use crate::Result;
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
+use crate::session::TerminalExit;
 use book::TerminalName;
 
 pub(crate) struct Panels {
@@ -54,12 +56,11 @@ impl Panels {
         let events = Arc::clone(&context.events);
         // Heard of from here on, so nothing that changes meanwhile is missed.
         let sessions = hosted.ledger().changes();
-        let terminals = hosted.terminals().changes();
-        let running = running_terminals(&hosted);
+        let terminals = hosted.terminals().exits();
         let told = {
             let mut store = hosted.ledger().store();
             let conn = store.connection_mut();
-            book::end_terminals(conn, &running)?;
+            book::end_terminals(conn, &running_terminals(&hosted))?;
             (book::panels(conn)?, book::groups(conn)?)
         };
         events.serve_state::<PanelsList, _>(&told.0)?;
@@ -69,7 +70,7 @@ impl Panels {
             events,
             told: Mutex::new(told),
         });
-        tokio::spawn(follow(Arc::downgrade(&kept), sessions, terminals, running));
+        tokio::spawn(follow(Arc::downgrade(&kept), sessions, terminals));
         Ok(Self {
             kept,
             changes: Ordered::default(),
@@ -82,30 +83,18 @@ impl Panels {
 async fn follow(
     kept: Weak<Kept>,
     mut sessions: watch::Receiver<()>,
-    mut terminals: watch::Receiver<()>,
-    mut running: BTreeSet<TerminalName>,
+    mut terminals: broadcast::Receiver<TerminalExit>,
 ) {
     loop {
         let (heard, terminal) = tokio::select! {
-            heard = sessions.changed() => (heard, false),
-            heard = terminals.changed() => (heard, true),
+            heard = sessions.changed() => (heard.is_ok(), false),
+            // What was missed is in what runs now.
+            exit = terminals.recv() => (!matches!(exit, Err(RecvError::Closed)), true),
         };
-        let Some(kept) = kept.upgrade().filter(|_| heard.is_ok()) else {
+        let Some(kept) = kept.upgrade().filter(|_| heard) else {
             return;
         };
-        let ended = if terminal {
-            // A terminal is heard of for each title it is given too.
-            let now = running_terminals(&kept.hosted);
-            let ended = !running.is_subset(&now);
-            running = now;
-            if !ended {
-                continue;
-            }
-            Some(running.clone())
-        } else {
-            None
-        };
-        let settled = tokio::task::spawn_blocking(move || kept.settle(ended.as_ref())).await;
+        let settled = tokio::task::spawn_blocking(move || kept.settle(terminal)).await;
         if let Ok(Err(why)) = settled {
             log_line!("floti host: its panels could not be told: {why}");
         }
@@ -113,16 +102,20 @@ async fn follow(
 }
 
 impl Kept {
-    /// Brings the lists up to date with what runs. `terminals` are the ones
-    /// that do, given once one has ended.
-    fn settle(&self, terminals: Option<&BTreeSet<TerminalName>>) -> Result<()> {
+    /// Brings the lists up to date with what runs, once a session has started
+    /// or ended or a terminal has ended (`terminal`).
+    fn settle(&self, terminal: bool) -> Result<()> {
         // A host that is stopping lets go of terminals that its keeper runs on
         // for the next host.
         if self.hosted.ledger().is_frozen() {
             return Ok(());
         }
-        if let Some(running) = terminals {
-            book::end_terminals(self.hosted.ledger().store().connection_mut(), running)?;
+        if terminal {
+            // Asked with the store held, as for a panel that is added: one
+            // added for a terminal that has just opened is not taken away.
+            let mut store = self.hosted.ledger().store();
+            let running = running_terminals(&self.hosted);
+            book::end_terminals(store.connection_mut(), &running)?;
         }
         self.tell()
     }
@@ -178,8 +171,9 @@ impl Feature for Panels {
             .handle_ordered::<PanelsAdd, _>(changes, move |request| {
                 let kept = kept();
                 move || {
-                    let running = running_terminals(&kept.hosted);
-                    kept.change(|conn| book::add(conn, &request, &running))
+                    // Asked with the store held: one that ends after this
+                    // finds the panel there, and takes it away.
+                    kept.change(|conn| book::add(conn, &request, &running_terminals(&kept.hosted)))
                 }
             })
             .handle_ordered::<PanelsKeep, _>(changes, move |request| {
