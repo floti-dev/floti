@@ -85,7 +85,7 @@ it('lists what runs outside Floti last, never on top', () => {
 
 it('puts a group whose session needs the user first', () => {
   const rows = sidebarSessions([host([record(1), record(2)])], facts({ 2: { state: 'waiting' } }))
-  const on = { host: 'local', computer: null, away: false }
+  const on = { host: 'local', computer: null, away: false, loose: 0 }
   const groups = [
     { id: 'a', name: 'Morning', sessions: ['session:1'] },
     { id: 'b', name: 'On the road', sessions: ['session:1', 'session:2'] }
@@ -94,6 +94,15 @@ it('puts a group whose session needs the user first', () => {
     { name: 'On the road', sessions: 2, needsYou: true, shown: false },
     { name: 'Morning', sessions: 1, needsYou: false, shown: true }
   ])
+})
+
+it('puts what is open with no session after the groups, for as long as there is something', () => {
+  const on = { host: 'local', computer: null, away: false, groups: [{ id: 'a', name: 'Morning', sessions: [] }] }
+  expect(sidebarGroups([{ ...on, loose: 4 }], [], { host: 'local', group: 'open-before' })).toMatchObject([
+    { name: 'Morning', shown: false },
+    { name: 'Open before', panels: 4, shown: true }
+  ])
+  expect(sidebarGroups([{ ...on, loose: 0 }], [], null)).toHaveLength(1)
 })
 
 it('tells what stands over the requests, with or without one of its own', () => {
@@ -107,4 +116,10 @@ it('tells what stands over the requests, with or without one of its own', () => 
   expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 1 ? { key: 'limit', text: '', allowMore: null } : undefined) })).not.toBe(before)
   // What is under it moves nothing.
   expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 2 ? { key: 'limit', text: '', allowMore: null } : undefined) })).toBe(before)
+})
+
+it('says of a terminal that it is one where a session has its name', () => {
+  const terminal = (name: string) => ({ folder: 'C:/work/app', id: `t-${name}`, name, apart: 'terminal 1', state: null, note: '', hint: '', shown: null })
+  const rows = sidebarSessions([{ ...host([record(1)]), terminals: [terminal('s1'), terminal('build')] }], facts({}))
+  expect(rows.map(({ name, project }) => [name, project === 'Terminal'])).toEqual([['s1', false], ['s1', true], ['build', false]])
 })

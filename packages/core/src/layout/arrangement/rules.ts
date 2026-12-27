@@ -28,6 +28,8 @@ import {
   FLOATING_AT,
   focusedPanel,
   hasPanel,
+  holdsPanel,
+  isAside,
   isFloating,
   isPanel,
   isSameSession,
@@ -37,6 +39,7 @@ import {
   panelsOf,
   PLAIN_MARKS,
   settled,
+  standingPanels,
   withMarks,
   type Arrangement,
   type FloatingPanel,
@@ -70,7 +73,8 @@ export const opensInSpot = (ref: PanelRef): boolean =>
 /**
  * Opens a panel next to the session that made it.
  *
- * One on show already is focused where it is. What is read goes in its maker's
+ * One on show already is focused where it is, and one set aside gets a place
+ * again when it is to take the keyboard. What is read goes in its maker's
  * reused spot, in place of what was there, until that is kept (`keepPanel`) or
  * moved by hand; each maker has a spot of its own. A panel the person is in is
  * never taken from under them by one that does not take the keyboard: it is
@@ -113,7 +117,7 @@ export function openPanel(
 
 /** The panel in `maker`'s reused spot, or null. */
 export function spotOf(arrangement: Arrangement, maker: SessionRef | null): string | null {
-  const found = panelsOf(arrangement).find((ref) => {
+  const found = standingPanels(arrangement).find((ref) => {
     const marks = marksOf(arrangement, paneId(ref))
     return marks.spot && isSameSession(marks.maker, maker)
   })
@@ -125,6 +129,7 @@ function replacePanel(arrangement: Arrangement, id: string, ref: PanelRef, marks
   const next = paneId(ref)
   const renamed = (panel: string | null): string | null => (panel === id ? next : panel)
   return settled({
+    ...arrangement,
     tiled: replaceTab(arrangement.tiled, id, ref),
     floating: arrangement.floating.map((panel) => (paneId(panel.ref) === id ? { ...panel, ref } : panel)),
     floatFocused: renamed(arrangement.floatFocused),
@@ -242,6 +247,27 @@ function parentOf(
   return null
 }
 
+/**
+ * Sets a panel aside: its place goes to the others, or to `instead`, one that
+ * stands here already or none. It is kept, so nothing takes its place among
+ * those set aside either.
+ */
+export function setAside(arrangement: Arrangement, id: string, instead: string | null = null): Arrangement {
+  const ref = standingPanels(arrangement).find((each) => paneId(each) === id)
+  if (ref === undefined || standingPanels(arrangement).length < 2) return arrangement
+  const next = standingPanels(arrangement).find((each) => paneId(each) === instead)
+  const without =
+    next === undefined || instead === null
+      ? { ...arrangement, tiled: untile(arrangement, id) }
+      : replacePanel({ ...arrangement, tiled: untile(arrangement, instead) }, id, next, marksOf(arrangement, instead))
+  return settled({
+    ...without,
+    floating: without.floating.filter((panel) => paneId(panel.ref) !== id),
+    aside: [ref, ...without.aside],
+    marks: { ...without.marks, [id]: { ...marksOf(arrangement, id), spot: false } }
+  })
+}
+
 /** Takes a panel out of its maker's reused spot, so nothing takes its place. */
 export function keepPanel(arrangement: Arrangement, id: string): Arrangement {
   return hasPanel(arrangement, id) && marksOf(arrangement, id).spot
@@ -254,9 +280,9 @@ export function keepPanel(arrangement: Arrangement, id: string): Arrangement {
  * closed is shown again on the left when it is asked for.
  */
 export function withOwnPanel(arrangement: Arrangement, ref: PanelRef): Arrangement {
-  if (panelIdOf(arrangement, ref) !== null) return arrangement
+  if (standingPanels(arrangement).some((each) => paneId(each) === paneId(ref))) return arrangement
   const { tiled } = arrangement
-  if (panelsOf(arrangement).length === 0) return settled({ ...arrangement, tiled: openTab(tiled, ref) })
+  if (standingPanels(arrangement).length === 0) return settled({ ...arrangement, tiled: openTab(tiled, ref) })
   return focusPanel(settled({ ...arrangement, tiled: tileAtSide(tiled, ref, 'left') }), paneId(ref))
 }
 
@@ -324,8 +350,20 @@ export function resizePanels(arrangement: Arrangement, path: readonly number[], 
   return tiled === arrangement.tiled ? arrangement : { ...arrangement, tiled }
 }
 
-/** Gives a panel the keyboard, on top when it floats. Another panel's zoom ends. */
+/** Gives a panel the keyboard, on top when it floats and with a place again when it was set aside. Another panel's zoom ends. */
 export function focusPanel(arrangement: Arrangement, id: string): Arrangement {
+  const focused = withFocus(arrangement, id)
+  return focused.used[0] === id || !hasPanel(focused, id)
+    ? focused
+    : { ...focused, used: [id, ...focused.used.filter((each) => each !== id)] }
+}
+
+function withFocus(arrangement: Arrangement, id: string): Arrangement {
+  const away = arrangement.aside.find((ref) => paneId(ref) === id)
+  if (away !== undefined) {
+    const rest = { ...arrangement, aside: arrangement.aside.filter((ref) => ref !== away) }
+    return withFocus(settled({ ...rest, tiled: tileNextTo(rest, away, marksOf(arrangement, id).maker) }), id)
+  }
   const zoomed = arrangement.zoomed === id ? id : null
   if (isTiled(arrangement, id)) {
     const tiled = activateTab(arrangement.tiled, id)
@@ -391,10 +429,11 @@ export function panelToward(arrangement: Arrangement, id: string, edge: PaneEdge
 
 /** Takes a panel out of the arrangement. What it showed goes on: a closed panel ends nothing. */
 export function closePanel(arrangement: Arrangement, id: string): Arrangement {
-  if (!hasPanel(arrangement, id)) return arrangement
+  if (!holdsPanel(arrangement, id)) return arrangement
   return settled({
     ...arrangement,
-    tiled: untile(arrangement, id),
+    aside: arrangement.aside.filter((ref) => paneId(ref) !== id),
+    tiled: isAside(arrangement, id) ? arrangement.tiled : untile(arrangement, id),
     floating: arrangement.floating.filter((panel) => paneId(panel.ref) !== id)
   })
 }
@@ -525,7 +564,8 @@ export function refreshPanels(arrangement: Arrangement, change: (ref: PanelRef) 
   }
   const groups = arrangement.tiled.groups.map((group) => ({ ...group, tabs: group.tabs.map(refreshed) }))
   const floating = arrangement.floating.map((panel) => ({ ...panel, ref: refreshed(panel.ref) }))
-  return changed ? { ...arrangement, tiled: { ...arrangement.tiled, groups }, floating } : arrangement
+  const aside = arrangement.aside.map(refreshed)
+  return changed ? { ...arrangement, tiled: { ...arrangement.tiled, groups }, floating, aside } : arrangement
 }
 
 /**
@@ -569,6 +609,10 @@ export function replaceSessions(
         home: panel.home === null ? null : { ...panel.home, beside: named(panel.home.beside) }
       })),
     floatFocused: named(arrangement.floatFocused),
+    aside: arrangement.aside
+      .filter((ref) => names.has(paneId(ref)) || !taken.has(paneId(ref)))
+      .map((ref) => (ref.kind === 'session' ? swapped(ref) : ref)),
+    used: arrangement.used.filter((id) => !taken.has(id)).map(named),
     zoomed: named(arrangement.zoomed),
     marks: Object.fromEntries([
       ...marks.filter(([id]) => !taken.has(id)),

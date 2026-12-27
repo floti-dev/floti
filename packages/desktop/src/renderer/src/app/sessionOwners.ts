@@ -1,8 +1,11 @@
 import { useMemo } from 'react'
 import {
+  fromSaved,
   hostOf,
   LOCAL_HOST_KEY,
   sessionRef,
+  type KeptArtifact,
+  type PanelRef,
   type RestoreOffer,
   type SavedPaneLayout,
   type SessionActivityState,
@@ -19,6 +22,8 @@ export interface OwnersDeps {
   byHost: ReadonlyMap<string, Pick<HostWorkspace, 'sessions' | 'activity' | 'listed'>>
   /** `AppSettings.paneLayout`: the tabs of an earlier build. */
   saved: SavedPaneLayout | null
+  /** The artifacts each host keeps. */
+  artifacts: ReadonlyMap<string, readonly KeptArtifact[]>
   /** What a crash took, whose panels are kept too. */
   lost: RestoreOffer | null
   /** Whether this PC's sessions, settings and restore offer have all been read. */
@@ -31,8 +36,21 @@ export interface SessionOwners {
   earlier: EarlierTabs | null
 }
 
+/** How much `ref` is this session's by itself: an artifact it made, or a file in its folder by how deep that is. */
+export function claimOf(ref: PanelRef, session: { id: number; cwd: string; thread?: string }, artifacts: readonly KeptArtifact[]): number {
+  if (ref.kind === 'artifact') {
+    const made = artifacts.find(({ id }) => id === ref.artifact)
+    return made !== undefined && (made.session === session.id || (made.thread !== undefined && made.thread === session.thread)) ? 1 : 0
+  }
+  if (ref.kind !== 'file') return 0
+  const folder = session.cwd.replace(/[\\/]+$/, '')
+  // A folder is spelled as whoever started the session typed it, and a file as it was found.
+  const spelled = (path: string): string => (/^[a-z]:/i.test(path) ? path.replaceAll('/', '\\').toLowerCase() : path)
+  return /[\\/]/.test(ref.path.charAt(folder.length)) && spelled(ref.path).startsWith(spelled(folder)) ? folder.length : 0
+}
+
 /** Names each session's arrangement by the conversation it is in, and finds the session by that name again. */
-export function useSessionOwners({ sessions, activity, byHost, saved, lost, read }: OwnersDeps): SessionOwners {
+export function useSessionOwners({ sessions, activity, byHost, saved, artifacts, lost, read }: OwnersDeps): SessionOwners {
   const names = useMemo(() => {
     const named = (records: readonly SessionRecord[], states: ReadonlyMap<number, SessionActivityState>): Map<number, string> =>
       new Map(records.map(({ id, claudeSessionId }) => [id, ownerName(id, states.get(id)?.claudeSessionId ?? claudeSessionId)]))
@@ -55,6 +73,13 @@ export function useSessionOwners({ sessions, activity, byHost, saved, lost, read
       earlier: read
         ? {
             saved,
+            isWaiting: !artifacts.has(LOCAL_HOST_KEY) && fromSaved(saved).groups.some(({ tabs }) => tabs.some(({ kind }) => kind === 'artifact')),
+            claimOf: (ref, session) => {
+              const host = hostOf(session)
+              const there = host === LOCAL_HOST_KEY ? sessions : (byHost.get(host)?.sessions ?? [])
+              const record = there.find(({ id }) => id === session.id) ?? lost?.sessions.find(({ id }) => host === LOCAL_HOST_KEY && id === session.id)
+              return record === undefined || hostOf(ref) !== host ? 0 : claimOf(ref, record, artifacts.get(host) ?? [])
+            },
             ownerOf: (session) => {
               const host = hostOf(session)
               const name = names.get(host)?.get(session.id)
@@ -67,5 +92,5 @@ export function useSessionOwners({ sessions, activity, byHost, saved, lost, read
           }
         : null
     }
-  }, [names, byHost, saved, lost, read])
+  }, [names, sessions, byHost, saved, artifacts, lost, read])
 }

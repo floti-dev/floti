@@ -87,6 +87,9 @@ import {
   resizePanels,
   sessionFamilies,
   sessionInFocus,
+  EMPTY_ARRANGEMENT,
+  OPEN_BEFORE_OWNER,
+  standingPanels,
   toggleFloat,
   zoomPanel,
 } from "@floti/core/types";
@@ -203,6 +206,7 @@ import {
   AddHostDialog,
   type BesideEntry,
   type BesideKind,
+  type PanelCapsule,
   PageHeader,
   panelName,
   SessionMenu,
@@ -331,6 +335,8 @@ import {
   endedConversation,
   type EndedConversation,
   goOnInPlace,
+  rowsLeft,
+  wentOnAs,
 } from "./resumeEnded";
 import { useConversationResume } from "./useConversationResume";
 import { useArchiveStats } from "./useArchiveStats";
@@ -391,6 +397,7 @@ import {
   closeEverywhere,
   closePage,
   isHeld,
+  looseKey,
   openFromPage,
   openPage,
   sessionsOf,
@@ -1364,6 +1371,7 @@ export function App(): JSX.Element {
     activity: sessionActivity,
     byHost: hostWork.byHost,
     saved: savedLayout,
+    artifacts,
     lost: restoreOffer,
     read: settingsLoaded && sessionsListed && restoreAnswered,
   });
@@ -1399,6 +1407,13 @@ export function App(): JSX.Element {
       groupLists.has(host, group),
     [settingsLoaded, listedHostIds, groupLists],
   );
+  const paneGap = settings?.paneGap ?? DEFAULT_SETTINGS.paneGap;
+  const roomOf = useCallback(() => {
+    const box = launchBox.current;
+    return box === null || box.clientWidth === 0
+      ? null
+      : { width: box.clientWidth, height: box.clientHeight, gap: paneGap };
+  }, [paneGap]);
   const arrangements = useArrangements({
     exists,
     mayReturn,
@@ -1410,6 +1425,7 @@ export function App(): JSX.Element {
     ownerOf,
     sessionOf,
     earlier,
+    roomOf,
   });
   const { onShow, held, live, page, change, commit, commitHeld } = arrangements;
 
@@ -3956,13 +3972,32 @@ export function App(): JSX.Element {
     () =>
       new Map<string, readonly SessionRecord[]>([
         [LOCAL_HOST_KEY, sessions],
-        ...listedHostIds.map((host): [string, readonly SessionRecord[]] => [
-          host,
-          hostWork.byHost.get(host)?.sessions ?? [],
-        ]),
+        ...listedHostIds.map((host): [string, readonly SessionRecord[]] => {
+          const there = hostWork.byHost.get(host)?.sessions ?? [];
+          const left = rowsLeft(there, wentOnAs(there));
+          return [host, there.filter(({ id }) => !left.has(id))];
+        }),
       ]),
     [sessions, listedHostIds, hostWork.byHost],
   );
+  // One resumed takes the place of the row it ended in, by whoever and however it was resumed.
+  const { replace: replaceSessionsHere } = arrangements;
+  const { forget: forgetSessions } = sessionState;
+  useEffect(() => {
+    const pairs = wentOnAs(sessions);
+    if (pairs.size === 0) return;
+    wentOn(pairs, LOCAL_HOST_KEY);
+    replaceSessionsHere(pairs, LOCAL_HOST_KEY);
+    forgetSessions(rowsLeft(sessions, pairs));
+  }, [sessions, wentOn, replaceSessionsHere, forgetSessions]);
+  useEffect(() => {
+    for (const host of listedHostIds) {
+      const pairs = wentOnAs(hostWork.byHost.get(host)?.sessions ?? []);
+      if (pairs.size === 0) continue;
+      wentOn(pairs, host);
+      replaceSessionsHere(pairs, host);
+    }
+  }, [listedHostIds, hostWork.byHost, wentOn, replaceSessionsHere]);
   /** What each host's notices and listed sessions say of the children that need a person. */
   const attentionHosts = useMemo<HostAttention<SessionRecord>[]>(
     () =>
@@ -4584,8 +4619,8 @@ export function App(): JSX.Element {
 
   /**
    * The sessions a host's part of the sidebar has: those that run, those
-   * that exited as `inSessionTree` has it, and one lost while there is something
-   * left of it here, a panel or the session that started it.
+   * that exited as `inSessionTree` has it, and one lost while it may come back
+   * or there is something left of it here, a panel or the session that started it.
    */
   const familiesOn = (host: string): FamilyRow<SessionRecord>[] => {
     const there = sessionsByHost.get(host) ?? [];
@@ -4593,12 +4628,13 @@ export function App(): JSX.Element {
     const isRunning = (id: number | null | undefined): boolean =>
       there.some((each) => each.id === id && each.status === "running");
     return sessionFamilies(
-      host === LOCAL_HOST_KEY
-        ? there
-        : there.filter(
-            ({ id, status, parentId }) =>
-              status !== "lost" || opened.has(id) || isRunning(parentId),
-          ),
+      there.filter(
+        ({ id, status, parentId }) =>
+          status !== "lost" ||
+          opened.has(id) ||
+          isRunning(parentId) ||
+          mayReturn(sessionRef(id, host)),
+      ),
       onScreenOn(host),
     );
   };
@@ -4680,11 +4716,16 @@ export function App(): JSX.Element {
       groups: (groupLists.known.get(host)?.groups ?? []).map(
         ({ id, name }) => ({ id, name, sessions: groups.sessionsIn(host, id) }),
       ),
+      loose: panelsOf(arrangements.loose.get(host) ?? EMPTY_ARRANGEMENT).length,
     })),
     sidebarRows,
-    arrangements.host === null || arrangements.group === null || page !== null
+    arrangements.host === null || page !== null
       ? null
-      : { host: arrangements.host, group: arrangements.group },
+      : arrangements.group !== null
+        ? { host: arrangements.host, group: arrangements.group }
+        : arrangements.shown === looseKey(arrangements.host)
+          ? { host: arrangements.host, group: OPEN_BEFORE_OWNER }
+          : null,
   );
   const giveAnswer = useHostAnswers(
     [
@@ -5817,6 +5858,42 @@ change(closePage)
     add(sessionFamilies(there, new Set(shown)));
   }
 
+  const firstOnShow = standingPanels(onShow).find(
+    (ref) => ref.kind === "session",
+  );
+  /** The panels set aside that are found at `session`: its own, and at the first on show the rest. Null for those no session on show has. */
+  const asideAt = (session: SessionRef | null): PanelCapsule[] =>
+    onShow.aside.flatMap((ref): PanelCapsule[] => {
+      const id = paneId(ref);
+      const { maker } = marksOf(onShow, id);
+      const at =
+        maker !== null && hasPanel(onShow, paneId(maker)) ? maker : firstOnShow;
+      if ((at === undefined ? null : paneId(at)) !== (session && paneId(session)))
+        return [];
+      // A child has its capsule already.
+      const children = session && familiesById.get(paneId(session))?.children;
+      if (
+        ref.kind === "session" &&
+        children?.some(({ session: child }) => child.id === ref.id)
+      )
+        return [];
+      const subject = panelSubject(ref, null, panelFacts);
+      return subject === undefined
+        ? []
+        : [
+            {
+              panel: id,
+              name: subject.name,
+              icon: subject.icon,
+              what: subject.facts[0] ?? "",
+            },
+          ];
+    });
+  const showAside = (id: string): void => {
+    commit((current) => focusPanel(current, id));
+    keyboardToPanel();
+  };
+
   const renderSession = (ref: SessionRef, focused: boolean): ReactNode => {
     const host = hostOf(ref);
     const record = sessionAt(ref)?.record;
@@ -5858,6 +5935,8 @@ change(closePage)
         artifacts={artifacts.get(host)}
         family={familiesById.get(paneId(ref))}
         pages={isLocal ? drivenPages(ref.id, browserViews, held, browsers.icons) : NO_PAGES}
+        panels={asideAt(ref)}
+        onOpenPanel={showAside}
         nowOf={(session) => nowOf(host, session)}
         isOpen={(child) => hasPanel(onShow, paneId(sessionRef(child, host)))}
         now={now}
@@ -6073,26 +6152,36 @@ change(closePage)
           if (body === null) panelBodies.current.delete(id);
           else panelBodies.current.set(id, body);
         }}
-        gap={settings?.paneGap ?? DEFAULT_SETTINGS.paneGap}
+        gap={paneGap}
         onDropIn={dropIn && ((_, beside, edge) => dropIn(beside, edge))}
       />
     );
   const groupOnShow =
-    page === null && arrangements.group !== null
+    page === null
       ? groupRows.find(({ shown }) => shown)
       : undefined;
   const isNaming = naming !== null && naming === arrangements.shown;
+  const isLoose = groupOnShow?.id === OPEN_BEFORE_OWNER;
   const groupBar =
-    groupOnShow !== undefined ? (
+    groupOnShow !== undefined &&
+    !(isLoose && canGroup && (sessionsOnShow.length > 1 || isNaming)) ? (
       <GroupBar
         key={groupOnShow.id}
         name={groupOnShow.name}
         sessions={sessionsOnShow.length}
+        panels={groupOnShow.panels}
+        aside={{ entries: asideAt(null), onOpen: showAside }}
         beside={{ entries: besideEntries, onOpen: openBeside }}
-        onRename={(name) =>
-          groups.rename(groupOnShow.host, groupOnShow.id, name)
+        onRename={
+          isLoose
+            ? undefined
+            : (name) => groups.rename(groupOnShow.host, groupOnShow.id, name)
         }
-        onRemove={() => groups.remove(groupOnShow.host, groupOnShow.id)}
+        onRemove={() =>
+          isLoose
+            ? arrangements.removeLoose(groupOnShow.host)
+            : groups.remove(groupOnShow.host, groupOnShow.id)
+        }
       />
     ) : canGroup && (sessionsOnShow.length > 1 || isNaming) ? (
       <KeepGroupBar
@@ -6407,7 +6496,11 @@ change(closePage)
         >
           <SessionsSidebar
             groups={groupRows}
-            onOpenGroup={groups.show}
+            onOpenGroup={(host, id) =>
+              id === OPEN_BEFORE_OWNER
+                ? arrangements.showLoose(host)
+                : groups.show(host, id)
+            }
             onAddGroup={
               canGroup && sessionsOnShow.length > 0
                 ? () => setNaming(arrangements.shown)

@@ -1,6 +1,8 @@
 import {
   isCommandChild,
   liveSessionId,
+  OPEN_BEFORE,
+  OPEN_BEFORE_OWNER,
   paneId,
   sessionLabel,
   sessionRef,
@@ -148,13 +150,15 @@ export interface HostGroups {
   computer: string | null
   away: boolean
   groups: ReadonlyArray<{ id: string; name: string; sessions: readonly string[] }>
+  /** How many panels are open there with no session. */
+  loose: number
 }
 
-/** The sidebar's groups, in the person's order: those with a session that needs the user first. */
+/** The sidebar's groups, in the person's order, what is open with no session after them (`OPEN_BEFORE`): those with a session that needs the user first. */
 export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly SidebarSession[], shown: { host: string; group: string } | null): SidebarGroup[] {
   const asking = new Set(rows.filter(needsUser).map(({ id }) => id))
-  const all = hosts.flatMap(({ host, computer, away, groups }) =>
-    groups.map(
+  const all = hosts.flatMap(({ host, computer, away, groups, loose }) => [
+    ...groups.map(
       ({ id, name, sessions }): SidebarGroup => ({
         host,
         id,
@@ -165,8 +169,23 @@ export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly Sideb
         shown: shown?.host === host && shown.group === id,
         away
       })
-    )
-  )
+    ),
+    ...(loose === 0
+      ? []
+      : [
+          {
+            host,
+            id: OPEN_BEFORE_OWNER,
+            name: OPEN_BEFORE,
+            computer,
+            sessions: 0,
+            panels: loose,
+            needsYou: false,
+            shown: shown?.host === host && shown.group === OPEN_BEFORE_OWNER,
+            away
+          }
+        ])
+  ])
   return [...all.filter(({ needsYou }) => needsYou), ...all.filter(({ needsYou }) => !needsYou)]
 }
 
@@ -182,7 +201,10 @@ export function sidebarSessions(hosts: readonly HostSessions[], facts: SidebarFa
     ...hosts.flatMap((host) => host.terminals.map((terminal) => terminalRow(host, terminal, facts))),
     ...hosts.flatMap((host) => host.outside.map((live) => outsideRow(host, live, facts)))
   ]
-  return [...rows.filter(needsUser), ...rows.filter((row) => !needsUser(row))]
+  // A terminal goes by its folder, as a session may: there its row says what it is in place of the folder.
+  const names = new Set(rows.filter(({ kind }) => kind === 'agent').map(({ name }) => name))
+  const told = rows.map((row) => (row.kind === 'terminal' && names.has(row.name) ? { ...row, project: 'Terminal' } : row))
+  return [...told.filter(needsUser), ...told.filter((row) => !needsUser(row))]
 }
 
 /**

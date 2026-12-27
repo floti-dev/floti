@@ -5,28 +5,36 @@ import { MoreIcon, PlusIcon, SplitIcon } from '../icons'
 import { Menu, type MenuAnchor } from '../Menu'
 import { PanelMenu } from './PanelMenu'
 import { RenameField } from './RenameField'
-import type { BesideEntry, BesideKind } from './types'
+import type { BesideEntry, BesideKind, PanelCapsule } from './types'
 
 const BAR = 'flex h-[43px] shrink-0 items-center gap-2.5 border-b border-border px-4 text-fg-muted'
 
 export const countSessions = (count: number): string => `${String(count)} ${count === 1 ? 'session' : 'sessions'}`
 
+export const countPanels = (count: number): string => `${String(count)} ${count === 1 ? 'panel' : 'panels'}`
+
 export interface GroupBarProps {
   name: string
   sessions: number
+  /** How many panels are in it, said in place of its sessions. */
+  panels?: number | undefined
+  /** The panels set aside, where no session on show has them as its capsules. */
+  aside?: { entries: readonly PanelCapsule[]; onOpen: (panel: string) => void } | undefined
   /** What can be added to it. */
   beside: { entries: readonly BesideEntry[]; onOpen: (kind: BesideKind, anchor: HTMLElement) => void }
-  onRename: (name: string) => void
+  /** Absent for the one that has its name from Floti. */
+  onRename?: ((name: string) => void) | undefined
   onRemove: () => void
 }
 
 /** Over the panels of a group: its name, and what is done with it as a whole. */
-export function GroupBar({ name, sessions, beside, onRename, onRemove }: GroupBarProps): JSX.Element {
+export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRemove }: GroupBarProps): JSX.Element {
   const [isRenaming, setIsRenaming] = useState(false)
-  const [menu, setMenu] = useState<{ of: 'add' | 'more'; at: MenuAnchor } | null>(null)
+  const [menu, setMenu] = useState<{ of: 'add' | 'more' | 'aside'; at: MenuAnchor } | null>(null)
   const addRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
-  const open = (of: 'add' | 'more', button: HTMLElement): void =>
+  const asideRef = useRef<HTMLButtonElement>(null)
+  const open = (of: 'add' | 'more' | 'aside', button: HTMLElement): void =>
     setMenu((was) => (was?.of === of ? null : { of, at: { below: button.getBoundingClientRect() } }))
   return (
     <div role="group" aria-label={`Group ${name}`} data-group-bar className={BAR}>
@@ -38,16 +46,21 @@ export function GroupBar({ name, sessions, beside, onRename, onRemove }: GroupBa
             initial={name}
             onDone={(next) => {
               setIsRenaming(false)
-              if (next != null) onRename(next)
+              if (next != null) onRename?.(next)
             }}
           />
         </span>
       ) : (
-        <h2 title={name} onDoubleClick={() => setIsRenaming(true)} className="min-w-0 truncate text-heading text-fg">
+        <h2 title={name} onDoubleClick={onRename && (() => setIsRenaming(true))} className="min-w-0 truncate text-heading text-fg">
           {name}
         </h2>
       )}
-      <span className="min-w-0 flex-1 truncate text-secondary">{countSessions(sessions)}</span>
+      <span className="min-w-0 flex-1 truncate text-secondary">{panels === undefined ? countSessions(sessions) : countPanels(panels)}</span>
+      {aside !== undefined && aside.entries.length > 0 && (
+        <Button ref={asideRef} kind="quiet" size="sm" aria-haspopup="menu" onClick={(event) => open('aside', event.currentTarget)}>
+          {aside.entries.length} more
+        </Button>
+      )}
       <Button
         ref={addRef}
         kind="quiet"
@@ -70,13 +83,23 @@ export function GroupBar({ name, sessions, beside, onRename, onRemove }: GroupBa
           onDismiss={() => setMenu(null)}
         />
       )}
+      {menu?.of === 'aside' && aside !== undefined && (
+        <Menu
+          label="More panels"
+          at={menu.at}
+          anchorRef={asideRef}
+          entries={aside.entries.map(({ panel, name }) => ({ kind: 'item', id: panel, label: name }))}
+          onSelect={aside.onOpen}
+          onDismiss={() => setMenu(null)}
+        />
+      )}
       {menu?.of === 'more' && (
         <Menu
           label="Group"
           at={menu.at}
           anchorRef={moreRef}
           entries={[
-            { kind: 'item', id: 'rename', label: 'Rename' },
+            ...(onRename === undefined ? [] : [{ kind: 'item', id: 'rename', label: 'Rename' } as const]),
             { kind: 'item', id: 'remove', label: 'Remove group' }
           ]}
           onSelect={(id) => (id === 'rename' ? setIsRenaming(true) : onRemove())}

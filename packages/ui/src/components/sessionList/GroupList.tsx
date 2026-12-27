@@ -3,7 +3,7 @@ import { cn } from '../../lib/cn'
 import { IconButton } from '../IconButton'
 import { PlusIcon, SplitIcon } from '../icons'
 import { rowClass } from '../ListRow'
-import { countSessions } from '../panels/GroupBar'
+import { countPanels, countSessions } from '../panels/GroupBar'
 import { SectionLabel } from '../SectionLabel'
 import type { SidebarGroup } from './types'
 
@@ -31,8 +31,8 @@ export function GroupList({ groups, onOpen, onAdd }: GroupListProps): JSX.Elemen
         Groups
       </SectionLabel>
       <ul className="m-0 flex list-none flex-col p-0">
-        {groups.map(({ host, id, name, computer, sessions, needsYou, shown, away }) => {
-          const word = needsYou ? 'needs you' : countSessions(sessions)
+        {groups.map(({ host, id, name, computer, sessions, panels, needsYou, shown, away }) => {
+          const word = needsYou ? 'needs you' : panels === undefined ? countSessions(sessions) : countPanels(panels)
           return (
             <li key={`${host} ${id}`}>
               <button

@@ -238,6 +238,20 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
     for (const listener of changed) listener()
   }
 
+  /**
+   * Takes what the host lists, which is what runs there. One of `known`, those
+   * that ran before it was asked, that it does not list is lost: a host that
+   * went away tells no exit.
+   */
+  const adoptListed = (rows: readonly P.SessionRecord[], known: readonly SessionRecord[]): void => {
+    const there = new Set(rows.map(({ id }) => id))
+    for (const { id } of known) {
+      const record = records.get(id)
+      if (record !== undefined && isRunning(record) && !there.has(id)) adopt({ ...record, status: 'lost' })
+    }
+    for (const row of rows) adopt(sessionFromHost(row))
+  }
+
   const host = (): Promise<HostConnection> => link.connection()
 
   /** A session the window should show: listed, kept, and its terminal carried. */
@@ -304,8 +318,9 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         error: failed('sessions:overview')
       })
     ]
+    const known = running()
     const listed = await connection.request('session:list', null)
-    for (const row of listed) adopt(sessionFromHost(row))
+    adoptListed(listed, known)
     await learnStartedElsewhere(connection, listed)
     announce()
     sendFocus()
@@ -325,8 +340,9 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         relistAgain = false
         const connection = link.current()
         if (connection === null) return
+        const known = running()
         const rows = await connection.request('session:list', null)
-        for (const row of rows) adopt(sessionFromHost(row))
+        adoptListed(rows, known)
         await learnStartedElsewhere(connection, rows)
       } while (relistAgain)
     } catch (error) {

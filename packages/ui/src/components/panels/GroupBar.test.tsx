@@ -39,3 +39,15 @@ it('names a group anew and removes it from its menu', async () => {
   await userEvent.click(screen.getByRole('menuitem', { name: 'Remove group' }))
   expect(onRemove).toHaveBeenCalledOnce()
 })
+
+it('leads to the panels set aside, and has no Rename where the name is not the person’s', async () => {
+  const onOpen = vi.fn()
+  const aside = { entries: [{ panel: 'file:a', name: 'a.md', icon: { kind: 'file' } as const, what: 'app' }], onOpen }
+  render(<GroupBar name="Open before" sessions={0} panels={4} aside={aside} beside={{ entries: [], onOpen: vi.fn() }} onRemove={vi.fn()} />)
+  expect(screen.getByText('4 panels')).toBeDefined()
+  await userEvent.click(screen.getByRole('button', { name: '1 more' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'a.md' }))
+  expect(onOpen).toHaveBeenCalledWith('file:a')
+  await userEvent.click(screen.getByRole('button', { name: 'Group menu' }))
+  expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull()
+})

@@ -19,12 +19,14 @@ const drawn = (now: Partial<SessionNow>, onOpen = vi.fn()) => (
     host="local"
     family={sessionFamilies([record(1), child], new Set())[0]!}
     pages={[]}
+    panels={[]}
     nowOf={() => ({ state: 'waiting', since: null, message: null, ...now })}
     isOpen={() => false}
     main
     now={0}
     onOpen={onOpen}
     onOpenPage={vi.fn()}
+    onOpenPanel={vi.fn()}
   />
 )
 
@@ -56,4 +58,22 @@ it('answers once, and says why when the host will not', async () => {
   expect(bridge.invoked('session:answerPrompt')).toEqual([{ hostSessionId: 2, promptId: 'p1', answer: 'allowOnce' }])
   expect(screen.getByText(/answered elsewhere/i)).toBeDefined()
   expect(screen.queryByRole('button', { name: /Allow/ })).toBeNull()
+})
+
+it('leads back to a panel that is set aside', async () => {
+  const onOpenPanel = vi.fn()
+  const panel = { panel: 'file:notes', name: 'notes.md', icon: { kind: 'file' }, what: 'app' } as const
+  render(
+    <SessionCapsules
+      {...{ host: 'local', family: undefined, pages: [], panels: [panel], main: false, now: 0 }}
+      nowOf={() => ({ state: 'idle', since: null, message: null })}
+      isOpen={() => false}
+      onOpen={vi.fn()}
+      onOpenPage={vi.fn()}
+      onOpenPanel={onOpenPanel}
+    />
+  )
+  expect(screen.getByRole('button', { name: '1 panel' })).toBeDefined()
+  await userEvent.click(screen.getByRole('button', { name: 'notes.md, app' }))
+  expect(onOpenPanel).toHaveBeenCalledWith('file:notes')
 })

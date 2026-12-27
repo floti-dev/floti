@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionRecord } from '@floti/core'
 import { LOCAL_HOST_KEY, PLAIN_BACKEND } from '@floti/core/types'
-import { endedConversation, goOnInPlace } from './resumeEnded'
+import { endedConversation, goOnInPlace, rowsLeft, wentOnAs } from './resumeEnded'
 
 const ended = (more: Partial<SessionRecord> = {}): SessionRecord =>
   ({ id: 3, status: 'exited', exitCode: 3, claudeSessionId: 'c1', backend: 'claude-code', ...more }) as SessionRecord
@@ -22,6 +22,21 @@ describe('the conversation an ended session is resumed by', () => {
   ])('is not there for one that %s', (_, more) => {
     expect(endedConversation(ended(more))).toBeNull()
   })
+})
+
+it('takes the place of every row its session ended in, and of the commands it had', () => {
+  const rows = [
+    ended({ id: 1, status: 'lost', thread: 'a' }),
+    ended({ id: 2, status: 'exited', thread: 'a' }),
+    ended({ id: 3, status: 'lost', thread: 'b' }),
+    ended({ id: 4, status: 'lost', command: 'pnpm dev', parentId: 1 }),
+    ended({ id: 5, status: 'running', command: 'pnpm dev', parentId: 1 }),
+    ended({ id: 6, status: 'lost' }),
+    ended({ id: 9, status: 'running', thread: 'a' })
+  ]
+  const pairs = wentOnAs(rows)
+  expect([...pairs]).toEqual([[1, 9], [2, 9]])
+  expect([...rowsLeft(rows, pairs)]).toEqual([1, 2, 4])
 })
 
 describe('a resumed session', () => {

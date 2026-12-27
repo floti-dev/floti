@@ -115,7 +115,7 @@ describe('tabs brought over', () => {
     const written = (): unknown => store.raw.prepare("SELECT * FROM app_settings WHERE key = 'paneLayout'").get()
     const before = written()
 
-    const brought = arrangementsFromTabs(readSettings(store).paneLayout, () => 'chat')
+    const brought = arrangementsFromTabs(readSettings(store).paneLayout, { ownerOf: () => 'chat' })
     const rows = brought.arrangements.map(({ owner, host, arrangement }) => kept(owner, toSavedArrangement(arrangement), host))
     expect(tabsWereBroughtOver(store)).toBe(false)
     expect(bringTabsOver(store, rows)).toBe(true)

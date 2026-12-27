@@ -8,6 +8,7 @@ import {
   paneId,
   panelsOf,
   placePanel,
+  standingPanels,
   type Arrangement,
   type PaneEdge,
   type PanelRef
@@ -67,7 +68,7 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
   const { tiled, floating, zoomed } = arrangement
   const focused = focusedPanel(arrangement)
   const focusedId = focused === null ? null : paneId(focused)
-  const isAlone = zoomed !== null || panelsOf(arrangement).length === 1
+  const isAlone = zoomed !== null || standingPanels(arrangement).length === 1
 
   // The keyboard follows the focus out of another panel, and is never taken
   // from what is outside them. A terminal takes it by itself.
