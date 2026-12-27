@@ -46,6 +46,30 @@ it('puts back what was scrolled once it is drawn again, by Back or Forward only'
   expect(fresh.scrollTop).toBe(0)
 })
 
+it('puts it back again where what is drawn goes to its own top as it comes', async () => {
+  const places = createPanelScroll()
+  const first = body()
+  places.follow('file:a', first)
+  scroll(part(first, 'text'), 400)
+  for (const _ of ['once', 'and again']) {
+    places.await(['file:a'])
+    const again = body()
+    places.follow('file:a', again)
+    let text!: HTMLElement
+    const drawn = new Promise<number>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect()
+        resolve(text.scrollTop)
+        scroll(text, 0)
+      })
+      observer.observe(again, { childList: true })
+    })
+    text = part(again, 'text')
+    expect(await drawn).toBe(400)
+    await vi.waitFor(() => expect(text.scrollTop).toBe(400))
+  }
+})
+
 it('goes on as the text grows, until somebody does something there', async () => {
   const places = createPanelScroll()
   const first = body()

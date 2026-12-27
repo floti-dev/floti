@@ -29,6 +29,9 @@ interface Scrolled {
   left: number
 }
 
+/** How many frames it is looked after once nothing in it changes any more. */
+const LOOKS_MAX = 5
+
 /** How many things' places are remembered: those scrolled last. */
 const REMEMBERED = 200
 
@@ -45,26 +48,55 @@ function remember<T>(memory: Map<string, T>, key: string, value: T): void {
 
 const frameKey = ({ dataset }: HTMLIFrameElement): string | undefined => dataset['pluginFrame'] ?? dataset['artifactFrame']
 
-/** Puts what is in `element` back where it was as it loads and grows, until it is there or somebody does something in it. */
-function putBack(element: HTMLElement, parts: readonly Scrolled[]): void {
-  let left = parts
+/**
+ * Puts what is in `element` back where it was as it loads and grows, until it is there or somebody does something in it.
+ * What is drawn may go to its own top as it comes, so it is looked after for some frames more.
+ */
+function putBack(element: HTMLElement, parts: readonly Scrolled[], done: () => void): void {
+  const view = windowOf(element)
   const events = ['wheel', 'pointerdown', 'keydown'] as const
+  let looks = LOOKS_MAX
+  let isAsked = false
+  let isOver = false
   const stop = (): void => {
+    if (isOver) return
+    isOver = true
     observer.disconnect()
     element.removeEventListener('load', again, true)
     for (const event of events) element.removeEventListener(event, stop, true)
+    done()
   }
-  const again = (): void => {
-    left = left.filter(({ kind, nth, top, left }) => {
-      const found = alike(element, kind)[nth]
-      if (found === undefined) return true
-      found.scrollTop = top
-      found.scrollLeft = left
-      return Math.abs(found.scrollTop - top) > 1 || Math.abs(found.scrollLeft - left) > 1
-    })
-    if (left.length === 0) stop()
+  /** Whether each was there already, and puts there what was not. */
+  const isThere = (): boolean =>
+    parts
+      .map(({ kind, nth, top, left }) => {
+        const found = alike(element, kind)[nth]
+        if (found === undefined) return false
+        const isAt = (): boolean => Math.abs(found.scrollTop - top) <= 1 && Math.abs(found.scrollLeft - left) <= 1
+        if (isAt()) return true
+        found.scrollTop = top
+        found.scrollLeft = left
+        return false
+      })
+      .every(Boolean)
+  const look = (): void => {
+    isAsked = false
+    if (isOver) return
+    looks -= 1
+    const isDone = isThere()
+    if (looks > 0) again()
+    else if (isDone) stop()
   }
-  const observer = new (windowOf(element).MutationObserver)(again)
+  function again(): void {
+    isThere()
+    if (isAsked) return
+    isAsked = true
+    view.requestAnimationFrame(look)
+  }
+  const observer = new view.MutationObserver(() => {
+    looks = LOOKS_MAX
+    again()
+  })
   observer.observe(element, { childList: true, subtree: true, characterData: true })
   element.addEventListener('load', again, true)
   for (const event of events) element.addEventListener(event, stop, true)
@@ -75,6 +107,8 @@ export function createPanelScroll(): PanelScroll {
   const inFrames = new Map<string, readonly ScrolledPart[]>()
   const frames = new Set<HTMLIFrameElement>()
   let awaited = new Set<string>()
+  /** The elements being put back: where they pass meanwhile is not where somebody left them. */
+  const returning = new WeakSet<HTMLElement>()
 
   eachWindow((view) => {
     const hear = ({ source, data }: MessageEvent): void => {
@@ -106,7 +140,7 @@ export function createPanelScroll(): PanelScroll {
       element.addEventListener(
         'scroll',
         ({ target }) => {
-          if (!isElement(target)) return
+          if (!isElement(target) || returning.has(element)) return
           const kind = kindOf(target)
           const nth = alike(element, kind).indexOf(target)
           const others = (drawn.get(id) ?? []).filter((each) => each.kind !== kind || each.nth !== nth)
@@ -122,8 +156,10 @@ export function createPanelScroll(): PanelScroll {
         true
       )
       const parts = drawn.get(id)
-      if (awaited.delete(id) && parts !== undefined) putBack(element, parts)
-      else drawn.delete(id)
+      if (awaited.delete(id) && parts !== undefined) {
+        returning.add(element)
+        putBack(element, parts, () => returning.delete(element))
+      } else drawn.delete(id)
     },
     await(keys) {
       awaited = new Set(keys)

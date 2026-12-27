@@ -15,34 +15,57 @@ const writeOf = (parts: readonly ScrolledPart[]): string =>
 /**
  * Runs in the page, once: it says to the window it is in where it is scrolled
  * to each time it was, and goes where that says, as it grows, until it is there
- * or somebody does something in it.
+ * for some frames or somebody does something in it. On its way it says nothing.
  */
 const FOLLOW = `(() => {
   const mark = Symbol.for('floti.scroll')
   if (window[mark]) return
   window[mark] = true
-  addEventListener('scrollend', () => parent.postMessage({ type: ${JSON.stringify(SCROLLED)}, parts: ${READ} }, '*'), true)
+  let end = null
+  addEventListener('scrollend', () => {
+    if (end === null) parent.postMessage({ type: ${JSON.stringify(SCROLLED)}, parts: ${READ} }, '*')
+  }, true)
   addEventListener('message', ({ source, data }) => {
     if (source !== parent || data?.type !== ${JSON.stringify(SCROLL_TO)} || !Array.isArray(data.parts)) return
-    let left = data.parts
+    end?.()
     const events = ['wheel', 'pointerdown', 'keydown']
+    let looks = 5
+    let isAsked = false
     const stop = () => {
+      if (end !== stop) return
+      end = null
       observer.disconnect()
-      removeEventListener('load', again, true)
       for (const event of events) removeEventListener(event, stop, true)
     }
-    const again = () => {
+    end = stop
+    const isThere = () => {
       const all = document.querySelectorAll('*')
-      left = left.filter(({ at, top, left }) => {
+      return data.parts.map(({ at, top, left }) => {
         const each = all[at]
-        each?.scrollTo({ top, left, behavior: 'instant' })
-        return each === undefined || Math.abs(each.scrollTop - top) > 1 || Math.abs(each.scrollLeft - left) > 1
-      })
-      if (left.length === 0) stop()
+        if (each === undefined) return false
+        if (Math.abs(each.scrollTop - top) <= 1 && Math.abs(each.scrollLeft - left) <= 1) return true
+        each.scrollTo({ top, left, behavior: 'instant' })
+        return false
+      }).every(Boolean)
     }
-    const observer = new MutationObserver(again)
+    const again = () => {
+      isThere()
+      if (isAsked) return
+      isAsked = true
+      requestAnimationFrame(() => {
+        isAsked = false
+        if (end !== stop) return
+        looks -= 1
+        const isDone = isThere()
+        if (looks > 0) again()
+        else if (isDone) stop()
+      })
+    }
+    const observer = new MutationObserver(() => {
+      looks = 5
+      again()
+    })
     observer.observe(document, { childList: true, subtree: true, characterData: true })
-    addEventListener('load', again, true)
     for (const event of events) addEventListener(event, stop, true)
     again()
   })
