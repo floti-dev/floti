@@ -683,6 +683,11 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
         (known(SharePhase::Debugger), true, "never shared"),
         (ShareLink::Off, true, "only the user can turn it on"),
         (
+            ShareLink::CalledOff,
+            true,
+            "called off: nothing is made public later",
+        ),
+        (
             ShareLink::Refused("See https://b".into()),
             true,
             "https://b",

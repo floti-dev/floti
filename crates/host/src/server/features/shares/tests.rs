@@ -19,11 +19,12 @@ use super::book::Book;
 use super::page::{self, Answer, Found};
 use super::stopped::Stopped;
 use super::{
-    Ask, Checked, Held, NotShared, PublicPorts, Reach, ShareLink, Sharer, Shares, Shown, Target,
-    Want, link_in, lock,
+    Ask, Checked, Held, Later, LinkWish, NotShared, PublicPorts, Reach, ShareLink, Sharer, Shares,
+    Shown, Target, Want, link_in, lock,
 };
 use crate::platform::process_table::PortRow;
 use crate::server::features::resources::Pass;
+use crate::server::records::ExitNotice;
 use crate::testkit::{TestDirs, tls_config};
 
 const NAME: &str = "computer.example.ts.net";
@@ -172,33 +173,65 @@ fn book(world: &Arc<World>) -> (Book, Arc<Shown>) {
         told: Box::new(move |state| lock(&telling.told).push(state.clone())),
         moved: Notify::new(),
     });
-    let (ports, answers) = (Arc::clone(world), Arc::clone(world));
     let book = Book::new(
         Arc::clone(world) as Arc<dyn Sharer>,
-        Box::new(move || {
-            *lock(&ports.passes) += 1;
-            let pass = ports.pass();
-            let stuck = ports.stuck.load(Ordering::SeqCst);
-            Box::pin(async move {
-                if stuck {
-                    std::future::pending::<()>().await;
-                }
-                pass
-            })
-        }),
-        Box::new(move |target, host| {
-            lock(&answers.asked).push((target.port(), host));
-            let answer = lock(&answers.answers)
-                .get(&target.port())
-                .copied()
-                .unwrap_or(Answer::Page);
-            let secure = lock(&answers.secure).contains(&target.port());
-            Box::pin(async move { Found { answer, secure } })
-        }),
+        ports_of(world),
+        answers_of(world),
         Stopped::load(world.dirs.data.join(super::stopped::FILE)),
         Arc::clone(&shown),
     );
     (book, shown)
+}
+
+fn ports_of(world: &Arc<World>) -> Box<dyn Fn() -> Later<Pass> + Send> {
+    let world = Arc::clone(world);
+    Box::new(move || {
+        *lock(&world.passes) += 1;
+        let pass = world.pass();
+        let stuck = world.stuck.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if stuck {
+                std::future::pending::<()>().await;
+            }
+            pass
+        })
+    })
+}
+
+fn answers_of(world: &Arc<World>) -> Box<dyn Fn(SocketAddr, String) -> Later<Found> + Send> {
+    let world = Arc::clone(world);
+    Box::new(move |target, host| {
+        lock(&world.asked).push((target.port(), host));
+        let answer = lock(&world.answers)
+            .get(&target.port())
+            .copied()
+            .unwrap_or(Answer::Page);
+        let secure = lock(&world.secure).contains(&target.port());
+        Box::pin(async move { Found { answer, secure } })
+    })
+}
+
+/// The feature on `world`, on, with a page of session 3 on 5173 shared on the
+/// tailnet.
+async fn sharing(world: &Arc<World>) -> (Shares, broadcast::Sender<ExitNotice>) {
+    let (exits, exited) = broadcast::channel(1);
+    let shares = Shares::keep(
+        Arc::clone(world) as Arc<dyn Sharer>,
+        ports_of(world),
+        answers_of(world),
+        Box::new(|_| {}),
+        Stopped::load(world.dirs.data.join(super::stopped::FILE)),
+        exited,
+    );
+    world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
+    shares.switch(true);
+    share_again(&shares).await;
+    (shares, exits)
+}
+
+async fn share_again(shares: &Shares) {
+    let shared = shares.link(vec![3], 5173, LinkWish::Tailnet).await;
+    assert_eq!(shared, ShareLink::Known(SharePhase::Shared, at(5173)));
 }
 
 /// One look, and all that follows from it but the next.
@@ -568,6 +601,7 @@ async fn a_server_past_loopback_gets_another_port_as_its_own_is_open_to_the_tail
 
 fn ask(sessions: &[u64], port: u16, share: Option<ShareAsker>) -> Ask {
     Ask {
+        begun: 0,
         sessions: sessions.to_vec(),
         port,
         want: share.map_or(Want::Stop(None), Want::Share),
@@ -983,37 +1017,84 @@ async fn whatever_ends_a_public_link_it_does_not_come_back_by_itself() {
     assert_eq!(public(&shown), []);
 }
 
-#[tokio::test]
-async fn a_stop_while_tailscale_is_asked_for_a_public_link_is_a_stop_of_that_too() {
+#[tokio::test(start_paused = true)]
+async fn a_public_ask_a_stop_or_the_switch_overtook_comes_to_nothing_however_late_it_is_taken() {
     let world = World::new();
-    let (_exits, exited) = broadcast::channel(1);
-    let shares = Shares::keep(
-        Arc::clone(&world) as Arc<dyn Sharer>,
-        Box::new(|| Box::pin(std::future::pending())),
-        Box::new(|_, _| Box::pin(std::future::pending())),
-        Box::new(|_| {}),
-        Stopped::load(world.dirs.data.join(super::stopped::FILE)),
-        exited,
-    );
-    let publish = || shares.publish(ShareAsker::User, 5173);
-    let unknown = |want: &Want| matches!(want, Want::Publish(_, PublicPorts::Unknown(_)));
-    assert!(unknown(&publish().await), "it is off");
-    shares.on.send_replace(true);
-    assert!(!unknown(&publish().await));
-    let stops: [&dyn Fn(); 2] = [&|| drop(shares.ask(ask(&[3], 5173, None))), &|| {
-        shares.on.send_replace(false);
-    }];
-    for stop in stops {
+    let (shares, _exits) = sharing(&world).await;
+    for goes_off in [false, true] {
         let gate = world.hold_the_next_start();
-        let (want, ()) = tokio::join!(publish(), async {
+        let (became, ()) = tokio::join!(shares.link(vec![3], 5173, LinkWish::Public), async {
+            // Tailscale is still being asked where it may be made.
             world.waits.notified().await;
-            // The stop of another port is not one of this.
-            drop(shares.ask(ask(&[3], 8080, None)));
-            stop();
+            if goes_off {
+                shares.switch(false);
+                shares.switch(true);
+            } else {
+                shares.link(vec![3], 5173, LinkWish::Stop).await;
+            }
+            drop(gate);
         });
-        assert!(unknown(&want));
-        drop(gate);
+        let says = if goes_off { "turned off" } else { "stopped" };
+        assert!(
+            matches!(&became, ShareLink::Refused(why) if why.contains(says)),
+            "{became:?}"
+        );
+        share_again(&shares).await;
+        assert_eq!(world.shared().len(), 1);
+        assert!(lock(&world.public).is_empty());
     }
+    // One asked since is made.
+    let public = shares.link(vec![3], 5173, LinkWish::Public).await;
+    let first = Some(format!("https://{NAME}"));
+    assert_eq!(public, ShareLink::Known(SharePhase::Shared, first));
+    // Off and on again at once ends it too.
+    shares.switch(false);
+    shares.switch(true);
+    share_again(&shares).await;
+    assert_eq!(world.shared().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_told_there_is_no_public_link_is_not_given_one_later() {
+    let world = World::new();
+    let (shares, _exits) = sharing(&world).await;
+    world.unlisted.store(true, Ordering::SeqCst);
+    let became = shares.link(vec![3], 5173, LinkWish::Public).await;
+    assert_eq!(became, ShareLink::CalledOff);
+    assert_eq!(world.shared().len(), 1, "the one on the tailnet");
+    let started = *lock(&world.started);
+    world.unlisted.store(false, Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+    assert_eq!(*lock(&world.started), started);
+    assert_eq!(world.shared().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_answers_once_the_start_it_overtook_has_ended_too() {
+    let world = World::new();
+    let (mut book, shown) = book(&world);
+    world.serve(vec![session(3, &[(5173, 40, "127.0.0.1")])]);
+    step(&mut book).await;
+    assert_eq!(world.shared().len(), 1);
+    world.too_late.store(true, Ordering::SeqCst);
+    let gate = world.hold_the_next_start();
+    book.ask(&publish(5173)).await.unwrap();
+    loop {
+        tokio::select! {
+            () = world.waits.notified() => break,
+            done = book.next() => book.apply(done),
+        }
+    }
+    let stop = stop_public(5173);
+    let (then, ()) = tokio::join!(
+        async {
+            book.ask(&stop).await.unwrap();
+            (*lock(&world.started), world.shared().len())
+        },
+        async { drop(gate) }
+    );
+    assert_eq!(then, (2, 1), "it came up, and was gone at the answer");
+    assert_eq!(public(&shown), []);
 }
 
 #[tokio::test(start_paused = true)]

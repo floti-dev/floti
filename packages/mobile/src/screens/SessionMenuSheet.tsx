@@ -196,7 +196,7 @@ function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: Se
       .finally(() => setAsking(false))
   }
   return (
-    <Sheet title={`Port ${port}`} detail={address === null ? SHARE_WORDS[phase] : 'Shared on your tailnet'} onBack={onBack}>
+    <Sheet title={`Port ${port}`} detail={address === null ? wordOf(now ?? chosen) : 'Shared on your tailnet'} onBack={onBack}>
       {address !== null && <SharedAt address={address} ended={ended} off={off} onStop={() => share(false, false)} />}
       {link?.address && (
         <>
@@ -206,7 +206,7 @@ function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: Se
           <SharedAt address={link.address} settling={link.settling} ended={ended} off={off} onStop={() => share(false, true)} />
         </>
       )}
-      {link && !link.address && !publishing && (
+      {link && !link.address && (
         <Text size="secondary" tone="fgMuted" accessibilityLiveRegion="polite" selectable>
           {link.problem ?? `Public link: ${SHARE_WORDS[link.phase]}`}
         </Text>
@@ -225,10 +225,11 @@ function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: Se
             onPress={() => share(true, false)}
           />
         )}
-        {link !== undefined && !link?.address && (
-          <Button label={publishing ? 'Sharing publicly…' : 'Share publicly'} disabled={off || publishing} onPress={() => share(true, true)} />
+        {link !== undefined && !link?.address && !publishing && (
+          <Button label="Share publicly" disabled={off} onPress={() => share(true, true)} />
         )}
         {link?.allowAt && <Button label="Allow in Tailscale" onPress={() => open(link.allowAt)} />}
+        {publishing && <Button kind="quiet" label="Stop sharing publicly" disabled={ended || away !== null} onPress={() => share(false, true)} />}
       </Buttons>
     </Sheet>
   )

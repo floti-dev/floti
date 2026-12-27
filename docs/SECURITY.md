@@ -330,7 +330,9 @@ the Tailscale on that computer (`crates/host/src/server/features/shares`).
   host. A share is a `tailscale serve` or `funnel` command in the foreground that ends with
   the host, however the host ends, and Tailscale drops what such a command
   shares when it ends. Never `--bg`, which would stay. A share still being made
-  is called off, or ended as soon as it is there.
+  is called off, or ended as soon as it is there, and a stop answers only then.
+  What was asked for before a stop, or before the switch went off, is not made
+  after it.
 - **What the user shares with Tailscale themselves is left alone.** What is
   served is read before each share, and a port that is taken is not used.
 - A server that listens past loopback is shared on another port, as its own is

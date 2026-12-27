@@ -531,8 +531,8 @@ while the host's `sharePages` setting is on. The rules are in
   ports for them, 443, 8443 and 10000: the first that is free is taken. Whether
   they are allowed is read from the computer's capabilities in `status --json`
   at each ask; where they are not, the command names the page that allows them
-  and waits, so it is run once for that page, with a target that leads nowhere,
-  and ended. An ask that fails or whose link ends is over: it is not tried again.
+  and waits, so it is run once for that page, with a loopback port the host holds
+  and answers nothing on as its target, and ended. An ask that fails or whose link ends is over: it is not tried again.
 - `shares:state` is what is shared and what could be, whole on every change, and
   why nothing can be. `shares:ask` shares a port or stops, by the link `public` says;
   a stop that says neither ends both. A stop of the one on the tailnet holds for that

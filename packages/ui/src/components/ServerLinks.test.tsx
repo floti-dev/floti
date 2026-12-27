@@ -68,6 +68,13 @@ it('shares a server publicly where its host can, and says why it did not with th
   expect(screen.queryByRole('button', { name: 'Share port 8081 publicly' })).toBeNull()
 })
 
+it('does not call a server with only a public link not shared', () => {
+  const link = { phase: 'shared', address: 'https://a', problem: null, allowAt: null, settling: false } as const
+  show([{ ...server(8080, 'private'), public: link }])
+  expect(screen.getByText('Public only')).toBeTruthy()
+  expect(screen.queryByText('Not shared')).toBeNull()
+})
+
 it('is nothing without a server', () => {
   show([])
   expect(screen.queryByRole('list')).toBeNull()

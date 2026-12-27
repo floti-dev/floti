@@ -593,6 +593,9 @@ fn describe_link(became: ShareLink, port: u16) -> Result<String, String> {
         ShareLink::Refused(why) => Err(why),
         ShareLink::Off => Err(SHARING_OFF.to_owned()),
         ShareLink::Problem(why) => Err(format!("Floti cannot share anything now. {why}")),
+        ShareLink::CalledOff => Err(format!(
+            "Port {port} is not public. Making its link took too long, so it was called off: nothing is made public later. Ask again to try once more."
+        )),
     }
 }
 
@@ -623,9 +626,11 @@ fn describe_stop(became: ShareLink, port: u16) -> Result<String, String> {
         ShareLink::Known(SharePhase::Shared, _) => {
             Err(format!("Port {port} is still shared. Try again."))
         }
-        ShareLink::Off | ShareLink::Problem(_) | ShareLink::Unknown | ShareLink::Known(..) => {
-            Ok(format!("Port {port} is not shared."))
-        }
+        ShareLink::Off
+        | ShareLink::Problem(_)
+        | ShareLink::Unknown
+        | ShareLink::CalledOff
+        | ShareLink::Known(..) => Ok(format!("Port {port} is not shared.")),
     }
 }
 

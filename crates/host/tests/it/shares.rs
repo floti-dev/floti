@@ -308,6 +308,9 @@ async fn a_public_link_is_a_command_of_its_own_and_where_none_may_be_made_the_pa
         link(&state).unwrap().allow_at.as_deref(),
         Some("https://login.tailscale.com/f/funnel?node=n1")
     );
+    // The command that names it leads to no server of anybody's.
+    let asked = runs(&dirs).into_iter().rfind(|args| args[0] == "funnel");
+    assert_ne!(asked.unwrap()[3], format!("http://127.0.0.1:{port}"));
 
     stands(&dirs, &json!({}));
     client.request::<SharesAsk>(&ask(true)).await.unwrap();

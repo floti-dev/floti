@@ -95,7 +95,8 @@ export function ServerLinks({ servers, onOpen, onCopy, onShare }: ServerLinksPro
             <li data-server-link={phase} className="flex items-center gap-1.5">
               {address === null ? (
                 <span className="mr-auto min-w-0 truncate text-fg-muted">
-                  <span className="text-fg-subtle">Port {port}</span> {PHASE[phase]}
+                  <span className="text-fg-subtle">Port {port}</span>{' '}
+                  {open?.address != null && PHASE[phase] === PHASE.private ? 'Public only' : PHASE[phase]}
                 </span>
               ) : (
                 link(address)

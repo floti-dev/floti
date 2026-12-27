@@ -55,7 +55,7 @@ const LOWEST: u32 = 10_000;
 const SETTLES: u64 = 15;
 
 const PUBLIC_IS_OFF: &str = "Public links are off in your tailnet.";
-const PUBLIC_IS_FULL: &str = "All public ports are in use. Stop another public link first.";
+const PUBLIC_IS_FULL: &str = "All public ports are in use.";
 
 /// A session's row id and a port of it.
 pub(super) type Key = (u64, u16);
@@ -85,6 +85,11 @@ pub(super) struct Book {
     stopped: Stopped,
     /// The last number a server was given.
     numbers: u64,
+    /// The links whose command is being started, or ended for having failed:
+    /// one that is no longer wanted too, until it is gone.
+    under_way: Vec<(Key, Reach)>,
+    /// When the public link of a port was last stopped, by an ask's count.
+    called_off: BTreeMap<u16, u64>,
     /// What is being found out. Dropped, it is of no use to anybody.
     asking: JoinSet<Learnt>,
     checking: bool,
@@ -426,6 +431,8 @@ impl Book {
             servers: BTreeMap::new(),
             stopped,
             numbers: 0,
+            under_way: Vec::new(),
+            called_off: BTreeMap::new(),
             asking: JoinSet::new(),
             checking: false,
             listing: false,
@@ -457,13 +464,42 @@ impl Book {
         self.checking = false;
         self.listing = false;
         self.ending = 0;
+        self.under_way.clear();
+        self.called_off.clear();
         self.shown.show(SharesState::default(), None);
     }
 
     /// Takes a wish, after a look that saw the port if it is there. What is
-    /// to be shared is so later, and what is to end has ended.
+    /// to be shared is so later. What is to end has ended once a stop
+    /// answers, whatever it answers: a start it overtook too.
     pub async fn ask(&mut self, wish: &Wish) -> Result<(), String> {
         self.look().await;
+        let taken = self.take(wish);
+        let stops = |reach| match wish.want {
+            Want::Stop(which) => which.is_none_or(|which| which == reach),
+            _ => false,
+        };
+        if taken.is_err() && !matches!(wish.want, Want::Stop(_)) {
+            return taken;
+        }
+        self.act();
+        let of_it = |((session, port), reach): &(Key, Reach)| {
+            *port == wish.port && wish.sessions.contains(session) && stops(*reach)
+        };
+        while self.ending > 0 || (!self.moving.is_empty() && self.under_way.iter().any(of_it)) {
+            let done = self.next().await;
+            self.apply(done);
+        }
+        self.tell();
+        taken
+    }
+
+    /// Takes down what a wish asks for, or why it cannot be.
+    fn take(&mut self, wish: &Wish) -> Result<(), String> {
+        if let Want::Stop(None | Some(Reach::Public)) = wish.want {
+            let last = self.called_off.entry(wish.port).or_default();
+            *last = wish.begun.max(*last);
+        }
         if let Standing::Cannot(why) = &self.standing {
             return Err(why.clone());
         }
@@ -490,6 +526,11 @@ impl Book {
                     server.asked = Some(*by);
                 }
                 self.stopped.remove(&key);
+            }
+            Want::Publish(..) if self.called_off.get(&port) > Some(&wish.begun) => {
+                return Err(format!(
+                    "Port {port} is not public: it was stopped meanwhile."
+                ));
             }
             Want::Publish(by, ports) => {
                 if self.servers[&key].public.asked.is_none() {
@@ -527,12 +568,6 @@ impl Book {
                 }
             }
         }
-        self.act();
-        while self.ending > 0 {
-            let done = self.next().await;
-            self.apply(done);
-        }
-        self.tell();
         Ok(())
     }
 
@@ -621,9 +656,11 @@ impl Book {
                 self.listed(&ports.unwrap_or_default());
             }
             Done::Moved(Moved::Started(key, reach, number, port, started)) => {
+                self.is_over(key, reach);
                 self.started(key, reach, number, port, started);
             }
             Done::Moved(Moved::Failed(key, reach, port, why)) => {
+                self.is_over(key, reach);
                 if let Some(server) = self.servers.get_mut(&key)
                     && matches!(server.link_mut(reach), Link::Failing(_))
                 {
@@ -636,6 +673,9 @@ impl Book {
                 self.checking = false;
                 self.listing = false;
                 self.ending = self.ending.min(self.moving.len());
+                if self.moving.is_empty() {
+                    self.under_way.clear();
+                }
                 for server in self.servers.values_mut() {
                     server.being_asked = false;
                 }
@@ -643,6 +683,13 @@ impl Book {
         }
         self.act();
         self.tell();
+    }
+
+    /// A start of `key`'s link, or its end for having failed, is over.
+    fn is_over(&mut self, key: Key, reach: Reach) {
+        if let Some(at) = self.under_way.iter().position(|of| *of == (key, reach)) {
+            self.under_way.swap_remove(at);
+        }
     }
 
     /// Takes how the sharer stands.
@@ -763,6 +810,7 @@ impl Book {
                 if let Link::Unlisted(_, _, looks) = link {
                     *looks += 1;
                     if *looks > LISTED_WITHIN {
+                        self.under_way.push((*key, reach));
                         fail(&mut self.moving, *key, reach, link);
                     }
                 }
@@ -895,7 +943,10 @@ impl Book {
                     _ => false,
                 };
                 match link {
-                    Link::Unlisted(..) if ended => fail(&mut self.moving, *key, reach, link),
+                    Link::Unlisted(..) if ended => {
+                        self.under_way.push((*key, reach));
+                        fail(&mut self.moving, *key, reach, link);
+                    }
                     Link::Up(..) if ended => {
                         over.push(std::mem::take(link));
                         match reach {
@@ -994,6 +1045,7 @@ impl Book {
             let still = Arc::new(());
             let wanted = Arc::downgrade(&still);
             *server.link_mut(reach) = Link::Starting(port, number, still);
+            self.under_way.push((key, reach));
             let sharer = Arc::clone(&self.sharer);
             self.moving.spawn_blocking(move || {
                 let started = sharer.start(port, target, reach, &|| wanted.strong_count() > 0);

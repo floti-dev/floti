@@ -15,7 +15,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
@@ -44,11 +44,6 @@ const READ_EVERY: Duration = Duration::from_millis(50);
 /// The ports Tailscale makes public links at, in the order they are taken:
 /// an address at the first names none.
 const PUBLIC_PORTS: [u16; 3] = [443, 8443, 10000];
-/// Leads nowhere: what a command is given that is run for its words alone.
-const NOWHERE: Target = Target {
-    at: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9),
-    secure: false,
-};
 /// Where the pages stand on which the user allows things for their tailnet.
 const ACCOUNT_PAGES: &str = "https://login.tailscale.com/";
 
@@ -198,7 +193,9 @@ impl TailscaleProgram {
     /// The page where the user can allow public links, as the command names
     /// it: where they are not allowed it shares nothing, says so and waits.
     fn allow_page(&self) -> Option<String> {
-        let mut asked = self.start(PUBLIC_PORTS[0], NOWHERE, Reach::Public).ok()?;
+        // Held until the command has ended, which is dropped first.
+        let (_held, target) = nowhere().ok()?;
+        let mut asked = self.start(PUBLIC_PORTS[0], target, Reach::Public).ok()?;
         let until = Instant::now() + ANSWERS_WITHIN;
         loop {
             let ended = !asked.alive();
@@ -342,6 +339,15 @@ fn public_ports_in(status: &Value) -> Option<Vec<u16>> {
             .filter(|port| parts.iter().any(|part| within(part, *port)))
             .collect(),
     )
+}
+
+/// Where a command leads that is run for its words alone, for as long as the
+/// first is held: a port nobody else can have meanwhile, and that answers
+/// nothing. So it shares nothing, were it to share after all.
+fn nowhere() -> std::io::Result<(TcpListener, Target)> {
+    let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let at = held.local_addr()?;
+    Ok((held, Target { at, secure: false }))
 }
 
 /// The page of the user's account a command named in what it printed.
@@ -646,6 +652,18 @@ mod tests {
         assert_eq!(public_ports_in(&json!({})), None);
         let older = json!({ "Self": { "Capabilities": ["funnel", "funnel-ports?ports=443"] } });
         assert_eq!(public_ports_in(&older), Some(vec![443]));
+    }
+
+    #[test]
+    fn a_command_run_for_its_words_leads_to_a_port_that_is_held_and_answers_nothing() {
+        let (held, target) = nowhere().unwrap();
+        assert!(target.at.ip().is_loopback());
+        assert!(TcpListener::bind(target.at).is_err(), "it is held");
+        let mut asking = std::net::TcpStream::connect(target.at).unwrap();
+        std::io::Write::write_all(&mut asking, b"GET / HTTP/1.0\r\n\r\n").unwrap();
+        // It ends with nothing said.
+        drop(held);
+        assert!(!matches!(asking.read(&mut [0; 1]), Ok(1..)));
     }
 
     #[test]

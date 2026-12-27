@@ -37,26 +37,39 @@ function linkRows(server: ServerShare, isPublic: boolean): MenuEntry[] {
   ]
 }
 
-/** The rows that share a server where it has no link yet. */
-function shareRows(server: ServerShare): MenuEntry[] {
-  const { port, phase, address, public: link } = server
-  const row = (isPublic: boolean, at: ServerShare['phase'] | undefined): MenuEntry => {
-    const hint = at === undefined ? undefined : NOT_SHARED[at]
-    return {
-      kind: 'item',
-      id: idOf('share', server, isPublic),
-      label: `Share port ${String(port)}${isPublic ? ' publicly' : ''}`,
-      disabled: at === 'starting',
-      ...(hint === undefined ? {} : { hint, hintSans: true })
-    }
+/** The row that shares a server where it has no link yet. */
+function shareRow(server: ServerShare, isPublic: boolean, phase?: ServerShare['phase']): MenuEntry {
+  const hint = phase === undefined ? undefined : NOT_SHARED[phase]
+  return {
+    kind: 'item',
+    id: idOf('share', server, isPublic),
+    label: `Share port ${String(server.port)}${isPublic ? ' publicly' : ''}`,
+    disabled: phase === 'starting',
+    ...(hint === undefined ? {} : { hint, hintSans: true })
   }
-  return [
-    ...(address === null ? [row(false, phase)] : []),
-    ...(link === undefined || (link !== null && link.address !== null) ? [] : [row(true, link?.phase)]),
-    ...(link?.allowAt == null
+}
+
+/** The group of a public link that is there, is being made, or came to nothing for a reason that is said. */
+function publicRows(server: ServerShare): MenuEntry[] {
+  const { port, public: link } = server
+  if (link == null) return []
+  if (link.address !== null) return linkRows(server, true)
+  const group = (label: string, rows: MenuEntry[]): MenuEntry[] => [
+    { kind: 'separator', id: `${idOf('share', server, true)}:separator` },
+    { kind: 'heading', id: `${idOf('share', server, true)}:heading`, label },
+    ...rows
+  ]
+  if (link.phase === 'starting') {
+    const stop = { kind: 'item', id: idOf('stop', server, true), label: 'Stop sharing' } as const
+    return group(`Port ${String(port)}, public`, [{ ...stop, hint: 'Sharing…', hintSans: true }])
+  }
+  if (link.problem === null) return []
+  return group(link.problem, [
+    shareRow(server, true),
+    ...(link.allowAt === null
       ? []
       : [{ kind: 'item', id: idOf('allow', server, true), label: 'Allow public links in Tailscale' } as const])
-  ]
+  ])
 }
 
 /** What the menu's row `item` does with which server's link, or null for another row. */
@@ -76,9 +89,14 @@ export function sessionTabMenu(record: SessionRecord | undefined, servers: reado
   if (record?.status !== 'running') return []
   const links = servers.flatMap((server) => [
     ...(server.address === null ? [] : linkRows(server, false)),
-    ...(server.public?.address == null ? [] : linkRows(server, true))
+    ...publicRows(server)
   ])
-  const others = servers.flatMap(shareRows)
+  const others = servers.flatMap((server) => [
+    ...(server.address === null ? [shareRow(server, false, server.phase)] : []),
+    ...(server.public === undefined || publicRows(server).length > 0
+      ? []
+      : [shareRow(server, true, server.public?.phase)])
+  ])
   const entries: MenuEntry[] = [
     { kind: 'item', id: KEEP_RUNNING, label: 'Close tab, keep running' },
     ...links,
