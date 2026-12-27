@@ -87,7 +87,8 @@ export function HistoryScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onEndReached={() => history.more()}
-        onEndReachedThreshold={1}
+        // Half a screen: the first answer is longer than that, so nothing more is asked for until the list is scrolled.
+        onEndReachedThreshold={0.5}
         ListHeaderComponent={
           view.failed.length > 0 && days.length > 0 ? (
             <Failed names={namesOf(view.failed, hostsNow)} onRetry={() => history.retry()} />
