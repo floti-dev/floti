@@ -1376,6 +1376,20 @@ screen. What agents read is written for them and is not held to this.
   (Allow once, Deny), only while the host says it waits; they are plain, as the
   main button in view is the panel's.
 
+  **What is open beside a session** is one sign at the end of its row: a window
+  with its right part filled and how many panels its own arrangement has but the
+  session, docked, in windows of their own or set aside, in `text-meta` and
+  `fg-subtle`, `fg` under the pointer. With none there is no sign, and what a
+  group's arrangement has is not counted. Resting on it, or on the row with the
+  keyboard, brings a card past the sidebar's edge, "Beside" and the session's
+  name over the panels' icons and names: a `popup` of a menu's rows, which a web
+  page stands down for. The right arrow goes into it, the left one and Escape
+  back. Pressing a row goes to the session with that panel in front.
+
+  A session's row stays one line at every width. Its project goes first, whole
+  once it has less than 40px; then the name is cut; and where 56px of that would
+  not stay, the word goes too. The sign and "Needs you" always stay.
+
   A **terminal** has a row while it is no session's, numbered where several share
   a name ("app 1", "app 2"); a session's is among its panels. A file, a web page
   or an artifact open with no session has a row too, after them.
