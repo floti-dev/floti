@@ -1,5 +1,5 @@
 import type { ConversationBlock } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import type { Row } from '../session/chat/rows'
+import type { Row } from '../../../core/src/chat/rows'
 
 /** One picture of a chat: where the host finds it, and its size in pixels where the record tells. */
 export interface PictureOf {

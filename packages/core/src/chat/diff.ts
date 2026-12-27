@@ -2,7 +2,7 @@ import type {
   DiffHunk,
   EditChange,
   FileEdit
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
 export interface DiffLine {
   /** `place`: where in the file the next lines are. */

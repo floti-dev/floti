@@ -1,6 +1,5 @@
-import type { Clock } from '../../runtime/ports'
-import { Cell } from '../../runtime/store'
-import type { Store } from '../../runtime/types'
+import type { Clock, Store } from './host'
+import { Cell } from './store'
 
 /** The slowest a unit is shown, and the longest everything that waits may take, in ms. */
 export const UNIT_MS = 36

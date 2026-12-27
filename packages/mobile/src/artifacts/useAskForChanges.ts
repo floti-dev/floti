@@ -1,7 +1,7 @@
 import { StackActions } from '@react-navigation/native'
 import { useAppNavigation } from '../navigation/types'
 import type { HostRuntime } from '../runtime/types'
-import { outboxOf } from '../session/chat/outbox'
+import { outboxOf } from '../session/chat/outboxes'
 import type { KeptArtifact } from './artifacts'
 import { changeOf, draftWith } from './list'
 

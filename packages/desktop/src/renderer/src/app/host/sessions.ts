@@ -677,9 +677,6 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       'session:stopBackground': async (req) => {
         await (await act()).request('session:stopBackground', { backend: req.backend, jobId: req.jobId })
       },
-      'session:enqueue': async ({ id, text }) => {
-        await (await act()).request('session:enqueue', { hostSessionId: id, text })
-      },
       'session:setNotify': async (req) => {
         const row = await (await act()).request('session:setNotify', { session: req.session, level: req.level })
         const record = sessionFromHost(row)

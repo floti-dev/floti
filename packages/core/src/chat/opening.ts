@@ -1,5 +1,5 @@
-import { Cell } from '../../runtime/store'
-import type { Store } from '../../runtime/types'
+import type { Store } from './host'
+import { Cell } from './store'
 
 export interface OpeningView {
   /** Whether the user has it open, from the moment it is pressed. */

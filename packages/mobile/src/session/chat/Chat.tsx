@@ -21,9 +21,9 @@ import { SeenContext } from '../../pictures/context'
 import { Cell } from '../../runtime/store'
 import { control, makeStyles, motion, radius, space, TOUCH, useReducedMotion } from '../../theme'
 import { AuthorContext, useAuthor } from './author'
-import { type Conversation, DRAWN } from './conversation'
+import { type Conversation, DRAWN } from '../../../../core/src/chat/conversation'
 import { type OpenRows, OpenRowsContext } from './Expandable'
-import { gapOver, isNamed, type Row } from './rows'
+import { gapOver, isNamed, type Row } from '../../../../core/src/chat/rows'
 import { RowView } from './RowView'
 
 /** This near the end, it follows what comes. */

@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
-import type { HostRuntime } from '../../runtime/types'
-import { commandIn, commandsOf, commandTyped, matching, readCommands } from './commands'
+import { commandIn, commandsOf, commandTyped, type CommandsHost, matching, readCommands } from './commands'
 
 const entry = (invocation: string, description: string | null = null) =>
   ({ invocation, description }) as Parameters<typeof commandsOf>[0]['commands'][number]
@@ -52,7 +51,7 @@ it('asks a host that lists them for the session’s commands', async () => {
       asked.push(request)
       return listed
     }
-  } as unknown as HostRuntime
+  } as unknown as CommandsHost
   expect(await readCommands(host, { id: 7, folder: '/work', backend: 'codex' })).toEqual(listed)
   expect(asked).toEqual([['session:commands', { hostSessionId: 7 }]])
 })
@@ -68,7 +67,7 @@ it('reads an older host’s by the session’s profile, and by its folder when i
         if (payload.profileId === 5) throw new Error('That profile no longer exists.')
         return { commands: [entry('code')], skills: [] }
       }
-    }) as unknown as HostRuntime
+    }) as unknown as CommandsHost
   const session = { id: 7, folder: '/work', backend: 'claude-code' }
   for (const profileId of [null, 4, 5]) expect(names(await readCommands(host(profileId), session))).toEqual(['code'])
   expect(asked).toEqual([[null, '/work'], [4, null], [5, null], [null, '/work']])

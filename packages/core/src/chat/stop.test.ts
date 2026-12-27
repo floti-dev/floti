@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { FakeClock, settle } from '../../runtime/testkit'
-import { type HostSession, RequestFailed, type SessionState } from '../../runtime/types'
+import { FakeClock, settle } from './chat.testkit'
+import { RequestFailed } from './host'
 import { AGAIN_MS, offersStop, Stop } from './stop'
 
-const doing = (state: SessionState) => ({ state }) as HostSession
+const doing = (state: string) => ({ state })
 
 function open(answer: () => Promise<{ interrupted: boolean }>) {
   const clock = new FakeClock()

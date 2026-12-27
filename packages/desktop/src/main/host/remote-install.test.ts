@@ -4,7 +4,7 @@ import { RELEASE_TARGETS } from '../../../scripts/floti-release.mjs'
 import type { ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { FakeConnection } from '../../../test/fake-connection'
-import type { HostSubscription, SubscriptionHandlers } from '../../shared/host/client'
+import type { HostSubscription, KeyOf, SubscriptionHandlers } from '../../shared/host/client'
 import type * as P from '../../shared/host/protocol'
 import type { EventChannels } from '../../shared/host/protocol'
 import {
@@ -683,8 +683,8 @@ describe('updating an added host’s floti from the desktop', () => {
       super()
     }
 
-    override subscribe<C extends keyof EventChannels>(channel: C, handlers: SubscriptionHandlers<C>): HostSubscription {
-      const subscription = super.subscribe(channel, handlers)
+    override subscribe<C extends keyof EventChannels>(channel: C, handlers: SubscriptionHandlers<C>, ...key: KeyOf<C>): HostSubscription {
+      const subscription = super.subscribe(channel, handlers, ...key)
       if (channel === 'update:state') this.snapshot('update:state', this.state)
       return subscription
     }

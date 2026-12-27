@@ -4,8 +4,8 @@ import type {
   ConversationPage,
   ConversationSnapshot,
   SessionPrompt
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { FakeClock, settle } from '../../runtime/testkit'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { FakeClock, settle } from './chat.testkit'
 import { Conversation, DRAWN, PAGE } from './conversation'
 import { UNIT_MS, WHOLE_MS } from './reveal'
 

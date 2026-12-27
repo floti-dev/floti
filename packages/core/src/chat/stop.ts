@@ -1,6 +1,5 @@
-import type { Clock } from '../../runtime/ports'
-import { Cell } from '../../runtime/store'
-import { type HostSession, RequestFailed, type Store } from '../../runtime/types'
+import { Cell } from './store'
+import { type Clock, RequestFailed, type Store } from './host'
 
 /** How long after a stop the next is taken while the session still says it works, in ms. */
 export const AGAIN_MS = 3_000
@@ -9,7 +8,7 @@ export const AGAIN_MS = 3_000
 export type StopStanding = 'ready' | 'held' | 'refused'
 
 /** Whether Stop is there: while the agent works, and not while it asks something. */
-export function offersStop(session: HostSession | null, live: boolean, standing: StopStanding): boolean {
+export function offersStop(session: { readonly state: string } | null, live: boolean, standing: StopStanding): boolean {
   return live && session?.state === 'working' && standing !== 'refused'
 }
 

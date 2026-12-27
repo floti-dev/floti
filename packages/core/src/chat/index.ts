@@ -1,0 +1,21 @@
+/**
+ * `@floti/core/chat`: a session's chat without its drawing, for the desktop's
+ * window. It reaches no file, and imports no React, React Native or Electron,
+ * so its values are safe in a browser bundle. It is an entry of its own, as
+ * its Markdown brings a parser that `./types` does not.
+ */
+export * from './answering'
+export * from './clip'
+export * from './columns'
+export * from './commands'
+export * from './conversation'
+export * from './diff'
+export * from './host'
+export * from './markdown'
+export * from './opening'
+export * from './outbox'
+export * from './reveal'
+export * from './rows'
+export * from './stop'
+export * from './store'
+export * from './summary'

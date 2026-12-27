@@ -3,7 +3,7 @@ import type { HistoryQuery, HistorySession } from '../../../../crates/floti-prot
 import { Cell } from '../runtime/store'
 import { FakeClock, LOST, settle, START, UNREACHABLE } from '../runtime/testkit'
 import { type ChannelListener, type HostRuntime, type HostSessions, type HostState, RequestFailed } from '../runtime/types'
-import { Conversation } from '../session/chat/conversation'
+import { Conversation } from '../../../core/src/chat/conversation'
 import { HistoryList, PAUSE, STEPS } from './list'
 import { agoOf, byDay, dayOf, type PastSession, pastOf, piecesOf } from './past'
 import { readPast } from './reading'

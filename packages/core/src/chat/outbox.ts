@@ -1,11 +1,8 @@
-import type { ClientMessage } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { isLive } from '../../hosts/home'
-import { type Attachment, MOST_PICTURES } from '../../pictures/attachment'
-import { isOnline, upload } from '../../pictures/upload'
-import { samePlace } from '../../runtime/place'
-import { Cell } from '../../runtime/store'
-import { type ChannelListener, type Host, type HostRuntime, RequestFailed, type Store } from '../../runtime/types'
+import type { ClientMessage } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { type Attachment, type ChannelListener, type ChatHost, MOST_PICTURES, RequestFailed, type Store } from './host'
 import type { Row } from './rows'
+import { Cell } from './store'
+import { isOnline, upload } from './upload'
 
 /**
  * Where a message the user sent stands. `uploading`: its pictures, or those of
@@ -53,8 +50,6 @@ export interface OutboxView {
   readonly sends: number
 }
 
-type OutboxHost = Pick<HostRuntime, 'host' | 'request' | 'subscribe' | 'state' | 'sessions'>
-
 /** A message sent from here. */
 interface Mine {
   readonly key: string
@@ -62,8 +57,8 @@ interface Mine {
   pictures: readonly Attachment[]
   /** What the host knows each of its pictures by. */
   readonly uploadIds: readonly string[]
-  /** The computer it was written to. */
-  readonly to: Host
+  /** Whether the host is still the computer it was written to. */
+  readonly isThere: () => boolean
   /** Aborted to stop its pictures. */
   readonly stop: AbortController
   /** The newest message the host had when it was sent, or null when that was not known. */
@@ -81,7 +76,7 @@ interface Mine {
  * looked for in the host's own list, and is sent again only by the user.
  */
 export class Outbox implements ChannelListener<'session:messages'> {
-  readonly #host: OutboxHost
+  readonly #host: ChatHost
   readonly #session: number
   readonly #view = new Cell<OutboxView>({
     draft: '',
@@ -113,7 +108,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   readonly #after = new Map<number, string | null>()
   #last: () => string | null = () => null
 
-  constructor(host: OutboxHost, session: number) {
+  constructor(host: ChatHost, session: number) {
     this.#host = host
     this.#session = session
   }
@@ -331,7 +326,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   /** The session runs no more, as far as its host has said. */
   #hasEnded(): boolean {
     const sessions = this.#host.sessions.get()
-    return isLive({ state: this.#host.state.get(), sessions }) && !sessions.list.some(({ id }) => id === this.#session)
+    return this.#isOnline() && sessions.current === true && !sessions.list.some(({ id }) => id === this.#session)
   }
 
   /** Shows what came back to the box as a message that was not sent once the session has ended, as its box goes then. */
@@ -359,7 +354,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
       text,
       pictures,
       uploadIds: pictures.map(newUploadId),
-      to: this.#host.host.get(),
+      isThere: this.#host.here(),
       stop: new AbortController(),
       newest: null,
       id: null,
@@ -369,12 +364,12 @@ export class Outbox implements ChannelListener<'session:messages'> {
   }
 
   /** The host, for as long as it is the computer `mine` was written to. */
-  #hostOf({ to }: Mine): Pick<HostRuntime, 'request' | 'state'> {
+  #hostOf({ isThere }: Mine): Pick<ChatHost, 'request' | 'state'> {
     const host = this.#host
     return {
       state: host.state,
       request: (channel, payload) =>
-        samePlace(to, host.host.get()) ? host.request(channel, payload) : Promise.reject(new Moved())
+        isThere() ? host.request(channel, payload) : Promise.reject(new Moved())
     }
   }
 
@@ -597,14 +592,3 @@ export function pending(items: readonly Outgoing[], rows: readonly Row[]): reado
 }
 
 const plain = (text: string) => text.replaceAll(/\r\n?/g, '\n').trim()
-
-const outboxes = new WeakMap<object, Map<number, Outbox>>()
-
-/** The one outbox of a session, which keeps what was typed for as long as the app runs. */
-export function outboxOf(host: HostRuntime, session: number): Outbox {
-  let ofHost = outboxes.get(host)
-  if (!ofHost) outboxes.set(host, (ofHost = new Map()))
-  let outbox = ofHost.get(session)
-  if (!outbox) ofHost.set(session, (outbox = new Outbox(host, session)))
-  return outbox
-}

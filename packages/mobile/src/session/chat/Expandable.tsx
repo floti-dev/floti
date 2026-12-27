@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon'
 import { useStore } from '../../hosts'
 import { control, makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
 import { Glyph, type GlyphName } from '../Glyph'
-import { Opening } from './opening'
+import { Opening } from '../../../../core/src/chat/opening'
 
 /** Which rows the user opened or closed, kept while a row is scrolled away. */
 export interface OpenRows {

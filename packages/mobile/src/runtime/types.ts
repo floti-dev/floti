@@ -15,7 +15,10 @@ import type {
   StreamChannels,
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { type ChannelListener, RequestFailed, type Store } from '../../../core/src/chat/host'
 import type { Tried } from './steps'
+
+export { type ChannelListener, RequestFailed, type Store }
 
 /** Names a host in this app. Made when the user adds it, and never reused. */
 export type HostId = string
@@ -106,14 +109,6 @@ export interface HostFacts {
   readonly version: string
   /** What its agents are called. Absent in what an older app kept. */
   readonly backends?: readonly { readonly id: BackendId; readonly name: string }[]
-}
-
-/** A value that changes, in the shape `useSyncExternalStore` takes. */
-export interface Store<T> {
-  /** The same object until it changes. */
-  get(): T
-  /** Calls `listener` at each change. Answers how to stop. */
-  subscribe(listener: () => void): () => void
 }
 
 /** What a session is doing: `waiting` needs the user, and `pending` has handed back and waits on work of its own. */
@@ -218,37 +213,6 @@ export type SnapshotOf<C extends EventChannel> = EventChannels[C]['snapshot']
 /** What a keyed channel is subscribed on, such as a session; null on any other. */
 export type KeyOf<C extends EventChannel> = EventChannels[C] extends { key: infer K } ? K : null
 export type StreamParamsOf<C extends StreamChannel> = StreamChannels[C]['open']
-
-/** Why a request got no answer to use. */
-export class RequestFailed extends Error {
-  constructor(
-    /** `offline`: it was not sent, or its connection ended before the answer. `refused`: the host said no. */
-    readonly kind: 'offline' | 'refused' | 'bad',
-    /** The protocol's `ErrorCode` for a `refused` one. */
-    readonly code: string | null,
-    reason: string
-  ) {
-    super(reason)
-    this.name = 'RequestFailed'
-  }
-}
-
-/** Follows one channel, across every connection the host has while it lasts. */
-export interface ChannelListener<C extends EventChannel> {
-  /**
-   * The channel's whole state, in place of everything given before: first, and
-   * again after a reconnect or a gap.
-   */
-  snapshot?(state: SnapshotOf<C>): void
-  event(event: EventOf<C>): void
-  /**
-   * A channel that carries no state missed events, in a gap or while the host
-   * was away: whatever is kept from them is asked for afresh.
-   */
-  missed?(): void
-  /** The host does not serve it. Nothing more comes, on this connection or a later one. */
-  refused?(reason: string): void
-}
 
 /** Reads one stream, across every connection the host has while it lasts. */
 export interface StreamListener {

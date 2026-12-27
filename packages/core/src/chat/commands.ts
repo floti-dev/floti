@@ -1,9 +1,11 @@
 import type {
+  BackendId,
   EffectiveView,
+  RequestChannels,
   SessionCommand,
   Welcome
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import type { HostRuntime, HostSession } from '../../runtime/types'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { ChatHost } from './host'
 
 /** A command or a skill the session has. */
 export type Command = Readonly<SessionCommand>
@@ -44,11 +46,24 @@ export function commandsOf({ commands, skills }: Pick<EffectiveView, 'commands' 
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** The host that is asked, on the connection there is: an older one says it in the last two alone. */
+export interface CommandsHost {
+  readonly state: ChatHost['state']
+  request<C extends 'session:commands' | 'session:list' | 'config:effective'>(
+    channel: C,
+    payload: RequestChannels[C]['request']
+  ): Promise<RequestChannels[C]['response']>
+}
+
+/** The session whose commands are asked for. */
+export interface CommandsOf {
+  readonly id: number
+  readonly folder: string
+  readonly backend: BackendId
+}
+
 /** What the session takes, the best first, as its host says. */
-export function readCommands(
-  host: Pick<HostRuntime, 'request' | 'state'>,
-  session: Pick<HostSession, 'id' | 'folder' | 'backend'>
-): Promise<readonly Command[]> {
+export function readCommands(host: CommandsHost, session: CommandsOf): Promise<readonly Command[]> {
   const state = host.state.get()
   return state.state === 'online' && !hostListsCommands(state.welcome)
     ? readFiles(host, session)
@@ -56,10 +71,7 @@ export function readCommands(
 }
 
 /** What a host before 4.21 says the session was given: by its profile, or else by its folder. */
-async function readFiles(
-  host: Pick<HostRuntime, 'request'>,
-  { id, folder, backend }: Pick<HostSession, 'id' | 'folder' | 'backend'>
-): Promise<readonly Command[]> {
+async function readFiles(host: CommandsHost, { id, folder, backend }: CommandsOf): Promise<readonly Command[]> {
   const ask = (profileId: number | null) =>
     host.request('config:effective', { profileId, cwd: profileId === null ? folder : null, overlays: [], backend })
   const records = await host.request('session:list', null)

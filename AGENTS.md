@@ -133,11 +133,12 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 
 ## Boundaries
 
-- `packages/core` never imports Electron (`no-electron-in-core` in
-  `eslint.config.js`). If core needs something from the host, the host passes
+- `packages/core` never imports Electron or React Native (`no-electron-in-core`
+  in `eslint.config.js`). If core needs something from the host, the host passes
   it in.
-- A value import into the browser bundle comes from `@floti/core/types`, never
-  the package root. This fails at rollup, not at typecheck.
+- A value import into the browser bundle comes from `@floti/core/types`, or
+  `@floti/core/chat` for a session's chat, never the package root. This
+  fails at rollup, not at typecheck.
 - Every channel a Floti page uses is declared in `shared/ipc.ts`. The preload
   exposes three generic functions on `window.desktop`; a feature adds a
   channel, not a bridge method. `term:*` (the spike page's single pty) and

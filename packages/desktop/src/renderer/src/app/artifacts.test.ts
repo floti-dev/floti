@@ -34,5 +34,5 @@ it('finds a session’s conversation in its host’s history, and says why a tur
   expect(await conversationOf(bridge, 7)).toMatchObject({ sessionId: 'b' })
   expect(await conversationOf(bridge, 8)).toBeNull()
   expect(await giveTurn(bridge, 7, 'Sort by day.')).toBe('This host does not know that session.')
-  expect(asked.at(-1)).toEqual(['session:enqueue', { id: 7, text: 'Sort by day.' }])
+  expect(asked.at(-1)).toEqual(['session:enqueue', { hostSessionId: 7, text: 'Sort by day.' }])
 })

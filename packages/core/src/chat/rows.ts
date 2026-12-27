@@ -2,7 +2,7 @@ import type {
   ConversationBlock,
   PromptAnswer,
   SessionPrompt
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
 /** The version of an artifact that a call published. */
 export interface Published {

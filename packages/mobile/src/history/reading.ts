@@ -3,7 +3,7 @@ import type {
   ConversationSnapshot
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { type HostRuntime, type HostState, RequestFailed } from '../runtime/types'
-import type { Conversation } from '../session/chat/conversation'
+import type { Conversation } from '../../../core/src/chat/conversation'
 import type { PastSession } from './past'
 
 type ReadingHost = Pick<HostRuntime, 'state' | 'request' | 'subscribe'>

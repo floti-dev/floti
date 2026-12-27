@@ -12,9 +12,9 @@ import { StateDot } from '../../components/Marks'
 import { Text } from '../../components/Text'
 import { control, makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
 import { headingOf } from '../prompt'
-import type { PromptState } from './answering'
+import type { PromptState } from '../../../../core/src/chat/answering'
 import { Counts, Diff, Files } from './DiffView'
-import { pathOf, totalOf, within } from './diff'
+import { pathOf, totalOf, within } from '../../../../core/src/chat/diff'
 import { FolderContext } from './folder'
 
 const ENTERING = FadeInDown.duration(motion.quick)

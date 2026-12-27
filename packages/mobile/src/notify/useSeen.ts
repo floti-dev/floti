@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { notifying } from '../native/notifying'
 import type { HostId } from '../runtime/types'
-import type { Outbox } from '../session/chat/outbox'
+import type { Outbox } from '../../../core/src/chat/outbox'
 
 /**
  * Once the page of a session is on the screen of a phone someone looks at, takes down its notification, and puts

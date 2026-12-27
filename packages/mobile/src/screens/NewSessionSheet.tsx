@@ -16,7 +16,7 @@ import { whyAway, whyNotStarted } from '../launch/reasons'
 import { type NewSession, useNewSession } from '../launch/useNewSession'
 import type { PageProps } from '../navigation/types'
 import type { PermissionMode } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { outboxOf } from '../session/chat/outbox'
+import { outboxOf } from '../session/chat/outboxes'
 import { makeStyles, space } from '../theme'
 
 type Picking = 'host' | 'folder' | 'role' | 'profile' | 'program' | 'model' | 'effort' | 'mode' | 'shell'

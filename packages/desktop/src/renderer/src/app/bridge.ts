@@ -1,7 +1,8 @@
+import type { ChannelListener } from '@floti/core/chat'
 import { LOCAL_HOST_KEY, LOCAL_HOST_LABEL, type AppSettings } from '@floti/core/types'
 import type { TerminalChannel, TerminalGrid } from '../../../shared/host/streams'
 import { createOpenTerminals, type OpenTerminals } from './host/openTerminals'
-import type { DesktopBridge } from '../../../shared/ipc'
+import type { DesktopBridge, FollowedChannel } from '../../../shared/ipc'
 import { createDesktopTools, type DesktopTools } from './host/desktopTools'
 import { createDevices, type Devices } from './host/devices'
 import { createPhones, type Phones } from './host/phones'
@@ -193,6 +194,17 @@ export const hostSessionPeek = (
   id: number,
   handlers: Parameters<HostBridge['sessions']['peek']>[1]
 ): (() => void) => hostBridges.hostBridge(host).sessions.peek(id, handlers)
+
+/**
+ * Follows one of a host's sessions, on every connection to that host while it
+ * lasts (`follow` in `host/chats.ts`); its answer ends it.
+ */
+export const hostSessionFollow = <C extends FollowedChannel>(
+  host: string,
+  channel: C,
+  hostSessionId: number,
+  listener: ChannelListener<C>
+): { unsubscribe(): void } => hostBridges.hostBridge(host).chats.follow(channel, hostSessionId, listener)
 
 /** What an ended command of one host last printed (`lastLines` in `host/sessions.ts`). */
 export const hostSessionLastLines = (host: string, id: number): Promise<readonly string[]> =>
