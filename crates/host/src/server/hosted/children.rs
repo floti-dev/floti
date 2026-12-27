@@ -1357,7 +1357,8 @@ impl Hosted {
     /// clients' listing so every device's tree loses it. Answers how many
     /// were kept.
     pub(crate) fn unkeep(&self, ids: &[SessionId]) -> usize {
-        match records::clear_kept(&self.ledger.store(), ids) {
+        let cleared = records::clear_kept(&self.ledger.store(), ids);
+        match cleared {
             Ok(0) => 0,
             Ok(cleared) => {
                 self.kept_moved();

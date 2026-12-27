@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use floti_host::agent::shipped_skills::ARTIFACTS;
 use floti_host::agent_definitions::{AgentDefinition, DefinitionSource, FixedDefinitions};
 use floti_host::platform::links::is_link;
 use floti_host::platform::process_tree::Native as NativeTree;
@@ -381,7 +382,9 @@ async fn each_agents_own_parts_reach_that_agent_alone_and_every_other_launch_nam
                 assert_eq!(resolved(&overlay.join(part)), resolved(&own_of(target)));
             }
         } else {
-            assert!(given.skills.is_empty(), "{given:?}");
+            // Floti's own comes to every launch, and no other.
+            let named: Vec<&str> = given.skills.keys().map(String::as_str).collect();
+            assert_eq!(named, [ARTIFACTS], "{given:?}");
         }
         // Nothing was written into the workspace.
         assert_eq!(tree_state(&workspace), before, "{backend}");

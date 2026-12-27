@@ -19,8 +19,8 @@ pub mod command_use;
 pub mod index;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Deref;
 use std::path::Path;
-use std::sync::MutexGuard;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{ArchiveRole, ArchiveStats, HistorySummary};
@@ -105,9 +105,9 @@ impl<'b> Launched<'b> {
     }
 
     /// The folder Floti first launched conversation `id` in, if it did.
-    fn folder<'s>(
+    fn folder<S: Deref<Target = Store>>(
         &mut self,
-        lock: &impl Fn() -> MutexGuard<'s, Store>,
+        lock: &impl Fn() -> S,
         id: &str,
     ) -> Result<Option<String>> {
         if self.folders.is_none() {
@@ -137,8 +137,8 @@ fn unplaced(conn: &Connection, backend: &BackendId) -> Result<BTreeSet<String>> 
 /// One pass over each backend's history in `sources`, each on its own: a
 /// pass that fails is logged, and the passes after it still run. Answers
 /// the first error a pass gave or a backend's history named, if any.
-pub fn index_every<'s>(
-    lock: impl Fn() -> MutexGuard<'s, Store>,
+pub fn index_every<S: Deref<Target = Store>>(
+    lock: impl Fn() -> S,
     sources: &[(&dyn HistorySource, &BackendId)],
     keep_going: &dyn Fn() -> bool,
 ) -> Option<String> {
@@ -179,8 +179,8 @@ pub fn index_every<'s>(
 /// pass writes nothing more and returns what is indexed, and the next pass
 /// carries on from there, because a transcript's cursor moves only with its
 /// messages.
-pub fn index_history<'s>(
-    lock: impl Fn() -> MutexGuard<'s, Store>,
+pub fn index_history<S: Deref<Target = Store>>(
+    lock: impl Fn() -> S,
     source: &dyn HistorySource,
     backend: &BackendId,
     keep_going: &dyn Fn() -> bool,
