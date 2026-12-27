@@ -53,6 +53,8 @@
 //!   or by a public link (`shares:state`, `shares:ask`).
 //! - [`artifacts`]: the pages agents made, kept with their versions
 //!   (`artifacts:*`).
+//! - [`panels`]: what is open beside each session and in each group, and the
+//!   groups (`panels:*`, `groups:*`).
 
 mod agent_browser;
 mod agent_desktop;
@@ -71,6 +73,7 @@ mod files;
 mod forwards;
 mod history;
 mod notices;
+mod panels;
 mod phones;
 mod plugins;
 mod profiles;
@@ -413,6 +416,7 @@ impl Features {
         let kept = artifacts::Artifacts::new(&context, &data)?;
         let artifacts = Arc::clone(kept.book());
         features.push(Box::new(kept));
+        features.push(Box::new(panels::Panels::new(&context)?));
         Ok(Self {
             features,
             events: context.events,

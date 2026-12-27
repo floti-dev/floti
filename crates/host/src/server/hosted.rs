@@ -2138,6 +2138,7 @@ impl Hosted {
                     // Remote Control parent comes back on it as well.
                     remote_control_name: row.remote_control_name.clone(),
                     parent: link.clone(),
+                    goes_on: Some(row.id),
                     ..SessionOrigin::default()
                 },
             },

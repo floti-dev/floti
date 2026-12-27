@@ -346,5 +346,25 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "statements": [
       "CREATE TABLE `arrangements` (\n\t`owner` text NOT NULL,\n\t`host` text NOT NULL,\n\t`layout` text NOT NULL,\n\t`updated_at` text NOT NULL,\n\tPRIMARY KEY(`host`, `owner`)\n);"
     ]
+  },
+  {
+    "tag": "0045_host_panels",
+    "statements": [
+      "CREATE TABLE `groups` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`name` text NOT NULL,\n\t`position` integer NOT NULL,\n\t`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL\n);",
+      "CREATE TABLE `panels` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`owner_kind` text NOT NULL,\n\t`owner` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`ref` text NOT NULL,\n\t`maker` text,\n\t`kept` integer DEFAULT false NOT NULL,\n\t`position` integer NOT NULL,\n\t`opened_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL\n);",
+      "CREATE UNIQUE INDEX `panels_shown_idx` ON `panels` (`owner_kind`,`owner`,`kind`,`ref`);",
+      "ALTER TABLE `sessions` ADD `thread` text;",
+      "CREATE INDEX `sessions_thread_idx` ON `sessions` (`thread`);",
+      "-- Every row a session's work went on in gets one lasting id: those joined by a\n-- conversation either was in, however many rows apart. A command has none.\nCREATE TABLE `__in_conversation` (`conversation` text NOT NULL, `session` integer NOT NULL, PRIMARY KEY(`conversation`, `session`)) WITHOUT ROWID;",
+      "INSERT INTO `__in_conversation`\nSELECT `claude_session_id`, `id` FROM `sessions` WHERE `claude_session_id` IS NOT NULL AND trim(coalesce(`command`, '')) = ''\nUNION\nSELECT `last_claude_session_id`, `id` FROM `sessions` WHERE `last_claude_session_id` IS NOT NULL AND trim(coalesce(`command`, '')) = '';",
+      "CREATE INDEX `__in_conversation_session` ON `__in_conversation` (`session`);",
+      "CREATE TABLE `__same_work` (`session` integer PRIMARY KEY NOT NULL, `first` integer NOT NULL);",
+      "INSERT INTO `__same_work`\nWITH RECURSIVE `reached`(`conversation`, `other`) AS (\n  SELECT DISTINCT `conversation`, `conversation` FROM `__in_conversation`\n  UNION\n  SELECT r.`conversation`, there.`conversation` FROM `reached` r\n    JOIN `__in_conversation` here ON here.`conversation` = r.`other`\n    JOIN `__in_conversation` there ON there.`session` = here.`session`\n), `began`(`conversation`, `first`) AS (\n  SELECT r.`conversation`, min(there.`session`) FROM `reached` r\n    JOIN `__in_conversation` there ON there.`conversation` = r.`other`\n    GROUP BY r.`conversation`\n)\nSELECT mine.`session`, min(b.`first`) FROM `__in_conversation` mine\n  JOIN `began` b ON b.`conversation` = mine.`conversation` GROUP BY mine.`session`;",
+      "UPDATE `sessions` SET `thread` = lower(hex(randomblob(8))) WHERE trim(coalesce(`command`, '')) = '';",
+      "UPDATE `sessions` SET `thread` = (\n  SELECT started.`thread` FROM `__same_work` w JOIN `sessions` started ON started.`id` = w.`first` WHERE w.`session` = `sessions`.`id`\n) WHERE `id` IN (SELECT `session` FROM `__same_work` WHERE `first` <> `session`);",
+      "-- Of those that run at once in it, the newest goes on with the id.\nUPDATE `sessions` SET `thread` = lower(hex(randomblob(8))) WHERE `status` = 'running' AND EXISTS (\n  SELECT 1 FROM `sessions` later WHERE later.`thread` = `sessions`.`thread` AND later.`status` = 'running' AND later.`id` > `sessions`.`id`\n);",
+      "DROP TABLE `__same_work`;",
+      "DROP TABLE `__in_conversation`;"
+    ]
   }
 ]

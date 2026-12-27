@@ -20,7 +20,7 @@ use floti_protocol::channels::common::{
 };
 use floti_protocol::channels::sessions::{HistorySession, Profile};
 use rusqlite::{OptionalExtension, Row, params};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::agent::transcript::session_title_from;
 use crate::agent_tools::KeptGrant;
@@ -44,7 +44,8 @@ const RECORD_COLUMNS: &str = "id, name, label, cwd, branch, project_path, profil
      (SELECT coalesce(nullif(parent.label, ''), parent.name) FROM sessions AS parent \
       WHERE parent.id = sessions.parent_session_id), \
      agent, stopped, command, outlive, permission_mode, title, stopped_by, kept, launched_as, \
-     notify_level, (SELECT value FROM app_settings WHERE key = 'notifyDefault')";
+     notify_level, (SELECT value FROM app_settings WHERE key = 'notifyDefault'), \
+     thread";
 
 /// The backend a row ran on, from its `backend` column.
 ///
@@ -85,6 +86,8 @@ pub(crate) struct HostLedger {
     frozen: AtomicBool,
     next_seq: AtomicU64,
     exits: broadcast::Sender<ExitNotice>,
+    /// Marked whenever a session starts or ends.
+    changed: watch::Sender<()>,
     /// What each session last had on its screen, taken from it as it went
     /// ([`HostLedger::last_lines_of`]).
     last_lines: Mutex<KeptLines>,
@@ -169,6 +172,7 @@ impl HostLedger {
             frozen: AtomicBool::new(false),
             next_seq: AtomicU64::new(1),
             exits,
+            changed: watch::Sender::new(()),
             last_lines: Mutex::new(KeptLines::default()),
         }
     }
@@ -223,6 +227,11 @@ impl HostLedger {
         self.exits.subscribe()
     }
 
+    /// Marked whenever a session has started or ended.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
     /// The restore offer: what has been lost and not yet answered for.
     pub fn offer(&self) -> MutexGuard<'_, Option<Vec<LostRow>>> {
         self.offer.lock().unwrap_or_else(PoisonError::into_inner)
@@ -254,6 +263,11 @@ impl HostLedger {
     pub fn freeze(&self) {
         self.frozen.store(true, Ordering::SeqCst);
     }
+
+    /// Whether the rows are settled, as the host is stopping.
+    pub fn is_frozen(&self) -> bool {
+        self.frozen.load(Ordering::SeqCst)
+    }
 }
 
 impl SessionLedger for HostLedger {
@@ -263,7 +277,9 @@ impl SessionLedger for HostLedger {
                 "The Floti host is stopping, so it starts no more sessions.".to_owned(),
             ));
         }
-        self.store.as_ref().started(row)
+        let id = self.store.as_ref().started(row)?;
+        self.changed.send_replace(());
+        Ok(id)
     }
 
     fn finished(&self, id: SessionId, exit: &SessionExit) -> Result<()> {
@@ -315,6 +331,7 @@ impl HostLedger {
         let seq = self.next_seq.fetch_add(1, Ordering::SeqCst);
         // Nobody listening is not a failure.
         let _ = self.exits.send(ExitNotice { seq, session: id });
+        self.changed.send_replace(());
     }
 }
 
@@ -1114,7 +1131,7 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
             .and_then(|json| serde_json::from_str(&json).ok()),
         command,
         notify,
-        thread: None,
+        thread: row.get(28)?,
         last_report: None,
         outlive: row.get(20)?,
         permission_mode: row

@@ -3239,6 +3239,8 @@ async fn a_parent_resumes_its_ended_child_under_its_name_with_the_task_as_its_ne
         // as the next turn.
         assert!(resumed.run.resumed, "{:?}", resumed.run.argv);
         assert_eq!(resumed.record.conversation_id, ended.record.conversation_id);
+        assert!(ended.record.thread.is_some());
+        assert_eq!(resumed.record.thread, ended.record.thread);
         assert_eq!(
             value_of(&resumed.run.argv, reopen_flag(backend)),
             ended.record.conversation_id.as_deref(),
