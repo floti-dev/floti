@@ -190,7 +190,12 @@ function ToLatest({ rows, leftAt, onPress }: { rows: readonly Row[]; leftAt: str
 /** In place of a conversation there is none of, saying which of the reasons it is. */
 function Nothing({ phase, ended, status, onTerminal }: { phase: ChatProps['conversation']['phase']; ended: boolean; status: ChatProps['status']; onTerminal: () => void }): JSX.Element {
   const icon = <ConsoleIcon width={18} height={18} />
-  const doing = status === null ? undefined : <StatusLine status={status} />
+  // Under the way to the terminal, not beside it.
+  const doing = status !== null && (
+    <div className="flex basis-full justify-center">
+      <StatusLine status={status} />
+    </div>
+  )
   if (phase === 'loading') return <EmptyState name="chat-loading" icon={icon} title="Loading conversation…" />
   if (phase === 'none') return <EmptyState name="chat-none" icon={icon} title={ended ? 'Nothing was said' : 'Nothing said yet'} actions={doing} />
   return <EmptyState name="chat-unknown" icon={icon} title="Can’t show this conversation" action={{ label: 'Open terminal', onClick: onTerminal, secondary: true }} actions={doing} />
