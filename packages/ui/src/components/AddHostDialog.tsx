@@ -34,8 +34,7 @@ import {
   DialogProblem,
   dialogInput,
   dialogLabel,
-  primaryButton,
-  secondaryButton
+  primaryButton
 } from './DialogParts'
 import { installButtonLabel, installQuestion } from './HostsSettings'
 import { CheckIcon, RefreshIcon, ServerIcon } from './icons'
@@ -423,10 +422,9 @@ export function AddHostDialog({
     )
     footer = (
       <>
-        <GhostButton data-add-host-cancel onClick={cancel}>
+        <Button kind="quiet" data-add-host-cancel onClick={cancel}>
           Cancel
-        </GhostButton>
-        <span className="flex-1" />
+        </Button>
         <button type="button" data-add-host-connect onClick={start} className={primaryButton(true)}>
           Connect
         </button>
@@ -437,10 +435,9 @@ export function AddHostDialog({
     body = <CheckingScreen subject={subject} phase={screen.phase} />
     footer = (
       <>
-        <GhostButton data-add-host-cancel onClick={cancel}>
+        <Button kind="quiet" data-add-host-cancel onClick={cancel}>
           Cancel
-        </GhostButton>
-        <span className="flex-1" />
+        </Button>
         <button type="button" disabled className={primaryButton(false)}>
           Connect
         </button>
@@ -452,13 +449,13 @@ export function AddHostDialog({
     const { id, offer } = screen
     footer = (
       <>
-        <GhostButton data-add-host-cancel onClick={cancel}>
-          Cancel
+        <GhostButton data-add-host-back onClick={back}>
+          Back
         </GhostButton>
         <span className="flex-1" />
-        <button type="button" data-add-host-back onClick={back} className={secondaryButton}>
-          Back
-        </button>
+        <Button kind="quiet" data-add-host-cancel onClick={cancel}>
+          Cancel
+        </Button>
         <button
           type="button"
           data-add-host-install-confirm
@@ -498,13 +495,13 @@ export function AddHostDialog({
     const { retry } = screen
     footer = (
       <>
-        <GhostButton data-add-host-cancel onClick={cancel}>
-          Cancel
+        <GhostButton data-add-host-back onClick={back}>
+          Back
         </GhostButton>
         <span className="flex-1" />
-        <button type="button" data-add-host-back onClick={back} className={secondaryButton}>
-          Back
-        </button>
+        <Button kind="quiet" data-add-host-cancel onClick={cancel}>
+          Cancel
+        </Button>
         <button
           type="button"
           data-add-host-retry={retry.step}
