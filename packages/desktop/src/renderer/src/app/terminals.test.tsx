@@ -2,7 +2,8 @@ import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type SessionRecord } from '@floti/core/types'
 import { bridge, hostSessionLastLines, hostSessionTabs, remoteBridge, tellSessionGrid } from './bridge.testkit'
-import { FakeResizeObserver, layout, Terminal } from './terminal.testkit'
+import { FakeResizeObserver, layout, Terminal, WebglAddon } from './terminal.testkit'
+import { followTerminals } from '../terminal'
 import { TerminalPane } from './TerminalPane'
 import {
   disposeTerminal,
@@ -322,5 +323,40 @@ describe('a session terminal', () => {
     FakeResizeObserver.notifyAll()
 
     expect(resizes()).toEqual([])
+  })
+})
+
+describe('a terminal let go of while its panel stood in a window that has closed', () => {
+  it('lives in the window it is shown in next', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const away = frame.contentWindow as Window & typeof globalThis
+    const heard: Element[] = []
+    Object.assign(away, { ResizeObserver: class extends FakeResizeObserver {} })
+    vi.stubGlobal('ResizeObserver', class extends FakeResizeObserver {
+      override observe(target: Element): void {
+        heard.push(target)
+        super.observe(target)
+      }
+    })
+    const first = pane(800, 600)
+    const host = mountTerminal(1, first, { windowsBuild: null })
+    away.document.body.appendChild(first)
+    followTerminals()
+    const open = vi.spyOn(host.term, 'open').mockImplementation(() => undefined)
+    heard.length = 0
+
+    const drawer = WebglAddon.instances.at(-1)
+    host.element.remove()
+    frame.remove()
+    // As a browser says of it, and jsdom does not.
+    Object.defineProperty(away, 'closed', { value: true, configurable: true })
+    followTerminals()
+    expect(open).not.toHaveBeenCalled()
+
+    mountTerminal(1, pane(800, 600), { windowsBuild: null })
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(heard).toEqual([host.element])
+    // The GPU context went with the window, unsaid.
+    expect([drawer?.disposed, WebglAddon.instances.at(-1) === drawer, host.rendererKind]).toEqual([true, false, 'webgl'])
   })
 })

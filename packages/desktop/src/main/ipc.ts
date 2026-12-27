@@ -20,8 +20,9 @@ import {
 } from '@floti/core'
 import { remoteHostsProblem, type SshConfigHosts, type WalkthroughStep, type WslDistroList } from '@floti/core/types'
 import type { BrowserHost } from './browser'
-import type { MenuLayer } from './menuLayer'
+import type { MenuLayers } from './menuLayer'
 import type { PanelKeys } from './panelKeys'
+import type { PanelWindows } from './panelWindows'
 import type { BrowserMcpHost } from './browser-mcp'
 import type { FilesService } from './files'
 import { applyWindowTheme } from './chrome'
@@ -83,9 +84,9 @@ type SendHandlers = {
  * announcing it is listening. Each of them is "the answer to `state()` may
  * have moved", and nothing about which one it was changes what to paint.
  */
-export function pushTheme(ctx: Pick<IpcContext, 'services' | 'themes' | 'window' | 'plugins'>): void {
+export function pushTheme(ctx: Pick<IpcContext, 'services' | 'themes' | 'window' | 'plugins' | 'panelWindows'>): void {
   const state = ctx.themes.state(ctx.services.settings)
-  applyWindowTheme(ctx.window(), state.applied)
+  for (const window of [ctx.window(), ...ctx.panelWindows.all()]) applyWindowTheme(window, state.applied)
   emit(ctx.window(), 'theme:changed', state)
   // Plugin pages follow too: the same colours, and the corner and density
   // settings their controls are drawn with.
@@ -140,9 +141,11 @@ export interface IpcContext {
   /** Owns the browser pane's `WebContentsView`s; see `browser.ts`. */
   browsers: BrowserHost
   /** The browser's menu layer: the bar's menus drawn over a live page (`menuLayer.ts`). */
-  menuLayer: MenuLayer
+  menuLayer: MenuLayers
   /** The panels' key and the ones after it (`panelKeys.ts`). */
   panelKeys: PanelKeys
+  /** The windows that hold a panel each (`panelWindows.ts`). */
+  panelWindows: PanelWindows
   /**
    * Answers the browser calls the host relays for its sessions; see
    * `browser-mcp.ts`. Nothing on any channel reaches it, and nothing ever
@@ -356,7 +359,8 @@ export function registerIpc(ctx: IpcContext): void {
         typeof word === 'string' ? word : undefined
       )
     }),
-    'artifactView:capture': (part, event) => capturePart(windowOf(event.sender, null), part),
+    'artifactView:capture': ({ window, ...part }, event) =>
+      capturePart(window === undefined ? windowOf(event.sender, null) : ctx.panelWindows.find(window), part),
     'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
@@ -527,7 +531,8 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:availability': () => ctx.browsers.availability,
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
     'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
-    'panelKeys:record': () => ctx.panelKeys.record()
+    'panelKeys:record': () => ctx.panelKeys.record(),
+    'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place)
   }
 
   const sends: SendHandlers = {
@@ -557,7 +562,7 @@ export function registerIpc(ctx: IpcContext): void {
       ctx.menuLayer.request(payload)
     },
     'browser:layer-report': (payload, event) => {
-      if (ctx.menuLayer.isLayer(event.sender.id)) ctx.menuLayer.report(payload)
+      ctx.menuLayer.report(event.sender.id, payload)
     },
     'browser:stop': ({ id }) => {
       ctx.browsers.stop(id)
@@ -565,6 +570,8 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:focus': ({ id }) => ctx.browsers.focus(id),
     'panelKeys:leave': () => ctx.panelKeys.leave(),
     'panelKeys:usable': (isUsable) => ctx.panelKeys.usable(isUsable),
+    'panelWindow:show': ({ name }) => ctx.panelWindows.show(name),
+    'panelWindow:close': ({ name }) => ctx.panelWindows.close(name),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },

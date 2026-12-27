@@ -17,6 +17,8 @@ export interface BrowserSuggestionsLayerProps {
   onClosed: () => void
   /** Where the bar finds the open list, to say it lost the keyboard (`blurred`). */
   handleRef: RefObject<SuggestionsLayerHandle | null>
+  /** The window the bar is drawn in. */
+  view?: Window & typeof globalThis
 }
 
 /**
@@ -43,7 +45,8 @@ export function BrowserSuggestionsLayer({
   onPick,
   onHover,
   onClosed,
-  handleRef
+  handleRef,
+  view = window
 }: BrowserSuggestionsLayerProps): JSX.Element {
   const listRef = useRef<HTMLDivElement>(null)
   // What the layer's callbacks and the sends read, as of this render. First
@@ -102,16 +105,16 @@ export function BrowserSuggestionsLayer({
       handle.update(content(), rect)
     }
     send()
-    window.addEventListener('resize', send)
+    view.addEventListener('resize', send)
     window.addEventListener(PANES_MOVED_EVENT, send)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(send)
+    const observer = typeof view.ResizeObserver === 'undefined' ? null : new view.ResizeObserver(send)
     observer?.observe(node)
     return () => {
-      window.removeEventListener('resize', send)
+      view.removeEventListener('resize', send)
       window.removeEventListener(PANES_MOVED_EVENT, send)
       observer?.disconnect()
     }
-  }, [shown, handleRef])
+  }, [shown, handleRef, view])
 
   return (
     <div

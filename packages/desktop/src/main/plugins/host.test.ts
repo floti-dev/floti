@@ -39,6 +39,11 @@ describe('the page that frames plugins', () => {
     expect(host.framesPlugins(2)).toBe(false)
   })
 
+  it('is a panel’s window too', () => {
+    const own = createPluginHost({ window: () => fakeWindow, isPanelWindow: (id) => id === 5, theme: () => THEME, bridge: 'bridge', stylesheet: 'css', faces: {} })
+    expect([1, 5, 6].map((id) => own.framesPlugins(id))).toEqual([true, true, false])
+  })
+
   it('is not one once the window is gone', () => {
     const gone = createPluginHost({ window: () => null, theme: () => THEME, bridge: 'bridge', stylesheet: 'css', faces: { 'a.woff2': () => Buffer.from('face') } })
     expect(gone.framesPlugins(1)).toBe(false)
