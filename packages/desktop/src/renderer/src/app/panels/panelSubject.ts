@@ -29,9 +29,15 @@ export interface PanelFacts {
   pageOf: (page: number) => { title: string; url: string; icon: string | null; sharedWith: { name: string } | null } | undefined
   /** Whether a file has changes that are not saved. */
   isUnsaved: (ref: Extract<PanelRef, { kind: 'file' }>) => boolean
+  /** How a file stands against the last commit, in a few words, or null where there is nothing to say. */
+  changesOf: (ref: Extract<PanelRef, { kind: 'file' }>) => string | null
 }
 
 const nameOf = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
+
+/** The folder a file is in, from its project's on. Empty for one right in it, or not in it at all. */
+const folderIn = (root: string, path: string): string =>
+  !path.toLowerCase().startsWith(root.toLowerCase()) ? '' : path.slice(root.length).split(/[\\/]/).filter((part) => part !== '').slice(0, -1).join('/')
 
 /**
  * A panel as its header says it: its name, the session it belongs to and what
@@ -57,13 +63,22 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
         facts: [...(message === null ? [] : [message]), 'Terminal', project, ...there]
       }
     }
-    case 'file':
+    case 'file': {
+      const folder = folderIn(ref.root, ref.path)
+      const changes = facts.changesOf(ref)
       return {
         name: nameOf(ref.path),
         icon: { kind: 'file' },
         owner,
-        facts: [facts.projectOf(host, ref.root), ...there, ...(facts.isUnsaved(ref) ? ['Not saved'] : [])]
+        facts: [
+          ...(facts.isUnsaved(ref) ? ['Not saved'] : []),
+          facts.projectOf(host, ref.root),
+          ...(folder === '' ? [] : [folder]),
+          ...there,
+          ...(changes === null ? [] : [changes])
+        ]
       }
+    }
     case 'project': {
       const project = facts.projectAt(host, ref.path)
       if (project === undefined) return undefined
@@ -71,8 +86,6 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
     }
     case 'settings':
       return { name: 'Settings', icon: { kind: 'settings' }, owner, facts: [] }
-    case 'artifacts':
-      return { name: 'Artifacts', icon: { kind: 'artifact' }, owner, facts: [] }
     case 'artifact':
       return {
         name: facts.artifactOf(ref)?.title ?? 'Artifact',

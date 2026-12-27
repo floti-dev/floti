@@ -68,6 +68,7 @@ export const PICTURE: DrawnPicture = { width: 4, height: 3, url: 'data:image/png
 
 export const chatProps = (more: Partial<ChatProps> = {}): ChatProps => ({
   agent: { backend: 'claude-code', name: 'Claude Code' },
+  name: 'Clip editor',
   folder: '/work/cove',
   place: new ChatPlace(),
   conversation: talk([]),

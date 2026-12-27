@@ -49,6 +49,8 @@ export interface ChatActions {
 export interface ChatProps {
   /** The program that answers. */
   agent: { readonly backend: string; readonly name: string }
+  /** What the session is called: whom a message is for. */
+  name: string
   /** The session's folder, which its paths are said from. */
   folder: string | null
   /** Where the user is in the chat. Kept by whoever draws it, so it is there when the chat is drawn again. */

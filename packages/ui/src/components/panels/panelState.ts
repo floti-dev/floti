@@ -20,3 +20,14 @@ export function spokenState(state: PanelState): string | null {
 /** A panel's accessible name: what it shows, what tells it apart, its state where it has one, and that it is public. */
 export const panelName = ({ name, apart, state, isPublic }: Pick<PanelSubject, 'name' | 'apart' | 'state' | 'isPublic'>): string =>
   [name, apart, state === undefined ? undefined : stateWord(state), isPublic === true ? 'public' : undefined].filter((part) => part !== undefined).join(', ')
+
+/** What stands under a name: each thing once, and nothing the name says already. */
+export function saidOnce(name: string, parts: readonly string[]): string[] {
+  const said = new Set(['', name.trim().toLowerCase()])
+  return parts.filter((part) => {
+    const word = part.trim().toLowerCase()
+    if (said.has(word)) return false
+    said.add(word)
+    return true
+  })
+}

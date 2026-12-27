@@ -51,9 +51,7 @@ test('a file opens beside its session with the changed lines marked, and follows
 
   await expectPanels(window, ['alpha', 'app.ts'])
   const file = panel(window, 'app.ts')
-  // Named in full on the crumb's hover text; the panel beside a session is too
-  // narrow for the sentence, so the crumb shows its short form.
-  await expect(file.getByTitle('2 lines changed since the last commit')).toHaveText(/2 changed$/)
+  await expect(file.getByText('alpha · src · 2 changed')).toBeVisible()
   const view = file.getByRole('textbox', { name: 'Contents of src/app.ts' })
   await expect(view).toHaveValue(text(edited))
   await expect(file.getByText('packages')).toHaveCount(0)
@@ -69,7 +67,7 @@ test('a file opens beside its session with the changed lines marked, and follows
   edited.push('// line 121')
   writeFileSync(app, text(edited))
   await expect(view).toHaveValue(text(edited))
-  await expect(file.getByTitle('3 lines changed since the last commit')).toBeVisible()
+  await expect(file.getByText('alpha · src · 3 changed')).toBeVisible()
 })
 
 test('Ctrl+P opens a file by a few letters, and a file goes to VS Code, Explorer or the clipboard', async ({
@@ -104,7 +102,7 @@ test('Ctrl+P opens a file by a few letters, and a file goes to VS Code, Explorer
   await window.keyboard.press('Enter')
 
   const shown = panel(window, 'app.ts')
-  await expect(shown.getByTitle('No changes since the last commit')).toBeVisible()
+  await expect(shown.getByText('alpha · src', { exact: true })).toBeVisible()
 
   await choose(shown, 'Copy path')
   await expect.poll(() => runClipboard(desktop)).toBe(file)

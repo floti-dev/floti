@@ -276,7 +276,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
               <>
                 <span aria-hidden>·</span>
                 <span data-content-words={loaded.rendered.words}>
-                  {loaded.rendered.words.toLocaleString()} words
+                  {loaded.rendered.words.toLocaleString()} {loaded.rendered.words === 1 ? 'word' : 'words'}
                 </span>
               </>
             )}

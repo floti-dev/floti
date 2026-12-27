@@ -3,12 +3,13 @@ import type { PaneEdge } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
-import { CloseIcon, GripIcon, LayersIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
+import { CaretIcon, CloseIcon, GripIcon, LayersIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
 import { Menu, type MenuEntry } from '../Menu'
+import { Segmented } from '../Segmented'
 import { StateMark } from '../StateMark'
 import { PanelIconView } from './PanelIconView'
 import { besideRows, PanelMenu } from './PanelMenu'
-import { spokenState, stateWord } from './panelState'
+import { saidOnce, spokenState, stateWord } from './panelState'
 import { RenameField } from './RenameField'
 import type { BesideEntry, BesideKind, PanelSubject } from './types'
 import { usePanelDrag } from './usePanelDrag'
@@ -24,6 +25,17 @@ export interface PanelPopup {
 /** One of a panel's own actions: it does something, or opens a popup. */
 export type PanelAction = { id: string; label: string; icon: ReactNode } & ({ onPress: () => void } | { popup: (from: PanelPopup) => ReactNode })
 
+/** The ways a panel can show its one thing: a file as its preview, its source or an editor. */
+export interface PanelModes {
+  /** What is being chosen. */
+  label: string
+  options: readonly { id: string; name: string }[]
+  chosen: string
+  onChoose: (id: string) => void
+  /** Why one of them is not offered. */
+  title?: string | undefined
+}
+
 export interface PanelHeaderProps {
   subject: PanelSubject
   /** Its keyboard is here. */
@@ -32,6 +44,7 @@ export interface PanelHeaderProps {
   alone?: boolean | undefined
   /** The panel's own actions, before the ones every panel has. */
   actions?: readonly PanelAction[] | undefined
+  modes?: PanelModes | undefined
   /** What only this kind of panel does, behind its three dots, before what every panel does. */
   menu?: { entries: readonly MenuEntry[]; onSelect: (id: string) => void } | undefined
   /** Gives what it shows another name, or its own back for null. Absent, it cannot be renamed. */
@@ -54,10 +67,11 @@ export interface PanelHeaderProps {
   onDragging: (dragging: boolean) => void
 }
 
-type OpenMenu = 'own' | 'beside' | 'more' | 'all'
+type OpenMenu = 'own' | 'beside' | 'more' | 'all' | 'modes'
 
 const RENAME = 'panel:rename'
 const ACTION = 'panel:does:'
+const MODE = 'panel:shows:'
 
 const ARROWS: Partial<Record<string, PaneEdge>> = {
   ArrowLeft: 'left',
@@ -76,7 +90,7 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  */
 export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   const { subject, focused, alone = false, actions = [], onKeep, beside, onZoom, zoomed = false, onFloat, floating = false } = props
-  const { menu: own, onRename, onClose, onMove, carries, onDragging } = props
+  const { modes, menu: own, onRename, onClose, onMove, carries, onDragging } = props
   const { name, icon, state, owner, facts, isPublic = false } = subject
   const { drag, ghost } = usePanelDrag(subject, carries, onDragging)
   const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
@@ -85,6 +99,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   const besideRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const allRef = useRef<HTMLButtonElement>(null)
+  const modesRef = useRef<HTMLButtonElement>(null)
   const [popup, setPopup] = useState<{ of: string; at: DOMRect; anchorRef: RefObject<HTMLButtonElement | null> } | null>(null)
   const toggle = (of: OpenMenu, at: DOMRect): void => {
     setPopup(null)
@@ -92,7 +107,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   }
 
   const spoken = state === undefined ? null : spokenState(state)
-  const line = [spoken, owner, ...facts].filter((part) => part !== null).join(' · ')
+  const line = saidOnce(name, [spoken, owner, ...facts].filter((part) => part !== null)).join(' · ')
   const does = {
     keep: { label: 'Keep', run: onKeep, icon: <PinIcon width={14} height={14} /> },
     zoom: {
@@ -115,11 +130,22 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
     more.push({ kind: 'heading', id: 'beside', label: 'Open beside' }, ...besideRows(beside.entries))
   }
 
+  const modeRows: MenuEntry[] = (modes?.options ?? []).map((each) => ({
+    kind: 'item',
+    id: MODE + each.id,
+    label: each.name,
+    checked: each.id === modes?.chosen
+  }))
   const all: MenuEntry[] = [
+    ...modeRows,
+    ...(modeRows.length > 0 && actions.length > 0 ? [{ kind: 'separator', id: 'modes' } as const] : []),
     ...actions.map(({ id, label, icon }) => ({ kind: 'item', id: ACTION + id, label, icon }) as const),
     ...(more.length > 0 ? [{ kind: 'separator', id: 'actions' } as const] : []),
     ...more
   ]
+
+  /** What is in the narrowest panel's one menu and in no wider one's. */
+  const hasOwn = actions.length > 0 || modes !== undefined
 
   const act = (action: PanelAction, anchorRef: PanelPopup['anchorRef']): void => {
     if ('onPress' in action) action.onPress()
@@ -131,6 +157,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   const choose = (id: string): void => {
     const action = actions.find((each) => ACTION + each.id === id)
     if (action !== undefined) act(action, allRef)
+    else if (id.startsWith(MODE)) modes?.onChoose(id.slice(MODE.length))
     else if (id === RENAME) setIsRenaming(true)
     else if (id === 'keep' || id === 'zoom' || id === 'float') does[id].run?.()
     else if (beside?.entries.some((entry) => entry.kind === id) === true) beside.onOpen(id as BesideKind)
@@ -198,6 +225,35 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             )}
           </div>
         </div>
+        {modes !== undefined && (
+          <>
+            <Segmented
+              size="sm"
+              label={modes.label}
+              title={modes.title}
+              options={modes.options}
+              chosen={modes.chosen}
+              onChoose={modes.onChoose}
+              className="mr-1 hidden @[480px]:flex"
+            />
+            <span className="hidden @[190px]:contents">
+              <Button
+                ref={modesRef}
+                kind="quiet"
+                size="sm"
+                aria-label={modes.label}
+                aria-haspopup="menu"
+                aria-expanded={menu?.of === 'modes'}
+                title={modes.title}
+                className="shrink-0 @[480px]:hidden"
+                onClick={(event) => toggle('modes', event.currentTarget.getBoundingClientRect())}
+              >
+                {modes.options.find(({ id }) => id === modes.chosen)?.name}
+                <CaretIcon width={10} height={10} className="rotate-90" />
+              </Button>
+            </span>
+          </>
+        )}
         {actions.length > 0 && (
           <span className="hidden @[190px]:contents">
             {actions.map((action) => (
@@ -247,7 +303,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
           )}
         </span>
         {more.length > 0 && (
-          <span className={cn('@[380px]:hidden', actions.length > 0 ? 'hidden @[190px]:contents' : 'contents')}>
+          <span className={cn('@[380px]:hidden', hasOwn ? 'hidden @[190px]:contents' : 'contents')}>
             <IconButton
               ref={moreRef}
               label="More"
@@ -260,7 +316,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             </IconButton>
           </span>
         )}
-        {actions.length > 0 && (
+        {hasOwn && (
           <span className="contents @[190px]:hidden">
             <IconButton
               ref={allRef}
@@ -280,6 +336,9 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
       </div>
       {menu?.of === 'beside' && beside !== undefined && (
         <PanelMenu entries={beside.entries} at={{ below: menu.at }} anchorRef={besideRef} onOpen={beside.onOpen} onDismiss={() => setMenu(null)} />
+      )}
+      {menu?.of === 'modes' && modes !== undefined && (
+        <Menu label={modes.label} at={{ below: menu.at }} anchorRef={modesRef} entries={modeRows} onSelect={choose} onDismiss={() => setMenu(null)} />
       )}
       {(menu?.of === 'more' || menu?.of === 'own' || menu?.of === 'all') && (
         <Menu

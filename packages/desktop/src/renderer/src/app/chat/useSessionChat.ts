@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { hostTakesPictures, offersStop, readCommands, stateOf, type Command, type Published, type Store } from '@floti/core/chat'
-import { LOCAL_HOST_KEY, stoppedText, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
+import { LOCAL_HOST_KEY, sessionLabel, stoppedText, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
 import type { ChatActions, ChatProps } from '@floti/ui'
 import { desktop, hostChats } from '../bridge'
 import { SessionChats, type SessionChat } from './sessionChat'
@@ -99,6 +99,7 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
 
   return {
     agent,
+    name: sessionLabel(session),
     folder,
     place: chat.place,
     conversation: useStore(chat.conversation.view),

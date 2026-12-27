@@ -58,7 +58,7 @@ export {
   type EditorStatus
 } from './components/CodeEditor'
 export { FilesEmpty, FilesRootPicker, FilesStatusNote, FilesTree, type FilesTreeProps } from './components/FilesTree'
-export { FileCrumb, FileView, type FileViewProps } from './components/FileView'
+export { FileView, type FileViewProps } from './components/FileView'
 export {
   QuickOpenDialog,
   type QuickOpenAt,
@@ -256,7 +256,8 @@ export {
   type PluginPageTab,
   type PluginPagesProps
 } from './components/PluginPages'
-export { TitleBar } from './components/TitleBar'
+export { TitleBar, type TitleBarProps } from './components/TitleBar'
+export { SettingsFrame, type SettingsFrameProps } from './components/SettingsFrame'
 export {
   RestorePane,
   RestoreUnreadPane,
