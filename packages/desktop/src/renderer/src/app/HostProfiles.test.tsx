@@ -57,7 +57,7 @@ describe('HostProfiles', () => {
       />
     )
     expect(screen.getByRole('region', { name: 'Profiles on build-box' })).toBeTruthy()
-    const row = await screen.findByTitle('infra — /home/you/work/infra')
+    const row = await screen.findByTitle('infra, /home/you/work/infra')
     await userEvent.click(row)
     await waitFor(() => expect(onLaunched).toHaveBeenCalledWith(STARTED))
     expect(remoteBridge('h1').invoked('profile:launch')).toEqual([expect.objectContaining({ profileId: 5 })])
@@ -118,13 +118,13 @@ describe('HostProfiles', () => {
     await userEvent.keyboard('{Escape}')
     expect(question()).toBeNull()
     expect(box.invoked('profile:delete')).toEqual([])
-    expect(screen.getByTitle('infra — /home/you/work/infra')).toBeTruthy()
+    expect(screen.getByTitle('infra, /home/you/work/infra')).toBeTruthy()
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete infra' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete profile' }))
     expect(question()).toBeNull()
     expect(box.invoked('profile:delete')).toEqual([{ id: 5 }])
-    await waitFor(() => expect(screen.queryByTitle('infra — /home/you/work/infra')).toBeNull())
+    await waitFor(() => expect(screen.queryByTitle('infra, /home/you/work/infra')).toBeNull())
     // Nothing of it went to main: no native box, no dialog channel.
     expect(bridge.invocations).toEqual([])
   })
