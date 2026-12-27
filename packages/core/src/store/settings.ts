@@ -34,6 +34,8 @@ import {
   REMOTE_HOST_ID_MAX,
   remoteHostsProblem,
   storedRemoteHosts,
+  SESSION_VIEWS,
+  SESSION_VIEWS_MAX,
   TERMINAL_CURSOR_STYLES,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
@@ -745,6 +747,24 @@ export const SETTING_VALIDATORS: SettingValidators = {
       if (since === null || timestampProblem(since) !== null) {
         return `expected an ISO timestamp for ${host}, got ${describe(since)}`
       }
+    }
+    return null
+  },
+
+  newSessionView: oneOf(SESSION_VIEWS),
+
+  sessionViews: (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return `expected an object of sessions to views, got ${describe(value)}`
+    }
+    const entries = Object.entries(value as Record<string, unknown>)
+    if (entries.length > SESSION_VIEWS_MAX) {
+      return `expected at most ${String(SESSION_VIEWS_MAX)} sessions, got ${String(entries.length)}`
+    }
+    for (const [session, view] of entries) {
+      if (!/^.+\/\d+$/.test(session)) return `expected a session, got ${JSON.stringify(session)}`
+      const problem = oneOf(SESSION_VIEWS)(view)
+      if (problem !== null) return problem
     }
     return null
   },

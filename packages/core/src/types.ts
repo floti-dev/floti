@@ -393,9 +393,8 @@ export interface SessionRecord {
   /**
    * Whether the host ended it - its parent stopped it, a person ended it, or
    * the host went down with it - as against its agent exiting by itself. Only
-   * a session that has ended carries it, and absent reads as false: the end of
-   * a child reads "Stopped" when it is set and "Done" when it is not
-   * (`endedHeaderText`).
+   * a session that has ended carries it, and absent reads as false: a session
+   * that was stopped has no exit code to show (`stoppedText`).
    */
   stopped?: boolean
   /**
@@ -2252,6 +2251,28 @@ export interface AppSettings {
    * each device has seen what it has seen. Bounded by `NOTICES_SEEN_HOSTS_MAX`.
    */
   noticesSeen: Readonly<Record<string, string>>
+  /** Which view a new session opens in. */
+  newSessionView: SessionView
+  /**
+   * The view the user last chose for a session, by `sessionViewKey`, oldest
+   * first. State, and not in the settings pane. Bounded by
+   * `SESSION_VIEWS_MAX`.
+   */
+  sessionViews: Readonly<Record<string, SessionView>>
+}
+
+/** A session's two views: its agent's own terminal, and its conversation as a chat. */
+export const SESSION_VIEWS = ['terminal', 'chat'] as const
+export type SessionView = (typeof SESSION_VIEWS)[number]
+export const SESSION_VIEWS_MAX = 200
+
+/** What a session is kept under in `sessionViews`: its host's key and its row there. */
+export const sessionViewKey = (host: string, session: number): string => `${host}/${String(session)}`
+
+/** `views` with the one chosen for a session, without the oldest past the most kept. */
+export function withSessionView(views: AppSettings['sessionViews'], key: string, view: SessionView): AppSettings['sessionViews'] {
+  const others = Object.entries(views).filter(([each]) => each !== key)
+  return Object.fromEntries([...others, [key, view] as const].slice(-SESSION_VIEWS_MAX))
 }
 
 /** A step of the guided first run: 1 Welcome to 5 Around the window. */
@@ -2473,7 +2494,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hosts: [],
   profilesCopiedToHostAt: null,
   pluginsCopiedToHostAt: null,
-  noticesSeen: {}
+  noticesSeen: {},
+  newSessionView: 'terminal',
+  sessionViews: {}
 }
 
 // ---------------------------------------------------------------------------

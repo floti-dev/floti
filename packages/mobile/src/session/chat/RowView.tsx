@@ -9,10 +9,9 @@ import { picturesOf } from '../../pictures/of'
 import { Thumbs } from '../../pictures/Thumbs'
 import { clockTime } from '../../hosts/home'
 import { control, makeStyles, motion, radius, space } from '../../theme'
-import type { GlyphName } from '../Glyph'
 import { answeredWhat } from '../prompt'
 import { AuthorContext } from './author'
-import { clip, type Limit } from '../../../../core/src/chat/clip'
+import { CALLS, clip, OUTPUT, SAID, THOUGHT } from '../../../../core/src/chat/clip'
 import type { Conversation } from '../../../../core/src/chat/conversation'
 import { Counts, Files } from './DiffView'
 import { countsSpoken, pathOf, totalOf, verbOf } from '../../../../core/src/chat/diff'
@@ -22,7 +21,7 @@ import { MarkdownView } from './MarkdownView'
 import { parse, take } from '../../../../core/src/chat/markdown'
 import { More } from './More'
 import type { Answered, Row, ToolBlock } from '../../../../core/src/chat/rows'
-import { isPath } from '../../../../core/src/chat/summary'
+import { glyphOf, isPath } from '../../../../core/src/chat/summary'
 import { TodoCard } from './TodoCard'
 
 const RISE = FadeInDown.duration(motion.quick)
@@ -112,13 +111,6 @@ function textOf({ id, kind, text }: Extract<Row, { kind: 'text' }>['block'], con
       return <Thinking id={id} text={text} />
   }
 }
-
-/** The most of each shown before the rest is asked for. */
-const SAID: Limit = { lines: 24, characters: 1_600 }
-const THOUGHT: Limit = { lines: 40, characters: 3_000 }
-const OUTPUT: Limit = { lines: 40, characters: 4_000 }
-/** The most calls of a run shown before earlier ones are asked for, and how many come each time. */
-const CALLS = 30
 
 /** Around what the user says, at the right. */
 export function Bubble({ children }: { children: ReactNode }) {
@@ -395,19 +387,6 @@ function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
       )}
     </View>
   )
-}
-
-/** What the usual tools of the agents do. Any other is a tool. */
-const GLYPHS: readonly (readonly [RegExp, GlyphName])[] = [
-  [/bash|shell|terminal|command|exec/i, 'terminal'],
-  [/edit|write|patch|replace/i, 'pencil'],
-  [/grep|glob|search|find|list/i, 'search'],
-  [/read|view|open|fetch/i, 'file'],
-  [/task|agent/i, 'agent']
-]
-
-function glyphOf(tool: string): GlyphName {
-  return GLYPHS.find(([names]) => names.test(tool))?.[1] ?? 'tool'
 }
 
 /** The line of what the user says, which its bubble fits closer than an answer's. */

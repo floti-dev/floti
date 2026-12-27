@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Workspace } from "@floti/core";
+import type { Published } from "@floti/core/chat";
 import {
   browserSearchName,
   DEFAULT_SETTINGS,
@@ -81,7 +82,6 @@ import {
   keepPanel,
   marksOf,
   refreshPanels,
-  reportNote,
   resizePanels,
   sessionFamilies,
   sessionInFocus,
@@ -99,6 +99,7 @@ import {
   HostSwitch,
   NewAgentButton,
   UndoToast,
+  LineToast,
   cn,
   CodeIcon,
   CommandPalette,
@@ -130,9 +131,7 @@ import {
   FilesTree,
   FileView,
   FolderIcon,
-  CloseIcon,
   FolderPlusIcon,
-  IconButton,
   GearIcon,
   GlobeIcon,
   WorkspaceIcon,
@@ -209,7 +208,6 @@ import {
   type BesideEntry,
   type BesideKind,
   PageHeader,
-  ReportNote,
   SessionMenu,
   showInFileManager,
 } from "@floti/ui";
@@ -288,7 +286,7 @@ import {
 } from "./pterms";
 import { disposeTerminal, estimateGrid } from "./terminals";
 import { readable } from "./errors";
-import { TerminalPane, type HostLost } from "./TerminalPane";
+import type { HostLost } from "./TerminalPane";
 import { TerminalTabPane } from "./TerminalTabPane";
 import {
   findInFocusedTerminal,
@@ -409,7 +407,6 @@ import { changePages, openInStrip, pagesPanel, retitled } from "./pluginPanels";
 import { PanelArea, panelAfter, type PanelAreaProps } from "./panels/PanelArea";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
-import { SessionCapsules } from "./panels/SessionCapsules";
 import { requestOn, useHostAnswers } from "./panels/useAnswers";
 import {
   sidebarGroups,
@@ -418,6 +415,9 @@ import {
 } from "./sidebar/sessionRows";
 import { rootOfFile, type HostFacts } from "./groups/listed";
 import { useGroupLists, useGroups } from "./groups/useGroups";
+import { SessionPanel, ViewSwitch } from "./panels/SessionPanel";
+import { hasChat, useSessionViews } from "./panels/useSessionViews";
+import { sessionChats } from "./chat/useSessionChat";
 import { useFailedCommands } from "./panels/useFailedCommands";
 import { sessionSubject, type SessionNow } from "./panels/sessionSubject";
 import { useHeldFrames } from "./useHeldFrames";
@@ -1088,6 +1088,8 @@ export function App(): JSX.Element {
   );
 
   const { writeSettings } = launcher;
+  const sessionViews = useSessionViews(settings, writeSettings);
+  const { show: showSessionView, wentOn } = sessionViews;
   const locateShell = useCallback(() => {
     void desktop
       .invoke("path:chooseFile", { title: "Choose a shell" })
@@ -2553,6 +2555,7 @@ export function App(): JSX.Element {
       );
       keepStopped(left, restoreOffer.lostAt ?? null);
       setRestoreChosen(null);
+      wentOn(pairs, LOCAL_HOST_KEY);
       arrangements.replace(pairs, LOCAL_HOST_KEY);
       change((current) =>
         current.page?.kind === "restore" ? closePage(current) : current,
@@ -2566,6 +2569,7 @@ export function App(): JSX.Element {
       sessionState,
       sessions,
       arrangements,
+      wentOn,
       change,
       keepStopped,
     ],
@@ -2715,8 +2719,9 @@ export function App(): JSX.Element {
   const closeSession = useCallback(
     (id: number) => {
       void sessionState.close(id).then((closed) => {
-        if (closed)
-          change((current) => closeEverywhere(current, paneId(sessionRef(id))));
+        if (!closed) return;
+        sessionChats.close(LOCAL_HOST_KEY, id);
+        change((current) => closeEverywhere(current, paneId(sessionRef(id))));
       });
     },
     [sessionState, change],
@@ -2728,6 +2733,7 @@ export function App(): JSX.Element {
       const { closed } = await bridgeFor(host).invoke("session:close", { id });
       if (!closed) return false;
       disposeTerminal(id, host);
+      sessionChats.close(host, id);
       forgetThere(host, id);
       return true;
     },
@@ -2767,6 +2773,16 @@ export function App(): JSX.Element {
   );
   const artifactOf = (ref: ArtifactRef): KeptArtifact | undefined =>
     artifacts.get(hostOf(ref))?.find((each) => each.id === ref.artifact);
+  /** Opens a page a session's chat names beside it, at the version named. */
+  const openPublished = useCallback(
+    (host: string, session: number, { id, version }: Published) => {
+      const ref = artifactRef(host, id);
+      const newest = artifacts.get(host)?.find((each) => each.id === id);
+      pickVersion(paneId(ref), newest?.version === version ? null : version);
+      openPanelHere(ref, { host, maker: sessionRef(session, host) });
+    },
+    [artifacts, pickVersion, openPanelHere],
+  );
   /** Why a host cannot be read now, as a page says it, or null. */
   const awayFrom = (host: string): string | null => {
     const away = hostAway(host);
@@ -2801,7 +2817,10 @@ export function App(): JSX.Element {
                   ? sessionState.adopt(resumed)
                   : adoptThere(host, resumed),
               isHeld: isHeld(held, tab),
-              replace: arrangements.replace,
+              replace: (pairs, on) => {
+                wentOn(pairs, on);
+                arrangements.replace(pairs, on);
+              },
               show: showSessionHere,
               close: (id) =>
                 local ? sessionState.close(id) : endRemoteSession(host, id),
@@ -2817,6 +2836,7 @@ export function App(): JSX.Element {
       sessionState,
       adoptThere,
       arrangements,
+      wentOn,
       showSessionHere,
       endRemoteSession,
       setResumeWarning,
@@ -4334,13 +4354,17 @@ export function App(): JSX.Element {
   };
 
   /** What a session is doing, for its panel and its capsule. */
+  const activityOf = (
+    host: string,
+    record: SessionRecord,
+  ): SessionActivityState | undefined =>
+    record.status !== "running"
+      ? undefined
+      : host === LOCAL_HOST_KEY
+        ? sessionActivity.get(record.id)
+        : hostWork.byHost.get(host)?.activity.get(record.id);
   const nowOf = (host: string, record: SessionRecord): SessionNow => {
-    const activity =
-      record.status !== "running"
-        ? undefined
-        : host === LOCAL_HOST_KEY
-          ? sessionActivity.get(record.id)
-          : hostWork.byHost.get(host)?.activity.get(record.id);
+    const activity = activityOf(host, record);
     return {
       state: sessionAt({ id: record.id, host })?.indicator ?? "running",
       since:
@@ -5189,6 +5213,10 @@ export function App(): JSX.Element {
         onDefaultBackendChange={(defaultBackend) =>
           writeHostSettings({ defaultBackend })
         }
+        newSessionView={(settings ?? DEFAULT_SETTINGS).newSessionView}
+        onNewSessionViewChange={(newSessionView) =>
+          writeSettings({ newSessionView })
+        }
         notifyDefault={kept.notifyDefault}
         onNotifyDefaultChange={(notifyDefault) =>
           writeHostSettings({ notifyDefault })
@@ -5671,65 +5699,55 @@ change(closePage)
     const host = hostOf(ref);
     const record = sessionAt(ref)?.record;
     if (record === undefined) return null;
-    const family = familiesById.get(paneId(ref));
-    const note = reportNote(record);
     const isLocal = host === LOCAL_HOST_KEY;
     return (
-      <div className="absolute inset-0 flex flex-col">
-        {/* A later report is another note, which starts folded. */}
-        {note !== null && (
-          <ReportNote key={note.at} label={note.label} text={note.text} />
-        )}
-        <div className="relative min-h-0 flex-1">
-          <TerminalPane
-            // A host that dropped keeps the last screen, dimmed with input off
-            // under a banner; the session is still running there, and the
-            // terminal reattaches once it is back.
-            session={record}
-            host={host}
-            active={focused}
-            windowsBuild={info?.windowsBuild ?? null}
-            onClose={(id) => closing.close(paneId(sessionRef(id, host)))}
-            {...resumeOf(host, record)}
-            {...(isLocal
-              ? { hostGone: hostLink.lost !== null }
-              : { hostLost: hostAway(host) ?? undefined })}
-            {...(isLocal && record.status === "lost"
-              ? {
-                  lost: {
-                    hostName: LOCAL_HOST_NAME,
-                    restoreReady:
-                      hostLink.lost === null &&
-                      (restoreOffer?.sessions.some(
-                        (each) =>
-                          each.id === record.id && each.blocked === null,
-                      ) ??
-                        false),
-                    onRestore: () => restoreSession(record.id),
-                  },
-                }
-              : {})}
-          />
-        </div>
-        {family !== undefined && family.children.length > 0 && (
-          <SessionCapsules
-            host={host}
-            family={family}
-            nowOf={(child) => nowOf(host, child)}
-            isOpen={(child) =>
-              hasPanel(onShow, paneId(sessionRef(child, host)))
-            }
-            main={focused}
-            now={now}
-            onOpen={(child) => {
-              const opened = sessionRef(child, host);
-              if (sessionAt(opened)?.record.status !== "running")
-                failedCommands.look(opened);
-              arrangements.showBeside(opened, ref);
-            }}
-          />
-        )}
-      </div>
+      <SessionPanel
+        key={paneId(ref)}
+        host={host}
+        session={record}
+        focused={focused}
+        view={sessionViews.viewOf(host, record)}
+        terminal={{
+          // A host that dropped keeps the last screen, dimmed with input off
+          // under a banner; the session is still running there, and the
+          // terminal reattaches once it is back.
+          windowsBuild: info?.windowsBuild ?? null,
+          onClose: (id) => closing.close(paneId(sessionRef(id, host))),
+          ...resumeOf(host, record),
+          ...(isLocal
+            ? { hostGone: hostLink.lost !== null }
+            : { hostLost: hostAway(host) ?? undefined }),
+          ...(isLocal && record.status === "lost"
+            ? {
+                lost: {
+                  hostName: LOCAL_HOST_NAME,
+                  restoreReady:
+                    hostLink.lost === null &&
+                    (restoreOffer?.sessions.some(
+                      (each) => each.id === record.id && each.blocked === null,
+                    ) ??
+                      false),
+                  onRestore: () => restoreSession(record.id),
+                },
+              }
+            : {}),
+        }}
+        activity={activityOf(host, record) ?? null}
+        artifacts={artifacts.get(host)}
+        family={familiesById.get(paneId(ref))}
+        nowOf={(session) => nowOf(host, session)}
+        isOpen={(child) => hasPanel(onShow, paneId(sessionRef(child, host)))}
+        now={now}
+        onOpenChild={(child) => {
+          const opened = sessionRef(child, host);
+          if (sessionAt(opened)?.record.status !== "running")
+            failedCommands.look(opened);
+          arrangements.showBeside(opened, ref);
+        }}
+        onView={showSessionView}
+        onOpenArtifact={openPublished}
+        onTrouble={setMenuError}
+      />
     );
   };
 
@@ -5742,9 +5760,16 @@ change(closePage)
     switch (ref.kind) {
       case "session": {
         const of = { id: ref.id, host };
+        const record = sessionAt(ref)?.record;
         return {
           subject,
           body: renderSession(ref, focused),
+          actions: record !== undefined && hasChat(record) && (
+            <ViewSwitch
+              view={sessionViews.viewOf(host, record)}
+              onView={(view) => showSessionView(host, ref.id, view)}
+            />
+          ),
           menu: {
             entries: sessionTabMenu(
               sessionOfRef(of),
@@ -7055,22 +7080,11 @@ change(closePage)
             panel's own problem line instead. */}
         {toast !== null && (
           <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex justify-center p-3">
-            <div
-              role="status"
-              className={cn(
-                "pointer-events-auto flex max-w-2xl items-start gap-3 popup py-2.5 pr-2.5 pl-3.5 text-secondary",
-                toast.failed ? "text-danger" : "text-fg",
-              )}
-            >
-              <span className="min-w-0 py-px">{toast.text}</span>
-              <IconButton
-                size="xs"
-                label="Dismiss"
-                onClick={toast.dismiss}
-              >
-                <CloseIcon width={12} height={12} />
-              </IconButton>
-            </div>
+            <LineToast
+              text={toast.text}
+              failed={toast.failed}
+              onDismiss={toast.dismiss}
+            />
           </div>
         )}
 

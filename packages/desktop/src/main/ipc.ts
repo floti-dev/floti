@@ -436,7 +436,7 @@ export function registerIpc(ctx: IpcContext): void {
       return { path: result.canceled ? null : (result.filePaths[0] ?? null) }
     },
 
-    'path:chooseFile': async ({ title }, event) => {
+    'path:chooseFile': async ({ title, any = false }, event) => {
       const heading = title ?? 'Choose a program'
       if (ctx.chooseFile) return { path: ctx.chooseFile(heading) }
       const win = windowOf(event.sender, ctx.window())
@@ -444,7 +444,7 @@ export function registerIpc(ctx: IpcContext): void {
         title: heading,
         properties: ['openFile'],
         filters:
-          process.platform === 'win32'
+          process.platform === 'win32' && !any
             ? [
                 { name: 'Programs', extensions: ['exe', 'cmd', 'bat'] },
                 { name: 'All files', extensions: ['*'] }

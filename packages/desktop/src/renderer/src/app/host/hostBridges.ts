@@ -59,8 +59,8 @@ export interface HostBridge {
     SessionsAdapters,
     'show' | 'release' | 'adopt' | 'onGrid' | 'lastLines' | 'terminals' | 'onTerminals'
   >
-  /** Follows one of this host's sessions for its chat. */
-  readonly chats: Pick<ChatsAdapter, 'follow'>
+  /** What the chats of this host's sessions follow and ask. */
+  readonly chats: Pick<ChatsAdapter, 'follow' | 'state' | 'ask'>
   /** The notices standing on this host, and what stood when the window's connection opened. */
   readonly notices: NoticesStore
   readonly workspace: WorkspaceAdapter
