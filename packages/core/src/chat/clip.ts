@@ -24,3 +24,14 @@ export function clip(text: string, { lines, characters }: Limit): Clip {
   const left = text.slice(end + 1).split('\n').length
   return { text: text.slice(0, end), more: `Show ${left} more ${left === 1 ? 'line' : 'lines'}` }
 }
+
+/** The most of each part of a chat shown before the rest is asked for. */
+export const SAID: Limit = { lines: 24, characters: 1_600 }
+export const THOUGHT: Limit = { lines: 40, characters: 3_000 }
+export const OUTPUT: Limit = { lines: 40, characters: 4_000 }
+/** Copy takes all of a code block. */
+export const CODE: Limit = { lines: 60, characters: 4_000 }
+/** The most calls of a run, and how many earlier ones come each time. */
+export const CALLS = 30
+/** The most lines of one file's diff. */
+export const DIFF_LINES = 60

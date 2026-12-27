@@ -206,6 +206,9 @@ export const hostSessionFollow = <C extends FollowedChannel>(
   listener: ChannelListener<C>
 ): { unsubscribe(): void } => hostBridges.hostBridge(host).chats.follow(channel, hostSessionId, listener)
 
+/** What a chat asks of a session's host, on the connection there is (`host/chats.ts`). */
+export const hostChats = (host: string): HostBridge['chats'] => hostBridges.hostBridge(host).chats
+
 /** What an ended command of one host last printed (`lastLines` in `host/sessions.ts`). */
 export const hostSessionLastLines = (host: string, id: number): Promise<readonly string[]> =>
   hostBridges.hostBridge(host).sessions.lastLines(id)

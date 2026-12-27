@@ -733,6 +733,35 @@ export function ShareIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** What starts a command: the slash a person types. */
+export function SlashIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M10 3 6 13" />
+    </Icon>
+  )
+}
+
+/** A picture in its frame. */
+export function PictureIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="2" y="2.75" width="12" height="10.5" rx="1.75" />
+      <circle cx="5.5" cy="6.25" r="1" />
+      <path d="m2.5 11.75 3-2.75 2 1.75 3-3.25 3 3" />
+    </Icon>
+  )
+}
+
+/** A square, as every player draws it: stop what is under way. */
+export function StopIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+    </Icon>
+  )
+}
+
 /** Three dots in a row: the browser bar's overflow menu. Filled, so they read at 14px. */
 export function MoreIcon(props: IconProps): JSX.Element {
   return (

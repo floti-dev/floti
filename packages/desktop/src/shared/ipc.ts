@@ -1153,9 +1153,10 @@ export interface IpcRequests {
   'path:chooseDirectory': { request: { title?: string }; response: { path: string | null } }
   /**
    * The same for a program. Used by the terminal settings' "Choose…" row, for
-   * a shell that is installed somewhere `where.exe` does not look.
+   * a shell that is installed somewhere `where.exe` does not look. `any`: any
+   * file is meant, as for one a message names.
    */
-  'path:chooseFile': { request: { title?: string }; response: { path: string | null } }
+  'path:chooseFile': { request: { title?: string; any?: boolean }; response: { path: string | null } }
 
   /**
    * Scaffold a workspace, or turn a folder that already holds repositories into

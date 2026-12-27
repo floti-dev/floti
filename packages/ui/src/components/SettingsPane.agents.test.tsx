@@ -336,6 +336,15 @@ describe('SettingsPane - Sessions: Default program', () => {
     expect(props.onDefaultBackendChange).toHaveBeenCalledWith('codex')
   })
 
+  it('chooses the view new sessions open in', async () => {
+    const onNewSessionViewChange = vi.fn()
+    renderPane({ section: 'sessions', newSessionView: 'terminal', onNewSessionViewChange })
+    const views = screen.getByRole('radiogroup', { name: 'New sessions open in' })
+    expect(within(views).getByRole('radio', { checked: true }).textContent).toBe('Terminal')
+    await userEvent.click(within(views).getByRole('radio', { name: 'Chat' }))
+    expect(onNewSessionViewChange).toHaveBeenCalledWith('chat')
+  })
+
   it('chooses what a phone is told of a session, and keeps a change', async () => {
     const props = renderPane({ section: 'sessions' })
     const picker = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', {

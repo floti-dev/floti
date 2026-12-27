@@ -121,8 +121,11 @@ function isAct(row: Row): boolean {
   return row.kind === 'text' ? row.block.kind === 'thinking' : row.kind !== 'todos' && row.kind !== 'artifact'
 }
 
+/** How far a row stands from the one before it. */
+export type Gap = 'none' | 'toAct' | 'fromAct' | 'apart'
+
 /** The room over a row: what was done stands together, and close to what was said before it. */
-export function gapOver(before: Row | undefined, row: Row): 'none' | 'toAct' | 'fromAct' | 'apart' {
+export function gapOver(before: Row | undefined, row: Row): Gap {
   if (before === undefined) return 'none'
   if (isAct(row)) return isAct(before) ? 'none' : 'toAct'
   return isAct(before) ? 'fromAct' : 'apart'

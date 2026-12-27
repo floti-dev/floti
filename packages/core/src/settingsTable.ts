@@ -18,11 +18,13 @@ import {
   PROJECT_SHELL_HEIGHT_PCT,
   REACH_SSH_PORT,
   quitChoice,
+  SESSION_VIEWS,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
   TRANSCRIPT_ARCHIVE_BYTES,
   type AppSettings,
-  type NotifyLevel
+  type NotifyLevel,
+  type SessionView
 } from './types'
 
 /**
@@ -144,7 +146,8 @@ export const STATE_KEYS: Readonly<Partial<Record<SettingKey, string>>> = {
   hosts: 'the hosts on other computers, added and removed in Settings > Hosts with their own dialog',
   profilesCopiedToHostAt: 'when profiles were copied into the host',
   pluginsCopiedToHostAt: 'when plugins were copied into the host',
-  noticesSeen: 'the newest notice shown from each host'
+  noticesSeen: 'the newest notice shown from each host',
+  sessionViews: 'the view last chosen for each session'
 }
 
 const offOnly = (from: unknown, to: unknown): boolean => to === false || to === from
@@ -200,6 +203,8 @@ function plain(
 
 /** A host's switch for what its sessions' agents may reach: a session may only turn it off. */
 const NARROW_AGENTS = { narrows: offOnly, scope: 'host' } as const
+
+export const SESSION_VIEW_LABELS: Readonly<Record<SessionView, string>> = { terminal: 'Terminal', chat: 'Chat' }
 
 function build(): readonly SettingEntry[] {
   return [
@@ -408,6 +413,15 @@ function build(): readonly SettingEntry[] {
       section: 'sessions',
       values: { kind: 'backend' },
       scope: 'host'
+    }),
+    plain({
+      key: 'newSessionView',
+      label: 'New sessions open in',
+      description:
+        'The view a new session opens in: its terminal, or its conversation as a chat. Either can be switched to the other at any time.',
+      hint: null,
+      section: 'sessions',
+      values: { kind: 'choice', options: options(SESSION_VIEWS, (view) => SESSION_VIEW_LABELS[view as SessionView]) }
     }),
     plain({
       key: 'notifyDefault',

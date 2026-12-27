@@ -311,7 +311,9 @@ describe('settings', () => {
       hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
       profilesCopiedToHostAt: '2026-10-29T08:00:00.000Z',
       pluginsCopiedToHostAt: '2026-10-30T08:00:00.000Z',
-      noticesSeen: { local: '2026-11-14T20:28:05.253Z', h1: '2026-11-14T23:15:23.444Z' }
+      noticesSeen: { local: '2026-11-14T20:28:05.253Z', h1: '2026-11-14T23:15:23.444Z' },
+      newSessionView: 'chat',
+      sessionViews: { 'local/3': 'chat' }
     } satisfies AppSettings
 
     writeSettings(store, written)
@@ -1111,6 +1113,16 @@ describe('settings validation', () => {
       bad: ['', 'push.example', 'http://push.example', 'https://me:pw@push.example', null, 4]
     },
     {
+      key: 'newSessionView',
+      good: ['terminal', 'chat'],
+      bad: ['', 'Chat', true, null]
+    },
+    {
+      key: 'sessionViews',
+      good: [{}, { 'local/3': 'chat', 'h1/12': 'terminal' }],
+      bad: [null, [], { 'local/3': 'web' }, { local: 'chat' }, Object.fromEntries(Array.from({ length: 201 }, (_, id) => [`local/${String(id)}`, 'chat']))]
+    },
+    {
       key: 'notifyDefault',
       good: ['every', 'needsMe', 'off'],
       bad: ['', 'Every', 'none', true, null, 4]
@@ -1422,6 +1434,7 @@ describe('settings validation', () => {
       pushRelay: 'https://push.example',
       notifyDefault: 'needsMe',
       notifyFromComputer: true,
+      newSessionView: 'chat',
       browserReach: 'local',
       browserSearch: 'duckduckgo',
       browserMcp: false,
@@ -1510,7 +1523,9 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   profilesCopiedToHostAt: null,
   pluginsCopiedToHostAt: null,
   walkthrough: null,
-  noticesSeen: {}
+  noticesSeen: {},
+  newSessionView: 'chat',
+  sessionViews: {}
 })
 
 describe('pinned projects', () => {

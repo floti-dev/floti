@@ -37,6 +37,9 @@ import {
   type TerminalCursorStyle,
   type TerminalTextSmoothing,
   type Density,
+  SESSION_VIEW_LABELS,
+  SESSION_VIEWS,
+  type SessionView,
   type ThemeDefinition,
   type ThemeKind,
   type ThemeListing,
@@ -317,6 +320,9 @@ export interface SettingsPaneProps {
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
   /** What a phone is told of a session nobody chose a level for, kept on the shown host. */
+  /** The view new sessions open in; no row without it. */
+  newSessionView?: SessionView | undefined
+  onNewSessionViewChange?: ((next: SessionView) => void) | undefined
   notifyDefault: NotifyLevel
   onNotifyDefaultChange: (next: NotifyLevel) => void
   notifyFromComputer: boolean
@@ -504,6 +510,8 @@ export function SettingsPane({
   onShowCommandsInParentTabChange,
   defaultBackend,
   onDefaultBackendChange,
+  newSessionView,
+  onNewSessionViewChange,
   notifyDefault,
   onNotifyDefaultChange,
   notifyFromComputer,
@@ -658,6 +666,8 @@ export function SettingsPane({
           agents={agents}
           defaultBackend={defaultBackend}
           onDefaultBackendChange={onDefaultBackendChange}
+          newSessionView={newSessionView}
+          onNewSessionViewChange={onNewSessionViewChange}
           notifyDefault={notifyDefault}
           onNotifyDefaultChange={onNotifyDefaultChange}
           notifyFromComputer={notifyFromComputer}
@@ -1989,6 +1999,8 @@ function SessionsGroup({
   agents,
   defaultBackend,
   onDefaultBackendChange,
+  newSessionView,
+  onNewSessionViewChange,
   notifyDefault,
   onNotifyDefaultChange,
   notifyFromComputer,
@@ -2007,6 +2019,8 @@ function SessionsGroup({
   agents: readonly AgentSetup[] | null
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
+  newSessionView: SessionView | undefined
+  onNewSessionViewChange: ((next: SessionView) => void) | undefined
   notifyDefault: NotifyLevel
   onNotifyDefaultChange: (next: NotifyLevel) => void
   notifyFromComputer: boolean
@@ -2038,6 +2052,17 @@ function SessionsGroup({
           ))}
         </Select>
       </Row>
+      {newSessionView !== undefined && onNewSessionViewChange !== undefined && (
+        <Row label={labelOf('newSessionView')} hint={hintOf('newSessionView')}>
+          <Segmented
+            label={labelOf('newSessionView')}
+            mark="data-settings-new-session-view"
+            options={SESSION_VIEWS.map((view) => ({ id: view, name: SESSION_VIEW_LABELS[view] }))}
+            chosen={newSessionView}
+            onChoose={onNewSessionViewChange}
+          />
+        </Row>
+      )}
       <Row label={labelOf('notifyDefault')} hint={hintOf('notifyDefault')}>
         <Select
           value={notifyDefault}

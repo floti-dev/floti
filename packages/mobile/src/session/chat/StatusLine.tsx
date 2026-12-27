@@ -13,6 +13,7 @@ import { Text } from '../../components/Text'
 import { useNow } from '../../hosts'
 import type { HostSession } from '../../runtime/types'
 import { control, makeStyles, useReducedMotion } from '../../theme'
+import { lasting } from '../../../../core/src/chat/summary'
 
 /** What the session is doing, under what was said: nothing while it is idle or waits on its own work, does not say, or asks something, which is told over the message box. */
 export function StatusLine({ session }: { session: HostSession }) {
@@ -45,15 +46,6 @@ function Working({ since }: { since: number | null }) {
       </Text>
     </View>
   )
-}
-
-/** `ms` as `42s`, `3m 05s` or `1h 12m`. */
-function lasting(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1_000))
-  const two = (n: number) => String(n).padStart(2, '0')
-  if (seconds < 60) return `${seconds}s`
-  if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ${two(seconds % 60)}s`
-  return `${Math.floor(seconds / 3_600)}h ${two(Math.floor(seconds / 60) % 60)}m`
 }
 
 /** The mark of a session that works, turning. It stands still for a user who asked for less motion. */

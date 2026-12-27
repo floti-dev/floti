@@ -1,5 +1,6 @@
-import type { ChannelListener } from '@floti/core/chat'
-import { HostConnectionEnded, type HostConnection, type HostSubscription, type KeyOf } from '../../../../shared/host/client'
+import { Cell, RequestFailed, type ChannelListener, type ChatHost, type Store } from '@floti/core/chat'
+import { HostConnectionEnded, HostRequestError, type HostConnection, type HostSubscription, type KeyOf } from '../../../../shared/host/client'
+import type { RequestChannels } from '../../../../shared/host/protocol'
 import type { FollowedChannel } from '../../../../shared/ipc'
 import { forAction, type HostReach } from './history'
 import type { HostAdapter } from './router'
@@ -19,20 +20,43 @@ export type ChatsAdapter = HostAdapter & {
     hostSessionId: number,
     listener: ChannelListener<C>
   ): { unsubscribe(): void }
+  /** Whether the window is connected to the host, and what the host said as it was. */
+  readonly state: ChatHost['state']
+  /** Asks once, on the connection there is. Rejects with `RequestFailed`. */
+  ask<C extends keyof RequestChannels>(channel: C, payload: RequestChannels[C]['request']): Promise<RequestChannels[C]['response']>
 }
+
+type Standing = ChatHost['state'] extends Store<infer T> ? T : never
 
 export function createChatsAdapter(link: HostReach): ChatsAdapter {
   const act = forAction(link)
   /** Subscribes one of the followed again, on a new connection. */
   const followed = new Set<(connection: HostConnection) => void>()
   let current: HostConnection | null = null
+  const state = new Cell<Standing>({ state: 'connecting' })
 
   link.onConnected((connection) => {
     current = connection
+    state.set({ state: 'online', welcome: connection.welcome })
+    void connection.ended.then(() => {
+      if (current !== connection) return
+      current = null
+      state.set({ state: 'offline' })
+    })
     for (const begin of [...followed]) begin(connection)
   })
 
   return {
+    state,
+    async ask(channel, payload) {
+      if (current === null) throw new RequestFailed('offline', null, 'Not connected.')
+      try {
+        return await current.request(channel, payload)
+      } catch (error) {
+        if (error instanceof HostRequestError) throw new RequestFailed('refused', error.code, error.message)
+        throw new RequestFailed('offline', null, error instanceof Error ? error.message : String(error))
+      }
+    },
     requests: {
       'conversation:before': async (ask) => (await link.connection()).request('conversation:before', ask),
       'conversation:picture': async (ask) => (await link.connection()).request('conversation:picture', ask),
