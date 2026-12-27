@@ -535,6 +535,16 @@ export function UnmaximizeIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** The sidebar, at a window's left. */
+export function SidebarIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="2.25" y="3" width="11.5" height="10" rx="1.5" />
+      <path d="M6 3v10" />
+    </Icon>
+  )
+}
+
 /** The split editor/preview toggle. */
 export function SplitIcon(props: IconProps): JSX.Element {
   return (

@@ -40,7 +40,11 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
       if (header !== null) setSplit({ edge: command.edge, header })
       return
     }
-    if (command.do === 'close') close(paneId(inFocus))
+    if (command.do === 'restore') {
+      // Escape only leaves the keys while nothing is zoomed, and the keyboard is where it was.
+      if (onShow.zoomed === null) return
+      commit((now) => (now.zoomed === null ? now : zoomPanel(now, now.zoomed)))
+    } else if (command.do === 'close') close(paneId(inFocus))
     else
       // Keys come faster than what they change is drawn, so each acts on what the last one left.
       commit((now) => {

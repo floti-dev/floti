@@ -49,6 +49,17 @@ it('moves, sizes and zooms the panel in focus', () => {
   expect(panelsOf(now()).map(paneId)).toEqual([paneId(FILE), SESSION])
 })
 
+it('gives the panels their places back on Escape, and changes nothing while none is zoomed', () => {
+  const { press, now, keyboardToPanel } = show(two)
+  press({ do: 'restore' })
+  expect(now()).toBe(two)
+  expect(keyboardToPanel).not.toHaveBeenCalled()
+  press({ do: 'zoom' })
+  press({ do: 'restore' })
+  expect(now().zoomed).toBeNull()
+  expect(inFocus(now())).toBe(SESSION)
+})
+
 it('floats the panel in focus, moves and sizes it by a step, and sets it back', () => {
   const { press, now } = show(two)
   press({ do: 'float' })

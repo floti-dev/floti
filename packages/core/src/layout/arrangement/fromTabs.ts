@@ -68,7 +68,7 @@ export interface TabFacts {
 }
 
 /** What a window has of its own: it goes to a session on any host. Anything else is on one, and is of no other's session. */
-const OF_WINDOW: ReadonlySet<PanelRef['kind']> = new Set(['browser', 'artifacts', 'plugin', 'plugin-pages', 'settings'])
+const OF_WINDOW: ReadonlySet<PanelRef['kind']> = new Set(['browser', 'plugin', 'plugin-pages', 'settings'])
 
 /** A tab on its way into an arrangement. */
 interface Joined {

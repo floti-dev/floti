@@ -28,7 +28,7 @@ import {
 import { movedToward } from './panelMoves'
 
 /** What the window draws of one panel. */
-export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'menu' | 'onRename'> {
+export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'menu' | 'onRename'> {
   subject: PanelSubject
   body: ReactNode
 }

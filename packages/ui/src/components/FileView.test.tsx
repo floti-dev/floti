@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { FileView as FileViewData } from '@floti/core'
 import { installLayoutStandIns } from './CodeEditor.testkit'
-import { FileCrumb, FileView, revealRange, type FileViewProps } from './FileView'
+import { FileView, revealRange, type FileViewProps } from './FileView'
 import { showInFileManager } from '../lib/platform'
 
 installLayoutStandIns()
@@ -91,20 +91,6 @@ describe('FileView', () => {
     expect(screen.getByText('Reading…')).toBeTruthy()
     rerender(<FileView {...props} view={null} error="C:\\x is not a folder Floti knows" />)
     expect(screen.getByText('This file could not be read')).toBeTruthy()
-  })
-})
-
-describe('FileCrumb', () => {
-  it('shows where the file is in its project and how it stands against the last commit', () => {
-    const { rerender } = render(<FileCrumb relPath="src/a.ts" changes={VIEW.changes} />)
-    expect(screen.getByTitle('src/a.ts').textContent).toBe('src›a.ts')
-    // The sentence, and its short form for a narrow pane; CSS picks one by the crumb's width.
-    const said = screen.getByTitle('2 lines changed, 1 line removed since the last commit')
-    expect(said.textContent).toBe('2 lines changed, 1 line removed since the last commit2 changed, 1 removed')
-    rerender(<FileCrumb relPath="src/a.ts" changes={{ kind: 'unknown', reason: 'git timed out' }} />)
-    expect(screen.getByTitle('Could not read what changed: git timed out')).toBeTruthy()
-    rerender(<FileCrumb relPath="src/a.ts" changes={null} />)
-    expect(screen.queryByTitle(/since the last commit|Could not read/)).toBeNull()
   })
 })
 

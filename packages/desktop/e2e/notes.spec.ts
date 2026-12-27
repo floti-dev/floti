@@ -81,7 +81,7 @@ test('a note is edited beside its preview, keeps its draft while another note op
   // The preview is drawn from the draft.
   await expect(window.locator('[data-content-body]').getByText('Written in Floti.')).toBeVisible()
   // Its header says so too.
-  await expect(first.getByText('alpha · Not saved')).toBeVisible()
+  await expect(first.getByText('Not saved · alpha · notes')).toBeVisible()
 
   // Another note opens beside it, not in its place: the draft is still there.
   await files(window).getByRole('button', { name: /^second\.md/ }).dblclick()
@@ -92,7 +92,7 @@ test('a note is edited beside its preview, keeps its draft while another note op
   await first.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(first.getByText('Saved', { exact: true })).toBeVisible()
   expect(readFileSync(path, 'utf8')).toBe(EDITED)
-  await expect(first.getByText('alpha · Not saved')).toHaveCount(0)
+  await expect(first.getByText('Not saved · alpha · notes')).toHaveCount(0)
   // The write was snapshotted first, so the version before it is one click back.
   await expect(first.getByRole('button', { name: '1 version' })).toBeVisible()
 })

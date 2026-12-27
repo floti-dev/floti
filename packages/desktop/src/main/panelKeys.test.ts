@@ -68,7 +68,7 @@ describe('the panels’ key', () => {
       { on: true, command: { do: 'move', edge: 'top' } },
       { on: true, command: { do: 'move', edge: 'top' } },
       { on: true, command: { do: 'size', edge: 'right' } },
-      { on: false, command: null }
+      { on: false, command: { do: 'restore' } }
     ])
   })
 

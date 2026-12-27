@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TitleBar } from './TitleBar'
 
@@ -46,6 +46,19 @@ describe('TitleBar', () => {
     const mark = container.querySelector('[aria-label="Floti"]')!
     expect(mark.getAttribute('width')).toBe('24')
     expect(mark.getAttribute('height')).toBe('24')
+  })
+
+  it('holds the sidebar’s button and what is on show', () => {
+    runningOn('Win32')
+    const onToggle = vi.fn()
+    const { container, rerender } = render(<TitleBar sidebar={{ shown: true, onToggle }}>Clip editor</TitleBar>)
+    screen.getByText('Clip editor')
+    screen.getByRole('button', { name: 'Hide sidebar' }).click()
+    expect(onToggle).toHaveBeenCalledOnce()
+    rerender(<TitleBar sidebar={{ shown: false, onToggle }} />)
+    screen.getByRole('button', { name: 'Show sidebar' })
+    rerender(<TitleBar />)
+    expect(container.querySelector('button')).toBeNull()
   })
 
   it('on Linux is drawn as on Windows, under the native frame', () => {

@@ -55,5 +55,4 @@ it('says how much a panel is a session’s own: an artifact it made, in whicheve
   const file = (path: string): PanelRef => ({ kind: 'file', root: 'C:\\work', path })
   expect(claimOf(file('c:\\work\\app\\a.ts'), session, [])).toBe(11)
   expect(claimOf(file('c:\\work\\app two\\a.ts'), session, [])).toBe(0)
-  expect(claimOf({ kind: 'artifacts' }, session, artifacts)).toBe(0)
 })

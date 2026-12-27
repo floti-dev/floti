@@ -23,7 +23,7 @@ function bar(more: Partial<GroupBarProps> = {}): GroupBarProps {
 
 function Keep({ onKeep }: { onKeep: (name: string) => Promise<boolean> }) {
   const [naming, setNaming] = useState(false)
-  return <KeepGroupBar layout={[]} sessions={2} naming={naming} onNaming={setNaming} onKeep={onKeep} />
+  return <KeepGroupBar sessions={2} naming={naming} onNaming={setNaming} onKeep={onKeep} />
 }
 
 it('asks for a name, and makes the group with it', async () => {
