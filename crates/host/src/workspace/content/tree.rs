@@ -12,7 +12,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::fs::Metadata;
+use std::fs::{DirEntry, Metadata};
 use std::io::Read;
 use std::path::Path;
 
@@ -29,8 +29,10 @@ use crate::workspace::render::frontmatter::{
 /// Deep enough for `docs/adr/2026/thing.md`, shallow enough to end.
 const MAX_DEPTH: usize = 6;
 
-/// A ceiling, so a scope pointed at something enormous still answers.
-const MAX_FILES: usize = 5000;
+/// A ceiling on the files a walk lists that are no notes, so a scope pointed
+/// at something enormous still answers. A note is listed however many there
+/// are: a link to it would be called broken.
+const MAX_OTHER_FILES: usize = 5000;
 
 /// Far enough into a file to pass its frontmatter and first heading.
 const HEAD_BYTES: usize = 8192;
@@ -101,6 +103,8 @@ pub struct ContentTree {
     pub scope: ContentScope,
     pub roots: Vec<ContentRoot>,
     pub files: Vec<ContentFile>,
+    /// The `name` in a note's frontmatter, by its path.
+    pub names: HashMap<String, String>,
     /// Folders that could not be read; the rest of the tree stands.
     pub errors: Vec<String>,
 }
@@ -160,13 +164,13 @@ fn html_title(head: &str) -> Option<String> {
     (!title.is_empty()).then_some(title)
 }
 
-/// A file's row: its kind, and for prose the title it carries inside it.
-pub fn describe_file(
+/// A listed file's row, and the `name` in its frontmatter.
+fn describe_file(
     path: &Path,
     rel_path: &str,
     root: &ContentRoot,
     meta: &Metadata,
-) -> ContentFile {
+) -> (ContentFile, Option<String>) {
     let root = (root.rel_path.as_str(), root.kind);
     let stat = (meta.len(), mtime_ms(meta));
     describe(path, rel_path, root, stat, || read_head(path))
@@ -193,7 +197,7 @@ pub fn describe_opened(scope: &Path, path: &Path, content: &ConfigFileContent) -
         head -= 1;
     }
     let stat = (content.size, content.mtime_ms);
-    describe(path, &rel, root, stat, || text[..head].to_owned())
+    describe(path, &rel, root, stat, || text[..head].to_owned()).0
 }
 
 /// `path` relative to `base`, forward-slashed; empty when it is not under it.
@@ -208,13 +212,15 @@ fn slashed_below(base: &Path, path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// A file's row: its kind, and for prose the title it carries inside it. With
+/// it the `name` in a note's frontmatter, which links may call it by.
 fn describe(
     path: &Path,
     rel_path: &str,
     (root, root_kind): (&str, ContentRootKind),
     (size, mtime_ms): (u64, Millis),
     head: impl Fn() -> String,
-) -> ContentFile {
+) -> (ContentFile, Option<String>) {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -236,6 +242,7 @@ fn describe(
     let mut note_type = None;
     let mut date = None;
     let mut tags = Vec::new();
+    let mut called = None;
     match kind {
         ContentFileKind::Markdown => {
             let front = parse_note_frontmatter(&head());
@@ -243,6 +250,7 @@ fn describe(
             note_type = frontmatter_string(data, "type");
             date = frontmatter_string(data, "date");
             tags = frontmatter_tags(data);
+            called = frontmatter_string(data, "name");
             title = frontmatter_string(data, "title")
                 .or_else(|| first_heading(&front.body))
                 .unwrap_or_else(|| slug.clone());
@@ -253,7 +261,7 @@ fn describe(
                     .and_then(Path::file_name)
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                title = frontmatter_string(data, "name").unwrap_or(parent);
+                title = called.clone().unwrap_or(parent);
             }
         }
         ContentFileKind::Html => {
@@ -264,7 +272,7 @@ fn describe(
         _ => {}
     }
 
-    ContentFile {
+    let file = ContentFile {
         path: path.display().to_string(),
         rel_path: rel_path.to_owned(),
         root: root.to_owned(),
@@ -278,19 +286,68 @@ fn describe(
         note_type,
         date,
         tags,
-    }
+    };
+    (file, called)
 }
 
 /// What a walk of one scope gathers.
 struct Walk<'a> {
     scope: &'a Path,
     files: Vec<ContentFile>,
+    names: HashMap<String, String>,
     errors: Vec<String>,
+    /// How many of `files` are no notes.
+    others: usize,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(scope: &'a Path) -> Self {
+        Self {
+            scope,
+            files: Vec::new(),
+            names: HashMap::new(),
+            errors: Vec::new(),
+            others: 0,
+        }
+    }
+
+    fn list(&mut self, path: &Path, rel_path: &str, root: &mut ContentRoot, meta: &Metadata) {
+        let (file, name) = describe_file(path, rel_path, root, meta);
+        if let Some(name) = name {
+            self.names.insert(file.path.clone(), name);
+        }
+        self.files.push(file);
+        root.files += 1;
+    }
+
+    /// The files right in the scope's folder, among its `entries`.
+    fn list_loose(&mut self, entries: &[DirEntry], root: &mut ContentRoot) {
+        for entry in entries {
+            if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            self.list(&path, &name, root, &meta);
+        }
+    }
+
+    /// What is right in the scope's folder.
+    fn top(&mut self) -> Vec<DirEntry> {
+        match std::fs::read_dir(self.scope) {
+            Ok(entries) => entries.flatten().collect(),
+            Err(err) => {
+                self.errors.push(format!("{}: {err}", self.scope.display()));
+                Vec::new()
+            }
+        }
+    }
+
     fn walk(&mut self, dir: &Path, root: &mut ContentRoot, depth: usize) {
-        if depth > MAX_DEPTH || self.files.len() >= MAX_FILES {
+        if depth > MAX_DEPTH {
             return;
         }
         let entries = match std::fs::read_dir(dir) {
@@ -301,9 +358,6 @@ impl Walk<'_> {
             }
         };
         for entry in entries.flatten() {
-            if self.files.len() >= MAX_FILES {
-                return;
-            }
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
@@ -321,13 +375,20 @@ impl Walk<'_> {
             if !kind.is_file() {
                 continue;
             }
+            let is_note = content_file_kind(&entry.file_name().to_string_lossy())
+                == ContentFileKind::Markdown;
+            if !is_note {
+                if self.others >= MAX_OTHER_FILES {
+                    continue;
+                }
+                self.others += 1;
+            }
             // Gone between the listing and the look: not there, not listed.
             let Ok(meta) = std::fs::metadata(&path) else {
                 continue;
             };
             let rel = slashed_below(self.scope, &path);
-            self.files.push(describe_file(&path, &rel, root, &meta));
-            root.files += 1;
+            self.list(&path, &rel, root, &meta);
         }
     }
 }
@@ -356,40 +417,13 @@ pub fn content_scope(
 /// Everything readable in `scope`.
 pub fn read_content_tree(scope: &ContentScope) -> ContentTree {
     let base = Path::new(&scope.path);
-    let mut walk = Walk {
-        scope: base,
-        files: Vec::new(),
-        errors: Vec::new(),
-    };
+    let mut walk = Walk::new(base);
     let mut roots: Vec<ContentRoot> = Vec::new();
 
     // The scope's own loose files, listed when there are some.
-    let mut loose = ContentRoot {
-        kind: ContentRootKind::Root,
-        offer: RootOffer::Named,
-        rel_path: String::new(),
-        label: scope.label.clone(),
-        files: 0,
-    };
-    let top: Vec<std::fs::DirEntry> = match std::fs::read_dir(base) {
-        Ok(entries) => entries.flatten().collect(),
-        Err(err) => {
-            walk.errors.push(format!("{}: {err}", base.display()));
-            Vec::new()
-        }
-    };
-    for entry in &top {
-        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
-            continue;
-        }
-        let path = entry.path();
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        let name = entry.file_name().to_string_lossy().into_owned();
-        walk.files.push(describe_file(&path, &name, &loose, &meta));
-        loose.files += 1;
-    }
+    let mut loose = loose_root(scope);
+    let top = walk.top();
+    walk.list_loose(&top, &mut loose);
     if loose.files > 0 {
         roots.push(loose);
     }
@@ -435,15 +469,16 @@ pub fn read_content_tree(scope: &ContentScope) -> ContentTree {
             label: name,
             files: 0,
         };
-        let before = walk.files.len();
+        let before = (walk.files.len(), walk.others);
         walk.walk(&entry.path(), &mut root, 1);
-        if walk.files[before..]
+        if walk.files[before.0..]
             .iter()
             .any(|file| counts_as_content(file.kind))
         {
             discovered.push(root);
         } else {
-            walk.files.truncate(before);
+            walk.files.truncate(before.0);
+            walk.others = before.1;
         }
     }
     discovered.sort_by(|a, b| name_order(&a.label, &b.label));
@@ -468,6 +503,33 @@ pub fn read_content_tree(scope: &ContentScope) -> ContentTree {
         scope: scope.clone(),
         roots,
         files,
+        names: walk.names,
+        errors: walk.errors,
+    }
+}
+
+fn loose_root(scope: &ContentScope) -> ContentRoot {
+    ContentRoot {
+        kind: ContentRootKind::Root,
+        offer: RootOffer::Named,
+        rel_path: String::new(),
+        label: scope.label.clone(),
+        files: 0,
+    }
+}
+
+/// The files right in `scope`'s folder, and nothing below it: what is beside
+/// a note the walk of a known folder does not list.
+pub fn read_folder(scope: &ContentScope) -> ContentTree {
+    let mut walk = Walk::new(Path::new(&scope.path));
+    let mut loose = loose_root(scope);
+    let top = walk.top();
+    walk.list_loose(&top, &mut loose);
+    ContentTree {
+        scope: scope.clone(),
+        roots: vec![loose],
+        files: walk.files,
+        names: walk.names,
         errors: walk.errors,
     }
 }
@@ -542,6 +604,26 @@ mod tests {
             .find(|file| file.rel_path == ".claude/skills/think/SKILL.md")
             .unwrap();
         assert_eq!(skill.title, "think");
+    }
+
+    #[test]
+    fn a_note_is_listed_however_many_other_files_are_there() {
+        let dirs = TestDirs::new();
+        let root = dirs.folder("my workspace");
+        for n in 0..MAX_OTHER_FILES + 5 {
+            put(&root.join("data").join(format!("{n}.txt")), "");
+        }
+        put(
+            &root.join("zebra").join("last.md"),
+            "---\nname: the-last\n---\n",
+        );
+        put(&root.join("zebra").join("last.txt"), "");
+        let tree = tree_of(&root);
+        let others = tree.files.iter().filter(|file| file.slug != "last");
+        assert!(others.count() <= MAX_OTHER_FILES);
+        let last = root.join("zebra").join("last.md").display().to_string();
+        assert!(tree.files.iter().any(|file| file.path == last));
+        assert_eq!(tree.names.get(&last).map(String::as_str), Some("the-last"));
     }
 
     #[test]

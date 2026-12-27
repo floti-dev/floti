@@ -187,6 +187,7 @@ import {
   WelcomePane,
   type LaunchChoice,
   type ProfilePrediction,
+  type LinkPlace,
   type QuickOpenAt,
   type QuickOpenMode,
   type RailItem,
@@ -312,6 +313,7 @@ import {
   type DocumentMode,
 } from "./DocumentPane";
 import { FilesPane } from "./files/FilesPane";
+import { folderRoot } from "./files/folderRoot";
 import { openFolder } from "./files/openFolders";
 import { fileKey, isWhole, joinRoot } from "./files/paths";
 import { useFiles, type FilesRoot } from "./files/useFiles";
@@ -753,12 +755,19 @@ export function App(): JSX.Element {
   } | null>(null);
   /**
    * Where a file opened from a text search lands, by file key: the line and
-   * the words; or the line a session's agent opened it at, which leaves the
-   * keyboard where it is.
+   * the words; or the line a session's agent or a link opened it at, which
+   * leaves the keyboard where it is; or the heading of a note.
    */
   const [fileReveals, setFileReveals] = useState<
-    ReadonlyMap<string, QuickOpenAt | { line: number; term: null; focus: false }>
+    ReadonlyMap<
+      string,
+      | QuickOpenAt
+      | { line: number; term: null; focus: false }
+      | { heading: string }
+    >
   >(new Map());
+  /** Why a link pressed in a note opened nothing. */
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
   /** The section of Settings in the panel; the sidebar lists the rest. */
   const [settingsSection, setSettingsSection] =
     useState<SettingsSectionId>("general");
@@ -3559,6 +3568,60 @@ export function App(): JSX.Element {
     [openPanelHere, noteOpened],
   );
 
+  /** Opens what a link in the note `from` leads to: a file beside it, at the place the link says, or a folder in Files. */
+  const openLinked = (
+    from: FileRef,
+    host: string,
+    linked: string,
+    { heading, line, isFolder }: LinkPlace,
+  ): void => {
+    setLinkProblem(null);
+    const scopes = (): Promise<ReadonlyArray<{ path: string }>> =>
+      bridgeFor(host).invoke("content:scopes");
+    if (isFolder) {
+      void scopes()
+        .catch(() => [])
+        .then((known) => {
+          const root = folderRoot(
+            linked,
+            known.map(({ path }) => path),
+          );
+          if (root === null) {
+            setLinkProblem("Files shows only folders in your projects.");
+            return;
+          }
+          openFolder(root, host, linked);
+          openFilesAt({ path: root }, host);
+        });
+      return;
+    }
+    void chatFile(linked, from.root, scopes).then(({ root, path }) => {
+      const ref: FileRef = {
+        kind: "file",
+        root,
+        path,
+        ...(host === LOCAL_HOST_KEY ? {} : { host }),
+      };
+      const key = fileKey(path, host);
+      // Only the text has lines, and only the page has headings.
+      const mode = docModes.get(key) ?? "preview";
+      if (documentKind(path) !== null) {
+        if (line !== null && mode === "preview") setDocMode(ref, "source");
+        if (line === null && heading !== null && mode === "source")
+          setDocMode(ref, "preview");
+      }
+      setFileReveals((current) => {
+        const next = new Map(current);
+        if (line !== null) next.set(key, { line, term: null, focus: false });
+        else if (heading !== null) next.set(key, { heading });
+        else next.delete(key);
+        return next;
+      });
+      openPanelHere(ref, { host, keep: true });
+      noteOpened({ root, path, host });
+    });
+  };
+
   /** Opens a file a session's chat names beside that session, at the changed line where one is known. */
   const openChatFile = useCallback<SessionPanelProps["onOpenFile"]>(
     (host, { id, cwd }, named, line) => {
@@ -5775,7 +5838,9 @@ change(closePage)
     const on = hostOf(ref);
     const key = fileKey(ref.path, on);
     const state = files.open.get(key);
-    const reveal = fileReveals.get(key) ?? null;
+    const opened = fileReveals.get(key) ?? null;
+    const goTo = opened !== null && "heading" in opened ? opened : null;
+    const reveal = opened !== null && "line" in opened ? opened : null;
     const code = (
       <FileView
         key={paneId(ref)}
@@ -5807,12 +5872,13 @@ change(closePage)
         mode={docModes.get(key) ?? "preview"}
         source={code}
         highlight={reveal?.term ?? null}
+        goTo={goTo}
         draftKey={key}
         readOnly={state?.view?.readOnly}
         onDirtyChange={(dirty) => markDocDirty(key, dirty)}
         onHighlight={desktopHighlight}
-        // A wikilink opens beside it, kept, in the same project.
-        onOpenPath={(path) => openFileAt(ref.root, path, true, undefined, on)}
+        onOpenPath={(path, place) => openLinked(ref, on, path, place)}
+        onBrokenLink={setLinkProblem}
         onOpenExternal={openLink}
       />
     );
@@ -7191,6 +7257,12 @@ change(closePage)
               text: menuError,
               failed: true,
               dismiss: () => setMenuError(null),
+            }
+          : linkProblem !== null
+          ? {
+              text: linkProblem,
+              failed: false,
+              dismiss: () => setLinkProblem(null),
             }
           : !newSession.open && newSession.error !== null
           ? {

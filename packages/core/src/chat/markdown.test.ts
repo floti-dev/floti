@@ -1,11 +1,33 @@
 import { describe, expect, it, vi } from 'vitest'
 import { LIMITS } from './lexer'
-import { type Block, parse, take, unitsOf, webAddress } from './markdown'
+import { type Block, parse, parseNote, take, unitsOf, webAddress } from './markdown'
 
 const spans = (text: string) => {
   const [block] = parse(text)
   return block?.kind === 'paragraph' ? block.spans : []
 }
+
+it('has the links of a note, and no path that its text only mentions', () => {
+  const [block] = parseNote('See [the *plan*](my%20plan.md#Why), [[other_one#The end|that]], [[b]] and src/a.ts or `src/b.ts`.')
+  const plan = { target: 'my plan.md', place: 'Why', isWiki: false }
+  expect(block).toEqual({
+    kind: 'paragraph',
+    spans: [
+      { text: 'See ' },
+      { text: 'the ', link: plan },
+      { text: 'plan', italic: true, link: plan },
+      { text: ', ' },
+      { text: 'that', link: { target: 'other_one', place: 'The end', isWiki: true } },
+      { text: ', ' },
+      { text: 'b', link: { target: 'b', place: null, isWiki: true } },
+      { text: ' and src/a.ts or ' },
+      { text: 'src/b.ts', code: true },
+      { text: '.' }
+    ]
+  })
+  // An answer has none: its brackets are its text.
+  expect(spans('[[b]]')).toEqual([{ text: '[[b]]' }])
+})
 
 describe('an answer’s Markdown', () => {
   it('is blocks of text with their looks', () => {

@@ -30,9 +30,7 @@ use floti_protocol::channels::workspace::ArtifactLink;
 use super::guard::segments_below;
 use crate::agent_config::normalize;
 use crate::workspace::reading::Readable;
-use crate::workspace::render::wikilinks::{
-    ParsedWikilink, WikiIndex, find_wikilinks, parse_wikilink,
-};
+use crate::workspace::render::wikilinks::{Around, ParsedWikilink, find_wikilinks, parse_wikilink};
 
 /// The scheme an artifact address uses.
 pub const ARTIFACT_SCHEME: &str = "floti-artifact";
@@ -376,17 +374,15 @@ pub fn linked_from(mut file: File) -> Vec<ParsedWikilink> {
     out
 }
 
-/// Whether `index` answers each of `links`, which the file at `path` carries.
+/// Whether each of `links` leads to a file from `around` on.
 pub fn artifact_wikilinks(
-    index: &WikiIndex,
-    path: &Path,
+    around: &Around<'_>,
     links: Vec<ParsedWikilink>,
 ) -> Vec<ArtifactWikilink> {
-    let self_path = path.display().to_string();
     links
         .into_iter()
         .map(|link| ArtifactWikilink {
-            resolved: index.resolve(&link, Some(&self_path)).is_some(),
+            resolved: around.resolve(&link).is_some(),
             target: link.target,
             heading: link.heading,
         })

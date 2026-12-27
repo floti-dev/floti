@@ -182,15 +182,18 @@ pub struct ContentHeading {
     pub slug: String,
 }
 
-/// One `[[wikilink]]`, and what it points at.
+/// One link of a note to a file, a `[[wikilink]]` or an ordinary one, and what
+/// it points at. Web addresses and headings of the note itself are none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ContentWikilink {
-    /// Exactly what was between the brackets.
+    /// What it names, without the `#` and the `|` and what is after them, an
+    /// ordinary link's percent-encoding undone.
     pub target: String,
     pub label: String,
     pub heading: Option<String>,
-    /// Absolute path, or null when nothing in the scope matches.
+    /// Absolute path, a folder's too for an ordinary link, or null when there
+    /// is nothing.
     pub resolved: Option<String>,
 }
 

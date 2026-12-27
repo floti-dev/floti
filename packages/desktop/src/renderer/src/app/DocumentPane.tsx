@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import type { EditorHighlight } from '@floti/core'
-import { ContentDocumentPane, cn, type PanelModes } from '@floti/ui'
+import { ContentDocumentPane, cn, type LinkPlace, type PanelModes } from '@floti/ui'
 import { drafts } from './drafts'
 import { useDocument } from './useDocument'
 
@@ -37,13 +37,17 @@ export interface DocumentPaneProps {
   source: ReactNode
   /** The words a text search opened the file on, marked in the preview. */
   highlight: string | null
+  /** The heading a link opened it at. */
+  goTo?: { heading: string } | null | undefined
   /** Where its unsaved draft is kept between showings (`drafts`). */
   draftKey: string
   /** Why the host will not save this file, when it will not: it then opens in no editor. */
   readOnly?: string | undefined
   onDirtyChange: (dirty: boolean) => void
   onHighlight: (path: string, source: string) => Promise<EditorHighlight>
-  onOpenPath: (path: string) => void
+  onOpenPath: (path: string, place: LinkPlace) => void
+  /** A link to nothing was pressed: `why` says so. */
+  onBrokenLink: (why: string) => void
   onOpenExternal: (url: string) => void
 }
 
@@ -55,11 +59,13 @@ export function DocumentPane({
   mode,
   source,
   highlight,
+  goTo,
   draftKey,
   readOnly,
   onDirtyChange,
   onHighlight,
   onOpenPath,
+  onBrokenLink,
   onOpenExternal
 }: DocumentPaneProps): JSX.Element {
   const editing = mode === 'edit' && kind === 'markdown' && readOnly === undefined
@@ -123,6 +129,7 @@ export function DocumentPane({
       error={doc.error}
       external={doc.external}
       highlight={highlight}
+      goTo={goTo}
       initialDraft={kept?.content ?? null}
       onHighlight={onHighlight}
       onSave={doc.save}
@@ -130,10 +137,12 @@ export function DocumentPane({
       onRestore={doc.restore}
       onDirtyChange={noop}
       onDraftChange={changeDraft}
-      onOpenPath={(target) => onOpenPath(target)}
-      onOpenWikilink={(target) => {
+      onOpenPath={onOpenPath}
+      onBrokenLink={onBrokenLink}
+      onOpenWikilink={(target, heading) => {
         void doc.resolveWikilink(target).then((resolved) => {
-          if (resolved !== null) onOpenPath(resolved)
+          if (resolved !== null) onOpenPath(resolved, { heading, line: null, isFolder: false })
+          else onBrokenLink(`No note called “${target}” yet.`)
         })
       }}
       onOpenExternal={onOpenExternal}

@@ -174,17 +174,47 @@ describe('ContentDocumentPane: a note', () => {
     expect(document.querySelector('[data-content-history]')).toBeNull()
   })
 
-  it('opens the note a live wikilink names, and does nothing for a broken one', async () => {
-    const props = paneProps(await documentOf('notes/alpha.md'))
+  it('opens the note a live wikilink names, and says that a broken one leads to nothing', async () => {
+    const onBrokenLink = vi.fn()
+    const props = paneProps(await documentOf('notes/alpha.md'), { onBrokenLink })
     render(<ContentDocumentPane {...props} />)
 
     await userEvent.click(screen.getByRole('link', { name: 'second' }))
-    expect(props.onOpenPath).toHaveBeenCalledWith(fileAt('notes/second.md').path, null)
+    expect(props.onOpenPath).toHaveBeenCalledWith(fileAt('notes/second.md').path, { heading: null, line: null, isFolder: false })
 
     await userEvent.click(screen.getByRole('link', { name: 'unwritten' }))
     expect(props.onOpenPath).toHaveBeenCalledTimes(1)
+    expect(onBrokenLink.mock.calls).toEqual([['No note called “unwritten” in this scope yet.']])
     // The broken one is counted where the reader can see it.
-    expect(screen.getByText('1 unwritten')).toBeTruthy()
+    expect(screen.getByText('1 broken link')).toBeTruthy()
+  })
+
+  it('says where in a file a link goes, and goes to the heading it was opened at once', async () => {
+    const note = await documentOf('notes/alpha.md')
+    const html =
+      '<h2 data-heading="the-end">The End</h2><a href="#" data-wikilink-path="/p/a.ts" data-wikilink-line="12">code</a> ' +
+      '<a href="#" data-wikilink-path="/p/b.md" data-wikilink-heading="why">why</a> <a href="#" data-wikilink-path="/p/docs" data-wikilink-folder="true">docs</a>'
+    const rendered = { ...note.rendered!, html, headings: [{ depth: 2, text: 'The End', slug: 'the-end' }] }
+    const props = paneProps({ ...note, rendered })
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const { rerender } = render(<ContentDocumentPane {...props} />)
+    expect(scrolled).not.toHaveBeenCalled()
+    for (const name of ['code', 'why', 'docs']) await userEvent.click(screen.getByRole('link', { name }))
+    expect(vi.mocked(props.onOpenPath).mock.calls).toEqual([
+      ['/p/a.ts', { heading: null, line: 12, isFolder: false }],
+      ['/p/b.md', { heading: 'why', line: null, isFolder: false }],
+      ['/p/docs', { heading: null, line: null, isFolder: true }]
+    ])
+
+    const goTo = { heading: 'The end' }
+    rerender(<ContentDocumentPane {...props} goTo={goTo} />)
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    // Its links resolved, the same page is drawn again and stays where the reader is.
+    rerender(<ContentDocumentPane {...props} document={{ ...note, rendered: { ...rendered, html: `${html} ` } }} goTo={goTo} />)
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    rerender(<ContentDocumentPane {...props} goTo={{ ...goTo }} />)
+    expect(scrolled).toHaveBeenCalledTimes(2)
+    scrolled.mockRestore()
   })
 
   it('hands an https link to the system instead of navigating the window', async () => {

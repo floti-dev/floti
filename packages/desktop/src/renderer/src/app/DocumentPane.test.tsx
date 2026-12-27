@@ -54,6 +54,7 @@ function tab(mode: DocumentMode, over: Partial<DocumentPaneProps> = {}): Documen
     onDirtyChange: vi.fn(),
     onHighlight: vi.fn(() => Promise.resolve({ lines: [], language: 'markdown', highlighted: false, tooLarge: false, tookMs: 0 })),
     onOpenPath: vi.fn(),
+    onBrokenLink: vi.fn(),
     onOpenExternal: vi.fn(),
     ...over
   }
@@ -124,9 +125,9 @@ describe('DocumentPane', () => {
     // document behind it has loaded, and a click that early resolves nothing.
     await waitFor(() => {
       window.dispatchEvent(
-        new MessageEvent('message', { data: { floti: 'wikilink', target: 'b', heading: null }, source: frame.contentWindow })
+        new MessageEvent('message', { data: { floti: 'wikilink', target: 'b', heading: 'Why' }, source: frame.contentWindow })
       )
-      expect(onOpenPath).toHaveBeenCalledWith('C:\\p\\notes\\b.md')
+      expect(onOpenPath).toHaveBeenCalledWith('C:\\p\\notes\\b.md', { heading: 'Why', line: null, isFolder: false })
     })
   })
 })
