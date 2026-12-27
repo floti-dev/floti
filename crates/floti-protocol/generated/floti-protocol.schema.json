@@ -4207,6 +4207,29 @@
             "view"
           ],
           "type": "object"
+        },
+        {
+          "description": "An artifact's tab beside the caller's, on its newest version, which\n`version` is. The host asks for it itself, when an agent has published\none. A window that does not know it answers that it cannot read it,\nand nothing opens. Added in 4.30.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "view": {
+              "const": "artifact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "view",
+            "id",
+            "version"
+          ],
+          "type": "object"
         }
       ]
     },

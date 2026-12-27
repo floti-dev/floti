@@ -5986,6 +5986,28 @@
             "view"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "view": {
+              "const": "artifact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "view",
+            "id",
+            "version"
+          ],
+          "type": "object"
         }
       ]
     },

@@ -137,6 +137,12 @@ pub enum DesktopOpen {
         #[ts(optional)]
         section: Option<String>,
     },
+    /// An artifact's tab beside the caller's, on its newest version, which
+    /// `version` is. The host asks for it itself, when an agent has published
+    /// one. A window that does not know it answers that it cannot read it,
+    /// and nothing opens. Added in 4.30.
+    #[serde(rename_all = "camelCase")]
+    Artifact { id: String, version: u32 },
 }
 
 /// Whether `client` takes floti-desktop calls: it declared `desktop` and

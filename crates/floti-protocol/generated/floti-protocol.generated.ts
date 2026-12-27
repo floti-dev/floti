@@ -1724,7 +1724,7 @@ expectedHash: string | null, };
  * What `desktop_open` asks the window to show, with every path already
  * resolved, made absolute and checked by the host.
  */
-export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, } | { "view": "settings", section?: string, };
+export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, } | { "view": "settings", section?: string, } | { "view": "artifact", id: string, version: number, };
 
 /**
  * A shell found on the host's machine.
