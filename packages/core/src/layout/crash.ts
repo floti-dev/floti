@@ -2,7 +2,8 @@
  * Which ends of a session are a crash: its program exited by itself, and not
  * as one that is done. One that a person, its parent or Floti stopped did not
  * crash, whatever number the system gave its end. The host tells phones of a
- * crash by the same rule (`crashed` in `crates/host/src/server/features/sessions.rs`).
+ * crash by the same rule (`crash_code` in `crates/host/src/server/records.rs`),
+ * and leaves out a child's, which its parent sees to (`users_crash` there).
  * The phone takes this file by its path, so it imports nothing.
  */
 

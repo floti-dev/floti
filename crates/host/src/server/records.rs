@@ -320,8 +320,9 @@ pub(crate) fn ended_row(store: &Store, id: SessionId) -> Result<Option<LostRow>>
 const CRASHES_LISTED: usize = 20;
 const CRASHES_FOR: &str = "'-7 days'";
 
-/// The sessions whose agent crashed, the last to crash first, but for those
-/// whose conversation runs again or was resumed since, which a later row says.
+/// The sessions whose agent crashed and that are the user's to see to
+/// ([`users_crash`]), the last to crash first, but for those whose
+/// conversation runs again or was resumed since, which a later row says.
 pub(crate) fn crashed_sessions(store: &Store) -> Result<Vec<SessionRecord>> {
     let failed = || sql("read the crashed sessions");
     let ids = {
@@ -348,7 +349,7 @@ pub(crate) fn crashed_sessions(store: &Store) -> Result<Vec<SessionRecord>> {
     let mut crashed = Vec::new();
     for id in ids {
         let mut record = read_record(store, id)?;
-        if crash_code(&record).is_none() {
+        if users_crash(store, &record)?.is_none() {
             continue;
         }
         if let Some(last) = current_conversation(store, id)? {
@@ -366,12 +367,38 @@ pub(crate) fn crashed_sessions(store: &Store) -> Result<Vec<SessionRecord>> {
 /// not as one that is done. Clients judge a crash by the same rule, `isCrash`
 /// in `packages/core/src/layout/crash.ts`. A command and a plain tab have no
 /// agent.
-pub(crate) fn crash_code(record: &SessionRecord) -> Option<i32> {
+fn crash_code(record: &SessionRecord) -> Option<i32> {
     let is_agent = record.command.is_none() && record.backend.as_str() != PLAIN_BACKEND;
     let by_itself = record.ended_by == Some(EndedBy::Exited);
     record
         .exit_code
         .filter(|code| is_agent && by_itself && *code != 0)
+}
+
+/// The code `record`'s agent crashed with, when that is the user's to see to.
+/// A child's crash is its parent's, which is told of it, unless the child was
+/// started to outlive that parent and did. When it crashed decides, so one
+/// does not become the user's by its parent ending later.
+pub(crate) fn users_crash(store: &Store, record: &SessionRecord) -> Result<Option<i32>> {
+    let Some(code) = crash_code(record) else {
+        return Ok(None);
+    };
+    let Some(parent) = record.parent_id else {
+        return Ok(Some(code));
+    };
+    if !record.outlive {
+        return Ok(None);
+    }
+    let parent_was_there: bool = store
+        .connection()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 \
+             AND (status = 'running' OR ended_at > ?2))",
+            params![i64::try_from(parent).unwrap_or(i64::MAX), record.ended_at],
+            |row| row.get(0),
+        )
+        .map_err(sql("read whether a crashed session's parent was running"))?;
+    Ok((!parent_was_there).then_some(code))
 }
 
 fn lost_row(row: &Row<'_>) -> rusqlite::Result<LostRow> {

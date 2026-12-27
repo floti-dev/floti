@@ -80,7 +80,7 @@ use crate::platform::process_table;
 use crate::push::Push;
 use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
-use crate::server::records::{ExitNotice, crash_code};
+use crate::server::records::ExitNotice;
 use crate::session::{
     ActivityTracker, Attaching, ClientId, Session, TermSize, TerminalExit, check_shell,
 };
@@ -842,8 +842,10 @@ async fn publish_exits(
                     record.conversation_id = last.conversation;
                 }
                 // As below, before it leaves every screen.
-                if let Some(code) = crash_code(&record) {
-                    push.crashed(record.id, code);
+                match hosted.users_crash(&record) {
+                    Ok(Some(code)) => push.crashed(record.id, code),
+                    Ok(None) => {}
+                    Err(err) => log_line!("floti host: {err}"),
                 }
                 // Judged before the session leaves every screen, against
                 // what each client listening now last said it sees, and sent
