@@ -84,7 +84,8 @@ pub fn real_path(path: &Path) -> PathBuf {
 ///
 /// Both, because a path spelled inside the project can be a junction out of
 /// it (an overlay shim's subfolders are junctions into other repositories),
-/// and git tells nothing of a file on the far side of one. The resolved check resolves both sides, the root and
+/// and a file view scoped to a project must not become a reader for the
+/// rest of the disk. The resolved check resolves both sides, the root and
 /// the path, the same way.
 pub fn is_inside_root(root: &Path, path: &Path) -> bool {
     let base = normalize(root);

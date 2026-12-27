@@ -112,6 +112,7 @@ export interface PanelWindows {
 
 interface Held {
   window: BrowserWindow
+  /** As it was last, minimized or not. */
   state: PanelWindowState
   shown: boolean
   /** Set while Floti's window is taking the panel back. */
@@ -146,12 +147,19 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
     return { x, y, width, height }
   }
 
+  /** Minimized, a window says it is neither maximized nor full screen: it comes back as it was. */
+  const noteState = (one: Held): void => {
+    const { window } = one
+    if (window.isMinimized()) return
+    one.state = window.isFullScreen() ? 'fullscreen' : window.isMaximized() ? 'maximized' : 'normal'
+  }
+
   const tellMoved = (name: string, one: Held): void => {
     if (one.moved !== null) clearTimeout(one.moved)
     one.moved = null
     if (one.window.isDestroyed()) return
-    const state = one.window.isFullScreen() ? 'fullscreen' : one.window.isMaximized() ? 'maximized' : 'normal'
-    deps.onMoved({ name, bounds: boundsNow(one.window), state })
+    noteState(one)
+    deps.onMoved({ name, bounds: boundsNow(one.window), state: one.state })
   }
 
   const end = (name: string, one: Held): void => {
@@ -199,6 +207,7 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
 
     const rests = (): void => {
       if (!one.shown || one.leaving !== null) return
+      noteState(one)
       if (one.moved !== null) clearTimeout(one.moved)
       one.moved = setTimeout(() => tellMoved(name, one), MOVED_MS)
     }

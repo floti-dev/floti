@@ -94,7 +94,7 @@ import type {
   WslDistroList
 } from '@floti/core/types'
 import type { PanelKeysState, PanelKeysUsable } from './panelKeys'
-import type { PanelWindowMoved, PanelWindowPlace } from './panelWindows'
+import type { PanelDragAt, PanelWindowMoved, PanelWindowPlace } from './panelWindows'
 
 export type { LocalHostRestartOffer }
 import type { BrowserCommand } from './browserKeys'
@@ -2043,6 +2043,8 @@ export interface IpcRequests {
    * (`main/panelWindows.ts`). Null for any page but Floti's window.
    */
   'panelWindow:open': { request: PanelWindowPlace; response: string | null }
+  /** Whether the drag that just ended was cancelled with Escape, outside the window (`main/panelDrag.ts`). */
+  'panelWindow:dragCancelled': { request: void; response: boolean }
 
   /**
    * Plugins (`main/plugins/host.ts`). The list is all the window draws plugins
@@ -2333,6 +2335,8 @@ export interface IpcSends {
   'panelWindow:show': { name: string | null; quiet?: boolean }
   /** The panel is out of its window, which can go. */
   'panelWindow:close': { name: string }
+  /** Where the pointer of a panel's drag is. */
+  'panelWindow:drag': { at: PanelDragAt }
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
   'browser:forget': { url: string }
   /** Forget the browser's whole history: the More menu's Clear browsing history. */
@@ -2839,6 +2843,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'browser:suggest': true,
   'panelKeys:record': true,
   'panelWindow:open': true,
+  'panelWindow:dragCancelled': true,
   'plugins:list': true,
   'plugins:add': true,
   'plugins:remove': true,
@@ -2883,6 +2888,7 @@ export const SEND_CHANNELS = Object.keys({
   'panelKeys:usable': true,
   'panelWindow:show': true,
   'panelWindow:close': true,
+  'panelWindow:drag': true,
   'browser:forget': true,
   'browser:clearHistory': true,
   'browser:layer': true,

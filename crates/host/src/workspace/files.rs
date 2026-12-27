@@ -4,13 +4,11 @@
 //!
 //! **Read-only.** Nothing here writes a file.
 //!
-//! **Listed only where it is known.** A folder has to be one the host knows
-//! ([`KnownRoots`]) before anything under it is listed, and any other is
-//! refused with a sentence naming it. One file is read wherever it is
-//! ([`Reading`]), and a folder the host does not know is watched for the files
-//! in it and not below.
-//!
-//! [`KnownRoots`]: crate::workspace::roots::KnownRoots
+//! **Scoped.** Every call names a root, and a root has to be a folder the
+//! host knows ([`KnownRoots`]) before anything under it is listed, read or
+//! watched. A root the host does not know is refused with a sentence naming
+//! it; one named in a watch request is skipped, since the client asks again
+//! with its current roots every time they change.
 
 pub mod changes;
 pub mod dir;
@@ -31,25 +29,19 @@ use floti_protocol::channels::workspace::{
 };
 
 use self::watch::{FileWatches, WatchedRoot};
-use crate::agent_config::{AgentConfigFolders, normalize};
+use crate::agent_config::AgentConfigFolders;
 use crate::session::ClientId;
-use crate::workspace::content::guard::ContentGuard;
-use crate::workspace::reading::{Reading, is_device};
-use crate::workspace::roots::{KnownRoot, key};
-
-/// Why a file in no known folder has no Edit.
-const NOT_SAVED_THERE: &str = "Floti saves files only in the folders it knows.";
+use crate::workspace::roots::{KnownRoot, KnownRoots, key};
 
 /// How long a project's file list is reused, unless a watch says it moved.
 pub const LIST_TTL: Duration = Duration::from_secs(30);
 
 type Lists = Mutex<HashMap<String, (FileListing, Instant)>>;
 
-/// The Files view's requests.
+/// The Files view's requests, over the folders the host knows.
 pub struct FilesService {
-    reading: Arc<Reading>,
+    roots: Arc<KnownRoots>,
     agent_config: Arc<AgentConfigFolders>,
-    guard: ContentGuard,
     lists: Arc<Lists>,
     watches: FileWatches,
 }
@@ -58,7 +50,7 @@ impl FilesService {
     /// `tell` delivers a change under a watched root to the one client
     /// watching it. A file at or under `agent_config` is read as read-only.
     pub fn new(
-        reading: Arc<Reading>,
+        roots: Arc<KnownRoots>,
         agent_config: Arc<AgentConfigFolders>,
         tell: impl Fn(ClientId, &FilesChange) + Send + Sync + 'static,
     ) -> Self {
@@ -71,8 +63,7 @@ impl FilesService {
             tell(client, change);
         }));
         Self {
-            reading,
-            guard: ContentGuard::new(Arc::clone(&agent_config)),
+            roots,
             agent_config,
             lists,
             watches,
@@ -80,7 +71,7 @@ impl FilesService {
     }
 
     fn known(&self, root: &str) -> Result<KnownRoot, String> {
-        self.reading.roots().known(root)
+        self.roots.known(root)
     }
 
     /// One folder of the tree under `root`.
@@ -95,23 +86,14 @@ impl FilesService {
         Ok(status::read_files_status(&root.path))
     }
 
-    /// `path`, read for the view as part of `root` where it is inside it:
-    /// read-only, saying why, where a save of it would be refused.
+    /// `path`, which must be inside `root`, read for the view: read-only,
+    /// saying why, when it is in an agent's config.
     pub fn read(&self, root: &str, path: &str) -> Result<FileView, String> {
-        let place = self.reading.place(root, Path::new(path))?;
+        let root = self.known(root)?;
+        let view = view::read_file_view(&root.path, Path::new(path));
         Ok(FileView {
-            read_only: self.read_only(&place.path)?,
-            ..view::read_file_view(&place)
-        })
-    }
-
-    fn read_only(&self, path: &Path) -> Result<Option<String>, String> {
-        if let Some(why) = self.agent_config.holding(path) {
-            return Ok(Some(why));
-        }
-        Ok(match self.reading.roots().spelled(path)? {
-            Some(root) => self.guard.check(&root.path, path).err(),
-            None => Some(NOT_SAVED_THERE.to_owned()),
+            read_only: self.agent_config.holding(Path::new(&view.path)),
+            ..view
         })
     }
 
@@ -130,23 +112,15 @@ impl FilesService {
         Ok(listing)
     }
 
-    /// `client` has `roots` on screen, all of them, and any other it watched
-    /// is let go. One the host knows is watched with all that is below it,
-    /// and any other only for the files in it.
+    /// `client` has `roots` on screen, all of them: each it names that the
+    /// host knows is watched, and any other it watched is let go.
     pub fn watch(&self, client: ClientId, roots: &[String]) {
         let wanted = roots
             .iter()
-            .filter_map(|root| {
-                if let Ok(known) = self.known(root) {
-                    return Some((known.path, true));
-                }
-                let root = Path::new(root);
-                (root.is_absolute() && !is_device(root)).then(|| (normalize(root), false))
-            })
-            .map(|(root, is_deep)| WatchedRoot {
-                key: key(&root),
-                root,
-                is_deep,
+            .filter_map(|root| self.known(root).ok())
+            .map(|root| WatchedRoot {
+                key: key(&root.path),
+                root: root.path,
             })
             .collect();
         self.watches.set(client, wanted);

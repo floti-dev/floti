@@ -49,7 +49,7 @@ export function usePanelWindows(): PanelWindows {
 }
 
 /** Keeps the windows to the panels that are out, and the bodies to those `drawn`. */
-export function useWindowsFollow({ bodies, keeper, asked }: PanelWindows, out: readonly PanelOut[], drawn: readonly string[], acts: PanelWindowActs): void {
+export function useWindowsFollow({ bodies, keeper, open, asked }: PanelWindows, out: readonly PanelOut[], drawn: readonly string[], acts: PanelWindowActs): void {
   useLayoutEffect(() => keeper.actWith(acts))
   const kept = JSON.stringify(drawn)
   const wanted = JSON.stringify(out.map(({ id, title }) => [id, title]))
@@ -59,7 +59,8 @@ export function useWindowsFollow({ bodies, keeper, asked }: PanelWindows, out: r
     keeper.settle(out)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `wanted` is what of `out` a window is opened or closed for
   }, [keeper, wanted])
-  useLayoutEffect(() => bodies.keep(JSON.parse(kept) as string[]), [bodies, kept])
+  // One that just took over a window is in it before it is among the drawn.
+  useLayoutEffect(() => bodies.keep([...(JSON.parse(kept) as string[]), ...keeper.all().keys()]), [bodies, keeper, kept, open])
   // After what gives the keyboard to a panel here, as this was asked for last and has to win.
   useEffect(() => {
     const name = asked === null ? undefined : panelWindowName(keeper.all().get(asked.id)?.view ?? null)

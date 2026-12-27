@@ -67,7 +67,9 @@ const Window = (): JSX.Element => (
 const inputIn = (view: Window): HTMLInputElement | null => view.document.querySelector('input')
 const out = (id: string, more: Partial<PanelOut> = {}): PanelOut => ({ id, window: AT, title: 'Notes', ...more })
 const settle = (...all: PanelOut[]): Promise<void> => act(async () => keeper.settle(all))
-const float = (commit = vi.fn()): Promise<void> => act(() => keeper.float('a', PLACE, commit))
+/** As the arrangements say that it is out. */
+const said = (): void => keeper.settle([out('a', { window: null })])
+const float = (commit: () => void = said): Promise<void> => act(() => keeper.float('a', PLACE, commit))
 
 it('moves a panel to a window of its own and back, with its draft, its scroll and the keyboard', async () => {
   render(<Window />, { wrapper: StrictMode })
@@ -77,7 +79,10 @@ it('moves a panel to a window of its own and back, with its draft, its scroll an
   input.parentElement!.scrollTop = 40
   input.focus()
 
-  const commit = vi.fn(() => expect(inputIn(children[0]!)).toBe(input))
+  const commit = vi.fn(() => {
+    expect(inputIn(children[0]!)).toBe(input)
+    said()
+  })
   await float(commit)
   await settle(out('a', { window: null }))
   const [child] = children as [OwnWindow]
@@ -139,6 +144,17 @@ it('closes a window whose panel went while it was made', async () => {
   await act(async () => answer('late'))
   await vi.waitFor(() => expect(bridge.sent('panelWindow:close')).toEqual([{ name: 'late' }]))
   expect(keeper.all().size).toBe(0)
+})
+
+it('closes a window made for a panel that closed meanwhile, and floats that panel later', async () => {
+  render(<Window />)
+  await float(() => undefined)
+  expect(bridge.sent('panelWindow:show')).toEqual([])
+  expect(bridge.sent('panelWindow:close')).toEqual([{ name: 'floti-panel-1' }])
+  expect(keeper.all().size).toBe(0)
+  expect(inputIn(window)).not.toBeNull()
+  await float()
+  expect(bridge.sent('panelWindow:show')).toHaveLength(1)
 })
 
 it('keeps the window for the session that goes on from the one in it', async () => {

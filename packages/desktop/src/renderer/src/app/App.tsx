@@ -422,7 +422,9 @@ import {
   type DrawnAt,
   type ViewOf,
 } from "./panels/panelViews";
+import { followDrag } from "./panels/followDrag";
 import { usePanelWindows, useWindowsFollow } from "./panels/usePanelWindows";
+import { useStandIns } from "./panels/useStandIns";
 import { comeHome, keysTaken, useWindowKeys } from "./panels/useWindowKeys";
 import { usePanelKeys } from "./panels/usePanelKeys";
 import { useKeyboardReturn } from "./panels/useKeyboardReturn";
@@ -1773,10 +1775,12 @@ export function App(): JSX.Element {
     return true;
   });
   /** Gives a panel on show a window of its own: where it was let go, or in the middle of the screen. */
-  const floatOut = (id: string, at?: ScreenPoint): void => {
+  const floatOut = async (id: string, at?: ScreenPoint): Promise<void> => {
     const key = arrangements.shown;
     if (key === null) return;
-    void panelWindows.float(
+    if (at !== undefined && (await desktop.invoke("panelWindow:dragCancelled")))
+      return;
+    await panelWindows.float(
       id,
       {
         bounds:
@@ -3047,7 +3051,7 @@ export function App(): JSX.Element {
     covered: page !== null,
     commit,
     close: closing.close,
-    float: floatOut,
+    float: (id) => void floatOut(id),
     keyboardToPanel,
     onSplit: (edge) =>
       openPicker(edge === "right" ? "Open beside" : "Open below", edge),
@@ -3153,6 +3157,17 @@ export function App(): JSX.Element {
   const onPanelDragging = useCallback(
     (dragging: boolean) => suppressBrowsers("tab-drag", dragging),
     [suppressBrowsers],
+  );
+
+  const endDrag = useRef<(() => void) | null>(null);
+  /** A panel is dragged by its header, which may be let go outside the window. */
+  const onHeaderDragging = useCallback(
+    (dragging: boolean) => {
+      onPanelDragging(dragging);
+      endDrag.current?.();
+      endDrag.current = dragging ? followDrag(window) : null;
+    },
+    [onPanelDragging],
   );
 
   /**
@@ -6185,7 +6200,7 @@ change(closePage)
     }
   };
 
-  const views = panelViews({
+  const known = panelViews({
     onShow: page === null ? onShow : null,
     out,
     inFront: apart?.id ?? null,
@@ -6194,6 +6209,14 @@ change(closePage)
     commitAt,
     viewOf,
   });
+  const views = useStandIns(known, out, (ref) =>
+    hostOf(ref) === LOCAL_HOST_KEY ||
+    connectedHostIds.includes(hostOf(ref)) ? null : (
+      <p className="absolute inset-0 grid place-content-center text-fg-muted">
+        {hostName(hostOf(ref))} is not connected
+      </p>
+    ),
+  );
   const outIds = new Set(out.map(({ id }) => id));
   /** What is drawn somewhere: a panel that is out has to have its window first. */
   const bodied = [...views].filter(
@@ -6481,7 +6504,7 @@ change(closePage)
           commit((current) => zoomPanel(current, id));
           keyboardToPanel();
         }}
-        onFloat={floatOut}
+        onFloat={(id, at) => void floatOut(id, at)}
         onClose={(id) => {
           closing.close(id);
           keyboardToPanel();
@@ -6490,7 +6513,7 @@ change(closePage)
           commit((current) => resizePanels(current, path, sizes))
         }
         onResizing={onPaneResizing}
-        onDragging={onPanelDragging}
+        onDragging={onHeaderDragging}
         bodyRef={(id, body) => {
           if (body === null) panelBodies.current.delete(id);
           else panelBodies.current.set(id, body);

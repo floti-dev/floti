@@ -130,6 +130,13 @@ export function createPanelWindowKeeper(bodies: PanelBodies): PanelWindowKeeper 
         set((next) => next.set(id, made))
         commit()
       })
+      if (!wanted.has(id)) {
+        // It closed or was replaced while its window was made.
+        bodies.bringBack(id)
+        made.close()
+        set((next) => next.delete(id))
+        return
+      }
       made.show()
       keyboardInto(made.slot)
     },

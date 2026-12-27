@@ -1,10 +1,10 @@
 //! The Files view: `files:dir`, `files:status`, `files:read`, `files:list`,
 //! `files:watch` and `files:changed`.
 //!
-//! A folder is listed only where the host knows it, and any other is refused
-//! with a sentence naming it. `files:read` reads one file wherever it is, but
-//! no credential. `files:watch` replaces the calling client's whole set of
-//! watched roots each time. `files:changed` is
+//! Every request names a root the host knows, and a root it does not is
+//! refused with a sentence naming it before anything under it is listed or
+//! read. `files:watch` replaces the calling client's whole set of watched
+//! roots each time, skipping any the host does not know. `files:changed` is
 //! served one client at a time: a change under a watched root goes only to
 //! the client watching it, and a client whose connection ends leaves no
 //! watch behind.
@@ -37,7 +37,7 @@ impl Files {
         context.events.serve_per_client::<FilesChanged>();
         let events = Arc::clone(&context.events);
         let service = FilesService::new(
-            Arc::clone(&context.workspace.reading),
+            Arc::clone(&context.workspace.roots),
             Arc::clone(&context.workspace.agent_config),
             move |client, change| {
                 if let Err(err) = events.emit_to::<FilesChanged>(client, change) {

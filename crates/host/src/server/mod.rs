@@ -901,7 +901,6 @@ fn start_agent_tools(
     let desktop = Arc::new(HostDesktopWorld {
         hosted: Arc::downgrade(hosted),
         roots: Arc::downgrade(features.roots()),
-        reading: Arc::downgrade(features.reading()),
         settings: Arc::downgrade(features.settings()),
         plugins: features.plugins().downgrade(),
         folders,

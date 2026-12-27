@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeTheme,
@@ -67,6 +68,7 @@ import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
 import { createLastUse, followInput } from './lastUse'
 import { createMenuLayers } from './menuLayer'
 import { createPanelKeys } from './panelKeys'
+import { createPanelDrag } from './panelDrag'
 import { createPanelWindows, type PanelWindows } from './panelWindows'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
@@ -499,6 +501,7 @@ function startApp(options: AppOptions = {}): void {
     onClosed: (name) => emit(win, 'panelWindow:closed', { name }),
     onMoved: (moved) => emit(win, 'panelWindow:moved', moved)
   })
+  const panelDrag = createPanelDrag(globalShortcut)
   panelWindowOpen = (id, details) => panelWindows.windowOpen(id, details)
 
   /**
@@ -821,6 +824,7 @@ function startApp(options: AppOptions = {}): void {
     menuLayer,
     panelKeys,
     panelWindows,
+    panelDrag,
     browserMcp,
     // The folders the window's picker chose go to the host's scan roots.
     workspace: desktopHost.workspace,

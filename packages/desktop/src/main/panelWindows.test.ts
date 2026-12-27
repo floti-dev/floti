@@ -201,6 +201,17 @@ it('comes to the front when it is shown again, as Floti’s does, and quietly wi
   expect(main.came).toEqual(['show', 'focus'])
 })
 
+it('is told as maximized still when it is minimized', () => {
+  vi.useFakeTimers()
+  const { name, child } = opened({ ...PLACE, state: 'maximized' })
+  windows.show(name)
+  child.minimized = true
+  child.maximized = false
+  child.emit('move')
+  vi.advanceTimersByTime(MOVED_MS)
+  expect(told.at(-1)).toBe('maximized at -1800')
+})
+
 it('fills the screen, and gets its size back', () => {
   const { name, child } = opened()
   windows.zoom(name)

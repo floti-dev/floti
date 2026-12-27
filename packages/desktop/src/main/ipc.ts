@@ -22,6 +22,7 @@ import { remoteHostsProblem, type SshConfigHosts, type WalkthroughStep, type Wsl
 import type { BrowserHost } from './browser'
 import type { MenuLayers } from './menuLayer'
 import type { PanelKeys } from './panelKeys'
+import type { PanelDrag } from './panelDrag'
 import type { PanelWindows } from './panelWindows'
 import type { BrowserMcpHost } from './browser-mcp'
 import type { FilesService } from './files'
@@ -147,6 +148,7 @@ export interface IpcContext {
   panelKeys: PanelKeys
   /** The windows that hold a panel each (`panelWindows.ts`). */
   panelWindows: PanelWindows
+  panelDrag: PanelDrag
   /**
    * Answers the browser calls the host relays for its sessions; see
    * `browser-mcp.ts`. Nothing on any channel reaches it, and nothing ever
@@ -534,7 +536,8 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
     'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
     'panelKeys:record': () => ctx.panelKeys.record(),
-    'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place)
+    'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place),
+    'panelWindow:dragCancelled': () => ctx.panelDrag.cancelled()
   }
 
   const sends: SendHandlers = {
@@ -574,6 +577,7 @@ export function registerIpc(ctx: IpcContext): void {
     'panelKeys:usable': (usable) => ctx.panelKeys.usable(usable),
     'panelWindow:show': ({ name, quiet }) => ctx.panelWindows.show(name, quiet === true),
     'panelWindow:close': ({ name }) => ctx.panelWindows.close(name),
+    'panelWindow:drag': ({ at }) => ctx.panelDrag.follow(at),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },
