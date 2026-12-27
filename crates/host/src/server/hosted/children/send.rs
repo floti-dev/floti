@@ -80,9 +80,11 @@
 //! opened, nothing more is typed, the submit key least of all, and the message
 //! is said to be unsure. Any key of a person's counts, even where the turn it
 //! gave has ended since; the mouse and a change of focus do not. What was typed
-//! stays in the agent's box, which the host never clears. Its row is marked before the first of them
-//! ([`queue::begin_typing`]), so one a host ended in is not typed again by the
-//! next, and is unsure too.
+//! stays in the agent's box, which the host never clears.
+//!
+//! **A message is typed once.** Its row is marked before any of it is typed
+//! ([`queue::begin_typing`]), so one a host or the computer went down in is not
+//! typed again by the next host, and is unsure.
 //!
 //! **An interrupt waits for the stopped turn's end.** With `interrupt` the stop
 //! key is pressed first, and the text follows once the child's signals show a
@@ -718,7 +720,15 @@ impl Hosted {
         message: &Queued,
     ) -> Result<Typed, String> {
         let (session, input) = (&*recipient.session, &recipient.input);
+        let id = message.id;
+        let mark = |mark: fn(&Store, i64) -> crate::Result<bool>| {
+            let hosted = Arc::clone(self);
+            off_runtime(move || mark(&hosted.ledger.store(), id).map_err(|err| err.to_string()))
+        };
         if message.pictures.is_empty() {
+            if !mark(queue::begin_typing).await? {
+                return Ok(Typed::InPart);
+            }
             return type_turn(session, input, &message.text, message.interrupt)
                 .await
                 .map(Typed::Whole);
@@ -738,11 +748,6 @@ impl Hosted {
             Err(why) => return Ok(Typed::Unsendable(why)),
         };
         let typing = *session.typing().borrow();
-        let id = message.id;
-        let mark = |mark: fn(&Store, i64) -> crate::Result<bool>| {
-            let hosted = Arc::clone(self);
-            off_runtime(move || mark(&hosted.ledger.store(), id).map_err(|err| err.to_string()))
-        };
         if !mark(queue::begin_typing).await? {
             return Ok(Typed::InPart);
         }
@@ -767,8 +772,8 @@ impl Hosted {
     /// A sentence when that cannot be kept.
     fn broken_off(&self, message: &Queued) -> Result<(), String> {
         log_line!(
-            "floti host: a message with pictures was typed in part: a person typed, a prompt opened \
-             or the session ended"
+            "floti host: a message was typed in part: a person typed, a prompt opened, or the session \
+             or host ended"
         );
         queue::broken_off(&self.ledger.store(), message.id).map_err(|err| err.to_string())?;
         self.children.news.message_settled();

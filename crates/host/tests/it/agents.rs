@@ -4092,13 +4092,15 @@ impl World {
         .await;
     }
 
-    /// Waits until the host has typed `text` into `child`.
+    /// Waits until the host has typed `text` into `child`, its row marked
+    /// before it began.
     async fn typed(&self, child: &Agent, text: &str) {
         let id = i64::try_from(child.id()).expect("a session id");
         eventually(&format!("the host to type {text:?}"), async || {
             self.db()
                 .query_row(
-                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2                      AND delivered_at IS NOT NULL",
+                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2 \
+                     AND delivered_at IS NOT NULL AND typing_began_at IS NOT NULL",
                     rusqlite::params![id, text],
                     |_| Ok(()),
                 )

@@ -277,11 +277,15 @@ pub(super) fn dropped(store: &Store, id: i64) -> Result<()> {
         .map_err(sql("drop an agent's message"))
 }
 
-/// Marks that the typing of message `id`, which has pictures, is about to
-/// begin. Whether it may: not where it waits no more, or began before.
+/// Marks that the typing of message `id` is about to begin. Whether it may:
+/// not where it waits no more, or began before. The mark is on the disk by
+/// then, so a computer that loses power meanwhile has it too.
 pub(super) fn begin_typing(store: &Store, id: i64) -> Result<bool> {
-    store
-        .connection()
+    const ACTION: &str = "mark that a message is being typed";
+    let conn = store.connection();
+    let synced = |level: &str| conn.pragma_update(None, "synchronous", level);
+    synced("FULL").map_err(sql(ACTION))?;
+    let marked = conn
         .execute(
             &format!(
                 "UPDATE agent_messages SET typing_began_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
@@ -290,7 +294,9 @@ pub(super) fn begin_typing(store: &Store, id: i64) -> Result<bool> {
             [id],
         )
         .map(|marked| marked > 0)
-        .map_err(sql("mark that a message is being typed"))
+        .map_err(sql(ACTION));
+    synced("NORMAL").map_err(sql(ACTION))?;
+    marked
 }
 
 /// Takes back the mark [`begin_typing`] made: nothing of message `id` was

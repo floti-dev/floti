@@ -115,6 +115,25 @@ pub trait ProcessTable: Send + Sync {
         let _ = pid;
         None
     }
+
+    /// When process `pid` started, where the OS keeps it as a time that
+    /// setting the clock does not move. `None` where it does not, as on Linux,
+    /// once `pid` has ended, and where the OS will not say.
+    fn fixed_start(&self, pid: u32) -> Option<FixedStart> {
+        let _ = pid;
+        None
+    }
+}
+
+/// A process's start as the OS fixed it, which tells the process from another
+/// that had its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixedStart {
+    /// In milliseconds since the epoch.
+    pub at_ms: u64,
+    /// Exactly, in the OS's own count, where it has one programs write down:
+    /// Windows' creation time, in 100-nanosecond ticks since 1601.
+    pub exact: Option<u64>,
 }
 
 /// One pass over `table`: both halves, each Unknown when its query failed,

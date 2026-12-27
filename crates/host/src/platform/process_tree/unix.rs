@@ -22,7 +22,7 @@ use std::time::Duration;
 use floti_protocol::Knowable;
 
 use super::{Ending, ProcessTree};
-use crate::platform::process_table::{self, ProcessTable as _};
+use crate::platform::process_table::{self, FixedStart, ProcessTable as _};
 use crate::{Error, Result};
 
 /// The host's end of the pipe to the guard, decided at the first ask: None
@@ -96,8 +96,8 @@ impl ProcessTree for Native {
         }
     }
 
-    fn started_at_ms(&self, pid: u32) -> Option<u64> {
-        process_table::Native.started_at_ms(pid)
+    fn fixed_start(&self, pid: u32) -> Option<FixedStart> {
+        process_table::Native.fixed_start(pid)
     }
 
     fn end_tree_with_this_process(&self) -> Knowable<bool> {
