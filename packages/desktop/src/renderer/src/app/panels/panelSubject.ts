@@ -20,8 +20,8 @@ export interface PanelFacts {
   terminalOf: (ref: TerminalRef) => PlainTerminal | undefined
   artifactOf: (ref: ArtifactRef) => { title: string } | undefined
   pluginOf: (host: string, id: string) => { name: string; icon: string | null; tabs: Readonly<Record<string, { title: string } | undefined>> } | undefined
-  /** The web page in front, or null for none. */
-  pageInFront: { title: string; url: string; icon: string | null } | null
+  /** A web page, by its number. */
+  pageOf: (page: number) => { title: string; url: string; icon: string | null; sharedWith: { name: string } | null } | undefined
   /** Whether a file has changes that are not saved. */
   isUnsaved: (ref: Extract<PanelRef, { kind: 'file' }>) => boolean
 }
@@ -63,9 +63,13 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
     case 'artifact':
       return { name: facts.artifactOf(ref)?.title ?? 'Artifact', icon: { kind: 'artifact' }, owner, facts: ['Artifact', ...there] }
     case 'browser': {
-      const page = facts.pageInFront
-      const name = page === null || page.title === '' ? page?.url || 'New page' : page.title
-      return { name, icon: { kind: 'page', picture: page?.icon ?? null }, owner, facts: ['Web page'] }
+      const page = ref.page === undefined ? undefined : facts.pageOf(ref.page)
+      return {
+        name: page?.title || page?.url || (ref.page === undefined ? 'Browser' : 'New page'),
+        icon: { kind: 'page', picture: page?.icon ?? null },
+        owner,
+        facts: ['Web page', ...(page?.sharedWith == null ? [] : [`Shared with ${page.sharedWith.name}`])]
+      }
     }
     case 'plugin': {
       const plugin = facts.pluginOf(host, ref.plugin)

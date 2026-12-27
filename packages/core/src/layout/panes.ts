@@ -43,13 +43,12 @@ import { pluginPagesId, pluginTabId } from '../plugins/tabs'
  * Anything a pane can show.
  *
  * `WorkspaceTab` is what reopens on its own at the next start. A session is a
- * process `before-quit` ends, the Browser tab holds `WebContentsView`s it
+ * process `before-quit` ends, a web page is a `WebContentsView` it
  * destroys, a terminal tab is a shell that its host may keep, and the restore
  * offer is one start's question about the last.
  *
- * The Browser tab is one tab, however many pages it holds: the pages are a
- * strip of its own (`useBrowsers`), not tabs among the sessions. So it has no
- * id, and like history or settings its kind is its identity.
+ * A web page's `page` is its number in the desktop's main process, which means
+ * nothing to the next run. Without one it is what says why there is no browser.
  *
  * A terminal tab's `id` is the window's own name for it, never a pty's: the
  * shell behind it is opened once the tab has somewhere to draw it, and `pterm`
@@ -57,7 +56,7 @@ import { pluginPagesId, pluginTabId } from '../plugins/tabs'
  */
 export type PaneRef =
   | WorkspaceTab
-  | { kind: 'browser' }
+  | { kind: 'browser'; page?: number }
   | SessionRef
   | TerminalRef
   | AgentDraftRef
@@ -337,8 +336,10 @@ function hostlessPaneId(ref: PaneRef): string {
     case 'plugin-pages':
       // One per plugin, whichever pages it holds.
       return pluginPagesId(ref.plugin)
+    case 'browser':
+      return ref.page === undefined ? 'browser' : `browser:${String(ref.page)}`
     default:
-      // sessions, settings, browser, artifacts: one of each, so
+      // sessions, settings, artifacts: one of each, so
       // the kind is the identity.
       return ref.kind
   }

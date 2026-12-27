@@ -10,8 +10,8 @@ export interface ClosingDeps {
   hasEnded: (session: SessionRef) => boolean
   /** Forgets a session that has ended. */
   forget: (session: SessionRef) => void
-  /** Closes the web pages, once no panel shows them. */
-  closePages: () => void
+  /** Closes a web page, once no panel shows it. */
+  closePage: (page: number) => void
   /** The restore offer, set aside. */
   notNow: () => void
   /** Forgets what an agent's page was holding. */
@@ -30,9 +30,9 @@ export interface Closing {
 /**
  * Closing a panel, and what goes with it. A session and a terminal run on, and
  * the sidebar lists them. What only the panel had - an ended session's last
- * screen, web pages - goes once no arrangement holds it.
+ * screen, a web page - goes once no arrangement holds it.
  */
-export function useClosing({ arrangements, hasEnded, forget, closePages, notNow, forgetAgentPage }: ClosingDeps): Closing {
+export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage }: ClosingDeps): Closing {
   const { onShow, notShown, page, change, commit } = arrangements
 
   const close = useCallback(
@@ -46,9 +46,9 @@ export function useClosing({ arrangements, hasEnded, forget, closePages, notNow,
         const shell = terminalShellKey(ref.id)
         void disposeShell(shell, hostOf(ref), shellRuns(shell, hostOf(ref)))
       }
-      if (ref.kind === 'browser') closePages()
+      if (ref.kind === 'browser' && ref.page !== undefined) closeWebPage(ref.page)
     },
-    [onShow, notShown, commit, hasEnded, forget, closePages]
+    [onShow, notShown, commit, hasEnded, forget, closeWebPage]
   )
 
   const endTerminal = useCallback(

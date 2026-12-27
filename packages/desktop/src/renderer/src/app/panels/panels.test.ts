@@ -72,7 +72,12 @@ describe('what a panel’s header says', () => {
     terminalOf: () => undefined,
     artifactOf: () => ({ title: 'Costs' }),
     pluginOf: (_, id) => (id === 'notes' ? { name: 'Notes', icon: null, tabs: { board: { title: 'Board' } } } : undefined),
-    pageInFront: { title: '', url: 'http://localhost:3000/', icon: null },
+    pageOf: (page) => ({
+      title: '',
+      url: page === 1 ? 'http://localhost:3000/' : '',
+      icon: null,
+      sharedWith: page === 1 ? null : { name: 'api' }
+    }),
     isUnsaved: ({ path }) => path.endsWith('b.ts')
   }
   const said = (ref: PanelRef, maker = 1) => {
@@ -84,7 +89,9 @@ describe('what a panel’s header says', () => {
     [{ kind: 'file', root: '/work', path: '/work/src/b.ts' }, ['b.ts', 'Clip editor', 'floti', 'Not saved']],
     [{ kind: 'file', root: 'C:\\work', path: 'C:\\work\\a.ts', host: 'h' }, ['a.ts', 'Clip editor', 'floti', 'build-box']],
     [{ kind: 'artifact', artifact: 'x' }, ['Costs', 'Clip editor', 'Artifact']],
-    [{ kind: 'browser' }, ['http://localhost:3000/', 'Clip editor', 'Web page']],
+    [{ kind: 'browser', page: 1 }, ['http://localhost:3000/', 'Clip editor', 'Web page']],
+    [{ kind: 'browser', page: 2 }, ['New page', 'Clip editor', 'Web page', 'Shared with api']],
+    [{ kind: 'browser' }, ['Browser', 'Clip editor', 'Web page']],
     [{ kind: 'plugin', plugin: 'notes', tab: 'board', params: {}, title: null }, ['Board', 'Clip editor', 'Notes']]
   ])('names a panel and whose it is: %o', (ref, expected) => {
     expect(said(ref)).toEqual(expected)

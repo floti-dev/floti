@@ -28,6 +28,7 @@ const page = (url: string): BrowserState => ({
   find: null,
   project: null,
   openedBy: null,
+  openerSession: null,
   openerRunning: false,
   sharedWith: null
 })

@@ -13,7 +13,7 @@ vi.mock('./pterms', () => ({
 
 const session: PanelRef = { kind: 'session', id: 7 }
 const terminal: TerminalRef = { kind: 'terminal', id: 3, path: '/work/alpha', pterm: 5 }
-const browser: PanelRef = { kind: 'browser' }
+const browser: PanelRef = { kind: 'browser', page: 3 }
 
 /** The window with these panels on show, `elsewhere` in another arrangement, and `page` over it. */
 function openWindow(panels: PanelRef[], { elsewhere = [], page = null, ended = false }: { elsewhere?: PanelRef[]; page?: PageRef | null; ended?: boolean } = {}) {
@@ -24,7 +24,7 @@ function openWindow(panels: PanelRef[], { elsewhere = [], page = null, ended = f
     page,
     recent: ['other']
   }
-  const did = { forget: vi.fn(), closePages: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn() }
+  const did = { forget: vi.fn(), closePage: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn() }
   const { result } = renderHook(() =>
     useClosing({
       arrangements: {
@@ -57,23 +57,23 @@ describe('closing a panel', () => {
   it('forgets a session that has ended, and closes the web pages', () => {
     const { did, result } = openWindow([session, browser], { ended: true })
     act(() => result.current.close('session:7'))
-    act(() => result.current.close('browser'))
+    act(() => result.current.close('browser:3'))
     expect(did.forget).toHaveBeenCalledExactlyOnceWith(session)
-    expect(did.closePages).toHaveBeenCalledOnce()
+    expect(did.closePage.mock.calls).toEqual([[3]])
   })
 
   it.each([session, browser, terminal])('leaves what a $kind panel had to another arrangement that holds it', (ref) => {
     const { did, result, onShow } = openWindow([ref], { elsewhere: [ref], ended: true })
-    act(() => result.current.close(ref.kind === 'browser' ? 'browser' : `${ref.kind}:${String((ref as TerminalRef).id)}`))
+    act(() => result.current.close(ref.kind === 'browser' ? 'browser:3' : `${ref.kind}:${String((ref as TerminalRef).id)}`))
     expect(onShow()).toEqual([])
-    for (const each of [did.forget, did.closePages, disposeShell]) expect(each).not.toHaveBeenCalled()
+    for (const each of [did.forget, did.closePage, disposeShell]) expect(each).not.toHaveBeenCalled()
   })
 
   it('does nothing for a panel that is not on show', () => {
     const { did, result, onShow } = openWindow([browser])
     act(() => result.current.close('session:99'))
     expect(onShow()).toEqual([browser])
-    expect(did.closePages).not.toHaveBeenCalled()
+    expect(did.closePage).not.toHaveBeenCalled()
   })
 })
 

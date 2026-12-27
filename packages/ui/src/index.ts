@@ -289,12 +289,6 @@ export { TabBar, type Tab, type TabBarProps, type TabIndicator } from './compone
 export { SESSION_STATE_LABEL, type SessionState } from './lib/sessionstate'
 export { placePopup, POPUP_MARGIN, type PopupAnchor } from './lib/popup'
 export {
-  BROWSER_PAGE_MIME,
-  BrowserPages,
-  type BrowserPage,
-  type BrowserPagesProps
-} from './components/BrowserPages'
-export {
   PLUGIN_PAGE_MIME,
   PluginPages,
   type PluginPageTab,

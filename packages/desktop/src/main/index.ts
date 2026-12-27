@@ -682,7 +682,10 @@ function startApp(options: AppOptions = {}): void {
   const browsers: BrowserHost = createBrowserHost({
     window: () => win,
     onViewRaised: () => menuLayer.raise(),
-    onPagePress: () => menuLayer.pagePressed(),
+    onPagePress: (id) => {
+      menuLayer.pagePressed()
+      emit(win, 'browser:pressed', { id })
+    },
     onPageInput: (type) => lastUse.input(type),
     settings: () => services.settings,
     writeSettings: (patch) => {

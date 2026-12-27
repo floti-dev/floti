@@ -545,7 +545,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         key = randomBytes(32).toString('hex')
         openerKeys.set(id, key)
       }
-      return { key, name: sessionLabel(record) }
+      return { key, name: sessionLabel(record), session: id }
     },
 
     browserSessions: () =>

@@ -68,6 +68,11 @@ describe('opening a panel', () => {
     expect(at(three, C)).toEqual([50, 50, 50, 50])
   })
 
+  it('opens a web page where the last thing opened was', () => {
+    const page: PanelRef = { kind: 'browser', page: 1 }
+    expect(ids(openPanel(openPanel(arrangementOf(CHAT), A, quiet()), page, quiet()))).toEqual([CHAT, page].map(paneId))
+  })
+
   it('opens to keep, and keeps the one in the spot when it is opened so', () => {
     const kept = openPanel(arrangementOf(CHAT), A, { maker: CHAT, keep: true })
     expect(ids(openPanel(kept, B, { maker: CHAT }))).toEqual([CHAT, A, B].map(paneId))

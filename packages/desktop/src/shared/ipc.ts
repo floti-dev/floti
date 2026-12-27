@@ -587,6 +587,8 @@ export interface BrowserState {
    * will close.
    */
   openedBy: string | null
+  /** That session's number on this PC's host: its page opens beside it. */
+  openerSession: number | null
   /**
    * Whether the session in `openedBy` is still running. Its name stays on the
    * tab after it ends - who opened a page is history - but only a running
@@ -809,11 +811,11 @@ export type BrowserLayerReport =
  */
 export interface BrowserOpened {
   state: BrowserState
-  /** The page that opened it, which it goes right after. Null for an agent's `browser_open`: the end. */
+  /** The page that opened it, or null for an agent's `browser_open`. */
   after: number | null
   /**
-   * Whether the page in front stays in front: a middle click, and every page
-   * an agent opens. A `target="_blank"` or `window.open` comes to the front.
+   * Whether the keyboard stays where it is: a middle click, and every page an
+   * agent opens. A `target="_blank"` or `window.open` takes it.
    */
   background: boolean
 }
@@ -2449,8 +2451,8 @@ export interface IpcEvents {
 
   /**
    * A page the desktop made that the window did not ask for: a page's `window.open`,
-   * `target="_blank"` or middle click, or one an agent opened. The Browser tab
-   * puts it in its strip, and the cap is enforced in main - a page that opens
+   * `target="_blank"` or middle click, or one an agent opened. The window opens
+   * a panel for it, and the cap is enforced in main - a page that opens
    * eleven windows gets ten tabs and a console line, not eleven.
    */
   'browser:opened': BrowserOpened
@@ -2470,6 +2472,9 @@ export interface IpcEvents {
 
   /** A Browser tab key pressed inside a page. Keyboard focus is already back in the window when it needs to be. */
   'browser:command': BrowserCommandEvent
+
+  /** Somebody pressed in a page, which the window does not see: its panel takes the focus. */
+  'browser:pressed': { id: number }
 
   /** The mouse's back or forward button, with where the pointer was. Windows and Linux only; macOS reads the buttons in the window. */
   'browser:pointerCommand': BrowserPointerCommandEvent
@@ -2835,6 +2840,7 @@ export const EVENT_CHANNELS = Object.keys({
   'browser:logged': true,
   'browser:favicon': true,
   'browser:command': true,
+  'browser:pressed': true,
   'browser:pointerCommand': true,
   'browser:layer-event': true,
   'browser:layer-show': true,

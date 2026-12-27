@@ -44,8 +44,8 @@ vi.mock('electron', async () => ({
 
 /** The sessions a workspace can share a page with, by id: what `sessions.browserOpener` would answer. */
 const SESSIONS = new Map<number, BrowserOpener>([
-  [7, { key: 'token-alpha', name: 'alpha' }],
-  [8, { key: 'token-beta', name: 'beta' }]
+  [7, { key: 'token-alpha', name: 'alpha', session: 7 }],
+  [8, { key: 'token-beta', name: 'beta', session: 8 }]
 ])
 
 interface Workspace {
@@ -1524,7 +1524,7 @@ describe('browser host - popups and pages that close themselves', () => {
   it("gives window.open from a session's tab nobody is in another of that session's pages, not a window", async () => {
     vi.useFakeTimers()
     const h = workspace()
-    const opener = { key: 'token-alpha', name: 'agent alpha' }
+    const opener = { key: 'token-alpha', name: 'agent alpha', session: 7 }
     const pending = h.host.openFor(opener, 'http://127.0.0.1:8080/signin')
     const agentPage = FakeWebContentsView.created.at(-1)!.webContents!
     agentPage.commit('http://127.0.0.1:8080/signin')
@@ -1558,7 +1558,7 @@ describe('browser host - popups and pages that close themselves', () => {
   it("gives a session's tab a real popup while a person is in it, and _blank still a page", async () => {
     vi.useFakeTimers()
     const h = workspace()
-    const opener = { key: 'token-alpha', name: 'agent alpha' }
+    const opener = { key: 'token-alpha', name: 'agent alpha', session: 7 }
     const pending = h.host.openFor(opener, 'http://127.0.0.1:8080/signin')
     const agentPage = FakeWebContentsView.created.at(-1)!.webContents!
     agentPage.commit('http://127.0.0.1:8080/signin')

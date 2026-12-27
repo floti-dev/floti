@@ -57,11 +57,11 @@ export interface OpenPanel {
 
 /**
  * Whether a panel of this kind goes in the reused spot: what is read, one
- * after another. A session and a terminal run something, and the Browser and a
- * plugin's page strip hold several pages, so each has a panel of its own.
+ * after another. A session and a terminal run something, and a plugin's page
+ * strip holds several pages, so each has a panel of its own.
  */
 export const opensInSpot = (ref: PanelRef): boolean =>
-  ref.kind === 'file' || ref.kind === 'artifact' || ref.kind === 'artifacts' || ref.kind === 'plugin'
+  ref.kind === 'file' || ref.kind === 'artifact' || ref.kind === 'artifacts' || ref.kind === 'plugin' || ref.kind === 'browser'
 
 /**
  * Opens a panel next to the session that made it.

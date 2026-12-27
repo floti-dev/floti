@@ -23,6 +23,7 @@ import {
   looseKey,
   NO_ARRANGEMENTS,
   openFor,
+  openFromPage,
   openHere,
   openPage,
   sessionsReplaced,
@@ -162,5 +163,25 @@ describe('the window as it can be drawn', () => {
     const page = openPage(two, { kind: 'project', path: '/gone' })
     expect(settledWindow(page, (ref) => ref.kind !== 'project').page).toBeNull()
     expect(closePage(two)).toBe(two)
+  })
+})
+
+describe('a web page another page opened', () => {
+  const page = (id: number): PanelRef => ({ kind: 'browser', page: id })
+  const one = openHere(showSession(NO_ARRANGEMENTS, sessionRef(1)), page(1), HERE)
+
+  it('stands beside it, with its owner, and takes the focus from it only when asked to', () => {
+    const quiet = openFromPage(one, page(2), 'browser:1', false)
+    expect(idsOf(arrangementOnShow(quiet))).toEqual(['session:1', 'browser:1', 'browser:2'])
+    expect(focusOf(quiet)).toBe('browser:1')
+    expect(marksOf(arrangementOnShow(quiet), 'browser:2').maker).toEqual(marksOf(arrangementOnShow(one), 'browser:1').maker)
+    expect(focusOf(openFromPage(one, page(2), 'browser:1', true))).toBe('browser:2')
+  })
+
+  it('goes where that one is, though another session is on show', () => {
+    const away = openFromPage(showSession(one, sessionRef(2)), page(2), 'browser:1', true)
+    expect(away.shown).toBe('session:2')
+    expect(idsOf(away.all.get('session:1')?.arrangement)).toContain('browser:2')
+    expect(openFromPage(one, page(2), 'browser:9', true)).toBe(one)
   })
 })

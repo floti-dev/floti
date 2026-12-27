@@ -112,6 +112,7 @@ function fakeBrowsers() {
       find: null,
       project: null,
       openedBy: opener?.name ?? null,
+      openerSession: opener?.session ?? null,
       openerRunning: opener !== null,
       sharedWith: null
     }
@@ -281,7 +282,7 @@ describe('the browser tools', () => {
     let nextCall = 1
     return (name) => {
       const session = nextSession++
-      const opener: BrowserOpener = { key: `host-session-key-${name}`, name }
+      const opener: BrowserOpener = { key: `host-session-key-${name}`, name, session: 1 }
       openers.set(session, opener)
       const call = async (tool: string, args: Record<string, unknown> = {}): Promise<McpToolAnswer> => {
         const callId = nextCall++
@@ -330,7 +331,7 @@ describe('the browser tools', () => {
       expect(answer.isError).toBe(false)
       expect(answer.text).toBe('tab: 1\nurl: http://127.0.0.1:5173/\ntitle: Page at 127.0.0.1:5173')
       expect(browsers.calls.find((call) => call.method === 'openFor')?.detail).toEqual({
-        opener: { key: alpha.key, name: 'alpha' },
+        opener: { key: alpha.key, name: 'alpha', session: 1 },
         url: 'http://127.0.0.1:5173/'
       })
 
@@ -592,7 +593,7 @@ describe('the browser tools', () => {
     })
 
     describe('a tab the user shares', () => {
-      const opener = (who: Caller, name: string): BrowserOpener => ({ key: who.key, name })
+      const opener = (who: Caller, name: string): BrowserOpener => ({ key: who.key, name, session: 1 })
 
       it('is driven by the session it is shared with, and listed as such to every session', async () => {
         const user = browsers.add('http://127.0.0.1:5173/mine', null)

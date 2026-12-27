@@ -109,6 +109,7 @@ describe('paneId', () => {
     expect(paneId(session(12))).toBe('session:12')
     expect(paneId(project('C:\\work\\a#b:c'))).toBe('project:C:\\work\\a#b:c')
     expect(paneId(BROWSER)).toBe('browser')
+    expect(paneId({ kind: 'browser', page: 3 })).toBe('browser:3')
     expect(paneId(HISTORY)).toBe('agent:history')
     expect(paneId({ kind: 'terminal', id: 4, path: ALPHA_DIR })).toBe('terminal:4')
   })

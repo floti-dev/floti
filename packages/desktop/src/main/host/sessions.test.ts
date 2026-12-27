@@ -709,7 +709,7 @@ describe('sessions through the local host', () => {
 
       const app = w.host.sessions.browserOpener(7)
       const api = w.host.sessions.browserOpener(8)
-      expect(app).toEqual({ key: expect.stringMatching(/^[0-9a-f]{64}$/) as string, name: 'app' })
+      expect(app).toEqual({ key: expect.stringMatching(/^[0-9a-f]{64}$/) as string, name: 'app', session: 7 })
       expect(api?.name).toBe('api')
       expect(api?.key).not.toBe(app?.key)
       // Asked again, the same identity: a tab it opened stays its own.
@@ -721,7 +721,7 @@ describe('sessions through the local host', () => {
       // The label is the tab's name now; the key does not move with it.
       w.connection.answer('session:rename', ({ id, label }) => row({ id, label }))
       w.host.sessions.rename({ id: 7, label: 'frontend' })
-      expect(w.host.sessions.browserOpener(7)).toEqual({ key: app?.key, name: 'frontend' })
+      expect(w.host.sessions.browserOpener(7)).toEqual({ key: app?.key, name: 'frontend', session: 7 })
 
       // The share menu: every running session, by id and label.
       expect(w.host.sessions.browserSessions()).toEqual([

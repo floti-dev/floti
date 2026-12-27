@@ -128,6 +128,8 @@ export const BROWSER_PARTITION = 'persist:floti-browser'
 export interface BrowserOpener {
   key: string
   name: string
+  /** Its number on this PC's host, for the window. */
+  session: number
 }
 
 /** A share: the session's identity for the tools, and its id for the window. */
@@ -514,7 +516,7 @@ export interface BrowserHostOptions {
    * agent's click. The menu layer closes the address suggestions on it
    * (`menuLayer.ts`).
    */
-  onPagePress?: () => void
+  onPagePress?: (id: number) => void
   /** A person's input of type `type` reached a page; never an agent's (`lastUse.ts`). */
   onPageInput?: (type: string) => void
 }
@@ -968,6 +970,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       // The name, never the key. This crosses to the renderer and is painted
       // in the tab strip; the token it is derived from stays in this process.
       openedBy: entry.openedBy?.name ?? null,
+      openerSession: entry.openedBy?.session ?? null,
       openerRunning: entry.openedBy !== null && !entry.openerEnded,
       sharedWith:
         entry.sharedWith === null
@@ -1536,7 +1539,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     wc.on('before-mouse-event', (_event, mouse) => {
       if (entry.agentInput > 0) return
       options.onPageInput?.(mouse.type)
-      if (mouse.type === 'mouseDown') options.onPagePress?.()
+      if (mouse.type === 'mouseDown') options.onPagePress?.(entry.id)
     })
 
     // The wheel raises neither event above.

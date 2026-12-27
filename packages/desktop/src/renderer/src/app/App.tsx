@@ -90,9 +90,7 @@ import {
 import {
   AppShell,
   BROWSER_ZOOM,
-  BrowserEmpty,
   BrowserOff,
-  BrowserPages,
   AwayList,
   type TreeNoticeActions,
   NeedsYouToast,
@@ -397,6 +395,7 @@ import {
   closeEverywhere,
   closePage,
   isHeld,
+  openFromPage,
   openPage,
   type PageRef,
 } from "./arrangements";
@@ -412,6 +411,7 @@ import { useHeldFrames } from "./useHeldFrames";
 import { BrowserPage } from "./BrowserPage";
 import { useBrowserShowing } from "./useBrowserShowing";
 import { useClosing } from "./useClosing";
+import { usePagePanels } from "./usePagePanels";
 import {
   keepRemoteTab,
   confirmChildren,
@@ -458,7 +458,6 @@ const copyCommand = async (command: string): Promise<boolean> =>
   (await desktop.invoke("clipboard:write", command)).outcome === "copied";
 
 /** The Browser tab: one, however many pages it holds. */
-const BROWSER_TAB = { kind: "browser" } as const;
 
 /** The same, for a project with nothing running in it - which is most of them. */
 const EMPTY_LIVE: LiveSession[] = [];
@@ -1046,6 +1045,7 @@ export function App(): JSX.Element {
    */
   const browsers = useBrowsers();
   const browserViews = browsers.views;
+  const browserAvailable = browsers.availability.available;
 
   /**
    * What the Terminal group shows, and one writer for them. All but the last are
@@ -1284,9 +1284,10 @@ export function App(): JSX.Element {
         );
       if (ref.kind === "project")
         return !discovery || projectsByPath.has(ref.path);
-      // The Browser tab is there while it holds a page. Its last page closing
-      // closes it, as closing a browser's last tab closes the window.
-      if (ref.kind === "browser") return browserViews.size > 0;
+      if (ref.kind === "browser")
+        return ref.page === undefined
+          ? !browserAvailable
+          : browserViews.has(ref.page);
       // Until the first list, nothing has said which sessions there are: a
       // saved tab is kept rather than taken for a session that has gone.
       if (ref.kind === "session")
@@ -1318,6 +1319,7 @@ export function App(): JSX.Element {
       discovery,
       projectsByPath,
       browserViews,
+      browserAvailable,
       sessionsById,
       sessionsListed,
       restoreTabShown,
@@ -1599,12 +1601,15 @@ export function App(): JSX.Element {
     };
   }, [sessionsPaneOpen, watchResources]);
 
-  const { active: frontPage } = browsers;
-  const browserShown = visible.some((ref) => ref.kind === "browser");
-  /** The web pages on screen: the one in front of the Browser tab, while that tab is on show. */
+  /** The web pages on screen. */
   const pagesOnShow = useMemo(
-    () => new Set(browserShown && frontPage !== null ? [frontPage] : []),
-    [browserShown, frontPage],
+    () =>
+      new Set(
+        visible.flatMap((ref) =>
+          ref.kind === "browser" && ref.page !== undefined ? [ref.page] : [],
+        ),
+      ),
+    [visible],
   );
   useBrowserShowing(browsers, pagesOnShow);
 
@@ -1717,10 +1722,23 @@ export function App(): JSX.Element {
     [],
   );
 
+  /** Shows a web page somebody asked for. The page they are in stays, whatever spot it is in. */
+  const showWebPage = useCallback(
+    (page: number) => {
+      commit((current) => {
+        const inFocus = focusedPanel(current);
+        return inFocus?.kind === "browser"
+          ? keepPanel(current, paneId(inFocus))
+          : current;
+      });
+      openPane({ kind: "browser", page });
+    },
+    [commit, openPane],
+  );
   /**
-   * A new page in the Browser tab, on whichever project the focused pane is
-   * about, so it arrives on that project's last address rather than empty.
-   * Main decides that from `browserProjectUrls`; nothing here reads it.
+   * A new web page, on whichever project the panel in focus is about, so it
+   * arrives on that project's last address rather than empty. Main decides
+   * that from `browserProjectUrls`; nothing here reads it.
    *
    * A `project` of null asks for an empty page on purpose.
    * `focusAddress` gives the address bar the caret once the page is up, which
@@ -1735,6 +1753,11 @@ export function App(): JSX.Element {
       } = {},
     ) => {
       const { url, project, focusAddress } = request;
+      // Without Chromium's sandbox no page opens, and a panel says how to turn it on.
+      if (!browserAvailable) {
+        openPane({ kind: "browser" });
+        return;
+      }
       void browsers
         .open({
           ...(url === undefined ? {} : { url }),
@@ -1742,23 +1765,25 @@ export function App(): JSX.Element {
         })
         .then((state) => {
           if (state === null) return;
-          openPane(BROWSER_TAB);
+          showWebPage(state.id);
           if (focusAddress === true)
             setBrowserFocus({ page: state.id, what: "address" });
         });
     },
-    [browsers, openPane, frontProject],
+    [browsers, browserAvailable, openPane, showWebPage, frontProject],
   );
 
   /**
-   * The rail's Browser: go to the Browser tab, opening a page only if it holds
-   * none. A destination that made a new page on every press would pile pages
-   * up to the cap; Ctrl+T and the strip's `+` are how another is asked for.
+   * The rail's Browser: the page on show, or one that is open elsewhere, and a
+   * new one only where there is none. Ctrl+T is how another is asked for.
    */
   const showBrowser = useCallback(() => {
-    if (browserViews.size > 0) openPane(BROWSER_TAB);
-    else openBrowser();
-  }, [browserViews, openBrowser, openPane]);
+    const page = [...drawnPanels(onShow), ...held].find(
+      (ref) => ref.kind === "browser",
+    );
+    if (page === undefined) openBrowser();
+    else reveal(paneId(page));
+  }, [onShow, held, openBrowser, reveal]);
 
   const showArtifacts = useCallback(
     () => openPane({ kind: "artifacts" }),
@@ -2584,7 +2609,7 @@ export function App(): JSX.Element {
       setSidebarHidden(false);
       setSidebarView("profiles");
     },
-    [blankProfile],
+    [blankProfile, setProfileRequest],
   );
 
   /**
@@ -2752,6 +2777,7 @@ export function App(): JSX.Element {
       arrangements,
       showSessionHere,
       endRemoteSession,
+      setResumeWarning,
     ],
   );
   /** What an ended session's pane is given for its Resume: nothing where there is no conversation to resume. */
@@ -2769,6 +2795,61 @@ export function App(): JSX.Element {
         : remoteSessionOf(ref.host, ref.id),
     [sessionsById, remoteSessionOf],
   );
+  /** A session and those it was started by, nearest first, for as long as each one runs. */
+  const sessionLine = useCallback(
+    (host: string, session: number): SessionRef[] => {
+      const line = [sessionRef(session, host)];
+      let above = sessionOfRef({ id: session, host })?.parentId;
+      while (
+        above != null &&
+        !line.some(({ id }) => id === above) &&
+        sessionOfRef({ id: above, host })?.status === "running"
+      ) {
+        line.push(sessionRef(above, host));
+        above = sessionOfRef({ id: above, host })?.parentId;
+      }
+      return line;
+    },
+    [sessionOfRef],
+  );
+  usePagePanels({
+    views: browserViews,
+    openings: browsers.openings,
+    held,
+    settled: arrangements.settled,
+    place: (page, opening) => {
+      const ref = { kind: "browser", page: page.id } as const;
+      const from =
+        opening?.from == null
+          ? null
+          : paneId({ kind: "browser", page: opening.from });
+      if (from !== null && isHeld(held, from))
+        change((current) =>
+          openFromPage(current, ref, from, opening?.background === false),
+        );
+      else if (page.openerSession !== null && page.openerRunning)
+        openFor(ref, sessionLine(LOCAL_HOST_KEY, page.openerSession));
+      else openPanelHere(ref, { host: LOCAL_HOST_KEY, focus: false });
+    },
+    close: browsers.close,
+  });
+  // A page's window that closed gives the keyboard back to the page, and a
+  // press in a page is one in its panel, which the window itself never sees.
+  useEffect(() => {
+    const focus = (page: number): void => {
+      const id = paneId({ kind: "browser", page });
+      commit((current) => (hasPanel(current, id) ? focusPanel(current, id) : current));
+    };
+    const offs = [
+      desktop.on("browser:pressed", ({ id }) => focus(id)),
+      desktop.on("browser:opened", ({ state, background }) => {
+        if (!background) focus(state.id);
+      }),
+    ];
+    return () => {
+      for (const off of offs) off();
+    };
+  }, [commit]);
   const markAgentBad = useCallback((key: string, bad: boolean) => {
     setBadAgentTabs((current) => {
       if (current.has(key) === bad) return current;
@@ -2812,7 +2893,7 @@ export function App(): JSX.Element {
       (ref: SessionRef) => endSession(hostOf(ref), ref.id),
       [endSession],
     ),
-    closePages: browsers.closeAll,
+    closePage: browsers.close,
     notNow,
     forgetAgentPage,
   });
@@ -2847,7 +2928,7 @@ export function App(): JSX.Element {
         .invoke("shares:ask", { session, port, share, public: isPublic })
         .catch((error: unknown) => setMenuError(readable(error)));
     },
-    [],
+    [setMenuError],
   );
   const setSessionNotify = sessionState.setNotify;
   /** What a choice in a session's own menu does. */
@@ -2900,6 +2981,7 @@ export function App(): JSX.Element {
       serversUnder,
       askToShare,
       openLink,
+      setMenuError,
     ],
   );
 
@@ -2929,9 +3011,9 @@ export function App(): JSX.Element {
 
   /**
    * What a browser key does, from wherever it was pressed: here with the caret
-   * in the Browser tab's chrome, or in a page, where main reads it and sends
+   * in a page's bar, or in a page, where main reads it and sends
    * `browser:command`. One place, so the two cannot differ. `id` is the page
-   * the key was meant for - the one in front, or the page it was pressed in.
+   * the key was meant for: the one in focus, or the page it was pressed in.
    */
   const runBrowserCommand = useCallback(
     (id: number | null, command: BrowserCommand) => {
@@ -2941,13 +3023,12 @@ export function App(): JSX.Element {
       }
       if (command === "reopen-page") {
         void browsers.reopen().then((state) => {
-          if (state !== null) openPane(BROWSER_TAB);
+          if (state !== null) showWebPage(state.id);
         });
         return;
       }
       const page = id === null ? undefined : browserViews.get(id);
       if (page === undefined) return;
-      if (page.id !== frontPage) browsers.activate(page.id);
       switch (command) {
         case "close-page":
           browsers.close(page.id);
@@ -2991,7 +3072,7 @@ export function App(): JSX.Element {
           toggleConsole(page.id);
       }
     },
-    [openBrowser, browsers, browserViews, frontPage, openPane, toggleConsole],
+    [openBrowser, browsers, browserViews, showWebPage, toggleConsole],
   );
   useEffect(
     () =>
@@ -3003,15 +3084,16 @@ export function App(): JSX.Element {
 
   /**
    * The browser's keys with the caret in the desktop's own chrome, only while the
-   * Browser tab is in front of the focused pane (`shared/browserKeys.ts` has
+   * panel in focus is a web page (`shared/browserKeys.ts` has
    * the list). In capture so a focused terminal does not eat them - but gated,
    * because Ctrl+L is *clear the screen* in every shell the desktop hosts and
    * stealing it from a session would be a worse bug than not having the
    * shortcut. A menu or a dialog open has the keys to itself.
    */
-  const browserInFront = front?.kind === "browser";
+  /** The web page in focus, or null. */
+  const frontPage = front?.kind === "browser" ? (front.page ?? null) : null;
   useEffect(() => {
-    if (!browserInFront) return undefined;
+    if (frontPage === null) return undefined;
     const onKeyDown = (event: KeyboardEvent): void => {
       const command = browserKeyCommand(
         {
@@ -3036,7 +3118,7 @@ export function App(): JSX.Element {
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [browserInFront, frontPage, runBrowserCommand]);
+  }, [frontPage, runBrowserCommand]);
 
   useBrowserPointerCommands(pagesOnShow, runBrowserCommand);
 
@@ -3437,20 +3519,8 @@ export function App(): JSX.Element {
   useEffect(() => {
     const opener: DesktopOpenWindow = {
       showNewestVersion: (ref) => pickVersion(paneId(ref), null),
-      openBeside: (ref, host, session) => {
-        const line = [sessionRef(session, host)];
-        for (;;) {
-          const above = sessionOfRef({ id: line.at(-1)!.id, host })?.parentId;
-          if (
-            above == null ||
-            line.some(({ id }) => id === above) ||
-            sessionOfRef({ id: above, host })?.status !== "running"
-          )
-            break;
-          line.push(sessionRef(above, host));
-        }
-        openFor(ref, line);
-      },
+      openBeside: (ref, host, session) =>
+        openFor(ref, sessionLine(host, session)),
       showPage: (page) => change((current) => openPage(current, page)),
       revealLine: (host, path, line) =>
         setFileReveals((current) =>
@@ -3498,7 +3568,7 @@ export function App(): JSX.Element {
     diagnosisTools,
     openFor,
     change,
-    sessionOfRef,
+    sessionLine,
     filesHost,
     showHostOn,
     revealInFiles,
@@ -4417,8 +4487,6 @@ export function App(): JSX.Element {
       ? projectsByPath.get(path)
       : remoteProjectOf(host, path)
     )?.name ?? folderName(path);
-  const pageInFront =
-    frontPage === null ? undefined : browserViews.get(frontPage);
   const panelFacts: PanelFacts = {
     sessionOf: (ref) => {
       const host = hostOf(ref);
@@ -4435,14 +4503,10 @@ export function App(): JSX.Element {
     terminalOf: (ref) => terminalOfTab(ref, plainTerminals),
     artifactOf,
     pluginOf: (host, id) => pluginsOn(host).get(id),
-    pageInFront:
-      pageInFront === undefined
-        ? null
-        : {
-            title: pageInFront.title,
-            url: pageInFront.url,
-            icon: browsers.icons.get(pageInFront.id) ?? null,
-          },
+    pageOf: (page) => {
+      const view = browserViews.get(page);
+      return view && { ...view, icon: browsers.icons.get(page) ?? null };
+    },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
   };
   /** A file's place in its project and how it stands against the last commit, over its view. */
@@ -4509,7 +4573,7 @@ export function App(): JSX.Element {
           error instanceof Error ? error.message : String(error),
         ),
       );
-  }, []);
+  }, [setStopHostError]);
   const stopHost = useCallback(() => {
     setStopHostAsk(null);
     desktop
@@ -4519,7 +4583,7 @@ export function App(): JSX.Element {
           error instanceof Error ? error.message : String(error),
         ),
       );
-  }, []);
+  }, [setStopHostError]);
 
   /** Restart host to update, on the user's click only (`useRestartHost`). */
   const restartHostDeps = useMemo<RestartHostDeps>(
@@ -4531,7 +4595,7 @@ export function App(): JSX.Element {
         desktop.invoke("windowSessions:restartHost").then(reconnectLocalHost),
       onError: setStopHostError,
     }),
-    [],
+    [setStopHostError],
   );
   const restartHostFlow = useRestartHost(restartHostDeps);
   const restartHostAsk = restartHostFlow.offer;
@@ -4539,7 +4603,7 @@ export function App(): JSX.Element {
   const askRestartHost = useCallback(() => {
     setStopHostError(null);
     askRestart();
-  }, [askRestart]);
+  }, [askRestart, setStopHostError]);
 
   /**
    * Rendered by both branches below: main holds the window's `close` open on
@@ -5330,9 +5394,9 @@ export function App(): JSX.Element {
           />
         );
       case "browser": {
-        // Without Chromium's sandbox the pane opens nothing, and says how to
-        // turn the sandbox on where a page would be.
-        if (!browsers.availability.available) {
+        // Without Chromium's sandbox no page opens, and this says how to turn
+        // it on where a page would be.
+        if (!browsers.availability.available)
           return (
             <BrowserOff
               command={browsers.availability.command}
@@ -5340,70 +5404,42 @@ export function App(): JSX.Element {
               onReadMore={() => void desktopOpenExternal(BROWSER_SANDBOX_DOC)}
             />
           );
-        }
         const view =
-          frontPage === null ? undefined : browserViews.get(frontPage);
+          ref.page === undefined ? undefined : browserViews.get(ref.page);
+        if (view === undefined) return null;
         return (
           <div
-            data-browser-tab
-            {...{ [BROWSER_PAGE_ATTRIBUTE]: frontPage ?? undefined }}
-            className="flex h-full min-h-0 flex-col"
+            {...{ [BROWSER_PAGE_ATTRIBUTE]: view.id }}
+            className="h-full min-h-0"
             // macOS only: Windows and Linux get the buttons as `app-command`,
             // and reading them here too would handle one press twice.
             onMouseUp={
               isMac()
                 ? (event) => {
                     const command = mouseButtonBrowserCommand(event.button);
-                    if (command === null || frontPage === null) return;
+                    if (command === null) return;
                     event.preventDefault();
-                    runBrowserCommand(frontPage, command);
+                    runBrowserCommand(view.id, command);
                   }
                 : undefined
             }
           >
-            <BrowserPages
-              pages={browsers.pages.flatMap((id) => {
-                const page = browserViews.get(id);
-                return page === undefined
-                  ? []
-                  : [{ ...page, icon: browsers.icons.get(id) ?? null }];
-              })}
-              activeId={frontPage}
-              focused={frontId === paneId(ref)}
-              onActivate={browsers.activate}
-              onClose={browsers.close}
-              onMove={browsers.move}
-              onNew={() => openBrowser({ project: null, focusAddress: true })}
+            <BrowserPage
+              key={view.id}
+              page={view}
+              browsers={browsers}
+              focusRequest={
+                browserFocus?.page === view.id ? browserFocus.what : null
+              }
+              onFocusRequestDone={browserFocusDone}
+              searchEngine={browserSearchName(
+                settings?.browserSearch ?? DEFAULT_SETTINGS.browserSearch,
+              )}
+              canShare={settings?.browserMcp ?? DEFAULT_SETTINGS.browserMcp}
+              consoleOpen={consolePages.has(view.id)}
+              onToggleConsole={toggleConsole}
+              onOpenExternal={(url) => void desktopOpenExternal(url)}
             />
-            {view === undefined && (
-              <div className="min-h-0 flex-1">
-                <BrowserEmpty
-                  onOpen={() =>
-                    openBrowser({ project: null, focusAddress: true })
-                  }
-                />
-              </div>
-            )}
-            {view !== undefined && (
-              <div className="min-h-0 flex-1">
-                <BrowserPage
-                  key={view.id}
-                  page={view}
-                  browsers={browsers}
-                  focusRequest={
-                    browserFocus?.page === view.id ? browserFocus.what : null
-                  }
-                  onFocusRequestDone={browserFocusDone}
-                  searchEngine={browserSearchName(
-                    settings?.browserSearch ?? DEFAULT_SETTINGS.browserSearch,
-                  )}
-                  canShare={settings?.browserMcp ?? DEFAULT_SETTINGS.browserMcp}
-                  consoleOpen={consolePages.has(view.id)}
-                  onToggleConsole={toggleConsole}
-                  onOpenExternal={(url) => void desktopOpenExternal(url)}
-                />
-              </div>
-            )}
           </div>
         );
       }

@@ -26,6 +26,7 @@ const page = (id: number, patch: Partial<BrowserState> = {}): BrowserState => ({
   find: null,
   project: null,
   openedBy: null,
+  openerSession: null,
   openerRunning: false,
   sharedWith: null,
   ...patch
@@ -34,7 +35,7 @@ const page = (id: number, patch: Partial<BrowserState> = {}): BrowserState => ({
 /** Every page the window has, side by side, each in a place of its own. */
 function SideBySide() {
   const browsers = useBrowsers()
-  return browsers.pages.map((id) => (
+  return [...browsers.views.keys()].map((id) => (
     <section key={id} aria-label={`Place ${String(id)}`}>
       <BrowserPage
         page={browsers.views.get(id)!}

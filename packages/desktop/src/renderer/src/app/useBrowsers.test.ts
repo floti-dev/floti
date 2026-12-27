@@ -28,6 +28,7 @@ const view = (id: number): BrowserState => ({
   find: null,
   project: null,
   openedBy: null,
+  openerSession: null,
   openerRunning: false,
   sharedWith: null
 })
@@ -323,39 +324,25 @@ describe("useBrowsers - each page's icon", () => {
   })
 })
 
-describe('useBrowsers - the Browser tab strip', () => {
-  it('puts a page beside the page that opened it, in front unless it was a middle click', () => {
+describe('useBrowsers - the pages', () => {
+  it('says which page opened a page and whether the keyboard stays, until that page closes', () => {
     const { result } = renderHook(() => useBrowsers())
     act(() => {
       bridge.emit('browser:opened', opened(1))
-      bridge.emit('browser:opened', opened(2))
-    })
-    expect(result.current.pages).toEqual([1, 2])
-    expect(result.current.active).toBe(2)
-
-    act(() => bridge.emit('browser:opened', opened(3, 1)))
-    expect(result.current.pages).toEqual([1, 3, 2])
-    expect(result.current.active).toBe(3)
-
-    act(() => bridge.emit('browser:opened', opened(4, 1, true)))
-    expect(result.current.pages).toEqual([1, 3, 4, 2])
-    expect(result.current.active).toBe(3)
-  })
-
-  it('hands the front back to the opener when a page in front closes itself', () => {
-    const { result } = renderHook(() => useBrowsers())
-    act(() => {
-      bridge.emit('browser:opened', opened(1))
-      bridge.emit('browser:opened', opened(2))
-      result.current.activate(1)
       bridge.emit('browser:opened', opened(3, 1))
+      bridge.emit('browser:opened', opened(4, 1, true))
     })
-    expect(result.current.pages).toEqual([1, 3, 2])
+    expect([...result.current.openings]).toEqual([
+      [1, { from: null, background: false }],
+      [3, { from: 1, background: false }],
+      [4, { from: 1, background: true }]
+    ])
     act(() => bridge.emit('browser:closed', { id: 3 }))
-    expect(result.current.active).toBe(1)
+    act(() => result.current.close(4))
+    expect([...result.current.openings.keys()]).toEqual([1])
   })
 
-  it('brings back the last page closed by hand where it was, and never one that closed itself', async () => {
+  it('brings back the last page the window closed, and never one that closed itself', async () => {
     let next = 20
     bridge.answer('browser:open', ({ url }) => ({ state: { ...view(next++), url: url ?? '' }, problem: null }))
     const { result } = renderHook(() => useBrowsers())
@@ -370,7 +357,7 @@ describe('useBrowsers - the Browser tab strip', () => {
     // A page that never went anywhere, and one main closed, are not offered back.
     act(() => result.current.close(4))
     act(() => bridge.emit('browser:closed', { id: 3 }))
-    expect(result.current.pages).toEqual([1])
+    expect([...result.current.views.keys()]).toEqual([1])
 
     let back: BrowserState | null = null
     await act(async () => {
@@ -378,8 +365,7 @@ describe('useBrowsers - the Browser tab strip', () => {
     })
     expect(bridge.invoked('browser:open').at(-1)).toEqual({ url: 'http://localhost:3000/two', project: null })
     expect(back).toMatchObject({ id: 20 })
-    expect(result.current.pages).toEqual([1, 20])
-    expect(result.current.active).toBe(20)
+    expect([...result.current.views.keys()]).toEqual([1, 20])
 
     await act(async () => {
       back = await result.current.reopen()
@@ -387,141 +373,9 @@ describe('useBrowsers - the Browser tab strip', () => {
     expect(back).toBeNull()
   })
 
-  it('adopts what main holds after a reload, and closes every page with the tab', () => {
+  it('adopts what main holds after a reload', async () => {
     bridge.answer('browser:state', () => [view(7), view(8)])
     const { result } = renderHook(() => useBrowsers())
-    return waitFor(() => expect(result.current.pages).toEqual([7, 8])).then(() => {
-      expect(result.current.active).toBe(8)
-      act(() => result.current.move(8, 0))
-      expect(result.current.pages).toEqual([8, 7])
-      act(() => result.current.closeAll())
-      expect(result.current.pages).toEqual([])
-      expect(bridge.invoked('browser:close').map((call) => call.id).sort()).toEqual([7, 8])
-    })
-  })
-})
-
-describe('useBrowsers - the address bar’s history', () => {
-  it('asks main for suggestions for the text, and sends forgetting one page or all of them', async () => {
-    const answer = {
-      text: 'loc',
-      rows: [{ kind: 'page' as const, url: 'http://localhost:3000/', title: 'Dev server' }],
-      completion: { url: 'http://localhost:3000/', rest: 'alhost:3000' }
-    }
-    bridge.answer('browser:suggest', ({ text }) => ({ ...answer, text }))
-    const { result } = renderHook(() => useBrowsers())
-
-    await expect(result.current.suggest('loc')).resolves.toEqual(answer)
-
-    act(() => result.current.forget('http://localhost:3000/'))
-    act(() => result.current.clearHistory())
-    expect(bridge.sent('browser:forget')).toEqual([{ url: 'http://localhost:3000/' }])
-    expect(bridge.sent('browser:clearHistory')).toHaveLength(1)
-  })
-})
-
-describe('useBrowsers - the menu layer', () => {
-  const MENU = {
-    kind: 'menu' as const,
-    label: 'Browser',
-    role: 'menu' as const,
-    stayOpen: false,
-    entries: [{ kind: 'item' as const, id: 'devtools', label: 'Open DevTools' }]
-  }
-  const AT = { x: 1000, y: 80, width: 220, height: 120 }
-
-  it("asks main for the menu with the window's look, and stands no view down for it", () => {
-    document.documentElement.style.setProperty('--floti-surface-raised', '#202124')
-    document.documentElement.classList.add('dark')
-    const { result } = renderHook(() => useBrowsers())
-    act(() => result.current.sendBounds(3, RECT, true))
-    bridge.clearRecords()
-    act(() => {
-      result.current.menuLayer.open(MENU, AT, { pick: () => undefined, closed: () => undefined })
-    })
-    const [sent] = bridge.sent('browser:layer')
-    expect(sent).toMatchObject({ open: { turn: 1, rect: AT, content: MENU, look: { kind: 'dark' } } })
-    expect(sent && 'open' in sent ? sent.open.look.vars['--floti-surface-raised'] : null).toBe('#202124')
-    expect(bridge.invoked('browser:snapshot')).toEqual([])
-    expect(bounds()).toEqual([])
-    document.documentElement.removeAttribute('style')
-    document.documentElement.classList.remove('dark')
-  })
-
-  it('hands the open menu its picks and its close, and nothing meant for an earlier one', () => {
-    const { result } = renderHook(() => useBrowsers())
-    const first = { pick: vi.fn(), closed: vi.fn() }
-    const second = { pick: vi.fn(), closed: vi.fn() }
-    act(() => {
-      result.current.menuLayer.open(MENU, AT, first)
-      result.current.menuLayer.open(MENU, AT, second)
-    })
-    act(() => {
-      bridge.emit('browser:layer-event', { turn: 1, pick: 'devtools' })
-      bridge.emit('browser:layer-event', { turn: 2, pick: 'devtools' })
-      bridge.emit('browser:layer-event', { turn: 2, closed: 'pick' })
-    })
-    expect(first.pick).not.toHaveBeenCalled()
-    expect(second.pick).toHaveBeenCalledWith('devtools')
-    expect(second.closed).toHaveBeenCalledWith('pick')
-  })
-
-  it('sends new content to the open menu, closes it once, and sends nothing for one the layer already closed', () => {
-    const { result } = renderHook(() => useBrowsers())
-    bridge.clearRecords()
-    let handle: ReturnType<typeof result.current.menuLayer.open> | null = null
-    act(() => {
-      handle = result.current.menuLayer.open(MENU, AT, { pick: () => undefined, closed: () => undefined })
-    })
-    act(() => handle!.update(MENU, { ...AT, x: 900 }))
-    act(() => handle!.close())
-    act(() => handle!.close())
-    act(() => handle!.update(MENU, AT))
-    expect(bridge.sent('browser:layer').map((request) => ('open' in request ? 'open' : 'close'))).toEqual([
-      'open',
-      'open',
-      'close'
-    ])
-
-    let closedByLayer: ReturnType<typeof result.current.menuLayer.open> | null = null
-    act(() => {
-      closedByLayer = result.current.menuLayer.open(MENU, AT, { pick: () => undefined, closed: () => undefined })
-    })
-    act(() => bridge.emit('browser:layer-event', { turn: 2, closed: 'escape' }))
-    bridge.clearRecords()
-    act(() => closedByLayer!.close())
-    expect(bridge.sent('browser:layer')).toEqual([])
-  })
-
-  it('opens the suggestions in the layer, passes on picks and hovers by index, and asks main about a blur', () => {
-    const { result } = renderHook(() => useBrowsers())
-    bridge.clearRecords()
-    const on = { pick: vi.fn(), hover: vi.fn(), closed: vi.fn() }
-    const rows = [{ kind: 'page' as const, url: 'http://localhost:3000/', title: 'Dev server' }]
-    let handle: ReturnType<typeof result.current.menuLayer.openSuggestions> | null = null
-    act(() => {
-      handle = result.current.menuLayer.openSuggestions({ kind: 'suggestions', rows, highlighted: -1 }, AT, on)
-    })
-    expect(bridge.sent('browser:layer')).toMatchObject([
-      { open: { turn: 1, rect: AT, content: { kind: 'suggestions', rows, highlighted: -1 } } }
-    ])
-    act(() => {
-      bridge.emit('browser:layer-event', { turn: 1, hover: 0 })
-      bridge.emit('browser:layer-event', { turn: 1, row: 0 })
-    })
-    expect(on.hover).toHaveBeenCalledWith(0)
-    expect(on.pick).toHaveBeenCalledWith(0)
-
-    act(() => handle!.blurred())
-    expect(bridge.sent('browser:layer').at(-1)).toEqual({ blurred: { turn: 1 } })
-    act(() => bridge.emit('browser:layer-event', { turn: 1, closed: 'blur' }))
-    expect(on.closed).toHaveBeenCalledWith('blur')
-    // Closed by main: the bar's later close and blur say nothing more.
-    bridge.clearRecords()
-    act(() => {
-      handle!.blurred()
-      handle!.close()
-    })
-    expect(bridge.sent('browser:layer')).toEqual([])
+    await waitFor(() => expect([...result.current.views.keys()]).toEqual([7, 8]))
   })
 })

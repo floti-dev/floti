@@ -5,6 +5,9 @@ import {
   EMPTY_ARRANGEMENT,
   focusPanel,
   hasPanel,
+  focusedPanel,
+  keepPanel,
+  marksOf,
   hostOf,
   openPanel,
   paneId,
@@ -78,6 +81,11 @@ export const heldPanels = ({ all }: Arrangements): PanelRef[] => panelsIn(all.va
 /** The panels whose terminals and streams are kept: those of the arrangement on show and of the ones used last. */
 export const livePanels = ({ all, recent }: Arrangements): PanelRef[] =>
   panelsIn(recent.slice(0, KEPT_LIVE + 1).flatMap((key) => all.get(key) ?? []))
+
+const focusedId = (arrangement: Arrangement): string | null => {
+  const ref = focusedPanel(arrangement)
+  return ref === null ? null : paneId(ref)
+}
 
 export const isHeld = (panels: readonly PaneRef[], id: string): boolean => panels.some((ref) => paneId(ref) === id)
 
@@ -197,6 +205,16 @@ export function openFor(window: Arrangements, ref: PanelRef, line: readonly Sess
     all: new Map(window.all).set(at, { ...whose, arrangement: openPanel(numbering(arrangement, next), ref, { maker, focus: false }) }),
     recent: window.recent.includes(at) ? window.recent : [...window.recent, at]
   }
+}
+
+/** Opens a web page beside page `from`, which opened it and stays, wherever that is. */
+export function openFromPage(window: Arrangements, ref: PanelRef, from: string, focus: boolean): Arrangements {
+  const key = window.recent.find((each) => hasPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, from))
+  const held = key === undefined ? undefined : window.all.get(key)
+  if (key === undefined || held === undefined) return window
+  const now = keepPanel(numbering(held.arrangement, freeId(window.all)), from)
+  const arrangement = openPanel(now, ref, { maker: marksOf(now, from).maker, focus: focus && focusedId(now) === from })
+  return { ...window, all: new Map(window.all).set(key, { ...held, arrangement }) }
 }
 
 export const openPage = (window: Arrangements, page: PageRef): Arrangements => ({ ...window, page })
