@@ -274,6 +274,9 @@ fn rule_file_name(n: usize) -> String {
 pub struct Written {
     /// The settings file, given with `--settings`.
     pub settings: PathBuf,
+    /// The links made to the skills Floti ships, by their paths in the
+    /// launch folder.
+    pub shipped: Vec<PathBuf>,
 }
 
 /// What one launch writes into its launch folder.
@@ -309,38 +312,47 @@ pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
             std::fs::write(&path, text).map_err(|source| Error::path("write", &path, source))?;
         }
     }
-    link_skills(&agents.join("skills"), contents.layer)?;
+    let shipped = link_skills(folder, contents.layer)?;
     let settings = folder.join(SETTINGS_FILE);
     let text = format!(
         "{:#}",
         self::settings(contents.cwd, contents.mode, contents.rules)
     );
     std::fs::write(&settings, text).map_err(|source| Error::path("write", &settings, source))?;
-    Ok(Written { settings })
+    Ok(Written { settings, shipped })
 }
 
 /// Links each skill of a project agy does not walk to, then each Floti ships,
-/// into `skills`, by its folder's name; of two with one name, the first
-/// composed wins.
-fn link_skills(skills: &Path, layer: &PortableLayer) -> Result<()> {
+/// into the `.agents/skills` of `folder`, by its folder's name; of two with
+/// one name, the first composed wins. Answers the links to what Floti ships,
+/// by their paths in `folder`.
+fn link_skills(folder: &Path, layer: &PortableLayer) -> Result<Vec<PathBuf>> {
+    let skills = Path::new(AGENTS_DIR).join("skills");
     let composed = layer
         .unwalked_projects()
-        .flat_map(WorkspaceProject::shared_skill_entries);
-    for skill in composed.chain(layer.shipped.iter().cloned()) {
+        .flat_map(WorkspaceProject::shared_skill_entries)
+        .map(|skill| (skill, false));
+    let shipped = layer.shipped.iter().cloned().map(|skill| (skill, true));
+    let mut links = Vec::new();
+    for (skill, ships) in composed.chain(shipped) {
         let Some(target) = skill.file.parent() else {
             continue;
         };
         let Some(name) = target.file_name() else {
             continue;
         };
-        let link = skills.join(name);
+        let inside = skills.join(name);
+        let link = folder.join(&inside);
         if std::fs::symlink_metadata(&link).is_ok() {
             continue;
         }
-        create_dir(skills)?;
+        create_dir(&folder.join(&skills))?;
         Links.link_folder(target, &link)?;
+        if ships {
+            links.push(inside);
+        }
     }
-    Ok(())
+    Ok(links)
 }
 
 fn create_dir(path: &Path) -> Result<()> {

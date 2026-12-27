@@ -15,7 +15,8 @@
 //! through the portable layer ([`super::workspace::PortableLayer::shipped`]):
 //! as a line of the skill index, or for Antigravity as a link in the launch's
 //! `.agents/skills`. A read of it raises no question in any mode
-//! ([`read_rules`]).
+//! ([`read_rules`]), and the rules name the very folders Floti gave, since a
+//! launch folder also links into the repositories composed into it.
 //!
 //! A skill's name and description are in every session's context, so the
 //! description stays one short line, and what it says is loaded only when used.
@@ -95,7 +96,7 @@ pub fn write(folder: &LaunchFolder, composition: &Composition) -> Result<Option<
         &plugin.join(".claude-plugin").join("plugin.json"),
         &format!("{manifest:#}\n"),
     )?;
-    let skill = plugin.join("skills").join(ARTIFACTS);
+    let skill = folder.path().join(artifacts_folder());
     for (name, text) in ARTIFACTS_FILES {
         write_file(&skill.join(name), text)?;
     }
@@ -107,11 +108,17 @@ pub fn write(folder: &LaunchFolder, composition: &Composition) -> Result<Option<
     }))
 }
 
-/// The rules that let an agent read the shipped skills of the launch folder
-/// `launch_folder` unasked, wherever in it the agent was given them. There is
-/// one, and a second where the folder resolves to another path (a link or a
-/// Windows short name above it), which is how some agents name what they read.
-pub fn read_rules(launch_folder: &Path) -> Vec<String> {
+/// Where in a launch folder [`write`] puts the artifacts skill.
+pub fn artifacts_folder() -> PathBuf {
+    Path::new(PLUGIN).join("skills").join(ARTIFACTS)
+}
+
+/// The rules that let an agent read what is in `given` unasked: a folder of
+/// the launch folder `launch_folder`, by its path inside it, that Floti itself
+/// made there. There is one, and a second where the launch folder resolves to
+/// another path (a link or a Windows short name above it), which is how some
+/// agents name what they read.
+pub fn read_rules(launch_folder: &Path, given: &Path) -> Vec<String> {
     let mut folders = vec![launch_folder.to_path_buf()];
     if let Ok(resolved) = std::fs::canonicalize(launch_folder) {
         let resolved = crate::plugins::exec::program::plain(&resolved);
@@ -121,10 +128,7 @@ pub fn read_rules(launch_folder: &Path) -> Vec<String> {
     }
     folders
         .iter()
-        .map(|folder| {
-            let skill = folder.join("**").join("skills").join(ARTIFACTS).join("**");
-            format!("read({})", skill.display())
-        })
+        .map(|folder| format!("read({})", folder.join(given).join("**").display()))
         .collect()
 }
 

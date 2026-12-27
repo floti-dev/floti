@@ -54,13 +54,18 @@ describe('floti-chart', () => {
     expect(root.querySelectorAll('svg > path')).toHaveLength(4)
   })
 
-  it('takes a first row with numbers as a point, and one series has no legend', () => {
-    const root = chart('Mon,3\nTue,5')
-    expect(legend(root)).toEqual([])
-    expect(numbers(root).slice(1)).toEqual([
-      ['Mon', '3'],
-      ['Tue', '5']
+  it('takes the first row as names when they are numbers too', () => {
+    const root = chart('Quarter,2024,2025\nQ1,3,5\nQ2,4,6')
+    expect(legend(root)).toEqual(['2024', '2025'])
+    expect(numbers(root)).toEqual([
+      ['', '2024', '2025'],
+      ['Q1', '3', '5'],
+      ['Q2', '4', '6']
     ])
+  })
+
+  it('has no legend for one series', () => {
+    expect(legend(chart('Day,Runs\nMon,3\nTue,5'))).toEqual([])
   })
 
   it('reads quoted cells, signs, currency and percent, and leaves a gap for no number', () => {
@@ -87,10 +92,10 @@ describe('floti-chart', () => {
   })
 
   it('says what is wrong in place of a chart', () => {
-    expect(chart('a,1', { type: 'pie' }).textContent).toContain('bar, line or area, not pie')
+    expect(chart('Day,Runs\na,1', { type: 'pie' }).textContent).toContain('bar, line or area, not pie')
     expect(chart('').textContent).toContain('no numbers')
     const nine = Array.from({ length: 9 }, (_, at) => at + 1).join(',')
-    expect(chart(`a,${nine}`).textContent).toContain('at most 8 series')
+    expect(chart(`Day,${nine}\na,${nine}`).textContent).toContain('at most 8 series')
   })
 
   it('draws text from the page as text, never as markup', () => {
@@ -100,13 +105,13 @@ describe('floti-chart', () => {
   })
 
   it('draws again when its numbers change', async () => {
-    const root = chart('Mon,3')
-    root.host.textContent = 'Mon,4'
+    const root = chart('Day,Runs\nMon,3')
+    root.host.textContent = 'Day,Runs\nMon,4'
     await vi.waitFor(() => expect(numbers(root)[1]).toEqual(['Mon', '4']))
   })
 
   it('tells a point by the arrow keys', () => {
-    const root = chart('Mon,3\nTue,5')
+    const root = chart('Day,Runs\nMon,3\nTue,5')
     const picture = root.querySelector('svg')!
     const press = (key: string): boolean => picture.dispatchEvent(new KeyboardEvent('keydown', { key }))
     const tip = root.querySelector<HTMLElement>('.tip')!

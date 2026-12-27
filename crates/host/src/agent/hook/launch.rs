@@ -147,7 +147,7 @@ pub fn launch_rules(
         }
     }
     if composition.artifacts_skill {
-        for rule in shipped_skills::read_rules(launch_folder) {
+        for rule in shipped_skills::read_rules(launch_folder, &shipped_skills::artifacts_folder()) {
             add(Effect::Allow, "shipped skills", &rule)?;
         }
     }

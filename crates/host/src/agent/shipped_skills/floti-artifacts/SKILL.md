@@ -7,7 +7,7 @@ Make an artifact of what the user will look at, keep or share. When a few lines 
 
 ## Make
 
-1. Write `.floti/artifacts/<name>/index.md` in your folder, or `index.html`. Markdown is cheapest and is styled for you: use it for text and tables. Use HTML for charts, layout or interaction.
+1. Write `.floti/artifacts/<name>/index.md` in your folder, or `index.html`. Markdown is cheapest and is styled for you: use it for text, tables and charts. Use HTML for layout or interaction.
 2. `artifact_publish` {path, title, summary}: `path` is that file, `summary` one line. Fix what it says is wrong and publish again with the `id` it gave. It opens beside the session, so don't repeat the page in the chat.
 
 An HTML page starts like this; publishing adds the two `floti/` files:
@@ -29,7 +29,7 @@ An HTML page starts like this; publishing adds the two `floti/` files:
 - `num` on a `th` or `td`: a column of numbers
 - `tag`, `muted`, `ok`, `warn`, `bad`: on any text
 
-A chart is CSV in the page:
+A chart is CSV in the page, Markdown or HTML; its first line is always the column names:
 
 ```html
 <floti-chart type="bar" title="Time by step" unit="min">

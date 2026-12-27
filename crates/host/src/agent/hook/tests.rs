@@ -1168,18 +1168,18 @@ fn a_shipped_skill_is_read_unasked_in_every_mode_and_nothing_else_of_the_launch_
             launch_rules(&work("my app"), &own, &composition, &home()).unwrap()
         };
         let (on, off) = (given(true), given(false));
-        // Where it is written, and where Antigravity is given a link to it.
         for file in [
             "floti-app/skills/floti-artifacts/SKILL.md",
             "floti-app/skills/floti-artifacts/starter.html",
-            ".agents/skills/floti-artifacts/SKILL.md",
         ] {
             assert_eq!(read(&on, file), Decision::Allow, "{mode:?} {file}");
         }
         for file in [
             "mcp.json",
             ".agents/mcp_config.json",
-            ".agents/skills/plan/SKILL.md",
+            // Links into a composed repository, which may name a skill so too.
+            "overlays/site/skills/floti-artifacts/SKILL.md",
+            ".agents/skills/floti-artifacts/SKILL.md",
             "floti-app/skills/floti-artifacts/../../../mcp.json",
         ] {
             assert_eq!(read(&on, file), read(&off, file), "{mode:?} {file}");

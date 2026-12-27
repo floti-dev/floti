@@ -1,8 +1,8 @@
 /* global customElements, document, HTMLElement, MutationObserver, ResizeObserver */
 /**
  * <floti-chart>: a bar, line or area chart of the CSV inside it, for an
- * artifact's page. The first column names the points; each further one is a
- * series, named by the first row.
+ * artifact's page. The first line is always the column names. The first column
+ * names the points, and each further one is a series.
  *
  *   <floti-chart type="bar" title="Time by step" unit="min">
  *   Step,Before,After
@@ -61,11 +61,9 @@
     return plain === '' || !Number.isFinite(Number(plain)) ? null : Number(plain)
   }
 
-  /** The points and series of a chart's CSV. A first row with no number in it names the series. */
+  /** The points and series of a chart's CSV, whose first row names the series whatever is in it. */
   const read = (text) => {
-    const rows = cells(text)
-    const named = rows.length > 0 && rows[0].slice(1).every((cell) => number(cell) === null)
-    const names = named ? rows.shift() : []
+    const [names = [], ...rows] = cells(text)
     const count = Math.max(0, ...rows.map((row) => row.length - 1))
     return {
       labels: rows.map((row) => row[0]),
@@ -168,7 +166,7 @@
       const problem = !['bar', 'line', 'area'].includes(type)
         ? `A chart's type is bar, line or area, not ${type}.`
         : series.length === 0
-          ? 'This chart has no numbers: write CSV inside it.'
+          ? 'This chart has no numbers: write CSV inside it, column names first.'
           : series.length > MAX_SERIES
             ? `A chart shows at most ${MAX_SERIES} series; this one has ${series.length}.`
             : ''
