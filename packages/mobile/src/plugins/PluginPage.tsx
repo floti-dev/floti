@@ -11,7 +11,7 @@ import { readFace } from './faces'
 import { outerPage, pluginOrigin } from './origin'
 import type { HostPlugins } from './plugins'
 import { BRIDGE, PRIMITIVES } from './runtime.generated'
-import { refusal, serve } from './serve'
+import { PLUGIN_HEADERS, refusal, serve } from './serve'
 import { pageTheme } from './theme'
 import { fromBuffer, toBuffer } from './wrapper/buffer'
 import type { FromWrapper, ToWrapper } from './wrapper/messages'
@@ -52,7 +52,7 @@ export function PluginPage(props: PluginPageProps) {
   const visible = useInFront() && focused
 
   const [origin] = useState(() => pluginOrigin(hostId, plugin))
-  const [page] = useState({ ...outerPage, origin })
+  const [page] = useState({ ...outerPage, origin, headers: PLUGIN_HEADERS })
   // A view that has gone takes nothing more, and needs nothing.
   const [send] = useState(() => (message: ToWrapper) => {
     view.current?.send(new Uint8Array(toBuffer(message))).catch(() => {})

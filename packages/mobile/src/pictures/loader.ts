@@ -1,7 +1,3 @@
-import type {
-  ConversationPictureRequest,
-  PicturePiece
-} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Cell } from '../runtime/store'
 import { type HostState, RequestFailed, type Store } from '../runtime/types'
 import type { Most } from './box'
@@ -28,9 +24,11 @@ export type Shown<P extends Drawn = Drawn> =
   /** It cannot be shown. `reason` is a sentence. */
   | { readonly state: 'refused'; readonly reason: string }
 
-export interface LoaderPorts<P extends Drawn> {
-  /** Asks the host for a piece. Rejects with `RequestFailed`. */
-  readonly ask: (piece: ConversationPictureRequest) => Promise<PicturePiece>
+export interface LoaderPorts<P extends Drawn, At> {
+  /** What a picture is known by: another for each. */
+  readonly nameOf: (at: At) => string
+  /** Asks the host for the piece from `offset` on. Rejects with `RequestFailed`. */
+  readonly ask: (at: At, offset: number) => Promise<{ readonly totalBytes: number; readonly body: Uint8Array }>
   readonly state: Store<HostState>
   readonly decode: (bytes: Uint8Array, most: Most) => Promise<P>
 }
@@ -46,9 +44,9 @@ const KEPT_BYTES = 24 * 1024 * 1024
 const UNREADABLE = 'The picture could not be shown.'
 const WAITING = { state: 'waiting' } as const
 
-interface Entry<P extends Drawn> {
+interface Entry<P extends Drawn, At> {
   readonly key: string
-  readonly at: PictureAt
+  readonly at: At
   readonly most: Most
   readonly shown: Cell<Shown<P>>
   /** How many look at it. */
@@ -59,12 +57,12 @@ interface Entry<P extends Drawn> {
 }
 
 /**
- * The pictures of one host's conversations: read when somebody looks, a few at
- * a time, and kept in memory alone, up to a limit.
+ * Pictures of one host, such as its conversations': read when somebody looks, a
+ * few at a time, and kept in memory alone, up to a limit.
  */
-export class Loader<P extends Drawn> {
-  readonly #ports: LoaderPorts<P>
-  readonly #entries = new Map<string, Entry<P>>()
+export class Loader<P extends Drawn, At = PictureAt> {
+  readonly #ports: LoaderPorts<P, At>
+  readonly #entries = new Map<string, Entry<P, At>>()
   /** Decoded, and nobody looks. */
   readonly #idle = new Limited<P>(KEPT_DRAWN, (picture, key) => {
     this.#entries.get(key)?.shown.set(WAITING)
@@ -75,7 +73,7 @@ export class Loader<P extends Drawn> {
   /** What the host said as the connection there is, or the last one, was made. */
   #welcome: unknown
 
-  constructor(ports: LoaderPorts<P>) {
+  constructor(ports: LoaderPorts<P, At>) {
     this.#ports = ports
     const welcomed = () => {
       const now = ports.state.get()
@@ -95,12 +93,12 @@ export class Loader<P extends Drawn> {
   }
 
   /** How it stands, whether anybody looks at it or not. */
-  shown(at: PictureAt, most: Most): Store<Shown<P>> {
+  shown(at: At, most: Most): Store<Shown<P>> {
     return this.#entry(at, most).shown
   }
 
   /** Somebody looks at it, until they call what this answers. */
-  want(at: PictureAt, most: Most): () => void {
+  want(at: At, most: Most): () => void {
     const entry = this.#entry(at, most)
     if (entry.wanted++ === 0) {
       this.#idle.take(entry.key)
@@ -117,8 +115,8 @@ export class Loader<P extends Drawn> {
     }
   }
 
-  #entry(at: PictureAt, most: Most): Entry<P> {
-    const key = JSON.stringify([at.sessionId, at.blockId, at.index, most.width, most.height, most.pixels])
+  #entry(at: At, most: Most): Entry<P, At> {
+    const key = JSON.stringify([this.#ports.nameOf(at), most.width, most.height, most.pixels])
     let entry = this.#entries.get(key)
     if (!entry) {
       entry = { key, at, most, shown: new Cell<Shown<P>>(WAITING), wanted: 0, loading: false, cutOff: null }
@@ -128,7 +126,7 @@ export class Loader<P extends Drawn> {
   }
 
   /** Keeps one nobody looks at, for as long as there is room. */
-  #rest({ key, shown }: Entry<P>): void {
+  #rest({ key, shown }: Entry<P, At>): void {
     const now = shown.get()
     if (now.state === 'shown') this.#idle.put(key, now.picture, now.picture.width * now.picture.height * 4)
   }
@@ -147,7 +145,7 @@ export class Loader<P extends Drawn> {
     }
   }
 
-  async #load(entry: Entry<P>): Promise<void> {
+  async #load(entry: Entry<P, At>): Promise<void> {
     const now = this.#ports.state.get()
     entry.loading = true
     this.#loading++
@@ -169,15 +167,14 @@ export class Loader<P extends Drawn> {
   }
 
   /** All its bytes, or null when nobody looks at it any more. */
-  async #read(entry: Entry<P>): Promise<Uint8Array | null> {
+  async #read(entry: Entry<P, At>): Promise<Uint8Array | null> {
     const { at } = entry
-    const key = JSON.stringify([at.sessionId, at.blockId, at.index])
+    const key = this.#ports.nameOf(at)
     const kept = this.#bytes.get(key)
     if (kept) return kept
     let read = new Uint8Array(0)
     for (;;) {
-      const { sessionId: hostSessionId, blockId, index } = at
-      const { totalBytes, body } = await this.#ports.ask({ hostSessionId, blockId, index, offset: read.length })
+      const { totalBytes, body } = await this.#ports.ask(at, read.length)
       if (read.length === 0 && totalBytes <= MOST_BYTES) read = new Uint8Array(totalBytes).subarray(0, 0)
       const length = read.length + body.length
       // One that changed as it was read is not the picture it was.

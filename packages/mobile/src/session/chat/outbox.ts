@@ -569,6 +569,8 @@ export function lastOf(rows: readonly Row[]): string | null {
       return row.tool.id
     case 'todos':
       return row.calls.at(-1)?.id ?? null
+    case 'artifact':
+      return row.tool.id
     default:
       return null
   }

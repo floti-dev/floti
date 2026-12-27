@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { androidOrigin, iosOrigin, linkTo, pathOf, readLink } from './address'
-import { refusal, serve, type Served, withRuntime } from './serve'
+import { PLUGIN_HEADERS, refusal, serve, type Served, withRuntime } from './serve'
 import { PHONE_THEME, themeBy } from '../theme/tokens'
 import { pageTheme } from './theme'
 import { build, OUTPUT } from './wrapper/build.mjs'
@@ -123,24 +123,13 @@ describe('where a page is', () => {
 
 describe("the desktop's own", () => {
   const read = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), 'utf8')
-  /** The parts of the string or list that begins at `from`, as one. */
-  const literals = (source: string, from: string, to: string) => {
-    const start = source.indexOf(from)
-    const said = source.slice(start, source.indexOf(to, start))
-    return [...said.matchAll(/"([^"]+)"/g)].map(([, part]) => part).join('')
-  }
-
-  it.each([
-    ['android', 'android/src/main/java/dev/floti/pluginpage/Sealed.kt', 'PLUGIN_CSP ='],
-    ['ios', 'ios/Sealed.swift', 'let pluginPolicy =']
-  ])('content policy is the one a page has on %s', (_, file, from) => {
-    const here = literals(read(`mobile/modules/plugin-page/${file}`).replaceAll('\r\n', '\n'), from, '\n\n')
+  it('content policy is the one a page has', () => {
     const desktop = read('desktop/src/main/plugins/protocol.ts')
     const start = desktop.indexOf('PLUGIN_CSP')
     const theirs = desktop.slice(start, desktop.indexOf("join('; ')", start))
     const directives = [...theirs.matchAll(/["`]([^"`]+)["`]/g)].map(([, part]) => part)
     expect(directives.length).toBeGreaterThan(8)
-    expect(here.split(/;\s*/).sort()).toEqual(directives.sort())
+    expect(PLUGIN_HEADERS['Content-Security-Policy'].split('; ').sort()).toEqual(directives.sort())
   })
 
   it('messages are the ones the wrapper takes', () => {

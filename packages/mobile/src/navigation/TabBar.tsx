@@ -13,17 +13,26 @@ import { NewSessionButton } from '../screens/NewSessionButton'
 import { control, makeStyles, radius, space, type } from '../theme'
 import type { TabParams } from './types'
 
-/** How much larger the phone's text size makes a tab's name: past it, it no longer fits its tab on a narrow phone. */
+/** How much larger the phone's text size makes a tab's name at most, where its tab has the room. */
 const LARGEST = 1.4
 
-const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Plugins: 'plug', Settings: 'gear' }
+/** The width of the longest name, "Sessions", at the text size the phone comes with. */
+const NAME = 51
 
-/** At the foot of the three tabs, over their lists: a bar with the tabs, and New session beside it. */
+/** Between the bar and New session. */
+const BESIDE = 10
+
+const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Artifacts: 'window', Plugins: 'plug', Settings: 'gear' }
+
+/** At the foot of the tabs, over their lists: a bar with the tabs, and New session beside it. */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
   // Scaled here, as Android holds only the letters to a `maxFontSizeMultiplier`, and not their line.
-  const scale = Math.min(useWindowDimensions().fontScale, LARGEST)
+  const { width, fontScale } = useWindowDimensions()
+  const bar = Math.min(width, WIDEST) - 2 * space.lg - BESIDE - control.bar
+  const tab = (bar - 2 * control.barInset) / state.routes.length
+  const scale = Math.min(fontScale, LARGEST, Math.max(1, tab / NAME))
   const label = { fontSize: type.tab.fontSize * scale, lineHeight: type.tab.lineHeight * scale }
   // Of a host that has not said, nobody knows.
   const waiting = needingYou(useHostsNow())
@@ -84,7 +93,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 const useStyles = makeStyles((theme) => ({
   // Over the pages, which would otherwise end where it begins.
   foot: { position: 'absolute', right: 0, bottom: 0, left: 0, paddingTop: FOOT_FADE.above },
-  row: { width: '100%', maxWidth: WIDEST, alignSelf: 'center', flexDirection: 'row', gap: 10, paddingHorizontal: space.lg },
+  row: { width: '100%', maxWidth: WIDEST, alignSelf: 'center', flexDirection: 'row', gap: BESIDE, paddingHorizontal: space.lg },
   bar: {
     ...floating(theme),
     flex: 1,

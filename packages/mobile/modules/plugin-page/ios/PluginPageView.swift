@@ -4,6 +4,7 @@ struct Page: Record {
   @Field var wrapper: String = ""
   @Field var script: String = ""
   @Field var origin: String = ""
+  @Field var headers: [String: String] = [:]
 }
 
 final class PluginPageView: ExpoView {
@@ -15,7 +16,7 @@ final class PluginPageView: ExpoView {
 
   func open(_ given: Page) {
     if page != nil { return }
-    let page = SealedPage(wrapper: given.wrapper, script: given.script, origin: given.origin)
+    let page = SealedPage(wrapper: given.wrapper, script: given.script, origin: given.origin, headers: given.headers)
     self.page = page
     page.onAsked = { [weak self] id, path in self?.onAsked(["id": id, "path": path]) }
     page.onSaid = { [weak self] id, tapped in self?.onSaid(["id": id, "tapped": tapped]) }

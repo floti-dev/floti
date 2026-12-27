@@ -6,7 +6,7 @@ import { BackendMark, Icon } from '../components/Icon'
 import { glyphTone, SessionMark, StateDot } from '../components/Marks'
 import { RowAnswers } from '../components/RowAnswers'
 import { Text } from '../components/Text'
-import { useHostState, useNow, useStore } from '../hosts'
+import { useNow, useStore } from '../hosts'
 import { commandInRow } from '../hosts/asking'
 import { ago, isLive } from '../hosts/home'
 import { useOpenInFamily } from '../navigation/family'
@@ -101,13 +101,12 @@ export function AgentsLine({ host, agents, open, onOpen }: AgentsLineProps) {
   const styles = useStyles()
   const { height } = useWindowDimensions()
   const now = useNow(TICK)
-  const state = useHostState(host)
   const live = isLive({ state: useStore(host.state), sessions: useStore(host.sessions) })
   const openSession = useOpenInFamily(host)
   const { one, task, name, says } = open ? countOf(agents, live) : mattersOf(agents, live)
   const since = (one ?? task)?.since ?? null
   const time = live && since !== null ? ago(since, now) : null
-  const programs = state?.state === 'online' ? state.welcome.backends : []
+  const programs = useStore(host.facts)?.backends ?? []
   useEffect(() => {
     if (!open) return
     const back = BackHandler.addEventListener('hardwareBackPress', () => {

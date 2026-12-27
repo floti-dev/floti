@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import type { PushRegistration, RouteState, SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { PushRegistration, RouteState, SessionPrompt, SessionRecord, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Hosts } from './hosts'
 import { calledOf } from '../hosts/home'
 import { CODE, type FakeLink, HOST, KNOWN, KNOWN_BY_CODE, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
@@ -400,6 +400,16 @@ test('a host being added is kept once it has connected', async () => {
   expect(hosts.hosts.get()).toEqual([trial.runtime])
   expect(world.book.get(trial.runtime.id)?.known).toEqual(KNOWN)
   expect(trial.runtime.facts.get()).toEqual(KNOWN.facts)
+})
+
+test('a host leaves what its agents are called for when it is away', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  const backends = [{ id: 'claude-code', name: 'Claude Code' }] as Welcome['backends']
+  await world.link.succeed(undefined, backends)
+  expect(host.facts.get()?.backends).toEqual(backends)
+  expect(world.book.get(host.id)?.known?.facts.backends).toEqual(backends)
 })
 
 test('a host given up while it is added leaves nothing', async () => {

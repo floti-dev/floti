@@ -374,6 +374,10 @@ wrote it, from whatever it read.
   (`renderer/src/app/artifactFocus.ts`).
 - A page can draw what it likes in its frame, and a picture of it is kept: it is of
   that part of the window alone, taken while nothing of Floti's is over it.
+- On a phone it goes the way [a plugin's page](#plugin-pages-on-a-phone) does,
+  WebRTC's limit included. An artifact has an origin of its own in place of
+  `'self'`, and what it asks for elsewhere, a link followed too, gets nothing and
+  leaves the page as it is.
 
 ## A phone added by a code
 

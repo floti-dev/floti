@@ -39,7 +39,7 @@ export function Past({ runtime, host, state, past, onResumed }: PastProps) {
   const awaySince = useAwaySince(state)
   const showing = useIsFocused()
   const online = state.state === 'online'
-  const program = useBackendName(state, backend) ?? backend
+  const program = useBackendName(runtime, backend) ?? backend
   const author = useMemo(() => ({ backend, name: program }), [backend, program])
   const pictures = useMemo(() => (sessionId === null ? null : { host: runtime, sessionId }), [runtime, sessionId])
   return (

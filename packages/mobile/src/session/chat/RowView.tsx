@@ -1,3 +1,4 @@
+import { ArtifactCard } from '../../artifacts/ArtifactCard'
 import { memo, type ReactNode, use, useState, useSyncExternalStore } from 'react'
 import { Pressable, useWindowDimensions, View } from 'react-native'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
@@ -91,6 +92,8 @@ function contentOf(row: Row, conversation: Conversation) {
     }
     case 'edit':
       return <EditRow tool={row.tool} />
+    case 'artifact':
+      return <ArtifactCard {...row.artifact} />
     case 'todos':
       return <TodoCard todos={row.calls.at(-1)?.todos ?? []} />
     case 'answered':

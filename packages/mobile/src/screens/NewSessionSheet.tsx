@@ -16,6 +16,7 @@ import { whyAway, whyNotStarted } from '../launch/reasons'
 import { type NewSession, useNewSession } from '../launch/useNewSession'
 import type { PageProps } from '../navigation/types'
 import type { PermissionMode } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { outboxOf } from '../session/chat/outbox'
 import { makeStyles, space } from '../theme'
 
 type Picking = 'host' | 'folder' | 'role' | 'profile' | 'program' | 'model' | 'effort' | 'mode' | 'shell'
@@ -44,8 +45,9 @@ const TITLES: Record<Picking, string> = {
 const SIDE_BY_SIDE = 3
 
 /** Starts a session or a plain terminal: filled in as the last one was, with each choice a tap away. */
-export function NewSessionSheet({ navigation }: PageProps<'NewSession'>) {
-  const session = useNewSession()
+export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) {
+  const message = route.params?.message
+  const session = useNewSession(route.params?.hostId ?? null)
   const [kind, setKind] = useState<Kind>('session')
   const [picking, setPicking] = useState<Picking | null>(null)
   const [more, setMore] = useState(false)
@@ -113,9 +115,11 @@ export function NewSessionSheet({ navigation }: PageProps<'NewSession'>) {
       kind === 'session'
         ? on.runtime
             .request('session:launch', requestOf(plan, folder, grid))
-            .then(({ session: { id }, warnings }) =>
+            .then(({ session: { id }, warnings }) => {
+              // What it is about is not on another host.
+              if (message !== undefined && host.id === route.params?.hostId) outboxOf(on.runtime, id).write(message)
               answered(warnings, () => navigation.replace('Session', { hostId: host.id, sessionId: id }))
-            )
+            })
         : on.runtime
             .request('pterm:open', terminalRequestOf(folder, choices && shellOf(draft, choices), grid))
             .then(({ id, problem }) =>

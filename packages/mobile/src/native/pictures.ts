@@ -20,8 +20,41 @@ const loaders = new WeakMap<HostRuntime, Loader<Picture>>()
 export function loaderOf(host: HostRuntime): Loader<Picture> {
   let loader = loaders.get(host)
   if (!loader) {
-    loader = new Loader({ ask: (piece) => host.request('conversation:picture', piece), state: host.state, decode })
+    loader = new Loader({
+      nameOf: ({ sessionId, blockId, index }) => JSON.stringify([sessionId, blockId, index]),
+      ask: ({ sessionId, blockId, index }, offset) =>
+        host.request('conversation:picture', { hostSessionId: sessionId, blockId, index, offset }),
+      state: host.state,
+      decode
+    })
     loaders.set(host, loader)
+  }
+  return loader
+}
+
+/** One version of an artifact, which has one picture at most. */
+export interface VersionAt {
+  readonly artifact: string
+  readonly version: number
+}
+
+const artifactLoaders = new WeakMap<HostRuntime, Loader<Picture, VersionAt>>()
+
+/** The one loader of the pictures of a host's artifacts. */
+export function artifactLoaderOf(host: HostRuntime): Loader<Picture, VersionAt> {
+  let loader = artifactLoaders.get(host)
+  if (!loader) {
+    loader = new Loader({
+      nameOf: ({ artifact, version }) => `${artifact} ${version}`,
+      ask: async ({ artifact, version }) => {
+        const { picture } = await host.request('artifacts:picture', { artifact, version })
+        if (!picture) throw new Error('No desktop has drawn it')
+        return { totalBytes: picture.body.length, body: picture.body }
+      },
+      state: host.state,
+      decode
+    })
+    artifactLoaders.set(host, loader)
   }
   return loader
 }

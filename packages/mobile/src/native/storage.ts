@@ -1,6 +1,10 @@
 import { File, Directory, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
+import { isArtifactId } from '../artifacts/address'
+import type { KeptArtifact } from '../artifacts/artifacts'
+import type { KeptPages, PageStore } from '../artifacts/files'
 import type { LastStart } from '../launch/draft'
+import { isHostId } from '../plugins/address'
 import type { FileStore, Kept } from '../plugins/files'
 import { folderNames, isUnder } from '../plugins/folder'
 import type { KeptList } from '../plugins/plugins'
@@ -158,6 +162,45 @@ export const pluginFiles: FileStore = {
   },
   async remove(host, plugin) {
     const folder = pluginFolder(host, plugin)
+    if (folder.exists) folder.delete()
+  }
+}
+
+/** Each host's last list of artifacts. */
+export const artifactLists = filesIn<readonly KeptArtifact[]>('artifact-lists')
+
+/** The folder of `artifact`, or of all that is kept of `host`'s. It is deleted whole, so nothing else is let near a path. */
+function artifactFolder(host: HostId, artifact?: string): Directory {
+  if (!isHostId(host) || (artifact !== undefined && !isArtifactId(artifact))) throw new Error('This is no folder of an artifact')
+  return new Directory(Paths.document, 'artifacts', host, ...(artifact === undefined ? [] : [artifact]))
+}
+
+/** Files under the hash of what is in them, in one folder for each artifact of each host. */
+export const artifactPages: PageStore = {
+  async list(host) {
+    const folder = artifactFolder(host)
+    return folder.exists ? folder.list().map(({ name }) => name).filter(isArtifactId) : []
+  },
+  async load(host, artifact) {
+    const file = new File(artifactFolder(host, artifact), KEPT)
+    return file.exists ? (JSON.parse(await file.text()) as KeptPages) : null
+  },
+  async save(host, artifact, kept) {
+    const folder = artifactFolder(host, artifact)
+    folder.create({ intermediates: true, idempotent: true })
+    await new File(folder, KEPT).write(JSON.stringify(kept))
+  },
+  async read(host, artifact, sha256) {
+    const file = new File(artifactFolder(host, artifact), sha256)
+    return file.exists ? await file.bytes() : null
+  },
+  async write(host, artifact, sha256, bytes) {
+    const folder = artifactFolder(host, artifact)
+    folder.create({ intermediates: true, idempotent: true })
+    await new File(folder, sha256).write(bytes)
+  },
+  async remove(host, artifact) {
+    const folder = artifactFolder(host, artifact)
     if (folder.exists) folder.delete()
   }
 }

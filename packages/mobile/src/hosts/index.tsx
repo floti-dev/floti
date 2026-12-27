@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, use, useEffect, useState, useSyncExternalStore } from 'react'
-import type { Host, HostId, HostRuntime, HostSession, HostSessions, HostState, HostsRuntime, Store } from '../runtime/types'
+import type { Host, HostFacts, HostId, HostRuntime, HostSession, HostSessions, HostState, HostsRuntime, Store } from '../runtime/types'
 import type { HostNow } from './home'
 
 const HostsContext = createContext<HostsRuntime | null>(null)
@@ -37,6 +37,11 @@ export function useHostDetails(host: HostRuntime | null): Host | null {
 
 export function useHostState(host: HostRuntime | null): HostState | null {
   return useStore<HostState | null>(host?.state ?? NO_HOST)
+}
+
+/** What a host leaves to show of it, or null until it has once been connected. */
+export function useHostFacts(host: HostRuntime | null): HostFacts | null {
+  return useStore<HostFacts | null>(host?.facts ?? NO_HOST)
 }
 
 /** How often a shown page asks which way a host is connected: nothing tells. */

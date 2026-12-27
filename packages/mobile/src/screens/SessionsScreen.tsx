@@ -17,7 +17,7 @@ import { awayOf, clockTime, finding, homeOf, isLive, type HomeRow, type HomeSect
 import { commandInRow } from '../hosts/asking'
 import { explain } from '../hosts/problems'
 import { needsNewCode, onlyTheUserCanFix } from '../runtime/retries'
-import type { HostState } from '../runtime/types'
+import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space, useTheme } from '../theme'
 import { useAppNavigation } from '../navigation/types'
 
@@ -41,7 +41,7 @@ export function SessionsScreen() {
   const any = hostsNow.some(({ sessions, terminals }) => sessions.list.length + (sessions.crashed?.length ?? 0) + terminals.list.length > 0)
   const [pulled, setPulled] = useState(false)
   const connecting = hostsNow.some(({ state }) => state.state === 'connecting')
-  const names = useMemo(() => backendNames(hostsNow.map(({ state }) => state)), [hostsNow])
+  const names = useMemo(() => backendNames(hosts.hosts.get()), [hosts, hostsNow])
   // Rows come over one that is being answered, and move it.
   let over = `${all.noNetwork} ${any} ${typed}`
   let first = true
@@ -176,10 +176,9 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
   )
 }
 
-function backendNames(states: readonly HostState[]): ReadonlyMap<string, string> {
-  return new Map(
-    states.flatMap((state) => (state.state === 'online' ? state.welcome.backends.map(({ id, name }) => [id, name]) : []))
-  )
+/** What every host's agents are called, as each last said. */
+function backendNames(hosts: readonly HostRuntime[]): ReadonlyMap<string, string> {
+  return new Map(hosts.flatMap(({ facts }) => (facts.get()?.backends ?? []).map(({ id, name }) => [id, name] as const)))
 }
 
 const useStyles = makeStyles(() => ({

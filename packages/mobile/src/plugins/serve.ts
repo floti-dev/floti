@@ -1,7 +1,7 @@
 /**
  * What a plugin's page is served, as the desktop's `main/plugins/protocol.ts`
- * serves it. The content policy and the headers are the WebView's own
- * (`modules/plugin-page`), on every answer.
+ * serves it. The other headers are the WebView's own (`modules/plugin-page`),
+ * on every answer.
  */
 import type { FlotiTheme } from './theme'
 
@@ -10,6 +10,24 @@ export interface Served {
   readonly contentType: string
   readonly body: Uint8Array
 }
+
+/** What a plugin's page may do: the desktop's policy, word for word. */
+export const PLUGIN_HEADERS = {
+  'Content-Security-Policy': [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "media-src 'self' blob:",
+    "worker-src 'self'",
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'"
+  ].join('; ')
+} as const
 
 /** What the app gives every page, under `/__floti/`. */
 export interface Runtime {

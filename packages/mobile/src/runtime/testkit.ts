@@ -95,7 +95,7 @@ export const KNOWN: KnownHost = {
   sshHostKey: 'ssh-ed25519 AAAA',
   flotiHostKey: 'ab'.repeat(32),
   flotiPath: null,
-  facts: { sshHostKey: 'SHA256:ssh', flotiHostKey: 'abababab', version: '1.2.3' },
+  facts: { sshHostKey: 'SHA256:ssh', flotiHostKey: 'abababab', version: '1.2.3', backends: [] },
   route: null
 }
 
@@ -104,7 +104,7 @@ export const KNOWN_BY_CODE: KnownHost = {
   sshHostKey: null,
   flotiHostKey: CODE.flotiHostKey,
   flotiPath: null,
-  facts: { sshHostKey: null, flotiHostKey: 'cdcdcdcd', version: '1.2.3' }
+  facts: { sshHostKey: null, flotiHostKey: 'cdcdcdcd', version: '1.2.3', backends: [] }
 }
 
 export const LOST: HostProblem = { kind: 'lost', reason: 'it went quiet' }
@@ -144,8 +144,8 @@ export class FakeLink implements Link {
     return this.#connected.promise
   }
 
-  async succeed(computer?: string): Promise<void> {
-    const welcome = computer === undefined ? WELCOME : { ...WELCOME, computer }
+  async succeed(computer?: string, backends = WELCOME.backends): Promise<void> {
+    const welcome = { ...WELCOME, backends, ...(computer !== undefined && { computer }) }
     this.#connected.resolve({ welcome, known: this.host.door ? KNOWN_BY_CODE : KNOWN })
     await settle()
   }
