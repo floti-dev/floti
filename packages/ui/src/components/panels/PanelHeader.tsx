@@ -149,7 +149,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
       data-panel-header
       data-focused={focused || undefined}
       className={cn(
-        '@container relative shrink-0 border-b border-border text-fg-muted',
+        '@container relative shrink-0 rounded-t-card-in border-b border-border text-fg-muted',
         focused && 'bg-fill-faint [&_button:not(:disabled)]:text-fg'
       )}
     >

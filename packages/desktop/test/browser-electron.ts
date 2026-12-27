@@ -558,6 +558,10 @@ export class FakeWebContentsView {
   setVisible(visible: boolean): void {
     this.visible = visible
   }
+  radius = 0
+  setBorderRadius(radius: number): void {
+    this.radius = radius
+  }
   /** The ground last set, as Electron takes it. */
   background = ''
   setBackgroundColor(color: string): void {

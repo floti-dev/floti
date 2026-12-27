@@ -683,6 +683,8 @@ export interface BrowserBounds {
   y: number
   width: number
   height: number
+  /** How round the page's corners are. */
+  radius: number
   visible: boolean
 }
 

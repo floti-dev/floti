@@ -420,8 +420,9 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
             data-sash={sash.key}
             onPointerDown={(event) => startDrag(event, sash)}
             onDoubleClick={() => even(sash)}
-            // The divider is the gutter: a 3px grip, or with no gap the line
-            // that parts the panes. Accent on hover, a 9px target either way.
+            // The divider is the gutter, with a 3px grip under the pointer, or
+            // with no gap the line that parts the panes. Accent on hover, a
+            // 9px target either way.
             className={cn(
               "group absolute z-10 flex items-center justify-center before:absolute before:content-['']",
               upright
@@ -431,7 +432,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
           >
             <span
               className={cn(
-                'shrink-0 transition-colors group-hover:bg-accent joined:bg-border apart:rounded-full apart:bg-border-strong',
+                'shrink-0 transition-colors group-hover:bg-accent joined:bg-border apart:rounded-full',
                 upright
                   ? 'joined:h-full joined:w-px apart:h-10 apart:w-[min(3px,var(--floti-gap))]'
                   : 'joined:h-px joined:w-full apart:h-[min(3px,var(--floti-gap))] apart:w-10'

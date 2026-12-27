@@ -7,7 +7,7 @@ import { PanelMenu } from './PanelMenu'
 import { RenameField } from './RenameField'
 import type { BesideEntry, BesideKind, PanelCapsule } from './types'
 
-const BAR = 'flex h-[43px] shrink-0 items-center gap-2.5 border-b border-border px-4 text-fg-muted'
+const BAR = 'flex h-[43px] shrink-0 items-center gap-2.5 px-4 text-fg-muted joined:border-b joined:border-border'
 
 export const countSessions = (count: number): string => `${String(count)} ${count === 1 ? 'session' : 'sessions'}`
 

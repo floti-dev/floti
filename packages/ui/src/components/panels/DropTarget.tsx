@@ -64,7 +64,7 @@ export function DropTarget({ active, does, empty = false, allows = () => true, o
   return (
     <div
       data-drop-target
-      className={cn('absolute inset-0 z-30', active ? 'pointer-events-auto' : 'pointer-events-none')}
+      className={cn('absolute inset-0 z-30 overflow-clip rounded-card-in', active ? 'pointer-events-auto' : 'pointer-events-none')}
       onDragEnter={(event) => {
         if (!carriesPanel(event)) return
         const { width, height } = event.currentTarget.getBoundingClientRect()

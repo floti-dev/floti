@@ -22,7 +22,7 @@ export function ShellWalkthrough({ bridge, write }: ShellWalkthroughProps): JSX.
   return (
     <div
       data-shell-walkthrough
-      className="h-full overflow-y-auto rounded-island border border-border bg-surface joined:border-0 px-6 pt-[26px] pb-[18px]"
+      className="h-full overflow-y-auto card px-6 pt-[26px] pb-[18px]"
     >
       <div className="h-full min-h-[398px]">
         <TourStep

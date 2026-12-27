@@ -1,5 +1,5 @@
 import { useCallback, type JSX } from 'react'
-import { BrowserPane, browserPageBlank, type Box, type ConsoleEntry } from '@floti/ui'
+import { BrowserPane, browserPageBlank, type ConsoleEntry, type PageHole } from '@floti/ui'
 import type { BrowserState } from '../../../shared/ipc'
 import type { BrowserPanesState } from './useBrowsers'
 
@@ -27,7 +27,7 @@ export function BrowserPage({ page, browsers, onToggleConsole, ...rest }: Browse
   const { id } = page
   const { sendBounds } = browsers
   const blank = browserPageBlank(page)
-  const onBounds = useCallback((rect: Box) => sendBounds(id, rect, !blank), [sendBounds, id, blank])
+  const onBounds = useCallback((hole: PageHole) => sendBounds(id, hole, !blank), [sendBounds, id, blank])
   return (
     <BrowserPane
       {...rest}

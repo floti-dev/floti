@@ -4,8 +4,8 @@
  * fills the panel's width or sits at its top is drawn whole instead of cut off
  * at the edge. `overflow-clip` rather than `overflow-hidden`, because
  * `overflow-clip-margin` applies to it alone. The margin widens the clip's
- * rounded corners too, which leaves a terminal's square ground showing at an
- * island's bottom corners, so the body also takes `pane-body` (theme.css), a
- * clip of its own that keeps those corners round.
+ * rounded corners too, which leaves a square ground showing at a card's corners:
+ * so the header at its top is round itself, and the body also takes `pane-body`
+ * (theme.css), a clip of its own that keeps the bottom ones round.
  */
 export const FOCUS_RING_ROOM = '[overflow-clip-margin:4px]'

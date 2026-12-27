@@ -8,6 +8,7 @@ import { readUserThemes, seedThemesDir, THEMES_README, writeThemeCopy } from './
 import {
   ACCENT_SWATCHES,
   BUILTIN_THEMES,
+  canvasOf,
   deriveAccent,
   fitMark,
   fitWords,
@@ -152,12 +153,27 @@ describe('built-in themes', () => {
 
 const tokensOf = (id: string) => must(BUILTIN_THEMES.find((t) => t.id === id)).tokens
 
+describe('canvasOf', () => {
+  it.each([
+    ['floti-black', '#000000'],
+    ['nocturne', '#070814'],
+    ['graphite', '#1a1d23'],
+    ['daylight', '#dbdde3']
+  ])('is a step darker than a card in %s', (id, canvas) => {
+    expect(canvasOf(tokensOf(id))).toBe(canvas)
+  })
+
+  it('stops at black for a card with no step left under it', () => {
+    expect(canvasOf({ ...tokensOf('nocturne'), bg: '#000000' })).toBe('#000000')
+  })
+})
+
 describe('fitWords', () => {
   it.each([
     ['floti-black', {}],
     ['nocturne', { 'fg-subtle': '#868a9b' }],
     ['graphite', { 'fg-subtle': '#9196a0' }],
-    ['daylight', { 'fg-subtle': '#636676', success: '#2e7542', warn: '#876016', danger: '#b83a38' }]
+    ['daylight', { 'fg-subtle': '#5b5e6e', success: '#2c6c40', warn: '#7b5819', danger: '#a83737' }]
   ])('moves in %s only what cannot be read on every ground', (id, moved) => {
     expect(fitWords(tokensOf(id))).toEqual({ ...tokensOf(id), ...moved })
   })

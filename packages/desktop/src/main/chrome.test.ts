@@ -1,6 +1,6 @@
 import type { KeyboardEvent, MenuItem, MenuItemConstructorOptions } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { resolveTheme } from '@floti/core'
+import { canvasOf, resolveTheme } from '@floti/core'
 import { browserKeyCommand } from '../shared/browserKeys'
 import { applicationMenuTemplate, TITLEBAR_HEIGHT, TRAFFIC_LIGHTS, windowChromeFor } from './chrome'
 
@@ -118,7 +118,7 @@ describe('windowChromeFor', () => {
     const options = windowChromeFor('win32', theme)
     expect(options.titleBarStyle).toBe('hidden')
     expect(options.titleBarOverlay).toEqual({
-      color: theme.tokens.bg,
+      color: canvasOf(theme.tokens),
       symbolColor: theme.tokens['fg-muted'],
       height: TITLEBAR_HEIGHT
     })

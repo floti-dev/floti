@@ -39,7 +39,7 @@ export interface ProjectShellPaneProps {
    */
   heightPct: number
   /**
-   * The island, for the drag handle above it.
+   * The shell, for the drag handle above it.
    *
    * A drag happens between two renders, so it moves this element's height
    * itself and writes the setting once at the end (`App.tsx`). Every other
@@ -55,7 +55,7 @@ export interface ProjectShellPaneProps {
 /**
  * A plain shell under the project pane, opened in the project's directory -
  * for the `git status` and `pnpm dev` that belong to the project but not to a
- * Claude session. A terminal island like any other (DESIGN.md
+ * Claude session. Foreign ground like any terminal (DESIGN.md
  * "foreign-ground islands"); the shell itself lives in pterms.ts and outlives
  * this component.
  *
@@ -178,7 +178,7 @@ export function ProjectShellPane({
       ref={ref}
       data-project-shell={String(heightPct)}
       style={{ height: `${String(heightPct)}%`, minHeight: `${String(PROJECT_SHELL_MIN_PX)}px` }}
-      className="flex shrink-0 flex-col overflow-hidden rounded-island border border-border bg-terminal joined:border-0"
+      className="flex shrink-0 flex-col overflow-hidden bg-terminal"
     >
       <div className="flex h-9 shrink-0 items-center gap-2 pr-1.5 pl-3">
         <span className="text-label text-terminal-fg">

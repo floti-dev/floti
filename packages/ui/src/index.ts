@@ -5,6 +5,7 @@ export {
   BROWSER_WIDTHS,
   BROWSER_ZOOM,
   type BrowserPaneProps,
+  type PageHole,
   type BrowserPaneState,
   type BrowserShareTarget
 } from './components/BrowserPane'

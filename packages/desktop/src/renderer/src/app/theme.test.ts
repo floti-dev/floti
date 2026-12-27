@@ -20,7 +20,8 @@ describe('applyTheme', () => {
     expect(root.dataset['theme']).toBe('graphite')
     expect(root.classList.contains('dark')).toBe(true)
     expect(root.style.colorScheme).toBe('dark')
-    // The canvas the body is painted with, and a glyph colour, from Graphite's palette.
+    // The canvas the body is painted with, a card on it, and a glyph colour, from Graphite's palette.
+    expect(root.style.getPropertyValue('--floti-canvas')).toBe('#1a1d23')
     expect(root.style.getPropertyValue('--floti-bg')).toBe('#25282e')
     expect(root.style.getPropertyValue('--floti-fg-muted')).toBe('#a0a6b0')
     expect(root.style.getPropertyValue('--floti-shadow')).toBe('0 1px 2px black')
@@ -30,6 +31,7 @@ describe('applyTheme', () => {
     expect(root.classList.contains('dark')).toBe(false)
     expect(root.style.colorScheme).toBe('light')
     expect(root.style.getPropertyValue('--floti-bg')).toBe('#e6e8ee')
+    expect(root.style.getPropertyValue('--floti-canvas')).toBe('#dbdde3')
   })
 
   it('grounds a terminal on a dark theme, and leaves it the stylesheet’s own ground on a light one', () => {

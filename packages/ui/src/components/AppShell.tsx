@@ -22,10 +22,9 @@ export interface AppShellProps {
  * The window frame: the title strip, the rail, the sidebar, the panes, and the
  * status strip along the bottom. Nothing here knows what a pane contains.
  *
- * One plane (DESIGN.md 3): the sidebar and the panes stand on it, each parted
- * from the next by its own line. `gap-gutter` is the pane-gap setting, 0 unless
- * the user asks for canvas between them; the sidebar and the panes then draw
- * themselves apart (`apart:`), and this component owns only the space.
+ * The rail and the bars stand on the canvas, and the sidebar and the panes are
+ * cards on it (DESIGN.md 3). `gap-gutter` is the pane-gap setting: the canvas
+ * round each card. At 0 the cards are flush, and one line parts them.
  *
  * `min-h-0` on the scrolling column is load-bearing: a flex child defaults to
  * `min-height: auto`, so a tall pane grows the row instead of scrolling inside
@@ -33,11 +32,11 @@ export interface AppShellProps {
  */
 export function AppShell({ rail, sidebar, children, statusBar, banner }: AppShellProps): JSX.Element {
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-bg text-fg">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas text-fg">
       <TitleBar />
       <div className="flex min-h-0 flex-1 pr-gutter">
         {rail}
-        <div className="flex min-h-0 min-w-0 flex-1 gap-gutter apart:pl-0.5">
+        <div className="flex min-h-0 min-w-0 flex-1 gap-gutter">
           {sidebar}
           <main className={cn('flex min-h-0 min-w-0 flex-1 flex-col gap-gutter', sidebar !== undefined && sidebar !== null && 'joined:border-l joined:border-border')}>
             {banner}
