@@ -460,12 +460,12 @@ function AgentWorktreeRow({
  *
  * **It names them, and it says which ones are not Floti's.** "A session is
  * running here" is not actionable; "cart work is running here, and one session
- * outside Floti" tells somebody whether the thing in the way is a tab they can
+ * outside Floti" tells somebody whether the thing in the way is a panel they can
  * look at or a terminal they have to go and find. The second half is the whole
  * reason the listing behind it is machine-wide.
  *
  * **`warn`, never `danger`.** Nothing has gone wrong. This is the system's
- * attention tone doing what it does on the tab's own `waiting` dot: pulling
+ * attention tone doing what it does on the panel's own `waiting` dot: pulling
  * somebody back to a fact before they act on it.
  */
 function AlreadyRunning({ sessions }: { sessions: readonly LiveSession[] }): JSX.Element | null {

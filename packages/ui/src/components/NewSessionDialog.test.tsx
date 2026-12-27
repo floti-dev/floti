@@ -685,18 +685,18 @@ describe('NewSessionDialog: the Agent picker', () => {
     )
   })
 
-  it('starts an agent with a command line as a plain tab, saying it gets none of a session’s parts', async () => {
+  it('starts an agent with a command line as a plain terminal, saying it gets none of a session’s parts', async () => {
     const watcher = launchAgent('watcher', { command: 'npm run watch', backends: ['shell'], listedBackends: [] })
     const props = renderDialog({ agents: { ...AGENTS, agents: [watcher] }, initialPath: timepiece.path })
     await userEvent.selectOptions(picker('Role'), 'watcher')
     expect(dialog().querySelector('[data-plain-tab]')?.textContent).toBe(
-      'Runs as a plain tab, with no tools, rules or history.'
+      'Runs as a plain terminal, with no tools, rules or history.'
     )
     for (const name of ['Profile', 'Model', 'Effort', 'Permissions']) {
       expect(within(dialog()).queryByRole('combobox', { name })).toBeNull()
     }
     expect(sentence()).toBe(
-      'Runs npm run watch in ~\\.harness\\dev\\repos\\timepiece as a plain tab, as the watcher role.'
+      'Runs npm run watch in ~\\.harness\\dev\\repos\\timepiece as a plain terminal, as the watcher role.'
     )
     await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
     expect(props.onStart).toHaveBeenLastCalledWith(

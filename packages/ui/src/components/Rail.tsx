@@ -10,16 +10,16 @@ import { Menu, type MenuEntry } from './Menu'
  * differently. A **view** swaps what the sidebar shows - the sessions tree, the
  * profile list, the settings sections - and is marked current with the accent
  * edge the sidebar's own selected row wears, because the sidebar beside it *is*
- * that view. A **page** opens a tab in the focused pane; it is marked only with
- * the hover tone while that tab is the one in front, since the pane is where
- * the page is and the rail is just how it was reached.
+ * that view. A **page** lies over the panels; it is marked only with the
+ * hover tone while it is in front, since it is there to be seen and the rail is
+ * just how it was reached.
  */
 export interface RailItem {
   id: string
   label: string
   icon: ReactNode
   kind: 'view' | 'page'
-  /** The sidebar is showing this view, or this page is in front of the focused pane. */
+  /** The sidebar is showing this view, or this page is in front. */
   current: boolean
   /** Something in this destination is waiting on you. */
   attention?: boolean | undefined

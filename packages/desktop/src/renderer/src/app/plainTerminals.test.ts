@@ -58,6 +58,7 @@ describe('the terminals in the sessions tree', () => {
   it('are never taken for a tab’s that had their number before the host started anew', () => {
     const rows = terminalRows(on([terminal({ startedAtMs: 9 })]), [tab], view)
     expect(rows.map((row) => row.id)).toEqual(['pterm:3'])
+    expect(rows[0]?.apart).toBe('terminal 3')
   })
 })
 

@@ -270,6 +270,8 @@ export function StatusBar({
           return (
             <Fragment key={host.id}>
               <span
+                role="group"
+                aria-label={`Host ${host.name} · updating`}
                 data-status-host="updating"
                 data-status-host-id={host.id}
                 className="flex shrink-0 items-center gap-1.5"
@@ -282,10 +284,13 @@ export function StatusBar({
         }
         const versions = away ? null : (host.versions ?? null);
         if (versions !== null) {
+          const word =
+            versions.older === "desktop" ? "host is newer" : "update available";
           return (
             <Fragment key={host.id}>
               <button
                 type="button"
+                aria-label={`Host ${host.name} · ${word}`}
                 data-status-host={
                   versions.older === "host" ? "older" : "update-desktop"
                 }
@@ -295,16 +300,22 @@ export function StatusBar({
                 className={ITEM}
               >
                 <HostRing tone="border-warn" />
-                {host.name} ·{" "}
-                {versions.older === "desktop" ? "host is newer" : "update available"}
+                {host.name} · {word}
               </button>
             </Fragment>
           );
         }
+        const word =
+          unreachable !== null
+            ? "not reachable"
+            : away
+              ? "reconnecting"
+              : `${roundTrip === null ? "" : `${String(roundTrip)} ms · `}quit ${host.quitEnds ? "ends" : "keeps"} sessions`;
         return (
           <Fragment key={host.id}>
             <button
               type="button"
+              aria-label={`Host ${host.name} · ${word}`}
               data-status-host={
                 unreachable !== null
                   ? "unreachable"
@@ -328,12 +339,7 @@ export function StatusBar({
               {away && (
                 <HostRing tone="border-warn" />
               )}
-              {host.name} ·{" "}
-              {unreachable !== null
-                ? "not reachable"
-                : away
-                  ? "reconnecting"
-                  : `${roundTrip === null ? "" : `${String(roundTrip)} ms · `}quit ${host.quitEnds ? "ends" : "keeps"} sessions`}
+              {host.name} · {word}
             </button>
           </Fragment>
         );

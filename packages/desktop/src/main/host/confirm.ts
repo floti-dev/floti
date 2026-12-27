@@ -77,7 +77,7 @@ function rendererAsk(window: () => BrowserWindow | null, native: Ask, channel: C
         ...(request.folder === undefined ? {} : { folder: request.folder }),
         confirmLabel: request.confirmLabel,
         ...(request.keepLabel === undefined ? {} : { keepLabel: request.keepLabel }),
-        // What the tab says, not the `-n` name: this dialog is asking about the
+        // What the panel says, not the `-n` name: this dialog is asking about the
         // sessions on screen, and a list naming them something else is a list
         // the user has to translate before answering.
         sessionNames: [...request.sessions.map(sessionLabel), ...(request.otherNames ?? [])]
@@ -129,15 +129,15 @@ export function quitConfirm(window: () => BrowserWindow | null): QuitConfirm {
 
 /**
  * The OS notification for a session that ended where nobody could see it.
- * Clicking it brings the window forward on that session's tab. False when
+ * Clicking it brings the window forward on that session's panel. False when
  * this OS shows none.
  */
 export function showExitNotification(window: () => BrowserWindow | null, record: SessionRecord): boolean {
   if (!Notification.isSupported()) return false
   const outcome = record.exitCode === 0 ? 'finished' : `exited with code ${String(record.exitCode ?? '?')}`
   const notification = new Notification({
-    // The tab's label: this notification's job is to send someone back to a
-    // tab, so it has to name the one they will be looking for.
+    // The panel's label: this notification's job is to send someone back to a
+    // panel, so it has to name the one they will be looking for.
     title: `${sessionLabel(record)} ${outcome}`,
     body: record.cwd
   })

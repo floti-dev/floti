@@ -10,7 +10,7 @@ import { useSyncExternalStore } from 'react'
  * native view paints above all renderer DOM, and it has to get out of the way
  * whenever a dialog is up. Answered per call site, that is four edits now and a
  * fifth every time somebody writes a dialog and forgets - a bug that only
- * appears when a browser tab happens to be open, which is to say a bug nobody
+ * appears when a web page happens to be open, which is to say a bug nobody
  * reproduces.
  *
  * So the question is asked here instead. `Overlay` is the only writer, on mount

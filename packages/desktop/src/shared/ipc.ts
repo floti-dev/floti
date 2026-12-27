@@ -396,14 +396,14 @@ export interface BackgroundSessionRequest {
   jobId: string
 }
 
-/** A background session to show in a new tab, with the grid of the pane it lands in. */
+/** A background session to show in a new panel, with the grid of the pane it lands in. */
 export interface OpenBackgroundRequest extends BackgroundSessionRequest {
   cols: number
   rows: number
 }
 
 /**
- * Renaming a session's tab.
+ * Renaming a session's panel.
  *
  * The label goes to main rather than being held in the window because it has to
  * outlive the window: a renderer reload adopts the sessions back from main
@@ -412,7 +412,7 @@ export interface OpenBackgroundRequest extends BackgroundSessionRequest {
  * `sessions.label` and nothing touches `sessions.name` - see that column's
  * comment in `schema.ts` for why the divergence from `/resume` is on purpose.
  *
- * Null, or a string that is only whitespace, clears the label and the tab goes
+ * Null, or a string that is only whitespace, clears the label and the panel goes
  * back to reading the name the CLI was given.
  */
 export interface RenameSessionRequest {
@@ -513,7 +513,7 @@ export type QuitAnswer = 'end' | 'keep' | 'cancel'
  * pty: React paints a placeholder rectangle and this is everything it knows
  * about what is inside it. That split is the whole design - a native view
  * cannot be a React child, its page state must survive the workspace strip's
- * unmount-on-tab-switch, and the renderer must never be the authority on what a
+ * unmounting, and the renderer must never be the authority on what a
  * page is doing.
  */
 /**
@@ -541,14 +541,14 @@ export interface BrowserState {
    */
   pendingUrl: string | null
   /**
-   * The address this tab was asked for and refused, while it has loaded
-   * nothing (`url` is empty), or null. The address bar shows it and the tab
+   * The address this page was asked for and refused, while it has loaded
+   * nothing (`url` is empty), or null. The address bar shows it and the page
    * is named after its host; `url` stays empty, because no page is there.
    */
   refusedUrl: string | null
-  /** The page's own title, or the host until it has one. Names the tab. */
+  /** The page's own title, or the host until it has one. Names its panel. */
   title: string
-  /** The tab's subtitle, and what an address that failed to load still says. */
+  /** The page's subtitle, and what an address that failed to load still says. */
   host: string
   canGoBack: boolean
   canGoForward: boolean
@@ -575,14 +575,14 @@ export interface BrowserState {
   devtoolsOpen: boolean
   /** The last `findInPage` and what it found, or null when nothing is being found. */
   find: { query: string; matches: number; active: number } | null
-  /** The project this tab was opened beside, for the per-project URL memory. */
+  /** The project this page was opened beside, for the per-project URL memory. */
   project: string | null
   /**
-   * The name of the session that opened this tab, or null when the user did.
+   * The name of the session that opened this page, or null when the user did.
    *
    * The **name**, never the token it is looked up by: attribution is something
-   * the strip paints, and the bearer token that decides which tabs a session
-   * may drive stays in the main process. A tab with a name here is one an agent
+   * the strip paints, and the bearer token that decides which pages a session
+   * may drive stays in the main process. A page with a name here is one an agent
    * opened, it says so in the strip, and it is the only kind `browser_close`
    * will close.
    */
@@ -591,14 +591,14 @@ export interface BrowserState {
   openerSession: number | null
   /**
    * Whether the session in `openedBy` is still running. Its name stays on the
-   * tab after it ends - who opened a page is history - but only a running
+   * page after it ends - who opened a page is history - but only a running
    * session can drive anything, so only then does the page say it can.
    */
   openerRunning: boolean
   /**
-   * The session the user has let read and drive this tab, or null.
+   * The session the user has let read and drive this page, or null.
    *
-   * Only ever a tab the user opened: an agent's own tab is already its
+   * Only ever a page the user opened: an agent's own page is already its
    * session's. Taken back when the user says so and when that session ends,
    * which is when its token dies.
    */
@@ -634,7 +634,7 @@ export interface BrowserConsoleEntry {
 
 /**
  * A page's icon for its tab: a `data:` URL main fetched through the browser
- * partition (`main/favicons.ts`), or null for none - the tab shows the globe.
+ * partition (`main/favicons.ts`), or null for none - the page shows the globe.
  * Its own event rather than a field of `BrowserState`, so the state announced
  * on every load, title and console line stays small, and sent only when the
  * icon changes.
@@ -653,8 +653,8 @@ export interface BrowserFavicon {
  * - the zoom factor is the window's, and the window is the side that knows it.
  *
  * `visible` is the *renderer's* answer to "should this be on screen", and it
- * folds together every reason there is: the tab is not in front, an overlay is
- * up, the workspace column is collapsed, a tab is being dragged. Main does not
+ * folds together every reason there is: the page is not in front, an overlay is
+ * up, the workspace column is collapsed, a panel is being dragged. Main does not
  * reason about any of them; it calls `setVisible`.
  */
 /**
@@ -814,7 +814,7 @@ export type BrowserLayerReport =
  *
  * Placement travels with the page because main is the only side that knows
  * which page opened it: a renderer that appended every page at the end would
- * put a sign-in's page five tabs away from the page that is waiting for it.
+ * put a sign-in's page five pages away from the page that is waiting for it.
  */
 export interface BrowserOpened {
   state: BrowserState
@@ -827,7 +827,7 @@ export interface BrowserOpened {
   background: boolean
 }
 
-/** How many browser tabs may be open at once. `window.open` is capped by it. */
+/** How many web pages may be open at once. `window.open` is capped by it. */
 export const BROWSER_TABS_MAX = 10
 
 /** How often it is said that Floti is used in the window (`window:used`), and how long that holds for a host that connects. */
@@ -1424,8 +1424,8 @@ export interface IpcRequests {
   /**
    * Spawn a hosted `claude`. Rejects with a readable message when the CLI
    * cannot be found or the pty will not open - the renderer has nowhere else to
-   * learn that, and a tab holding a terminal that never started is worse than
-   * no tab.
+   * learn that, and a panel holding a terminal that never started is worse than
+   * no panel.
    */
   'session:start': { request: StartSessionRequest; response: SessionRecord }
   /**
@@ -1475,7 +1475,7 @@ export interface IpcRequests {
    *
    * A request as well as an event, for the reason `session:list` is one: a
    * renderer reload adopts main's sessions back, and a strip that adopted the
-   * tabs without their dots would sit blank until the next transition - which
+   * panels without their dots would sit blank until the next transition - which
    * for an idle session is however long until somebody types.
    */
   'session:activity': { request: void; response: SessionActivityState[] }
@@ -1484,7 +1484,7 @@ export interface IpcRequests {
    *
    * **Machine-wide on purpose**, and the reason is the one the whole surface
    * exists for: a `claude` started in Windows Terminal collides with a working
-   * tree exactly as hard as a tab does. It is read out of the registry the CLI
+   * tree exactly as hard as a panel does. It is read out of the registry the CLI
    * keeps for its own purposes and joined to the desktop's rows here in main, where
    * the pty pids live.
    *
@@ -1512,7 +1512,7 @@ export interface IpcRequests {
    */
   'sessions:resources': { request: void; response: SessionResources[] }
   /**
-   * Rename a session's tab. Answers with the row as main now holds it, which is
+   * Rename a session's panel. Answers with the row as main now holds it, which is
    * what the window adopts - the same shape `settings:write` uses, so a label a
    * validator normalised cannot drift from what was stored.
    */
@@ -1524,8 +1524,8 @@ export interface IpcRequests {
    */
   'session:setNotify': { request: SetNotifyRequest; response: SessionRecord }
   /**
-   * Shows a session its agent runs in the background in a new tab, in the
-   * session's folder: the tab runs the agent's own attach (`claude attach
+   * Shows a session its agent runs in the background in a new panel, in the
+   * session's folder: the panel runs the agent's own attach (`claude attach
    * <job>`) and draws nothing of its own. Rejects with a sentence when the
    * session is no longer running or its backend has no background sessions.
    */
@@ -1553,7 +1553,7 @@ export interface IpcRequests {
        * `terminalShell` setting, and failing that the first shell the host finds.
        */
       shell?: string
-      /** A shell of its own, for a terminal tab, rather than the project's one. */
+      /** A shell of its own, for a terminal panel, rather than the project's one. */
       separate?: boolean
       /**
        * A terminal that is open on the host already, whichever device opened
@@ -1573,7 +1573,7 @@ export interface IpcRequests {
     }
   }
   /**
-   * Kill the shell. Called when the project's tab closes, not when it hides.
+   * Kill the shell. Called when the project's page closes, not when it hides.
    * With `keep` this window only lets go of it, and it runs on.
    */
   'pterm:close': { request: { id: number; keep?: boolean }; response: void }
@@ -1637,7 +1637,7 @@ export interface IpcRequests {
    * Reopens the conversation on the backend that ran it, with its own resume
    * command (`claude --resume <id>`), in the directory history recorded. Rejects
    * with a readable sentence when the transcript or the directory has gone,
-   * rather than opening a tab that prints "No conversation found" and exits.
+   * rather than opening a panel that prints "No conversation found" and exits.
    */
   'history:resume': { request: ResumeSessionRequest; response: ResumedSession }
 
@@ -1911,9 +1911,9 @@ export interface IpcRequests {
    */
 
   /**
-   * Make a view. `url` is optional: a new tab with no address is an empty pane
+   * Make a view. `url` is optional: a new page with no address is an empty pane
    * with the caret in the address bar, which is what a new-tab button should do.
-   * `project` is the project the tab was opened beside, and it is what the
+   * `project` is the project the page was opened beside, and it is what the
    * remembered per-project URL is keyed on.
    */
   'browser:open': {
@@ -1931,7 +1931,7 @@ export interface IpcRequests {
   'browser:forward': { request: { id: number }; response: BrowserState | null }
   /** `hard` reloads ignoring the cache - what a stale dev server asset wants. */
   'browser:reload': { request: { id: number; hard?: boolean }; response: BrowserState | null }
-  /** Destroys the view. The tab closing is what calls this, like `disposeShell`. */
+  /** Destroys the view. The page closing is what calls this, like `disposeShell`. */
   'browser:close': { request: { id: number }; response: void }
   /**
    * Every view, or one of them.
@@ -1939,7 +1939,7 @@ export interface IpcRequests {
    * With no id it is the adopt list, and it is here for the reason
    * `session:list` is: a renderer reload (dev HMR, a crashed render process)
    * leaves main holding views the new window has never heard of, and a strip
-   * that forgot them would leave live pages painting over the app with no tab
+   * that forgot them would leave live pages painting over the app with no page
    * to close.
    */
   'browser:state': { request: { id?: number }; response: BrowserState[] }
@@ -1975,7 +1975,7 @@ export interface IpcRequests {
    * one - see `main/browser.ts` - so the pane asks first.
    */
   'browser:clearStorage': { request: { id: number }; response: BrowserState | null }
-  /** The ring buffer, for a panel that has just been opened on an old tab. */
+  /** The ring buffer, for a panel that has just been opened on an old page. */
   'browser:console': { request: { id: number }; response: BrowserConsoleEntry[] }
   /**
    * The page as a picture (PNG data URL), or null. Painted where the view is
@@ -1990,8 +1990,8 @@ export interface IpcRequests {
   'browser:shareTargets': { request: void; response: BrowserShare[] }
   /**
    * Let one session read and drive a page the user opened, or (`session:
-   * null`) take it back. A tab holds one share at a time; a new one replaces
-   * it. Refused, answering the tab as it is, for a page an agent opened and
+   * null`) take it back. A page holds one share at a time; a new one replaces
+   * it. Refused, answering the page as it is, for a page an agent opened and
    * for a session that is not one of `browser:shareTargets`.
    */
   'browser:share': { request: { id: number; session: number | null }; response: BrowserState | null }
@@ -2218,7 +2218,7 @@ export interface IpcSends {
   /** The app's equivalents, addressed to one session. Same reasoning. */
   'session:input': { id: number; data: string }
   'session:resize': { id: number; cols: number; rows: number }
-  /** The user takes the size back from the device that has it, until another one takes it or the tab closes. */
+  /** The user takes the size back from the device that has it, until another one takes it or the panel closes. */
   'session:takeSize': { id: number; cols: number; rows: number }
 
   /** The project shell's wire, one-way for the same echo-path reason. */
@@ -2227,7 +2227,7 @@ export interface IpcSends {
   /** `session:takeSize`, for a plain terminal. */
   'pterm:takeSize': { id: number; cols: number; rows: number }
   /**
-   * Which sessions the user can actually see - the front tab of each pane that
+   * Which sessions the user can actually see - the panels on show that
    * is showing a session, so none, one or two. Only the renderer knows this,
    * and the main process needs it to decide whether an exit is worth a
    * notification.
@@ -2467,7 +2467,7 @@ export interface IpcEvents {
   'sessions:overview': SessionsOverview
   /** Each hosted session's tree and ports, pushed when one of them moves. */
   'sessions:resources': SessionResources[]
-  /** Bring a session's tab forward - sent when its exit notification is clicked. */
+  /** Bring a session's panel forward - sent when its exit notification is clicked. */
   'session:activate': { id: number }
 
   /** Spike harness: main asks the renderer to inspect the live terminal. */
@@ -2479,7 +2479,7 @@ export interface IpcEvents {
    * Pushed rather than polled because a page is the one thing in the app that
    * changes without anybody in the desktop having done something: a dev server
    * restarts, a redirect lands somewhere else, a retry finally connects. The
-   * tab's title and the address bar are both made of this.
+   * page's title and the address bar are both made of this.
    */
   'browser:changed': BrowserState
 
@@ -2487,13 +2487,13 @@ export interface IpcEvents {
    * A page the desktop made that the window did not ask for: a page's `window.open`,
    * `target="_blank"` or middle click, or one an agent opened. The window opens
    * a panel for it, and the cap is enforced in main - a page that opens
-   * eleven windows gets ten tabs and a console line, not eleven.
+   * eleven windows gets ten pages and a console line, not eleven.
    */
   'browser:opened': BrowserOpened
 
   /**
    * A view is gone. Sent when main destroyed it for a reason the window did not
-   * cause - the cap, a render process that crashed, `before-quit` - so a tab
+   * cause - the cap, a render process that crashed, `before-quit` - so a page
    * pointing at nothing closes itself instead of sitting there.
    */
   'browser:closed': { id: number }

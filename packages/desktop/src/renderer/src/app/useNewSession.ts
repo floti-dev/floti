@@ -33,7 +33,7 @@ export interface NewSessionState {
   /** Moves an open launcher to another host, which it then lists and starts on. */
   setHost: (host: string) => void
   /**
-   * Reads what a launcher shows afresh without opening this one: the new-tab
+   * Reads what a launcher shows afresh without opening this one: the session
    * popover is a launcher too, and reads the same index the same way. Given a
    * host, it reads that host's and launches there from then on.
    */
@@ -210,7 +210,7 @@ export function useNewSession(): NewSessionState {
       try {
         const { cols, rows } = estimateGrid(paneSize)
         const launched = await bridgeFor(on).invoke('session:launch', { ...request, cols, rows })
-        // What did start is in the tab; what could not be composed into it is
+        // What did start is in the panel; what could not be composed into it is
         // said once, because the terminal will never say it.
         if (launched.warnings.length > 0) setWarning(launched.warnings.join(' '))
         return launched

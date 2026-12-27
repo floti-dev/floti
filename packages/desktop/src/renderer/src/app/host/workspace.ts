@@ -32,7 +32,7 @@ import type { HostAdapter } from './router'
  * theme, terminal look and browser preferences - stays with the desktop's
  * main process on the client-only `ownSettings:*`. The window is answered the
  * desktop's half with the host's laid over; while this PC's host cannot be
- * used it is the desktop's own, so the window still paints its tabs and saves
+ * used it is the desktop's own, so the window still paints its panels and saves
  * their layout, and the window's notice says why.
  *
  * The pickers are the window's own: `path:chooseFile` for an agent's

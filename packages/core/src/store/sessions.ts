@@ -12,7 +12,7 @@ import { sessions } from './schema'
 
 /**
  * A session the previous run left claiming to be running, as the next one
- * found it: the row, and the two facts a restore needs that a tab does not.
+ * found it: the row, and the two facts a restore needs that a panel does not.
  */
 export interface LostSession {
   record: SessionRecord

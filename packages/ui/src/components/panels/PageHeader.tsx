@@ -4,6 +4,8 @@ import { CloseIcon } from '../icons'
 
 export interface PageHeaderProps {
   name: string
+  /** What it is, which tells its accessible name from that of a panel called the same: "project". */
+  apart?: string | undefined
   icon: ReactNode
   /** What is said under the name: its host, or that it has changes not saved yet. */
   facts: readonly string[]

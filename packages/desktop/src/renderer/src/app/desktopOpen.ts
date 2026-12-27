@@ -51,7 +51,7 @@ const refused = (sentence: string): DesktopToolResult => ({ content: [{ type: 't
 
 const onHost = (host: string): { host?: string } => (host === LOCAL_HOST_KEY ? {} : { host })
 
-/** The last part of a path, as a tab names it. */
+/** The last part of a path, as a panel names it. */
 const baseName = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
 
 const SECTION_IDS: ReadonlySet<string> = new Set(SETTINGS_SECTIONS.map((section) => section.id))

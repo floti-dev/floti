@@ -2,12 +2,12 @@ import { LOCAL_HOST_KEY, hostOf, type PaneRef } from '@floti/core/types'
 
 /**
  * What each host is told is on screen (`session:focus`): the ids of its
- * sessions in front of a pane, from the tabs in front of every pane. Each host
+ * sessions with a panel on show. Each host
  * judges by it whom an exit is worth a notification for, and which window a
  * session's desktop tools open in; only this side knows it.
  *
  * Every host told something before is told again, with nothing when nothing of
- * its is on screen now, so no host goes on believing a tab is shown that has
+ * its is on screen now, so no host goes on believing a panel is shown that has
  * gone. This PC's host is always told.
  */
 export function focusByHost(visible: readonly PaneRef[], toldBefore: ReadonlySet<string>): Map<string, number[]> {

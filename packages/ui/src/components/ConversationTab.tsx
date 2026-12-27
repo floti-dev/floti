@@ -12,14 +12,14 @@ import { ICON_BUTTON } from '../lib/page'
 import { agentCliName, FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './icons'
 
 /**
- * A conversation from History, read-only in a tab (H7): named by its title,
+ * A conversation from History, read-only on a page (H7): named by its title,
  * opened at the line it was asked for, with Find and its count in the bar
  * beside Rename, Show in Explorer and Resume, and a status line that says it
- * is read only. The tab carries the title, so the bar starts with the facts.
+ * is read only. The page's header carries the title, so the bar starts with the facts.
  * Turns run down a centred column, the user's on a fill of their own, and a
  * run of tool calls is one mono line. Only an archived
  * conversation is drawn here: a live one is served to clients from the agent's
- * records on `session:conversation`, which this tab does not follow. Where the
+ * records on `session:conversation`, which this page does not follow. Where the
  * archive has none, what the user typed is shown instead.
  */
 export interface ConversationTabProps {

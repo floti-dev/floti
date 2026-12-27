@@ -72,7 +72,7 @@ export function PluginFrame({ spec, pluginName, onOpenSettings, className }: Plu
 /**
  * A plugin's surface while the desktop could not say which plugins there are: the
  * local host could not be reached. Drawn in the surface's own place, saying
- * why, so a restored tab or an open panel is kept rather than dropped.
+ * why, so a restored page or an open panel is kept rather than dropped.
  */
 export function PluginsUnavailable({ reason, className }: { reason: string; className?: string | undefined }): JSX.Element {
   return (

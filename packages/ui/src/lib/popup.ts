@@ -45,7 +45,7 @@ export function placePopup(
  * overlay, it is placed once its size is known, and it goes away when the
  * window stops being the thing it was placed against.
  *
- * **An overlay while it is mounted.** A browser tab is a native view that paints
+ * **An overlay while it is mounted.** A browser page is a native view that paints
  * over every bit of renderer DOM, and a popup opened from a strip or the rail
  * can reach across a pane holding one - so it registers in `lib/overlay.ts`
  * exactly as a dialog does, and the view gets out of the way.

@@ -364,7 +364,7 @@ export function hostFlotiOlder(hostVersion: string, carriedVersion: string): boo
  *   host to update. With `beforeRestart` it speaks protocol 1.x, from before
  *   the restart could be asked for: Restart host to update ends its process
  *   as a crash would, leaving its session keeper running, and the floti the desktop
- *   carries starts and takes every session and terminal over in its tab.
+ *   carries starts and takes every session and terminal over in its panel.
  * - `older: 'desktop'`: this desktop is too old for the host, and is updated.
  */
 export type LocalHostVersions =

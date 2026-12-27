@@ -1,7 +1,19 @@
 import { join } from 'node:path'
 import { openStore, readArchiveStats, readHistorySessions } from '@floti/core'
 import { fakeClaudeLogs, type FakeClaudeLog } from '../test/world'
-import { claudeRunIn, expect, openHistory, sessionIdOf, startSession, terminalText, test, typeLine } from './desktop'
+import {
+  claudeRunIn,
+  expect,
+  openHistory,
+  page,
+  panel,
+  sessionIdOf,
+  sessionRow,
+  startSession,
+  terminalText,
+  test,
+  typeLine
+} from './desktop'
 
 test('a session ended in Floti is in History without a refresh, its archive opens, it is found by what was said, and it resumes in the folder it ran in', async ({
   desktop,
@@ -9,12 +21,12 @@ test('a session ended in Floti is in History without a refresh, its archive open
 }) => {
   const { window } = desktop
   const id = await startSession(window, 'alpha')
-  const pane = window.getByRole('region', { name: 'First pane' })
-  await typeLine(pane, 'plan the release')
+  const alpha = panel(window, 'alpha')
+  await typeLine(alpha, 'plan the release')
   await expect.poll(() => terminalText(window, id)).toContain('You said: plan the release')
   const first = await claudeRunIn(world, world.projects.alpha)
-  await typeLine(pane, '/exit')
-  await expect(window.getByRole('tab', { name: 'alpha, ended' })).toBeVisible()
+  await typeLine(alpha, '/exit')
+  await expect(sessionRow(window, 'alpha', 'ended')).toBeVisible()
 
   // Ctrl+H, from the terminal: the sessions worked in last, this one among them.
   let palette = await openHistory(window)
@@ -23,12 +35,11 @@ test('a session ended in Floti is in History without a refresh, its archive open
   await recent.click()
   await expect(palette.locator('[data-history-preview]')).toContainText('Enter runs claude --resume in')
 
-  // Ctrl+Enter reads it in a tab: the host's archive took the conversation in
+  // Ctrl+Enter reads it on a page: the host's archive took the conversation in
   // the same pass that listed it.
   await window.keyboard.press('ControlOrMeta+Enter')
   await expect(palette).toHaveCount(0)
-  await expect(window.getByRole('tab', { name: 'plan the release', exact: true })).toBeVisible()
-  await expect(window.locator('[data-transcript]')).toContainText('You said: plan the release')
+  await expect(page(window, 'plan the release')).toContainText('You said: plan the release')
 
   // The host indexed and archived it; the desktop's own database holds none of it.
   const store = openStore({ file: join(world.dataDir, 'desktop.db') })
@@ -58,11 +69,11 @@ test('a session ended in Floti is in History without a refresh, its archive open
   const match = palette.getByRole('listbox', { name: 'Titles and prompts' }).getByRole('option', { name: /plan the release/ })
   await expect(match).toHaveAttribute('aria-selected', 'true')
 
-  // Enter resumes it in a session tab of its own, and the palette closes.
+  // Enter resumes it in a session of its own, and the palette closes.
   await window.keyboard.press('Enter')
   await expect(palette).toHaveCount(0)
-  const session = /^plan the release, /
-  await expect(window.getByRole('tab', { name: session })).toBeVisible()
+  await expect(panel(window, 'plan the release')).toBeVisible()
+  await expect(page(window, 'plan the release')).toHaveCount(0)
   let resumed: FakeClaudeLog | undefined
   await expect
     .poll(() => {
@@ -75,6 +86,6 @@ test('a session ended in Floti is in History without a refresh, its archive open
   for (const flag of ['-n', '--name', '--session-id']) expect(run.argv).not.toContain(flag)
   expect(run.cwd.toLowerCase()).toBe(world.projects.alpha.toLowerCase())
 
-  const resumedId = await sessionIdOf(window, session)
+  const resumedId = await sessionIdOf(window, 'plan the release')
   await expect.poll(() => terminalText(window, resumedId)).toContain(`Resumed ${first.sessionId}`)
 })

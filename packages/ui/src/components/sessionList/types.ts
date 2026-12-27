@@ -27,6 +27,8 @@ export interface SidebarSession {
   /** Its panel's id, or its own where it has no panel here. */
   id: string
   name: string
+  /** What tells it from another of the same name, in its accessible name: "terminal 2". */
+  apart?: string | undefined
   /** The project it runs in, by its name. */
   project: string
   /** The computer it runs on, or null while there is only one. */

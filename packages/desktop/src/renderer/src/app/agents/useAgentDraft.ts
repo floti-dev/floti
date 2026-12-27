@@ -39,7 +39,7 @@ export interface AgentDraftState {
   loaded: boolean
 }
 
-/** What a page's action came to, for the page's owner to act on: a tab to rename or close, a toast. */
+/** What a page's action came to, for the page's owner to act on: a page to rename or close, a toast. */
 export type AgentOutcome =
   | { kind: 'created'; name: string }
   | { kind: 'saved'; name: string }
@@ -55,16 +55,16 @@ export type AgentOutcome =
   | { kind: 'gone'; name: string }
 
 /**
- * Each open agent page's state, by its tab, so a page that leaves the front
- * of its pane and comes back has its edit as it left it. Only what is on
- * screen, or was and is still a tab, is kept: `forgetAgentDraft` drops a
- * closed tab's.
+ * Each open agent page's state, by its key, so a page that is left
+ * and comes back has its edit as it left it. Only what is on
+ * screen, or was and is still open, is kept: `forgetAgentDraft` drops a
+ * closed page's.
  */
 const kept = new Map<string, AgentDraftState>()
 /**
  * How many times each key was forgotten. A page keeps its state only while
  * its key has not been forgotten since it opened, so an answer or an Undo
- * that arrives after its tab closed does not put the closed tab's state back
+ * that arrives after the page closed does not put the closed page's state back
  * for the next page opened under the same key.
  */
 const forgotten = new Map<string, number>()
@@ -75,8 +75,8 @@ export function forgetAgentDraft(key: string): void {
 }
 
 /**
- * Moves the page's state from tab `from` to tab `to`: a save that gave the
- * page a new name gives it a new tab, and what was typed while the save was
+ * Moves the page's state from key `from` to key `to`: a save that gave the
+ * page a new name gives it a new key, and what was typed while the save was
  * on its way goes with it. The page under `from` keeps nothing after.
  */
 export function moveAgentDraft(from: string, to: string): void {
@@ -338,7 +338,7 @@ export function useAgentDraft(
     const at = s.external.at
     const sent = { draft: s.draft, name: s.name }
     // A rename moves the file as it is now; a file that was removed has nothing
-    // to move, and the save makes it under its new name. The tab follows the
+    // to move, and the save makes it under its new name. The page follows the
     // name either way.
     const from = s.name !== s.base.name ? s.base.name : null
     const renameFrom = s.external.file !== null ? from : null

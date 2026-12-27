@@ -30,7 +30,7 @@ import {
   agentOptions,
   agentValuesNote,
   sandboxNote,
-  PLAIN_TAB_NOTE,
+  PLAIN_TERMINAL_NOTE,
   resolveLaunch,
   runnableAgent,
   worktreePlan,
@@ -609,7 +609,7 @@ export function NewSessionDialog({
         )}
         {plain ? (
           <p data-plain-tab className="-mt-1 pl-[60px] text-meta leading-[1.5] text-fg-subtle">
-            {PLAIN_TAB_NOTE}
+            {PLAIN_TERMINAL_NOTE}
           </p>
         ) : (
         <div className="flex flex-wrap items-center gap-2">

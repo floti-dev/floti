@@ -113,7 +113,7 @@ export interface BrowserPanesState {
    * Take every view off the screen, whatever the panes last said, for one
    * `reason` - until that reason says it is over.
    *
-   * A tab drag and a divider drag: the cases that cannot be expressed as a
+   * A panel's drag and a divider drag: the cases that cannot be expressed as a
    * bounds report, because nothing resizes and so nothing re-measures. Each
    * reason is held on its own, so one reason ending never ends another that
    * is still running.
@@ -238,7 +238,7 @@ export function useBrowsers(): BrowserPanesState {
       try {
         answer = await desktop.invoke('browser:open', request)
       } catch (err) {
-        // No tab was made, so there is no problem line to write on: this is the
+        // No page was made, so there is no problem line to write on: this is the
         // one browser failure that has to go somewhere else, and `error` is
         // where the cap's refusal already goes.
         setError(`Floti could not open the web page: ${err instanceof Error ? err.message : String(err)}`)
@@ -246,7 +246,7 @@ export function useBrowsers(): BrowserPanesState {
       }
       if (answer.state !== null) {
         setViews((current) => new Map(current).set(answer.state!.id, answer.state!))
-        // Whatever main already has for this view - a `window.open` tab, or one
+        // Whatever main already has for this view - a `window.open` page, or one
         // adopted after a reload - rather than an empty panel.
         void desktop
           .invoke('browser:console', { id: answer.state.id })
@@ -276,8 +276,8 @@ export function useBrowsers(): BrowserPanesState {
    * console. The fault itself is fixed in `browser.ts`; this is the part that
    * says a rejection may not be invisible again.
    *
-   * It lands on the tab's own problem line - the one `BrowserPane` already
-   * paints above the page - because that is where somebody looking at the tab
+   * It lands on the page's own problem line - the one `BrowserPane` already
+   * paints above the page - because that is where somebody looking at the page
    * that failed is already looking. It is a local patch over the mirror rather
    * than a second kind of state: the next `browser:changed` from main replaces
    * it, which is right, since main is the side that knows when the trouble is
@@ -311,7 +311,7 @@ export function useBrowsers(): BrowserPanesState {
       closedPages.current.push({ url: page.url, project: page.project })
       if (closedPages.current.length > CLOSED_PAGES_MAX) closedPages.current.shift()
     }
-    void desktop.invoke('browser:close', { id }).catch(() => undefined) // the tab is gone from this map either way
+    void desktop.invoke('browser:close', { id }).catch(() => undefined) // the page is gone from this map either way
     setViews((current) => {
       const next = new Map(current)
       next.delete(id)

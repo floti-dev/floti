@@ -12,7 +12,7 @@ import type { PageLink } from './link'
  * where main's link to it stands, and the sessions running there, listed
  * over the window's own connection to that host (`hostLink:open` naming it):
  * the one that host's bridge holds (`hostBridges.ts`), one per host. Opening
- * or starting a remote session in a tab goes through that bridge: this lists
+ * or starting a remote session in a panel goes through that bridge: this lists
  * them.
  *
  * - Main says where each host stands on `remoteHosts:changed`. The window

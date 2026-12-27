@@ -42,7 +42,7 @@ describe('HostNotice', () => {
       reason: 'floti host did not answer within 30 seconds.',
       retrying: false
     })
-    expect(screen.getByRole('status').getAttribute('data-host-notice')).toBe('unreachable')
+    expect(screen.getByRole('status', { name: 'Host not reachable' }).getAttribute('data-host-notice')).toBe('unreachable')
     expect(screen.getByRole('status').textContent).toBe(
       'Floti could not reach this PC’s host. floti host did not answer within 30 seconds.Try again'
     )

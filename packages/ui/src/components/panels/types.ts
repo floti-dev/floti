@@ -19,6 +19,8 @@ export type PanelIcon =
 /** A panel or a session by its name, as its header and what follows the pointer in a drag say it. */
 export interface PanelSubject {
   name: string
+  /** What tells it from another of the same name, in its accessible name: "terminal 2", "project". */
+  apart?: string | undefined
   icon: PanelIcon
   /** Undefined for what has no state: a file, a page, an artifact. */
   state?: PanelState | undefined

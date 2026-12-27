@@ -4,15 +4,24 @@ import { fakeClaudeLogs } from '../test/world'
 import {
   answer,
   claudeRunIn,
-  closeKeepRunning,
+  closePanel,
   closeWindow,
+  destination,
   expect,
+  expectKept,
+  expectPanels,
   flotiChildren,
   flotiHostsAmong,
+  keptArrangements,
   launchDesktop,
   mainPid,
+  openBeside,
+  openSessions,
+  page,
+  panel,
   processAlive,
   sessionIdOf,
+  sessionRow,
   startSession,
   terminalText,
   test,
@@ -31,38 +40,34 @@ type Bridge = { __flotiRouted: { invoke: (channel: string, payload?: unknown) =>
 const invoke = <T>(window: Page, channel: string): Promise<T> =>
   window.evaluate((name) => (window as unknown as Bridge).__flotiRouted.invoke(name), channel) as Promise<T>
 
-test('closing the window asks first; Cancel changes nothing, and Quit and keep sessions running leaves the sessions in the host, where the next start brings back this device’s tabs, panes and split, their screens and input', async ({
+test('closing the window asks first; Cancel changes nothing, and Quit and keep sessions running leaves the sessions in the host, where the next start brings back this device’s panels as they stood, their screens and input', async ({
   desktop,
   world
 }) => {
   let { window } = desktop
   const alpha = await startSession(window, 'alpha')
-  await typeLine(window.getByRole('region', { name: 'First pane' }), 'draft the schema')
+  await typeLine(panel(window, 'alpha'), 'draft the schema')
   await expect.poll(() => terminalText(window, alpha)).toContain('You said: draft the schema')
-  const beta = await startSession(window, 'beta')
+  const beta = await startSession(window, 'beta', { beside: true })
   const runs = [(await claudeRunIn(world, world.projects.alpha)).pid, (await claudeRunIn(world, world.projects.beta)).pid]
   await expect.poll(async () => flotiChildren(await mainPid(desktop)).length).toBe(3)
   const [host] = flotiHostsAmong(flotiChildren(await mainPid(desktop)))
   expect(host).toBeDefined()
-  await expect(window.getByRole('contentinfo').locator('[data-status-host]')).toHaveText('This PC · quit ends sessions')
+  await expect(window.getByRole('contentinfo').getByRole('button', { name: 'Host This PC · quit ends sessions' })).toBeVisible()
 
-  // beta in a pane of its own, with the sessions pane beside it there; then beta's tab closed, kept running.
-  await window.getByRole('button', { name: /^Move this tab to its own pane/ }).click()
-  await window.locator('[data-open-sessions]').click()
-  const first = window.getByRole('region', { name: 'First pane' })
-  const second = window.getByRole('region', { name: 'Second pane' })
-  await expect(second.getByRole('tab')).toHaveText(['beta', 'Sessions'])
-  await closeKeepRunning(window, second.getByRole('tab', { name: 'beta, idle' }), 'beta')
-  await expect(first.getByRole('tab')).toHaveText(['alpha'])
-  await expect(second.getByRole('tab')).toHaveText(['Sessions'])
+  // beta's panel closed, which leaves it running, and the artifacts beside alpha.
+  await closePanel(window, 'beta')
+  await openBeside(panel(window, 'alpha'), 'Artifact')
+  await expectPanels(window, ['alpha', 'Artifacts'])
 
-  // Saved in this device's own settings: alpha's tab, the split, and no tab for beta.
-  const saved = async (): Promise<string> =>
-    JSON.stringify((await invoke<AppSettings>(window, 'settings:read')).paneLayout ?? null)
+  // Kept on this device: alpha's panel and the one beside it, and none for beta.
+  const saved = async (): Promise<string> => JSON.stringify((await keptArrangements(window))[0]?.layout ?? null)
   await expect
     .poll(async () => {
       const layout = await saved()
-      return layout.includes(`"id":${String(alpha)}`) && !layout.includes(`"id":${String(beta)}`) && layout.includes('"axis"')
+      return (
+        layout.includes(`"id":${String(alpha)}`) && !layout.includes(`"id":${String(beta)}`) && layout.includes('"artifacts"')
+      )
     })
     .toBe(true)
   const before = await saved()
@@ -72,7 +77,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   await expect(question.getByRole('button')).toHaveText(['Cancel', 'Quit and keep sessions running', 'End sessions and quit'])
   await question.getByRole('button', { name: 'Cancel' }).click()
   await expect(question).toHaveCount(0)
-  await expect(first.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
+  await expectPanels(window, ['alpha', 'Artifacts'])
   expect([host!, ...runs].every(processAlive)).toBe(true)
 
   const main = await mainPid(desktop)
@@ -85,20 +90,17 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   const next = await launchDesktop(world)
   Object.assign(desktop, next)
   window = next.window
-  const firstAgain = window.getByRole('region', { name: 'First pane' })
-  const secondAgain = window.getByRole('region', { name: 'Second pane' })
-  await expect(firstAgain.getByRole('tab')).toHaveText(['alpha'])
-  await expect(secondAgain.getByRole('tab')).toHaveText(['Sessions'])
-  expect(await sessionIdOf(window, 'alpha, idle')).toBe(alpha)
   // Nothing opened for beta, so the arrangement stands as it was saved.
-  await expect(window.getByRole('tab', { name: /^beta/ })).toHaveCount(0)
+  await expectPanels(window, ['alpha', 'Artifacts'])
+  expect(await sessionIdOf(window, 'alpha')).toBe(alpha)
   expect(await saved()).toBe(before)
 
   await expect.poll(() => terminalText(window, alpha)).toContain('You said: draft the schema')
-  await typeLine(firstAgain, 'add the indexes')
+  await typeLine(panel(window, 'alpha'), 'add the indexes')
   await expect.poll(() => terminalText(window, alpha)).toContain('You said: add the indexes')
 
-  await window.locator('[data-open-sessions]').click()
+  await expect(sessionRow(window, 'beta', 'idle')).toBeVisible()
+  await openSessions(window)
   await expect(
     window.getByRole('region', { name: 'Not open here' }).locator(`[data-not-open-here="${String(beta)}"]`)
   ).toContainText('beta')
@@ -108,7 +110,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   expect(flotiHostsAmong(flotiChildren(await mainPid(desktop)))).toEqual([])
   const { quitSessions } = await invoke<AppSettings>(window, 'settings:read')
   expect(quitSessions['local'] ?? 'end').toBe('end')
-  await expect(window.getByRole('contentinfo').locator('[data-status-host]')).toHaveText('This PC · quit ends sessions')
+  await expect(window.getByRole('contentinfo').getByRole('button', { name: 'Host This PC · quit ends sessions' })).toBeVisible()
 })
 
 test('Settings’ Stop host says how many sessions end; Cancel changes nothing, and Stop host ends them and the host', async ({
@@ -125,7 +127,7 @@ test('Settings’ Stop host says how many sessions end; Cancel changes nothing, 
   await expect.poll(async () => flotiChildren(await mainPid(desktop)).length).toBe(3)
   const [host] = flotiHostsAmong(flotiChildren(await mainPid(desktop)))
 
-  await window.getByRole('navigation', { name: 'Destinations' }).getByRole('button', { name: 'Settings' }).click()
+  await destination(window, 'Settings').click()
   await window.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Sessions', exact: true }).click()
   const ask = window.getByRole('alertdialog', { name: 'Stopping this PC’s host ends 2 sessions.' })
 
@@ -145,15 +147,9 @@ test('after Floti is killed outright, its sessions run on in the host, and the n
 }) => {
   let { window } = desktop
   const id = await startSession(window, 'alpha')
-  await typeLine(window.getByRole('region', { name: 'First pane' }), 'draft the schema')
+  await typeLine(panel(window, 'alpha'), 'draft the schema')
   await expect.poll(() => terminalText(window, id)).toContain('You said: draft the schema')
-  // Its conversation is known, and the pane layout names it.
-  await expect
-    .poll(async () => {
-      const { paneLayout } = await invoke<AppSettings>(window, 'settings:read')
-      return JSON.stringify(paneLayout ?? {}).includes(`"id":${String(id)}`)
-    })
-    .toBe(true)
+  await expectKept(window, id)
   const run = await claudeRunIn(world, world.projects.alpha)
   await expect.poll(async () => flotiChildren(await mainPid(desktop)).length).toBe(3)
   const floti = flotiChildren(await mainPid(desktop))
@@ -173,8 +169,9 @@ test('after Floti is killed outright, its sessions run on in the host, and the n
   const next = await launchDesktop(world)
   Object.assign(desktop, next)
   window = next.window
-  await expect(window.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
-  expect(await sessionIdOf(window, 'alpha, idle')).toBe(id)
+  await expectPanels(window, ['alpha'])
+  await expect(sessionRow(window, 'alpha', 'idle')).toBeVisible()
+  expect(await sessionIdOf(window, 'alpha')).toBe(id)
   await expect.poll(() => terminalText(window, id)).toContain('You said: draft the schema')
 
   // Reached through the host already running: this desktop started only its bridges.
@@ -182,18 +179,18 @@ test('after Floti is killed outright, its sessions run on in the host, and the n
   expect(flotiHostsAmong(flotiChildren(await mainPid(desktop)))).toEqual([])
   expect([host, run.pid].every(processAlive)).toBe(true)
   // Nothing ended, so there is nothing to offer back and nothing was resumed.
-  await expect(window.getByRole('region', { name: /when Floti closed/ })).toHaveCount(0)
+  await expect(page(window, 'Resume sessions')).toHaveCount(0)
   expect(fakeClaudeLogs(world).filter((log) => log.resumed)).toEqual([])
 })
 
-test('when the host Floti started dies, Floti starts a new host and reconnects, and the tab takes its session back running, with nothing resumed', async ({
+test('when the host Floti started dies, Floti starts a new host and reconnects, and the panel takes its session back running, with nothing resumed', async ({
   desktop,
   world
 }) => {
   const { window } = desktop
   const id = await startSession(window, 'alpha')
-  const pane = window.getByRole('region', { name: 'First pane' })
-  await typeLine(pane, 'sketch the migration')
+  const shown = panel(window, 'alpha')
+  await typeLine(shown, 'sketch the migration')
   await expect.poll(() => terminalText(window, id)).toContain('You said: sketch the migration')
   await claudeRunIn(world, world.projects.alpha)
   await expect.poll(async () => flotiHostsAmong(flotiChildren(await mainPid(desktop))).length).toBe(1)
@@ -205,7 +202,7 @@ test('when the host Floti started dies, Floti starts a new host and reconnects, 
     const seen: string[] = []
     ;(window as unknown as { __hostStopped: string[] }).__hostStopped = seen
     new MutationObserver(() => {
-      const banner = document.querySelector('[data-host-notice="lost"]')
+      const banner = document.querySelector('[role="status"][aria-label="Host stopped"]')
       const text = banner?.textContent ?? null
       if (text !== null && seen.at(-1) !== text) seen.push(text)
     }).observe(document.body, { childList: true, subtree: true, characterData: true })
@@ -221,21 +218,21 @@ test('when the host Floti started dies, Floti starts a new host and reconnects, 
       return hosts.length === 1 && hosts[0] !== host
     })
     .toBe(true)
-  await expect(window.locator('[data-host-notice="lost"]')).toHaveCount(0)
+  await expect(window.getByRole('status', { name: 'Host stopped' })).toHaveCount(0)
   expect(await window.evaluate(() => (window as unknown as { __hostStopped: string[] }).__hostStopped)).toEqual([
     'Starting this PC’s host…'
   ])
 
-  // The session ran on in its keeper: its tab is the same session, running,
+  // The session ran on in its keeper: its panel is the same session, running,
   // drawn from the new host's redraw, and it takes keys again.
-  await expect(pane.locator('[data-session-ended]')).toHaveCount(0)
-  await expect(pane.locator('[data-terminal-waiting]')).toHaveCount(0)
-  expect(await sessionIdOf(window, /^alpha, /)).toBe(id)
+  await expect(shown.getByRole('status', { name: /^Session (ended|lost)$/ })).toHaveCount(0)
+  await expect(shown.getByRole('group', { name: 'Terminal, waiting for its host' })).toHaveCount(0)
+  expect(await sessionIdOf(window, 'alpha')).toBe(id)
   expect(await terminalText(window, id)).toContain('You said: sketch the migration')
-  await typeLine(pane, 'carry on')
+  await typeLine(shown, 'carry on')
   await expect.poll(() => terminalText(window, id)).toContain('You said: carry on')
 
   // Nothing was lost, so nothing is offered back and nothing is resumed.
-  await expect(window.getByRole('tab', { name: 'Resume sessions' })).toHaveCount(0)
+  await expect(page(window, 'Resume sessions')).toHaveCount(0)
   expect(fakeClaudeLogs(world).filter((log) => log.resumed)).toEqual([])
 })

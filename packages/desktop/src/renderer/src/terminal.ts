@@ -416,7 +416,7 @@ function drawCursorWithoutFocus(term: Terminal): void {
  *
  * xterm's viewport reads the screen's height and the buffer's length into its
  * scrollbar when the buffer resizes, scrolls or switches screens. A terminal
- * fitted while xterm still counts it off screen - a tab opened behind another
+ * fitted while xterm still counts it off screen - a panel opened behind another
  * and fitted as it comes to the front, before xterm's visibility observer has
  * said so - has its renderer's resize held until it is on screen, so the
  * viewport reads the old screen height, and nothing it listens to comes after.
@@ -526,7 +526,7 @@ export function createTerminal(
   // variable into the returned host would freeze it at 'webgl' and the fallback
   // would never be visible to anything that asks.
   const renderer: { kind: 'webgl' | 'dom'; webgl: WebglAddon | null } = { kind: 'dom', webgl: null }
-  /** Whether there is anything to see it on: a terminal behind another tab is 0x0. */
+  /** Whether there is anything to see it on: a terminal behind another panel is 0x0. */
   const shown = (): boolean => {
     if (!fit) return container.isConnected
     const { width, height } = container.getBoundingClientRect()
@@ -584,7 +584,7 @@ export function createTerminal(
    *
    * A hidden pane measures 0x0 and FitAddon turns that into a 1x1 grid. That is
    * a real resize as far as the child process is concerned: it redraws its
-   * whole UI into one column, and the damage is still there when the tab comes
+   * whole UI into one column, and the damage is still there when the panel comes
    * back. Reporting an unchanged size is the milder version of the same
    * problem - every pixel of a window drag would be a SIGWINCH, and Claude
    * Code repaints on each one.

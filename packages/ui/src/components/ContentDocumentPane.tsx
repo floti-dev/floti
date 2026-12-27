@@ -53,7 +53,7 @@ export interface ContentDocumentPaneProps {
   highlight: string | null
 
   /**
-   * The draft to start the editor on instead of the file - what this tab held
+   * The draft to start the editor on instead of the file - what this panel held
    * when it last went behind another. Read once, on the first load.
    */
   initialDraft?: string | null | undefined
@@ -85,7 +85,7 @@ export interface ContentDocumentPaneProps {
  * A note or an HTML artifact, opened from the Files view: a note rendered, or
  * edited beside a live preview; an artifact in a frame that can reach nothing.
  *
- * Its file tab says the rest. The path is on the crumb above it, and the
+ * Its file panel says the rest. The path is on the crumb above it, and the
  * crumb's Preview / Source / Edit switch is what decides between this pane and
  * the plain file view - so there is no title block here, only what belongs to
  * the document itself: its frontmatter, its unwritten links, and the save.

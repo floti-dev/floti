@@ -17,14 +17,14 @@ import { onTerminalPrefs, terminalPrefs } from './termprefs'
  * A terminal is not a rendering of state - it *is* the state. Ten thousand
  * lines of scrollback, the alternate buffer a `/resume` picker is drawing in,
  * the selection someone is halfway through making: none of it can be rebuilt
- * from props, so none of it may depend on a component staying mounted. Tab
- * reordering moves panes around the tree and React's StrictMode remounts every
+ * from props, so none of it may depend on a component staying mounted.
+ * Moving a panel redraws it elsewhere in the tree and React's StrictMode remounts every
  * effect twice in development; either would wipe a session's history if the
  * terminal lived in a `useEffect`.
  *
  * So the component only says *where* a session's terminal should appear. The
  * terminal, its output subscription and its lifetime live here, and end when
- * the tab is closed rather than when a render happens to unmount a node.
+ * the panel is closed rather than when a render happens to unmount a node.
  *
  * A session is its host and its row id there (this PC's host is
  * `LOCAL_HOST_KEY`, the default): each host numbers its own sessions, so a
@@ -37,7 +37,7 @@ interface Pane {
   on: string
   id: number
   host: TerminalHost
-  /** The terminal's own element, moved between containers as tabs change. */
+  /** The terminal's own element, moved between containers as panels change. */
   element: HTMLDivElement
   detach: () => void
 }
@@ -56,7 +56,7 @@ const keyOf = (host: string, id: number): string => `${host}\n${String(id)}`
  * looking at the thing they are going to read in it.
  *
  * A hidden pane is included and refits to nothing: its container is 0x0 while
- * another tab is in front, and `applyFit` refuses to act on that. It re-measures
+ * another arrangement is on show, and `applyFit` refuses to act on that. It re-measures
  * when it comes back, which is the same path a window resize already takes.
  */
 onTerminalPrefs((prefs) => {
@@ -98,7 +98,7 @@ export function mountTerminal(
     {
       // Corrected by the fit below before the first frame; the pty was opened
       // at whatever `estimateGrid` guessed and takes the real size from here.
-      // Behind another tab there is nothing to fit to, and the terminal takes
+      // Off screen there is nothing to fit to, and the terminal takes
       // the size the host says its program draws for (`drawnAt`).
       cols: 100,
       rows: 30,
@@ -179,7 +179,7 @@ export function disposeTerminal(id: number, on: string = LOCAL_HOST_KEY): void {
  * Measured with the terminal's own font rather than assumed, so the pty starts
  * within a column or so of the grid the pane settles on. It is an estimate on
  * purpose: the pane reports its real size the moment it mounts, and waiting for
- * that before spawning would mean a tab that sits empty until React has
+ * that before spawning would mean a panel that sits empty until React has
  * committed.
  *
  * "The terminal's own font" is now whatever the settings say, not what the

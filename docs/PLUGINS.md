@@ -19,7 +19,7 @@ Floti runs one. A plugin's agent tools are served by the host's listener, in
   and get `window.floti`; its background is an ES module the host runs in an
   isolate of its own (`crates/host/src/plugins/runtime`), with `floti`,
   `BroadcastChannel` and timers and nothing else, importing only its
-  plugin's own files by relative path. What needs a window (opening a tab or
+  plugin's own files by relative path. What needs a window (opening a page or
   a link, asking for a secret, starting or listing sessions) rejects there.
   `examples/sample-plugin` is one.
 
@@ -47,15 +47,15 @@ folder: run through npx, that folder is a cache.
   and plugin origins get `clipboard-sanitized-write` and no other permission.
 - The host answers a page's calls, `BroadcastChannel` posts included. The
   window asks it over its own connection (`app/host/plugins.ts`), and draws
-  or answers what concerns only its own pages: opening a tab and a link
+  or answers what concerns only its own pages: opening a page and a link
   (`shared/plugins/client-calls.ts`), the theme. A remote host's pages call
   that host only, over its own connection (`bridgeFor(host)`).
 - Frames live outside React (`app/pluginFrames.ts`) and move between slots
   with `moveBefore` (`ui/src/lib/frameParking.ts`); `appendChild` would reload
   them. One relay
   (`renderer/src/plugins/relay.ts`) per page owns every frame's port.
-- A panel or a tab whose manifest says `mobile` is one a phone lists; the host
-  passes it on in `plugins:list`. A client that keeps pages keeps them for the
+- An entry of the manifest's `panels` or `tabs` that says `mobile` is one a
+  phone lists; the host passes it on in `plugins:list`. A client that keeps pages keeps them for the
   plugin's `contentHash`, which outlives the host and moves when a read of the
   folder finds a page file changed; `plugins:files` names those files
   (`plugins/page_files.rs`).
@@ -63,10 +63,11 @@ folder: run through npx, that folder is a cache.
   primitives for a finger under it.
 - A plugin's failure shows in its own surface (`PluginFrame`), never in Floti's
   chrome, and never takes Floti down.
-- A plugin with `pageStrip` has one `plugin-pages` tab whose ref holds its
-  pages (`core/layout/pluginPages.ts`), never a tab per page. A page's frame
-  key is its `pluginPageId`, never shaped like a plugin tab's, and a page's
-  frame ends when the page leaves the layout, whatever removed it.
+- A plugin with `pageStrip` has one `plugin-pages` panel whose ref holds
+  its pages (`core/layout/pluginPages.ts`), never a panel per page. A page's frame
+  key is its `pluginPageId`, never shaped like the key of a plugin's own panel, and a
+  page's frame ends once no arrangement holds it, whatever removed it
+  (`useHeldFrames.ts`).
 
 ## Background
 

@@ -35,7 +35,7 @@ export interface BrowserPaneState {
   url: string
   /** The address being loaded from the bar or an agent, until it commits, fails or is stopped. */
   pendingUrl: string | null
-  /** The address the tab was asked for and refused, while it has loaded nothing. */
+  /** The address the page was asked for and refused, while it has loaded nothing. */
   refusedUrl: string | null
   title: string
   host: string
@@ -85,9 +85,9 @@ export interface BrowserPaneProps {
    *
    * The pane measures its own placeholder and hands the rectangle up; the
    * caller adds the reasons to hide that the pane cannot know about - a
-   * dialog, the workspace column collapsed, a tab being dragged - and sends it
+   * dialog, the workspace column collapsed, a panel being dragged - and sends it
    * to main. The pane is deliberately not the place those reasons are
-   * collected: it is mounted only while it is the active tab, so it cannot see
+   * collected: it is mounted only while it is on show, so it cannot see
    * three of the four.
    */
   onBounds: (rect: { x: number; y: number; width: number; height: number }) => void
@@ -162,7 +162,7 @@ export interface BrowserPaneProps {
 }
 
 /**
- * A page with nothing in it: a new tab that has not been sent anywhere, is
+ * A page with nothing in it: a new page that has not been sent anywhere, is
  * loading nothing, and has no refusal or problem to show. Its view is clear
  * (main grounds it white only on its first navigation), so the window hides
  * it and the pane says the browser's empty state where the page would be.
@@ -194,7 +194,7 @@ export function browserPageBlank(
  *
  * **It never reaches the top 36px.** The window hides the native title bar and
  * lets Windows draw the min/max/close buttons there, and a native view is above
- * those too. The layout keeps well clear - a tab strip and this island are
+ * those too. The layout keeps well clear - a panel's header and this island are
  * between - and main clamps the rectangle anyway, because a layout is not a
  * guarantee.
  */
@@ -248,7 +248,7 @@ export function BrowserPane({
    * What was entered, from Enter until main has answered. Main's answer
    * carries the address being loaded (`pendingUrl`); until it is here, this is
    * the only thing that knows where the page is going, and without it the bar
-   * would show the old address - or nothing, on a new tab - in between.
+   * would show the old address - or nothing, on a new page - in between.
    * `submissions` makes sure only the newest answer clears it.
    */
   const [submitted, setSubmitted] = useState<string | null>(null)
@@ -258,7 +258,7 @@ export function BrowserPane({
   /** What the address bar says when nobody is typing: where the page is going, or where it is. */
   const shown = submitted ?? state.pendingUrl ?? address
   const typed = draft ?? shown
-  /** A new tab nothing has been sent to yet: the empty state stands where the page would be. */
+  /** A new page nothing has been sent to yet: the empty state stands where the page would be. */
   const blank = submitted === null && browserPageBlank(state)
   const [suggesting, setSuggesting] = useState(false)
   /** The newest answer to `onSuggest`, for the text it names. */
@@ -413,7 +413,7 @@ export function BrowserPane({
    *
    * `useLayoutEffect` for the first one so the view is placed in the same frame
    * the pane appears in - an effect would put the view one frame behind, which
-   * on a tab switch is a visible flash of the page in the wrong place. After
+   * when it comes back on show is a visible flash of the page in the wrong place. After
    * that a `ResizeObserver` on the placeholder catches a divider drag, the
    * window resize and the console opening; a scroll or a layout change that
    * moves the pane without resizing it is caught by the window listeners, since

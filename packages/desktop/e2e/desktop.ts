@@ -9,6 +9,7 @@ import {
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { OwnArrangements } from '../src/shared/ipc'
 import { removeShims } from '../test/overlay-world'
 import { createWorld, disposeWorld, fakeClaudeLogs, repoRoot, seedSettings, type FakeClaudeLog, type World } from '../test/world'
 
@@ -125,7 +126,7 @@ interface TerminalReport {
 /**
  * What a session's terminal shows, read through the window's read-only
  * terminal inspector, since xterm paints to a canvas. A line wider than the
- * pane reads whole, as the program wrote it.
+ * panel reads whole, as the program wrote it.
  */
 export async function terminalText(window: Page, sessionId: number): Promise<string> {
   const sessions = await window.evaluate(
@@ -134,11 +135,118 @@ export async function terminalText(window: Page, sessionId: number): Promise<str
   return sessions.find((s) => s.key === String(sessionId))?.text ?? ''
 }
 
-/** The session id behind a session tab, which the desktop keys its terminals by. */
-export async function sessionIdOf(window: Page, tabName: string | RegExp): Promise<number> {
-  const id = await window.getByRole('tab', { name: tabName }).first().getAttribute('data-tab')
+/** `name` as it stands in a pattern. */
+const literal = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** What names a thing in the window: its whole name, or a pattern where only the start of it is known. */
+export type Named = string | RegExp
+
+/** What has `name` in its header: after it stands what tells it apart and the state it is in. */
+export const named = (name: Named): RegExp => (typeof name === 'string' ? new RegExp(`^${literal(name)}(, |$)`) : name)
+
+/** A panel, by the name in its header. */
+export const panel = (window: Page, name: Named): Locator =>
+  window.getByRole('region', { name: named(name) }).and(window.locator('[data-panel]'))
+
+/** Every panel on show. */
+export const panels = (window: Page): Locator => window.locator('[data-panel]')
+
+/** The panel the keyboard is in. */
+export const focusedPanel = (window: Page): Locator => panels(window).and(window.locator('[aria-current="true"]'))
+
+/** Expects exactly these panels on show, by name and in any order. */
+export async function expectPanels(window: Page, names: readonly string[]): Promise<void> {
+  await expect(panels(window)).toHaveCount(names.length)
+  for (const name of names) await expect(panel(window, name)).toBeVisible()
+}
+
+/** A page that lies over the panels: Settings, a project, a conversation being read. */
+export const page = (window: Page, name: Named): Locator =>
+  window.getByRole('region', { name: named(name) }).filter({ has: window.getByRole('heading', { level: 1, name, exact: true }) })
+
+/** A session's row in the sidebar, by its name and, when it matters, the state it says. */
+export function sessionRow(window: Page, name: string, state?: string): Locator {
+  const start = state === undefined ? `^${literal(name)}, ` : `^${literal(name)}, ${literal(state)}(,|$)`
+  return window.getByRole('navigation', { name: 'Groups and sessions' }).getByRole('button', { name: new RegExp(start) })
+}
+
+/** A child session, a command or a web page among the capsules of `panel`, by its name. */
+export const capsule = (panel: Locator, name: string): Locator =>
+  panel
+    .getByRole('region', { name: /^(Child sessions and commands|Web pages)$/ })
+    .getByRole('button', { name: new RegExp(`^${literal(name)}, `) })
+
+/** The bar over a group's panels, which has its name. */
+export const groupBar = (window: Page, name: string): Locator => window.getByRole('group', { name: `Group ${name}`, exact: true })
+
+/** A group's row in the sidebar. */
+export const groupRow = (window: Page, name: string): Locator =>
+  window.getByRole('region', { name: 'Groups', exact: true }).getByRole('button', { name: new RegExp(`^${literal(name)}, `) })
+
+/** Keeps the sessions on show as a group. */
+export async function keepAsGroup(window: Page, name: string): Promise<void> {
+  const form = window.getByRole('form', { name: 'New group' })
+  await form.getByRole('button', { name: 'Keep as group' }).click()
+  await form.getByRole('textbox', { name: 'Group name' }).fill(name)
+  await form.getByRole('button', { name: 'Keep as group' }).click()
+  await expect(groupBar(window, name)).toBeVisible()
+}
+
+/** Picks what to open beside `panel` from its header. */
+export async function openBeside(panel: Locator, what: 'File' | 'Web page' | 'Artifact' | 'Terminal' | 'Session'): Promise<void> {
+  await panel.getByRole('button', { name: 'Open beside' }).click()
+  await panel.page().getByRole('menu', { name: 'Open beside' }).getByRole('menuitem', { name: what, exact: true }).click()
+}
+
+/** Picks an entry of `panel`'s own menu, behind its three dots. */
+export async function choose(panel: Locator, entry: string): Promise<void> {
+  await panel.getByRole('button', { name: 'More', exact: true }).click()
+  await panel.page().getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: entry, exact: true }).click()
+}
+
+/** Closes a panel, which ends nothing that runs in it. */
+export async function closePanel(window: Page, name: string): Promise<void> {
+  await panel(window, name).getByRole('button', { name: `Close ${name}`, exact: true }).click()
+  await expect(panel(window, name)).toHaveCount(0)
+}
+
+/** What a panel is dragged by: its name in its header. */
+export const handleOf = (panel: Locator): Locator => panel.getByRole('heading', { level: 2 }).first()
+
+/** Drags a panel, by its handle, or a session's row onto a panel, letting go near one of its edges. */
+export async function dropOn(dragged: Locator, onto: Locator, edge: 'left' | 'right' | 'top' | 'bottom'): Promise<void> {
+  const box = await onto.boundingBox()
+  if (box === null) throw new Error('the panel is not on screen')
+  const { width, height } = box
+  const at = {
+    left: { x: 12, y: height / 2 },
+    right: { x: width - 12, y: height / 2 },
+    top: { x: width / 2, y: 12 },
+    bottom: { x: width / 2, y: height - 12 }
+  }[edge]
+  await dragged.dragTo(onto, { targetPosition: at })
+}
+
+/** A place on the rail. */
+export const destination = (window: Page, name: Named): Locator =>
+  window.getByRole('navigation', { name: 'Destinations' }).getByRole('button', { name, exact: true })
+
+/** The arrangements this device keeps, the one used last first. */
+export const keptArrangements = (window: Page): Promise<OwnArrangements['kept']> =>
+  window.evaluate(
+    async () =>
+      (
+        await (
+          window as unknown as { desktop: { invoke: (channel: 'ownArrangements:read') => Promise<OwnArrangements> } }
+        ).desktop.invoke('ownArrangements:read')
+      ).kept
+  )
+
+/** The session id behind a session's panel, which the desktop keys its terminals by. */
+export async function sessionIdOf(window: Page, name: Named): Promise<number> {
+  const id = await panel(window, name).getAttribute('data-panel')
   const match = /^session:(\d+)$/.exec(id ?? '')
-  if (!match) throw new Error(`no session tab named ${String(tabName)} (found ${String(id)})`)
+  if (!match) throw new Error(`no session's panel named ${String(name)} (found ${String(id)})`)
   return Number(match[1])
 }
 
@@ -154,13 +262,65 @@ export async function claudeRunIn(world: World, cwd: string): Promise<FakeClaude
   return found as FakeClaudeLog
 }
 
-/** Starts a session from a project's `+` in the sidebar and waits for it to be ready. */
-export async function startSession(window: Page, project: string): Promise<number> {
-  const start = window.getByRole('button', { name: `Start a session in ${project}` })
-  await start.hover()
-  await start.click()
-  await expect(window.getByRole('tab', { name: `${project}, idle` })).toBeVisible()
-  return sessionIdOf(window, `${project}, idle`)
+/** Opens the launcher with Ctrl+N, from wherever the keyboard is, and returns it once its field has the keyboard. */
+export async function openLauncher(window: Page): Promise<Locator> {
+  // Heard by the app once it has mounted; a press that lands before then is dropped.
+  await expect(window.getByRole('navigation', { name: 'Destinations' })).toBeVisible()
+  await window.keyboard.press('ControlOrMeta+n')
+  const launcher = window.getByRole('dialog', { name: 'New session' })
+  await expect(launcher.getByRole('combobox', { name: 'Folder' })).toBeFocused()
+  return launcher
+}
+
+/** Opens the launcher and types a project's name, which highlights its row and draws the row's actions. */
+export async function findProject(window: Page, project: string): Promise<{ launcher: Locator; row: Locator }> {
+  const launcher = await openLauncher(window)
+  await launcher.getByRole('combobox', { name: 'Folder' }).fill(project)
+  const row = launcher.getByRole('listbox', { name: 'Folders' }).getByRole('option', { name: project, exact: true })
+  await expect(row).toHaveAttribute('aria-selected', 'true')
+  return { launcher, row }
+}
+
+/**
+ * Starts a session in a project from the launcher and waits for it to be
+ * ready. It is shown on its own, or `beside` what is on show.
+ */
+export async function startSession(window: Page, project: string, { beside = false } = {}): Promise<number> {
+  const { launcher } = await findProject(window, project)
+  await window.keyboard.press(beside ? 'ControlOrMeta+Enter' : 'Enter')
+  await expect(launcher).toBeHidden()
+  await expect(panel(window, project).getByText('idle', { exact: true })).toBeAttached()
+  return sessionIdOf(window, project)
+}
+
+/** Opens a project's page from its row in the launcher. */
+export async function openProject(window: Page, project: string): Promise<Locator> {
+  const { row } = await findProject(window, project)
+  await row.getByRole('button', { name: `Open ${project}`, exact: true }).click()
+  await expect(page(window, project)).toBeVisible()
+  return page(window, project)
+}
+
+/** Opens the sidebar's Files view on a project, from its row in the launcher, and returns its tree. */
+export async function openFiles(window: Page, project: string): Promise<Locator> {
+  const { row } = await findProject(window, project)
+  await row.getByRole('button', { name: `Files of ${project}`, exact: true }).click()
+  await expect(window.getByRole('button', { name: 'Project', exact: true })).toHaveText(project)
+  return window.getByRole('group', { name: 'Project files' })
+}
+
+/** Opens a web page from the launcher: the one opened already, or an empty one. */
+export async function openBrowser(window: Page): Promise<void> {
+  const launcher = await openLauncher(window)
+  await launcher.getByRole('button', { name: 'Browser', exact: true }).click()
+  await expect(launcher).toBeHidden()
+}
+
+/** Opens the page of every session on this PC, from the line under the sidebar's list. */
+export async function openSessions(window: Page): Promise<Locator> {
+  await window.getByRole('contentinfo').getByRole('button', { name: /^Sessions, / }).click()
+  await expect(page(window, 'Sessions')).toBeVisible()
+  return page(window, 'Sessions')
 }
 
 /**
@@ -179,10 +339,10 @@ export async function openHistory(window: Page): Promise<Locator> {
   return palette
 }
 
-/** Types a line into the terminal shown in `pane` and presses Enter. */
-export async function typeLine(pane: Locator, text: string): Promise<void> {
-  await pane.getByRole('textbox', { name: 'Terminal input' }).pressSequentially(text)
-  await pane.page().keyboard.press('Enter')
+/** Types a line into the terminal shown in `panel` and presses Enter. */
+export async function typeLine(panel: Locator, text: string): Promise<void> {
+  await panel.getByRole('textbox', { name: 'Terminal input' }).pressSequentially(text)
+  await panel.page().keyboard.press('Enter')
 }
 
 /**
@@ -258,15 +418,6 @@ export const answer = (button: Locator): Promise<void> =>
     setTimeout(() => (element as HTMLElement).click(), 0)
   })
 
-/** Picks Close tab, keep running from a session tab's menu. */
-export async function closeKeepRunning(window: Page, tab: Locator, name: string): Promise<void> {
-  await tab.click({ button: 'right' })
-  await window
-    .getByRole('menu', { name: `${name} tab` })
-    .getByRole('menuitem', { name: 'Close tab, keep running' })
-    .click()
-}
-
 /** The pid of the desktop's main process: `app.process()` is the launcher Playwright started. */
 export const mainPid = (desktop: Desktop): Promise<number> => desktop.app.evaluate(() => process.pid)
 
@@ -326,4 +477,23 @@ export function processAlive(pid: number): boolean {
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === 'EPERM'
   }
+}
+
+/** Waits until this device has kept an arrangement with session `id` in it, as the one used last. */
+export const expectKept = (window: Page, id: number): Promise<void> =>
+  expect
+    .poll(async () => JSON.stringify((await keptArrangements(window))[0]?.layout ?? null))
+    .toContain(`"id":${String(id)}`)
+
+/** Quits by the question's Quit and keep sessions running, and starts the app again in the same world. */
+export async function restartKeepingSessions(desktop: Desktop, world: World): Promise<void> {
+  const main = await mainPid(desktop)
+  await closeWindow(desktop.app)
+  await answer(
+    desktop.window
+      .getByRole('alertdialog', { name: /^Quitting Floti ends / })
+      .getByRole('button', { name: 'Quit and keep sessions running' })
+  )
+  await expect.poll(() => processAlive(main)).toBe(false)
+  Object.assign(desktop, await launchDesktop(world))
 }

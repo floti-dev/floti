@@ -4,7 +4,11 @@ import { fakeClaudeLogs, seedProfile, type FakeClaudeLog } from '../test/world'
 import {
   claudeRunIn,
   expect,
+  expectPanels,
+  openLauncher,
+  panel,
   sessionIdOf,
+  sessionRow,
   shimFolderOf,
   startSession,
   terminalText,
@@ -50,11 +54,7 @@ test('Ctrl+N starts a session in a folder found by typing, with the profile and 
   world
 }) => {
   const { window } = desktop
-  await expect(window.getByRole('button', { name: 'Start a session in alpha' })).toBeAttached()
-
-  await window.keyboard.press('ControlOrMeta+N')
-  const launcher = window.getByRole('dialog', { name: 'New session' })
-  await expect(launcher.getByRole('combobox', { name: 'Folder' })).toBeFocused()
+  const launcher = await openLauncher(window)
   await window.keyboard.type('alp')
   const folders = launcher.getByRole('listbox', { name: 'Folders' })
   await expect(folders.getByRole('option', { name: 'alpha' })).toHaveAttribute('aria-selected', 'true')
@@ -73,7 +73,8 @@ test('Ctrl+N starts a session in a folder found by typing, with the profile and 
 
   await launcher.getByRole('combobox', { name: 'Folder' }).press('Enter')
   await expect(launcher).toBeHidden()
-  await expect(window.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
+  await expectPanels(window, ['alpha'])
+  await expect(sessionRow(window, 'alpha', 'idle')).toBeVisible()
 
   const run = await claudeRunIn(world, world.projects.alpha)
   expect(after(run.argv, '-n')).toBe('alpha')
@@ -82,15 +83,14 @@ test('Ctrl+N starts a session in a folder found by typing, with the profile and 
   expect((after(run.argv, '--plugin-dir') ?? '').toLowerCase()).toContain(shimFolderOf(world).toLowerCase())
 })
 
-test('a conversation that ended reopens from the launcher, in the pane beside', async ({ desktop, world }) => {
+test('a conversation that ended reopens from the launcher, beside what is on show', async ({ desktop, world }) => {
   const { window } = desktop
   const id = await startSession(window, 'beta')
-  const first = window.getByRole('region', { name: 'First pane' })
-  await typeLine(first, 'sketch the migration')
+  await typeLine(panel(window, 'beta'), 'sketch the migration')
   await expect.poll(() => terminalText(window, id)).toContain('You said: sketch the migration')
   const ended = await claudeRunIn(world, world.projects.beta)
-  await typeLine(first, '/exit')
-  await expect(window.getByRole('tab', { name: 'beta, ended' })).toBeVisible()
+  await typeLine(panel(window, 'beta'), '/exit')
+  await expect(sessionRow(window, 'beta', 'ended')).toBeVisible()
 
   // Opened on the folder in front, whose conversation sits under it.
   await window.getByRole('button', { name: `New session (${process.platform === 'darwin' ? '⌘N' : 'Ctrl+N'})` }).click()
@@ -104,9 +104,8 @@ test('a conversation that ended reopens from the launcher, in the pane beside', 
   await expect(launcher.locator('[data-launch-sentence]')).toContainText('Resumes “sketch the migration” with claude --resume in')
   await window.keyboard.press('ControlOrMeta+Enter')
 
-  const second = window.getByRole('region', { name: 'Second pane' })
-  await expect(second.getByRole('tab', { name: /^sketch the migration/ })).toBeVisible()
-  await expect(first.getByRole('tab', { name: 'beta, ended' })).toBeVisible()
+  await expectPanels(window, ['beta', 'sketch the migration'])
+  await expect(sessionRow(window, 'beta', 'ended')).toBeVisible()
 
   let resumed: FakeClaudeLog | undefined
   await expect
@@ -119,19 +118,19 @@ test('a conversation that ended reopens from the launcher, in the pane beside', 
   expect(after(run.argv, '--resume')).toBe(ended.sessionId)
   for (const flag of ['-n', '--session-id']) expect(run.argv).not.toContain(flag)
   expect(run.cwd.toLowerCase()).toBe(world.projects.beta.toLowerCase())
-  const resumedId = await sessionIdOf(window, /^sketch the migration/)
+  const resumedId = await sessionIdOf(window, 'sketch the migration')
   await expect.poll(() => terminalText(window, resumedId)).toContain(`Resumed ${ended.sessionId}`)
 })
 
 test('a new workspace ends in a session, not on a page', async ({ desktop, world }) => {
   const { window } = desktop
-  await expect(window.getByRole('button', { name: 'Start a session in alpha' })).toBeAttached()
-
-  await window.getByRole('button', { name: 'Create a new workspace' }).click()
+  const launcher = await openLauncher(window)
+  await launcher.getByRole('button', { name: 'New workspace' }).click()
   const create = window.getByRole('dialog', { name: 'Create a workspace' })
   await create.getByRole('textbox', { name: 'Workspace name' }).fill('camp')
   await create.getByRole('button', { name: 'Create workspace' }).click()
   await expect(create).toBeHidden()
-  await expect(window.getByRole('tab', { name: 'camp, idle' })).toBeVisible()
+  await expectPanels(window, ['camp'])
+  await expect(sessionRow(window, 'camp', 'idle')).toBeVisible()
   await claudeRunIn(world, join(world.projectsDir, 'camp'))
 })

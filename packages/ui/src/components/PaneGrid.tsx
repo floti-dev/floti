@@ -38,6 +38,8 @@ export interface PaneGridProps {
   gap: number
   /** Each pane on screen, drawn by the caller, by its group's id. */
   panes: ReadonlyMap<number, ReactNode>
+  /** What each pane is called, by its group's id: a divider is named by the panes it parts. */
+  names?: ReadonlyMap<number, string>
   /** A divider was let go, or double-clicked: the split at `path` now shares its room as `sizes`. */
   onResize: (path: readonly number[], sizes: readonly number[]) => void
   /** The panes over the others, the topmost last. */
@@ -94,6 +96,18 @@ const FLOAT_Z = 50
 
 const NONE: readonly FloatingPane[] = []
 
+/** The panes in a part of the tree, in reading order. */
+const groupsIn = (node: PaneNode): number[] => (isSplit(node) ? node.children.flatMap(groupsIn) : [node.group])
+
+/** A divider by what stands on each side of it, or undefined while nothing there has a name. */
+function dividerName(root: PaneNode, { path, index }: SashRef, names: ReadonlyMap<number, string> = new Map()): string | undefined {
+  const sides = [index, index + 1].map((side) => {
+    const child = splitAt(root, path)?.children[side]
+    return child === undefined ? '' : groupsIn(child).flatMap((id) => names.get(id) ?? []).join(', ')
+  })
+  return sides.includes('') ? undefined : `Between ${sides.join(' and ')}`
+}
+
 function apply(element: HTMLElement | undefined, box: Box): void {
   if (element === undefined) return
   const { style } = element
@@ -110,7 +124,7 @@ function apply(element: HTMLElement | undefined, box: Box): void {
  * **Absolutely placed, rather than nested flex boxes, so a pane is never
  * remounted by a split.** In nested boxes, splitting a pane moves it under a
  * new parent element, and React can only do that by unmounting it - every
- * page in it losing its state, every terminal in it re-attached, a browser tab
+ * page in it losing its state, every terminal in it re-attached, a web page
  * re-measured from nothing. Here every pane is a child of the same box for its
  * whole life, keyed by its group's id and listed in id order (ids only grow, so
  * a new pane is appended and none is ever moved in the DOM); the tree decides
@@ -133,7 +147,7 @@ function apply(element: HTMLElement | undefined, box: Box): void {
  * one draws nothing anew.
  */
 export function PaneGrid(props: PaneGridProps): JSX.Element {
-  const { root, maximized, gap: apart, panes, onResize, floating = NONE, onFloated, onResizing } = props
+  const { root, maximized, gap: apart, panes, names, onResize, floating = NONE, onFloated, onResizing } = props
   // The line has room of its own: a browser's native view paints over
   // whatever is laid across it.
   const gap = Math.max(LINE_PX, apart)
@@ -176,8 +190,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
   const floats = useMemo(() => JSON.parse(over) as FloatingPane[], [over])
 
   const ids = useMemo(() => {
-    const collect = (node: PaneNode): number[] => (isSplit(node) ? node.children.flatMap(collect) : [node.group])
-    return [...collect(shown), ...floats.map(({ id }) => id)].sort((a, b) => a - b)
+    return [...groupsIn(shown), ...floats.map(({ id }) => id)].sort((a, b) => a - b)
   }, [shown, floats])
   const sashes = useMemo(() => sashesOf(shown), [shown])
 
@@ -402,6 +415,7 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
             }}
             role="separator"
             aria-orientation={upright ? 'vertical' : 'horizontal'}
+            aria-label={dividerName(shown, sash, names)}
             title="Drag to resize, double-click to share evenly"
             data-sash={sash.key}
             onPointerDown={(event) => startDrag(event, sash)}

@@ -6,7 +6,7 @@ wrong or this file needs a deliberate amendment - not a one-off exception.
 
 What a surface looks like comes down to five rules:
 
-- **One plane.** The panes, the sidebar and the bars stand on the canvas,
+- **One plane.** The panels, the sidebar and the bars stand on the canvas,
   parted by one line. Nothing has a box round it.
 - **At rest a control is only its label or its icon.** A fill says main,
   chosen, held or under the pointer. No button has an outline.
@@ -15,8 +15,8 @@ What a surface looks like comes down to five rules:
   one line, round corners and the shadow, and nothing else has a shadow.
 - **The accent marks and never floods.** Colour is left to status.
 
-The shell is a rail of destinations, a sidebar that is projects with their
-sessions nested, and one session's panels across the rest, split any way, each
+The shell is a rail of destinations, a sidebar that is the groups and the
+sessions, and one session's panels across the rest, split any way, each
 under a header that says what it is and whose (§5b).
 
 Components only ever use the semantic utilities (`bg-surface`, `bg-fill`,
@@ -101,7 +101,7 @@ every theme. The shares are written in `theme.css` and nowhere else.
 | `bg-fill` | 8.5% `fg` | an ordinary button; a press on what has no fill; the row the keys are on |
 | `bg-fill-strong` | 15% `fg` | an ordinary button under the pointer; the track of a switch that is off |
 | `bg-fill-pressed` | 22% `fg` | a press on an ordinary button |
-| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, tab or segment, and it under the pointer |
+| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, page of a strip or segment, and it under the pointer |
 | `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
 | `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the plane, the sheet or the popup |
 | `bg-surface-sunken` | a field on that ground | 5.5% `fg` on the plane, `surface-sunken` on a sheet and a popup |
@@ -211,13 +211,13 @@ is Geist.
 
 ## 3. The plane
 
-The window paints the canvas, and the title bar, the rail, the sidebar, the panes
+The window paints the canvas, and the title bar, the rail, the sidebar, the panels
 and the status bar stand on it. One line in `border` parts each from the next:
-the sidebar has one on its right, a divider between panes is one, and a header
+the sidebar has one on its right, a divider between panels is one, and a header
 has one under it. A line is never drawn twice, and nothing has one on all four
 sides unless it floats.
 
-**A page draws no box.** The pane it sits in has its place already, so every page
+**A page draws no box.** The panel it sits in has its place already, so every page
 (a conversation, settings, a project, the browser) is drawn on the plane, edge to
 edge. Its bar is a row under the header with no line of its own; a list beside
 its detail is split by the list's right edge; a long page such as Settings is
@@ -227,9 +227,9 @@ never as the way a page groups its parts. `lib/page.ts` holds the bar and the
 list edge.
 
 **The panels may stand apart.** With `Space between panels` above 0 the sidebar and
-each pane take a line round them and corners, with canvas between. `<html>` says
+each panel take a line round them and corners, with canvas between. `<html>` says
 which in `data-panes`, and a component draws the difference with the `joined:` and
-`apart:` variants. Everything inside a pane is the same in both.
+`apart:` variants. Everything inside a panel is the same in both.
 
 **What floats** is a sheet or a popup, and each is one utility:
 
@@ -263,7 +263,7 @@ to be told:
   | `rounded-field` | 1.25 | 10 | a field, a session's row, a notice in a page |
   | `rounded-popup` | 1.75 | 14 | `popup` |
   | `rounded-sheet` | 2.25 | 18 | `sheet` |
-  | `rounded-island` | 1.25, and 0 with no gap | 0 | a pane and the sidebar |
+  | `rounded-island` | 1.25, and 0 with no gap | 0 | a panel and the sidebar |
 
   Tailwind's own `rounded` and `rounded-xs` to `rounded-xl` are folded onto the
   same shares. `rounded-full` is for a mark, a swatch and a switch.
@@ -278,8 +278,8 @@ to be told:
   it is a hairline like every other rather than the OS accent colour.
 - **Density** (`comfortable` / `compact`) - `--floti-row-y` (a list row's
   vertical padding, `py-row`: 6px / 3px), `--floti-line` (one line of the
-  sidebar tree, `h-line`: 30px / 26px) and `--floti-strip` (a pane's header, with
-  its tabs in it, `h-strip`: 44px / 36px). Text size and controls' own padding never change
+  sidebar tree, `h-line`: 30px / 26px) and `--floti-strip` (a strip and a
+  list's header, `h-strip`: 44px / 36px). Text size and controls' own padding never change
   with it; density is how tightly the repeated things pack, not a zoom.
 
 **One shadow**, `--floti-shadow`, on what floats. Nothing on the plane has one.
@@ -356,7 +356,7 @@ the same look.
 | Danger button | `Button kind="danger"` | what cannot be taken back, and only in the dialog or place that does it |
 | Danger in a row | `Button kind="quiet-danger"` | Stop, Remove: no fill at rest |
 | Small button | `size="sm"`, `size="xs"` | `sm` in a list or a toast; `xs` in a bar and in a header over a terminal |
-| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a strip, `row` in a row or a bar, `xs` in a tree, `tab` to close a tab; `aria-pressed` for a toggle, `open` while its menu is up |
+| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a strip, `row` in a row or a bar, `xs` in a tree, `tab` to close a page in a strip; `aria-pressed` for a toggle, `open` while its menu is up |
 | Choice of two to four | `Segmented` (`SEGMENT_ON`, `SEGMENT_OFF`) | all the answers fit side by side |
 | Choice of more | `Select` in Settings, `Picker` elsewhere, `Menu` where the list leaves its pane | one of a list |
 | On or off, at once | `Switch` | a setting that takes effect as it is pressed |
@@ -551,12 +551,16 @@ screen. What agents read is written for them and is not held to this.
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
   or "Lost" where there is one, whose it is ("from CI cache"), then its facts.
   At the right are the panel's own actions, then what every panel has: Keep,
-  while it stands in the reused spot, Open beside, Zoom while there is another
-  panel, a menu with what only its kind does, and the cross.
+  while it stands in the reused spot, Open beside, Float and Zoom while there is
+  another panel, a menu with what only its kind does, and the cross.
 
   The panel with the keyboard has its header on `fill-faint`, its icons in `fg`
   and a 3px `accent` mark at its left edge. A panel alone has no mark: nothing
   has to say which one the keyboard means.
+
+  To a screen reader a panel is a region named by its name, what tells it from
+  another of that name ("terminal 2", "Trackr page") and its state, and the one
+  with the keyboard is the current one. A divider is named by what it parts.
 
   It measures itself and not the window. Below 480px an action's label goes,
   and below 380px everything but the cross goes into one menu. A double click
@@ -653,9 +657,9 @@ screen. What agents read is written for them and is not held to this.
   wears an 8px `warn` disc, and the status bar's "needs you" is a button that
   shows the next one: whether anything at all, and how many.
 - **The sessions pane.** Every live Claude Code session on the machine down the
-  left, what one of them is holding on the right - the narrow-pane shape §5's
-  "Narrow panes" already governs, collapsing to one at a time beside another
-  pane. It is reached from the line at the foot of the sidebar, which
+  left, what one of them is holding on the right - the shape §5's
+  "Narrow panes" governs, collapsing to one at a time where it is narrow. It is
+  a page over the panels, reached from the line at the foot of the sidebar, which
   says how many sessions are on the machine and how many are not Floti's.
 
   Three things about it are decisions rather than layout.
@@ -700,12 +704,10 @@ screen. What agents read is written for them and is not held to this.
   independently.
 
   It also **measures itself, not the window** - the pane-header rule below,
-  which is about the box a pane occupies rather than about headers. Measured in
-  `sessions-pane-dark.png`: docked beside another pane at the window's
-  `minWidth` this pane is 171px, where a `sm:` media query is still true, so the
-  fact grid painted "Working directory" and "Branch" side by side in 87px each
-  and the path came out as `C:\Users…`. The grid, the strip's age stamp and the
-  row's chips are all container queries now, and the row's path keeps a floor of
+  which is about the box a pane occupies rather than about headers. The
+  sidebar and the list take their share of the window first, so a `sm:` media
+  query is a question about the wrong box. The fact grid, the strip's age stamp
+  and the row's chips are all container queries, and the row's path keeps a floor of
   8rem so the chips wrap to a line of their own rather than starving the fact
   the row is about.
 - **The launch warning.** A folder that already has a live session in it says so
@@ -725,8 +727,8 @@ screen. What agents read is written for them and is not held to this.
   and `PAGE_BAR` for the
   sessions pane). **No mark and no title**: the header
   above already names the page, and a second name a row down is what made the
-  header read as a card on top of somebody else's pane. It **measures itself,
-  not the window**: any of these may be one of two panes, so a `lg:` media
+  header read as a card on top of somebody else's page. It **measures itself,
+  not the window**: any of these may have only part of it, so a `lg:` media
   query is a question about the wrong box, and asking it is how a page's
   header came to paint its view switcher 100px past its right edge on a 1280px
   screen. Every threshold is a container query on the bar's own content box.
@@ -749,9 +751,8 @@ screen. What agents read is written for them and is not held to this.
   Electron says a page is loading and not how far it has got. A 2px line is the
   accent's mark, as the selection bar is, and not a fill: a third of the bar's
   width, shown only while a load runs. With reduced motion it holds still
-  across the whole bar. A web page's header shows a 13px
-  spinner while its page loads (a quarter arc turning on a faint ring, in the
-  header's icon colour), then the site's icon, and the globe for a site with none
+  across the whole bar. A web page's header and its capsule
+  have the site's icon, and the globe for a site with none
   or with one that does not decode. The icon is the site's own picture and the one thing in a
   header Floti does not colour.
 - **Empty states** (`EmptyState`): the destination's icon in a 36px well, a
@@ -1002,7 +1003,7 @@ screen. What agents read is written for them and is not held to this.
 - **The frame**, left to right: the **rail**, the **sidebar** (256px), then the
   **panels**, all on one plane with one line in `border` between the sidebar and
   the panels and between one panel and the next. The title strip is above it all
-  and the status bar below. With space between panes set, the sidebar and each
+  and the status bar below. With space between panels set, the sidebar and each
   panel have an edge of their own and the canvas shows between them.
 - **Title bar**: Floti draws its own 36px strip - the accent mark alone, at
   24px, and the drag region. Nothing else lives in it: the theme
@@ -1257,11 +1258,11 @@ screen. What agents read is written for them and is not held to this.
   has not shown before.** A notice this device was given once, before a
   dropped connection or a restart, is not listed again; it stays in the
   notices until it is dismissed or its cause goes. Both are drawn as every
-  `popup` is, the toast 330px wide and the list 372px (each no wider than the room left of the panes, less the 8px inset and the 4px gutter, so a narrow sidebar
+  `popup` is, the toast 330px wide and the list 372px (each no wider than the room left of the panels, less the 8px inset and the 4px gutter, so a narrow sidebar
   makes them narrower and not cut off), drawn in one stack at the window's left edge, 8px in and
   just above the status bar, over the rail and the sidebar. That is where no
   browser view reaches, so they are not overlays and do not stand the page down;
-  with the sidebar hidden the stack is over the panes and does stand it down.
+  with the sidebar hidden the stack is over the panels and does stand it down.
   The stack is not drawn while a question is up, and comes back when
   it closes.
   The toast has the waiting mark, "worker-2 needs you" in `text-strong`, a
@@ -1298,7 +1299,7 @@ screen. What agents read is written for them and is not held to this.
 - **Project shell**: a project page carries a plain shell (PowerShell, cwd at
   the project) as a terminal below it. It is furniture, not a session:
   no row, no history, no notification. Each page owns its shell and its
-  handle, so two projects' pages in two panes are two shells.
+  handle, so two projects' pages are two shells.
 
   **A third of the page is where its height starts, not what it is.** The
   proportion is the default and the argument for it is a row count: about a
@@ -1306,7 +1307,7 @@ screen. What agents read is written for them and is not held to this.
   its ListView, while a small window keeps most of its height for the project
   pane. What that never justified was being the only value, so the line
   between the two is a **drag handle** - the split view's divider turned: one
-  `border` line, or a 3px grip in the gutter where the panes stand apart, accent
+  `border` line, or a 3px grip in the gutter where the panels stand apart, accent
   under the pointer, with an 8px target. Dragging moves the shell's top edge,
   double-clicking returns it to the default.
 
@@ -1355,7 +1356,7 @@ screen. What agents read is written for them and is not held to this.
   and `S-21` both assert `buttons: 1` for exactly that reason.
 - **Narrow panes**: the sessions pane is a bounded list beside a detail, and
   that needs roughly 700px
-  before both are readable. In one of two panels none of them get it, so each
+  before both are readable. With less, it
   collapses to **one at a time**: the list until something is
   picked, then the detail alone with a `‹ Back` row above it (`PaneBack`).
   Clearing the selection is what puts the list back, so the back row and the
@@ -1947,5 +1948,5 @@ Don't:
 - No raw hex in components; tokens only
 - No palette hue for a status, a selection or emphasis, and no stored colour
   value for a thing - store the hue's name
-- No literal radius or gutter (`rounded-[5px]`, `gap-2` between panes) -
+- No literal radius or gutter (`rounded-[5px]`, `gap-2` between panels) -
   the shape settings cannot reach a number written at the call site

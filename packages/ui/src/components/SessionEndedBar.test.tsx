@@ -7,7 +7,7 @@ describe('SessionEndedBar', () => {
   it('says the session ended, and for how long it ran, and offers the close rather than doing it', async () => {
     const onClose = vi.fn()
     render(<SessionEndedBar exitCode={0} durationMs={65_000} onClose={onClose} />)
-    const bar = screen.getByRole('status')
+    const bar = screen.getByRole('status', { name: 'Session ended' })
     expect(bar.textContent).toContain('Session ended')
     expect(bar.textContent).toContain('after 1m 5s')
     expect(onClose).not.toHaveBeenCalled()
@@ -42,7 +42,7 @@ describe('SessionEndedBar', () => {
         lost={{ hostName: 'this PC’s host', restoreReady: false, onRestore: vi.fn() }}
       />
     )
-    const lost = screen.getByRole('status').className
+    const lost = screen.getByRole('status', { name: 'Session lost' }).className
     expect(lost).toContain('bg-surface ')
     expect(lost).toContain('text-warn')
   })

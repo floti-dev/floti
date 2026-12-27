@@ -7,7 +7,7 @@ a browser pane. Electron and React. It shells out to the
 `claude` CLI and never reimplements it.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - what each process owns, how
-  sessions live and end, arrangements and families, the browser pane, overlays,
+  sessions live and end, arrangements and panels, the browser pane, overlays,
   templates, the Files view. Read the part you are changing first.
 - [docs/AGENT-TOOLS.md](docs/AGENT-TOOLS.md) - the host's agent tools listener
   and its families: `floti-browser`, `floti-sessions`, `floti-agents` (children,
@@ -172,7 +172,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   `process_tree/tests.rs` fail otherwise.
 - Which panels a session or group has, and which are kept, is the host's
   (`panels`, `groups`). Where they stand is kept per device (`arrangements` in
-  `desktop.db`) and never reaches the host.
+  `desktop.db`) and never reaches the host. Closing a panel ends no session and
+  no terminal.
 - A host on another computer is reached through the user's own
   `ssh -o BatchMode=yes <target>`, the command they gave, or `wsl.exe`. Floti
   adds no ssh option, never skips a host-key check, reads or writes nothing
@@ -312,7 +313,7 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   turn, and the user's own message from a client waits for a prompt and for
   keys typed after it was sent. No tool interrupts or stops a session it did
   not start, and no tool returns a transcript, argv or conversation id.
-- `share_link` and `share_stop` reach only ports of the caller's own family,
+- `share_link` and `share_stop` reach only ports of the caller's own session tree,
   and only while the user has `sharePages` on. A debugger's port is never
   shared, whoever asks, and nothing shared outlives the host: a share is a
   foreground command tied to it, never `--bg`. A public link is made only when
@@ -371,8 +372,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   never a write into the agent's config.
 - Session state comes from each backend's own signals, read only: its
   records, Floti's hook run by the agent, or the OSC 7501 reports its program
-  writes. Anything that cannot be interpreted degrades to the plain
-  tab.
+  writes. Anything that cannot be interpreted leaves the session
+  without a state.
 - `renderer/src/terminal.ts` and `crates/host/src/session/env.rs` are tuned
   for TUI fidelity (SPEC 8.3), and `ptyEnv` (`main/pty.ts`) is kept to match.
   Terminal preferences are passed into `createTerminal`; never route a setting

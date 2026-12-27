@@ -18,7 +18,7 @@ describe('the conversation an ended session is resumed by', () => {
     ['was lost with its host', { status: 'lost' }],
     ['has no conversation', { claudeSessionId: null }],
     ['is a command', { command: 'pnpm test' }],
-    ['is a plain tab', { backend: PLAIN_BACKEND }]
+    ['is a plain terminal', { backend: PLAIN_BACKEND }]
   ])('is not there for one that %s', (_, more) => {
     expect(endedConversation(ended(more))).toBeNull()
   })

@@ -52,10 +52,10 @@ export interface SessionEndedBarProps {
 /**
  * What a terminal pane says once its process is gone.
  *
- * The tab stays: the scrollback is the record of what happened, and a session
+ * The panel stays: the scrollback is the record of what happened, and a session
  * that ends the moment something goes wrong is exactly the one worth reading.
  * So this reports the outcome and offers the close rather than performing it,
- * with Resume beside it, which brings the conversation back in the same tab.
+ * with Resume beside it, which brings the conversation back in the same panel.
  *
  * A session lost on its host says so, and offers Restore beside the close:
  * it resumes the conversation through the restore offer the host makes once
@@ -77,6 +77,7 @@ export function SessionEndedBar({
   return (
     <NoticeBar
       role="status"
+      aria-label={lost === undefined ? 'Session ended' : 'Session lost'}
       data-session-ended={lost === undefined ? 'ended' : 'lost'}
       // An opaque ground: the pane behind the bar is the terminal's own, dark
       // in every theme, and the bar's text is the theme's.

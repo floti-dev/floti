@@ -4,13 +4,27 @@ import type { Frame, Locator, Page } from '@playwright/test'
 import type { FlotiBridge } from '@floti-dev/plugin-sdk'
 import { bearerOf, callTool, readMcpConfig, rpc, rpcResult, toolNames } from '../test/mcp-client'
 import { HOST_TEST_SEAL_MARKER, hostDataOf } from '../test/world'
-import { claudeRunIn, expect, startSession, test as base, type Desktop } from './desktop'
+import {
+  claudeRunIn,
+  destination,
+  expect,
+  expectPanels,
+  focusedPanel,
+  handleOf,
+  keptArrangements,
+  panel as panelNamed,
+  panels,
+  sessionRow,
+  startSession,
+  test as base,
+  type Desktop
+} from './desktop'
 import { startBrowserFixture } from './browser-fixture'
 import { TOKEN, installSample, pluginFrame, startServer, type SampleFixture } from './plugin-fixture'
 
 /**
  * Plugins, through the real window: the sample plugin (`examples/sample-plugin`)
- * against a sample server on this machine. Its rail panel, its tab, its
+ * against a sample server on this machine. Its rail panel, a page of its own, its
  * background module, the secret it asks for, the programs and service it runs,
  * and what the desktop holds it to - the hosts it may reach, the shortcuts it may not
  * keep, the process it may crash without taking the desktop with it.
@@ -71,7 +85,7 @@ async function storeToken(ui: Page, url: string): Promise<void> {
   )
 }
 
-test('a plugin: its background module, a secret it asks for, its panel, badge, status and a tab of its own', async ({
+test('a plugin: its background module, a secret it asks for, its panel, badge, status and a page of its own in a panel', async ({
   desktop,
   sample,
   world
@@ -156,9 +170,9 @@ test('a plugin: its background module, a secret it asks for, its panel, badge, s
     direct: 'blocked'
   })
 
-  // A tab with parameters: the item it is about, under the item's own title.
+  // A page with parameters: the item it is about, under the item's own title.
   await panel.locator('[data-sample-item="2"]').click()
-  await expect(ui.getByRole('tab', { name: /Second item/ })).toBeVisible()
+  await expect(panelNamed(ui, 'Second item')).toBeVisible()
   const tab = await pluginFrame(ui, 'dist/tabs/item.html')
   expect(await tab.evaluate(() => (window as unknown as PluginWindow).floti.context.params)).toEqual({ id: '2' })
 
@@ -236,7 +250,7 @@ test("Floti's shortcuts work from inside a plugin page, and its commands run fro
   await form.getByLabel('Title').fill('From the palette')
   await form.getByRole('button', { name: 'Create' }).click()
 
-  await expect(ui.getByRole('tab', { name: /From the palette/ })).toBeVisible()
+  await expect(panelNamed(ui, 'From the palette')).toBeVisible()
   expect(sample.server.items.map((item) => item.title)).toContain('From the palette')
 
   // The tab it opens reads the new item, which marks it read and says so on
@@ -389,13 +403,13 @@ test.describe('a plugin folder the user adds', () => {
     await openPluginSettings(ui)
     await expect(ui.locator('[data-plugin-row="sample"]')).toBeVisible()
 
-    // Its panel open and a tab of its own, opened from the command palette.
+    // Its rail panel open and a page of its own, opened from the command palette.
     await openPanel(ui)
     await ui.keyboard.press('ControlOrMeta+Shift+P')
     await ui.keyboard.type('new item')
     await ui.keyboard.press('Enter')
     await pluginFrame(ui, 'dist/tabs/item.html')
-    await expect(ui.getByRole('tab', { name: /^Item/ })).toBeVisible()
+    await expect(panels(ui)).toHaveCount(1)
 
     // Turned off, every surface of it goes, its pages included.
     await rail(ui).getByRole('button', { name: 'Settings' }).click()
@@ -404,10 +418,13 @@ test.describe('a plugin folder the user adds', () => {
     await expect(ui.locator('[data-plugin-verdict="off"]')).toBeVisible()
     await expect(rail(ui).getByRole('button', { name: /^Sample/ })).toHaveCount(0)
     await expect(statusItem(ui)).toHaveCount(0)
-    await expect(ui.getByRole('tab', { name: /^Item/ })).toHaveCount(0)
     await expect.poll(() => ui.frames().filter((frame) => frame.url().startsWith('floti-plugin://sample/')).length).toBe(0)
 
+    await ui.getByRole('button', { name: 'Close Settings' }).click()
+    await expect(panels(ui)).toHaveCount(0)
+
     // Turned on, its background module starts again and says so.
+    await rail(ui).getByRole('button', { name: 'Settings' }).click()
     await ui.locator('[data-plugin-toggle]').click()
     await expect(rail(ui).getByRole('button', { name: /^Sample/ })).toBeVisible()
     await expectBackgroundRunning(ui)
@@ -495,7 +512,7 @@ test("a session calls the plugin's tools, its background module answers, and tur
   expect((await rpc(browser.url, token, 'tools/list')).status).toBe(200)
 })
 
-/** The sample as a plugin that declares `pageStrip`: its tabs open as pages in one tab of its own. */
+/** The sample as a plugin that declares `pageStrip`: its pages open in a strip in one panel of its own. */
 const stripTest = test.extend({
   world: async ({ world, sample }, use) => {
     const file = join(sample.dir, 'floti-plugin.json')
@@ -505,7 +522,7 @@ const stripTest = test.extend({
   }
 })
 
-stripTest('a plugin with a page strip opens its tabs as pages in one tab, which Ctrl+W closes page by page', async ({
+stripTest('a plugin with a page strip opens its pages in one panel, which Ctrl+W closes page by page', async ({
   desktop,
   sample,
   relaunch
@@ -516,11 +533,12 @@ stripTest('a plugin with a page strip opens its tabs as pages in one tab, which 
   await expect(panel.locator('[data-sample-item]')).toHaveCount(3)
   const pages = (page: Page): Locator => page.getByRole('tablist', { name: 'Sample pages' })
 
-  // The first page opens the plugin's one tab, named for the plugin. Double
+  // The first page opens the plugin's one panel, named for the page in front. Double
   // clicks, so each page stays rather than standing as the preview.
   await panel.locator('[data-sample-item="2"]').dblclick()
   await expect(pages(ui).getByRole('tab')).toHaveText(['Second item'])
-  await expect(ui.getByRole('tab', { name: /^Sample$/ })).toHaveAttribute('aria-selected', 'true')
+  await expectPanels(ui, ['Second item'])
+  await expect(panelNamed(ui, 'Second item').getByText('Sample', { exact: true })).toBeVisible()
   const second = await pluginFrame(ui, 'dist/tabs/item.html')
   // Loaded, named and marked read by the page itself, so the name below is the last word.
   await expect(statusItem(ui)).toHaveText('1 unread')
@@ -528,14 +546,14 @@ stripTest('a plugin with a page strip opens its tabs as pages in one tab, which 
     ;(window as unknown as { marker: string }).marker = 'kept'
     ;(window as unknown as PluginWindow).floti.surface.setTitle('Second, renamed')
   })
-  // setTitle names the page in the strip, not the plugin's tab.
+  // setTitle names the page in the strip, and the panel by it.
   await expect(pages(ui).getByRole('tab')).toHaveText(['Second, renamed'])
-  await expect(ui.getByRole('tab', { name: /^Sample$/ })).toBeVisible()
+  await expectPanels(ui, ['Second, renamed'])
 
-  // A second page joins the strip rather than the pane's tabs.
+  // A second page joins the strip rather than opening a panel.
   await panel.locator('[data-sample-item="1"]').dblclick()
   await expect(pages(ui).getByRole('tab')).toHaveText(['Second, renamed', 'Welcome'])
-  await expect(ui.getByRole('tab', { name: /Welcome/ })).toHaveCount(1)
+  await expectPanels(ui, ['Welcome'])
   await expect(pages(ui).getByRole('tab', { name: /Welcome/ })).toHaveAttribute('aria-selected', 'true')
 
   // The same item again brings its page forward, with the title asked for, and
@@ -545,28 +563,24 @@ stripTest('a plugin with a page strip opens its tabs as pages in one tab, which 
   await expect(pages(ui).getByRole('tab', { name: /Second item/ })).toHaveAttribute('aria-selected', 'true')
   expect(await second.evaluate(() => (window as unknown as { marker?: string }).marker)).toBe('kept')
 
-  // Reordered as the Browser tab's pages are.
+  // Reordered with the keyboard.
   await pages(ui).getByRole('tab', { name: /Second item/ }).press('ControlOrMeta+Shift+ArrowRight')
   await expect(pages(ui).getByRole('tab')).toHaveText(['Welcome', 'Second item'])
 
-  // Written down with the panes, and back after a restart.
-  const saved = (): Promise<string> =>
-    ui.evaluate(async () => {
-      const settings = (await (window as unknown as FlotiWindow).__flotiRouted.invoke('settings:read')) as { paneLayout: unknown }
-      return JSON.stringify(settings.paneLayout)
-    })
+  // Written down with the arrangement, and back after a restart.
+  const saved = async (): Promise<string> => JSON.stringify(await keptArrangements(ui))
   await expect.poll(saved).toMatch(/"kind":"plugin-pages".*"params":\{"id":"1"\}.*"params":\{"id":"2"\}/)
   ui = (await relaunch()).window
   await expect(pages(ui).getByRole('tab')).toHaveText(['Welcome', 'Second item'])
   await expect(pages(ui).getByRole('tab', { name: /Second item/ })).toHaveAttribute('aria-selected', 'true')
 
-  // Ctrl+W closes the page in front, and the last page takes the tab with it.
+  // Ctrl+W closes the page in front, and the last page takes the panel with it.
   await pages(ui).getByRole('tab', { name: /Second item/ }).click()
   await ui.keyboard.press('ControlOrMeta+w')
   await expect(pages(ui).getByRole('tab')).toHaveText(['Welcome'])
   await ui.keyboard.press('ControlOrMeta+w')
   await expect(pages(ui)).toHaveCount(0)
-  await expect(ui.getByRole('tab', { name: /^Sample$/ })).toHaveCount(0)
+  await expect(panels(ui)).toHaveCount(0)
 })
 
 test('a plugin page starts a session from a click, once the user has seen what it will run', async ({
@@ -604,14 +618,17 @@ test('a plugin page starts a session from a click, once the user has seen what i
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(item.locator('[data-sample-session-result]')).toHaveText('Cancelled.')
-  await expect(ui.getByRole('tab', { name: /^Second item, / })).toHaveCount(0)
+  await expect(ui.getByRole('textbox', { name: 'Terminal input' })).toHaveCount(0)
 
   // Started, it is a session like any other, with the message as its first.
   await item.locator('[data-sample-session-start]').click()
   await dialog.getByRole('button', { name: 'Start session' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(ui.getByRole('tab', { name: 'Second item, idle' })).toHaveAttribute('aria-selected', 'true')
+  await expect(focusedPanel(ui).getByRole('textbox', { name: 'Terminal input' })).toBeVisible()
+  await expect(focusedPanel(ui)).toHaveAccessibleName('Second item, idle')
   await expect(item.locator('[data-sample-session-result]')).toHaveText('Started.')
+  await destination(ui, 'Sessions').click()
+  await expect(sessionRow(ui, 'Second item', 'idle')).toBeVisible()
   // Read by the CLI as its opening prompt, not as one more `--mcp-config` file,
   // and the tools still load beside it.
   const run = await claudeRunIn(world, world.projects.alpha)
@@ -625,7 +642,7 @@ test('a plugin page starts a session from a click, once the user has seen what i
   expect(sessions).toEqual([expect.objectContaining({ name: 'Second item', projectPath: world.projects.alpha })])
 })
 
-test('a plugin page opens a link in the Browser tab from a click, held to the reach a typed address meets', async ({
+test('a plugin page opens a link as a web page from a click, held to the reach a typed address meets', async ({
   desktop,
   sample
 }) => {
@@ -634,9 +651,10 @@ test('a plugin page opens a link in the Browser tab from a click, held to the re
     const ui = desktop.window
     await storeToken(ui, sample.server.url)
     const panel = await openPanel(ui)
-    await panel.locator('[data-sample-item="2"]').click()
+    // A double click, so the item's panel stays when the link opens.
+    await panel.locator('[data-sample-item="2"]').dblclick()
     const item = await pluginFrame(ui, 'dist/tabs/item.html')
-    const browserPages = ui.getByRole('tablist', { name: 'Browser tabs' })
+    const address = ui.getByRole('combobox', { name: 'Address' })
 
     // Without a click, nothing opens.
     await activationLapsed(desktop)
@@ -646,26 +664,27 @@ test('a plugin page opens a link in the Browser tab from a click, held to the re
       item.url()
     )
     expect(unasked).toBe('not-allowed')
-    await expect(browserPages).toHaveCount(0)
+    await expect(address).toHaveCount(0)
 
     // Only https.
     await item.locator('[data-sample-link-address]').fill(`${fixture.http}/two`)
     await item.locator('[data-sample-link-open]').click()
     await expect(item.locator('[data-sample-link-error]')).toHaveText('invalid: open takes https addresses only, not http:')
-    await expect(browserPages).toHaveCount(0)
+    await expect(address).toHaveCount(0)
 
-    // From a click, in the Browser tab, in front.
+    // From a click, beside the item, with the keyboard.
     await item.locator('[data-sample-link-address]').fill(`${fixture.httpsLoopback}/two`)
     await item.locator('[data-sample-link-open]').click()
-    await expect(ui.getByRole('tab', { name: /Floti fixture two/ })).toHaveAttribute('aria-selected', 'true')
+    await expectPanels(ui, ['Second item', 'Floti fixture two'])
+    await expect(focusedPanel(ui)).toHaveAccessibleName('Floti fixture two')
     // Main had taken the link by now, so it took it before this.
     const opened = await desktop.app.evaluate(() => Date.now())
-    await expect(ui.getByRole('combobox', { name: 'Address' })).toHaveValue(`${fixture.httpsLoopback}/two`)
+    await expect(address).toHaveValue(`${fixture.httpsLoopback}/two`)
     await expect(item.locator('[data-sample-link-error]')).toHaveCount(0)
 
-    // "Localhost only" refuses it on its own tab, as it would a typed address.
+    // "Localhost only" refuses it in the page's own panel, as it would a typed address.
     await ui.evaluate(() => (window as unknown as FlotiWindow).__flotiRouted.invoke('settings:write', { browserReach: 'local' }))
-    await ui.getByRole('tab', { name: /^Second item/ }).click()
+    await handleOf(panelNamed(ui, 'Second item')).click()
     await item.locator('[data-sample-link-address]').fill(`${fixture.httpsNamed}/two`)
     // One link a second per plugin (`LINK_SPACING_MS`; host.test.ts steps it),
     // read on the clock main measures it by.
@@ -674,8 +693,9 @@ test('a plugin page opens a link in the Browser tab from a click, held to the re
     await expect(ui.getByRole('status').filter({ hasText: 'Localhost only' })).toHaveText(
       'Allowed sites is set to “Localhost only”. Change it in Settings › Browser.'
     )
-    await expect(ui.getByRole('combobox', { name: 'Address' })).toHaveValue(`${fixture.httpsNamed}/two`)
-    await expect(browserPages.getByRole('tab')).toHaveCount(2)
+    // It took the place of the page before it, which nobody kept.
+    await expect(address).toHaveValue(`${fixture.httpsNamed}/two`)
+    await expect(panels(ui)).toHaveCount(2)
     expect(fixture.requests.filter((request) => request.startsWith(fixture.httpsNamed))).toEqual([])
   } finally {
     await fixture.close()

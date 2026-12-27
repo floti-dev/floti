@@ -297,7 +297,7 @@ export function effectiveRequestForHost(request: EffectiveViewRequest): P.Effect
 /**
  * The host's offer, with the pane layout this window last saved: the layout is
  * per device (it stays in the desktop's database), and it names each session by the
- * host's row id, which is the id the window's tabs carry.
+ * host's row id, which is the id the window's panels carry.
  */
 export function offerFromHost(offer: P.RestoreOffer, layout: SavedPaneLayout | null): RestoreOffer {
   const sessions: RestorableSession[] = offer.sessions.map((session) => ({

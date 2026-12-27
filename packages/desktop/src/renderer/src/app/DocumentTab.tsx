@@ -6,7 +6,7 @@ import { drafts } from './drafts'
 import { useDocument } from './useDocument'
 
 /**
- * How a note or an artifact is on screen in its file tab.
+ * How a note or an artifact is on screen in its file panel.
  *
  * Preview renders it - the note as a page, the artifact in its sandboxed
  * frame. Source is the plain file view every other file gets, with the lines
@@ -63,9 +63,9 @@ export function DocumentTab({
   onOpenExternal
 }: DocumentTabProps): JSX.Element {
   const editing = mode === 'edit' && kind === 'markdown' && readOnly === undefined
-  // The draft as it stands, for whichever editor mounts next: the tab's own
+  // The draft as it stands, for whichever editor mounts next: the panel's own
   // edits are the truth from the moment it opens, and Source unmounts the
-  // editor while the tab stays.
+  // editor while the panel stays.
   const [kept, setKept] = useState(() => drafts.get(draftKey))
   const [startedWith] = useState(kept)
   const doc = useDocument({ ...(host === undefined ? {} : { host }), scopePath, path, kind, editing, parked: startedWith })

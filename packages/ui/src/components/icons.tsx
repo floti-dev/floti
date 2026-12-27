@@ -648,7 +648,7 @@ export function CaretIcon(props: IconProps): JSX.Element {
 /**
  * The browser pane's glyphs.
  *
- * `GlobeIcon` is the pane's mark and the tab's icon. Back and forward are a
+ * `GlobeIcon` is the pane's mark and the page's icon. Back and forward are a
  * mirrored pair rather than one rotated, because a rotation puts the arrowhead
  * on the wrong optical side at 14px. `ExternalIcon` is the handoff to the
  * user's own browser, and `ConsoleIcon` is the chevron-and-caret prompt that
@@ -793,7 +793,7 @@ export function MoreIcon(props: IconProps): JSX.Element {
 
 /**
  * What a mark stands for, said in words: the name of an agent CLI with a mark,
- * else what `backendName` calls the backend. Tabs, rows and History use it
+ * else what `backendName` calls the backend. Panels, rows and History use it
  * where the mark is drawn and the name is not.
  */
 export function agentCliName(backend: string): string {

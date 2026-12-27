@@ -11,41 +11,41 @@ import { LOCAL_HOST_KEY } from '@floti/core/types'
 import { LOCAL_HOST_NAME } from './host/sessions'
 
 export interface TerminalTabPaneProps {
-  /** The tab's own id - `PaneRef`'s, and the shell's registry key. */
+  /** The panel's own id - `PaneRef`'s, and the shell's registry key. */
   id: number
   /** The folder the shell opens in. */
   path: string
-  /** The host's id of the terminal the tab shows, once it has one: joined rather than opened. */
+  /** The host's id of the terminal the panel shows, once it has one: joined rather than opened. */
   pterm?: number | undefined
   /** When that terminal started, as its host lists it; absent where it does not say. */
   startedAtMs?: number | undefined
-  /** The tab shows this terminal of the host's from now on. */
+  /** The panel shows this terminal of the host's from now on. */
   onOpened?: (id: number, pterm: number) => void
-  /** Whether this is the tab the user is looking at. */
+  /** Whether this is the panel the user is looking at. */
   active: boolean
   windowsBuild: number | null
   /** The host the folder is on, by id; this PC's when absent. */
   host?: string | undefined
   /** That host's name, for the bar a lost shell shows; this PC's host's when absent. */
   hostName?: string | undefined
-  /** The link to that host is down or not up yet, said as a session's tab says it (`TerminalPane`). */
+  /** The link to that host is down or not up yet, said as a session's panel says it (`TerminalPane`). */
   hostLost?: HostLost | undefined
 }
 
 /**
- * A terminal tab: a plain shell in a folder, with no `claude` in it: a new
+ * A terminal's panel: a plain shell in a folder, with no `claude` in it: a new
  * one, or one that is open on the host already, from this device or another.
  *
  * The shell is a project shell's sibling rather than a session - no row, no
  * history, no notification (see main/pterm.ts) - opened `separate` so a second
- * terminal tab on one folder is a second shell. It lives in pterms.ts and
- * outlives this component; what closing the tab does to it is `App.tsx`'s.
+ * terminal panel on one folder is a second shell. It lives in pterms.ts and
+ * outlives this component; what closing the panel does to it is `App.tsx`'s.
  *
  * Drawn the way a session's terminal is (`TerminalPane`): edge to edge in its
  * pane's body, on the terminal's own fixed ground, with no chrome of its own.
  * Which executable runs is the `terminalShell` setting. A shell that went with
  * the host it ran in keeps its screen, dimmed, under a bar offering a new one.
- * While its host on another computer cannot be reached the tab waits as a
+ * While its host on another computer cannot be reached the panel waits as a
  * session's does, and a terminal not drawn yet is joined once the host comes.
  */
 export function TerminalTabPane({
@@ -62,7 +62,7 @@ export function TerminalTabPane({
 }: TerminalTabPaneProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState<TerminalHost | null>(null)
-  // Read as the shell mounts: a tab is told its terminal's id once, by its own opening.
+  // Read as the shell mounts: a panel is told its terminal's id once, by its own opening.
   const latest = useRef({ pterm, startedAtMs, onOpened, active })
   useLayoutEffect(() => {
     latest.current = { pterm, startedAtMs, onOpened, active }
@@ -92,7 +92,7 @@ export function TerminalTabPane({
         setMounted(opened.host)
         latest.current.onOpened?.(id, opened.id)
       },
-      // A terminal that is gone has its tab closed by the host's list, and one
+      // A terminal that is gone has its panel closed by the host's list, and one
       // that could not open says why in the log.
       (error: unknown) => console.warn(`terminal: ${(error as Error).message}`)
     )
@@ -101,7 +101,7 @@ export function TerminalTabPane({
     }
   }, [id, path, windowsBuild, host])
 
-  // While its host is away keys reach nothing and are not kept, as in a session's tab.
+  // While its host is away keys reach nothing and are not kept, as in a session's panel.
   useEffect(() => {
     const shell = getShell(key, host)
     if (!shell || !shellRuns(key, host)) return
@@ -156,6 +156,8 @@ export function TerminalTabPane({
       <div
         data-terminal-lost={lost ? true : undefined}
         data-terminal-waiting={waiting ? true : undefined}
+        role="group"
+        aria-label={waiting ? 'Terminal, waiting for its host' : 'Terminal'}
         className={cn('relative min-h-0 flex-1 p-2.5', (lost || waiting) && 'opacity-60')}
       >
         <div ref={boxRef} className="h-full w-full" />

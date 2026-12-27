@@ -37,7 +37,7 @@ import { StateMark } from './StateMark'
  * in last; typed into, it is two counted lists, Titles and prompts and
  * Conversations, with Tab between them. Enter resumes the highlighted session
  * where it ran, or shows one that runs now; Ctrl+Enter opens a conversation to
- * read in a tab, at the line that matched. Every read is the window's: this
+ * read on a page, at the line that matched. Every read is the window's: this
  * component draws what it is given and says what each key would do.
  */
 
@@ -97,7 +97,7 @@ export interface HistoryPaletteProps {
   onResume: (session: HistorySession, options: { withoutAgent: boolean }) => void
   /** Shows a session that runs now: where it is, or in its own arrangement. */
   onShow: (session: HistorySession) => void
-  /** Opens the whole conversation read-only in a tab, at `at` when given. */
+  /** Opens the whole conversation read-only on a page, at `at` when given. */
   onRead: (session: HistorySession, at: HistoryMatchLine | null) => void
   onRename: (session: HistorySession, name: string | null) => void
   /** Reads again after a read failed. */

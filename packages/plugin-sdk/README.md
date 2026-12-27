@@ -68,7 +68,7 @@ npx @floti-dev/plugin-sdk create my-plugin
 ```
 
 writes a working plugin into `my-plugin/`: a rail icon, a sidebar
-panel, a tab and a background module that counts the tabs the panel opens on
+panel, a page and a background module that counts the pages the panel opens on
 the rail icon, in plain HTML and JavaScript with nothing to build. Then, in
 Floti:
 
@@ -132,8 +132,8 @@ under `__floti/`, where Floti serves its runtime.
 | `icon` | An `.svg` or `.png`, 64 KB at most. Drawn as a mask, so only its shape counts: it takes the rail's own colours. |
 | `rail` | `{ "title", "panel" }`: a rail button with that tooltip, opening that panel in the sidebar. |
 | `panels` | Sidebar panels by name: `{ "title", "entry", "actions"?, "mobile"? }`. |
-| `tabs` | Tabs by name: `{ "title", "entry", "mobile"? }`. `"mobile": true` on a panel or a tab says that page works on a phone. See [On a phone](#on-a-phone). |
-| `pageStrip` | `true` opens the tabs as pages in one tab of the plugin's own. See [Tabs](#tabs). |
+| `tabs` | Pages that open as panels, by name: `{ "title", "entry", "mobile"? }`. `"mobile": true` on either says that page works on a phone. See [On a phone](#on-a-phone). |
+| `pageStrip` | `true` opens the tabs as pages in one panel of the plugin's own. See [Tabs](#tabs). |
 | `background` | Code that runs whenever the plugin is on: a `.js` or `.mjs` module. See [Background](#background). |
 | `commands` | Entries in the command palette: `{ "id", "title", "tab"? }`. |
 | `settings` | A settings page Floti draws: see [Settings](#settings). |
@@ -193,9 +193,9 @@ The icons are Floti's: `refresh`, `plus`, `search`, `list`, `settings`,
 
 ### Tabs
 
-A tab is a page in one of Floti's panes. It splits, drags and maximises like
-Floti's own tabs, keeps its state while it does, and is reopened when Floti
-starts again.
+A tab is a page of the plugin's that opens as a panel, beside the session on
+show. It moves, floats and fills the window like Floti's own panels, keeps its
+state while it does, and is reopened when Floti starts again.
 
 A plugin opens its tabs itself:
 
@@ -204,28 +204,28 @@ await floti.tabs.open('run', { id: 42 }, { title: 'Run 42' })
 ```
 
 The parameters are part of the tab's identity: the same tab with the same
-parameters is brought forward, and other parameters open another tab. They are
+parameters is brought forward, and other parameters open another panel. They are
 up to 16 keys of strings, numbers and booleans (a string up to 512 characters),
-and the page reads them from `floti.context.params`. `title` names the tab until its page names it:
+and the page reads them from `floti.context.params`. `title` names the panel until its page names it:
 
 ```js
 floti.surface.setTitle('Run 42 - passed') // null puts back the manifest's title
 ```
 
 A plugin that opens many tabs - a list, then an item, then another - can keep
-them out of the pane's strip with `"pageStrip": true`. Its tabs then open as
-pages in one tab of its own, named for the plugin, with a strip of pages inside
-it, the way Floti's Browser tab holds its pages. `floti.tabs.open` opens a page
+them in one place with `"pageStrip": true`. Its tabs then open as
+pages in one panel of its own, named by the page in front, with a strip of the
+pages inside it. `floti.tabs.open` opens a page
 there, or brings forward the page with the same parameters; `setTitle` names
 the page in that strip. Pages switch, close (Ctrl+W, or Cmd+W on macOS) and
-reorder (drag, or Ctrl+Shift+Left and Right, Cmd+Shift on macOS) as the
-Browser tab's do, and closing the last one closes the tab. Without it, each
-tab is a tab of its own in the pane.
+reorder (drag, or Ctrl+Shift+Left and Right, Cmd+Shift on macOS), and closing
+the last one closes the panel. Without it, each tab is a panel of its own.
 
 A list that opens an item on a click can open it as a preview, the way a click
 on a file in Floti does: the next tab opened as a preview takes its place, so
-clicking down a list does not leave a tab per item. It is drawn in italic, and
-stays once the user double-clicks it:
+clicking down a list does not leave a panel per item. It stays once the user
+presses **Keep** in its header, or double-clicks its page in a `pageStrip`, or
+when it is opened to stay:
 
 ```js
 row.onclick = () => floti.tabs.open('run', { id }, { preview: true })
@@ -240,7 +240,7 @@ input.oninput = () => floti.surface.keep()
 ```
 
 With `pageStrip`, the preview is one of the plugin's pages and replaces only
-another of its pages. Without it, a tab shares the pane's one preview with
+another of its pages. Without it, a tab shares the session's one preview with
 Floti's files.
 
 ### On a phone
@@ -301,8 +301,8 @@ stylesheet, and `env()` stands in on a page without it.
 
 What differs there:
 
-- **A tab is a page pushed over the last one.** There are no panes, splits or
-  previews: `floti.tabs.open` shows the page, and Back returns.
+- **A tab is a page pushed over the last one.** Nothing stands side by side and
+  there are no previews: `floti.tabs.open` shows the page, and Back returns.
 - **Nothing hovers.** A control shown on hover is invisible and can still be
   tapped, so show it always, or leave it out. Put hover styles under
   `@media (hover: hover)`, and never say something only in a tooltip.
@@ -452,7 +452,7 @@ script use the global `floti` as it is: a top-level `const floti` or
 A page's calls - `fetch`, `exec`, settings, secrets, sessions and tools - run
 on the computer the plugin is on. What concerns only the page on screen stays
 where it is drawn: its surface, the theme, writing to the clipboard and
-opening a link in the Browser tab. A background module has `floti`
+opening a link as a web page. A background module has `floti`
 too, less what needs a window: see [Background](#background).
 
 | member | what it does |
@@ -464,9 +464,9 @@ too, less what needs a window: see [Background](#background).
 | `onHostComputer` | Whether this page is drawn on the computer the plugin runs on. See [Where a page runs](#where-a-page-runs). |
 | `fetch(input, init?)` | `fetch`, sent by Floti. See [Network](#network). |
 | `exec(name, args?, options?)` | Runs a program from `exec`. See [Programs](#programs). |
-| `open(url)` | Opens an `https` address in Floti's Browser tab, from a click. See [Opening a link](#opening-a-link). |
+| `open(url)` | Opens an `https` address as a web page in Floti, from a click. See [Opening a link](#opening-a-link). |
 | `tabs.open(tab, params?, options?)` | Opens one of the plugin's tabs. `options`: `title`, and `preview` to open it as the preview the next one replaces. |
-| `surface.setTitle(title)` | Names a tab in the strip; null puts back the manifest's. No effect outside a tab. |
+| `surface.setTitle(title)` | Names the tab's panel, or its page in the strip; null puts back the manifest's. No effect outside a tab. |
 | `surface.keep()` | Keeps a tab opened as a preview. No effect on a tab that stays, or outside a tab. |
 | `status.set(item)` | The status bar item, or null. |
 | `badge.set(count)` | The rail badge, or null. |
@@ -771,7 +771,7 @@ floti.tools.handle('create_item', async (args, { session, signal }) => {
   is a failed call, and the error's message is what the session reads.
 - The second argument says who is calling: `session.id` (the same for every
   call one session makes, and meaningless outside Floti), `session.name` (as
-  its tab shows it) and `session.cwd` (its working directory). The session's
+  its panel shows it) and `session.cwd` (its working directory). The session's
   conversation is never shared with a plugin.
 - `signal` aborts when nobody is waiting any more: the user interrupted the
   session, it ended, or the plugin was turned off or reloaded. Hand it to
@@ -806,12 +806,12 @@ button.addEventListener('click', async () => {
   from the handler. Anything else rejects with `not-allowed`, and the
   background cannot ask at all.
 - Floti shows the folder, the message and the command it will run, and the user
-  starts it or cancels. It resolves `started` once the session's tab is open,
+  starts it or cancels. It resolves `started` once the session's panel is open,
   and `cancelled` when the user said no, or the page went away first. One
   request at a time: a second while the first is on screen rejects with `busy`.
 - `cwd` is an absolute path to a folder that exists. `prompt` is one line of
   up to 2000 characters, with no `"` (a Windows command line cannot carry one
-  intact) and not starting with `-` (`claude` would read it as a flag). `name` names the tab and the
+  intact) and not starting with `-` (`claude` would read it as a flag). `name` names the
   session, up to 60 characters; the folder's name when absent.
 - The message is the session's first, said once, as if typed when it opened.
   After that the session is the user's: a plugin cannot type into it, read it,
@@ -836,14 +836,14 @@ Each session is:
 | field | |
 | --- | --- |
 | `id` | The id a tool call from this session carries as `session.id`, so a plugin that offers tools can tell which session is working on what. It means nothing outside Floti and does not survive a restart. |
-| `name` | What its tab is called now. |
+| `name` | What its panel is called now. |
 | `cwd` | The folder it is working in. |
 | `state` | `running` or `ended`. |
 | `activity` | What Claude Code says it is doing: `busy`, `idle` (finished, waiting for the user's next message), `waiting` (for the user to answer something) or `shell`. Null when it has ended, or when Floti cannot tell. |
 | `activitySince` | Epoch ms that activity has held since, or null. For an idle session, when it last finished working. |
 | `startedAt`, `endedAt` | Epoch ms; `endedAt` is null while it runs. |
 
-- The list is oldest first. An ended session stays in it after its tab
+- The list is oldest first. An ended session stays in it after its panel
   closes, for the rest of the run; Floti keeps the last 100 that ended.
 - The `sessions` event carries the whole list again whenever any of it
   changes.
@@ -853,7 +853,7 @@ Each session is:
 
 ## Opening a link
 
-`floti.open(url)` opens a page in Floti's Browser tab, beside the user's own:
+`floti.open(url)` opens a web page in a panel of Floti's:
 
 ```js
 link.addEventListener('click', (event) => {
@@ -869,9 +869,8 @@ link.addEventListener('click', (event) => {
 - One link a second: a second call sooner, a double click's, rejects with
   `busy`.
 - It resolves once Floti has the address, not once the page has loaded. The
-  page goes where any address typed in the Browser tab may go: when the user
-  has kept the Browser tab to this computer, it says so on the new tab instead
-  of loading.
+  page goes where any address typed in a web page's panel may go: when the user
+  has kept the browser to this computer, the panel says so instead of loading.
 - The page is the user's, signed in wherever they are signed in. The plugin
   cannot read it, drive it or close it, and nothing it does there reaches the
   plugin. No manifest field is needed.
@@ -1122,7 +1121,7 @@ as Option+E for an accent, is the page's too.
   off its own origin.
 - **Open windows or dialogs.** No popups, no `alert`, `confirm` or `prompt`,
   no downloads. Writing text to the clipboard is the one browser permission a
-  page has. A link goes to Floti's Browser tab through `floti.open`, from a
+  page has. A link opens as a web page in Floti through `floti.open`, from a
   click.
 - **Post notifications**, or reach into an agent session: a session can
   call a plugin's tools, but a plugin cannot send a running session anything
