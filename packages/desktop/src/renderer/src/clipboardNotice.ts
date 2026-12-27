@@ -28,9 +28,9 @@ export function showClipboardNotice(container: HTMLElement, text: string): void 
     notice.dataset.clipboardNotice = ''
     notice.setAttribute('role', 'status')
     notice.className =
-      'pointer-events-none absolute right-2 top-2 z-20 max-w-[calc(100%-16px)] overflow-hidden rounded-raised bg-surface'
+      'pointer-events-none absolute right-2 top-2 z-20 max-w-[calc(100%-16px)] overflow-hidden popup'
     const body = document.createElement('div')
-    body.className = 'rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger'
+    body.className = 'bg-notice-danger px-3 py-2 text-meta text-danger'
     notice.appendChild(body)
     container.appendChild(notice)
   }

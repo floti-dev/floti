@@ -226,7 +226,7 @@ export function ProfileList({
                     onClick={() => onLaunch(profile)}
                     onKeyDown={(event) => moveWithKeyboard(event, pinnedIndex)}
                     disabled={launching}
-                    title={`${profile.name} — ${profile.root}`}
+                    title={`${profile.name}, ${profile.root}`}
                     className={cn(
                       'flex min-w-0 flex-1 items-center gap-3 rounded-field px-2.5 py-[calc(var(--floti-row-y)+2px)] text-left',
                       // The words end where the row's actions are drawn over it.

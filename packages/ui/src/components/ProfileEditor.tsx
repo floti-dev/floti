@@ -378,7 +378,7 @@ export function ProfileEditor({
         {problems.length > 0 && (
           <ul
             role="alert"
-            className="mb-4 rounded-field bg-danger/11 px-3 py-2 text-secondary text-danger"
+            className="mb-4 rounded-field bg-notice-danger px-3 py-2 text-secondary text-danger"
           >
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>

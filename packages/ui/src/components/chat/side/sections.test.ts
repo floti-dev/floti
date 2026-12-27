@@ -34,7 +34,7 @@ it('counts each in the one line, and claims no number of files it does not know'
   expect(itemWords('files', holds({ files: [file], allFiles: false }))).toBe('Changed files')
   expect(itemWords('pages', holds({ artifacts: [artifact], pages: [page, page] }))).toBe('1 artifact, 2 pages')
   expect(itemWords('runs', holds({ runs: [run({ port: { session: 1, port: 3000 } })] }))).toBe('Dev server')
-  expect(itemWords('runs', holds({ runs: [run(), run({ state: 'failed' })] }))).toBe('1 running')
+  expect(itemWords('runs', holds({ runs: [run(), run({ state: 'failed' })] }))).toBe('1 running, 1 failed')
   expect(itemWords('runs', holds({ runs: [run({ state: 'failed' })] }))).toBe('1 failed')
   expect(itemWords('children', holds({ children: [child(1), child(2)] }))).toBe('2 child sessions')
 })

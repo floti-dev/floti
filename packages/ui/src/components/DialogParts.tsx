@@ -59,7 +59,7 @@ export function DialogProblem({ children }: { children: ReactNode }): JSX.Elemen
     <p
       role="alert"
       data-dialog-problem
-      className="mt-3 flex items-start gap-2 rounded-field bg-danger/11 px-3 py-2 text-meta leading-[1.5] text-danger"
+      className="mt-3 flex items-start gap-2 rounded-field bg-notice-danger px-3 py-2 text-meta leading-[1.5] text-danger"
     >
       <WarnIcon width={12} height={12} className="mt-[3px] shrink-0" />
       <span className="min-w-0 flex-1">{children}</span>

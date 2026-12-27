@@ -104,7 +104,9 @@ export function itemWords(kind: SideKind, holds: SideHolds): string {
     case 'runs': {
       const running = runs.filter(isRunning).length
       if (running === 0) return `${String(runs.length)} ${runs.some(({ state }) => state === 'failed') ? 'failed' : 'ended'}`
-      return runs.length === 1 && runs[0]?.port != null ? 'Dev server' : `${String(running)} running`
+      if (runs.length === 1 && runs[0]?.port != null) return 'Dev server'
+      const failed = runs.filter(({ state }) => state === 'failed').length
+      return [`${String(running)} running`, failed > 0 && `${String(failed)} failed`].filter(Boolean).join(', ')
     }
     case 'children':
       return counted(children.length, 'child session')

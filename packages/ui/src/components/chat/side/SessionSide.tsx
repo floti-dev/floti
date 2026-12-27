@@ -345,7 +345,7 @@ export function SideLine({ sections, holds, acts }: SideLineProps): JSX.Element 
               type="button"
               aria-expanded={kind === open}
               aria-controls={kind === open ? body : undefined}
-              aria-label={[kind === 'todos' && 'To-do', words, state !== null && STATE_WORDS[state]].filter(Boolean).join(', ')}
+              aria-label={[kind === 'todos' && 'To-do', words, state !== null && !words.includes(STATE_WORDS[state]) && STATE_WORDS[state]].filter(Boolean).join(', ')}
               onClick={() => setChosen(kind === open ? null : kind)}
               className={cn(
                 'flex h-7 items-center gap-1.5 rounded-small px-2 text-secondary whitespace-nowrap text-fg-muted transition-colors hover:text-fg aria-expanded:bg-fill aria-expanded:text-fg',

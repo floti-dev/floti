@@ -466,7 +466,7 @@ function Turn({
       data-transcript-message={mine ? 'user' : 'assistant'}
       data-current-match={current ? '' : undefined}
       className={cn(
-        'rounded-[15px]',
+        'rounded-sheet',
         mine && 'bg-fill-faint px-3.5 py-2.5',
         // The line it stands at reads as one thing: the fill needs room round it.
         !mine && current && words.length === 0 && 'px-3.5 py-2.5',
@@ -484,7 +484,7 @@ function Turn({
               part.hit ? (
                 <mark
                   key={index}
-                  className={cn('rounded-[2px] bg-transparent font-medium text-accent-text', current && 'bg-chosen')}
+                  className={cn('rounded-mark bg-transparent font-medium text-accent-text', current && 'bg-chosen')}
                 >
                   {part.text}
                 </mark>
