@@ -134,10 +134,10 @@ describe('what a page’s header says', () => {
   it('names it, and says where it is and that something in it is not saved', () => {
     const said = (ref: Parameters<typeof pageHead>[0]) => {
       const head = pageHead(ref, facts)
-      return head && [head.name, ...head.facts]
+      return [head.name, ...head.facts]
     }
     expect(said({ kind: 'project', path: '/work', host: 'h' })).toEqual(['floti', 'build-box', '/work'])
-    expect(said({ kind: 'project', path: '/gone' })).toBeNull()
+    expect(said({ kind: 'project', path: '/gone' })).toEqual(['gone', '/gone'])
     expect(said({ kind: 'artifacts' })).toEqual(['Artifacts'])
     expect(said({ kind: 'agent', name: 'reviewer' })).toEqual(['reviewer', 'Role', 'Not saved'])
   })

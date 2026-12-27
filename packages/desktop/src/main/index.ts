@@ -710,7 +710,8 @@ function startApp(options: AppOptions = {}): void {
   const panelKeys = createPanelKeys({
     panelKey: () => panelKeyIn(services.settings.panelKey, process.platform === 'darwin'),
     window: () => (win === null || win.isDestroyed() ? null : win.webContents),
-    tell: (state) => emit(win, 'panelKeys:state', state)
+    tell: (state) => emit(win, 'panelKeys:state', state),
+    log: (line) => console.log(line)
   })
 
   /** Whether somebody is at this window, which it tells every host it reaches. */
@@ -737,7 +738,7 @@ function startApp(options: AppOptions = {}): void {
     onViewRaised: (window) => menuLayer.raise(window),
     onPagePress: (id) => {
       menuLayer.pagePressed()
-      panelKeys.leave()
+      panelKeys.leave('a web page was pressed')
       emit(win, 'browser:pressed', { id })
     },
     onPageInput: (type) => lastUse.input(type),
@@ -896,7 +897,7 @@ function startApp(options: AppOptions = {}): void {
     shellWindow.webContents.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type === 'mouseDown') panelKeys.pressed()
     })
-    shellWindow.on('blur', () => panelKeys.leave())
+    shellWindow.on('blur', () => panelKeys.leave('the window lost the keyboard'))
 
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)

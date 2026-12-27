@@ -144,7 +144,6 @@ import {
   hasPrimaryModifier,
   hostOs,
   isMac,
-  overlayMounted,
   overlayOpen,
   PlusIcon,
   ProfileEditor,
@@ -214,7 +213,7 @@ import { agentOutcomeIn, agentRefOn } from "./agents/agentOutcome";
 import { useAgentList } from "./agents/useAgentList";
 import { useNeedsYou, type HostAttention } from "./needsYou";
 import { hostNoticesSource } from "./noticesSource";
-import { useStackWidth } from "./attentionReach";
+import { useStackFloats, useStackWidth } from "./attentionReach";
 import {
   awayRows,
   limitNoticesByParent,
@@ -3992,7 +3991,7 @@ export function App(): JSX.Element {
   /**
    * The needs-you toasts and While you were away, in one stack at the window's
    * left edge over the rail and the sidebar, where no browser view reaches. With
-   * the sidebar hidden the stack is over the panels, so it stands the page down.
+   * the sidebar hidden the stack is over the panels, so the pages under it stand down.
    * It is not drawn while a question is up: that is what the person is looking
    * at, and a notice about another child waits behind it.
    */
@@ -4021,13 +4020,12 @@ export function App(): JSX.Element {
       agentToast !== null ||
       historyOffer !== null) &&
     confirmAsk === null;
-  useEffect(
-    () => (attentionShowing && !sidebarShown ? overlayMounted() : undefined),
-    [attentionShowing, sidebarShown],
-  );
+  const attentionRef = useRef<HTMLDivElement>(null);
+  useStackFloats(attentionRef, attentionShowing);
   const stackMaxWidth = useStackWidth(sidebarShown, attentionShowing);
   const attentionStack = attentionShowing ? (
     <div
+      ref={attentionRef}
       data-attention-stack
       className="pointer-events-none fixed bottom-8 left-2 z-40 flex flex-col gap-2"
       style={{ maxWidth: stackMaxWidth }}

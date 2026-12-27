@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, type RefObject } from 'react'
+import { floatAt } from '@floti/ui'
 
 /**
  * How wide the attention stack (needs-you toasts and While you were away) may
@@ -8,7 +9,7 @@ import { useEffect, useState } from 'react'
  * than the rail and the sidebar would be cut off by the page, and it is made no
  * wider than the room to the left of the panes, less its inset and the gutter.
  * With nothing known of the panes, or the sidebar hidden (the stack is then
- * over the panes and stands the page down), only the window's width limits it.
+ * over the panes, and `useStackFloats` stands the pages under it down), only the window's width limits it.
  */
 export const STACK_INSET_PX = 8
 const STACK_CLEAR_PX = 4
@@ -50,4 +51,26 @@ export function useStackWidth(sidebarShown: boolean, active: boolean): number {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidebarShown, active])
   return width
+}
+
+/**
+ * Says where the stack is drawn while it is, so the web pages under it stand
+ * down. It is no overlay: it can stand for hours, and the keys and the pages
+ * beside it go on.
+ */
+export function useStackFloats(stack: RefObject<HTMLElement | null>, active: boolean): void {
+  useLayoutEffect(() => {
+    const element = stack.current
+    if (!active || element === null) return undefined
+    const floating = floatAt(element.getBoundingClientRect())
+    const update = (): void => floating.move(element.getBoundingClientRect())
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(element)
+    window.addEventListener('resize', update)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', update)
+      floating.remove()
+    }
+  }, [stack, active])
 }

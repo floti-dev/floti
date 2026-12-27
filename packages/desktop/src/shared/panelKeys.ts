@@ -20,6 +20,12 @@ export interface PanelKeysState {
   command: PanelCommand | null
 }
 
+/** The window to main: whether there is a panel for the keys to act on, and what keeps them from one while there is not. */
+export interface PanelKeysUsable {
+  isUsable: boolean
+  why?: 'page' | 'overlay' | 'no-panel'
+}
+
 const ARROWS: Readonly<Record<string, PaneEdge>> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',

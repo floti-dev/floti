@@ -93,7 +93,7 @@ import type {
   WalkthroughStep,
   WslDistroList
 } from '@floti/core/types'
-import type { PanelKeysState } from './panelKeys'
+import type { PanelKeysState, PanelKeysUsable } from './panelKeys'
 import type { PanelWindowMoved, PanelWindowPlace } from './panelWindows'
 
 export type { LocalHostRestartOffer }
@@ -2313,7 +2313,7 @@ export interface IpcSends {
   /** A new key for the panels is no longer asked for. */
   'panelKeys:leave': void
   /** Whether there is a panel for the panels' keys to act on: while there is none, they go to whatever has the keyboard. */
-  'panelKeys:usable': boolean
+  'panelKeys:usable': PanelKeysUsable
   /** The panel is drawn in its window, which can come on screen. */
   'panelWindow:show': { name: string }
   /** The panel is out of its window, which can go. */
