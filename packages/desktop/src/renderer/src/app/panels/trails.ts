@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
 import {
-  frontPluginPage,
   goBack,
   goForward,
-  hasTrail,
+  isRead,
   nextOnTrail,
   paneId,
-  pluginPageId,
   refreshPanels,
   TRAIL_ADDRESS_MAX,
   type Arrangement,
@@ -34,6 +32,8 @@ export type TrailAt = Pick<DrawnAt, 'arrangement' | 'commit' | 'isOut'>
 export interface Trails {
   /** What a panel's Back and Forward do, each absent where there is nowhere to go. Undefined for a panel that has none. */
   of: (ref: PanelRef, at: TrailAt) => PanelTrail | undefined
+  /** This comes in front of the other tabs of its panel, as it was left. */
+  tabComes: (ref: PanelRef) => void
 }
 
 /** Runs what it is given, and nothing while that is still running. */
@@ -49,11 +49,7 @@ function oneAtATime(): (run: () => Promise<void>) => void {
 }
 
 /** What it is scrolled by, once it is drawn again (`PanelScroll`). */
-function scrollKeys(ref: PanelRef): string[] {
-  const page = ref.kind === 'plugin-pages' ? frontPluginPage(ref) : null
-  if (ref.kind === 'plugin-pages') return page === null ? [] : [pluginPageId(ref.plugin, page)]
-  return ref.kind === 'plugin' ? [pluginTabKey(ref)] : [paneId(ref)]
-}
+const scrollKeys = (ref: PanelRef): string[] => (ref.kind === 'plugin' ? [pluginTabKey(ref)] : [paneId(ref)])
 
 /**
  * Back and forward in a panel. A web page's own addresses come first, and past
@@ -63,6 +59,11 @@ export function useTrails({ browsers, scroll, onBack, keyboardToPanel }: TrailsD
   /** A web page being opened again: a second press meanwhile would open another. */
   const [openAgain] = useState(oneAtATime)
 
+  const comes = (ref: PanelRef): void => {
+    scroll.await(scrollKeys(ref))
+    onBack(ref)
+  }
+
   const wayOf = (ref: PanelRef, { arrangement, commit, isOut }: TrailAt, way: TrailWay): (() => void) | undefined => {
     const id = paneId(ref)
     const page = ref.kind === 'browser' && ref.page !== undefined ? browsers.views.get(ref.page) : undefined
@@ -71,8 +72,7 @@ export function useTrails({ browsers, scroll, onBack, keyboardToPanel }: TrailsD
     if (next === null) return undefined
     const step = way === 'back' ? goBack : goForward
     const go = (as?: PanelRef): void => {
-      scroll.await(scrollKeys(next))
-      onBack(next)
+      comes(next)
       commit((current) => step(current, id, as))
       if (!isOut) keyboardToPanel()
     }
@@ -90,7 +90,8 @@ export function useTrails({ browsers, scroll, onBack, keyboardToPanel }: TrailsD
   }
 
   return {
-    of: (ref, at) => (hasTrail(ref) ? { onBack: wayOf(ref, at, 'back'), onForward: wayOf(ref, at, 'forward') } : undefined)
+    tabComes: comes,
+    of: (ref, at) => (isRead(ref) ? { onBack: wayOf(ref, at, 'back'), onForward: wayOf(ref, at, 'forward') } : undefined)
   }
 }
 

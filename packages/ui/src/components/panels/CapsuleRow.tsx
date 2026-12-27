@@ -30,7 +30,7 @@ interface QuietRowProps {
 /** One with no state: a web page or a panel. */
 export function QuietRow({ name, icon, what, said, isPublic = false, open = false, onOpen }: QuietRowProps): JSX.Element {
   return (
-    <button type="button" aria-label={[name, ...said, open && 'open'].filter(Boolean).join(', ')} title={what} onClick={onOpen} className={cn(ROW, rowFill())}>
+    <button type="button" aria-label={[name, ...said, open && 'open'].filter(Boolean).join(', ')} title={what} data-opens-panel="" onClick={onOpen} className={cn(ROW, rowFill())}>
       <span className="grid size-4 shrink-0 place-items-center text-fg-muted">
         <PanelIconView icon={icon} />
       </span>

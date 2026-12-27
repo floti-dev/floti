@@ -4,6 +4,7 @@ import {
   closePanel,
   EMPTY_ARRANGEMENT,
   floatPanel,
+  keepPanel,
   focusedPanel,
   hasPanel,
   marksOf,
@@ -36,6 +37,7 @@ import {
   openFromPage,
   openHere,
   openPage,
+  panelIsOut,
   panelsOut,
   sessionsReplaced,
   settledWindow,
@@ -295,6 +297,20 @@ describe('a panel in a window of its own', () => {
     expect(openHere(fileOut, A, HERE)).toBe(fileOut)
     expect(openFor(fileOut, A, [sessionRef(1)])).toBe(fileOut)
     expect(showChild(bothOut, sessionRef(1), sessionRef(2))).toBe(bothOut)
+  })
+
+  it('takes what is opened in it as a tab, and shows the one asked for there', () => {
+    const kept = changeAt(fileOut, 'session:1', (now) => keepPanel(now, paneId(A)))
+    const strip = { ...HERE, strip: true }
+    const page = (tab: string): PanelRef => ({ kind: 'plugin', plugin: 'notes', tab, params: {}, title: null })
+    const own = openHere(kept, page('one'), { ...strip, keep: true })
+    const away = changeAt(own, own.shown!, (now) => floatPanel(now, paneId(page('one'))))
+    const both = openHere(away, page('two'), strip)
+    expect(panelsOut(both).map(({ id }) => id)).toContain(paneId(page('two')))
+    expect(panelsOut(openHere(both, page('one'), strip)).map(({ id }) => id)).toContain(paneId(page('one')))
+    // Held where it is, and not brought in front of what somebody reads there.
+    expect(openHere(both, page('one'), { ...strip, focus: false })).toBe(both)
+    expect(panelIsOut(both, paneId(page('one')))).toBe(true)
   })
 
   it('has a child, and what is opened from it, in its arrangement here', () => {

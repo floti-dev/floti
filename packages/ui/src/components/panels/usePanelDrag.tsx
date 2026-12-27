@@ -32,10 +32,11 @@ export function usePanelDrag(
   onDragging: (dragging: boolean) => void,
   /** It was let go outside the window, at this place on the screens. */
   onOut?: (at: ScreenPoint) => void
-): { drag: PanelDragProps; ghost: JSX.Element | null } {
+): { drag: PanelDragProps; ghost: JSX.Element | null; isDragged: boolean } {
   // Drawn from the press on: the browser takes its picture as the drag starts.
   const view = useOwnWindow()
   const [held, setHeld] = useState(false)
+  const [isDragged, setIsDragged] = useState(false)
   const [node, setNode] = useState<HTMLElement | null>(null)
   return {
     drag: {
@@ -47,13 +48,16 @@ export function usePanelDrag(
         event.dataTransfer.effectAllowed = 'move'
         if (node !== null) event.dataTransfer.setDragImage(node, 12, 12)
         onDragging(true)
+        setIsDragged(true)
         whenDragEnds(view, (out) => {
           setHeld(false)
+          setIsDragged(false)
           onDragging(false)
           if (out !== null) onOut?.(out)
         })
       }
     },
+    isDragged,
     ghost: held ? createPortal(<PanelGhost subject={subject} nodeRef={setNode} />, view.document.body) : null
   }
 }

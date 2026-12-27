@@ -128,22 +128,6 @@ it('has its own actions in its menu too, for the narrowest panel, and opens what
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('opens the pages it has from its name, by keyboard, the one on show ticked', async () => {
-  const onSelect = vi.fn()
-  const entries = [
-    { kind: 'item', id: 'list', label: 'Issues', checked: false },
-    { kind: 'item', id: 'one', label: 'Issue 7', checked: true }
-  ] as const
-  show({ subject: { ...child, name: 'Issue 7' }, pages: { label: 'Tracker pages', entries, onSelect } })
-  screen.getByRole('button', { name: 'Issue 7' }).focus()
-  await userEvent.keyboard('{Enter}')
-  screen.getByRole('menu', { name: 'Tracker pages' })
-  expect(screen.getByRole('menuitemcheckbox', { name: 'Issue 7' }).getAttribute('aria-checked')).toBe('true')
-  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Issues' }))
-  expect(onSelect).toHaveBeenCalledWith('list')
-  expect(screen.queryByRole('menu')).toBeNull()
-})
-
 it('marks the panel with the keyboard, unless it is the only one', () => {
   const mark = '[data-panel-mark]'
   expect(show().container.querySelector(mark)).toBeNull()

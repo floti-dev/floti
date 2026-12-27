@@ -33,7 +33,6 @@ import {
   standingPanels,
   tabsOf,
   TABS_MAX,
-  tabToward,
   sessionInFocus,
   settleListed,
   withOwnPanel,
@@ -502,6 +501,17 @@ describe('tabs', () => {
     expect(row(terminal, TERMINAL)).toBe('*terminal')
   })
 
+  it("never cover a folder's tree, and are none when a panel was asked for", () => {
+    const tree: PanelRef = { kind: 'files', root: 'C:\\my work' }
+    const beside = openPanel(kept(A), tree, { maker: CHAT, keep: true })
+    expect(ids(beside)).toHaveLength(3)
+    expect([row(beside, A), row(openPanel(beside, B, { maker: CHAT }), A)]).toEqual(['*a', 'a *b'])
+    const covered = joinPanel(openPanel(beside, B, quiet()), paneId(tree), paneId(A))
+    const next = openPanel(covered, C, { maker: CHAT })
+    expect([row(next, A), row(next, C), marksOf(next, paneId(B)).spot]).toEqual(['a b *files', '*c', false])
+    expect(row(openPanel(three, D, { maker: CHAT, keep: true, apart: true }), D)).toBe('*d')
+  })
+
   it('open in the panel that was asked for, unless that runs something', () => {
     const terminal = openPanel(three, TERMINAL, quiet())
     expect(row(openPanel(terminal, D, { ...quiet(), into: paneId(A) }), A)).toBe('a b c *d')
@@ -516,10 +526,6 @@ describe('tabs', () => {
     expect(row(closePanel(closed, paneId(C)), A)).toBe('*a')
     expect(row(closePanel(closed, paneId(A)), C)).toBe('*c')
     expect(ids([A, C].map(paneId).reduce(closePanel, closed))).toEqual([paneId(CHAT)])
-  })
-
-  it('go round with a step, and nowhere from a panel by itself', () => {
-    expect([tabToward(three, paneId(C), 1), tabToward(three, paneId(C), -1), tabToward(three, paneId(CHAT), 1)]).toEqual([paneId(A), paneId(B), null])
   })
 
   it('come with their panel when it is moved, floated or set aside, and back', () => {

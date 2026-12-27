@@ -11,19 +11,23 @@ export interface PanelKeyListProps {
   panel: string
   /** It is in a window of its own, where there is no other to go to or to put it beside. */
   inWindow?: boolean | undefined
+  /** It has several tabs, which Ctrl+Tab goes through. */
+  tabs?: boolean | undefined
   listRef?: Ref<HTMLDivElement> | undefined
   className?: string | undefined
 }
 
 /** The keys that follow the panels' key. Only read: the keyboard stays where it is. */
-export function PanelKeyList({ panelKey, panel, inWindow = false, listRef, className }: PanelKeyListProps): JSX.Element {
+export function PanelKeyList({ panelKey, panel, inWindow = false, tabs = false, listRef, className }: PanelKeyListProps): JSX.Element {
   const mac = isMac()
   const label = panelKeyLabel(panelKey, mac)
+  const tabKeys = tabs ? ([['Next tab', mac ? '⌃ + Tab' : 'Ctrl + Tab'], ['Close tab', mac ? '⌘ + W' : 'Ctrl + W']] as const) : []
   const rows: readonly (readonly [string, string])[] = inWindow
     ? [
         ['Return', 'F'],
         ['Zoom window', 'Z'],
         ['Go to Floti', '← ↑ ↓ →'],
+        ...tabKeys,
         ['Send to program', label],
         ['Cancel', 'Esc']
       ]
@@ -35,6 +39,7 @@ export function PanelKeyList({ panelKey, panel, inWindow = false, listRef, class
     ['Zoom panel', 'Z'],
     ['Float panel', 'F'],
     ['Close panel', 'X'],
+    ...tabKeys,
     ['Send to program', label],
     ['Cancel', 'Esc']
   ]

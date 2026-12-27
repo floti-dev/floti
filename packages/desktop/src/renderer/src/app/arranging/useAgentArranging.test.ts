@@ -305,7 +305,7 @@ it('undoes a rename whose list is drawn after the host answered', async () => {
 it('keeps what the user did while the call ran, and what they did after it', async () => {
   const app = await start()
   const b = paneId(file('/work/b.ts'))
-  act(() => app.result.current.arrangements.commit((now) => openPanel(now, file('/work/b.ts'), { focus: false, keep: true })))
+  act(() => app.result.current.arrangements.commit((now) => openPanel(now, file('/work/b.ts'), { focus: false, keep: true, apart: true })))
   floatQuietly.mockImplementationOnce(async (_ids, commit) => {
     app.result.current.arrangements.commit((now) => closePanel(now, b))
     commit()

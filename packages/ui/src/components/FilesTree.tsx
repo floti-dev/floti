@@ -232,6 +232,7 @@ function Row({
         title={hint}
         {...(walkable ? { 'aria-expanded': open } : {})}
         aria-current={selected ? 'true' : undefined}
+        data-opens-panel={entry.directory ? undefined : ''}
         onClick={() => activate(false)}
         onDoubleClick={() => {
           if (!entry.directory) activate(true)

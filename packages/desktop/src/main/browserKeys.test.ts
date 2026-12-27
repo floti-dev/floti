@@ -25,6 +25,8 @@ describe('browserKeyCommand on Windows and Linux', () => {
     [press('w', { control: true }), 'close-page'],
     [press('F4', { control: true }), 'close-page'],
     [press('T', { control: true, shift: true }), 'reopen-page'],
+    [press('Tab', { control: true }), 'next-tab'],
+    [press('Tab', { control: true, shift: true }), 'previous-tab'],
     [press('f', { control: true }), 'find'],
     [press('l', { control: true }), 'address'],
     [press('r', { control: true }), 'reload'],

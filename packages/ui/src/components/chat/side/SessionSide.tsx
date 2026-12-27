@@ -229,6 +229,7 @@ function FileRows({ files }: { files: SideHolds['files'] }): JSX.Element {
                   type="button"
                   title={path}
                   aria-label={[path, open && 'open', `${String(added)} added, ${String(removed)} removed`].filter(Boolean).join(', ')}
+                  data-opens-panel=""
                   onClick={() => actions.onOpenFile(path, null)}
                   className={cn(ROW, rowFill())}
                 >

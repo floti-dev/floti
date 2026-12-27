@@ -16,7 +16,7 @@ it('maps each panel where it stands, without the one in a window of its own', ()
   const file: PanelRef = { kind: 'file', root: '/work', path: '/work/a.ts' }
   const page: PanelRef = { kind: 'browser', page: 1 }
   const maker = sessionRef(1)
-  const three = openPanel(openPanel(arrangementOf(maker), file, { maker, keep: true }), page, { maker, keep: true })
+  const three = openPanel(openPanel(arrangementOf(maker), file, { maker, keep: true }), page, { maker, keep: true, apart: true })
   const map = layoutMap(zoomPanel(floatPanel(three, paneId(page)), paneId(file)))
   expect(map.map(({ zoomed }) => zoomed)).toEqual([false, true])
   expect(map[1]!.at).toEqual({ x: 0.5, y: 0, width: 0.5, height: 1 })

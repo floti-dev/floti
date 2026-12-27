@@ -345,6 +345,7 @@ function ArtifactLine({ id, version }: { id: string; version: number }): JSX.Ele
       type="button"
       disabled={deleted}
       aria-label={`${title}, version ${String(version)}`}
+      data-opens-panel=""
       onClick={() => actions.onOpenArtifact({ id, version })}
       className="-mx-1.5 flex h-9 w-[calc(100%+12px)] min-w-0 items-center gap-2.5 rounded-raised px-1.5 text-left transition-colors enabled:hover:bg-fill-faint enabled:active:bg-fill disabled:text-off"
     >

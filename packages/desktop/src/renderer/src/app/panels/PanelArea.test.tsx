@@ -2,7 +2,7 @@ import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@t
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, drawnPanels, focusedPanel, focusPanel, openPanel, paneId, sessionRef, setAside, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOf, drawnPanels, focusedPanel, focusPanel, openPanel, paneId, sessionRef, setAside, tabsOf, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
 import { PANEL_MIME } from '@floti/ui'
 import { createPanelBodies, PanelBody } from './panelBody'
 import { PanelArea, type PanelAreaProps, type PanelView } from './PanelArea'
@@ -170,4 +170,55 @@ it('takes a session from the sidebar beside a panel, and shows no place for one 
   show(beside)
   drag(targetOf('session'), 'dragEnter', 'dragOver')
   expect(within(targetOf('session')).getByRole('status').textContent).toBe('')
+})
+
+it('makes a tab of a panel let go on another’s header, and a panel of a tab let go beside one', () => {
+  const NOTE: PanelRef = { kind: 'file', root: '/work', path: '/work/b.ts' }
+  const start = openPanel(openPanel(beside, FILE, { keep: true }), NOTE, { maker: sessionRef(1), keep: true, apart: true })
+  const latest = { now: start }
+  const name = (ref: PanelRef): string => (ref.kind === 'file' ? ref.path.slice(-4) : ref.kind)
+  const subject = (ref: PanelRef) => ({ name: name(ref), icon: { kind: 'file' as const }, owner: null, facts: [] })
+  function Window(): React.JSX.Element {
+    const [arrangement, setArrangement] = useState(start)
+    useEffect(() => void (latest.now = arrangement))
+    const none = vi.fn()
+    return (
+      <Area
+        arrangement={arrangement}
+        viewOf={(ref) => {
+          const tabs = tabsOf(arrangement, paneId(ref))
+          return {
+            subject: subject(ref),
+            body: null,
+            ...(tabs.length > 1 && { tabs: { tabs: tabs.map((tab) => ({ id: paneId(tab), subject: subject(tab), replacedNext: false })), front: paneId(ref), onShow: none, onClose: none } })
+          }
+        }}
+        change={setArrangement}
+        {...{ onBeside: none, onFocus: none, onKeep: none, onZoom: none, onFloat: none, onClose: none, onResize: none, onResizing: none, onDragging: none, bodyRef: none }}
+        gap={0}
+      />
+    )
+  }
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, 1000, this.hasAttribute('data-panel-header') ? 48 : 1000)
+  })
+  render(<Window />)
+  const drag = (from: HTMLElement, onto: string, clientX: number, clientY: number): void => {
+    const data = new Map<string, string>()
+    const dataTransfer = { types: [PANEL_MIME], getData: (type: string) => data.get(type) ?? '', setData: (type: string, value: string) => data.set(type, value), setDragImage: vi.fn() }
+    const target = (): HTMLElement => screen.getByRole('region', { name: onto }).querySelector('[data-drop-target]')!
+    fireEvent.dragStart(from, { dataTransfer })
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      const event = createEvent[type](target(), { dataTransfer })
+      Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: clientY } })
+      fireEvent(target(), event)
+    }
+  }
+  const panels = (): string[][] => drawnPanels(latest.now).map((ref) => tabsOf(latest.now, paneId(ref)).map(name))
+  expect(panels()).toEqual([['session'], ['a.ts'], ['b.ts']])
+  drag(screen.getByRole('heading', { name: 'b.ts' }).closest<HTMLElement>('[draggable]')!, 'a.ts', 500, 20)
+  expect(panels()).toEqual([['session'], ['a.ts', 'b.ts']])
+  fireEvent.pointerDown(window)
+  drag(screen.getByRole('tab', { name: 'a.ts' }), 'b.ts', 500, 990)
+  expect(panels()).toEqual([['session'], ['b.ts'], ['a.ts']])
 })

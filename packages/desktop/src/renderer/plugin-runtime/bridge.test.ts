@@ -273,6 +273,19 @@ describe('calls', () => {
     await expect(opened).rejects.toMatchObject({ name: 'AbortError' })
   })
 
+  it('keep a page that was opened with Ctrl or the middle button', () => {
+    const { win, floti } = page()
+    const port = connect(win)
+    const opens = (press: PointerEventInit): unknown => {
+      win.dispatchEvent(new MouseEvent('pointerdown', press))
+      void floti.tabs.open('item', {}, { preview: true })
+      return (sent(port).at(-1) as { args: unknown[] }).args[2]
+    }
+    expect(opens({ button: 0 })).toEqual({ preview: true })
+    expect(opens({ button: 0, ctrlKey: true })).toEqual({ preview: false })
+    expect(opens({ button: 1 })).toEqual({ preview: false })
+  })
+
   it('send a cancel when the page aborts, reject at once, and ignore a late answer', async () => {
     const { win, floti } = page()
     const port = connect(win)

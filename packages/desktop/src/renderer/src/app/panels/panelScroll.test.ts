@@ -93,7 +93,7 @@ it('hears a plugin’s page say where it is, and tells the one that comes back',
   bridge.answer('artifactView:scroll', () => [])
   const places = createPanelScroll()
   const element = body()
-  places.follow('plugin-pages:notes', element)
+  places.follow('plugin:notes/board', element)
   const load = (): HTMLIFrameElement => {
     const frame = document.createElement('iframe')
     frame.dataset['pluginFrame'] = 'plugin-page:notes/board'
