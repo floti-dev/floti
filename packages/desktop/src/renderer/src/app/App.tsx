@@ -50,7 +50,6 @@ import {
   placeBeside,
   placeIn,
   resizeSplit,
-  returnsToFamily,
   savedGroups,
   sendBeside,
   sessionGivenName,
@@ -459,9 +458,8 @@ import { useArrangements, useSavedPanes } from "./useArrangements";
 import { restoredInPlace } from "./restoredPanes";
 import { useHeldPluginFrames } from "./useHeldPluginFrames";
 import { useBrowserShowing } from "./useBrowserShowing";
+import { useClosing } from "./useClosing";
 import {
-  carriedSessionIds,
-  closeKeepingRunning,
   keepRemoteTab,
   confirmChildren,
   confirmRows,
@@ -1432,8 +1430,8 @@ export function App(): JSX.Element {
    * drawn, focused and measured, and `held` all that is open, drawn or not.
    * Whatever ends a stream, a frame, a shell or a page reads `held`.
    */
-  const { onShow, held, notShown, ofWindow, commit, commitHeld } =
-    useArrangements({ saved: savedLayout, keep, extra });
+  const arrangements = useArrangements({ saved: savedLayout, keep, extra });
+  const { onShow, held, ofWindow, commit, commitHeld } = arrangements;
 
   /**
    * What the window knows of children shown in their parent's tab, while this
@@ -2908,10 +2906,6 @@ export function App(): JSX.Element {
     [sessionState, commitHeld],
   );
 
-  /**
-   * Close tab, keep running: the tab goes and the session runs on, listed in the sessions pane as not open here. Nothing
-   * is asked, because nothing ends.
-   */
   /** Ends and forgets a session on a host on another computer; false where the answer was no. */
   const endRemoteSession = useCallback(
     async (host: string, id: number): Promise<boolean> => {
@@ -3018,28 +3012,6 @@ export function App(): JSX.Element {
     return { onResume: () => resumeEnded(host, session, conversation) };
   };
 
-  const keepRunning = useCallback(
-    (id: number, host: string = LOCAL_HOST_KEY) =>
-      closeKeepingRunning(
-        id,
-        host,
-        {
-          release: hostSessionTabs.release,
-          disposeTerminal,
-          commit,
-        },
-        // What is still open here stays on its stream: a child its parent's
-        // tab shows next, and a session another arrangement holds.
-        returnsToFamily(
-          onShow,
-          family?.sessions.get(host) ?? [],
-          id,
-          host,
-          family,
-        ) || carriedSessionIds(notShown, host, family).includes(id),
-      ),
-    [commit, onShow, notShown, family],
-  );
   /** The session a tab id names, on whichever host, or null for any other tab. */
   const sessionTabRef = useCallback(
     (tab: string): { id: number; host: string } | null => {
@@ -3078,19 +3050,47 @@ export function App(): JSX.Element {
       ),
     [plainTerminals],
   );
-  /** Closes a terminal's tab, ending its shell or leaving it running on its host. */
-  const closeTerminal = useCallback(
-    (ref: TerminalRef, keepRunning: boolean) => {
-      const id = paneId(ref);
-      if (keepRunning && heldIn(notShown, id)) {
-        commit((current) => closeTab(current, id));
-        return;
-      }
-      void disposeShell(terminalShellKey(ref.id), hostOf(ref), keepRunning);
-      commitHeld((current) => closeTab(current, id));
+  const markAgentBad = useCallback((key: string, bad: boolean) => {
+    setBadAgentTabs((current) => {
+      if (current.has(key) === bad) return current;
+      const next = new Set(current);
+      if (bad) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const markDocDirty = useCallback((key: string, dirty: boolean) => {
+    setDocDirty((current) => {
+      if (current.has(key) === dirty) return current;
+      const next = new Set(current);
+      if (dirty) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  const forgetAgentPage = useCallback(
+    (tab: string) => {
+      forgetAgentDraft(tab);
+      markAgentBad(tab, false);
+      markDocDirty(tab, false);
     },
-    [commit, commitHeld, notShown],
+    [markAgentBad, markDocDirty],
   );
+  const endSession = useCallback(
+    (host: string, id: number) =>
+      host === LOCAL_HOST_KEY ? closeSession(id) : closeRemoteSession(host, id),
+    [closeSession, closeRemoteSession],
+  );
+  const { closeAny, closeTerminal, keepRunning } = useClosing({
+    arrangements,
+    family,
+    endSession,
+    isElsewhere,
+    closePages: browsers.closeAll,
+    notNow,
+    forgetAgentPage,
+  });
   /** Why the last choice in a tab's menu, or a peek's link, was not done. */
   const [menuError, setMenuError] = useState<string | null>(null);
   /** What each connected host shares of its sessions' servers. */
@@ -3197,61 +3197,6 @@ export function App(): JSX.Element {
       serversUnder,
       askToShare,
       openLink,
-    ],
-  );
-
-  const closeAny = useCallback(
-    (id: string) => {
-      const at = findTab(onShow, id);
-      const ref =
-        at === null ? undefined : groupById(onShow, at.group)?.tabs[at.index];
-      if (ref === undefined) return;
-      if (ref.kind === "session") {
-        if (hostOf(ref) === LOCAL_HOST_KEY) closeSession(ref.id);
-        else closeRemoteSession(hostOf(ref), ref.id);
-        return;
-      }
-      // What the tab held ends with it only where no other arrangement holds it.
-      const last = !heldIn(notShown, id);
-      // The shell dies with its tab, not with a render: hiding the page keeps
-      // it, closing the project ends it.
-      if (ref.kind === "project" && last) void disposeShell(ref.path, hostOf(ref));
-      if (ref.kind === "terminal") {
-        // What another device opened is that device's: it runs on.
-        closeTerminal(ref, isElsewhere(ref));
-        return;
-      }
-      // Hiding the pane keeps the pages; closing the tab destroys them all.
-      if (ref.kind === "browser" && last) browsers.closeAll();
-      // Closing the offer is "not now", the same as its button.
-      if (ref.kind === "restore") notNow();
-      if (last && (ref.kind === "agent" || ref.kind === "agent-draft")) {
-        forgetAgentDraft(id);
-        setBadAgentTabs((current) => {
-          if (!current.has(id)) return current;
-          const next = new Set(current);
-          next.delete(id);
-          return next;
-        });
-        setDocDirty((current) => {
-          if (!current.has(id)) return current;
-          const next = new Set(current);
-          next.delete(id);
-          return next;
-        });
-      }
-      commit((current) => closeTab(current, id));
-    },
-    [
-      onShow,
-      notShown,
-      closeSession,
-      closeRemoteSession,
-      browsers,
-      commit,
-      notNow,
-      closeTerminal,
-      isElsewhere,
     ],
   );
 
@@ -3755,25 +3700,6 @@ export function App(): JSX.Element {
     // click must not replace a tab with a draft in it.
     if (mode === "edit") keepTab(paneId(ref));
   };
-  const markAgentBad = useCallback((key: string, bad: boolean) => {
-    setBadAgentTabs((current) => {
-      if (current.has(key) === bad) return current;
-      const next = new Set(current);
-      if (bad) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }, []);
-  const markDocDirty = useCallback((key: string, dirty: boolean) => {
-    setDocDirty((current) => {
-      if (current.has(key) === dirty) return current;
-      const next = new Set(current);
-      if (dirty) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }, []);
-
   /**
    * A file, opened to be read beside the session changing it (`openFile`): a
    * single click previews it, a double click or Ctrl+P keeps it.
