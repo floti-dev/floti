@@ -80,7 +80,7 @@ export function pushTheme(ctx: Pick<IpcContext, 'services' | 'themes' | 'window'
   ctx.plugins.pushTheme(pluginThemeOf(state.applied, ctx.services.settings))
 }
 
-/** A web contents as the page relay sees it: its id, its two events, and when it navigates away or closes. */
+/** A web contents as the page relay sees it: its id, its two events, and when another page takes its place or it closes. */
 export function flotiPageOf(contents: WebContents): FlotiPage {
   return {
     id: contents.id,
@@ -88,9 +88,8 @@ export function flotiPageOf(contents: WebContents): FlotiPage {
       if (!contents.isDestroyed()) contents.send(channel, payload)
     },
     onGone: (listener) => {
-      contents.on('did-start-navigation', (details) => {
-        if (details.isMainFrame && !details.isSameDocument) listener()
-      })
+      // Not `did-start-navigation`: one `will-navigate` refuses has started too, and leaves the page where it is.
+      contents.on('did-navigate', listener)
       contents.once('destroyed', listener)
     }
   }
