@@ -122,7 +122,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
     >
       {focused && !alone && <span aria-hidden data-panel-mark className="absolute inset-y-[13px] left-0 w-[3px] rounded-r-mark bg-accent" />}
       <div className="flex h-[calc(var(--floti-strip)+12px)] items-center gap-1 pr-2 pl-2">
-        <div {...drag} className="flex min-w-0 flex-1 cursor-grab items-center self-stretch active:cursor-grabbing">
+        <div {...(floating ? { 'data-float-handle': true } : drag)} className="flex min-w-0 flex-1 cursor-grab items-center self-stretch active:cursor-grabbing">
           <button
             type="button"
             data-panel-grip

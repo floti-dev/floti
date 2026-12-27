@@ -60,6 +60,8 @@ import {
   type RestorableSession,
   type SessionActivityState,
   type PaneRef,
+  panelKeyIn,
+  panelKeyLabel,
   type Profile,
   type ProfileDraft,
   type Project,
@@ -85,6 +87,7 @@ import {
   resizePanels,
   sessionFamilies,
   sessionInFocus,
+  toggleFloat,
   zoomPanel,
 } from "@floti/core/types";
 import {
@@ -92,6 +95,7 @@ import {
   BROWSER_ZOOM,
   BrowserOff,
   browserPageBlank,
+  PanelMenu,
   AwayList,
   NeedsYouToast,
   AgentList,
@@ -394,7 +398,12 @@ import {
 import { useArrangements } from "./useArrangements";
 import { useSessionOwners } from "./sessionOwners";
 import { changePages, openInStrip, pagesPanel, retitled } from "./pluginPanels";
-import { PanelArea, panelAfter, type PanelAreaProps } from "./panels/PanelArea";
+import { useKeyboardToPanel } from "./panels/panelKeyboard";
+import { PanelKeysHelp } from "./panels/PanelKeysHelp";
+import { usePanelKeys } from "./panels/usePanelKeys";
+import { useSplitPlace } from "./panels/useSplitPlace";
+import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
+import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
 import { requestOn, useHostAnswers } from "./panels/useAnswers";
@@ -1514,8 +1523,9 @@ export function App(): JSX.Element {
   );
 
   /** Opens a panel in the arrangement on show, or a page over it. */
+  const splitPlace = useSplitPlace(onShow, arrangements.open);
+  const { open: openPanelHere, next: placeNext } = splitPlace;
   const {
-    open: openPanelHere,
     openFor,
     isOnShowFor,
     show: showSessionHere,
@@ -1741,17 +1751,13 @@ export function App(): JSX.Element {
     setHistoryError(null);
     setHistoryOpen(true);
   }, [setHistoryError]);
-  /**
-   * Gives the keyboard to the panel in focus, once it is drawn: what was
-   * pressed to show it is a button elsewhere, which would keep it.
-   */
-  const keyboardToPanel = useCallback(() => {
-    requestAnimationFrame(() => {
-      const panel = document.querySelector<HTMLElement>("[data-panel-focused]");
-      const terminal = panel?.querySelector<HTMLElement>(".xterm textarea");
-      (terminal ?? panel)?.focus({ preventScroll: true });
-    });
-  }, []);
+  /** Gives the keyboard to the panel in focus, once what changed with it is drawn. */
+  const keyboardToPanel = useKeyboardToPanel((id) => {
+    const shown = browserViews.get(id);
+    if (shown === undefined || browserPageBlank(shown)) return false;
+    desktop.send("browser:focus", { id });
+    return true;
+  });
   /** History closed: on Escape or a press outside the keyboard goes back where it was, or to the panel in focus when that is gone. */
   const closeHistory = useCallback((giveBack: boolean) => {
     setHistoryOpen(false);
@@ -2998,6 +3004,15 @@ export function App(): JSX.Element {
     notNow,
     forgetAgentPage,
   });
+  const panelKeys = usePanelKeys({
+    onShow,
+    covered: page !== null,
+    commit,
+    close: closing.close,
+    keyboardToPanel,
+    gap: settings?.paneGap ?? DEFAULT_SETTINGS.paneGap,
+  });
+  const panelKey = panelKeyIn(settings?.panelKey ?? null, isMac());
   /** Why the last choice in a panel's menu was not done. */
   const [menuError, setMenuError] = useState<string | null>(null);
   /** What each connected host shares of its sessions' servers. */
@@ -3349,8 +3364,9 @@ export function App(): JSX.Element {
     newSession;
   const closeSessionMenu = useCallback(() => {
     setSessionMenu(null);
+    placeNext(null);
     dismissLaunchError();
-  }, [dismissLaunchError]);
+  }, [dismissLaunchError, placeNext]);
 
   /**
    * Opens something beside the panel in focus, hung from the button it was
@@ -5386,6 +5402,12 @@ export function App(): JSX.Element {
         devices={devicesSettings}
         filesWrap={filesWrap}
         onFilesWrapChange={setFilesWrap}
+        panelKey={{
+          value: settings?.panelKey ?? null,
+          onChange: (next) => writeSettings({ panelKey: next }),
+          record: () => desktop.invoke("panelKeys:record"),
+          onGiveUp: () => desktop.send("panelKeys:leave"),
+        }}
         onTranscriptArchiveMaxBytesChange={(transcriptArchiveMaxBytes) =>
           writeHostSettings({ transcriptArchiveMaxBytes })
         }
@@ -5974,6 +5996,7 @@ change(closePage)
     }
   };
 
+  const inFocus = focusedPanel(onShow);
   const besideEntries: BesideEntry[] = [
     { kind: "file" },
     { kind: "page" },
@@ -6032,7 +6055,14 @@ change(closePage)
           commit((current) => zoomPanel(current, id));
           keyboardToPanel();
         }}
-        onClose={closing.close}
+        onFloat={(id) => {
+          commit((current) => toggleFloat(current, id));
+          keyboardToPanel();
+        }}
+        onClose={(id) => {
+          closing.close(id);
+          keyboardToPanel();
+        }}
         onResize={(path, sizes) =>
           commit((current) => resizePanels(current, path, sizes))
         }
@@ -6803,6 +6833,7 @@ change(closePage)
           // With sessions in this PC's host: each host, where they run and what
           // quitting does there, which opens the setting that decides.
           hosts={statusHosts}
+          keysOn={panelKeys.on ? panelKeyLabel(panelKey, isMac()) : null}
         />
       }
     >
@@ -6835,6 +6866,33 @@ change(closePage)
           </div>
         ) : (
           panels
+        )}
+        {panelKeys.on && inFocus !== null && (
+          <PanelKeysHelp
+            panelKey={panelKey}
+            panel={
+              panelSubject(inFocus, null, panelFacts)?.name ?? ""
+            }
+            layer={pagesOnShow.size === 0 ? null : browsers.menuLayer}
+          />
+        )}
+        {panelKeys.split !== null && (
+          <PanelMenu
+            label={
+              panelKeys.split.edge === "right" ? "Split right" : "Split below"
+            }
+            entries={besideEntries}
+            at={{ below: panelKeys.split.header.getBoundingClientRect() }}
+            onOpen={(kind) => {
+              if (panelKeys.split === null) return;
+              placeNext(panelKeys.split.edge);
+              openBeside(kind, panelKeys.split.header);
+            }}
+            onDismiss={() => {
+              panelKeys.endSplit();
+              keyboardToPanel();
+            }}
+          />
         )}
         {/* As much room as a panel alone has under its header, for a session to be started at its size. */}
         <div
@@ -6886,8 +6944,13 @@ change(closePage)
                 at,
                 files.host,
               );
+              keyboardToPanel();
             }}
-            onDismiss={() => setQuickOpenRoot(null)}
+            onDismiss={() => {
+              setQuickOpenRoot(null);
+              placeNext(null);
+              keyboardToPanel();
+            }}
           />
         )}
         {historyOpen && (

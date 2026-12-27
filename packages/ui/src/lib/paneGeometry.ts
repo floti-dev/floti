@@ -1,4 +1,4 @@
-import { isSplit, type PaneAxis, type PaneNode } from '@floti/core/types'
+import { isSplit, type PaneAxis, type PaneEdge, type PaneNode, type PaneRect } from '@floti/core/types'
 
 /**
  * Pixels for the pane tree: where each pane and each divider goes, how far a
@@ -149,6 +149,91 @@ export function withShares(node: PaneNode, path: readonly number[], sizes: reado
   if (path.length === 0) return { ...node, sizes }
   const [at, ...rest] = path
   return { ...node, children: node.children.map((child, index) => (index === at ? withShares(child, rest, sizes) : child)) }
+}
+
+/**
+ * What a key that sizes panel group `group` toward `edge` does to the shares:
+ * the divider on its right or bottom moves that way by `by` pixels, or the one
+ * before it where it is the last of its row or column. Null where no divider
+ * could move so, in a box `width` by `height`.
+ */
+export function nudged(
+  root: PaneNode,
+  group: number,
+  edge: PaneEdge,
+  by: number,
+  { width, height, gap }: { width: number; height: number; gap: number }
+): { path: readonly number[]; sizes: readonly number[] } | null {
+  const axis: PaneAxis = edge === 'left' || edge === 'right' ? 'row' : 'column'
+  const holds = (node: PaneNode): boolean => (isSplit(node) ? node.children.some(holds) : node.group === group)
+  let found: { split: Extract<PaneNode, { axis: PaneAxis }>; path: readonly number[]; at: number } | null = null
+  let node = root
+  let path: readonly number[] = []
+  while (isSplit(node)) {
+    const at = node.children.findIndex(holds)
+    if (at < 0) return null
+    if (node.axis === axis) found = { split: node, path, at }
+    node = node.children[at]!
+    path = [...path, at]
+  }
+  if (found === null) return null
+  const { split, at } = found
+  const room = gridGeometry(root, width, height, gap).rooms.get(pathKey(found.path)) ?? 0
+  const sizes = dragShares(
+    split.sizes,
+    Math.min(at, split.children.length - 2),
+    edge === 'right' || edge === 'bottom' ? by : -by,
+    room,
+    split.children.map((child) => minExtent(child, axis, gap))
+  )
+  return { path: found.path, sizes }
+}
+
+/** The area panels float in, in pixels. */
+export interface Room {
+  width: number
+  height: number
+}
+
+const between = (value: number, least: number, most: number): number => Math.max(least, Math.min(most, value))
+
+/** Where a floating panel is drawn in `room`: never past its edges, nor smaller than a panel may be while there is room for that. */
+export function floatingBox(at: PaneRect, room: Room): Box {
+  const width = Math.round(between(at.width * room.width, Math.min(PANE_MIN_WIDTH, room.width), room.width))
+  const height = Math.round(between(at.height * room.height, Math.min(PANE_MIN_HEIGHT, room.height), room.height))
+  return {
+    left: Math.round(between(at.x * room.width, 0, room.width - width)),
+    top: Math.round(between(at.y * room.height, 0, room.height - height)),
+    width,
+    height
+  }
+}
+
+/** The same place as shares of `room`, which is how it is kept. */
+export const floatingAt = (box: Box, room: Room): PaneRect => ({
+  x: box.left / room.width,
+  y: box.top / room.height,
+  width: box.width / room.width,
+  height: box.height / room.height
+})
+
+/** A floating panel moved by `x` and `y` pixels, as far as `room` goes. */
+export const movedBox = (box: Box, x: number, y: number, room: Room): Box => ({
+  ...box,
+  left: between(box.left + x, 0, room.width - box.width),
+  top: between(box.top + y, 0, room.height - box.height)
+})
+
+/** A floating panel with the edges named moved by `x` and `y` pixels, the others where they were. */
+export function sizedBox(box: Box, edges: readonly PaneEdge[], x: number, y: number, room: Room): Box {
+  let { left, top } = box
+  let right = left + box.width
+  let bottom = top + box.height
+  if (edges.includes('left')) left = between(left + x, 0, Math.max(0, right - PANE_MIN_WIDTH))
+  if (edges.includes('top')) top = between(top + y, 0, Math.max(0, bottom - PANE_MIN_HEIGHT))
+  if (edges.includes('right')) right = between(right + x, Math.min(room.width, left + PANE_MIN_WIDTH), room.width)
+  if (edges.includes('bottom')) bottom = between(bottom + y, Math.min(room.height, top + PANE_MIN_HEIGHT), room.height)
+  return { left, top, width: right - left, height: bottom - top }
 }
 
 /** The split at `path`, or null. */

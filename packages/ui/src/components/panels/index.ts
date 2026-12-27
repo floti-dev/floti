@@ -4,6 +4,7 @@ export { DropTarget, type DropTargetProps } from './DropTarget'
 export { GroupBar, KeepGroupBar, type GroupBarProps, type KeepGroupBarProps } from './GroupBar'
 export { PageHeader, type PageHeaderProps } from './PageHeader'
 export { PanelAction, PanelHeader, type PanelHeaderProps } from './PanelHeader'
+export { PanelKeyList, type PanelKeyListProps } from './PanelKeyList'
 export { PanelMenu, type PanelMenuProps } from './PanelMenu'
 export { PANEL_MIME, usePanelDrag, type PanelDragProps } from './usePanelDrag'
 export type {

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
+  floatPanel,
   focusedPanel,
-  groupById,
+  isFloating,
   isPanel,
   marksOf,
-  neighbourAt,
   paneId,
   panelsOf,
   placePanel,
-  tiledPanels,
   type Arrangement,
   type PaneEdge,
   type PanelRef
@@ -24,6 +23,7 @@ import {
   type PanelHeaderProps,
   type PanelSubject
 } from '@floti/ui'
+import { movedToward } from './panelMoves'
 
 /** What the window draws of one panel. */
 export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'menu' | 'onRename'> {
@@ -44,6 +44,8 @@ export interface PanelAreaProps {
   onFocus: (id: string) => void
   onKeep: (id: string) => void
   onZoom: (id: string) => void
+  /** Lifts a panel over the others, or sets it back among them. */
+  onFloat: (id: string) => void
   onClose: (id: string) => void
   onResize: (path: readonly number[], sizes: readonly number[]) => void
   onResizing: (resizing: boolean) => void
@@ -55,21 +57,13 @@ export interface PanelAreaProps {
   onDropIn?: ((carried: string, beside: string, edge: PaneEdge) => void) | undefined
 }
 
-/** Puts a panel beside the one on that side of it, or along that side of them all when there is none. */
-export function movedToward(arrangement: Arrangement, ref: PanelRef, edge: PaneEdge): Arrangement {
-  const { tiled } = arrangement
-  const group = tiled.groups.find((each) => each.activeId === paneId(ref))
-  const beside = group === undefined ? null : neighbourAt(tiled, group.id, edge)
-  return placePanel(arrangement, ref, beside === null ? null : groupById(tiled, beside)!.activeId, edge)
-}
-
 /** The panels of an arrangement, each under its header, with the lines between them. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
-  const { arrangement, viewOf, besideOf, onBeside, change, onFocus, onKeep, onZoom, onClose } = props
+  const { arrangement, viewOf, besideOf, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
   const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
   const [dragged, setDragged] = useState<string | null>(null)
   const area = useRef<HTMLDivElement>(null)
-  const { tiled, zoomed } = arrangement
+  const { tiled, floating, zoomed } = arrangement
   const focused = focusedPanel(arrangement)
   const focusedId = focused === null ? null : paneId(focused)
   const isAlone = zoomed !== null || panelsOf(arrangement).length === 1
@@ -87,6 +81,9 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
   const draw = (ref: PanelRef): JSX.Element | null => {
     const id = paneId(ref)
     const isFocused = id === focusedId
+    const floats = isFloating(arrangement, id)
+    // Zoomed, it fills the area as a tiled one would.
+    const isOver = floats && zoomed === null
     const view = viewOf(ref, { focused: isFocused, alone: isAlone })
     if (view === null) return null
     const { subject, body, ...own } = view
@@ -99,7 +96,10 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
         // Before anything in it sees the press, so that none of it has to know there are panels.
         onPointerDownCapture={isFocused ? undefined : () => onFocus(id)}
         className={cn(
-          'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-island border border-border bg-surface outline-none joined:border-0',
+          'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip border border-border bg-surface outline-none',
+          isOver ? 'rounded-popup shadow-(--floti-shadow)' : 'rounded-island joined:border-0',
+          // A web page is drawn by the system, square, over any corner.
+          isOver && ref.kind === 'browser' && 'rounded-b-none',
           FOCUS_RING_ROOM
         )}
       >
@@ -122,6 +122,8 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           }}
           onZoom={isAlone && zoomed === null ? undefined : () => onZoom(id)}
           zoomed={zoomed === id}
+          onFloat={floats || tiled.groups.length > 1 ? () => onFloat(id) : undefined}
+          floating={floats}
           onClose={() => onClose(id)}
           onMove={(edge) => {
             change((current) => movedToward(current, ref, edge))
@@ -140,7 +142,8 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           {body}
         </div>
         <DropTarget
-          active={dragged === null ? onDropIn !== undefined : dragged !== id}
+          // One that floats has no sides to stand on.
+          active={!floats && (dragged === null ? onDropIn !== undefined : dragged !== id)}
           does={dragged === null ? 'open' : 'move'}
           onDrop={(carried, at) => {
             if (dragged === null) {
@@ -155,33 +158,24 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     )
   }
 
-  const zoomedGroup = zoomed === null ? undefined : tiled.groups.find((group) => group.activeId === zoomed)
-  const shown = zoomedGroup === undefined ? tiled.groups : [zoomedGroup]
+  const tiles = tiled.groups.flatMap(({ id, tabs: [ref] }) => (ref !== undefined && isPanel(ref) ? [{ id, ref }] : []))
+  const all = [...tiles, ...floating]
+  const filling = zoomed === null ? undefined : all.find(({ ref }) => paneId(ref) === zoomed)
   return (
     <div ref={area} className="absolute inset-0">
       <PaneGrid
         root={tiled.root}
-        maximized={zoomedGroup?.id ?? null}
+        maximized={filling?.id ?? null}
         gap={gap}
-        panes={
-          new Map(
-            shown.map((group) => {
-              const ref = group.tabs[0]
-              return [group.id, ref !== undefined && isPanel(ref) ? draw(ref) : null]
-            })
-          )
-        }
+        panes={new Map((filling === undefined ? all : [filling]).map(({ id, ref }) => [id, draw(ref)]))}
+        floating={floating.map(({ id, ref, at }) => ({ id, at, page: ref.kind === 'browser' ? (ref.page ?? null) : null }))}
+        onFloated={(group, at) => {
+          const moved = floating.find(({ id }) => id === group)
+          if (moved !== undefined) change((current) => (isFloating(current, paneId(moved.ref)) ? floatPanel(current, paneId(moved.ref), at) : current))
+        }}
         onResize={onResize}
         onResizing={onResizing}
       />
     </div>
   )
-}
-
-/** The panel `step` places from the one in focus, in reading order and round again; null where there is no other. */
-export function panelAfter(arrangement: Arrangement, step: 1 | -1): string | null {
-  const ids = tiledPanels(arrangement).map(paneId)
-  const focused = focusedPanel(arrangement)
-  if (ids.length < 2 || focused === null) return null
-  return ids[(ids.indexOf(paneId(focused)) + step + ids.length) % ids.length]!
 }

@@ -52,6 +52,15 @@ export function BranchIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function KeyboardIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M1.75 3.25h12.5v9.5H1.75z" />
+      <path d="M4.25 6.25h.01M6.75 6.25h.01M9.25 6.25h.01M11.75 6.25h.01M5 9.75h6" />
+    </Icon>
+  )
+}
+
 export function WorkspaceIcon(props: IconProps): JSX.Element {
   return (
     <Icon {...props}>

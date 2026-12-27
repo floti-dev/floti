@@ -10,7 +10,7 @@ import {
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
-import { movedToward, panelAfter } from './PanelArea'
+import { movedToward, panelAfter } from './panelMoves'
 import { pageHead, type PageFacts } from './pageHead'
 import { panelSubject, type PanelFacts } from './panelSubject'
 import { askedFor, childCapsule, lostSubject, sessionSubject, type SessionNow } from './sessionSubject'

@@ -25,6 +25,8 @@ export function besideRows(entries: readonly BesideEntry[]): MenuEntry[] {
 }
 
 export interface PanelMenuProps {
+  /** What its choices do, where that is not only to open beside the panel. */
+  label?: string | undefined
   entries: readonly BesideEntry[]
   at: MenuAnchor
   anchorRef?: RefObject<HTMLElement | null> | undefined
@@ -33,13 +35,13 @@ export interface PanelMenuProps {
 }
 
 /** The menu of what can be opened beside a panel. */
-export function PanelMenu({ entries, at, anchorRef, onOpen, onDismiss }: PanelMenuProps): JSX.Element {
+export function PanelMenu({ label = 'Open beside', entries, at, anchorRef, onOpen, onDismiss }: PanelMenuProps): JSX.Element {
   return (
     <Menu
-      label="Open beside"
+      label={label}
       at={at}
       anchorRef={anchorRef}
-      entries={[{ kind: 'heading', id: 'beside', label: 'Open beside' }, ...besideRows(entries)]}
+      entries={[{ kind: 'heading', id: 'beside', label }, ...besideRows(entries)]}
       onSelect={(id) => {
         const entry = entries.find(({ kind }) => kind === id)
         if (entry !== undefined) onOpen(entry.kind)

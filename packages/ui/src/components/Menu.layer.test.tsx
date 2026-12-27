@@ -40,6 +40,9 @@ function fakePort(): { port: MenuLayerPort; opened: Opened[] } {
       openSuggestions: () => {
         throw new Error('a menu opens no suggestions')
       },
+      openKeys: () => {
+        throw new Error('nor the list of keys')
+      },
       open: (menu, rect, on) => {
         const record: Opened = { menu, rect, on, updates: [], closed: 0 }
         opened.push(record)

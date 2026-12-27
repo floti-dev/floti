@@ -137,6 +137,7 @@ export * from './sshConfig'
  * only once it is first asked, never at load.
  */
 export * from './settingsTable'
+export * from './panelKey'
 
 /**
  * What the editors do when you press a key.
@@ -1960,6 +1961,9 @@ export interface AppSettings {
    */
   filesWrap: boolean
 
+  /** The key Floti takes for its panels, as `panelKey.ts` writes it. Null for this OS's standard one. */
+  panelKey: string | null
+
   /**
    * Destinations taken off the rail, by a right-click on it.
    *
@@ -2439,6 +2443,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   projectShellHeightPct: PROJECT_SHELL_HEIGHT_PCT.default,
   // Off, following the config editor rather than the prose one - see the field.
   filesWrap: false,
+  panelKey: null,
   railHidden: [],
   transcriptArchiveMaxBytes: TRANSCRIPT_ARCHIVE_BYTES.default,
   updateCheck: true,

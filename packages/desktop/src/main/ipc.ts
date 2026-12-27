@@ -21,6 +21,7 @@ import {
 import { remoteHostsProblem, type SshConfigHosts, type WalkthroughStep, type WslDistroList } from '@floti/core/types'
 import type { BrowserHost } from './browser'
 import type { MenuLayer } from './menuLayer'
+import type { PanelKeys } from './panelKeys'
 import type { BrowserMcpHost } from './browser-mcp'
 import type { FilesService } from './files'
 import { applyWindowTheme } from './chrome'
@@ -140,6 +141,8 @@ export interface IpcContext {
   browsers: BrowserHost
   /** The browser's menu layer: the bar's menus drawn over a live page (`menuLayer.ts`). */
   menuLayer: MenuLayer
+  /** The panels' key and the ones after it (`panelKeys.ts`). */
+  panelKeys: PanelKeys
   /**
    * Answers the browser calls the host relays for its sessions; see
    * `browser-mcp.ts`. Nothing on any channel reaches it, and nothing ever
@@ -522,7 +525,8 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:shareTargets': () => ctx.browsers.shareTargets(),
     'browser:availability': () => ctx.browsers.availability,
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
-    'browser:suggest': ({ text }) => ctx.browsers.suggest(text)
+    'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
+    'panelKeys:record': () => ctx.panelKeys.record()
   }
 
   const sends: SendHandlers = {
@@ -557,6 +561,9 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:stop': ({ id }) => {
       ctx.browsers.stop(id)
     },
+    'browser:focus': ({ id }) => ctx.browsers.focus(id),
+    'panelKeys:leave': () => ctx.panelKeys.leave(),
+    'panelKeys:usable': (isUsable) => ctx.panelKeys.usable(isUsable),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },

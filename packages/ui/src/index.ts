@@ -191,11 +191,18 @@ export type { LauncherProjectActions } from './components/LauncherProjects'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
 export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
-export { PaneGrid, type PaneGridProps } from './components/PaneGrid'
+export { PaneGrid, type FloatingPane, type PaneGridProps } from './components/PaneGrid'
 export {
+  floatingAt,
+  floatingBox,
+  movedBox,
+  nudged,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
-  PANES_MOVED_EVENT
+  PANES_MOVED_EVENT,
+  sizedBox,
+  type Box as PaneBox,
+  type Room
 } from './lib/paneGeometry'
 export { Rail, RAIL_ICON, type RailItem, type RailProps } from './components/Rail'
 export {

@@ -103,6 +103,7 @@ function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform =
     onLogged: (_id: number, _entry: BrowserConsoleEntry) => undefined,
     onFavicon: (favicon) => favicons.push(favicon),
     onPageInput: (type) => inputs.push(type),
+    onPageKey: (_contents, _event, input) => input.key === 'F13',
     sessionOpener: (session) => SESSIONS.get(session) ?? null,
     shareTargets: () => [...SESSIONS].map(([session, opener]) => ({ session, name: opener.name }))
   })
@@ -1146,6 +1147,15 @@ describe('browser host - the keyboard inside a page', () => {
     // And the next key the user presses is theirs again.
     expect(wc.press({ key: 'w', control: true })).toBe(true)
     expect(h.commands).toEqual([{ id, command: 'close-page' }])
+  })
+
+  it('offers each key a person presses in a page to Floti before the browser and the page', () => {
+    const h = workspace()
+    const { wc } = openTab(h, 'http://localhost:3000/')
+    // Floti's own listener says for itself that the page does not get it.
+    expect(wc.press({ key: 'F13', control: true })).toBe(false)
+    expect(h.commands).toEqual([])
+    expect(wc.press({ key: 'w', control: true })).toBe(true)
   })
 
   it("reads a person's keys, presses and wheel in a page as use, and nothing an agent does there", async () => {

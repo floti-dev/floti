@@ -479,7 +479,8 @@ export function useBrowsers(): BrowserPanesState {
             if (current()) desktop.send('browser:layer', { blurred: { turn } })
           }
         }
-      }
+      },
+      openKeys: (content, rect) => begin(content, rect, { closed: () => undefined })
     }
   }, [])
 
