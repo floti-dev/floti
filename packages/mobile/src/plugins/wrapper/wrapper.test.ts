@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BRIDGE } from '../runtime.generated'
 import { fromBuffer, toBuffer } from './buffer'
 import type { FromWrapper, ToWrapper } from './messages'
 import { type AppPort, CONNECT, CRASH_GRACE_MS, HELLO, installWrapper, LOAD_GRACE_MS, SHOWN_BY_MS } from './wrapper'
@@ -56,10 +57,10 @@ function wrapper() {
     return found
   }
   const greeted: unknown[] = []
-  const hello = (from: { origin?: string; source?: unknown; data?: unknown } = {}) => {
+  const hello = (from: { origin?: string; source?: unknown; data?: unknown; ports?: unknown[] } = {}) => {
     const source = frame().contentWindow as Window
-    source.postMessage = ((message: unknown) => void greeted.push(message)) as never
-    for (const listener of listeners) listener({ source, origin: ORIGIN, data: { type: HELLO }, ...from } as MessageEvent)
+    const ports = [{ postMessage: (message: unknown) => void greeted.push(message) }]
+    for (const listener of listeners) listener({ source, origin: ORIGIN, data: { type: HELLO }, ports, ...from } as unknown as MessageEvent)
   }
   const page = () => {
     const port = ports.at(-1)
@@ -97,9 +98,40 @@ describe('the wrapper page', () => {
     hello({ source: window })
     hello({ data: { type: 'other' } })
     hello({ data: null })
+    hello({ ports: [] })
     expect(greeted).toHaveLength(0)
     hello()
     expect(greeted).toMatchObject([{ type: CONNECT, context: { plugin: 'tasks' }, theme: { kind: 'dark' }, visible: true }])
+  })
+
+  it("connects a page that has the app's own bridge", async () => {
+    const { MessageChannel } = globalThis
+    const { said, send, hello } = wrapper()
+    const channels: MessageChannel[] = []
+    vi.stubGlobal(
+      'MessageChannel',
+      class extends MessageChannel {
+        constructor() {
+          super()
+          channels.push(this)
+        }
+      }
+    )
+    send({ ...OPEN, theme: { kind: 'dark', tokens: { fg: '#fff' }, radius: 3, density: 'comfortable' } } as ToWrapper)
+    const page = {
+      name: '',
+      location: { hostname: 'tasks' },
+      document: document.implementation.createHTMLDocument(),
+      addEventListener: () => undefined,
+      parent: { postMessage: (data: unknown, _to: string, ports: unknown[]) => hello({ data, ports }) },
+      floti: null as null | { settings: { get(): Promise<unknown> } }
+    }
+    new Function('window', BRIDGE)(page)
+    const settings = page.floti?.settings.get()
+    await vi.waitFor(() => expect(said).toContainEqual(expect.objectContaining({ t: 'call', id: 1, method: 'settings.get' })))
+    send({ t: 'result', id: 1, ok: true, value: { a: 1 } })
+    await expect(settings).resolves.toEqual({ a: 1 })
+    for (const { port1, port2 } of channels) [port1, port2].forEach((port) => port.close())
   })
 
   it("passes on a call with the browser's word on the user's touch, under an id of its own", () => {
