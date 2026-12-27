@@ -30,7 +30,7 @@ not a raw hex: it is a value core parsed and re-spelled, set as an inline style.
 
 ## 1. Themes
 
-A theme is twenty-seven colour roles and nothing else: nineteen for grounds,
+A theme is twenty-eight colour roles and nothing else: twenty for grounds,
 edges, text, accent and status, and the eight hues of the categorical palette. Same roles in every theme,
 so every component maps 1:1 whichever is on screen. Themes are **data**, not
 CSS: the four built-ins are `BUILTIN_THEMES` in `core/theme/themes.ts`, a
@@ -57,6 +57,7 @@ copy that drifts.
 | accent-soft     | `accent-soft`       | 14% accent             | 15% accent             | 13% accent             | 10% accent             |
 | accent-soft-hover | `accent-soft-hover` | 26% accent           | 27% accent             | 22% accent             | 20% accent             |
 | accent-text     | `accent-text`       | `#D2CEFD`              | `#BBD7FF`              | `#FFFFFF`              | `#5A4DA8`              |
+| message         | `message`           | `#322F4E`              | `#374860`              | `#263445`              | `#C8C6E4`              |
 | ok / warn / bad | `success` etc.      | `#8FBF7F` `#D9B36C` `#D97C76` | `#85C28B` `#E3B262` `#E57A7C` | `#74CF97` `#F3B64E` `#F77F6F` | `#2F7A43` `#9A6B12` `#C03B38` |
 | palette blue    | `hue-blue`          | `#6FA7EE`              | `#7DAFF0`              | `#76B0F3`              | `#1669C4`              |
 | palette teal    | `hue-teal`          | `#4EBCB6`              | `#64C2BC`              | `#57C4BD`              | `#0E7571`              |
@@ -124,7 +125,8 @@ A link, and the letters a search matched, are `text-accent-text`.
 **The accent marks and never floods.** It is the track of a switch that is on, a
 ticked checkbox, the tick in a menu, the line round a field being written in, the
 focus ring, the text cursor and a drop preview's edge. Area fills come only from
-`accent-soft`. `accent-fg` is what stands on a solid accent, the knob and the
+`accent-soft`, and from `message`, which is the ground of what the user says in a
+chat and of nothing else. `accent-fg` is what stands on a solid accent, the knob and the
 check, and nothing else.
 
 **Two slots and a switch.** The setting is not one theme. `themeDark` and
@@ -139,6 +141,13 @@ accent, and `deriveAccent` fits it to the theme: the nearest value that holds
 3:1 for marks and 4.5:1 for `accent-text` against that theme's island, with the
 tints at the theme's own alphas. One swatch is therefore a different hex on
 Nocturne and on Daylight, by design.
+
+**What the user says is on a tint of the accent**, `message`: 25% of it over a card,
+stronger than `accent-soft`, so a message is
+no chosen row. An accent without a hue, as Black's, leaves it to `hue-blue`. A theme
+file may name it. Your messages in Appearance (`messageColor`) sets it to grey, the
+weight of `fill`, or to one of the accents. Text, links and code in a message hold
+4.5:1.
 
 **User themes** are `*.json` in `~/.config/floti/themes` (beside the exe for a
 portable build), watched while the app runs - a save repaints the window. A
@@ -1589,7 +1598,7 @@ a website inside it.
 
 **The primitives.** Every plugin page gets `/__floti/floti.css`, linked before
 its own styles. The theme arrives as CSS variables on `<html>` - the
-twenty-seven roles as `--floti-<role>` (`--floti-surface`, `--floti-fg-muted`,
+roles but `message` as `--floti-<role>` (`--floti-surface`, `--floti-fg-muted`,
 `--floti-accent-soft`, ..., and the palette as `--floti-hue-blue` to
 `--floti-hue-violet`), `--floti-radius`, `data-density` and `data-theme`
 for light and dark - and is rewritten in place when the theme changes, so a
@@ -1634,7 +1643,7 @@ with focus anywhere.
 
 ## 5d. The phone
 
-The phone app (`packages/mobile`) draws with the same twenty-seven roles, quieter:
+The phone app (`packages/mobile`) draws with the same twenty-eight roles, quieter:
 what is on a page stands on the canvas itself, with no box around it and no line
 between rows. A fill says that something is the main action, chosen, held or
 pressed. It is in Black until the user chooses another built-in, whatever the
@@ -1647,7 +1656,7 @@ control is written; a component gets them through `makeStyles`.
   | Name | Is | For |
   |---|---|---|
   | `faint` | 5.5% `fg` | a field on the page, a disabled button |
-  | `plain` | 8.5% `fg` | an ordinary button, the user's own message; a press on what has no fill |
+  | `plain` | 8.5% `fg` | an ordinary button; a press on what has no fill |
   | `strong` | 15% `fg` | the track of a switch that is off, the Enter key |
   | `pressed` | 22% `fg` | a press on an ordinary button or Enter |
   | `chosen`, `chosenPressed` | `accent-soft`, `accent-soft-hover` | the chosen tab or segment |
@@ -1705,7 +1714,8 @@ control is written; a component gets them through `makeStyles`.
 - **Appearance** in Settings opens a sheet: each built-in theme behind a 44 by 30
   sample of its ground, text and accent, Match phone behind a half of each of its
   two, and under Accent the theme's own and the ones the desktop offers, as
-  rounds of 26 with a ring around the chosen one. A choice shows at once, in an
+  rounds of 26 with a ring around the chosen one, and under Your messages the same
+  with Grey. A choice shows at once, in an
   open plugin page and the phone's own bars too, so the sheet stays.
 - **A session's state** is a mark of its own shape: a warn disc needs the user, an
   open success ring is working, an open `hue-blue` ring waits on work of its own, a
@@ -1965,7 +1975,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   What the session started stands over the message box as capsules, in at most
   40% of the chat's height.
 - **One column** no wider than 746, in the middle of its panel, set in
-  `text-chat`. What the user says is at the right on `fill`, 85% of it at most,
+  `text-chat`. What the user says is at the right on `message`, 85% of it at most,
   with a sheet's corners. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.

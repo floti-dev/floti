@@ -133,7 +133,7 @@ function contentOf(row: Row): JSX.Element | null {
 
 /** Around what the user says, at the right. */
 export function Bubble({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="ml-auto w-fit max-w-[85%] rounded-sheet bg-fill px-[15px] py-2.5 break-words whitespace-pre-wrap select-text">{children}</div>
+  return <div className="ml-auto w-fit max-w-[85%] rounded-sheet bg-message px-[15px] py-2.5 break-words whitespace-pre-wrap select-text">{children}</div>
 }
 
 function Said({ id, text }: { id: string; text: string }): JSX.Element {
@@ -142,7 +142,7 @@ function Said({ id, text }: { id: string; text: string }): JSX.Element {
   return (
     <Bubble>
       {whole ? text : start.text}
-      {more !== null && <More {...more} className="mt-1 -ml-2 flex" />}
+      {more !== null && <More {...more} className="mt-1 -ml-2 flex text-soft" />}
     </Bubble>
   )
 }

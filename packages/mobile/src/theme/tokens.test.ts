@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { contrastRatio, mix, parseColor, type Rgba } from '../../../core/src/theme/color'
-import { ACCENT_SWATCHES, BUILTIN_THEMES, THEME_TOKENS } from '../../../core/src/theme/themes'
+import { ACCENT_SWATCHES, BUILTIN_THEMES, PAGE_TOKENS } from '../../../core/src/theme/themes'
 import { pageTheme } from '../plugins/theme'
 import { control, PHONE_THEME, type Theme, themeBy, THEMES, TOUCH } from './tokens'
 
@@ -64,7 +64,7 @@ describe('pageTheme', () => {
   it.each(themes)('gives a plugin’s page every role of $id', (theme) => {
     const { kind, tokens } = pageTheme(theme)
     expect(kind).toBe(theme.kind)
-    expect(Object.keys(tokens).sort()).toEqual([...THEME_TOKENS].sort())
+    expect(Object.keys(tokens).sort()).toEqual([...PAGE_TOKENS].sort())
     expect(Object.values(tokens).every((value) => parseColor(value) !== null)).toBe(true)
   })
 })

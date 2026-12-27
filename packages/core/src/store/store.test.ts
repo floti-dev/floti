@@ -245,6 +245,7 @@ describe('settings', () => {
       cornerRadius: 0,
       density: 'compact',
       accentColor: '#4fc3b4',
+      messageColor: 'grey',
       scanRoots: [dir, join(dir, 'other')],
       pinnedProjects: [join(dir, 'alpha'), join(dir, 'beta')],
       windowBounds: { width: 1280, height: 820, x: 40, y: 60 },
@@ -683,6 +684,11 @@ describe('settings validation', () => {
       key: 'accentColor',
       good: [null, '#6ca6f5', '#000000'],
       bad: ['#6CA6F5', '#6ca6f', '#6ca6f5ff', 'rgb(1 2 3)', 'blue', '', 6, {}]
+    },
+    {
+      key: 'messageColor',
+      good: [null, 'grey', '#6ca6f5'],
+      bad: ['#6CA6F5', 'gray', 'blue', '', 6, {}]
     },
     {
       key: 'scanRoots',
@@ -1386,6 +1392,7 @@ describe('settings validation', () => {
       cornerRadius: 8,
       density: 'comfortable',
       accentColor: null,
+      messageColor: null,
       scanRoots: [dir],
       pinnedProjects: [join(dir, 'alpha')],
       windowBounds: { width: 1280, height: 820, x: 40, y: 60 },
@@ -1453,6 +1460,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   cornerRadius: 8,
   density: 'comfortable',
   accentColor: null,
+  messageColor: null,
   scanRoots: [dir],
   pinnedProjects: [join(dir, 'alpha')],
   windowBounds: { width: 1280, height: 820, x: 40, y: 60 },

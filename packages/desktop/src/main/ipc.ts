@@ -262,7 +262,8 @@ export function registerIpc(ctx: IpcContext): void {
       patch.theme !== undefined ||
       patch.themeDark !== undefined ||
       patch.themeLight !== undefined ||
-      patch.accentColor !== undefined
+      patch.accentColor !== undefined ||
+      patch.messageColor !== undefined
     ) {
       pushTheme(ctx)
     } else if (patch.cornerRadius !== undefined || patch.density !== undefined) {
