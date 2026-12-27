@@ -6,7 +6,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
@@ -319,6 +319,50 @@ fn it_reads_and_answers_claude_codes_events_as_claude_code_sent_them() {
         (String::new(), 0)
     );
     assert_eq!(read_status(&folder).unwrap().state, HookState::Idle);
+}
+
+/// `floti hook claude-code` given `event`, once `break_pipes` closed what it
+/// likes of the child's output.
+fn hook_with_broken_pipes(
+    folder: &Path,
+    event: &[u8],
+    break_pipes: impl FnOnce(&mut Child),
+) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_floti"))
+        .args(["hook", "claude-code"])
+        .env("PATH", path_without_agents())
+        .env(LAUNCH_DIR_ENV, folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run floti hook");
+    // It writes nothing before its input has ended.
+    break_pipes(&mut child);
+    child.stdin.take().unwrap().write_all(event).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn it_refuses_when_nobody_can_read_its_answer_and_answers_when_nobody_hears_its_problem() {
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let denied = json!({ "session_id": "c-1", "cwd": dirs.folder("my app"),
+                         "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                         "tool_input": { "command": "rm -rf build" } });
+    let unread = hook_with_broken_pipes(&folder, denied.to_string().as_bytes(), |child| {
+        drop(child.stdout.take());
+    });
+    assert_eq!(unread.status.code(), Some(2));
+    let said = String::from_utf8(unread.stderr).unwrap();
+    assert!(said.contains("could not write its answer"), "{said}");
+
+    let unheard = hook_with_broken_pipes(&folder, b"no event", |child| {
+        drop(child.stderr.take());
+    });
+    assert_eq!(unheard.status.code(), Some(0));
+    let answered: Value = serde_json::from_slice(&unheard.stdout).unwrap();
+    assert_eq!(answered["hookSpecificOutput"]["permissionDecision"], "ask");
 }
 
 #[test]

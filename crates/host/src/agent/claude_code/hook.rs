@@ -21,7 +21,9 @@
 //!
 //! `PreToolUse` is answered with `hookSpecificOutput.permissionDecision`
 //! `allow`, `ask` or `deny`. No answer is no output and exit 0, never Claude
-//! Code's own `defer`, which ends a `-p` run. The agent's process comes from
+//! Code's own `defer`, which ends a `-p` run. Exit 2 refuses the tool, with
+//! what is on standard error as its reason: for an answer that could not be
+//! written. The agent's process comes from
 //! `CLAUDE_PID`, which Claude Code sets on what it starts.
 //!
 //! Every event also carries `permission_mode`, the mode Claude Code runs in
@@ -125,6 +127,10 @@ impl EventFormat for ClaudeCodeFormat {
             agent_pid: env("CLAUDE_PID").and_then(|pid| pid.trim().parse().ok()),
             point,
         })
+    }
+
+    fn refusal_code(&self) -> Option<u8> {
+        Some(2)
     }
 
     /// Claude Code takes every answer before a tool, and is asked nothing

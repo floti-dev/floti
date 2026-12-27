@@ -1192,7 +1192,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   writes and commands no rule allows; Don't ask refuses what no rule
   allows, an ask rule's actions included). A quoted action is cut to 160
   characters. The hook's own refusals (an event or rules it cannot read, a
-  fault) say so instead. The reason goes only to the agent that tried the
+  fault) say so instead. An answer it cannot write whole, an allow too, ends
+  it with the exit code the agent takes as a refusal
+  (`EventFormat::refusal_code`: 2, and none for Antigravity) and a line on
+  standard error. The reason goes only to the agent that tried the
   action and is never logged. An agent
   whose own modes stand for Floti's (`EventFormat::modes_are_its_own`, Claude
   Code's) runs in the same mode of its own, so for it the hook answers only
@@ -1353,7 +1356,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   special characters caret-escaped) and `sh -c` elsewhere. Every answer
   before a tool is printed in agy's words, `auto_approve`, `force_ask` or
   `deny`, with exit 0, since agy reads no other; what the hook cannot decide
-  it asks about, never allows. agy's modes are not Floti's: Plan, Accept
+  it asks about, never allows. So an answer it cannot write is no answer to
+  agy, whose settings' denies and own mode then decide. agy's modes are not Floti's: Plan, Accept
   edits and Auto pass as `--mode`, Ask, Don't ask and Bypass run in agy's
   Default (`agentMode: ""`), and the hook answers every action by Floti's
   mode table but in Auto, where agy's own judge decides what no rule names.
