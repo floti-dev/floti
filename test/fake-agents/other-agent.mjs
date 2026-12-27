@@ -27,7 +27,7 @@
 //   is passed on. The answer before a tool is `{"answer":"allow"|"ask"|"deny"}`
 //   or nothing; nothing, a hook that fails, or an answer it cannot read is no
 //   allow, and it asks. Without the flag it runs no hook and asks before every
-//   tool. Each run is logged in `hooks` as `{ event, answer }`. With a hook it
+//   tool. Each run is logged in `hooks` as `{ event, answer, runs }`. With a hook it
 //   writes no status reports of its own (OSC 7501) as its turns move: its
 //   status is the hook's. Without one, or with `--status-reports`, it reports
 //   each move itself; at a turn's end it runs its hook first and reports idle
@@ -118,6 +118,7 @@ import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
   holdWhile,
+  hookEnd,
   InputReader,
   parseArgv,
   RunLog,
@@ -312,8 +313,9 @@ function hookDelayMs() {
 /**
  * Runs the hook for `event` (Floti's format: `{ event, ... }`, to which the
  * conversation and its pid are added) and answers what it said: `allow`,
- * `ask`, `deny` or `none`. With no hook it answers `none`; a hook that fails,
- * or prints what is not an answer, is `none` too, which is never an allow.
+ * `ask`, `deny` or `none`. With no hook it answers `none`; exit 2 is a deny,
+ * and a hook that fails otherwise, or prints what is not an answer, is `none`
+ * too, which is never an allow.
  */
 function runHook(event) {
   if (hookCommand === null) return 'none'
@@ -328,7 +330,7 @@ function runHook(event) {
   // Blocks as the hook program would: nothing typed is read meanwhile.
   if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
   if (event.event === 'turn-end') holdWhile(join(home, 'hold-turn-end-hook'))
-  let answer = 'none'
+  let answer = ran.status === 2 ? 'deny' : 'none'
   if (ran.error === undefined && ran.status === 0) {
     const printed = (ran.stdout ?? '').trim()
     if (printed !== '') {
@@ -340,7 +342,7 @@ function runHook(event) {
       }
     }
   }
-  log.hooks.push({ event: event.event, answer })
+  log.hooks.push({ event: event.event, answer, runs: [hookEnd(ran)] })
   saveLog()
   return answer
 }

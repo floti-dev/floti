@@ -26,7 +26,10 @@
 //! are never written: agy reads both as no answer. A hook that exits non-zero
 //! (even with a deny printed), prints something agy cannot read or times out
 //! is no answer either, so an event the hook cannot read is answered with
-//! the fail-closed decision, printed with exit 0, never with exit 2.
+//! the fail-closed decision, printed with exit 0, never with exit 2. An
+//! answer that cannot be written is therefore no answer to agy, which then
+//! holds the deny rules its settings file has ([`super::launch`]) and decides
+//! the rest in its own mode; the hook exits 1, a failed hook.
 //!
 //! Its tools in Floti's kinds: `run_command` is a command (`CommandLine`),
 //! run in the user's kind of shell (PowerShell on Windows, POSIX elsewhere);
@@ -154,6 +157,11 @@ impl EventFormat for AntigravityFormat {
             agent_pid,
             point,
         })
+    }
+
+    /// agy goes on past a hook that exits non-zero, whatever the code.
+    fn refusal_code(&self) -> Option<u8> {
+        None
     }
 
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply {

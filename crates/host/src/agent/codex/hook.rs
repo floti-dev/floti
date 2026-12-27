@@ -23,9 +23,9 @@
 //! answered Allow (`decision.behavior: "allow"`) or Deny (`"deny"` with a
 //! message); and a rule's Ask, Defer and no rule print nothing, which leaves
 //! the call to Codex's own mode and sandbox. When the hook cannot decide it
-//! refuses, since anything else lets Codex go ahead: an event it cannot read
-//! (or a fault of its own) with exit 2, which Codex takes as a refusal, and a
-//! tool call whose rules it cannot read with a deny.
+//! refuses, since anything else lets Codex go ahead: an event it cannot read,
+//! a fault of its own or an answer it cannot write with exit 2, which Codex
+//! takes as a refusal, and a tool call whose rules it cannot read with a deny.
 //!
 //! Its tools in Floti's kinds: `Bash` is a command, run in the user's own
 //! shell (PowerShell on Windows); `apply_patch` writes each file its patch
@@ -103,6 +103,10 @@ impl EventFormat for CodexFormat {
             agent_pid: None,
             point,
         })
+    }
+
+    fn refusal_code(&self) -> Option<u8> {
+        Some(2)
     }
 
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply {

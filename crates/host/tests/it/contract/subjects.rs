@@ -8,7 +8,9 @@ use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::agent::codex::server_name;
 use floti_host::platform::process_tree::Native as NativeTree;
-use floti_host::testkit::{FakeAntigravity, FakeCodex, OtherAgent, OtherAgentRecord, TestDirs};
+use floti_host::testkit::{
+    FakeAntigravity, FakeCodex, HookRun, OtherAgent, OtherAgentRecord, TestDirs,
+};
 use floti_protocol::channels::common::SessionRecord;
 use serde_json::Value;
 
@@ -202,6 +204,7 @@ fn claude_run(log: &Value) -> Run {
             })
             .unwrap_or_default(),
         launch_dir: log["launchDir"].as_str().map(PathBuf::from),
+        hooks: hook_runs(log),
         hook_events: log["hooks"]
             .as_array()
             .map(|hooks| {
@@ -213,6 +216,12 @@ fn claude_run(log: &Value) -> Run {
             })
             .unwrap_or_default(),
     }
+}
+
+/// The hook runs a fake logged.
+fn hook_runs(log: &Value) -> Vec<HookRun> {
+    let logged = log["hooks"].as_array().cloned().unwrap_or_default();
+    serde_json::from_value(logged.into()).expect("the hook runs the fake logged")
 }
 
 /// A Claude Code or Codex hook event in Floti's terms, as the other fake
@@ -395,6 +404,7 @@ fn codex_run(log: &Value) -> Run {
             })
             .unwrap_or_default(),
         launch_dir: log["launchDir"].as_str().map(PathBuf::from),
+        hooks: hook_runs(log),
         hook_events: log["hooks"]
             .as_array()
             .map(|hooks| {
@@ -511,6 +521,7 @@ fn antigravity_run(log: &Value) -> Run {
     {
         call.server = logged["server"].as_str().unwrap_or_default().to_owned();
     }
+    run.hooks = hook_runs(log);
     run.hook_events = log["hooks"]
         .as_array()
         .map(|hooks| {
@@ -646,6 +657,7 @@ fn other_run(record: &OtherAgentRecord) -> Run {
             })
             .collect(),
         launch_dir: record.launch_dir.as_deref().map(PathBuf::from),
+        hooks: record.hooks.clone(),
         hook_events: record.hooks.iter().map(|ran| ran.event.clone()).collect(),
     }
 }

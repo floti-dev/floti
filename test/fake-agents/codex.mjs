@@ -159,6 +159,7 @@ import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
   holdWhile,
+  hookEnd,
   InputReader,
   parseArgv,
   PastedPictures,
@@ -872,18 +873,20 @@ function runHook(event, fields = {}) {
     ...fields
   })
   let answer = 'none'
+  const runs = []
   for (const command of commands) {
     const [program, args] = onWindows
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]]
       : ['sh', ['-c', command]]
     const ran = spawnSync(program, args, { input, encoding: 'utf8', env: process.env, windowsHide: true })
+    runs.push(hookEnd(ran))
     const delay = hookDelayMs()
     if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
     const said = readAnswer(event, ran)
     if (said === 'deny') answer = 'deny'
     else if (said === 'allow' && answer === 'none') answer = 'allow'
   }
-  log.hooks.push({ event, answer })
+  log.hooks.push({ event, answer, runs })
   saveLog()
   return answer
 }

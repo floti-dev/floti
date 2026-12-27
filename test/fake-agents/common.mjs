@@ -420,6 +420,11 @@ export function runShell(command, log, save, done) {
   child.on('close', (code) => finish(code ?? -1))
 }
 
+/** How one run of a hook ended, for the log: its exit code, null when it never ran or was ended, and what it said of itself. */
+export function hookEnd(ran) {
+  return { code: ran.status ?? null, stderr: ran.stderr ?? '', error: ran.error === undefined ? null : String(ran.error.message) }
+}
+
 /** Writes `value` as JSON through a temporary file and a rename. */
 export function writeJsonAtomically(file, value) {
   mkdirSync(dirname(file), { recursive: true })

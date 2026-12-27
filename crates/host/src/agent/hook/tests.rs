@@ -834,6 +834,10 @@ impl EventFormat for Faulty {
         FlotiFormat.read(input, env)
     }
 
+    fn refusal_code(&self) -> Option<u8> {
+        FlotiFormat.refusal_code()
+    }
+
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply {
         if self.at == "reply" {
             panic!("a fault while answering");
@@ -876,6 +880,80 @@ fn a_panic_in_the_hook_is_answered_ask_or_deny_in_dont_ask_and_writes_nothing() 
         rules(PermissionMode::Manual, RULES)
     });
     assert_eq!(printed(&outcome), "{\"answer\":\"allow\"}\n");
+}
+
+/// An output that takes `room` bytes and then fails, as a pipe does whose
+/// reader is gone, or only when it is flushed.
+struct Broken {
+    room: usize,
+    at_flush: bool,
+}
+
+impl Write for Broken {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.at_flush {
+            return Ok(bytes.len());
+        }
+        let taken = bytes.len().min(self.room);
+        self.room -= taken;
+        if taken == 0 {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.at_flush {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn an_answer_that_cannot_be_written_whole_is_the_agents_own_exit_code_for_a_refusal() {
+    let tool = Point::BeforeTool(ToolCall::Bookkeeping);
+    for (name, refusal) in [
+        ("floti", 2),
+        ("claude-code", 2),
+        ("codex", 2),
+        // It takes none, so this is only a failed hook to it.
+        ("antigravity", 1),
+    ] {
+        let format = format(name).unwrap();
+        let deny = format.reply(Answer::Deny("why".to_owned()), Some(&tool));
+        for (room, at_flush) in [(0, false), (5, false), (0, true)] {
+            let mut said = Vec::new();
+            let mut stdout = Broken { room, at_flush };
+            assert_eq!(
+                hand_over(format, &deny, &mut stdout, &mut said),
+                refusal,
+                "{name}"
+            );
+            assert!(String::from_utf8(said).unwrap().starts_with(UNWRITTEN));
+            // With standard error gone too.
+            let mut stdout = Broken { room, at_flush };
+            let mut stderr = Broken {
+                room: 0,
+                at_flush: false,
+            };
+            assert_eq!(
+                hand_over(format, &deny, &mut stdout, &mut stderr),
+                refusal,
+                "{name}"
+            );
+        }
+        let mut written = Vec::new();
+        assert_eq!(hand_over(format, &deny, &mut written, &mut Vec::new()), 0);
+        assert_eq!(written, deny.stdout);
+        // No answer has nothing to write, and stays none.
+        let none = format.reply(Answer::None, Some(&tool));
+        let mut stdout = Broken {
+            room: 0,
+            at_flush: true,
+        };
+        assert_eq!(hand_over(format, &none, &mut stdout, &mut Vec::new()), 0);
+    }
 }
 
 // What the host composes.

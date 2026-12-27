@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
-use floti_host::testkit::TestDirs;
+use floti_host::testkit::{HookRun, TestDirs};
 use floti_protocol::channels::common::SessionRecord;
 
 /// A backend under test and the fake CLI it runs.
@@ -120,6 +120,8 @@ pub struct Run {
     pub launch_dir: Option<PathBuf>,
     /// Each hook event it ran, in order.
     pub hook_events: Vec<String>,
+    /// Every run of its hook, by the agent's own names of its events.
+    pub hooks: Vec<HookRun>,
 }
 
 /// One agent tool a run called.

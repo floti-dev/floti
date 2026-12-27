@@ -29,6 +29,9 @@
 //! and never allow. Don't ask is the mode the rules name, or, when they
 //! cannot be read, the mode the agent's event says it runs in. In Don't ask
 //! nothing prompts, so every ask, an ask rule's included, is answered deny.
+//! An answer it cannot write whole, an allow too, becomes the exit code the
+//! agent takes as a refusal, where it has one
+//! ([`EventFormat::refusal_code`]): printing nothing would be no answer.
 //!
 //! It runs once per tool call, so it starts nothing: no runtime, no log, no
 //! configuration beyond the launch folder, no process and no network. It
@@ -185,6 +188,11 @@ pub trait EventFormat: Send + Sync {
     /// one it does not take there is spelled as the nearest it does, never
     /// looser.
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply;
+
+    /// The exit code the agent takes as a refusal of the action it asked
+    /// about, whatever was printed, or `None` for an agent that takes none:
+    /// what the hook ends with when its answer cannot be written.
+    fn refusal_code(&self) -> Option<u8>;
 
     /// What the event on `input` says of the agent's own permission prompts:
     /// that it is about to ask a person, or that a tool it may have asked
@@ -365,6 +373,14 @@ const UNREAD_EVENT: &str = "Floti refused it: Floti could not read the agent's e
 const UNREAD_RULES: &str = "Floti refused it: Floti could not read this session's rules.";
 const HOOK_FAILED: &str = "Floti refused it: Floti's hook failed while deciding it.";
 
+/// Said on standard error with an answer that could not be written. An agent
+/// may show it to its model as the refusal's reason.
+const UNWRITTEN: &str = "Floti's hook could not write its answer, so the action is not allowed";
+
+/// The hook's exit code when its answer could not be written and the agent
+/// takes no code as a refusal: a failed hook, for the agent to note.
+const UNWRITTEN_CODE: u8 = 1;
+
 /// The matcher's verdict as the hook answers it in `mode`.
 fn answer_for(mode: PermissionMode, verdict: Verdict) -> Answer {
     // The matcher gives every Deny and Ask a reason; the fallback is never
@@ -479,7 +495,8 @@ pub fn run(args: &[String]) -> u8 {
     let now = now_ms();
     let outcome = handle_guarded(format, &input, || Rules::read(folder.as_deref()), &env, now);
     if let Some(problem) = &outcome.problem {
-        eprintln!("floti hook: {problem}");
+        // A panic here would be no answer.
+        let _ = writeln!(std::io::stderr(), "floti hook: {problem}");
     }
     // Before the answer, which is what lets the agent go on to its next
     // event.
@@ -490,10 +507,34 @@ pub fn run(args: &[String]) -> u8 {
             let _ = write_status(folder, status);
         }
     }
-    let mut stdout = std::io::stdout().lock();
-    let _ = stdout.write_all(&outcome.reply.stdout);
-    let _ = stdout.flush();
-    outcome.reply.code
+    hand_over(
+        format,
+        &outcome.reply,
+        &mut std::io::stdout().lock(),
+        &mut std::io::stderr(),
+    )
+}
+
+/// Writes `reply` to `stdout`, and answers the code to exit with: the
+/// reply's own, or [`EventFormat::refusal_code`] when it could not be written
+/// whole, which `stderr` is told.
+fn hand_over(
+    format: &dyn EventFormat,
+    reply: &Reply,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> u8 {
+    if reply.stdout.is_empty() {
+        return reply.code;
+    }
+    let written = stdout
+        .write_all(&reply.stdout)
+        .and_then(|()| stdout.flush());
+    let Err(err) = written else {
+        return reply.code;
+    };
+    let _ = writeln!(stderr, "{UNWRITTEN}: {err}");
+    format.refusal_code().unwrap_or(UNWRITTEN_CODE)
 }
 
 /// Keeps the request in `input`, which came at `now_ms`, in `folder` unless

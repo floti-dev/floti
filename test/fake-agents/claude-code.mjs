@@ -38,7 +38,7 @@
 //   ask shows its prompt in every mode; plan refuses a write even a hook
 //   allows; with no answer its own allow rules and mode decide, its
 //   classifier allowing a command in plan and auto. FLOTI_LAUNCH_DIR is
-//   logged as `launchDir`, each hook run in `hooks` as `{ event, answer }`.
+//   logged as `launchDir`, each hook run in `hooks` as `{ event, answer, runs }` (`hookEnd`).
 // - An interactive run draws a prompt, echoes what is typed, and writes the
 //   files a host reads: the session registry record
 //   (`<config>/sessions/<pid>.json`) with a `<pid>.<hash>.key` credential
@@ -220,6 +220,7 @@ import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
   holdWhile,
+  hookEnd,
   InputReader,
   parseArgv,
   PastedPictures,
@@ -833,7 +834,7 @@ const mode = (() => {
  * `ask` or `deny`, or `none` for no output, a hook that failed without
  * blocking (any exit but 0 and 2), or no hook at all. Exit 2 blocks, which
  * before a tool is a refusal. Each run is logged in `hooks` as `{ event,
- * answer }`. Claude Code's own `defer` is not taken: an interactive run
+ * answer, runs }`. Claude Code's own `defer` is not taken: an interactive run
  * treats it as no answer.
  */
 function runHook(event, fields = {}) {
@@ -871,7 +872,7 @@ function runHook(event, fields = {}) {
         // Not an answer.
       }
     }
-    log.hooks.push({ event, answer })
+    log.hooks.push({ event, answer, runs: [hookEnd(ran)] })
     // The most restrictive answer of every hook that ran wins.
     const order = ['none', 'allow', 'ask', 'deny']
     if (order.indexOf(answer) > order.indexOf(decided)) decided = answer

@@ -55,8 +55,8 @@ pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
 pub use codex::{FakeCodex, OutsideCodex};
 pub use node::node;
 pub use other_agent::{
-    OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord, OtherAgentServer,
-    Pasted, ShellRun, launch_rules_in,
+    HookEnd, HookRun, OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord,
+    OtherAgentServer, Pasted, ShellRun, launch_rules_in,
 };
 pub use process::{
     HostCrash, HostProcess, host_key_when_made, path_without_agents, raw_connection,

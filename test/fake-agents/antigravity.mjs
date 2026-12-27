@@ -69,7 +69,7 @@
 //   `deny_unless_prior_grant`) refuses, and anything else (`allow`, `{}`,
 //   nothing, a non-zero exit, output that is not JSON, a timeout) is no
 //   answer, logged in `hookFailures` where it failed. Each run is logged in
-//   `hooks` as `{ event, answer }`.
+//   `hooks` as `{ event, answer, runs }`, each run as `hookEnd` has it.
 // - Its settings' rules, as the 1.6.0 record holds them (`MEASURED_RULES`):
 //   a `permissions.deny` exact `command(<line>)`, `read_file(<path>)`,
 //   `write_file(<path>)` (a folder covers what is under it) or
@@ -159,6 +159,7 @@ import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
   holdWhile,
+  hookEnd,
   InputReader,
   parseArgv,
   RunLog,
@@ -709,6 +710,7 @@ function runHook(event, fields = {}) {
   })
   const env = { ...process.env, ANTIGRAVITY_CONVERSATION_ID: conversation }
   let answer = 'none'
+  const runs = []
   for (const { command, timeout, folder } of commands) {
     const ran = onWindows
       ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
@@ -721,6 +723,7 @@ function runHook(event, fields = {}) {
           windowsVerbatimArguments: true
         })
       : spawnSync('sh', ['-c', command], { input, encoding: 'utf8', env, cwd: folder, timeout: timeout * 1000 })
+    runs.push(hookEnd(ran))
     const delay = hookDelayMs()
     if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
     const said = readAnswer(event, ran)
@@ -728,7 +731,7 @@ function runHook(event, fields = {}) {
     else if (said === 'ask' && answer !== 'deny') answer = 'ask'
     else if (said === 'allow' && answer === 'none') answer = 'allow'
   }
-  log.hooks.push({ event, answer })
+  log.hooks.push({ event, answer, runs })
   saveLog()
   return answer
 }

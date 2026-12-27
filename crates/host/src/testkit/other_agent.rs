@@ -99,6 +99,19 @@ pub struct Pasted {
 pub struct HookRun {
     pub event: String,
     pub answer: String,
+    /// How each command it ran for the event ended.
+    #[serde(default)]
+    pub runs: Vec<HookEnd>,
+}
+
+/// How one run of a hook ended.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct HookEnd {
+    /// Its exit code, or `None` when it never ran or was ended.
+    pub code: Option<i32>,
+    pub stderr: String,
+    /// Why it never ran or was ended.
+    pub error: Option<String>,
 }
 
 /// One of its own tools, typed as `/act <kind> <target>`.

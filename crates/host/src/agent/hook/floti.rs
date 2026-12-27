@@ -21,7 +21,8 @@
 //! The answer is one line, `{"answer":"allow"}`, `"ask"` or `"deny"`, and
 //! nothing for no answer; a deny also says why, in one sentence, as
 //! `{"answer":"deny","reason":"Floti refused it: ..."}`. The exit code is 0
-//! either way.
+//! either way. Exit 2 is a deny, whatever was printed: the hook could not
+//! spell its answer or could not write it.
 
 use serde::Deserialize;
 
@@ -169,6 +170,10 @@ impl EventFormat for FlotiFormat {
             agent_pid: input.pid,
             point,
         })
+    }
+
+    fn refusal_code(&self) -> Option<u8> {
+        Some(2)
     }
 
     fn reply(&self, answer: Answer, _point: Option<&Point>) -> Reply {

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
 use floti_host::platform::links::is_link;
 use floti_host::testkit::pictures::png;
-use floti_host::testkit::{PATIENCE, PushRelay, TestClient, eventually};
+use floti_host::testkit::{HookRun, PATIENCE, PushRelay, TestClient, eventually};
 use floti_protocol::Message;
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_browser::{
@@ -210,6 +210,21 @@ pub async fn rules_in_each_mode<S: Subject>() {
                 );
             }
         }
+        // Where it gave no answer, it says how it ended: right only as a
+        // hook that meant to give none.
+        let unanswered: Vec<HookRun> = world
+            .reread(&session)
+            .hooks
+            .into_iter()
+            .filter(|ran| ran.answer == "none")
+            .collect();
+        for ran in &unanswered {
+            assert!(!ran.runs.is_empty(), "{mode:?}: {ran:?}");
+            assert!(
+                ran.runs.iter().all(|end| end.code == Some(0)),
+                "{mode:?}: the hook failed, which is no answer: {ran:?}"
+            );
+        }
         for (at, answer) in answers.iter().enumerate().take(4) {
             if own {
                 assert_eq!(
@@ -220,7 +235,8 @@ pub async fn rules_in_each_mode<S: Subject>() {
             } else {
                 assert_ne!(
                     answer, "none",
-                    "{mode:?} {:?}: the hook gave no answer, so the agent asked on its own",
+                    "{mode:?} {:?}: the hook gave no answer, so the agent asked on its own: \
+                     {unanswered:?}",
                     tried[at]
                 );
             }
@@ -228,12 +244,12 @@ pub async fn rules_in_each_mode<S: Subject>() {
         if sandboxed {
             assert!(
                 ["allow", "none"].contains(&answers[4].as_str()),
-                "{mode:?}: the allowed command was answered {}",
+                "{mode:?}: the allowed command was answered {}: {unanswered:?}",
                 answers[4]
             );
-            assert_eq!(answers[5], "deny", "{mode:?}");
+            assert_eq!(answers[5], "deny", "{mode:?}: {unanswered:?}");
         } else {
-            assert_eq!(answers[4..], ["allow", "deny"], "{mode:?}");
+            assert_eq!(answers[4..], ["allow", "deny"], "{mode:?}: {unanswered:?}");
         }
         assert_eq!(
             became,
