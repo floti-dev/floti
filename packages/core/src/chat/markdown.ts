@@ -1,6 +1,6 @@
 import type { MarkedToken, Token } from 'marked'
 import { BoundedLexer, LIMITS } from './lexer'
-import { type NamedFile, namedFile, splitFiles } from './paths'
+import { linkedFile, type NamedFile, namedFile, splitFiles } from './paths'
 
 /** A stretch of text that looks one way. */
 export interface Span {
@@ -146,7 +146,7 @@ function looked(tokens: readonly Token[], look: Look = {}): Span[] {
         const inside = looked(token.tokens, look)
         const href = webAddress(token.href)
         if (href !== null) return inside.map((span) => ({ ...span, href }))
-        const file = namedFile(decoded(token.href))
+        const file = linkedFile(token.href)
         return file ? inside.map((span) => ({ ...span, file })) : inside
       }
       case 'image': {
@@ -164,15 +164,6 @@ function looked(tokens: readonly Token[], look: Look = {}): Span[] {
         return [{ ...look, text: /^<br\s*\/?>$/i.test(token.raw) ? '\n' : token.raw }]
     }
   })
-}
-
-/** A link's address as the path it is of, where it is one. */
-function decoded(href: string): string {
-  try {
-    return decodeURIComponent(href)
-  } catch {
-    return href
-  }
 }
 
 /** `href` when it is one that may be opened: http or https, with a host. */

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { namedFile, splitFiles, wholePath } from './paths'
+import { linkedFile, namedFile, splitFiles, wholePath } from './paths'
 
 it('knows a path to a file by its looks, with the line it is given', () => {
   const files: Array<[text: string, path: string, line: number | null]> = [
@@ -24,6 +24,21 @@ it('takes nothing else for one', () => {
   const more = ['https://example.com/a.html', '//example.com/a.js', 'example.com/a.html', 'git@github.com:a/b.git', 'HEAD:src/a.ts', 'node src/a.ts', '/loop 5m a/b.md']
   const last = ['/bin/node src/a.js --all /x.ts', '1/2.5', 'id]/page.tsx', 'src/..', `${'a/'.repeat(1_000)}b.ts`, '']
   for (const text of [...others, ...more, ...last]) expect(namedFile(text), text).toBeNull()
+})
+
+it('takes the address of a link for a file by its name alone, with a line or a heading after it', () => {
+  const files: Array<[href: string, path: string, line: number | null]> = [
+    ['total.ts', 'total.ts', null],
+    ['total.ts:4', 'total.ts', 4],
+    ['total.ts#L12-L20', 'total.ts', 12],
+    ['./notes.md#the-plan', 'notes.md', null],
+    ['../docs/my%20notes.md#the-plan', '../docs/my notes.md', null],
+    ['my%20notes.md', 'my notes.md', null],
+    ['C:/shop/a%23b.ts', 'C:/shop/a#b.ts', null]
+  ]
+  for (const [href, path, line] of files) expect(linkedFile(href), href).toEqual({ path, line })
+  for (const href of ['#the-plan', 'mailto:a@example.com', 'https://example.com/a.html', '//example.com/a.js', 'javascript:a.b', 'README', '?a=b.c', '%zz', ''])
+    expect(linkedFile(href), href).toBeNull()
 })
 
 it('finds the files in a text, without the marks round them, and loses none of it', () => {
