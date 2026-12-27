@@ -13232,7 +13232,7 @@
       "description": "What a host shares, and whether it can.",
       "properties": {
         "artifacts": {
-          "description": "Each artifact that is shared, by its id. Empty with the setting off, and\nabsent then and from a host before protocol 4.31.",
+          "description": "Each artifact that is shared, by its id. With the setting off, each one\nthat is shared again once it is on, its links `failed`. Absent when there\nis none, and from a host before protocol 4.32.",
           "items": {
             "$ref": "#/$defs/ArtifactShare"
           },
@@ -17697,5 +17697,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.31"
+  "x-protocolVersion": "4.32"
 }

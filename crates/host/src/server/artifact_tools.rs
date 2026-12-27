@@ -285,7 +285,7 @@ impl ArtifactTools {
             return Err("from goes with the id of the artifact it is a version of.".to_owned());
         }
         let opens = self.opens.load(Ordering::SeqCst) && self.relay.has_window();
-        let (made, window) = self
+        let (made, is_public, window) = self
             .ask_world(move |world| {
                 let (folder, by) = world.session(session)?;
                 let path = path_from(asked.path.trim(), &folder);
@@ -302,21 +302,25 @@ impl ArtifactTools {
                     from: asked.from,
                     by,
                 };
-                let made = world
-                    .book()?
-                    .publish(&publish, &|path, real| unread.refuses(path, real))?;
+                let book = world.book()?;
+                let made = book.publish(&publish, &|path, real| unread.refuses(path, real))?;
+                let is_public = book.is_public(&made.id);
                 if path.starts_with(folder.join(FLOTI_FOLDER)) {
                     // The page is published whether or not git could be told.
                     let _ = hide_floti_folder(&folder);
                 }
                 let window = opens.then(|| world.opens_as(session).ok()).flatten();
-                Ok((made, window))
+                Ok((made, is_public, window))
             })
             .await?;
         if let Some(caller) = window {
             self.open(caller, &made);
         }
-        Ok(publish_answer(&made))
+        let mut said = publish_answer(&made);
+        if is_public {
+            said.push_str("\nIt has a public link: anyone who has it sees this version now.");
+        }
+        Ok(said)
     }
 
     /// Opens the artifact `made` beside `caller`'s session, in the background:

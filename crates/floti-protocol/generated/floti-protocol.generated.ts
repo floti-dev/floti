@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 31 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 32 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -5215,8 +5215,9 @@ problem: string | null,
  */
 shares: Array<Share>, 
 /**
- * Each artifact that is shared, by its id. Empty with the setting off, and
- * absent then and from a host before protocol 4.31.
+ * Each artifact that is shared, by its id. With the setting off, each one
+ * that is shared again once it is on, its links `failed`. Absent when there
+ * is none, and from a host before protocol 4.32.
  */
 artifacts?: Array<ArtifactShare>, };
 

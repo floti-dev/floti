@@ -6,9 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::BackendId;
-use floti_protocol::channels::artifacts::{
-    ARTIFACT_FILE_PIECE_LEN, KeptArtifactKind, KeptArtifacts,
-};
+use floti_protocol::channels::artifacts::{KeptArtifactKind, KeptArtifacts};
 use floti_protocol::channels::shares::ShareAsker;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -862,7 +860,7 @@ async fn a_link_opens_the_newest_version_for_its_reach_until_it_is_stopped_and_n
     assert_eq!((status, body.len()), (304, 0));
     let (status, head, _) = answer(tailnet.at, "GET", at.trim_end_matches('/'), &named).await;
     assert!(status == 308 && head.contains(&format!("location: {}", at.to_lowercase())));
-    assert_eq!(answer(tailnet.at, "POST", &at, &named).await.0, 405);
+    assert_eq!(answer(tailnet.at, "POST", &at, &named).await.0, 404);
     for host in [
         "127.0.0.1",
         "evil.example.com",
@@ -873,9 +871,11 @@ async fn a_link_opens_the_newest_version_for_its_reach_until_it_is_stopped_and_n
     }
 
     // Stopped, it answers no more, and shared again it is at another address.
-    book.unlink(&id, Some(Audience::Public)).unwrap();
+    assert!(!book.unlink(&id, Some(Audience::Public)).unwrap());
     assert_eq!(get(tailnet.at, &at).await.0, 200, "the other is left");
-    book.unlink(&id, None).unwrap();
+    assert!(!book.is_public(&id) && book.is_public(&other));
+    assert!(book.unlink(&id, None).unwrap());
+    assert!(book.unlink("none", None).unwrap_err().contains("none"));
     assert_eq!(get(tailnet.at, &at).await.0, 404);
     book.link(&id, Audience::Tailnet, 7440, user).unwrap();
     assert_eq!(get(tailnet.at, &at).await.0, 404);
@@ -923,7 +923,7 @@ async fn a_shared_markdown_artifact_opens_as_its_page_and_never_as_its_source() 
 async fn a_file_of_several_pieces_arrives_whole() {
     let world = World::new();
     let page = world.write("page.html", "<title>P</title><img src='big.svg'>");
-    let len = usize::try_from(ARTIFACT_FILE_PIECE_LEN).unwrap() + 17;
+    let len = serve::PIECE_LEN * 3 + 17;
     let big: String = ('a'..='z').cycle().take(len).collect();
     world.write("big.svg", &big);
     let id = world.publish(&page).unwrap().id;
@@ -937,4 +937,80 @@ async fn a_file_of_several_pieces_arrives_whole() {
     assert_eq!(status, 200);
     assert!(head.contains(&format!("content-length: {len}")), "{head}");
     assert!(body == big.as_bytes());
+}
+
+/// The start of what a listener answers `path`, on a connection that takes no
+/// more of it yet.
+async fn begin(at: SocketAddr, path: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(at).await.unwrap();
+    let ask = format!("GET {path} HTTP/1.1\r\nHost: {NAME}\r\nConnection: close\r\n\r\n");
+    stream.write_all(ask.as_bytes()).await.unwrap();
+    let mut start = [0; 12];
+    stream.read_exact(&mut start).await.unwrap();
+    assert_eq!(&start, b"HTTP/1.1 200");
+    stream
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_a_download_under_way_and_the_stop_of_another_does_not() {
+    let world = World::new();
+    let page = world.write("page.html", "<title>P</title><img src='big.svg'>");
+    // More than a connection's buffers hold on either side.
+    let len = 11 * 1024 * 1024;
+    world.write("big.svg", &"x".repeat(len));
+    let id = world.publish(&page).unwrap().id;
+    let other = world.write("other.html", "<title>Other</title>");
+    let other = world.publish(&other).unwrap().id;
+    for id in [&id, &other] {
+        let agent = ShareAsker::Agent;
+        world.book.link(id, Audience::Public, 443, agent).unwrap();
+    }
+    let path = format!(
+        "/{}/big.svg",
+        link_of(&world.book, &id, Audience::Public).unwrap()
+    );
+    let book = Arc::new(world.book);
+    let door = open_door(Arc::downgrade(&book), Audience::Public, NAME).unwrap();
+
+    let mut goes_on = begin(door.at, &path).await;
+    book.unlink(&other, None).unwrap();
+    let mut rest = Vec::new();
+    goes_on.read_to_end(&mut rest).await.unwrap();
+    assert!(rest.len() > len, "{}", rest.len());
+
+    let mut ends = begin(door.at, &path).await;
+    book.unlink(&id, None).unwrap();
+    let mut rest = Vec::new();
+    // Cut off, whichever way the OS says so.
+    let _ = ends.read_to_end(&mut rest).await;
+    assert!(rest.len() < len, "{}", rest.len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_on_which_nothing_moves_is_given_up() {
+    let (moves, seen) = tokio::sync::watch::channel(());
+    let begun = tokio::time::Instant::now();
+    let given_up = tokio::spawn(serve::stalled(seen));
+    for _ in 0..3 {
+        tokio::time::sleep(serve::STALLED_AFTER / 2).await;
+        moves.send_replace(());
+    }
+    given_up.await.unwrap();
+    assert_eq!(begun.elapsed(), serve::STALLED_AFTER * 5 / 2);
+}
+
+#[test]
+fn a_links_address_is_not_printed() {
+    let link = ArtifactLink {
+        artifact: "a1".to_owned(),
+        reach: Audience::Public,
+        id: "k7secret".to_owned(),
+        port: 443,
+        by: ShareAsker::User,
+    };
+    let printed = format!("{link:?}");
+    assert!(
+        printed.contains("a1") && !printed.contains("k7"),
+        "{printed}"
+    );
 }

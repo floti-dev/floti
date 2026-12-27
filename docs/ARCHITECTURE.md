@@ -551,7 +551,9 @@ while the host's `sharePages` setting is on. The rules are in
 - `artifacts:share` gives an artifact a link on the tailnet, a public one or
   both, or stops one or both. The links are in the store (`artifact_links`), and
   what is up follows them: the book makes them again at a start and once the
-  setting is on again. A stop takes the row away, with the setting off too.
+  setting is on again. A stop takes the row away, with the setting off too. A
+  public link an agent asks for gets its row only once it is up, and loses it if
+  the call ends before its answer (`TakenBack` in `features/shares/mod.rs`).
 - One share for each reach serves every artifact linked there
   (`features/shares/pages.rs`), and leads to a listener of the host's own
   (`features/artifacts/serve.rs`). An address is `/<id>/` below it, and shows the

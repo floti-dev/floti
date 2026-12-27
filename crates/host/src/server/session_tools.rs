@@ -599,9 +599,9 @@ fn describe_artifact(became: ShareLink, id: &str, public: bool) -> Result<String
             "The link to {id} is not up yet. Floti goes on trying; ask again in a minute."
         )),
         ShareLink::CalledOff => Err(format!(
-            "{id} is not public. Making its link took too long, so it was called off: nothing is made public later. Ask again to try once more."
+            "{id} is not public. Its link did not come up in time, so it was called off: nothing is made public later. Ask again to try once more."
         )),
-        ShareLink::Unknown => Err(format!(
+        ShareLink::Unknown | ShareLink::Stopped | ShareLink::NotShared => Err(format!(
             "{id} is not shared: it was stopped or deleted meanwhile."
         )),
         ShareLink::Refused(why) => Err(why),
@@ -613,13 +613,12 @@ fn describe_artifact(became: ShareLink, id: &str, public: bool) -> Result<String
 /// What a stop of an artifact's links came to.
 fn describe_artifact_stop(became: ShareLink, id: &str) -> Result<String, String> {
     match became {
-        ShareLink::Refused(why) => Err(why),
-        ShareLink::Known(SharePhase::Shared | SharePhase::Starting, _) => {
-            Err(format!("{id} is still shared. Try again."))
-        }
-        _ => Ok(format!(
-            "{id} is not shared. Its old links never open again."
+        ShareLink::Stopped => Ok(format!(
+            "{id} is not shared any more. Its old links never open again."
         )),
+        ShareLink::NotShared => Ok(format!("{id} was not shared.")),
+        ShareLink::Refused(why) => Err(why),
+        _ => Err(format!("{id} may still be shared. Try again.")),
     }
 }
 
@@ -644,14 +643,14 @@ fn describe_link(became: ShareLink, port: u16) -> Result<String, String> {
         ShareLink::Known(..) => Err(format!(
             "Port {port} has not answered yet. Ask again once its server is up."
         )),
-        ShareLink::Unknown => Err(format!(
+        ShareLink::Unknown | ShareLink::Stopped | ShareLink::NotShared => Err(format!(
             "Port {port} is not shared: its server ended meanwhile, or it is already shared outside Floti."
         )),
         ShareLink::Refused(why) => Err(why),
         ShareLink::Off => Err(SHARING_OFF.to_owned()),
         ShareLink::Problem(why) => Err(format!("Floti cannot share anything now. {why}")),
         ShareLink::CalledOff => Err(format!(
-            "Port {port} is not public. Making its link took too long, so it was called off: nothing is made public later. Ask again to try once more."
+            "Port {port} is not public. Its link did not come up in time, so it was called off: nothing is made public later. Ask again to try once more."
         )),
     }
 }
@@ -683,12 +682,21 @@ fn describe_stop(became: ShareLink, port: u16) -> Result<String, String> {
         ShareLink::Known(SharePhase::Shared, _) => {
             Err(format!("Port {port} is still shared. Try again."))
         }
-        ShareLink::Off
-        | ShareLink::Problem(_)
-        | ShareLink::Unknown
+        ShareLink::Off => Err(could_not_be_stopped(port, "Sharing is off.")),
+        ShareLink::Problem(why) => Err(could_not_be_stopped(port, &why)),
+        ShareLink::Unknown
+        | ShareLink::Stopped
+        | ShareLink::NotShared
         | ShareLink::CalledOff
         | ShareLink::Known(..) => Ok(format!("Port {port} is not shared.")),
     }
+}
+
+/// The answer to a stop while nothing can be shared, which is not kept.
+fn could_not_be_stopped(port: u16, why: &str) -> String {
+    format!(
+        "Port {port} could not be stopped. {why} Nothing is shared now, but a web page on it is again once sharing works."
+    )
 }
 
 /// `sessions_send`: the caller's text, under the line naming it, for the

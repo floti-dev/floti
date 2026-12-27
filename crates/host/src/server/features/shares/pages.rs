@@ -38,8 +38,9 @@ pub(super) trait Pages: Send + Sync {
     /// Gives `artifact` a link unless it has one.
     fn link(&self, artifact: &str, reach: Reach, port: u16, by: ShareAsker) -> Result<(), String>;
 
-    /// Ends its link for `reach`, or both, for good.
-    fn unlink(&self, artifact: &str, reach: Option<Reach>) -> Result<(), String>;
+    /// Ends its link for `reach`, or both, for good, and says whether there
+    /// was one. An artifact that is not there is refused.
+    fn unlink(&self, artifact: &str, reach: Option<Reach>) -> Result<bool, String>;
 
     /// Serves what is linked for `reach` to whoever asks for it by `name`.
     fn open(&self, reach: Reach, name: &str) -> io::Result<Door>;
@@ -65,7 +66,7 @@ impl Pages for Weak<ArtifactBook> {
         there(self)?.link(artifact, reach, port, by)
     }
 
-    fn unlink(&self, artifact: &str, reach: Option<Reach>) -> Result<(), String> {
+    fn unlink(&self, artifact: &str, reach: Option<Reach>) -> Result<bool, String> {
         there(self)?.unlink(artifact, reach)
     }
 
@@ -84,8 +85,8 @@ fn there(book: &Weak<ArtifactBook>) -> Result<Arc<ArtifactBook>, String> {
 pub(super) struct Front {
     /// The port their addresses name, while any is linked.
     pub port: Option<u16>,
-    /// The listener it leads to.
-    pub door: Option<Door>,
+    /// The listener it leads to, which what leads there holds too.
+    pub door: Option<Arc<Door>>,
     pub link: Link,
     /// The look at which it was up.
     pub up_at: u64,
@@ -109,6 +110,12 @@ impl Front {
     pub fn fail(&mut self, looks: u64) {
         self.failed = true;
         self.not_before = looks + CHECK_EVERY;
+    }
+
+    /// Asked for again, it is tried again.
+    pub fn try_again(&mut self) {
+        self.failed = false;
+        self.not_before = 0;
     }
 
     pub fn is_starting(&self) -> bool {
@@ -142,12 +149,26 @@ impl Front {
     }
 }
 
+/// A public link agents asked for that is not kept yet: it is once it is up,
+/// so that an ask which ends before that leaves nothing.
+pub(super) struct Pending {
+    pub by: ShareAsker,
+    pub port: u16,
+    /// The asks it is for, by their count.
+    pub asks: Vec<u64>,
+}
+
 /// The fronts, with what is linked.
 pub(super) struct Fronts {
     pub kept: Arc<dyn Pages>,
     pub links: Vec<artifacts::ArtifactLink>,
     pub tailnet: Front,
     pub public: Front,
+    /// The public links on their way to being kept, by artifact.
+    pub pending: BTreeMap<String, Pending>,
+    /// The asks that made a public link which is kept, by artifact: one that
+    /// is taken back by all of them goes.
+    pub made: BTreeMap<String, Vec<u64>>,
     /// Why an artifact has no public link, after an ask that came to nothing.
     pub refused: BTreeMap<String, Over>,
     /// When the public link of an artifact was last stopped, by an ask's
@@ -162,6 +183,8 @@ impl Fronts {
             links: Vec::new(),
             tailnet: Front::default(),
             public: Front::default(),
+            pending: BTreeMap::new(),
+            made: BTreeMap::new(),
             refused: BTreeMap::new(),
             called_off: BTreeMap::new(),
         }
@@ -195,7 +218,11 @@ impl Fronts {
                 .links
                 .iter()
                 .find(|link| link.reach == reach)
-                .map(|link| link.port);
+                .map(|link| link.port)
+                .or_else(|| {
+                    let mut pending = self.pending.values().filter(|_| reach == Reach::Public);
+                    pending.next().map(|pending| pending.port)
+                });
             let front = self.of(reach);
             if front.port != port {
                 front.port = port;
@@ -213,6 +240,7 @@ impl Fronts {
             .links
             .iter()
             .map(|link| &link.artifact)
+            .chain(self.pending.keys())
             .chain(self.refused.keys())
             .collect();
         artifacts
@@ -227,16 +255,28 @@ impl Fronts {
                 ArtifactShare {
                     artifact: artifact.clone(),
                     tailnet: link(Reach::Tailnet, &self.tailnet),
-                    public: link(Reach::Public, &self.public).or_else(|| {
-                        self.refused.get(artifact).map(|over| ArtifactShareLink {
-                            phase: SharePhase::Private,
-                            address: None,
-                            asked_by: over.asked,
-                            problem: over.problem.clone(),
-                            allow_at: over.allow_at.clone(),
-                            settling: false,
+                    public: link(Reach::Public, &self.public)
+                        .or_else(|| {
+                            let pending = self.pending.get(artifact)?;
+                            let mut link = self.public.told("", pending.by, name, looks);
+                            // Up, it is told once it is kept, with its address.
+                            if link.phase == SharePhase::Shared {
+                                link.phase = SharePhase::Starting;
+                                link.address = None;
+                                link.settling = false;
+                            }
+                            Some(link)
                         })
-                    }),
+                        .or_else(|| {
+                            self.refused.get(artifact).map(|over| ArtifactShareLink {
+                                phase: SharePhase::Private,
+                                address: None,
+                                asked_by: over.asked,
+                                problem: over.problem.clone(),
+                                allow_at: over.allow_at.clone(),
+                                settling: false,
+                            })
+                        }),
                 }
             })
             .collect()

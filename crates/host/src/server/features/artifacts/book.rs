@@ -183,6 +183,13 @@ fn no_version(id: &str, version: u32) -> String {
     format!("There is no version {version} of the artifact {id}.")
 }
 
+/// One file of a version, on the disk.
+pub(super) struct Standing {
+    pub at: PathBuf,
+    pub len: u64,
+    pub content_type: &'static str,
+}
+
 /// One version's row, without its text and picture.
 struct Kept {
     entry: String,
@@ -716,6 +723,16 @@ impl ArtifactBook {
                 total_bytes: text.len() as u64,
                 body: Bytes(text.to_vec()),
             }
+        })
+    }
+
+    /// Where a file a version lists is, how long, and what it is served as.
+    pub(super) fn stands(&self, id: &str, version: u32, path: &str) -> io::Result<Standing> {
+        let at = under(&self.version_folder(id, version), path);
+        Ok(Standing {
+            len: std::fs::metadata(&at)?.len(),
+            content_type: content_type_of(&at),
+            at,
         })
     }
 

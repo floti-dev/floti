@@ -6,6 +6,8 @@
 //! gone: shared again, the artifact gets another, so an old address never
 //! opens again.
 
+use std::fmt;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use floti_protocol::channels::artifacts::ArtifactFileEntry;
@@ -22,7 +24,7 @@ use crate::server::features::shares::Reach;
 const ID_BYTES: usize = 16;
 
 /// One link of one artifact.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ArtifactLink {
     pub artifact: String,
     pub reach: Reach,
@@ -32,6 +34,15 @@ pub(crate) struct ArtifactLink {
     /// The port of its address.
     pub port: u16,
     pub by: ShareAsker,
+}
+
+impl fmt::Debug for ArtifactLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArtifactLink")
+            .field("artifact", &self.artifact)
+            .field("reach", &self.reach)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One file a link leads to, in its artifact's newest version.
@@ -71,6 +82,15 @@ impl ArtifactBook {
     /// Whether there is an artifact `id`, or the sentence saying there is not.
     pub(crate) fn has(&self, id: &str) -> Result<(), String> {
         self.newest(id).map(|_| ())
+    }
+
+    /// Whether anybody who has its link can open the artifact `id`.
+    pub(crate) fn is_public(&self, id: &str) -> bool {
+        self.links().is_ok_and(|links| {
+            links
+                .iter()
+                .any(|link| link.artifact == id && link.reach == Reach::Public)
+        })
     }
 
     /// Every link there is, the oldest first.
@@ -135,18 +155,32 @@ impl ArtifactBook {
         Ok(())
     }
 
-    /// Ends the link of `artifact` for `reach`, or both, for good. One with
-    /// none is left as it is.
-    pub(crate) fn unlink(&self, artifact: &str, reach: Option<Reach>) -> Result<(), String> {
-        lock(&self.store)
+    /// Ends the link of `artifact` for `reach`, or both, for good, and says
+    /// whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// There is no such artifact, or the link could not be ended and still
+    /// opens, as one sentence.
+    pub(crate) fn unlink(&self, artifact: &str, reach: Option<Reach>) -> Result<bool, String> {
+        let ended = lock(&self.store)
             .connection()
             .execute(
                 "DELETE FROM artifact_links WHERE artifact = ?1 AND reach = coalesce(?2, reach)",
                 params![artifact, reach],
             )
-            .map_err(said)?;
+            .map_err(|err| {
+                format!(
+                    "The link could not be stopped, and still opens. {}",
+                    said(err)
+                )
+            })?;
+        if ended == 0 {
+            self.has(artifact)?;
+            return Ok(false);
+        }
         self.links_moved.send_replace(());
-        Ok(())
+        Ok(true)
     }
 
     /// The file at `path` behind the link `id` for `reach`, in the artifact's

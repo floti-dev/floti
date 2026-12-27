@@ -654,7 +654,18 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
             false,
             "is not shared.",
         ),
-        (SHARE_STOP, ShareLink::Off, false, "is not shared."),
+        (
+            SHARE_STOP,
+            ShareLink::Off,
+            true,
+            "could not be stopped. Sharing is off.",
+        ),
+        (
+            SHARE_STOP,
+            ShareLink::Problem("No.".into()),
+            true,
+            "could not be stopped. No.",
+        ),
         (SHARE_STOP, shared, true, "still shared"),
     ] {
         *lock(&world.becomes) = became;
@@ -768,10 +779,26 @@ async fn an_artifact_is_shared_by_its_id_in_place_of_a_port() {
         (
             SHARE_STOP,
             &tailnet,
-            ShareLink::Unknown,
+            ShareLink::Stopped,
             LinkWish::Stop,
             false,
-            "a1 is not shared",
+            "a1 is not shared any more",
+        ),
+        (
+            SHARE_STOP,
+            &tailnet,
+            ShareLink::NotShared,
+            LinkWish::Stop,
+            false,
+            "a1 was not shared",
+        ),
+        (
+            SHARE_STOP,
+            &tailnet,
+            ShareLink::Refused("There is no artifact a1.".into()),
+            LinkWish::Stop,
+            true,
+            "There is no artifact a1.",
         ),
         (
             SHARE_STOP,
@@ -779,7 +806,7 @@ async fn an_artifact_is_shared_by_its_id_in_place_of_a_port() {
             shared,
             LinkWish::Stop,
             true,
-            "still shared",
+            "may still be shared",
         ),
     ] {
         *lock(&world.becomes) = became;

@@ -330,9 +330,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   for anyone on the internet: the description says to use it when the user wants
   somebody outside their tailnet to open the page, never otherwise, and to say so
   in the answer. A public link that is not there when the tool answers is
-  called off, so none appears later. `share_stop` ends both links. Any session
-  may share any artifact, as every one may change it; its link lasts until it is
-  stopped, and a public one it had before the ask is not called off. While
+  called off, so none appears later, and so is one whose call was cancelled or
+  cut off. `share_stop` ends both links. Any session may share any artifact, as
+  every one may change it; its link lasts until it is stopped, and a public one
+  that was there before the ask is not called off. A stop of an artifact says
+  whether it was stopped, was not shared, is not there or could not be stopped,
+  and holds with the setting off too; one of a port does not. While
   the user's **Share web pages** is off both say so and where it is turned on,
   which no tool can do. When there is no link the answer says why and what to
   change. Each is allowed at launch by rules of its own

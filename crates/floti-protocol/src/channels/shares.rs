@@ -48,8 +48,9 @@ pub struct SharesState {
     /// Each server it shares or could, by source. Empty with the setting off
     /// or a problem.
     pub shares: Vec<Share>,
-    /// Each artifact that is shared, by its id. Empty with the setting off, and
-    /// absent then and from a host before protocol 4.31.
+    /// Each artifact that is shared, by its id. With the setting off, each one
+    /// that is shared again once it is on, its links `failed`. Absent when there
+    /// is none, and from a host before protocol 4.32.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<ArtifactShare>>", optional)]
     pub artifacts: Vec<ArtifactShare>,

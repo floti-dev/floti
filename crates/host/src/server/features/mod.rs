@@ -120,6 +120,8 @@ pub use artifacts::{
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
+#[cfg(test)]
+pub(crate) use shares::Reach as Audience;
 pub(crate) use shares::{LinkWish, ShareLink, ShareOf, Shares};
 pub use shares::{TailscaleAt, TailscaleProgram};
 pub(crate) use update::Updates;

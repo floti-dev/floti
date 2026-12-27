@@ -354,7 +354,9 @@ rules of its own:
   What keeps the user safe is that they see it: a public link is marked Public
   wherever the artifact shows, whoever asked for it, with Stop sharing beside it.
 - **A link lasts until it is stopped** or the artifact is deleted. The host makes
-  it again after a restart, a public one too, at the same address. The address
+  it again after a restart and once **Share web pages** is on again, a public one
+  too, at the same address. While the switch is off clients show each one that
+  would come back, and it can be stopped. The address
   has 128 random bits, so knowing the computer's name does not lead to it, and it
   is never logged. One that was stopped answers 404 for good: shared again, the
   artifact gets another.
@@ -363,7 +365,15 @@ rules of its own:
   answers `GET` and `HEAD` for the files of the newest version of what is linked
   for that reach now, asked under this computer's name, and 404 to anything else:
   what is shared on the other reach only, older versions, the Markdown a page was
-  made from. It reads no request body, and serves 256 connections at once at most.
+  made from. It reads no request body.
+- **An agent's public link is kept only once it is up and the agent is told.** A
+  call that is cancelled, whose connection closes or that takes too long leaves
+  none. An agent that publishes a next version of a public artifact is told that
+  everybody with the link sees it.
+- **A visitor holds little of the computer.** Each listener serves 64 connections
+  at once, reads files in pieces of 64 KiB as they are taken, four reads at a time,
+  and closes a connection on which nothing moves for 30 seconds. A stop ends a
+  download under way.
 - **The page can do what it can in the app** and no more: it is served with the
   same policy (`HEADERS`), on an opaque origin with no network, form or frame.
   Everything in the newest version's folder can be read by whoever has the link.

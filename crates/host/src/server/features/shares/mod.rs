@@ -200,8 +200,12 @@ impl Order {
     fn is_overtaken(&self, count: u64) -> bool {
         match self {
             Self::Port(ask) => ask.begun < count,
-            Self::Artifact(ask) => ask.begun < count && !matches!(ask.want, Want::Stop(_)),
+            Self::Artifact(ask) => ask.begun < count && !self.stops_an_artifact(),
         }
+    }
+
+    fn stops_an_artifact(&self) -> bool {
+        matches!(self, Self::Artifact(ask) if matches!(ask.want, Want::Stop(_) | Want::Withdraw(_)))
     }
 }
 
@@ -223,6 +227,23 @@ enum Want {
     Publish(ShareAsker, PublicPorts),
     /// The end of one of its links, or of both.
     Stop(Option<Reach>),
+    /// That nothing comes of the public ask of this count, nor is left of it.
+    /// A link that was there before is.
+    Withdraw(u64),
+}
+
+/// What became of an ask that was not refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Did {
+    Done,
+    /// There was nothing to stop.
+    Nothing,
+}
+
+impl Did {
+    fn of(done: bool) -> Self {
+        if done { Self::Done } else { Self::Nothing }
+    }
 }
 
 /// What an agent wants of a port, or of an artifact.
@@ -249,8 +270,12 @@ pub(crate) enum ShareLink {
     Unknown,
     /// It is this far.
     Known(SharePhase, Option<String>),
-    /// It took too long to be made public, so it was called off.
+    /// Its public link did not come up in time, so it was called off.
     CalledOff,
+    /// The artifact's links were stopped.
+    Stopped,
+    /// The artifact had none to stop.
+    NotShared,
 }
 
 /// Whether the setting is on, and when it last went off, by
@@ -263,7 +288,7 @@ struct Switch {
 
 /// What is asked of the task that keeps the shares, and where it answers once
 /// it is done.
-type Asked = (Order, oneshot::Sender<Result<(), String>>);
+type Asked = (Order, oneshot::Sender<Result<Did, String>>);
 
 /// The answer to an ask while the setting is off.
 const IS_OFF: &str = "Sharing web pages is off.";
@@ -319,7 +344,6 @@ impl Shown {
 pub(crate) struct Shares {
     shown: Arc<Shown>,
     sharer: Arc<dyn Sharer>,
-    pages: Arc<dyn Pages>,
     on: watch::Sender<Switch>,
     /// Counts the asks, and the times it went off.
     count: Arc<AtomicU64>,
@@ -390,14 +414,13 @@ impl Shares {
             ports,
             ask,
             stopped,
-            Arc::clone(&pages),
+            pages,
             Arc::clone(&shown),
         );
         let keeping = tokio::spawn(keep_shares(book, watched, asked, exits));
         Self {
             shown,
             sharer,
-            pages,
             on,
             count: Arc::default(),
             asks,
@@ -428,15 +451,10 @@ impl Shares {
     /// Does what an agent wants of `of`, a port being one of a server in
     /// `sessions`, and what became of it. A public link that is not there by
     /// then is called off, so that nothing goes public after the agent was
-    /// told there is none. One an artifact had before stays.
+    /// told there is none; so is one whose call ends unanswered, which drops
+    /// this. One that was there before stays.
     pub async fn link(&self, sessions: Vec<u64>, of: ShareOf, wish: LinkWish) -> ShareLink {
         let begun = self.begin();
-        let had = match &of {
-            ShareOf::Artifact(artifact) if wish == LinkWish::Public => {
-                self.is_public(artifact).await
-            }
-            _ => false,
-        };
         let (want, reach) = match wish {
             LinkWish::Tailnet => (Want::Share(ShareAsker::Agent), Reach::Tailnet),
             LinkWish::Public => (self.publish(ShareAsker::Agent).await, Reach::Public),
@@ -455,61 +473,43 @@ impl Shares {
                 want,
             }),
         };
+        let mut back = TakenBack {
+            shares: self,
+            order: (wish == LinkWish::Public).then(|| order(begun, Want::Withdraw(begun))),
+        };
         let asked = self.ask(order(begun, want)).await;
+        if let (ShareOf::Artifact(_), LinkWish::Stop) = (&of, wish) {
+            // As it was answered, whatever else holds: a link that could not
+            // be stopped would come back.
+            return match asked {
+                Ok(Did::Done) => ShareLink::Stopped,
+                Ok(Did::Nothing) => ShareLink::NotShared,
+                Err(why) => ShareLink::Refused(why),
+            };
+        }
         if wish != LinkWish::Stop && asked.is_ok() {
             // Or as far as it is by then.
             let settled = self.shown.settled(&sessions, &of, reach);
             let _ = tokio::time::timeout(SETTLES_WITHIN, settled).await;
         }
-        let is_public = wish == LinkWish::Public && asked.is_ok();
         let became = self.became(asked, &sessions, &of, wish, reach);
-        let pending = match became {
-            ShareLink::Known(SharePhase::Starting, _) => true,
-            // An artifact's is tried again.
-            ShareLink::Known(SharePhase::Failed, _) => matches!(of, ShareOf::Artifact(_)),
-            _ => false,
+        let Some(withdraw) = back.order.take() else {
+            return became;
         };
-        let is_left = match &of {
-            ShareOf::Port(_) => {
-                is_public
-                    && (pending || matches!(became, ShareLink::Problem(_) | ShareLink::Unknown))
-            }
-            // Its link is kept, so whatever it waits for, it would come.
-            ShareOf::Artifact(_) => {
-                wish == LinkWish::Public
-                    && !had
-                    && !matches!(became, ShareLink::Known(SharePhase::Shared, _))
-            }
-        };
-        if is_left {
-            // It answers once nothing of it runs. With no server left there
-            // is nothing to stop.
-            let _ = self
-                .ask(order(self.begin(), Want::Stop(Some(Reach::Public))))
-                .await;
-            if pending {
-                return ShareLink::CalledOff;
-            }
+        if matches!(became, ShareLink::Known(SharePhase::Shared, _)) {
+            return became;
         }
-        became
-    }
-
-    /// Whether `artifact` has a public link, up or not. One that cannot be
-    /// told is taken to have, so that nothing of the user's is ended.
-    async fn is_public(&self, artifact: &str) -> bool {
-        let pages = Arc::clone(&self.pages);
-        let links = tokio::task::spawn_blocking(move || pages.links()).await;
-        links.ok().and_then(Result::ok).is_none_or(|links| {
-            links
-                .iter()
-                .any(|link| link.artifact == artifact && link.reach == Reach::Public)
-        })
+        // It answers once nothing of it runs.
+        match self.ask(withdraw).await {
+            Ok(Did::Done) => ShareLink::CalledOff,
+            _ => became,
+        }
     }
 
     /// What became of an agent's wish that was answered with `asked`.
     fn became(
         &self,
-        asked: Result<(), String>,
+        asked: Result<Did, String>,
         sessions: &[u64],
         of: &ShareOf,
         wish: LinkWish,
@@ -550,7 +550,7 @@ impl Shares {
     }
 
     /// Has the task do `ask`, and what it says once it has.
-    fn ask(&self, ask: Order) -> impl Future<Output = Result<(), String>> + Send + use<> {
+    fn ask(&self, ask: Order) -> impl Future<Output = Result<Did, String>> + Send + use<> {
         let (done, answer) = oneshot::channel();
         // A task that is gone drops `done`, which the wait then says.
         let _ = self.asks.send((ask, done));
@@ -577,6 +577,23 @@ impl Shares {
             // Dropped, the task drops its book, and what it holds ends.
             keeping.abort();
             let _ = keeping.await;
+        }
+    }
+}
+
+/// A public ask that is taken back when this is dropped, unless its order was
+/// taken out first: an agent's call that is cancelled, whose connection closes
+/// or whose session ends is dropped wherever it waits.
+struct TakenBack<'a> {
+    shares: &'a Shares,
+    order: Option<Order>,
+}
+
+impl Drop for TakenBack<'_> {
+    fn drop(&mut self) {
+        if let Some(order) = self.order.take() {
+            // Sent here; nobody waits for the answer.
+            drop(self.shares.ask(order));
         }
     }
 }
@@ -667,6 +684,8 @@ fn link_in(state: &SharesState, sessions: &[u64], port: u16, reach: Reach) -> Sh
 enum Next {
     Look,
     Ask(Asked),
+    /// What is left of an order that stopped an artifact's link.
+    Stopped(Order),
     Linked,
     Done(book::Done),
 }
@@ -689,26 +708,36 @@ async fn keep_shares(
     let mut off_at = 0;
     loop {
         let now = *on.borrow_and_update();
-        if !now.on || now.off_at != off_at {
+        if now.off_at != off_at {
             book.close().await;
             off_at = now.off_at;
             linked.mark_changed();
-            if now.on {
-                continue;
-            }
+        }
+        if !now.on {
             tokio::select! {
-                changed = on.changed() => if changed.is_err() { return },
+                changed = on.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    linked.mark_changed();
+                }
                 asked = asks.recv() => match asked {
                     Some((order, done)) => {
-                        let stops = matches!(&order, Order::Artifact(ask) if matches!(ask.want, Want::Stop(_)));
                         let called_off = call_off(&mut book, &order).await;
-                        let _ = done.send(if stops { called_off } else { Err(IS_OFF.to_owned()) });
+                        let _ = done.send(if order.stops_an_artifact() {
+                            called_off
+                        } else {
+                            Err(IS_OFF.to_owned())
+                        });
                     }
                     None => return,
                 },
+                // Closed once the artifacts are gone, which is with the host.
+                Ok(()) = linked.changed() => book.show_off().await,
             }
             continue;
         }
+        let mut stopped = None;
         let next = tokio::select! {
             // The switch before an ask, which may have been made after it.
             biased;
@@ -734,7 +763,12 @@ async fn keep_shares(
                 }
                 // Here, where the switch cannot cut it short.
                 Some((order, done)) => match call_off(&mut book, &order).await {
-                    Ok(()) => Next::Ask((order, done)),
+                    // It is done already, whatever becomes of the rest.
+                    Ok(did) if order.stops_an_artifact() => {
+                        stopped = Some((done, did));
+                        Next::Stopped(order)
+                    }
+                    Ok(_) => Next::Ask((order, done)),
                     Err(why) => {
                         let _ = done.send(Err(why));
                         continue;
@@ -755,23 +789,37 @@ async fn keep_shares(
                     Next::Ask((order, done)) => {
                         let answer = match &order {
                             Order::Port(ask) => book.ask(ask).await,
-                            Order::Artifact(ask) => book.ask_artifact(ask).await,
+                            Order::Artifact(ask) => {
+                                book.ask_artifact(ask).await.map(|()| Did::Done)
+                            }
                         };
                         let _ = done.send(answer);
+                    }
+                    Next::Stopped(order) => {
+                        if let Order::Artifact(ask) = &order {
+                            let _ = book.ask_artifact(ask).await;
+                        }
                     }
                     Next::Linked => book.relink().await,
                     Next::Done(done) => book.apply(done),
                 }
             } => {}
         }
+        if let Some((done, did)) = stopped {
+            let _ = done.send(Ok(did));
+        }
+        let now = *on.borrow();
+        if now.on && now.off_at == off_at {
+            book.keep_pending().await;
+        }
     }
 }
 
 /// Stops the artifact's link an order is to stop, if that is what it is.
-async fn call_off(book: &mut Book, order: &Order) -> Result<(), String> {
+async fn call_off(book: &mut Book, order: &Order) -> Result<Did, String> {
     match order {
         Order::Artifact(ask) => book.call_off(ask).await,
-        Order::Port(_) => Ok(()),
+        Order::Port(_) => Ok(Did::Done),
     }
 }
 
@@ -811,6 +859,7 @@ impl Feature for Shares {
                             want,
                         }))
                         .await
+                        .map(drop)
                 }))
             },
         );
@@ -831,6 +880,7 @@ impl Feature for Shares {
                             want,
                         }))
                         .await
+                        .map(drop)
                 }))
             },
         );

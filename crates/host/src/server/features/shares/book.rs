@@ -18,13 +18,14 @@ use floti_protocol::channels::shares::{
 use tokio::task::JoinSet;
 
 use super::page::{Answer, Found};
-use super::pages::{Fronts, Pages, TAILNET_PORT, TAILNET_PORTS};
+use super::pages::{Fronts, Pages, Pending, TAILNET_PORT, TAILNET_PORTS};
 use super::stopped::Stopped;
 use super::{
-    ArtifactAsk, Ask as Wish, Checked, Held, Later, NotShared, PublicPorts, Reach, Sharer, Shown,
-    Target, Want, lock,
+    ArtifactAsk, Ask as Wish, Checked, Did, Held, Later, NotShared, PublicPorts, Reach, Sharer,
+    Shown, Target, Want, lock,
 };
 use crate::platform::process_table::PortRow;
+use crate::server::features::artifacts::Door;
 use crate::server::features::forwards::loopback_target;
 use crate::server::features::resources::Pass;
 
@@ -175,6 +176,9 @@ struct Server {
 struct Public {
     /// Who asked for it, while it stands or is being made.
     asked: Option<ShareAsker>,
+    /// The agents' asks it is there for, by their count: it goes once all of
+    /// them are taken back. None is, if the user asked.
+    asks: Vec<u64>,
     /// The ports it may have.
     ports: Vec<u16>,
     link: Link,
@@ -245,6 +249,25 @@ impl Public {
             allow_at: over.allow_at.clone(),
             settling: false,
         })
+    }
+}
+
+/// A command that leads to a listener of the host's, which stays open until
+/// the command has ended: nobody else gets its port while visitors are led
+/// there.
+struct Leading {
+    held: Box<dyn Held>,
+    /// Dropped after it.
+    _to: Arc<Door>,
+}
+
+impl Held for Leading {
+    fn alive(&mut self) -> bool {
+        self.held.alive()
+    }
+
+    fn why(&mut self) -> NotShared {
+        self.held.why()
     }
 }
 
@@ -500,7 +523,8 @@ impl Book {
             self.end(server.public.link);
         }
         // What is linked is kept, for when it is on again.
-        let fronts = Fronts::new(Arc::clone(&self.fronts.kept));
+        let mut fronts = Fronts::new(Arc::clone(&self.fronts.kept));
+        fronts.made = std::mem::take(&mut self.fronts.made);
         let fronts = std::mem::replace(&mut self.fronts, fronts);
         self.end(fronts.tailnet.link);
         self.end(fronts.public.link);
@@ -522,17 +546,35 @@ impl Book {
         self.shown.show(SharesState::default(), None);
     }
 
+    /// Tells clients, while sharing is off, which artifacts are to be shared
+    /// once it is on: what is not stopped by then.
+    pub async fn show_off(&mut self) {
+        match self.kept(|kept| kept.links()).await {
+            Ok(links) => self.fronts.follow(links),
+            Err(why) => log_line!("floti host: the shared artifacts are not known: {why}"),
+        }
+        let artifacts = self.fronts.told(None, self.looks);
+        self.shown.show(
+            SharesState {
+                artifacts,
+                ..SharesState::default()
+            },
+            None,
+        );
+    }
+
     /// Takes a wish, after a look that saw the port if it is there. What is
     /// to be shared is so later. What is to end has ended once a stop
     /// answers, whatever it answers: a start it overtook too.
-    pub async fn ask(&mut self, wish: &Wish) -> Result<(), String> {
+    pub async fn ask(&mut self, wish: &Wish) -> Result<Did, String> {
         self.look().await;
         let taken = self.take(wish);
         let stops = |reach| match wish.want {
             Want::Stop(which) => which.is_none_or(|which| which == reach),
+            Want::Withdraw(_) => reach == Reach::Public,
             _ => false,
         };
-        if taken.is_err() && !matches!(wish.want, Want::Stop(_)) {
+        if taken.is_err() && !matches!(wish.want, Want::Stop(_) | Want::Withdraw(_)) {
             return taken;
         }
         self.act();
@@ -560,7 +602,7 @@ impl Book {
     /// opens nothing once this answers.
     pub async fn ask_artifact(&mut self, wish: &ArtifactAsk) -> Result<(), String> {
         self.look().await;
-        if !matches!(wish.want, Want::Stop(_)) {
+        if !matches!(wish.want, Want::Stop(_) | Want::Withdraw(_)) {
             self.link_artifact(wish).await?;
         }
         self.relink().await;
@@ -573,12 +615,16 @@ impl Book {
         Ok(())
     }
 
-    /// Stops a link of an artifact, or both, whether anything can be shared
-    /// now or not: what is stopped is so for good.
-    pub async fn call_off(&mut self, wish: &ArtifactAsk) -> Result<(), String> {
-        let Want::Stop(which) = wish.want else {
-            return Ok(());
+    /// Stops a link of an artifact, or both, or takes an ask for a public one
+    /// back, whether anything can be shared now or not: what is stopped is so
+    /// for good. Says whether there was anything to stop.
+    pub async fn call_off(&mut self, wish: &ArtifactAsk) -> Result<Did, String> {
+        let which = match wish.want {
+            Want::Stop(which) => which,
+            Want::Withdraw(ask) => return self.withdraw(&wish.artifact, ask).await,
+            Want::Share(_) | Want::Publish(..) => return Ok(Did::Done),
         };
+        let mut pending = None;
         if which != Some(Reach::Tailnet) {
             let last = self
                 .fronts
@@ -587,9 +633,72 @@ impl Book {
                 .or_default();
             *last = wish.begun.max(*last);
             self.fronts.refused.remove(&wish.artifact);
+            pending = self.fronts.pending.remove(&wish.artifact);
         }
         let artifact = wish.artifact.clone();
-        self.kept(move |kept| kept.unlink(&artifact, which)).await
+        let had = self.kept(move |kept| kept.unlink(&artifact, which)).await?;
+        if which != Some(Reach::Tailnet) {
+            self.fronts.made.remove(&wish.artifact);
+        }
+        Ok(Did::of(had || pending.is_some()))
+    }
+
+    /// Takes back the public ask `ask` for an artifact. Its link goes unless
+    /// it was there before, or is somebody else's too.
+    async fn withdraw(&mut self, artifact: &str, ask: u64) -> Result<Did, String> {
+        if let Some(pending) = self.fronts.pending.get_mut(artifact)
+            && pending.asks.contains(&ask)
+        {
+            pending.asks.retain(|of| *of != ask);
+            if pending.asks.is_empty() {
+                self.fronts.pending.remove(artifact);
+            }
+            return Ok(Did::Done);
+        }
+        let Some(made) = self.fronts.made.get(artifact) else {
+            return Ok(Did::Nothing);
+        };
+        if !made.contains(&ask) {
+            return Ok(Did::Nothing);
+        }
+        if *made == [ask] {
+            let unlinked = artifact.to_owned();
+            self.kept(move |kept| kept.unlink(&unlinked, Some(Reach::Public)))
+                .await?;
+            self.fronts.made.remove(artifact);
+        } else if let Some(made) = self.fronts.made.get_mut(artifact) {
+            made.retain(|of| *of != ask);
+        }
+        Ok(Did::Done)
+    }
+
+    /// Keeps the public links agents asked for, once visitors are led to
+    /// them. Not to be dropped while it waits: what it writes would stay.
+    pub async fn keep_pending(&mut self) {
+        if !matches!(self.fronts.public.link, Link::Up(..)) || self.fronts.pending.is_empty() {
+            return;
+        }
+        for (artifact, Pending { by, port, asks }) in std::mem::take(&mut self.fronts.pending) {
+            let of = artifact.clone();
+            let linked = self
+                .kept(move |kept| kept.link(&of, Reach::Public, port, by))
+                .await;
+            match linked {
+                Ok(()) => {
+                    self.fronts.made.insert(artifact, asks);
+                }
+                Err(why) => {
+                    let over = Over {
+                        asked: by,
+                        phase: SharePhase::Failed,
+                        problem: Some(why),
+                        allow_at: None,
+                    };
+                    self.fronts.refused.insert(artifact, over);
+                }
+            }
+        }
+        self.relink().await;
     }
 
     /// Keeps the link a wish asks for, or says why there is none.
@@ -603,7 +712,7 @@ impl Book {
         self.relink().await;
         let artifact = wish.artifact.clone();
         let (by, reach, port) = match &wish.want {
-            Want::Stop(_) => return Ok(()),
+            Want::Stop(_) | Want::Withdraw(_) => return Ok(()),
             Want::Share(by) => {
                 let port = match self.fronts.tailnet.port {
                     Some(port) => port,
@@ -635,6 +744,25 @@ impl Book {
                 match port {
                     Ok(port) => {
                         self.fronts.refused.remove(&artifact);
+                        if *by == ShareAsker::Agent && !linked {
+                            let pending = self.fronts.pending.entry(artifact);
+                            let pending = pending.or_insert_with(|| Pending {
+                                by: *by,
+                                port,
+                                asks: Vec::new(),
+                            });
+                            pending.asks.push(wish.begun);
+                            self.fronts.public.try_again();
+                            return Ok(());
+                        }
+                        if let Some(asks) = self.fronts.made.get_mut(&artifact) {
+                            asks.push(wish.begun);
+                        }
+                        if *by == ShareAsker::User {
+                            // It is the user's from now on, whoever made it.
+                            self.fronts.pending.remove(&artifact);
+                            self.fronts.made.remove(&artifact);
+                        }
                         (*by, Reach::Public, port)
                     }
                     Err(over) => {
@@ -646,10 +774,7 @@ impl Book {
         };
         self.kept(move |kept| kept.link(&artifact, reach, port, by))
             .await?;
-        // Asked for again, it is tried again.
-        let front = self.fronts.of(reach);
-        front.failed = false;
-        front.not_before = 0;
+        self.fronts.of(reach).try_again();
         Ok(())
     }
 
@@ -684,10 +809,13 @@ impl Book {
     }
 
     /// Takes down what a wish asks for, or why it cannot be.
-    fn take(&mut self, wish: &Wish) -> Result<(), String> {
+    fn take(&mut self, wish: &Wish) -> Result<Did, String> {
         if let Want::Stop(None | Some(Reach::Public)) = wish.want {
             let last = self.called_off.entry(wish.port).or_default();
             *last = wish.begun.max(*last);
+        }
+        if let Want::Withdraw(ask) = wish.want {
+            return Ok(self.take_back(wish, ask));
         }
         if let Standing::Cannot(why) = &self.standing {
             return Err(why.clone());
@@ -730,6 +858,7 @@ impl Book {
                     let public = &mut self.asked_again(key).public;
                     public.over = None;
                     public.asked = Some(*by);
+                    public.asks.clear();
                     match ports {
                         PublicPorts::Allowed(ports) => public.ports.clone_from(ports),
                         PublicPorts::NotAllowed(page) => {
@@ -738,8 +867,19 @@ impl Book {
                         }
                         PublicPorts::Unknown(_) => {}
                     }
+                    if *by == ShareAsker::Agent {
+                        public.asks.push(wish.begun);
+                    }
+                } else {
+                    let asks = &mut self.servers.get_mut(&key).expect("just found").public.asks;
+                    if *by == ShareAsker::User {
+                        asks.clear();
+                    } else if !asks.is_empty() {
+                        asks.push(wish.begun);
+                    }
                 }
             }
+            Want::Withdraw(_) => {}
             Want::Stop(which) => {
                 let server = self.servers.get_mut(&key).expect("just found");
                 if *which != Some(Reach::Tailnet) {
@@ -752,7 +892,28 @@ impl Book {
                 }
             }
         }
-        Ok(())
+        Ok(Did::Done)
+    }
+
+    /// Takes back the public ask `ask` for a server's port, which ends the
+    /// link once nobody else asked for it.
+    fn take_back(&mut self, wish: &Wish, ask: u64) -> Did {
+        for session in &wish.sessions {
+            let Some(server) = self.servers.get_mut(&(*session, wish.port)) else {
+                continue;
+            };
+            let public = &mut server.public;
+            if public.asked.is_none() || !public.asks.contains(&ask) {
+                continue;
+            }
+            public.asks.retain(|of| *of != ask);
+            if public.asks.is_empty() {
+                public.asked = None;
+                public.over = None;
+            }
+            return Did::Done;
+        }
+        Did::Nothing
     }
 
     /// Whether the server `key` may be asked for, or why not.
@@ -1269,7 +1430,7 @@ impl Book {
             }
             if front.door.is_none() {
                 match self.fronts.kept.open(reach, name) {
-                    Ok(door) => self.fronts.of(reach).door = Some(door),
+                    Ok(door) => self.fronts.of(reach).door = Some(Arc::new(door)),
                     Err(err) => {
                         log_line!("floti host: the shared artifacts cannot be served: {err}");
                         self.fronts.of(reach).fail(looks);
@@ -1282,13 +1443,22 @@ impl Book {
                     at: door.at,
                     secure: false,
                 };
-                self.begin(Owner::Artifacts, reach, port, target);
+                let door = Some(Arc::clone(door));
+                self.begin(Owner::Artifacts, reach, port, target, door);
             }
         }
     }
 
-    /// Sets going the share of `target` at `port` as `owner`'s link.
-    fn begin(&mut self, owner: Owner, reach: Reach, port: u16, target: Target) {
+    /// Sets going the share of `target` at `port` as `owner`'s link, with the
+    /// listener of the host's own it leads to, if it does.
+    fn begin(
+        &mut self,
+        owner: Owner,
+        reach: Reach,
+        port: u16,
+        target: Target,
+        door: Option<Arc<Door>>,
+    ) {
         self.numbers += 1;
         let number = self.numbers;
         let still = Arc::new(());
@@ -1301,6 +1471,10 @@ impl Book {
         let sharer = Arc::clone(&self.sharer);
         self.moving.spawn_blocking(move || {
             let started = sharer.start(port, target, reach, &|| wanted.strong_count() > 0);
+            let started = started.map(|held| match door {
+                Some(to) => Box::new(Leading { held, _to: to }) as Box<dyn Held>,
+                None => held,
+            });
             Moved::Started(owner, reach, number, port, started)
         });
     }
@@ -1345,7 +1519,7 @@ impl Book {
                 }
                 continue;
             };
-            self.begin(Owner::Server(key), reach, port, target);
+            self.begin(Owner::Server(key), reach, port, target, None);
         }
     }
 
