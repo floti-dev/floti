@@ -62,6 +62,13 @@ pub fn waits_on(waiting_for: Option<&str>) -> String {
     }
 }
 
+/// What a session says whose turn ended with `text` while something it started
+/// runs on.
+pub fn behind(text: Option<&str>) -> String {
+    let waits = "Waiting on background work";
+    text.map_or_else(|| waits.to_owned(), |text| format!("{waits}\n{text}"))
+}
+
 /// What a session whose program exited with `code` has done.
 pub fn crashed(code: i32) -> String {
     format!("Crashed with exit code {code}")

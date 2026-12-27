@@ -687,6 +687,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - Each activity pass goes through `rules.rs`: a session that starts to wait
   needs its user, and one whose turn ends has finished once nothing it started
   runs any more: no task in the background, and no session or command under it.
+  Where something runs on for 10 minutes after the turn's end, that is told then,
+  once, as waiting on background work, and the end of it is not told.
   A turn that the end of one wakes the agent for ends as any other. One that crashes needs its user
   too, until its conversation runs again, but for a child, whose parent hears
   of it. What was already so when the host

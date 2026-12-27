@@ -65,7 +65,8 @@ pub struct PushMessage {
     pub kind: PushKind,
     /// For `needsYou`, what it asks, as one says it: "Wants to run …" with
     /// the whole command, or "Waiting on a question". For `finished`, the
-    /// agent's last message, where it was there in time. For `message`, what
+    /// agent's last message, where it was there in time, after a line that says
+    /// so where something the session started still runs. For `message`, what
     /// the agent wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
