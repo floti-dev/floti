@@ -38,6 +38,7 @@ use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::agent_config::AgentConfigFolders;
+use crate::platform::folders::{Folders, UserEnv};
 
 /// What each file of a version is served with, sent with the version.
 ///
@@ -78,8 +79,14 @@ fn shipped(path: &str) -> Option<&'static str> {
     }
 }
 
-/// What no page is published from: each agent's config and every credential.
-fn protected(backends: &[Arc<dyn AgentBackend>], config: &AgentConfigFolders) -> Vec<PathBuf> {
+/// What no page is published from: each agent's config and every credential,
+/// GitHub's sign-in, and what Floti keeps for itself and the user.
+fn protected(
+    backends: &[Arc<dyn AgentBackend>],
+    config: &AgentConfigFolders,
+    folders: &Folders,
+    env: &UserEnv,
+) -> Vec<PathBuf> {
     config
         .paths()
         .map(Path::to_path_buf)
@@ -88,7 +95,31 @@ fn protected(backends: &[Arc<dyn AgentBackend>], config: &AgentConfigFolders) ->
                 .iter()
                 .flat_map(|backend| backend.credential_paths()),
         )
+        .chain([&folders.data, &folders.logs, &folders.config].map(PathBuf::clone))
+        .chain(github_sign_ins(env))
         .collect()
+}
+
+/// Every place GitHub's CLI may keep its `hosts.yml` for the user `env`
+/// describes, on any OS. Named here, and never opened.
+fn github_sign_ins(env: &UserEnv) -> Vec<PathBuf> {
+    let home = |below: &[&str]| {
+        let home = env.home.clone()?;
+        Some(below.iter().fold(home, |path, part| path.join(part)))
+    };
+    [
+        env.absolute_var("GH_CONFIG_DIR"),
+        env.absolute_var("XDG_CONFIG_HOME")
+            .map(|config| config.join("gh")),
+        env.absolute_var("APPDATA")
+            .map(|config| config.join("GitHub CLI")),
+        home(&["AppData", "Roaming", "GitHub CLI"]),
+        home(&[".config", "gh"]),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|folder| folder.join("hosts.yml"))
+    .collect()
 }
 
 /// The feature: the book, told to every client.
@@ -102,8 +133,13 @@ impl Artifacts {
     pub fn new(context: &FeatureContext, data: &Path) -> crate::Result<Self> {
         let backends = context.hosted.backends().to_vec();
         let config = Arc::clone(&context.workspace.agent_config);
+        let folders = context.workspace.folders.clone();
+        let env = UserEnv {
+            home: context.workspace.run.home.clone(),
+            ..UserEnv::from_process()
+        };
         let reach = Reach::new(Arc::clone(&context.workspace.roots), move || {
-            protected(&backends, &config)
+            protected(&backends, &config, &folders, &env)
         });
         let book = Arc::new(ArtifactBook::open(
             data,
@@ -123,6 +159,11 @@ impl Artifacts {
             book,
             changes: Ordered::default(),
         })
+    }
+
+    /// The book, for the tools agents reach it with.
+    pub fn book(&self) -> &Arc<ArtifactBook> {
+        &self.book
     }
 }
 

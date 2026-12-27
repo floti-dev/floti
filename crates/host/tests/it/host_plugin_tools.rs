@@ -178,6 +178,7 @@ impl World {
         client
             .request::<WriteSettings>(&HostSettingsPatch {
                 session_agents: Some(false),
+                artifacts: Some(false),
                 ..HostSettingsPatch::default()
             })
             .await

@@ -290,11 +290,9 @@ impl Hosted {
     /// Why the first message that waits for session `id` cannot be typed now,
     /// if it cannot: those behind it wait for that too.
     fn held_now(&self, id: SessionId) -> Option<Hold> {
-        let (recipient, first): (_, Queued) = {
-            let store = self.ledger.store();
-            let first = queue::waiting(&store, id).ok()?.into_iter().next()?;
-            (self.recipient_of(&store, id)?, first)
-        };
+        let waiting = queue::waiting(&self.ledger.store(), id).ok()?;
+        let first: Queued = waiting.into_iter().next()?;
+        let recipient = self.recipient_of(id)?;
         let moment = self.moment_of(id, &recipient, first.typed_until);
         queue::hold(&moment, first.interrupt)
     }

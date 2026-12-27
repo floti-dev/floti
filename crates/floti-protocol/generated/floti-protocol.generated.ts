@@ -1626,7 +1626,12 @@ edits?: Array<FileEdit>,
  * The agent's whole to-do list as it stands after this call, for a
  * call that wrote it. Left out for any other call. Added in 4.18.
  */
-todos?: Array<TodoItem>, });
+todos?: Array<TodoItem>, 
+/**
+ * The version of an artifact the call published. Left out for any
+ * other call. Added in 4.30.
+ */
+artifact?: PublishedArtifact, });
 
 /**
  * What changed in a session's conversation.
@@ -2545,6 +2550,12 @@ sessionMcp: boolean,
  */
 desktopMcp: boolean, 
 /**
+ * Whether the host serves floti-artifacts, which keeps the pages agents
+ * make, to the sessions it hosts, with the skill for it. A host before
+ * protocol 4.30 sends none, which reads as on.
+ */
+artifacts: boolean, 
+/**
  * Reopen the sessions a crash took without asking first.
  */
 restoreWithoutAsking: boolean, 
@@ -2637,7 +2648,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -4021,6 +4032,17 @@ allowAt: string | null,
  * minute to be known everywhere.
  */
 settling: boolean, };
+
+/**
+ * The version of an artifact a tool call published, which
+ * `artifacts:list` says the rest of. The artifact may have been deleted
+ * since. Added in 4.30.
+ */
+export type PublishedArtifact = { 
+/**
+ * The artifact's id.
+ */
+id: string, version: number, };
 
 /**
  * A phone's address at its push service. Whoever has it can send the phone

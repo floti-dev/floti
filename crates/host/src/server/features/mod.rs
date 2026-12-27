@@ -316,6 +316,7 @@ pub(crate) struct Features {
     route: Route,
     phones: Phones,
     shares: Shares,
+    artifacts: Arc<ArtifactBook>,
     /// The plugin registry the plugins feature keeps: the host waits on its
     /// shutdown before it lets go of the store.
     plugins: crate::plugins::Registry,
@@ -409,7 +410,9 @@ impl Features {
         features.push(Box::new(push));
         let shares = Shares::serve(&context, handle.clone(), tailscale, &data)?;
         features.push(Box::new(shares.clone()));
-        features.push(Box::new(artifacts::Artifacts::new(&context, &data)?));
+        let kept = artifacts::Artifacts::new(&context, &data)?;
+        let artifacts = Arc::clone(kept.book());
+        features.push(Box::new(kept));
         Ok(Self {
             features,
             events: context.events,
@@ -425,6 +428,7 @@ impl Features {
             route,
             phones,
             shares,
+            artifacts,
             plugins: plugin_registry,
         })
     }
@@ -497,6 +501,11 @@ impl Features {
     /// an address and for it to be ended as the host stops.
     pub fn shares(&self) -> &Shares {
         &self.shares
+    }
+
+    /// The artifacts the host keeps, for the tools agents reach them with.
+    pub fn artifacts(&self) -> &Arc<ArtifactBook> {
+        &self.artifacts
     }
 
     /// The processes-and-ports pass, for what inside the host asks for it.

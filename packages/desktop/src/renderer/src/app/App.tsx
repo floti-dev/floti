@@ -6068,6 +6068,8 @@ export function App(): JSX.Element {
         }
         desktopMcp={kept.desktopMcp}
         onDesktopMcpChange={(desktopMcp) => writeHostSettings({ desktopMcp })}
+        artifacts={kept.artifacts}
+        onArtifactsChange={(artifacts) => writeHostSettings({ artifacts })}
         agentLimits={{
           agentChildrenPerParent: kept.agentChildrenPerParent,
           agentCommandsPerParent: kept.agentCommandsPerParent,

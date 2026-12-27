@@ -331,6 +331,7 @@ mod tests {
             }),
             edits: Vec::new(),
             todos: Vec::new(),
+            artifact: None,
         }
     }
 

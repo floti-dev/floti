@@ -201,6 +201,7 @@ describe('settings over IPC', () => {
       notifyDefault: 'off',
       notifyFromComputer: true,
       desktopMcp: false,
+      artifacts: false,
       sessionAgents: false,
       agentChildrenPerParent: 6,
       agentSessionsPerHost: 12,

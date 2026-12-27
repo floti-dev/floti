@@ -21,7 +21,7 @@ use floti_protocol::{BackendId, Bytes};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 
 use super::page::{READ_MAX, Section, cut, line};
-use super::source::{self, Problems, Reach, Taken, under};
+use super::source::{self, Problems, Reach, Refuses, Taken, under};
 use super::{HEADERS, shipped};
 use crate::agent::pictures::Format;
 use crate::agent_config::time::now_iso;
@@ -259,17 +259,22 @@ impl ArtifactBook {
             .ok_or_else(|| no_artifact(id))
     }
 
-    /// Keeps a page as a new artifact, or as the next version of one.
+    /// Keeps a page as a new artifact, or as the next version of one, unless
+    /// `refuses` names a file of it the session may not read.
     ///
     /// # Errors
     ///
     /// Why it was not kept, as one sentence. Nothing is left of it.
-    pub fn publish(&self, publish: &Publish<'_>) -> Result<Published, String> {
+    pub fn publish(
+        &self,
+        publish: &Publish<'_>,
+        refuses: &Refuses<'_>,
+    ) -> Result<Published, String> {
         if let Some(id) = publish.id {
             still_newest(publish.from, self.newest(id)?)?;
         }
         let incoming = Incoming::new(&self.folder)?;
-        let taken = source::take(&self.reach, publish.path, &incoming.0)?;
+        let taken = source::take(&self.reach, publish.path, refuses, &incoming.0)?;
         self.keep(publish, taken, &incoming)
     }
 
