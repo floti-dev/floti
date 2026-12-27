@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { GroupBar, KeepGroupBar, type GroupBarProps } from './GroupBar'
@@ -34,6 +34,18 @@ it('asks for a name, and makes the group with it', async () => {
   await userEvent.keyboard('  Morning {Enter}')
   expect(onKeep).toHaveBeenCalledWith('Morning')
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+it('has the keyboard in the name after a new panel’s terminal took it', async () => {
+  render(
+    <>
+      <Keep onKeep={() => Promise.resolve(true)} />
+      <textarea aria-label="Terminal" />
+    </>
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Keep as group' }))
+  screen.getByRole('textbox', { name: 'Terminal' }).focus()
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Group name' })))
 })
 
 it('keeps the name when the group was not made, and leaves on Escape', async () => {

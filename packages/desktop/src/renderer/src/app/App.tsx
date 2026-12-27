@@ -4725,20 +4725,6 @@ export function App(): JSX.Element {
     const ref = "undrawn" in found ? refOfTerminal(host, found.undrawn) : found;
     commit((current) => placePanel(current, ref, beside, edge));
   };
-  /** Drops the dragged row beside a panel. Sessions that come to stand together so may be kept as a group. */
-  const dropRow = (
-    row: { host: string; id: string },
-    beside: string | null,
-    edge: PaneEdge,
-  ): void => {
-    placeRow(row, beside, edge);
-    if (
-      recordOfRow(row.host, row.id) !== undefined &&
-      arrangements.group === null &&
-      groupLists.of.has(row.host)
-    )
-      setNaming(arrangements.shown);
-  };
   /** The dragged row, while it has a place on show. */
   const dropping =
     carried !== null && canPlaceRow(carried.host, carried.id) ? carried : null;
@@ -6378,7 +6364,7 @@ change(closePage)
           active={dropping !== null}
           does="open"
           empty
-          onDrop={() => dropping !== null && dropRow(dropping, null, "right")}
+          onDrop={() => dropping !== null && placeRow(dropping, null, "right")}
         />
       </div>
     ) : (
@@ -6416,7 +6402,7 @@ change(closePage)
         onDropIn={
           dropping === null
             ? undefined
-            : (_, beside, edge) => dropRow(dropping, beside, edge)
+            : (_, beside, edge) => placeRow(dropping, beside, edge)
         }
       />
     );

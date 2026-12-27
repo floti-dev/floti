@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import type { PaneRect } from '@floti/core/types'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
@@ -128,6 +128,14 @@ export interface KeepGroupBarProps {
 export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBarProps): JSX.Element {
   const [name, setName] = useState('')
   const [isKeeping, setIsKeeping] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  // On the next frame too: a panel that was just opened gives its terminal the keyboard by then.
+  useEffect(() => {
+    if (!naming) return
+    field.current?.focus()
+    const frame = requestAnimationFrame(() => field.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [naming])
   const leave = (): void => {
     setName('')
     onNaming(false)
@@ -155,7 +163,7 @@ export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBa
       {naming && (
         <>
           <input
-            autoFocus
+            ref={field}
             aria-label="Group name"
             placeholder="Group name"
             value={name}
