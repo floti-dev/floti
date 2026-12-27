@@ -243,6 +243,7 @@ mod tests {
     fn record(id: u64, name: &str, cwd: &str) -> SessionRecord {
         SessionRecord {
             notify: None,
+            thread: None,
             id,
             name: name.to_owned(),
             label: None,

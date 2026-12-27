@@ -61,6 +61,7 @@ fn an_artifact_has_the_shape_clients_build_against() {
             kind: KeptArtifactKind::Markdown,
             version: 2,
             session: Some(3),
+            thread: None,
             session_title: None,
             backend: BackendId::new("codex"),
             created_at: "2026-12-26T10:00:00.000Z".into(),

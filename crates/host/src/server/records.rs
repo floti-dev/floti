@@ -1061,6 +1061,7 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
             .and_then(|json| serde_json::from_str(&json).ok()),
         command,
         notify,
+        thread: None,
         last_report: None,
         outlive: row.get(20)?,
         permission_mode: row

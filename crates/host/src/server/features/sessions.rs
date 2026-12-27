@@ -1064,6 +1064,7 @@ mod tests {
     ) -> SessionRecord {
         SessionRecord {
             notify: None,
+            thread: None,
             id: 7,
             name: "floti-7".to_owned(),
             label: None,
