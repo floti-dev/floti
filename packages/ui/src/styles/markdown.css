@@ -500,6 +500,7 @@
 }
 
 .markdown a.wikilink-broken {
+  cursor: pointer;
   color: var(--floti-warn);
   border-bottom-style: dashed;
   border-bottom-color: color-mix(in srgb, var(--floti-warn) 55%, transparent);

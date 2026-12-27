@@ -1,13 +1,15 @@
 import { useIsFocused } from '@react-navigation/native'
-import { useEffect, useMemo, useState } from 'react'
-import { FlatList, ScrollView, useWindowDimensions, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FlatList, ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { parse } from '../../../core/src/chat/markdown'
+import { type Block, parseNote } from '../../../core/src/chat/markdown'
+import { headingSlug, lineOf, type NoteLink } from '../../../core/src/chat/noteLinks'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
 import { Icon } from '../components/Icon'
 import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
+import { Said, type Saying } from '../components/Said'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostState } from '../hosts'
 import { folderName } from '../hosts/home'
@@ -15,10 +17,11 @@ import type { PageProps } from '../navigation/types'
 import { type Host, type HostRuntime, type HostState, RequestFailed } from '../runtime/types'
 import { control, makeStyles, space } from '../theme'
 import { Away } from './Away'
-import { FilesHostContext } from './chat/folder'
-import { MarkdownView } from './chat/MarkdownView'
+import { FilesHostContext, type Place, useOpenPath } from './chat/folder'
+import { MarkdownView, NoteLinksContext } from './chat/MarkdownView'
 import { folderHolding, isMarkdown, parentOf, pathIn } from './files'
 import type { GoTo } from './goTo'
+import { type HostLinks, pathOf } from './noteLinks'
 import { Pinned } from './Pager'
 import { type FilePanel, nameOf, type Panel, placeOf } from './panels'
 import { StripFoot } from './Strip'
@@ -50,7 +53,7 @@ export function FilePage({ runtime, host, state, panel, panels, goTo, showing }:
 
 /** One that a chat names, by itself. */
 export function FileScreen({ route }: PageProps<'File'>) {
-  const { hostId, path } = route.params
+  const { hostId, path, line, heading } = route.params
   const { bottom } = useSafeAreaInsets()
   const runtime = useHost(hostId)
   const host = useHostDetails(runtime)
@@ -67,13 +70,20 @@ export function FileScreen({ route }: PageProps<'File'>) {
   return (
     <>
       <PageHeader title={folderName(path)} detail={`${host.name} · File`} />
-      <FileView runtime={runtime} host={host} state={state} path={path} showing={showing} />
+      <FileView runtime={runtime} host={host} state={state} path={path} at={{ line, heading }} showing={showing} />
       <View style={{ height: bottom }} />
     </>
   )
 }
 
-function FileView({ runtime, host, state, path, showing }: Pick<FilePageProps, 'runtime' | 'host' | 'state' | 'showing'> & { path: string }) {
+function FileView({
+  runtime,
+  host,
+  state,
+  path,
+  at = {},
+  showing
+}: Pick<FilePageProps, 'runtime' | 'host' | 'state' | 'showing'> & { path: string; at?: Place }) {
   const styles = useStyles()
   const [shown, again] = useFile(runtime, path, state.state === 'online', showing)
   return (
@@ -87,9 +97,13 @@ function FileView({ runtime, host, state, path, showing }: Pick<FilePageProps, '
             {shown.why}
           </Empty>
         ) : (
-          // What a file names may be from any folder on: only a chat's are links.
+          // What a file's text names may be from any folder on: only a chat's are links.
           <FilesHostContext value={null}>
-            <Shown path={path} file={shown} />
+            {shown.kind === 'text' && isMarkdown(path) && at.line === undefined ? (
+              <Note runtime={runtime} path={path} file={shown} heading={at.heading ?? null} />
+            ) : (
+              <Shown path={path} file={shown} line={at.line ?? null} />
+            )}
           </FilesHostContext>
         )}
       </View>
@@ -98,7 +112,7 @@ function FileView({ runtime, host, state, path, showing }: Pick<FilePageProps, '
 }
 
 type File =
-  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'text'; readonly text: string; /** The folder it was read from. */ readonly root: string }
   | { readonly kind: 'folder'; readonly entries: readonly { readonly name: string; readonly isFolder: boolean }[] }
 
 type Reading = File | { readonly kind: 'loading' } | { readonly kind: 'failed'; readonly why: string }
@@ -140,33 +154,110 @@ async function read(host: HostRuntime, path: string): Promise<File> {
   if (!file.exists) throw new Error('There is nothing at this path.')
   if (file.tooLarge) throw new Error('It is over 5 MB.')
   if (file.binary) throw new Error('It is not text.')
-  if (file.error === null) return { kind: 'text', text: file.content }
+  if (file.error === null) return { kind: 'text', text: file.content, root }
   // It may be a folder, which is refused as a file.
   const { entries, error } = await host.request('files:dir', { root, relPath: pathIn(root, path) })
   if (error !== null) throw new Error(file.error)
   return { kind: 'folder', entries: entries.map(({ name, directory }) => ({ name, isFolder: directory })) }
 }
 
-function Shown({ path, file }: { path: string; file: File }) {
+function Where({ path }: { path: string }) {
   const styles = useStyles()
-  const { fontScale } = useWindowDimensions()
-  const blocks = useMemo(() => (file.kind === 'text' && isMarkdown(path) ? parse(file.text) : null), [file, path])
-  const lines = useMemo(() => (file.kind === 'text' && !blocks ? file.text.replace(/\n$/, '').split('\n') : []), [file, blocks])
-  const where = (
+  return (
     <Text mono size="meta" tone="fgMuted" selectable style={styles.path}>
       {path}
     </Text>
   )
-  if (blocks) {
-    return (
-      <ScrollView contentContainerStyle={styles.prose}>
-        {where}
-        <View style={styles.words}>
-          <MarkdownView blocks={blocks} selectable />
-        </View>
-      </ScrollView>
+}
+
+/** The host's answer for the links of the note at `path`: null until it is there, and where there is none. */
+function useHostLinks(host: HostRuntime, path: string, file: Extract<File, { kind: 'text' }>): readonly [HostLinks | null, () => Promise<HostLinks | null>] {
+  const [links, setLinks] = useState<HostLinks | null>(null)
+  const coming = useRef<Promise<HostLinks | null>>(Promise.resolve(null))
+  const { root, text } = file
+  useEffect(() => {
+    let left = false
+    const asked = host.request('content:render', { scopePath: root, path, source: text }).then(
+      (rendered) => rendered.links,
+      () => null
     )
+    coming.current = asked
+    void asked.then((found) => {
+      if (!left) setLinks(found)
+    })
+    return () => {
+      left = true
+    }
+  }, [host, root, path, text])
+  return [links, () => coming.current]
+}
+
+/** A note, with links that open what the host says they lead to. */
+function Note({ runtime, path, file, heading }: { runtime: HostRuntime; path: string; file: Extract<File, { kind: 'text' }>; heading: string | null }) {
+  const styles = useStyles()
+  const blocks = useMemo(() => parseNote(file.text), [file.text])
+  const [links, coming] = useHostLinks(runtime, path, file)
+  const [said, setSaid] = useState<Saying | null>(null)
+  const gone = useCallback(() => setSaid(null), [])
+  const openPath = useOpenPath()
+  const scroller = useRef<ScrollViewInstance>(null)
+  // The heading it goes to begins a part of its own, whose place is told as it is laid out.
+  const [asked, setAsked] = useState(heading)
+  const from = asked === null ? 0 : Math.max(0, blocks.findIndex((block) => isHeading(block, asked)))
+  const top = useRef(0)
+  const wentTo = useRef<string | null>(null)
+  const open = (link: NoteLink) => {
+    setSaid(null)
+    const line = link.place === null ? null : lineOf(link.place)
+    if (link.target === '' && line === null) {
+      const next = link.place ?? ''
+      if (next === asked) scroller.current?.scrollTo({ y: top.current })
+      else setAsked(next)
+      return
+    }
+    void coming().then((answer) => {
+      const to = pathOf(link, path, answer)
+      if (to === null) setSaid({ text: link.isWiki ? `No note called “${link.target}” yet.` : `No file at ${link.target}.`, passes: true })
+      else openPath(runtime.id, to, line !== null ? { line } : { heading: link.place ?? undefined })
+    })
   }
+  return (
+    <>
+      <ScrollView ref={scroller} contentContainerStyle={styles.prose}>
+        <Where path={path} />
+        <NoteLinksContext value={{ isBroken: (link) => links !== null && pathOf(link, path, links) === null, open }}>
+          {from > 0 && (
+            <View style={styles.words}>
+              <MarkdownView blocks={blocks.slice(0, from)} selectable />
+            </View>
+          )}
+          <View
+            key={from}
+            style={[styles.words, from > 0 && styles.after]}
+            onLayout={({ nativeEvent }) => {
+              top.current = nativeEvent.layout.y
+              if (asked === null || wentTo.current === asked) return
+              wentTo.current = asked
+              if (from > 0) scroller.current?.scrollTo({ y: top.current, animated: false })
+            }}
+          >
+            <MarkdownView blocks={blocks.slice(from)} selectable />
+          </View>
+        </NoteLinksContext>
+      </ScrollView>
+      {said && <Said said={said} onGone={gone} />}
+    </>
+  )
+}
+
+const isHeading = (block: Block, asked: string): boolean =>
+  block.kind === 'heading' && headingSlug(block.spans.map(({ text }) => text).join('')) === headingSlug(asked)
+
+function Shown({ path, file, line }: { path: string; file: File; line: number | null }) {
+  const styles = useStyles()
+  const { fontScale } = useWindowDimensions()
+  const lines = useMemo(() => (file.kind === 'text' ? file.text.replace(/\n$/, '').split('\n') : []), [file])
+  const where = <Where path={path} />
   if (file.kind === 'folder') {
     return (
       <FlatList
@@ -186,6 +277,8 @@ function Shown({ path, file }: { path: string; file: File }) {
       />
     )
   }
+  // The one a link named is marked, as lines that wrap leave its place a guess.
+  const marked = line === null || line > lines.length ? null : line - 1
   const numbers = (String(lines.length).length * DIGIT + space.md) * Math.max(1, fontScale)
   return (
     <FlatList
@@ -194,8 +287,10 @@ function Shown({ path, file }: { path: string; file: File }) {
       ListHeaderComponent={where}
       contentContainerStyle={styles.lines}
       initialNumToRender={60}
+      initialScrollIndex={marked ?? undefined}
+      onScrollToIndexFailed={() => {}}
       renderItem={({ item, index }) => (
-        <View style={styles.line}>
+        <View style={[styles.line, index === marked && styles.marked]}>
           <Text mono size="meta" tone="fgSubtle" style={[styles.number, { width: numbers }]}>
             {index + 1}
           </Text>
@@ -212,15 +307,18 @@ function Shown({ path, file }: { path: string; file: File }) {
 /** How wide a digit of a line's number is, in dp. */
 const DIGIT = 7.5
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ colors, fills }) => ({
   // The line between two pages ends under it.
   head: { backgroundColor: colors.bg },
   body: { flex: 1, backgroundColor: colors.bg },
   path: { paddingHorizontal: space.xl, paddingBottom: space.md },
   prose: { paddingBottom: space.xxl },
   words: { paddingHorizontal: space.xl },
+  // As far from the block before it as `MarkdownView` puts one from the next.
+  after: { paddingTop: 10 },
   lines: { paddingBottom: space.xxl },
   line: { flexDirection: 'row', paddingLeft: space.sm, paddingRight: space.lg },
+  marked: { backgroundColor: fills.plain },
   number: { textAlign: 'right', paddingRight: space.md },
   text: { flex: 1, minWidth: 0 },
   entry: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: control.leadGap, paddingHorizontal: space.xl },

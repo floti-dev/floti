@@ -10,11 +10,11 @@ use std::sync::{Arc, Mutex, RwLock, mpsc};
 
 use floti_protocol::channels::workspace::{
     ConfigScopeKind, ConfigWriteReason, ContentFileKind, FileChangeState, Project, ProjectKind,
-    WriteConfigRequest, WriteConfigResult,
+    RenderedMarkdown, WriteConfigRequest, WriteConfigResult,
 };
 use serde_json::{Value, json};
 
-use super::ContentService;
+use super::{ContentService, Reach};
 use crate::agent::claude_code::ClaudeCodeSettings;
 use crate::agent_config::{AgentConfigFolders, hash_content, normalize, snapshots};
 use crate::platform::folders::UserEnv;
@@ -89,6 +89,13 @@ impl World {
             files,
             dirs,
         }
+    }
+
+    /// The note at `path` with its links looked for.
+    fn rendered(&self, scope: &Path, path: &Path) -> RenderedMarkdown {
+        self.content
+            .render(&shown(scope), &shown(path), &text(path))
+            .unwrap()
     }
 
     /// A session is running in `folder`, which makes it a known root.
@@ -262,12 +269,6 @@ fn a_document_reads_renders_and_resolves_its_wikilinks_against_its_scope() {
     let scope = world.scanned("my workspace", ProjectKind::Workspace);
     fixture(&scope);
     let alpha = scope.join("notes").join("alpha.md");
-    // The scope is walked, so the document has it at hand.
-    world
-        .content
-        .render(&shown(&scope), &shown(&alpha), "")
-        .unwrap();
-
     let document = world
         .content
         .document(&shown(&scope), &shown(&alpha))
@@ -275,7 +276,7 @@ fn a_document_reads_renders_and_resolves_its_wikilinks_against_its_scope() {
     assert_eq!(document.file.rel_path, "notes/alpha.md");
     assert_eq!(document.file.note_type.as_deref(), Some("journal"));
     assert_eq!(document.content.hash, hash_content(&text(&alpha)));
-    let rendered = document.rendered.unwrap();
+    let rendered = world.rendered(&scope, &alpha);
     assert_eq!(rendered.counts.wikilinks, 2);
     assert_eq!(rendered.counts.broken_wikilinks, 1);
     let beta = rendered
@@ -342,7 +343,7 @@ fn a_notes_text_is_answered_while_its_folder_is_still_being_read() {
     let scope = world.scanned("my workspace", ProjectKind::Workspace);
     fixture(&scope);
     let alpha = scope.join("notes").join("alpha.md");
-    let slot = world.content.slot(&roots::key(&scope));
+    let slot = world.content.slot(Reach::Scope, &roots::key(&scope));
 
     // A walk of the folder is under way, and ends only when this says so.
     let walking = slot.walking.lock().unwrap();
@@ -383,7 +384,7 @@ fn a_notes_text_is_answered_while_its_folder_is_still_being_read() {
 }
 
 #[test]
-fn a_note_keeps_its_links_after_a_save_and_calls_none_broken_until_the_folder_is_read_again() {
+fn a_note_keeps_its_links_after_a_save_and_calls_none_broken_until_they_are_looked_for() {
     let world = World::new();
     let scope = world.scanned("my workspace", ProjectKind::Workspace);
     fixture(&scope);
@@ -413,11 +414,93 @@ fn a_note_keeps_its_links_after_a_save_and_calls_none_broken_until_the_folder_is
     assert_eq!(resolved, [true, false, true]);
     assert_eq!(saved.counts.broken_wikilinks, 0);
 
-    world
+    assert_eq!(world.rendered(&scope, &alpha).counts.broken_wikilinks, 1);
+}
+
+/// Where each link in `rendered` leads, by what it names.
+fn led(rendered: &RenderedMarkdown) -> Vec<(&str, Option<String>)> {
+    rendered
+        .links
+        .iter()
+        .map(|link| (link.target.as_str(), link.resolved.clone()))
+        .collect()
+}
+
+#[test]
+fn a_note_in_no_known_folder_links_to_what_is_beside_it_by_path_file_name_and_frontmatter_name() {
+    let world = World::new();
+    let scope = world.scanned("my workspace", ProjectKind::Workspace);
+    let folder = normalize(&world.dirs.folder("my memory"));
+    let index = folder.join("MEMORY.md");
+    put(
+        &index,
+        "- [First](first%20note.md#why)\n- [Docs](docs)\n- [Gone](gone.md)\n\n\
+         [[first note]], [[the-second]], [[docs/deep]], [[unwritten]]\n",
+    );
+    put(&folder.join("first note.md"), "# First\n");
+    put(
+        &folder.join("feedback_second.md"),
+        "---\nname: the-second\n---\n\n# Second\n",
+    );
+    put(&folder.join("docs").join("deep.md"), "# Deep\n");
+    let credentials = normalize(&world.dirs.home)
+        .join(".claude")
+        .join(".credentials.json");
+    put(&credentials, "{}");
+    let key = format!("[Key](<{}>)\n", credentials.display());
+
+    let at = |name: &str| Some(shown(&folder.join(name)));
+    let rendered = world.rendered(&scope, &index);
+    assert_eq!(
+        led(&rendered),
+        [
+            ("first note.md", at("first note.md")),
+            ("docs", at("docs")),
+            ("gone.md", None),
+            ("first note", at("first note.md")),
+            ("the-second", at("feedback_second.md")),
+            (
+                "docs/deep",
+                Some(shown(&folder.join("docs").join("deep.md")))
+            ),
+            ("unwritten", None),
+        ]
+    );
+    assert_eq!(rendered.counts.broken_wikilinks, 2);
+    // A sign-in is nothing a link leads to, though it is there.
+    let to_key = world
         .content
-        .render(&shown(&scope), &shown(&alpha), draft)
+        .render(&shown(&scope), &shown(&index), &key)
         .unwrap();
-    assert_eq!(read().counts.broken_wikilinks, 1);
+    assert_eq!(to_key.links[0].resolved, None);
+}
+
+#[test]
+fn a_note_finds_the_one_beside_it_first_and_one_the_walk_does_not_reach() {
+    let world = World::new();
+    let scope = world.scanned("my workspace", ProjectKind::Workspace);
+    put(&scope.join("plan.md"), "# The plan\n");
+    put(&scope.join("notes").join("plan.md"), "# Another\n");
+    let beside = scope.join("notes").join("today.md");
+    put(&beside, "[[plan]]\n");
+    assert_eq!(
+        led(&world.rendered(&scope, &beside)),
+        [("plan", Some(shown(&scope.join("notes").join("plan.md"))))]
+    );
+
+    // No walk enters `build`, so the note's own folder answers there.
+    let built = scope.join("build");
+    put(&built.join("a.md"), "[[b]] [[called-c]] [[plan]]\n");
+    put(&built.join("b.md"), "# B\n");
+    put(&built.join("c.md"), "---\nname: called-c\n---\n");
+    assert_eq!(
+        led(&world.rendered(&scope, &built.join("a.md"))),
+        [
+            ("b", Some(shown(&built.join("b.md")))),
+            ("called-c", Some(shown(&built.join("c.md")))),
+            ("plan", Some(shown(&scope.join("plan.md")))),
+        ]
+    );
 }
 
 #[test]
@@ -1095,7 +1178,7 @@ fn a_document_that_is_a_folder_or_over_the_size_is_refused_unread() {
 }
 
 #[test]
-fn a_note_in_no_known_folder_reads_with_nothing_round_it_and_has_no_edit() {
+fn a_note_in_no_known_folder_reads_and_has_no_edit() {
     let world = World::new();
     let scope = world.scanned("my workspace", ProjectKind::Workspace);
     let stranger = normalize(&world.dirs.folder("stranger"));
@@ -1109,11 +1192,6 @@ fn a_note_in_no_known_folder_reads_with_nothing_round_it_and_has_no_edit() {
             .document(&shown(asked), &shown(&note))
             .unwrap();
         assert_eq!(document.file.rel_path, shown(&note));
-        let rendered = document.rendered.unwrap();
-        assert_eq!(
-            rendered.counts.broken_wikilinks, 1,
-            "the folder is not walked"
-        );
         let view = world.files.read(&shown(asked), &shown(&note)).unwrap();
         assert_eq!((view.root, view.rel_path), (shown(&stranger), shown(&note)));
         assert_eq!(view.changes, FileChangeState::Outside);

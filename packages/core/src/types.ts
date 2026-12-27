@@ -2864,7 +2864,9 @@ export interface ContentHeading {
 }
 
 /**
- * One `[[wikilink]]`, and whether the vault has anything to point it at.
+ * One link of a note to a file, a `[[wikilink]]` or an ordinary one, and
+ * whether there is anything to point it at. Web addresses and headings of the
+ * note itself are none.
  *
  * A broken link is not an error here. The vault's own convention is that a link
  * to a note nobody has written yet is a note worth writing, so the renderer
@@ -2872,11 +2874,11 @@ export interface ContentHeading {
  * link being dropped.
  */
 export interface ContentWikilink {
-  /** Exactly what was between the brackets, before `|` and `#` were split off. */
+  /** What it names, without the `#` and the `|` and what is after them, an ordinary link's percent-encoding undone. */
   target: string
   label: string
   heading: string | null
-  /** Absolute path, or null when nothing in the scope matches. */
+  /** Absolute path, a folder's too for an ordinary link, or null when there is nothing. */
   resolved: string | null
 }
 

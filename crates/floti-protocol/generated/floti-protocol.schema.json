@@ -3741,7 +3741,7 @@
       "type": "object"
     },
     "ContentWikilink": {
-      "description": "One `[[wikilink]]`, and what it points at.",
+      "description": "One link of a note to a file, a `[[wikilink]]` or an ordinary one, and what\nit points at. Web addresses and headings of the note itself are none.",
       "properties": {
         "heading": {
           "type": [
@@ -3753,14 +3753,14 @@
           "type": "string"
         },
         "resolved": {
-          "description": "Absolute path, or null when nothing in the scope matches.",
+          "description": "Absolute path, a folder's too for an ordinary link, or null when there\nis nothing.",
           "type": [
             "string",
             "null"
           ]
         },
         "target": {
-          "description": "Exactly what was between the brackets.",
+          "description": "What it names, without the `#` and the `|` and what is after them, an\nordinary link's percent-encoding undone.",
           "type": "string"
         }
       },

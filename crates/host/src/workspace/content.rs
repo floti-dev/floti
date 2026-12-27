@@ -13,9 +13,9 @@
 //! working directory. What is searched, saved or put back must lie inside
 //! one, and any other is refused with the sentence the Files view uses. One
 //! file is read wherever it is ([`Readable`]): in no known folder it has no
-//! notes to link to and no versions, and nothing round it is walked. The
-//! scopes offered are the same folders but the sessions': a session's folder
-//! is reachable, not advertised.
+//! versions, and its links are looked for in its own folder alone. The scopes
+//! offered are the same folders but the sessions': a session's folder is
+//! reachable, not advertised.
 //!
 //! A file's text never waits for what is round it: walking a scope takes as
 //! long as the scope is large. [`document`](ContentService::document) answers
@@ -46,15 +46,15 @@ use floti_protocol::channels::workspace::{
 use self::artifact::{ArtifactPiece, ArtifactResponse, Artifacts, artifact_wikilinks, linked_from};
 use self::guard::{ContentGuard, rebuilt_below};
 use self::search::{ContentCorpus, MAX_HITS, build_corpus, corpus_is_current, search_corpus};
-use self::tree::{ContentTree, content_scope, describe_opened, read_content_tree};
+use self::tree::{ContentTree, content_scope, describe_opened, read_content_tree, read_folder};
 use crate::agent_config::{
     AgentConfigFolders, SnapshotWriter, normalize, read_opened, snapshot_key, snapshots,
 };
 use crate::store::Store;
 use crate::workspace::files::view::FILE_VIEW_MAX_BYTES;
 use crate::workspace::reading::Readable;
-use crate::workspace::render::wikilinks::{IndexedFile, WikiIndex, parse_wikilink};
-use crate::workspace::render::{render_at_once, render_markdown};
+use crate::workspace::render::wikilinks::{Around, IndexedFile, OnDisk, WikiIndex, parse_wikilink};
+use crate::workspace::render::{render_at_once, render_note};
 use crate::workspace::roots::{self, KnownRoot, KnownRoots, RootKind};
 
 /// How long a scope's tree is trusted before a fresh request walks it again.
@@ -91,13 +91,27 @@ impl ScopeSlot {
         lock(&self.walked).clone()
     }
 
-    /// The newest index there is without waiting, and whether it is fresh.
-    fn at_hand(&self) -> (Arc<WikiIndex>, bool) {
-        match self.walked() {
-            Some(walked) => (Arc::clone(&walked.index), walked.is_fresh()),
-            None => (Arc::clone(&self.before), false),
-        }
+    /// The newest index there is without waiting.
+    fn at_hand(&self) -> Arc<WikiIndex> {
+        self.walked()
+            .map_or_else(|| Arc::clone(&self.before), |it| Arc::clone(&it.index))
     }
+}
+
+/// How much of a folder a walk lists.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Reach {
+    /// A known scope.
+    Scope,
+    /// The files right in it: what is beside a note.
+    Folder,
+}
+
+/// The indexes a note's links are looked for in: of the files beside it, and
+/// of the scope it is in.
+struct Indexes {
+    own: Arc<WikiIndex>,
+    scope: Arc<WikiIndex>,
 }
 
 /// A file to read, and the known scope it is in, or `None` for one in none.
@@ -106,13 +120,35 @@ struct Placed {
     path: PathBuf,
 }
 
+impl Placed {
+    /// The folder the file stands in, as a scope.
+    fn folder(&self) -> ContentScope {
+        let folder = self.path.parent().unwrap_or(&self.path);
+        content_scope(folder, ConfigScopeKind::Project, None)
+    }
+
+    /// The indexes `index` answers for the file. Where the scope's does not
+    /// list it, the files beside it are not in there either.
+    fn indexes(&self, index: impl Fn(Reach, &ContentScope) -> Arc<WikiIndex>) -> Indexes {
+        let scope = self.scope.as_ref().map(|scope| index(Reach::Scope, scope));
+        let own = scope
+            .clone()
+            .filter(|scope| scope.lists(&self.path.display().to_string()))
+            .unwrap_or_else(|| index(Reach::Folder, &self.folder()));
+        Indexes {
+            scope: scope.unwrap_or_else(|| Arc::clone(&own)),
+            own,
+        }
+    }
+}
+
 /// The content of every known scope, and of one file anywhere.
 pub struct ContentService {
     store: Arc<Mutex<Store>>,
     reading: Arc<Readable>,
     roots: Arc<KnownRoots>,
     guard: ContentGuard,
-    slots: Mutex<HashMap<String, Arc<ScopeSlot>>>,
+    slots: Mutex<HashMap<(Reach, String), Arc<ScopeSlot>>>,
     artifacts: Artifacts,
 }
 
@@ -187,19 +223,35 @@ impl ContentService {
         })
     }
 
-    fn slot(&self, id: &str) -> Arc<ScopeSlot> {
-        Arc::clone(lock(&self.slots).entry(id.to_owned()).or_default())
+    fn slot(&self, reach: Reach, id: &str) -> Arc<ScopeSlot> {
+        Arc::clone(lock(&self.slots).entry((reach, id.to_owned())).or_default())
     }
 
-    /// The fresh index of `scope`, walking it when there is none; an empty
-    /// one for a file in no scope.
-    fn index(&self, scope: Option<&ContentScope>) -> Arc<WikiIndex> {
-        scope.map_or_else(Arc::default, |scope| Arc::clone(&self.cached(scope).index))
+    /// Answers `ask` with everything `placed` links to looked for: its folders
+    /// are walked when they have to be, and the disk is looked at.
+    fn looking<T>(&self, placed: &Placed, ask: impl FnOnce(&Around<'_>) -> T) -> T {
+        let indexes = placed.indexes(|reach, scope| Arc::clone(&self.cached(reach, scope).index));
+        ask(&Around {
+            path: Some(&placed.path.display().to_string()),
+            own: Some(&indexes.own),
+            scope: Some(&indexes.scope),
+            look: Some(&|path| self.look(path)),
+        })
     }
 
-    fn cached(&self, scope: &ContentScope) -> Arc<ScopeCache> {
+    /// What is at `path`, where Floti may open it.
+    fn look(&self, path: &Path) -> Option<OnDisk> {
+        let path = self.reading.allowed(path).ok()?;
+        let meta = std::fs::metadata(&path).ok()?;
+        (meta.is_file() || meta.is_dir()).then(|| OnDisk {
+            is_folder: meta.is_dir(),
+            path,
+        })
+    }
+
+    fn cached(&self, reach: Reach, scope: &ContentScope) -> Arc<ScopeCache> {
         let id = roots::key(Path::new(&scope.path));
-        let slot = self.slot(&id);
+        let slot = self.slot(reach, &id);
         if let Some(walked) = slot.walked().filter(|walked| walked.is_fresh()) {
             return walked;
         }
@@ -209,11 +261,15 @@ impl ContentService {
             return Arc::clone(walked);
         }
 
-        let tree = read_content_tree(scope);
+        let tree = match reach {
+            Reach::Scope => read_content_tree(scope),
+            Reach::Folder => read_folder(scope),
+        };
         let index = WikiIndex::build(tree.files.iter().map(|file| IndexedFile {
             path: &file.path,
             rel_path: &file.rel_path,
             slug: &file.slug,
+            name: tree.names.get(&file.path).map(String::as_str),
         }));
         // A corpus still current for the new walk is kept.
         let corpus = existing.and_then(|old| {
@@ -237,10 +293,10 @@ impl ContentService {
     /// after.
     fn invalidate(&self, path: &Path) {
         let touched = roots::key(&normalize(path));
-        for (id, slot) in lock(&self.slots).iter_mut() {
+        for ((_, id), slot) in lock(&self.slots).iter_mut() {
             if touched.starts_with(id.as_str()) {
                 *slot = Arc::new(ScopeSlot {
-                    before: slot.at_hand().0,
+                    before: slot.at_hand(),
                     ..ScopeSlot::default()
                 });
             }
@@ -248,15 +304,13 @@ impl ContentService {
     }
 
     /// A file, its bytes, and for markdown what it renders to at once: a
-    /// `[[link]]` nothing at hand answers is unresolved and not called
-    /// broken while the scope's walk is old or never done, and code in a
-    /// language not used yet is plain. [`render`](Self::render) answers both.
+    /// `[[link]]` nothing at hand answers is unresolved and not called broken,
+    /// a link to a file has the path it spells, and code in a language not
+    /// used yet is plain. [`render`](Self::render) answers all three.
     pub fn document(&self, scope_path: &str, path: &str) -> Result<ContentDocument, String> {
-        let Placed {
-            scope,
-            path: absolute,
-        } = self.placed(scope_path, path)?;
-        if let Ok(meta) = std::fs::metadata(&absolute) {
+        let placed = self.placed(scope_path, path)?;
+        let absolute = &placed.path;
+        if let Ok(meta) = std::fs::metadata(absolute) {
             // Opening a pipe can wait for ever.
             if !meta.is_file() {
                 return Err(format!("{} is not a file.", absolute.display()));
@@ -265,12 +319,12 @@ impl ContentService {
                 return Err(format!("{} is over 5 MB.", absolute.display()));
             }
         }
-        let content = read_opened(&absolute, self.reading.open(&absolute)?);
-        let file = match &scope {
-            Some(scope) => describe_opened(Path::new(&scope.path), &absolute, &content),
+        let content = read_opened(absolute, self.reading.open(absolute)?);
+        let file = match &placed.scope {
+            Some(scope) => describe_opened(Path::new(&scope.path), absolute, &content),
             None => ContentFile {
                 rel_path: absolute.display().to_string(),
-                ..describe_opened(absolute.parent().unwrap_or(&absolute), &absolute, &content)
+                ..describe_opened(absolute.parent().unwrap_or(absolute), absolute, &content)
             },
         };
         let missing = (!content.exists).then(|| "That file is not there any more.".to_owned());
@@ -282,11 +336,17 @@ impl ContentService {
                 error: missing,
             });
         }
-        // In no scope there is nothing to walk, so nothing is left to resolve.
-        let (index, is_settled) = scope.as_ref().map_or((Arc::default(), true), |scope| {
-            self.slot(&roots::key(Path::new(&scope.path))).at_hand()
+        let indexes = placed.indexes(|reach, scope| {
+            self.slot(reach, &roots::key(Path::new(&scope.path)))
+                .at_hand()
         });
-        let rendered = render_at_once(&content.content, &index, is_settled, Some(&file.path));
+        let around = Around {
+            path: Some(&file.path),
+            own: Some(&indexes.own),
+            scope: Some(&indexes.scope),
+            look: None,
+        };
+        let rendered = render_at_once(&content.content, &around);
         Ok(ContentDocument {
             file,
             content,
@@ -296,7 +356,7 @@ impl ContentService {
     }
 
     /// Renders `source` as the text of `path`, a draft that is not on disk yet
-    /// included, against the scope's notes: walked first when they have to be.
+    /// included, with its links looked for and its code coloured.
     pub fn render(
         &self,
         scope_path: &str,
@@ -304,17 +364,12 @@ impl ContentService {
         source: &str,
     ) -> Result<RenderedMarkdown, String> {
         let placed = self.placed(scope_path, path)?;
-        let shown = placed.path.display().to_string();
-        Ok(render_markdown(
-            source,
-            Some(&self.index(placed.scope.as_ref())),
-            Some(&shown),
-        ))
+        Ok(self.looking(&placed, |around| render_note(source, around)))
     }
 
     pub fn search(&self, scope_path: &str, query: &str) -> Result<ContentSearchResult, String> {
         let scope = self.scope(scope_path)?;
-        let entry = self.cached(&scope);
+        let entry = self.cached(Reach::Scope, &scope);
         let (corpus, cold) = {
             let mut held = lock(&entry.corpus);
             match &*held {
@@ -409,26 +464,24 @@ impl ContentService {
     /// folder, with the wikilinks it carries resolved against the scope. One
     /// that carries none does not wait for the scope.
     pub fn artifact(&self, scope_path: &str, path: &str) -> Result<ArtifactLink, String> {
-        let Placed {
-            scope,
-            path: absolute,
-        } = self.placed(scope_path, path)?;
+        let placed = self.placed(scope_path, path)?;
+        let absolute = &placed.path;
         if !absolute.is_file() {
             return Err(format!(
                 "{} is not a file Floti can open.",
                 absolute.display()
             ));
         }
-        let links = match self.reading.open(&absolute)? {
+        let links = match self.reading.open(absolute)? {
             Ok(file) => linked_from(file),
             Err(_) => Vec::new(),
         };
         let links = if links.is_empty() {
             Vec::new()
         } else {
-            artifact_wikilinks(&self.index(scope.as_ref()), &absolute, links)
+            self.looking(&placed, |around| artifact_wikilinks(around, links))
         };
-        Ok(self.artifacts.mint(&absolute, links))
+        Ok(self.artifacts.mint(absolute, links))
     }
 
     /// What an artifact address answers. A frame's loads reach the host
@@ -455,10 +508,8 @@ impl ContentService {
         from: &str,
     ) -> Result<Option<String>, String> {
         let placed = self.placed(scope_path, from)?;
-        let from = placed.path.display().to_string();
-        Ok(self
-            .index(placed.scope.as_ref())
-            .resolve(&parse_wikilink(target, false), Some(&from)))
+        let link = parse_wikilink(target, false);
+        Ok(self.looking(&placed, |around| around.resolve(&link)))
     }
 }
 

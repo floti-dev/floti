@@ -19,6 +19,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
 
+use comrak::nodes::NodeValue;
 use floti_protocol::channels::workspace::{
     ContentCounts, ContentHeading, ContentWikilink, Millis, RenderedFrontmatter, RenderedMarkdown,
 };
@@ -26,7 +27,10 @@ use floti_protocol::channels::workspace::{
 use super::frontmatter::parse_note_frontmatter;
 use super::highlight::{highlight_at_once, highlight_code, plain_code};
 use super::html::{self, Element, Node, text_of};
-use super::wikilinks::{WikiIndex, find_wikilinks, heading_slug, parse_wikilink};
+use super::wikilinks::{
+    Around, OnDisk, WikiIndex, find_wikilinks, heading_slug, line_of, parse_file_link,
+    parse_wikilink, starts_with_drive,
+};
 
 /// Subtrees whose text is not prose and is never rewritten.
 const OPAQUE: &[&str] = &["code", "pre", "a", "script", "style", "kbd", "samp", CHART];
@@ -41,57 +45,50 @@ const INLINE: &[&str] = &[
 ];
 
 /// `source` rendered: `index` resolves wikilinks (without one every link is
-/// broken), and `path` is the file being rendered, so `[[#heading]]` and a
-/// tie between two same-named notes resolve.
+/// broken), and `path` is the file being rendered, which its links start
+/// from.
 pub fn render_markdown(
     source: &str,
     index: Option<&WikiIndex>,
     path: Option<&str>,
 ) -> RenderedMarkdown {
-    render(source, index, path, Waits::ForAll, false)
+    let around = Around {
+        path,
+        own: index,
+        scope: index,
+        look: None,
+    };
+    render_note(source, &around)
 }
 
-/// `source` rendered from what is in memory: code is highlighted in the
+/// A note rendered with its links looked for in all of `around`.
+pub fn render_note(source: &str, around: &Around<'_>) -> RenderedMarkdown {
+    render(source, around, Waits::ForAll, false)
+}
+
+/// A note rendered from what is in memory: code is highlighted in the
 /// languages used before ([`highlight_at_once`]) and is plain in the others,
-/// and unless `is_settled`, a link `index` does not answer is unresolved
-/// without being called broken.
-pub fn render_at_once(
-    source: &str,
-    index: &WikiIndex,
-    is_settled: bool,
-    path: Option<&str>,
-) -> RenderedMarkdown {
-    render(
-        source,
-        Some(index),
-        path,
-        Waits::ForNothing { is_settled },
-        false,
-    )
+/// and a link the indexes at hand do not answer is unresolved without being
+/// called broken.
+pub fn render_at_once(source: &str, around: &Around<'_>) -> RenderedMarkdown {
+    render(source, around, Waits::ForNothing, false)
 }
 
 /// `source` rendered as an artifact's page: as [`render_markdown`] does, with
 /// its charts kept.
 pub fn render_page(source: &str) -> RenderedMarkdown {
-    render(source, None, None, Waits::ForAll, true)
+    render(source, &Around::default(), Waits::ForAll, true)
 }
 
 /// What a render waits for before it answers.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Waits {
-    /// For each grammar to load. The index is all there is.
+    /// For each grammar to load. What is around the note is all there is.
     ForAll,
-    /// `is_settled` when the index is all there is here too.
-    ForNothing { is_settled: bool },
+    ForNothing,
 }
 
-fn render(
-    source: &str,
-    index: Option<&WikiIndex>,
-    path: Option<&str>,
-    waits: Waits,
-    charts: bool,
-) -> RenderedMarkdown {
+fn render(source: &str, around: &Around<'_>, waits: Waits, charts: bool) -> RenderedMarkdown {
     let started = Instant::now();
     let front = parse_note_frontmatter(source);
     let mut counts = ContentCounts {
@@ -116,9 +113,8 @@ fn render(
     apply_callouts(&mut tree, &mut counts);
     apply_headings(&mut tree, &mut headings, &mut HashMap::new());
     let linker = Linker {
-        index,
-        path,
-        is_settled: waits != Waits::ForNothing { is_settled: false },
+        around,
+        is_settled: waits == Waits::ForAll,
         broken: &mut counts.broken_wikilinks,
         links: &mut links,
     };
@@ -165,7 +161,19 @@ fn parse_markdown(body: &str) -> String {
     options.extension.tasklist = true;
     options.extension.footnotes = true;
     options.render.r#unsafe = true;
-    comrak::markdown_to_html(body, &options)
+    let arena = comrak::Arena::new();
+    let root = comrak::parse_document(&arena, body, &options);
+    for node in root.descendants() {
+        if let NodeValue::Link(link) = &mut node.data.borrow_mut().value
+            && starts_with_drive(&link.url)
+        {
+            // The sanitiser would take the drive for a scheme.
+            link.url.insert(0, '/');
+        }
+    }
+    let mut out = String::new();
+    let _ = comrak::format_html(root, &options, &mut out);
+    out
 }
 
 /// ammonia's defaults, which are GitHub's set in spirit, plus a task list's
@@ -341,12 +349,11 @@ fn apply_headings(
     }
 }
 
-// --- Wikilinks -------------------------------------------------------------
+// --- Links -----------------------------------------------------------------
 
 struct Linker<'a, 'b> {
-    index: Option<&'a WikiIndex>,
-    path: Option<&'a str>,
-    /// Whether a link `index` does not answer is broken.
+    around: &'a Around<'a>,
+    /// Whether a link `around` does not answer is broken.
     is_settled: bool,
     broken: &'b mut u32,
     links: &'b mut Vec<ContentWikilink>,
@@ -390,6 +397,15 @@ fn span_wikilink(children: &[Node], from: usize, head: &str) -> Option<(String, 
     None
 }
 
+/// The attribute that says where in its file a link goes: a line, or a
+/// heading's anchor.
+fn place_attr(place: &str) -> (&'static str, String) {
+    match line_of(place) {
+        Some(line) => ("data-wikilink-line", line.to_string()),
+        None => ("data-wikilink-heading", heading_slug(place)),
+    }
+}
+
 impl Linker<'_, '_> {
     fn apply(mut self, nodes: &mut Vec<Node>) {
         self.walk(nodes);
@@ -400,7 +416,7 @@ impl Linker<'_, '_> {
     /// Nothing is dropped.
     fn anchor(&mut self, raw: &str, embed: bool) -> Node {
         let link = parse_wikilink(raw, embed);
-        let resolved = self.index.and_then(|index| index.resolve(&link, self.path));
+        let resolved = self.around.resolve(&link);
         self.links.push(ContentWikilink {
             target: link.target.clone(),
             label: link.label.clone(),
@@ -427,9 +443,7 @@ impl Linker<'_, '_> {
             None => {}
             Some(path) => attrs.push(("data-wikilink-path", path.clone())),
         }
-        if let Some(heading) = &link.heading {
-            attrs.push(("data-wikilink-heading", heading_slug(heading)));
-        }
+        attrs.extend(link.heading.as_deref().map(place_attr));
         attrs.push((
             "title",
             match &resolved {
@@ -443,6 +457,52 @@ impl Linker<'_, '_> {
         Node::Element(Element::new("a", attrs, vec![Node::text(link.label)]))
     }
 
+    /// An ordinary link to a file or a folder, which carries its path as a
+    /// `[[link]]` does. Where nothing may be waited for that is the path it
+    /// spells, whatever is there.
+    fn file_link(&mut self, anchor: &mut Element) {
+        let Some((link, spelled)) = anchor
+            .attr("href")
+            .and_then(parse_file_link)
+            .and_then(|link| self.around.spelled(&link).map(|spelled| (link, spelled)))
+        else {
+            return;
+        };
+        let found = match self.around.look {
+            Some(look) => look(&spelled),
+            None => Some(OnDisk {
+                path: spelled.clone(),
+                is_folder: false,
+            }),
+        };
+        self.links.push(ContentWikilink {
+            target: link.target,
+            label: anchor.text(),
+            heading: link.place.clone(),
+            resolved: found.as_ref().map(|found| found.path.display().to_string()),
+        });
+        anchor.set_attr("href", "#".to_owned());
+        match found {
+            None => {
+                *self.broken += 1;
+                anchor.set_attr("class", "wikilink-broken".to_owned());
+                anchor.set_attr("data-wikilink-broken", "true".to_owned());
+                anchor.set_attr("title", format!("No file at {}", spelled.display()));
+            }
+            Some(found) => {
+                let path = found.path.display().to_string();
+                anchor.set_attr("data-wikilink-path", path.clone());
+                if found.is_folder {
+                    anchor.set_attr("data-wikilink-folder", "true".to_owned());
+                }
+                if let Some((name, value)) = link.place.as_deref().map(place_attr) {
+                    anchor.set_attr(name, value);
+                }
+                anchor.set_attr("title", path);
+            }
+        }
+    }
+
     /// Walks children rather than single text nodes, because a link may span
     /// several of them. Each child is moved out as it is reached; a spanned
     /// link reads only the siblings after it, which are still in place, and
@@ -454,7 +514,9 @@ impl Linker<'_, '_> {
         while i < taken.len() {
             let value = match std::mem::replace(&mut taken[i], Node::Raw(String::new())) {
                 Node::Element(mut element) => {
-                    if !OPAQUE.contains(&element.tag.as_str()) {
+                    if element.tag == "a" {
+                        self.file_link(&mut element);
+                    } else if !OPAQUE.contains(&element.tag.as_str()) {
                         self.walk(&mut element.children);
                     }
                     out.push(Node::Element(element));
@@ -646,7 +708,7 @@ fn apply_highlighting(
         counts.code_blocks += 1;
         let at_once = match waits {
             Waits::ForAll => Some(highlight_code(text, &language)),
-            Waits::ForNothing { .. } => highlight_at_once(text, &language),
+            Waits::ForNothing => highlight_at_once(text, &language),
         };
         let is_known = at_once.is_some();
         let result = at_once.unwrap_or_else(|| plain_code(text));
@@ -689,14 +751,17 @@ fn count_words(body: &str) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::render_markdown;
-    use crate::workspace::render::wikilinks::{IndexedFile, WikiIndex};
+    use crate::workspace::render::wikilinks::{Around, IndexedFile, OnDisk, WikiIndex};
 
     fn index_of(files: &[(&'static str, &'static str, &'static str)]) -> WikiIndex {
         WikiIndex::build(files.iter().map(|(path, rel_path, slug)| IndexedFile {
             path,
             rel_path,
             slug,
+            name: None,
         }))
     }
 
@@ -763,6 +828,78 @@ mod tests {
                 .contains("data-wikilink-path=\"C:/v/notes/beta.md\"")
         );
         assert!(out.html.contains("wikilink-broken"));
+    }
+
+    #[test]
+    fn a_link_to_a_file_carries_its_path_from_the_notes_folder_and_a_missing_one_is_broken() {
+        let there = |path: &Path| {
+            let name = path.file_name()?.to_str()?;
+            (name != "gone.md").then(|| OnDisk {
+                path: path.to_path_buf(),
+                is_folder: name == "docs",
+            })
+        };
+        let note = std::env::temp_dir().join("my notes").join("index.md");
+        let beside = |name: &str| note.with_file_name(name).display().to_string();
+        let shown = note.display().to_string();
+        let around = Around {
+            path: Some(&shown),
+            look: Some(&there),
+            ..Around::default()
+        };
+        let source = format!(
+            "[A](a%20b.md#The-End) [L](<{}#L12-L14>) [D](docs) [G](gone.md) [W](https://example.com) [H](#here)\n",
+            beside("c.ts")
+        );
+        let out = super::render_note(&source, &around);
+        let resolved: Vec<Option<String>> =
+            out.links.iter().map(|link| link.resolved.clone()).collect();
+        assert_eq!(
+            resolved,
+            [
+                Some(beside("a b.md")),
+                Some(beside("c.ts")),
+                Some(beside("docs")),
+                None
+            ]
+        );
+        assert_eq!(out.counts.broken_wikilinks, 1);
+        for held in [
+            "data-wikilink-heading=\"the-end\"",
+            "data-wikilink-line=\"12\"",
+            "data-wikilink-folder=\"true\"",
+            "data-wikilink-broken=\"true\"",
+            "title=\"No file at ",
+            "href=\"https://example.com\"",
+            "href=\"#here\"",
+        ] {
+            assert!(out.html.contains(held), "{held} in {}", out.html);
+        }
+        let gone = format!("data-wikilink-path=\"{}", beside("gone.md"));
+        assert!(!out.html.contains(&gone), "{}", out.html);
+
+        // Nothing is looked at where nothing is waited for.
+        let at_once = super::render_at_once(
+            &source,
+            &Around {
+                look: None,
+                ..around
+            },
+        );
+        assert_eq!(at_once.counts.broken_wikilinks, 0);
+        assert!(at_once.links.iter().all(|link| link.resolved.is_some()));
+    }
+
+    #[test]
+    fn a_page_cannot_name_a_path_itself_and_a_drive_is_kept_in_a_link_alone() {
+        let out = render_markdown(
+            "<a data-wikilink-path=\"/x/y\" href=\"https://example.com\">x</a> <img src=\"c:/a.png\"> [y](//server/share/a.md)\n",
+            None,
+            Some("/v/note.md"),
+        );
+        assert!(!out.html.contains("data-wikilink"), "{}", out.html);
+        assert!(!out.html.contains("c:/a.png"), "{}", out.html);
+        assert!(out.links.is_empty());
     }
 
     #[test]
