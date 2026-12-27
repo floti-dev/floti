@@ -126,6 +126,9 @@ fn a_program_started_between_the_moments_before_and_after_it_was() {
     let child = Native.started_at_ms(listening.child).unwrap();
     assert!((before - tick..=after + tick).contains(&program));
     assert!((program - tick..=after + tick).contains(&child));
+    // A start the OS keeps fixed is that one.
+    let fixed = Native.fixed_start(listening.child);
+    assert!(fixed.is_none_or(|start| start.at_ms == child));
 }
 
 /// Several reads in a row each read both halves, not just the first.

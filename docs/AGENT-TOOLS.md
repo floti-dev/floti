@@ -709,6 +709,29 @@ The queue below also carries the peer messages of `sessions_send`
   resume adds a row under the same name; the newest row of a name is the
   child).
 
+### Children after a crash
+
+- A child that was lost with the computer or its host is in the restore offer
+  beside its parent, and comes back as the child it was: under the session its
+  parent runs as by then, with its name, agent, permission mode, worktree,
+  `outlive`, `can_start` and any starts it had been allowed. A parent is
+  reopened before its children whatever order they were asked for in, and a
+  child's parent is found by the row its link names, or by the conversation
+  that session was in last or started it in (`Hosted::link_again`). A restore
+  uses up none of the parent's starts and is held to no limit.
+- A child restored while its parent is not running is a session of its own: it
+  opens in a tab, runs on, and keeps its link and its news for its parent.
+  When the parent's conversation is reopened, from the offer or from History,
+  the child is its again and ends with it or outlives it as it was started to.
+- A command child is not brought back. Its parent hears that it was lost, as
+  ended news with the state `lost`.
+- What waited in a lost session's queue goes to the session that reopens its
+  conversation, for every session. A message half typed when the host went is
+  broken off, and one sent with pictures is dropped, as they went with the
+  session's launch folder.
+- A conversation resumed from History by itself, and not as a child's ended
+  session, is a session with no parent.
+
 ### From a session's shell
 
 - `floti agent start`, `send`, `wait`, `read`, `stop` and `run` run the same

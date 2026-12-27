@@ -34,7 +34,8 @@
 //! name, agent, outlive, can_start), written when the session is. Counts and
 //! names come from those rows, so they hold across a host restart, and a
 //! parent that is resumed in its conversation finds its outliving children
-//! again.
+//! again. A child a crash took is reopened with the same links, under the
+//! session its parent runs as by then ([`Hosted::link_again`]).
 //!
 //! **A peer's message rides the same queue** ([`peer`]): any session sends
 //! another live session the host runs a text, typed under a line naming the
@@ -186,6 +187,12 @@ impl Children {
     /// typed again. Call it before anything is delivered.
     pub(super) fn break_off_begun(&self, store: &crate::store::Store) -> crate::Result<()> {
         queue::break_off_begun(store).map(drop)
+    }
+
+    /// The host has started, and `lost` are the sessions the last one left:
+    /// the parents of the commands among them are told.
+    pub(super) fn commands_lost(&self, store: &crate::store::Store, lost: &[records::LostRow]) {
+        news::commands_lost(store, lost);
     }
 
     /// Session `session`, whose launch folder is `launch`, was taken back from
@@ -598,14 +605,8 @@ impl Hosted {
         composition.unattended = true;
         // What the child is told of the session that started it. An agent with
         // no MCP tools has no `agents_report` and is not told of it.
-        composition.child = Some(ChildInstructions {
-            parent: rows::label_of(&self.ledger.store(), parent)
-                .ok()
-                .flatten()
-                .unwrap_or_default(),
-            agent: named_agent(&agent.name),
-            reports: backend.tool_support().mcp_tools,
-        });
+        composition.child =
+            Some(self.child_instructions(parent, Some(&agent.name), backend.as_ref()));
 
         let can_start = request.can_start.unwrap_or(agent.can_start);
         let (name, limits_error) = {
@@ -624,8 +625,8 @@ impl Hosted {
                 .copied()
                 .filter(|child| child.running && self.sessions.get(child.id).is_some())
                 .collect();
-            let limits_error =
-                judge(&settings, &facts, &running, agents.len(), &agents, &on_host).err();
+            let starts = rows::starts_of(&agents);
+            let limits_error = judge(&settings, &facts, &running, &starts, &on_host).err();
             let wanted = request.name.as_deref().unwrap_or(&agent.name);
             (
                 unique_child_name(wanted, existing.iter().map(|child| child.name.as_str())),
@@ -913,15 +914,10 @@ impl Hosted {
         }
         composition.unattended = true;
         // A reopened child is told again of the session that started it.
-        composition.child = Some(ChildInstructions {
-            parent: rows::label_of(&self.ledger.store(), parent)
-                .ok()
-                .flatten()
-                .unwrap_or_default(),
-            agent: child.agent.as_deref().and_then(named_agent),
-            reports: backend.tool_support().mcp_tools,
-        });
-        judge(&settings, facts, &running, agents.len(), &agents, &on_host)
+        composition.child =
+            Some(self.child_instructions(parent, child.agent.as_deref(), backend.as_ref()));
+        let starts = rows::starts_of(&agents);
+        judge(&settings, facts, &running, &starts, &on_host)
             .map_err(|refusal| self.refused(parent, refusal))?;
 
         // Everything is judged: only now does anything run.
@@ -934,6 +930,16 @@ impl Hosted {
             .backend_has_none
             .then(|| backend.name().to_owned());
         let tells_its_start = backend.status_origin().tells_its_start();
+        let link = ParentLink {
+            session: parent,
+            conversation_id: facts.conversation_id.clone(),
+            name: name.clone(),
+            command: None,
+            outlive: rows::outlive_as_started(&self.ledger.store(), child.id)
+                .map_err(|err| err.to_string())?,
+            can_start: child.can_start,
+            worktree: child.worktree,
+        };
         let launched = self.run(
             Plan {
                 backend,
@@ -962,15 +968,7 @@ impl Hosted {
                         agent_file,
                         ..LaunchedAs::default()
                     }),
-                    parent: Some(ParentLink {
-                        session: parent,
-                        conversation_id: facts.conversation_id.clone(),
-                        name: name.clone(),
-                        command: None,
-                        outlive: child.outlive,
-                        can_start: child.can_start,
-                        worktree: child.worktree,
-                    }),
+                    parent: Some(link.clone()),
                 },
             },
             TermSize::new(CHILD_SIZE.0, CHILD_SIZE.1),
@@ -992,18 +990,7 @@ impl Hosted {
                 return Err(reason);
             }
         };
-        self.end_with_gone_parent(parent, child.outlive, launched.session.id)?;
-        self.child_launched(launched.session.id, tells_its_start);
-        // Resumed, it is its running row: the stopped rows of its name are
-        // no longer kept.
-        let earlier: Vec<SessionId> = existing
-            .iter()
-            .filter(|row| row.name.eq_ignore_ascii_case(name))
-            .map(|row| row.id)
-            .collect();
-        self.unkeep(&earlier);
-        // Whatever it ended, failed to start or reported with is behind it.
-        self.notices_of_resumed(parent, name);
+        self.child_reopened(&link, launched.session.id, tells_its_start)?;
         Ok(ChildStarted {
             name: name.clone(),
             backend: backend_id_text(&backend_id),
@@ -1015,6 +1002,110 @@ impl Hosted {
                 .flatten(),
             remote_control: remote_control.name,
             no_remote_control,
+        })
+    }
+
+    /// What a child of `parent` on `backend`, started as `agent`, is told of
+    /// the session that started it. An agent with no MCP tools has no
+    /// `agents_report` and is not told of it.
+    pub(super) fn child_instructions(
+        &self,
+        parent: SessionId,
+        agent: Option<&str>,
+        backend: &dyn AgentBackend,
+    ) -> ChildInstructions {
+        ChildInstructions {
+            parent: rows::label_of(&self.ledger.store(), parent)
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            agent: agent.and_then(named_agent),
+            reports: backend.tool_support().mcp_tools,
+        }
+    }
+
+    /// The child `link` binds runs again as session `child`, resumed by its
+    /// parent or restored: what follows the launch of either.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when its parent ended meanwhile, and it with it.
+    pub(super) fn child_reopened(
+        &self,
+        link: &ParentLink,
+        child: u64,
+        tells_its_start: bool,
+    ) -> Result<(), String> {
+        self.end_with_gone_parent(link.session, link.outlive, child)?;
+        self.child_launched(child, tells_its_start);
+        // It is its running row: the stopped rows of its name are no longer
+        // kept.
+        let named = rows::children_of(
+            &self.ledger.store(),
+            link.session,
+            link.conversation_id.as_deref(),
+        );
+        match named {
+            Ok(children) => {
+                let earlier: Vec<SessionId> = children
+                    .iter()
+                    .filter(|row| row.name.eq_ignore_ascii_case(&link.name))
+                    .map(|row| row.id)
+                    .collect();
+                self.unkeep(&earlier);
+            }
+            Err(err) => log_line!("floti host: {err}"),
+        }
+        // Whatever it ended, failed to start or reported with is behind it.
+        self.notices_of_resumed(link.session, &link.name);
+        Ok(())
+    }
+
+    /// What binds ended child `child`, whose row says `link`, to its parent
+    /// now that it is reopened. Its parent is the session `link` names while
+    /// that runs, else the one that runs the conversation that session was in
+    /// last, else the one that runs the conversation it was in when it
+    /// started the child.
+    ///
+    /// With none of them running the child keeps the link it had and outlives
+    /// the parent it lost, so it is not ended as that one's: it runs on by
+    /// itself until the parent is back ([`Self::goes_on`]), which it then
+    /// outlives or not as it was started to.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the host's record cannot be read.
+    pub(super) fn link_again(
+        &self,
+        child: SessionId,
+        link: &ParentLink,
+    ) -> Result<ParentLink, String> {
+        let said = |err: crate::Error| err.to_string();
+        let parent = if self.parent_runs(link.session) {
+            Some(link.session)
+        } else {
+            let last =
+                records::current_conversation(&self.ledger.store(), link.session).map_err(said)?;
+            let mut found = None;
+            for conversation in last.iter().chain(&link.conversation_id) {
+                if found.is_none() {
+                    found = self.running_with(conversation)?;
+                }
+            }
+            found.and_then(|parent| super::session_id(parent.id))
+        };
+        let store = self.ledger.store();
+        Ok(match parent {
+            Some(parent) => ParentLink {
+                session: parent,
+                conversation_id: records::current_conversation(&store, parent).map_err(said)?,
+                outlive: rows::outlive_as_started(&store, child).map_err(said)?,
+                ..link.clone()
+            },
+            None => ParentLink {
+                outlive: true,
+                ..link.clone()
+            },
         })
     }
 
@@ -1092,7 +1183,7 @@ impl Hosted {
             .count();
         let running = u32::try_from(children.len() - commands).unwrap_or(u32::MAX);
         let commands = u32::try_from(commands).unwrap_or(u32::MAX);
-        let made = u32::try_from(agents.len()).unwrap_or(u32::MAX);
+        let made = u32::try_from(rows::starts_of(&agents).len()).unwrap_or(u32::MAX);
         let on_host = u32::try_from(on_host.len()).unwrap_or(u32::MAX);
         let starts_allowed = settings
             .agent_starts_per_parent
@@ -1286,11 +1377,34 @@ impl Hosted {
         self.note_stopped(id, StoppedBy::Person, true);
     }
 
-    /// `session` is in `conversation_id`, which an earlier session was in when
-    /// it started children that still run: they are `session`'s again.
-    pub(super) fn readopt_children(&self, session: SessionId, conversation_id: &str) {
-        match rows::readopt(&self.ledger.store(), session, conversation_id) {
+    /// `session` has reopened `conversation_id`, and goes on from the sessions
+    /// that were in it: the children one of them started that still run are
+    /// `session`'s again, and so is what a lost one had not been given or had
+    /// not heard.
+    pub(super) fn goes_on(&self, session: SessionId, conversation_id: &str) {
+        self.readopt_children(session, conversation_id);
+        let handed = queue::hand_over(&self.ledger.store(), conversation_id, session);
+        match handed {
+            Ok(0) => {}
+            Ok(_) => {
+                self.children.news.message_settled();
+                self.children.news.queue_moment();
+            }
+            Err(err) => log_line!("floti host: {err}"),
+        }
+        let heard = inbox::hand_over(&self.ledger.store(), conversation_id, session);
+        if let Err(err) = heard {
+            log_line!("floti host: {err}");
+        }
+        self.children.news.bump();
+    }
+
+    fn readopt_children(&self, session: SessionId, conversation_id: &str) {
+        let adopted = rows::readopt(&self.ledger.store(), session, conversation_id);
+        match adopted {
             Ok(adopted) if !adopted.is_empty() => {
+                self.children.news.readopted(&adopted);
+                self.sessions.status_moved();
                 log_line!(
                     "floti host: session {session} was given back {} agent(s) it had started",
                     adopted.len()
@@ -1328,7 +1442,7 @@ impl Hosted {
             .is_some_and(|profile| profile.remote_control == Some(true))
     }
 
-    fn parent_runs(&self, parent: SessionId) -> bool {
+    pub(super) fn parent_runs(&self, parent: SessionId) -> bool {
         self.sessions.get(parent).is_some()
             && rows::is_running(&self.ledger.store(), parent).unwrap_or(false)
     }
@@ -1808,7 +1922,6 @@ fn judge(
     settings: &floti_protocol::channels::workspace::HostSettings,
     facts: &rows::ParentFacts,
     running: &[&rows::ChildRow],
-    starts_made: usize,
     made: &[&rows::ChildRow],
     host_running: &[SessionId],
 ) -> Result<(), Refusal> {
@@ -1846,6 +1959,7 @@ fn judge(
     // What the parent was allowed beyond the setting counts with it.
     let per_life =
         (settings.agent_starts_per_parent as usize).saturating_add(facts.extra_starts as usize);
+    let starts_made = made.len();
     if starts_made >= per_life {
         let names: Vec<&str> = made.iter().map(|child| child.name.as_str()).collect();
         return Err(Refusal {

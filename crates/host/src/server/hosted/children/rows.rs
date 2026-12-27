@@ -145,6 +145,8 @@ pub(super) struct ChildRow {
     pub can_start: bool,
     /// Whether the row says it is running.
     pub running: bool,
+    /// Whether it was lost, with the computer or with what held it.
+    pub lost: bool,
     /// Whether it works in a worktree Floti made for it.
     pub worktree: bool,
     /// The conversation it is in now, when its row knows: what a resume
@@ -186,6 +188,7 @@ fn child_row(row: &Row<'_>) -> rusqlite::Result<ChildRow> {
         outlive: row.get(7)?,
         can_start: row.get(8)?,
         running: status == "running",
+        lost: status == "lost",
         worktree: row.get(10)?,
         conversation_id: row
             .get::<_, Option<String>>(11)?
@@ -220,6 +223,22 @@ pub(super) fn children_of(
         .query_map(params![parent.0, conversation], child_row)
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
         .map_err(sql("read an agent's children"))
+}
+
+/// The starts a session has made, from its agent children's rows `made`,
+/// oldest first: all of them but each lost one that a later row of its name
+/// goes on from, since bringing back what a crash took uses up no start.
+pub(super) fn starts_of<'a>(made: &[&'a ChildRow]) -> Vec<&'a ChildRow> {
+    made.iter()
+        .enumerate()
+        .filter(|(at, child)| {
+            !(child.lost
+                && made[at + 1..]
+                    .iter()
+                    .any(|later| later.name.eq_ignore_ascii_case(&child.name)))
+        })
+        .map(|(_, child)| *child)
+        .collect()
 }
 
 /// Every agent-started session the rows say is running. A command child is
@@ -439,6 +458,9 @@ pub(super) struct Ended {
     pub stopped_by: Option<records::StoppedBy>,
     /// Whether it is a command child, not an agent.
     pub command: bool,
+    /// Whether it was lost: what held it went away, and how it ended is not
+    /// known.
+    pub lost: bool,
 }
 
 /// The link and ending of child `id`, when it is a child with a parent.
@@ -447,8 +469,8 @@ pub(super) fn ended_of(store: &Store, id: SessionId) -> Result<Option<Ended>> {
         .connection()
         .query_row(
             &format!(
-                "SELECT {LINK_COLUMNS}, exit_code, stopped, stopped_by, command IS NOT NULL \
-                 FROM sessions WHERE id = ?1 \
+                "SELECT {LINK_COLUMNS}, exit_code, stopped, stopped_by, command IS NOT NULL, \
+                 status = 'lost' FROM sessions WHERE id = ?1 \
                  AND child_name IS NOT NULL AND parent_session_id IS NOT NULL"
             ),
             [id.0],
@@ -457,6 +479,7 @@ pub(super) fn ended_of(store: &Store, id: SessionId) -> Result<Option<Ended>> {
                 let stopped_by: Option<String> = row.get(5)?;
                 Ok(Ended {
                     command: row.get(6)?,
+                    lost: row.get(7)?,
                     link: link_row(row)?,
                     // The column holds the code as the OS gave it (a `u32`).
                     // Windows reports an NTSTATUS such as 0xC0000005 that
@@ -485,10 +508,36 @@ pub(super) fn label_of(store: &Store, id: SessionId) -> Result<Option<String>> {
         .map_err(sql("read a session's name"))
 }
 
-/// Makes the running children that name `conversation_id` as the
-/// conversation their parent was in the children of `session`, which is now
-/// in it: the ones whose parent is not running any more, and so would be
-/// nobody's. The ids re-adopted.
+/// Whether the child in the row `sessions` was started to outlive its parent,
+/// as the first row of its name says. A child brought back while no parent of
+/// its runs is marked to outlive the one it lost ([`outlive_as_started`] says
+/// what it was), so its own row may not say.
+const OUTLIVE_AS_STARTED: &str = "(SELECT first.outlive FROM sessions AS first \
+     WHERE first.child_name = sessions.child_name \
+     AND (first.parent_session_id = sessions.parent_session_id \
+          OR first.parent_conversation_id = sessions.parent_conversation_id) \
+     ORDER BY first.id LIMIT 1)";
+
+/// Whether child `id` was started to outlive its parent, whatever was made of
+/// it since.
+pub(super) fn outlive_as_started(store: &Store, id: SessionId) -> Result<bool> {
+    store
+        .connection()
+        .query_row(
+            &format!("SELECT {OUTLIVE_AS_STARTED} FROM sessions WHERE id = ?1"),
+            [id.0],
+            |row| row.get::<_, Option<bool>>(0),
+        )
+        .map(Option::unwrap_or_default)
+        .map_err(sql("read whether an agent outlives its parent"))
+}
+
+/// Makes the running children of the sessions that were in `conversation_id`
+/// the children of `session`, which is now in it: the ones whose parent is
+/// not running any more, and so would be nobody's. Theirs are those that name
+/// the conversation, and those that name the row of a session last in it,
+/// which had cleared its conversation since it started them. Each outlives
+/// `session` or not as it was started to. The ids re-adopted.
 pub(super) fn readopt(
     store: &Store,
     session: SessionId,
@@ -496,15 +545,19 @@ pub(super) fn readopt(
 ) -> Result<Vec<SessionId>> {
     let mut update = store
         .connection()
-        .prepare(
-            "UPDATE sessions SET parent_session_id = ?1 \
-             WHERE child_name IS NOT NULL AND status = 'running' \
-             AND parent_conversation_id = ?2 AND id != ?1 \
-             AND parent_session_id IS NOT ?1 \
-             AND NOT EXISTS (SELECT 1 FROM sessions p WHERE p.id = sessions.parent_session_id \
-                             AND p.status = 'running') \
-             RETURNING id",
-        )
+        .prepare(&format!(
+            "UPDATE sessions SET parent_session_id = ?1, parent_conversation_id = ?2, \
+                 outlive = {OUTLIVE_AS_STARTED} \
+                 WHERE child_name IS NOT NULL AND status = 'running' \
+                 AND (parent_conversation_id = ?2 OR parent_session_id IN ( \
+                      SELECT id FROM sessions \
+                      WHERE coalesce(last_claude_session_id, claude_session_id) = ?2)) \
+                 AND id != ?1 AND parent_session_id IS NOT ?1 \
+                 AND NOT EXISTS (SELECT 1 FROM sessions p \
+                                 WHERE p.id = sessions.parent_session_id \
+                                 AND p.status = 'running') \
+                 RETURNING id"
+        ))
         .map_err(sql("re-adopt an agent's children"))?;
     update
         .query_map(params![session.0, conversation_id], |row| {
@@ -572,6 +625,148 @@ mod tests {
             .finished(child, &SessionExit { code, signal: None })
             .unwrap();
         (dirs, store, child)
+    }
+
+    /// A store with sessions in it, each in a conversation of its own.
+    struct Family {
+        store: Mutex<Store>,
+        /// Last: fields drop in order.
+        dirs: TestDirs,
+    }
+
+    impl Family {
+        fn new() -> Self {
+            let dirs = TestDirs::new();
+            let store = Mutex::new(Store::open(&dirs.data).unwrap());
+            Self { store, dirs }
+        }
+
+        fn start(&self, conversation: &str, parent: Option<ParentLink>) -> SessionId {
+            self.store
+                .started(&NewSessionRow {
+                    name: conversation.to_owned(),
+                    cwd: self.dirs.folder("work"),
+                    argv: Vec::new(),
+                    conversation_id: Some(conversation.to_owned()),
+                    backend: BackendId::claude_code(),
+                    origin: SessionOrigin {
+                        parent,
+                        ..SessionOrigin::default()
+                    },
+                })
+                .unwrap()
+        }
+
+        /// Everything that runs is lost.
+        fn crash(&self) {
+            records::reconcile_running(&self.store.lock().unwrap(), &[]).unwrap();
+        }
+
+        fn child(&self, parent: SessionId, id: SessionId) -> ChildRow {
+            children_of(&self.store.lock().unwrap(), parent, None)
+                .unwrap()
+                .into_iter()
+                .find(|child| child.id == id)
+                .expect("a child of its parent")
+        }
+    }
+
+    fn builder(parent: SessionId, conversation: &str, outlive: bool) -> ParentLink {
+        ParentLink {
+            session: parent,
+            conversation_id: Some(conversation.to_owned()),
+            name: "builder".to_owned(),
+            command: None,
+            outlive,
+            can_start: false,
+            worktree: false,
+        }
+    }
+
+    #[test]
+    fn a_child_brought_back_alone_is_its_parents_again_and_outlives_it_as_it_was_started_to() {
+        for outlive in [false, true] {
+            let family = Family::new();
+            let lead = family.start("lead", None);
+            family.start("building", Some(builder(lead, "lead", outlive)));
+            family.crash();
+            // Alone, it is marked to outlive the parent it lost.
+            let alone = family.start("building", Some(builder(lead, "lead", true)));
+            let again = family.start("lead", None);
+            {
+                let store = family.store.lock().unwrap();
+                assert_eq!(outlive_as_started(&store, alone).unwrap(), outlive);
+                assert_eq!(readopt(&store, again, "lead").unwrap(), [alone]);
+            }
+            assert_eq!(family.child(again, alone).outlive, outlive);
+        }
+    }
+
+    #[test]
+    fn a_parent_that_had_cleared_its_conversation_gets_its_children_back_and_a_running_one_keeps_its_own()
+     {
+        let family = Family::new();
+        let lead = family.start("before", None);
+        let child = family.start("building", Some(builder(lead, "before", true)));
+        records::record_conversation(&family.store.lock().unwrap(), lead, "after").unwrap();
+        // While its parent runs, it is nobody else's.
+        let second = family.start("after", None);
+        assert!(
+            readopt(&family.store.lock().unwrap(), second, "after")
+                .unwrap()
+                .is_empty()
+        );
+        records::record_lost(&family.store.lock().unwrap(), lead).unwrap();
+        assert_eq!(
+            readopt(&family.store.lock().unwrap(), second, "after").unwrap(),
+            [child]
+        );
+        assert_eq!(
+            parent_conversation(&family, child).as_deref(),
+            Some("after")
+        );
+    }
+
+    fn parent_conversation(family: &Family, child: SessionId) -> Option<String> {
+        family
+            .store
+            .lock()
+            .unwrap()
+            .connection()
+            .query_row(
+                "SELECT parent_conversation_id FROM sessions WHERE id = ?1",
+                [child.0],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_lost_child_and_the_row_it_came_back_as_are_one_start_and_a_resume_is_one_more() {
+        let family = Family::new();
+        let lead = family.start("lead", None);
+        let link = || Some(builder(lead, "lead", false));
+        let starts = || {
+            let made = children_of(&family.store.lock().unwrap(), lead, None).unwrap();
+            starts_of(&made.iter().collect::<Vec<_>>()).len()
+        };
+        let first = family.start("building", link());
+        records::record_lost(&family.store.lock().unwrap(), first).unwrap();
+        assert_eq!(starts(), 1);
+        let restored = family.start("building", link());
+        assert_eq!(starts(), 1);
+        family
+            .store
+            .finished(
+                restored,
+                &SessionExit {
+                    code: 0,
+                    signal: None,
+                },
+            )
+            .unwrap();
+        family.start("building", link());
+        assert_eq!(starts(), 2);
     }
 
     #[test]

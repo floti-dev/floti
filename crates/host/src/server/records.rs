@@ -23,7 +23,7 @@ use tokio::sync::broadcast;
 use crate::agent::transcript::session_title_from;
 use crate::agent_tools::KeptGrant;
 use crate::history::index::{AGENT_TITLES, CONVERSATION_AGENTS};
-use crate::session::{NewSessionRow, SessionExit, SessionId, SessionLedger};
+use crate::session::{NewSessionRow, ParentLink, SessionExit, SessionId, SessionLedger};
 use crate::store::Store;
 use crate::workspace::profiles::choices;
 use crate::workspace::settings::PLAIN_BACKEND;
@@ -287,8 +287,11 @@ pub(crate) struct LostRow {
     /// agent's file as it is when the session reopens is what composes it
     /// again.
     pub agent: Option<String>,
-    /// Whether another session started it, as its child.
-    pub child: bool,
+    /// The session that started it and what binds it to that one, for a
+    /// child: it comes back as the child it was.
+    pub parent: Option<ParentLink>,
+    /// How many starts beyond the setting it had been allowed.
+    pub extra_starts: u32,
     /// The name it ran Remote Control under, when it did: the line a child
     /// inherited from its parent, which it runs under again.
     pub remote_control_name: Option<String>,
@@ -297,7 +300,8 @@ pub(crate) struct LostRow {
 /// What an update to `lost` returns and [`ended_row`] reads, in [`lost_row`]'s order.
 const LOST_COLUMNS: &str = "id, name, label, cwd, branch, profile_id, \
      coalesce(last_claude_session_id, claude_session_id), backend, project_path, permission_mode, \
-     agent, remote_control_name, child_name IS NOT NULL";
+     agent, remote_control_name, parent_session_id, parent_conversation_id, child_name, command, \
+     outlive, can_start, child_worktree, extra_starts";
 
 /// The row of session `id`, which has ended, however it did: what it is brought
 /// back from. `None` while it runs, for a command and for no such row.
@@ -422,8 +426,55 @@ fn lost_row(row: &Row<'_>) -> rusqlite::Result<LostRow> {
         remote_control_name: row
             .get::<_, Option<String>>(11)?
             .filter(|name| !name.trim().is_empty()),
-        child: row.get(12)?,
+        parent: lost_link(row)?,
+        extra_starts: row.get(19)?,
     })
+}
+
+/// The link in a [`LOST_COLUMNS`] row to the session that started it.
+fn lost_link(row: &Row<'_>) -> rusqlite::Result<Option<ParentLink>> {
+    let parent: Option<i64> = row.get(12)?;
+    let name: Option<String> = row.get(14)?;
+    let (Some(parent), Some(name)) = (parent, name) else {
+        return Ok(None);
+    };
+    Ok(Some(ParentLink {
+        session: SessionId(parent),
+        conversation_id: row.get(13)?,
+        name,
+        command: row.get(15)?,
+        outlive: row.get(16)?,
+        can_start: row.get(17)?,
+        worktree: row.get(18)?,
+    }))
+}
+
+/// `rows` with every session before the ones it started, and otherwise in the
+/// order given. A parent is the row a child's link names or, where that is not
+/// among them, the one in the conversation the link names.
+pub(crate) fn parents_first<T>(rows: Vec<T>, row_of: impl Fn(&T) -> &LostRow) -> Vec<T> {
+    let over: Vec<Option<usize>> = rows
+        .iter()
+        .map(|row| {
+            let link = row_of(row).parent.as_ref()?;
+            let at =
+                |is_it: &dyn Fn(&LostRow) -> bool| rows.iter().position(|row| is_it(row_of(row)));
+            at(&|row| row.id == link.session).or_else(|| {
+                link.conversation_id.as_ref()?;
+                at(&|row| row.conversation_id == link.conversation_id)
+            })
+        })
+        .collect();
+    // A chain is no longer than the list, whatever the rows say.
+    let depth = |at: usize| {
+        std::iter::successors(over[at], |up| over[*up])
+            .take(rows.len())
+            .count()
+    };
+    let depths: Vec<usize> = (0..rows.len()).map(depth).collect();
+    let mut ordered: Vec<(usize, T)> = depths.into_iter().zip(rows).collect();
+    ordered.sort_by_key(|(depth, _)| *depth);
+    ordered.into_iter().map(|(_, row)| row).collect()
 }
 
 /// Records every row still `running` as `lost`, as the start after a crash

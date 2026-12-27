@@ -6,7 +6,9 @@
 //!
 //! **Keyed by the recipient's row.** A host that takes its sessions back from
 //! the keeper keeps their rows, so what was queued before a restart is
-//! delivered after it. A resumed child is a new row and is sent afresh.
+//! delivered after it. What waited for a session that was lost waits on, and
+//! goes to the one that reopens its conversation ([`hand_over`]). A child
+//! that ended and is resumed is a new row and is sent afresh.
 //!
 //! **In the order sent.** A message waits until every one sent to the same
 //! session before it has been delivered, whoever sent it; the queue's id is
@@ -210,12 +212,34 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
         .map_err(sql("read an agent's queued messages"))
 }
 
-/// Every child something waits for, in the order its oldest was sent.
+/// What says that a message is for a session that was lost: nothing can be
+/// typed into it, and what waits for it is kept for the one that reopens it.
+const FOR_A_LOST_ONE: &str = "child_session_id IN (SELECT id FROM sessions WHERE status = 'lost')";
+
+/// Gives `session`, which has reopened `conversation`, what still waits for
+/// the lost sessions that were in it, in the order it was sent. How many
+/// messages there were.
+pub(super) fn hand_over(store: &Store, conversation: &str, session: SessionId) -> Result<usize> {
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET child_session_id = ?2 WHERE {WAITS} \
+                 AND child_session_id IN (SELECT id FROM sessions WHERE status = 'lost' \
+                 AND coalesce(last_claude_session_id, claude_session_id) = ?1)"
+            ),
+            params![conversation, session.0],
+        )
+        .map_err(sql("give a reopened session its messages"))
+}
+
+/// Every child something waits for that can still take it, in the order its
+/// oldest was sent.
 pub(super) fn children_waiting(store: &Store) -> Result<Vec<SessionId>> {
     let mut select = store
         .connection()
         .prepare(&format!(
-            "SELECT child_session_id FROM agent_messages WHERE {WAITS} \
+            "SELECT child_session_id FROM agent_messages WHERE {WAITS} AND NOT {FOR_A_LOST_ONE} \
              GROUP BY child_session_id ORDER BY MIN(id)"
         ))
         .map_err(sql("read the agents with queued messages"))?;
@@ -253,11 +277,15 @@ pub(super) fn dropped(store: &Store, id: i64) -> Result<()> {
         .map_err(sql("drop an agent's message"))
 }
 
-/// Marks that the typing of message `id`, which has pictures, is about to
-/// begin. Whether it may: not where it waits no more, or began before.
+/// Marks that the typing of message `id` is about to begin. Whether it may:
+/// not where it waits no more, or began before. The mark is on the disk by
+/// then, so a computer that loses power meanwhile has it too.
 pub(super) fn begin_typing(store: &Store, id: i64) -> Result<bool> {
-    store
-        .connection()
+    const ACTION: &str = "mark that a message is being typed";
+    let conn = store.connection();
+    let synced = |level: &str| conn.pragma_update(None, "synchronous", level);
+    synced("FULL").map_err(sql(ACTION))?;
+    let marked = conn
         .execute(
             &format!(
                 "UPDATE agent_messages SET typing_began_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
@@ -266,7 +294,9 @@ pub(super) fn begin_typing(store: &Store, id: i64) -> Result<bool> {
             [id],
         )
         .map(|marked| marked > 0)
-        .map_err(sql("mark that a message is being typed"))
+        .map_err(sql(ACTION));
+    synced("NORMAL").map_err(sql(ACTION))?;
+    marked
 }
 
 /// Takes back the mark [`begin_typing`] made: nothing of message `id` was
@@ -315,7 +345,8 @@ pub(super) fn broken_off(store: &Store, id: i64) -> Result<()> {
 }
 
 /// Everything waiting for `child` is never to be delivered: it has ended.
-/// One being typed then is broken off. How many there were.
+/// One being typed then is broken off. Of a lost child only that one goes,
+/// and the rest waits for the session that reopens it. How many there were.
 pub(super) fn drop_waiting(store: &Store, child: SessionId) -> Result<usize> {
     store
         .connection()
@@ -324,7 +355,8 @@ pub(super) fn drop_waiting(store: &Store, child: SessionId) -> Result<usize> {
                 "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), \
                  broken_off_at = CASE WHEN typing_began_at IS NOT NULL \
                  THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END \
-                 WHERE child_session_id = ?1 AND {WAITS}"
+                 WHERE child_session_id = ?1 AND {WAITS} \
+                 AND (typing_began_at IS NOT NULL OR NOT {FOR_A_LOST_ONE})"
             ),
             [child.0],
         )
@@ -615,6 +647,66 @@ mod tests {
         assert_eq!(drop_waiting(&store, CHILD).unwrap(), 1);
         assert!(waiting(&store, CHILD).unwrap().is_empty());
         assert!(children_waiting(&store).unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_waits_for_a_lost_session_waits_on_for_the_one_that_reopens_its_conversation() {
+        use crate::server::records;
+        use crate::session::{NewSessionRow, SessionExit, SessionLedger as _, SessionOrigin};
+
+        let dirs = TestDirs::new();
+        let store = std::sync::Mutex::new(Store::open(&dirs.data).unwrap());
+        let start = |conversation: &str| {
+            store
+                .started(&NewSessionRow {
+                    name: conversation.to_owned(),
+                    cwd: dirs.folder("work"),
+                    argv: Vec::new(),
+                    conversation_id: Some(conversation.to_owned()),
+                    backend: floti_protocol::BackendId::claude_code(),
+                    origin: SessionOrigin::default(),
+                })
+                .unwrap()
+        };
+        let (lost, other, ended) = (start("one"), start("two"), start("three"));
+        let begun = {
+            let store = store.lock().unwrap();
+            let begun = push(&store, lost, Sender::Client, "half typed", false).unwrap();
+            assert!(begin_typing(&store, begun).unwrap());
+            for (to, text) in [
+                (lost, "first"),
+                (other, "the other's"),
+                (lost, "second"),
+                (ended, "too late"),
+            ] {
+                push(&store, to, Sender::Client, text, false).unwrap();
+            }
+            begun
+        };
+        let exit = SessionExit {
+            code: 0,
+            signal: None,
+        };
+        store.finished(ended, &exit).unwrap();
+        records::reconcile_running(&store.lock().unwrap(), &[]).unwrap();
+        let reopened = start("one");
+
+        let store = store.lock().unwrap();
+        // Nothing can be typed into any of them, and only what one that
+        // ended was sent is let go, with what was broken off in the typing.
+        assert_eq!(children_waiting(&store).unwrap(), [ended]);
+        assert_eq!(drop_waiting(&store, ended).unwrap(), 1);
+        assert_eq!(drop_waiting(&store, lost).unwrap(), 1);
+        assert_eq!(outcome(&store, begun).unwrap(), Some(Outcome::BrokenOff));
+        assert_eq!(hand_over(&store, "one", reopened).unwrap(), 2);
+        let texts: Vec<String> = waiting(&store, reopened)
+            .unwrap()
+            .into_iter()
+            .map(|queued| queued.text)
+            .collect();
+        assert_eq!(texts, ["first", "second"]);
+        assert_eq!(children_waiting(&store).unwrap(), [reopened]);
+        assert_eq!(waiting(&store, other).unwrap().len(), 1);
     }
 
     #[test]
