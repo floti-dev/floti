@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { paneId, type TerminalRef } from '@floti/core/types'
+import { paneId, sessionRef, type TerminalRef } from '@floti/core/types'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
 import {
@@ -7,6 +7,7 @@ import {
   learnStart,
   openedHere,
   tabOfRow,
+  terminalAsks,
   terminalName,
   terminalOfRow,
   terminalOfTab,
@@ -58,8 +59,27 @@ describe('the terminals in the sessions tree', () => {
   it('are never taken for a tab’s that had their number before the host started anew', () => {
     const rows = terminalRows(on([terminal({ startedAtMs: 9 })]), [tab], view)
     expect(rows.map((row) => row.id)).toEqual(['pterm:3'])
-    expect(rows[0]?.apart).toBe('terminal 3')
+    expect(rows[0]?.apart).toBe('terminal')
   })
+})
+
+it('of a session has no row, and those that share a name are numbered', () => {
+  const view = { folderName: () => 'alpha', shown: () => null }
+  const list = on([terminal(), terminal({ id: 4 }), terminal({ id: 5 }), terminal({ id: 6, running: ['node'] })])
+  const rows = terminalRows(list, [tab], view, [{ ref: tab, maker: sessionRef(1) }])
+  expect(rows.map(({ id, name, number }) => [id, name, number])).toEqual([
+    ['pterm:4', 'alpha', 1],
+    ['pterm:5', 'alpha', 2],
+    ['pterm:6', 'node', undefined]
+  ])
+})
+
+it('of a session asks under that session alone', () => {
+  const report = { activity: 'waiting', waitingFor: null, message: null, sinceMs: 0 } as const
+  const list = on([terminal({ report, running: ['node'] }), terminal({ id: 4, report })])
+  const asks = (session: number) => terminalAsks(list, [tab], [{ ref: tab, maker: sessionRef(1) }], sessionRef(session), () => 'alpha')
+  expect(asks(1)).toEqual([{ id: paneId(tab), child: 'node', request: null }])
+  expect(asks(2)).toEqual([])
 })
 
 describe('what the program in a terminal reports', () => {

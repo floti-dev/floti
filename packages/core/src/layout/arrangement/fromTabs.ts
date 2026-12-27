@@ -39,8 +39,11 @@ export interface TabsBroughtOver {
   pageShown: PaneRef | null
 }
 
-/** Who owns the group of tabs that had no session, on each host, until the host has a group for it. */
+/** Who owns the group of tabs that had no session, on each host, until it is opened: from then on `LOOSE_OWNER` does. */
 export const OPEN_BEFORE_OWNER = 'open-before'
+
+/** Who owns what is open on a host with no session. */
+export const LOOSE_OWNER = 'loose'
 
 /** What the owner of a group's arrangement begins with, before the group's id. */
 export const GROUP_OWNER_PREFIX = 'group:'

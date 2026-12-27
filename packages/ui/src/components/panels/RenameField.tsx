@@ -3,7 +3,11 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 export interface RenameFieldProps {
   /** What is renamed, in a word, for its label: "session". */
   what: string
+  /** Its label, where nothing is renamed. */
+  label?: string | undefined
   initial: string
+  /** The most characters it takes. */
+  max?: number | undefined
   /** Null for a name that was cleared, and undefined where nothing is to be written. */
   onDone: (name: string | null | undefined) => void
 }
@@ -16,7 +20,7 @@ export interface RenameFieldProps {
  * does not. A field left as it opened writes nothing: the name may be the
  * agent's own title, and writing that would stop it from following the title.
  */
-export function RenameField({ what, initial, onDone }: RenameFieldProps): JSX.Element {
+export function RenameField({ what, label = `Rename this ${what}`, initial, max, onDone }: RenameFieldProps): JSX.Element {
   const [value, setValue] = useState(initial)
   const field = useRef<HTMLInputElement>(null)
   // An effect and not `autoFocus`: the menu this was chosen in gives the keyboard back as it goes, which is before.
@@ -36,7 +40,9 @@ export function RenameField({ what, initial, onDone }: RenameFieldProps): JSX.El
     <input
       ref={field}
       data-rename
-      aria-label={`Rename this ${what}`}
+      aria-label={label}
+      placeholder={label}
+      maxLength={max}
       value={value}
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setValue(event.target.value)}

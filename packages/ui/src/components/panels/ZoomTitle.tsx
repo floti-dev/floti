@@ -21,11 +21,11 @@ export interface ZoomTitleProps extends TitlePathProps {
 }
 
 /** The title bar while one panel has the room of them all: which, where the others are, and the way back to them. */
-export function ZoomTitle({ parts, isGroup, panels, onRestore }: ZoomTitleProps): JSX.Element {
+export function ZoomTitle({ parts, layout, panels, onRestore }: ZoomTitleProps): JSX.Element {
   const others = panels.filter(({ zoomed }) => !zoomed).length
   return (
     <>
-      <TitlePath parts={parts} isGroup={isGroup} />
+      <TitlePath parts={parts} layout={layout} />
       <span className="shrink-0 text-secondary text-fg-muted">Zoomed</span>
       <span className="min-w-0 flex-1" />
       <PanelMap panels={panels} />

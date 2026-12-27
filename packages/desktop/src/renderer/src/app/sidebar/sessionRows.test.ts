@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { sessionFamilies, type LiveSession, type SessionPrompt, type SessionRecord } from '@floti/core/types'
+import { arrangementOf, EMPTY_ARRANGEMENT, placePanel, sessionFamilies, type PanelRef, type LiveSession, type SessionPrompt, type SessionRecord } from '@floti/core/types'
 import type { CapsuleRequest } from '@floti/ui'
 import type { SessionNow } from '../panels/sessionSubject'
 import { overRequests, sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
@@ -25,6 +25,7 @@ const host = (sessions: SessionRecord[], more: Partial<HostSessions> = {}): Host
   away: false,
   families: sessionFamilies(sessions, new Set(sessions.map(({ id }) => id))),
   terminals: [],
+  loose: [],
   outside: [],
   ...more
 })
@@ -36,6 +37,7 @@ const facts = (states: Record<number, Partial<SessionNow>> = {}): SidebarFacts =
   projectOf: (_, path) => path.split('\\').at(-1)!,
   subjectOf: () => null,
   shownOf: () => null,
+  terminalsAsking: () => [],
   requestOf: () => REQUEST,
   noticeOf: () => undefined,
   publicOf: () => []
@@ -95,10 +97,11 @@ it('lists what runs outside Floti last, never on top', () => {
 
 it('puts a group whose session needs the user first', () => {
   const rows = sidebarSessions([host([record(1), record(2)])], facts({ 2: { state: 'waiting' } }))
-  const on = { host: 'local', computer: null, away: false, loose: 0 }
+  const on = { host: 'local', computer: null, away: false, openBefore: undefined }
+  const inside = { panels: 1, ended: [], arrangement: EMPTY_ARRANGEMENT }
   const groups = [
-    { id: 'a', name: 'Morning', sessions: ['session:1'] },
-    { id: 'b', name: 'On the road', sessions: ['session:1', 'session:2'] }
+    { id: 'a', name: 'Morning', sessions: ['session:1'], ...inside },
+    { id: 'b', name: 'On the road', sessions: ['session:1', 'session:2'], ...inside }
   ]
   expect(sidebarGroups([{ ...on, groups }], rows, { host: 'local', group: 'a' })).toMatchObject([
     { name: 'On the road', sessions: 2, needsYou: true, shown: false },
@@ -106,13 +109,15 @@ it('puts a group whose session needs the user first', () => {
   ])
 })
 
-it('puts what is open with no session after the groups, for as long as there is something', () => {
-  const on = { host: 'local', computer: null, away: false, groups: [{ id: 'a', name: 'Morning', sessions: [] }] }
-  expect(sidebarGroups([{ ...on, loose: 4 }], [], { host: 'local', group: 'open-before' })).toMatchObject([
+it('has what was open before there were panels after the groups, until it is opened', () => {
+  const on = { host: 'local', computer: null, away: false, groups: [{ id: 'a', name: 'Morning', sessions: [], panels: 0, ended: [], arrangement: EMPTY_ARRANGEMENT }] }
+  const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
+  const openBefore = placePanel(arrangementOf(file('/work/a')), file('/work/b'), null, 'bottom')
+  expect(sidebarGroups([{ ...on, openBefore }], [], null)).toMatchObject([
     { name: 'Morning', shown: false },
-    { name: 'Open before', panels: 4, shown: true }
+    { name: 'Open before', panels: 2, loose: true, layout: [{ y: 0, height: 0.5 }, { y: 0.5, height: 0.5 }] }
   ])
-  expect(sidebarGroups([{ ...on, loose: 0 }], [], null)).toHaveLength(1)
+  expect(sidebarGroups([{ ...on, openBefore: undefined }], [], null)).toHaveLength(1)
 })
 
 it('tells what stands over the requests, with or without one of its own', () => {
@@ -128,8 +133,39 @@ it('tells what stands over the requests, with or without one of its own', () => 
   expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 2 ? { key: 'limit', text: '', allowMore: null } : undefined) })).toBe(before)
 })
 
+it('says nothing twice: no project that is the name, and a number only where terminals share one', () => {
+  const terminal = (id: string, name: string, number?: number) => ({ folder: 'C:\\work\\app', id, name, apart: 'terminal', state: null, note: '', hint: '', shown: null, ...(number !== undefined && { number }) })
+  const sessions = [record(1, { name: 'cove-web' }), record(2), record(3, { name: 'cove-web 2' })]
+  const rows = sidebarSessions([{ ...host(sessions), terminals: [terminal('a', 'app', 1), terminal('b', 'app', 2), terminal('c', 'vite')] }], facts())
+  expect(rows.map(({ name, project }) => [name, project])).toEqual([
+    ['cove-web 2', ''],
+    ['s2', 'cove-web'],
+    ['cove-web', ''],
+    ['app 1', ''],
+    ['app 2', ''],
+    ['vite', 'app']
+  ])
+  expect(rows.at(-1)?.drag).toMatchObject({ name: 'vite', icon: { kind: 'terminal' } })
+})
+
+it('has a terminal of a session, or of a child of it, under the session while it asks', () => {
+  const sessions = [record(1), record(2, { parentId: 1 })]
+  const ask = { id: 'terminal:4', child: 'claude', request: null }
+  const [row] = sidebarSessions([host(sessions)], { ...facts(), terminalsAsking: (_, id) => (id === 2 ? [ask] : []) })
+  expect(row).toMatchObject({ name: 's1', asks: [ask] })
+})
+
+it('lists what else is open with no session after the terminals', () => {
+  const subject = { name: 'notes.md', icon: { kind: 'file' } as const, owner: null, facts: ['app'] }
+  const rows = sidebarSessions([host([record(1)], { loose: [{ id: 'file:notes', subject, project: 'app' }] })], facts())
+  expect(rows.map(({ kind, name, project, drag }) => [kind, name, project, drag === null])).toEqual([
+    ['agent', 's1', 'cove-web', true],
+    ['panel', 'notes.md', 'app', false]
+  ])
+})
+
 it('says of a terminal that it is one where a session has its name', () => {
-  const terminal = (name: string) => ({ folder: 'C:/work/app', id: `t-${name}`, name, apart: 'terminal 1', state: null, note: '', hint: '', shown: null })
+  const terminal = (name: string) => ({ folder: 'C:/work/app', id: `t-${name}`, name, apart: 'terminal', state: null, note: '', hint: '', shown: null })
   const rows = sidebarSessions([{ ...host([record(1)]), terminals: [terminal('s1'), terminal('build')] }], facts({}))
   expect(rows.map(({ name, project }) => [name, project === 'Terminal'])).toEqual([['s1', false], ['s1', true], ['build', false]])
 })

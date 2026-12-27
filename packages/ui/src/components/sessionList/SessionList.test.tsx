@@ -40,6 +40,8 @@ function draw(sessions: SidebarSession[]): SessionListProps {
     onClose: vi.fn(),
     onHistory: vi.fn(),
     onDragging: vi.fn(),
+    menus: { entriesOf: () => [], onSelect: vi.fn(), onRename: vi.fn() },
+    openMenu: vi.fn(),
     noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() }
   }
   render(<SessionList {...props} />)

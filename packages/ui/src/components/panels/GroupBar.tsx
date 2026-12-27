@@ -1,32 +1,36 @@
-import { useRef, useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
+import type { PaneRect } from '@floti/core/types'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
-import { MoreIcon, PlusIcon, SplitIcon } from '../icons'
+import { MoreIcon, PlusIcon } from '../icons'
 import { Menu, type MenuAnchor } from '../Menu'
+import { GroupIcon } from './GroupIcon'
+import { chooseInGroupMenu, countSessions, GROUP_NAME_MAX, groupHolds, groupMenu, type EndedSession } from './groupWords'
 import { PanelMenu } from './PanelMenu'
 import { RenameField } from './RenameField'
 import type { BesideEntry, BesideKind, PanelCapsule } from './types'
 
-export const countSessions = (count: number): string => `${String(count)} ${count === 1 ? 'session' : 'sessions'}`
-
-export const countPanels = (count: number): string => `${String(count)} ${count === 1 ? 'panel' : 'panels'}`
 
 export interface GroupBarProps {
   name: string
+  /** Where its panels stand. */
+  layout: readonly PaneRect[]
   sessions: number
-  /** How many panels are in it, said in place of its sessions. */
-  panels?: number | undefined
+  /** How many panels are in it, said where it has no session. */
+  panels: number
+  /** Its sessions that ended, to resume. */
+  ended: readonly EndedSession[]
   /** The panels set aside, where no session on show has them as its capsules. */
   aside?: { entries: readonly PanelCapsule[]; onOpen: (panel: string) => void } | undefined
   /** What can be added to it. */
   beside: { entries: readonly BesideEntry[]; onOpen: (kind: BesideKind, anchor: HTMLElement) => void }
-  /** Absent for the one that has its name from Floti. */
-  onRename?: ((name: string) => void) | undefined
+  onRename: (name: string) => void
+  onResume: (panel: number) => void
   onRemove: () => void
 }
 
 /** A group in the title bar: its name, and what is done with it as a whole. */
-export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRemove }: GroupBarProps): JSX.Element {
+export function GroupBar({ name, layout, sessions, panels, ended, aside, beside, onRename, onResume, onRemove }: GroupBarProps): JSX.Element {
   const [isRenaming, setIsRenaming] = useState(false)
   const [menu, setMenu] = useState<{ of: 'add' | 'more' | 'aside'; at: MenuAnchor } | null>(null)
   const addRef = useRef<HTMLButtonElement>(null)
@@ -36,24 +40,25 @@ export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRe
     setMenu((was) => (was?.of === of ? null : { of, at: { below: button.getBoundingClientRect() } }))
   return (
     <div role="group" aria-label={`Group ${name}`} data-group-bar className="flex min-w-0 flex-1 items-center gap-2 text-fg-muted">
-      <SplitIcon width={14} height={14} className="shrink-0" />
+      <GroupIcon layout={layout} />
       {isRenaming ? (
         <span className="w-56">
           <RenameField
             what="group"
             initial={name}
+            max={GROUP_NAME_MAX}
             onDone={(next) => {
               setIsRenaming(false)
-              if (next != null) onRename?.(next)
+              if (next != null) onRename(next)
             }}
           />
         </span>
       ) : (
-        <h2 title={name} onDoubleClick={onRename && (() => setIsRenaming(true))} className="app-no-drag min-w-0 truncate text-strong text-fg">
+        <h2 title={name} onDoubleClick={() => setIsRenaming(true)} className="app-no-drag min-w-0 truncate text-strong text-fg">
           {name}
         </h2>
       )}
-      <span className="min-w-0 flex-1 truncate text-secondary">{panels === undefined ? countSessions(sessions) : countPanels(panels)}</span>
+      <span className="min-w-0 flex-1 truncate text-secondary">{groupHolds({ sessions, panels, ended: ended.length })}</span>
       {aside !== undefined && aside.entries.length > 0 && (
         <Button ref={asideRef} kind="quiet" size="sm" aria-haspopup="menu" onClick={(event) => open('aside', event.currentTarget)}>
           {aside.entries.length} more
@@ -101,11 +106,8 @@ export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRe
           label="Group"
           at={menu.at}
           anchorRef={moreRef}
-          entries={[
-            ...(onRename === undefined ? [] : [{ kind: 'item', id: 'rename', label: 'Rename' } as const]),
-            { kind: 'item', id: 'remove', label: 'Remove group' }
-          ]}
-          onSelect={(id) => (id === 'rename' ? setIsRenaming(true) : onRemove())}
+          entries={groupMenu(ended)}
+          onSelect={(id) => chooseInGroupMenu(id, { onRename: () => setIsRenaming(true), onResume, onRemove })}
           onDismiss={() => setMenu(null)}
         />
       )}
@@ -122,13 +124,18 @@ export interface KeepGroupBarProps {
   onKeep: (name: string) => Promise<boolean>
 }
 
-/** The longest name a host takes. */
-const NAME_MAX = 60
-
 /** Beside the name of what is on show, while sessions were put side by side there: keeps them as a group. */
 export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBarProps): JSX.Element {
   const [name, setName] = useState('')
   const [isKeeping, setIsKeeping] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  // On the next frame too: a panel that was just opened gives its terminal the keyboard by then.
+  useEffect(() => {
+    if (!naming) return
+    field.current?.focus()
+    const frame = requestAnimationFrame(() => field.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [naming])
   const leave = (): void => {
     setName('')
     onNaming(false)
@@ -156,11 +163,11 @@ export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBa
       {naming && (
         <>
           <input
-            autoFocus
+            ref={field}
             aria-label="Group name"
             placeholder="Group name"
             value={name}
-            maxLength={NAME_MAX}
+            maxLength={GROUP_NAME_MAX}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
               event.stopPropagation()

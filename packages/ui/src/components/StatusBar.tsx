@@ -7,6 +7,7 @@ import {
 import { cn } from "../lib/cn";
 import { commandTone } from "../lib/sessionstate";
 import { CommandChildIcon, KeyboardIcon } from "./icons";
+import { NeedsYou } from "./NeedsYou";
 import { StateMark } from "./StateMark";
 
 /** Something on the bar that is pressed: only its words, and a fill under the pointer. */
@@ -208,8 +209,7 @@ export function StatusBar({
               title="Show the session that needs you"
               className={cn(ITEM, "text-fg")}
             >
-              <StateMark state="waiting" />
-              {sessions.waiting} needs you
+              <NeedsYou count={sessions.waiting} />
             </button>
           )}
           {sessions.error > 0 && (

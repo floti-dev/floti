@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { ARRANGEMENT_FORMAT, GROUP_OWNER_PREFIX, OPEN_BEFORE_OWNER, type SavedArrangement } from '../layout/arrangement'
+import { ARRANGEMENT_FORMAT, GROUP_OWNER_PREFIX, LOOSE_OWNER, OPEN_BEFORE_OWNER, type SavedArrangement } from '../layout/arrangement'
 import { savedGroups, type SavedPaneLayout } from '../layout/panes'
 import type { Store } from './db'
 import { appSettings, arrangements } from './schema'
@@ -89,10 +89,10 @@ export function pruneArrangements(store: Store, keep: number = KEPT_CONVERSATION
   store.raw
     .prepare(
       `DELETE FROM arrangements WHERE rowid IN (
-         SELECT rowid FROM arrangements WHERE owner <> @before AND substr(owner, 1, length(@group)) <> @group
+         SELECT rowid FROM arrangements WHERE owner NOT IN (@before, @loose) AND substr(owner, 1, length(@group)) <> @group
          ORDER BY updated_at DESC LIMIT -1 OFFSET @keep)`
     )
-    .run({ before: OPEN_BEFORE_OWNER, group: GROUP_OWNER_PREFIX, keep })
+    .run({ before: OPEN_BEFORE_OWNER, loose: LOOSE_OWNER, group: GROUP_OWNER_PREFIX, keep })
 }
 
 const owned = (host: string, owner: string) => and(eq(arrangements.host, host), eq(arrangements.owner, owner))

@@ -1,7 +1,8 @@
 import type { SessionState } from '../../lib/sessionstate'
-import type { CapsuleRequest, PanelSubject } from '../panels'
+import type { PaneRect } from '@floti/core/types'
+import type { CapsuleRequest, EndedSession, PanelIcon, PanelSubject } from '../panels'
 
-/** What a session asks, or a child of it, under its row. */
+/** What a session asks, or a child or terminal of it, under its row. */
 export interface SidebarAsk {
   /** The session that asks, by the id its row or panel has. */
   id: string
@@ -20,24 +21,26 @@ export interface SidebarNotice {
   allowMore: number | null
 }
 
-/** One session or plain terminal of the sidebar. */
+/** One row of the sidebar: a session, or a terminal or other panel of no session. */
 export interface SidebarSession {
   /** The host it runs on, by its key. */
   host: string
   /** Its panel's id, or its own where it has no panel here. */
   id: string
   name: string
-  /** What tells it from another of the same name, in its accessible name: "terminal 2". */
+  /** What it is, in its accessible name, where that is no session: "terminal". */
   apart?: string | undefined
-  /** The project it runs in, by its name. */
+  /** The project it runs in, by its name, or empty where the row's name says it. */
   project: string
   /** The computer it runs on, or null while there is only one. */
   computer: string | null
-  kind: 'agent' | 'command' | 'terminal'
+  kind: 'agent' | 'command' | 'terminal' | 'panel'
+  /** What a row of kind `panel` shows. */
+  icon?: PanelIcon | undefined
   /** Its agent CLI, or null for what runs on none. */
   backend: string | null
   state: SessionState | null
-  /** The short word at its right: "needs you", "4m", "idle". */
+  /** The short word at its right: "4m", "idle". One that needs the user says that in its place. */
   note: string
   /** What a pointer over it says: its folder, and what it waits for. */
   hint: string
@@ -68,8 +71,14 @@ export interface SidebarGroup {
   computer: string | null
   /** How many sessions are in it. */
   sessions: number
-  /** How many panels are in it, said in place of its sessions. */
-  panels?: number
+  /** How many panels are in it, said where it has no session. */
+  panels: number
+  /** Its sessions that ended, to resume. */
+  ended: readonly EndedSession[]
+  /** Where its panels stand, which its icon draws. */
+  layout: readonly PaneRect[]
+  /** It is no group of the person's, and can only be opened and removed (`OPEN_BEFORE`). */
+  loose?: boolean | undefined
   needsYou: boolean
   shown: boolean
   away: boolean
