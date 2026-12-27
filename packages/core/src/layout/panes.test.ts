@@ -50,6 +50,7 @@ import {
   type SavedPaneNode
 } from './panes'
 import { LOCAL_HOST_KEY } from '../hosts'
+import { validateSetting } from '../store/settings'
 
 const session = (id: number): PaneRef => ({ kind: 'session', id })
 const project = (path: string): PaneRef => ({ kind: 'project', path })
@@ -785,8 +786,32 @@ describe('toSaved and fromSaved', () => {
     expect(shape(layout)).toEqual(['>agent:history *settings'])
   })
 
+  it('stores an artifact’s tab under a kind an older build accepts and drops, and reads it back', () => {
+    const tabs: PaneRef[] = [
+      { kind: 'artifacts' },
+      { kind: 'artifact', artifact: 'ab12' },
+      { kind: 'artifact', artifact: 'ab12', host: 'build-box' }
+    ]
+    const layout = tabs.reduce((current, ref) => openTab(current, ref), layoutOf(g(SETTINGS), 0))
+    const written = toSaved(layout)
+    expect(written.root).toEqual({
+      panes: [
+        SETTINGS,
+        { kind: 'content', shows: 'artifacts' },
+        { kind: 'content', shows: 'artifact', artifact: 'ab12' },
+        { kind: 'content', shows: 'artifact', artifact: 'ab12', on: 'build-box' }
+      ],
+      activeId: 'host:build-box/artifact:ab12'
+    })
+    expect(validateSetting('paneLayout', written)).toBeNull()
+    const bad = (tab: object) => ({ root: { panes: [tab], activeId: null }, focused: 0 })
+    expect(validateSetting('paneLayout', bad({ kind: 'content', shows: 'artifact' }))).toContain("an artifact's id")
+    expect(validateSetting('paneLayout', bad({ kind: 'content', shows: 'other' }))).toContain('what a content tab shows')
+    expect(shape(fromSaved(written))).toEqual(['>settings artifacts artifact:ab12 *host:build-box/artifact:ab12'])
+  })
+
   it('opens a layout that had a History tab without it: History is a palette now', () => {
-    const history = { kind: 'history' } as unknown as SavedPane
+    const history = { kind: 'history' } as unknown as PaneRef
     const layout = fromSaved({ root: row([g(SETTINGS, history), g(history)]), focused: 0 })
     expect(shape(layout)).toEqual(['>*settings'])
   })
@@ -804,13 +829,13 @@ describe('toSaved and fromSaved', () => {
   })
 
   it('opens a layout that had a Config tab without it, the rest where it was', () => {
-    const config = { kind: 'config' } as unknown as SavedPane
+    const config = { kind: 'config' } as unknown as PaneRef
     const layout = fromSaved({
       root: row([g(HISTORY, config, SETTINGS), g(config)]),
       focused: 0
     })
     expect(shape(layout)).toEqual(['>agent:history *settings'])
-    const active = fromSaved({ root: { panes: [HISTORY, config], activeId: 'config' }, focused: 0 })
+    const active = fromSaved({ root: { panes: [HISTORY, config] as SavedPane[], activeId: 'config' }, focused: 0 })
     expect(shape(active)).toEqual(['>*agent:history'])
   })
 
@@ -1155,7 +1180,7 @@ describe('tabs on more than one host', () => {
 
   it('puts a reopened session back only where a session of its own host was', () => {
     const saved: SavedPaneLayout = {
-      root: g(remote(1) as SavedPane, project('/work/a') as SavedPane, session(1) as SavedPane),
+      root: g(remote(1), project('/work/a'), session(1)),
       focused: 0
     }
     // build-box's 1 is still running; this PC's 1 was lost and reopened as 11.

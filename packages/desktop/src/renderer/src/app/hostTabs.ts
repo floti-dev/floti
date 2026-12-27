@@ -37,6 +37,8 @@ export interface RemoteTabsView {
   listed: readonly string[]
   /** What the window has read of each, by id (`useHostWorkspaces`). */
   byHost: ReadonlyMap<string, Pick<HostWorkspace, 'discovery' | 'sessions' | 'listed'>>
+  /** Whether `host` still keeps an artifact: null while it does not say. */
+  artifact: (host: string, artifact: string) => boolean | null
   /**
    * Whether `host`'s plugin still declares `tab`: null while that host's list
    * has not been read, which is no word that it has gone.
@@ -63,7 +65,8 @@ export function keepRemoteTab(ref: PaneRef, view: RemoteTabsView): boolean | und
     ref.kind !== 'session' &&
     ref.kind !== 'plugin' &&
     ref.kind !== 'agent' &&
-    ref.kind !== 'agent-draft'
+    ref.kind !== 'agent-draft' &&
+    ref.kind !== 'artifact'
   )
     return undefined
   if (!view.settingsLoaded) return true
@@ -78,6 +81,8 @@ export function keepRemoteTab(ref: PaneRef, view: RemoteTabsView): boolean | und
       return work === undefined || !work.listed || work.sessions.some((session) => session.id === ref.id)
     case 'plugin':
       return view.pluginTab(host, ref.plugin, ref.tab) ?? true
+    case 'artifact':
+      return view.artifact(host, ref.artifact) ?? true
     case 'agent':
     case 'agent-draft':
       return true

@@ -729,6 +729,17 @@ describe('sessions over the window’s own connection', () => {
     await expect(ask(adapters, 'session:setNotify', { session: 7, level: null })).rejects.toThrow('does not know that session')
   })
 
+  it('gives a session its next turn as the user wrote it, and says why the host refused', async () => {
+    const { adapters, connection } = world({ listed: [row()] })
+    connection.answer('session:enqueue', () => ({ messageId: 1 }))
+    await ask(adapters, 'session:enqueue', { id: 7, text: 'Sort by day.' })
+    expect(connection.payloads('session:enqueue')).toEqual([{ hostSessionId: 7, text: 'Sort by day.' }])
+    connection.answer('session:enqueue', () => {
+      throw new Error('This host does not know that session.')
+    })
+    await expect(ask(adapters, 'session:enqueue', { id: 8, text: 'x' })).rejects.toThrow('does not know that session')
+  })
+
   it('keeps a stopped child kept while the host lists it so, and not once the host lists it no longer', async () => {
     const connection = new FakeConnection()
     const lead = row({ id: 7, name: 'app' })

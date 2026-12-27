@@ -54,6 +54,7 @@ export function historySessionFromHost(session: P.HistorySession): HistorySessio
     ...(session.children == null ? {} : { children: session.children }),
     ...(session.branch == null ? {} : { branch: session.branch }),
     ...(session.profileId == null ? {} : { profileId: session.profileId }),
+    ...(session.hostSessionId == null ? {} : { hostSessionId: session.hostSessionId }),
     ...(session.endedBy == null ? {} : { endedBy: session.endedBy }),
     ...(session.exitCode == null ? {} : { exitCode: session.exitCode }),
     ...(session.lastReport == null ? {} : { lastReport: session.lastReport }),

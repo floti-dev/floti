@@ -783,7 +783,9 @@ draw?: Uint8Array, };
 
 export type ArtifactVersion = { number: number, kind: KeptArtifactKind, 
 /**
- * As in [`KeptArtifact`], for this version.
+ * The session that goes on with the conversation of the one that made
+ * this version: that one itself, or a later one that resumed it. Null
+ * when no session made it.
  */
 session: number | null, sessionTitle: string | null, backend: BackendId, 
 /**
@@ -6322,6 +6324,7 @@ export const CLIENT_ONLY: readonly OutsideEntry[] = [
   { channels: "walkthrough:*", reason: "the client's own guided first run: its main process closes the setup window and opens the shell, or opens the setup window again, and keeps the step in the client's own settings" },
   { channels: "ownApp:info", reason: "the client's own build, data folder and runtime versions" },
   { channels: "ownLog:*", reason: "the client's own log, which its main process writes on its machine beside the host's; a session reads it with desktop_log, which the client's window answers over agentDesktop:*" },
+  { channels: "artifactView:*", reason: "a picture of the part of the client's own window that shows an artifact's page, taken by its main process; the window sends the host what it took over artifacts:picture" },
   { channels: "ownData:*", reason: "where the copy of the client's own database into the host stands: only the client's main process reads that database, and it sends the rows over carry:*" },
   { channels: "profileDialog:*", reason: "the client's own dialogs for exporting and importing a profile, and the file it writes or reads on its machine; the profile itself is the host's" },
   { channels: "windowSessions:*", reason: "what the client's main process keeps of its sessions for its window: the OS notification for an exit nobody saw, the question before it quits with sessions running, the count before it stops the host, what restarting this PC's host for an update ends and the restart itself, which the client's main process sends in place of a hello through a bridge of its own, and the pane layout its last run saved; every client sees every session, and which have a tab is each device's own" },

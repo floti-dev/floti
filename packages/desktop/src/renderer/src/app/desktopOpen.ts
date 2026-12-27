@@ -1,6 +1,7 @@
 import { LOCAL_HOST_KEY, type PaneRef } from '@floti/core/types'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@floti/ui'
 import type * as P from '../../../shared/host/protocol'
+import { artifactRef } from './artifacts'
 import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
@@ -40,6 +41,8 @@ export interface DesktopOpenWindow {
   showFolder(host: string, root: string, path: string): void
   /** Opens the History palette on `host` with `search` typed in. */
   showHistory(host: string, search: string): void
+  /** The artifact in `ref`'s tab shows its newest version from now on, whichever was picked there. */
+  showNewestVersion(ref: PaneRef): void
   /** Settings shows `section` from now on. */
   showSettingsSection(section: SettingsSectionId): void
 }
@@ -86,6 +89,8 @@ function targetOf(value: unknown): P.DesktopOpen | null {
       return target.section === undefined || (string('section') && SECTION_IDS.has(target.section as string))
         ? (target as P.DesktopOpen)
         : null
+    case 'artifact':
+      return string('id') && typeof target.version === 'number' ? (target as P.DesktopOpen) : null
     default:
       return null
   }
@@ -138,6 +143,17 @@ export function openForAgent(call: DesktopCall, window: DesktopOpenWindow): Prom
         return text(`Opened Settings${label === undefined ? '' : ` on ${label}`} ${besideWords(beside)}.`, {
           opened: 'settings',
           ...(section === undefined ? {} : { section }),
+          beside
+        })
+      }
+      case 'artifact': {
+        const ref = artifactRef(call.host, target.id)
+        window.showNewestVersion(ref)
+        window.openBeside(ref, anchor)
+        return text(`Opened version ${String(target.version)} of the artifact ${besideWords(beside)}.`, {
+          opened: 'artifact',
+          id: target.id,
+          version: target.version,
           beside
         })
       }

@@ -18,6 +18,7 @@ import type { ThemeService } from './themes'
 import { RELEASES_PAGE } from './update'
 import { appMode, dataDir, dbFile } from './paths'
 import type { PluginHost } from './plugins/host'
+import { capturePart } from './artifacts/picture'
 import type { OwnDataCopy } from './host/own-data'
 import { activePty, windowsBuildNumber } from './pty'
 import { createClipboardText, desktopClipboard } from './clipboard'
@@ -341,6 +342,7 @@ export function registerIpc(ctx: IpcContext): void {
         typeof word === 'string' ? word : undefined
       )
     }),
+    'artifactView:capture': (part, event) => capturePart(windowOf(event.sender, null), part),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
     'ownData:state': () => ctx.ownData.state(),

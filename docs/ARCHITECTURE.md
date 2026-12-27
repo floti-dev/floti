@@ -579,6 +579,24 @@ view and have nothing to do with it.
 - `artifacts:list` is every artifact, whole on every change; `artifacts:versions`,
   `artifacts:files`, `artifacts:file` (pieces of 4 MiB), `artifacts:picture` and
   `artifacts:delete` are asked of one.
+- The desktop shows a page on `floti-page://<id>[.<host's label>]/<version>/<file>`,
+  an origin per host and artifact (`shared/artifacts/origin.ts`). Main answers
+  it from the host the label names, over its own link to that host, with the
+  headers that host sends (`main/artifacts`, `main/host/artifact-pages.ts`), so
+  a remote host's artifact opens as this PC's does. The window reads lists,
+  versions and pictures over its connection.
+- `ArtifactGrid` and `ArtifactView` (`packages/ui`) know nothing of tabs;
+  `ArtifactsPane` and `ArtifactPane` feed them. A tab follows the newest
+  version until another is picked in it, or an agent publishes the next.
+- A version's picture is a part of the window (`artifactView:capture`), taken
+  once its page has loaded and settled with nothing drawn over it, and sent to
+  the host, which keeps the first.
+- Ask for changes is a turn for the session that made the version
+  (`session:enqueue`): typed in when it runs, after a resume when it has ended,
+  and into a session the launcher starts when its conversation is gone.
+- An artifact's tab is written down as `{kind: 'content', shows: …}`, a kind every
+  earlier build accepts and drops, since one it does not know has it refuse the
+  whole layout (`StoredArtifact` in `panes.ts`).
 
 ## A phone added by a code
 

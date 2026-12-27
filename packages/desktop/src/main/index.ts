@@ -40,7 +40,9 @@ import { activePty, killPty, spawnPty, windowsBuildNumber } from './pty'
 import { adoptExistingProfile, createServices, updateSettings, type Services } from './services'
 import { createFilesService, filesRoots } from './files'
 import { attachArtifactConsole, CONTENT_SCHEME, registerContentProtocol, serveArtifactsFrom } from './content'
-import { PLUGIN_SCHEME } from '../shared/ipc'
+import { ARTIFACT_PAGE_SCHEME, PLUGIN_SCHEME } from '../shared/ipc'
+import { registerArtifactPages } from './artifacts/protocol'
+import { guardArtifactFrames } from './artifacts/guards'
 import { createPluginHost } from './plugins/host'
 import { registerHostPluginProtocol } from './plugins/protocol'
 import { guardPluginFrames, installPluginPermissions } from './plugins/guards'
@@ -193,6 +195,14 @@ protocol.registerSchemesAsPrivileged([
   {
     scheme: PLUGIN_SCHEME,
     privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false }
+  },
+  // A page an agent published (`main/artifacts/protocol.ts`). Its frame is
+  // sandboxed without an origin, so a module script of its own is a cross-origin
+  // load, which Chromium makes only on a scheme with CORS. What the page may load
+  // is its policy's to say.
+  {
+    scheme: ARTIFACT_PAGE_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: true }
   }
 ])
 
@@ -233,10 +243,15 @@ app.on('web-contents-created', (_e, contents) => {
   // plugins put one there (`plugins/guards.ts`). Read at navigation time, so
   // the plugin host can be made after this is armed.
   guardPluginFrames(contents, (id) => pluginFrameHosts(id))
+  // An artifact's frame stays on its artifact, and only the window puts one there.
+  guardArtifactFrames(contents, (id) => artifactFrameHost(id))
 })
 
 /** Set once the plugin host exists; until then no web contents frames plugins. */
 let pluginFrameHosts: (contentsId: number) => boolean = () => false
+
+/** Whether a web contents is the window, which frames artifacts; until there is one, none is. */
+let artifactFrameHost: (contentsId: number) => boolean = () => false
 
 /**
  * What the app menu's Quit Floti does (macOS; chrome.ts). A plain quit until
@@ -469,6 +484,10 @@ function startApp(options: AppOptions = {}): void {
       file: (id, path) => hosted.file(id, path)
     }
   }, plugins.runtime)
+  // An artifact's page from the host that keeps it: This PC's, or the remote one its origin names.
+  registerArtifactPages((label) =>
+    label === null ? desktopHost.artifactPages : desktopHost.remoteArtifactPages.byLabel(label)
+  )
   installPluginPermissions()
   pluginFrameHosts = (id) => plugins.framesPlugins(id)
 
@@ -534,6 +553,7 @@ function startApp(options: AppOptions = {}): void {
    */
   const isWindow = (page: BrowserWindow | null, id: number): boolean =>
     page !== null && !page.isDestroyed() && page.webContents.id === id
+  artifactFrameHost = (id) => isWindow(win, id)
   const isFlotiPage = (id: number): boolean => isWindow(win, id) || isWindow(setupWin, id)
   // One counter for every host's page connections, so a number names one.
   let nextPageConnection = 1
@@ -560,6 +580,7 @@ function startApp(options: AppOptions = {}): void {
     nextConnection,
     changed: (states) => emit(win, 'remoteHosts:changed', states),
     plugins: desktopHost.remotePlugins,
+    artifactPages: desktopHost.remoteArtifactPages,
     forwards,
     localLink: desktopHost.link,
     log: (line) => console.log(line)

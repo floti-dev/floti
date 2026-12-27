@@ -141,6 +141,7 @@ const viewOf = (sessions: readonly SessionRecord[], listed = [BUILD]): RemoteTab
   settingsLoaded: true,
   listed,
   byHost: new Map([[BUILD, { discovery: null, sessions, listed: true }]]),
+  artifact: () => null,
   pluginTab: () => null
 })
 
@@ -311,6 +312,16 @@ describe('a build-box agent’s page', () => {
       expect(keepRemoteTab(ref, viewOf([], []))).toBe(false)
     }
     expect(keepRemoteTab({ kind: 'agent', name: 'reviewer' }, viewOf([], []))).toBeUndefined()
+  })
+})
+
+describe('an artifact’s tab of build-box', () => {
+  it('stays until build-box says it keeps the artifact no longer', () => {
+    const ref: PaneRef = { kind: 'artifact', artifact: 'ab12', host: BUILD }
+    expect(keepRemoteTab(ref, viewOf([]))).toBe(true)
+    expect(keepRemoteTab(ref, { ...viewOf([]), artifact: (host, id) => host === BUILD && id === 'ab12' })).toBe(true)
+    expect(keepRemoteTab(ref, { ...viewOf([]), artifact: () => false })).toBe(false)
+    expect(keepRemoteTab(ref, viewOf([], []))).toBe(false)
   })
 })
 

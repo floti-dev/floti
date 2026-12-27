@@ -26,6 +26,12 @@ export function formatAge(at: number, now = Date.now()): string {
   return `${String(Math.floor(ms / YEAR))}y`
 }
 
+/** `formatAge` where it stands alone: "2m ago", "now". */
+export function formatAgo(at: number, now = Date.now()): string {
+  const age = formatAge(at, now)
+  return age === 'now' ? age : `${age} ago`
+}
+
 /** The full moment, for a tooltip or a detail row. */
 export function formatMoment(at: number): string {
   return new Date(at).toLocaleString(undefined, {

@@ -207,6 +207,13 @@ describe('installPluginPermissions', () => {
     return granted!
   }
 
+  it('gives an artifact’s page nothing, asked for or checked', () => {
+    for (const permission of ['clipboard-sanitized-write', 'media', 'notifications', 'fullscreen']) {
+      expect(request(permission, 'floti-page://ab12/1/index.html')).toBe(false)
+    }
+    expect(handlers.check!(null, 'media', '', { requestingUrl: 'floti-page://ab12/1/index.html', isMainFrame: false })).toBe(false)
+  })
+
   it('gives a plugin page the clipboard write and nothing else', () => {
     expect(request('clipboard-sanitized-write', 'floti-plugin://sample/a.html')).toBe(true)
     for (const permission of ['media', 'notifications', 'geolocation', 'openExternal', 'clipboard-read', 'fullscreen']) {

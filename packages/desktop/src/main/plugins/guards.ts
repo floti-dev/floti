@@ -1,4 +1,5 @@
 import { session, type WebContents, type WebFrameMain } from 'electron'
+import { artifactOriginOf } from '../../shared/artifacts/origin'
 import { formatPluginOrigin, parsePluginOrigin } from '../../shared/plugins/origin'
 
 /**
@@ -102,16 +103,18 @@ const PLUGIN_PERMISSIONS = new Set(['clipboard-sanitized-write'])
  * the desktop's own renderer has always had and keeps: these handlers answer as
  * before for everything that is not a plugin. A plugin frame gets the
  * clipboard write and nothing else - no camera, no notifications, no
- * geolocation, no opening of external URLs.
+ * geolocation, no opening of external URLs. An artifact's page gets nothing.
  */
 export function installPluginPermissions(): void {
-  const forPlugin = (url: string | undefined, permission: string): boolean | null =>
-    pluginOriginOf(url) === null ? null : PLUGIN_PERMISSIONS.has(permission)
+  const forPage = (url: string | undefined, permission: string): boolean | null => {
+    if (artifactOriginOf(url) !== null) return false
+    return pluginOriginOf(url) === null ? null : PLUGIN_PERMISSIONS.has(permission)
+  }
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    callback(forPlugin(details.requestingUrl, permission) ?? true)
+    callback(forPage(details.requestingUrl, permission) ?? true)
   })
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
     const url = details.requestingUrl ?? (requestingOrigin === '' ? undefined : `${requestingOrigin}/`)
-    return forPlugin(url, permission) ?? true
+    return forPage(url, permission) ?? true
   })
 }

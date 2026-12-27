@@ -19,6 +19,7 @@ function windowWith(anchor: string | null) {
     revealLine: (host, path, line) => done.push(['revealLine', host, path, line]),
     showFolder: (host, root, path) => done.push(['showFolder', host, root, path]),
     showHistory: (host, search) => done.push(['showHistory', host, search]),
+    showNewestVersion: (ref) => done.push(['showNewestVersion', ref]),
     showSettingsSection: (section) => done.push(['showSettingsSection', section])
   }
   return { window, done }
@@ -64,6 +65,18 @@ describe('desktop_open in the window', () => {
     const history = await openForAgent(call({ view: 'history', search: 'login bug' }, 'build-box'), window)
     expect(done).toContainEqual(['showHistory', 'build-box', 'login bug'])
     expect(texts(history)[0]).toBe('Opened History searching for “login bug”. It takes the keyboard until the user closes it.')
+  })
+
+  it('opens an artifact beside the tab of the session that published it, on its newest version', async () => {
+    const { window, done } = windowWith('session:7')
+    const ref = { kind: 'artifact', artifact: 'ab12', host: 'build-box' }
+    const opened = await openForAgent(call({ view: 'artifact', id: 'ab12', version: 3 }, 'build-box'), window)
+    expect(done.slice(1)).toEqual([
+      ['showNewestVersion', ref],
+      ['openBeside', ref, 'session:7']
+    ])
+    expect(texts(opened)[0]).toBe('Opened version 3 of the artifact beside your tab.')
+    expect(JSON.parse(texts(opened)[1]!)).toEqual({ opened: 'artifact', id: 'ab12', version: 3, beside: 'yourTab' })
   })
 
   it('opens Settings beside the tab on a section, or where it was left', async () => {

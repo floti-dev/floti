@@ -1603,7 +1603,7 @@
           "type": "boolean"
         },
         "session": {
-          "description": "As in [`KeptArtifact`], for this version.",
+          "description": "The session that goes on with the conversation of the one that made\nthis version: that one itself, or a later one that resumed it. Null\nwhen no session made it.",
           "format": "uint64",
           "minimum": 0,
           "type": [

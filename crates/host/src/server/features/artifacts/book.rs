@@ -633,16 +633,25 @@ impl ArtifactBook {
         Ok(())
     }
 
-    /// The versions of `id`, the newest first.
+    /// The versions of `id`, the newest first. A session resumed goes on
+    /// under a row of its own, so each names the newest one with the
+    /// conversation of the one that made it: whom to ask for changes.
     pub fn versions(&self, id: &str) -> Result<Vec<ArtifactVersion>, String> {
         self.newest(id)?;
         let store = lock(&self.store);
         let mut select = store
             .connection()
             .prepare(
-                "SELECT number, kind, session_id, session_title, backend, made_at,
-                    picture_type IS NOT NULL
-                 FROM artifact_versions WHERE artifact = ?1 ORDER BY number DESC",
+                "SELECT number, kind,
+                    coalesce((
+                        SELECT max(n.id) FROM sessions m JOIN sessions n
+                            ON n.backend = m.backend
+                            AND lower(coalesce(n.last_claude_session_id, n.claude_session_id))
+                                = lower(coalesce(m.last_claude_session_id, m.claude_session_id))
+                        WHERE m.id = v.session_id
+                    ), session_id),
+                    session_title, v.backend, made_at, picture_type IS NOT NULL
+                 FROM artifact_versions v WHERE artifact = ?1 ORDER BY number DESC",
             )
             .map_err(said)?;
         select
