@@ -91,6 +91,7 @@ use toml::Value;
 
 use super::availability;
 use super::rules::Rule;
+use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Delivery,
@@ -382,7 +383,10 @@ impl CodexBackend {
             ));
         });
         let walk = walk_root(cwd);
-        let layer = PortableLayer::read(&overlays, cwd).walked_from(walk.root.clone());
+        let shipped = shipped_skills::write(folder, composition)?;
+        let layer = PortableLayer::read(&overlays, cwd)
+            .walked_from(walk.root.clone())
+            .with_shipped(shipped.as_ref());
         let instructions = launch_instructions(self, &layer, composition);
 
         self.check_rules(&composition.tool_lists())?;

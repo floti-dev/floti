@@ -1007,6 +1007,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (junctions on Windows, symlinks on macOS and Linux) and never walks into
   one. `fs.rm` with `recursive: true` has been seen to go through a junction
   and empty the repository folder it points to.
+- The skill Floti ships, `floti-artifacts` (`agent/shipped_skills`), is in the
+  binary and written into the launch folder of each session that has the
+  artifacts tools, with or without a profile, never into a project or an
+  agent's config. Claude Code is given it as one more plugin folder, named
+  `floti-app`, a name no composed project takes; Codex as a line of the skill
+  index; Antigravity as a link in the launch folder's `.agents/skills`. The
+  launch does not list it among its overlays. Every mode may read it, by an
+  allow rule that names the folder Floti wrote and, for Antigravity, the link
+  Floti made, never a skill of that name in a composed project. What its pages may name, `floti/page.css` and
+  `floti/chart.js`, is in `server/features/artifacts/shipped`.
 - Launch folders are swept only at host start, and only where every owning
   process is provably dead. `EPERM` counts as alive; unknown means keep.
 - Templates live in `templates` in the host's config folder: for the

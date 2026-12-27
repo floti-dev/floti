@@ -1144,6 +1144,50 @@ fn no_rule_and_no_mode_lets_an_agent_write_into_its_own_launch_folder() {
 }
 
 #[test]
+fn a_shipped_skill_is_read_unasked_in_every_mode_and_nothing_else_of_the_launch_folder_is() {
+    let own = launch_folder();
+    let read = |rules: &LaunchRules, name: &str| {
+        rules.decide(&Action::Read {
+            path: own.join(name).to_str().unwrap().to_owned(),
+        })
+    };
+    for mode in [
+        PermissionMode::Plan,
+        PermissionMode::Manual,
+        PermissionMode::AcceptEdits,
+        PermissionMode::DontAsk,
+        PermissionMode::Auto,
+        PermissionMode::BypassPermissions,
+    ] {
+        let given = |artifacts_skill| {
+            let composition = Composition {
+                permission_mode: Some(mode),
+                artifacts_skill,
+                ..Composition::default()
+            };
+            launch_rules(&work("my app"), &own, &composition, &home()).unwrap()
+        };
+        let (on, off) = (given(true), given(false));
+        for file in [
+            "floti-app/skills/floti-artifacts/SKILL.md",
+            "floti-app/skills/floti-artifacts/starter.html",
+        ] {
+            assert_eq!(read(&on, file), Decision::Allow, "{mode:?} {file}");
+        }
+        for file in [
+            "mcp.json",
+            ".agents/mcp_config.json",
+            // Links into a composed repository, which may name a skill so too.
+            "overlays/site/skills/floti-artifacts/SKILL.md",
+            ".agents/skills/floti-artifacts/SKILL.md",
+            "floti-app/skills/floti-artifacts/../../../mcp.json",
+        ] {
+            assert_eq!(read(&on, file), read(&off, file), "{mode:?} {file}");
+        }
+    }
+}
+
+#[test]
 fn the_hook_starts_no_process_and_reaches_no_network() {
     // What runs in `floti hook`: its module, its formats, the edits a
     // request would make, and the launch folder's status, rules and request

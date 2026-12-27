@@ -10,6 +10,7 @@ use floti_protocol::channels::common::PermissionMode;
 use super::EventFormat;
 use crate::agent::Composition;
 use crate::agent::rules::{Effect, LaunchRules, PathStyle, Rule, RuleSet, SessionFolders};
+use crate::agent::shipped_skills;
 use crate::platform::command_shell::CommandShell;
 use crate::platform::path_style::{Native as NativePaths, PathSpelling};
 use crate::{Error, Result};
@@ -80,7 +81,7 @@ fn posix_quote(text: &str) -> String {
 /// `launch_folder`, is decided by: its mode (Ask when it names none), its
 /// folders (`folder`, its further folders and `home`), its agent's allowed
 /// and disallowed tools, and each agent tool family's tools and commands it
-/// allows up front.
+/// allows up front, and the reading of the skills Floti ships into the launch.
 ///
 /// Last comes a deny of every write into `launch_folder`, which holds the
 /// rules themselves and the status the host reads. Deny wins over every
@@ -143,6 +144,11 @@ pub fn launch_rules(
                 "agent tools",
                 &format!("command({command} *)"),
             )?;
+        }
+    }
+    if composition.artifacts_skill {
+        for rule in shipped_skills::read_rules(launch_folder, &shipped_skills::artifacts_folder()) {
+            add(Effect::Allow, "shipped skills", &rule)?;
         }
     }
     for tool in &composition.disallowed_tools {

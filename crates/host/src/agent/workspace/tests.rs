@@ -134,6 +134,11 @@ fn project_names_are_the_folder_name_made_safe_and_distinct() {
         ]),
         ["dev", "dev-2", "dev-3"]
     );
+    // Floti's own skills have a name no project is given.
+    assert_eq!(
+        project_names(&[PathBuf::from("/a/floti-app"), PathBuf::from("/a/floti")]),
+        ["floti-app-2", "floti"]
+    );
 }
 
 // ---------------------------------------------------------------------------

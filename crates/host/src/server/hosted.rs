@@ -49,6 +49,7 @@ use crate::agent::claude_code::{sanitize_session_name, unique_session_name};
 use crate::agent::hook::{HookCommand, launch_rules};
 use crate::agent::launch_folder::{HookStatus, read_status};
 use crate::agent::rules::LaunchRules;
+use crate::agent::shipped_skills;
 use crate::agent::transcript::parse_instant;
 use crate::agent::{
     AgentBackend, AgentInstructions, Composition, Launch, LaunchFolder, LaunchRequest, LiveRecord,
@@ -1347,6 +1348,9 @@ impl Hosted {
             .agent_tools
             .iter()
             .any(|server| server.name == SESSIONS_FAMILY);
+        // A session given the artifacts family is given the skill for it.
+        composition.artifacts_skill =
+            shipped_skills::artifacts_on(&composition.agent_tools, &self.data);
         // What it was launched with, for the sessions pane's Launched as: every
         // launch but a plain command line's, which runs no agent.
         origin.launched = (!is_plain_command(backend.as_ref())).then(|| {
@@ -2326,6 +2330,7 @@ fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition
         child: None,
         agent_guide: false,
         title_guide: false,
+        artifacts_skill: false,
         // Named in `run`, where the session's name is made unique.
         remote_control: None,
         // A session a person starts has a person at it.

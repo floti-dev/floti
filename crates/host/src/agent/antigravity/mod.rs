@@ -74,7 +74,8 @@ use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
 use super::availability;
 use super::catalogs::{self, Catalogs};
-use super::rules::{LaunchRules, RULES_FILE, Rule};
+use super::rules::{Effect, LaunchRules, RULES_FILE, Rule};
+use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
@@ -342,6 +343,31 @@ impl AntigravityBackend {
         super::hook::launch_rules(cwd, folder.path(), composition, &self.settings.home)
     }
 
+    /// Lets the hook of a launch that has one allow the reading of `links`,
+    /// the links in `folder` to the skills Floti ships: only once they are made
+    /// is it known that a composed project's skill has not taken the name.
+    fn allow_shipped(
+        folder: &LaunchFolder,
+        mut rules: LaunchRules,
+        links: &[PathBuf],
+    ) -> Result<()> {
+        if links.is_empty() || !folder.path().join(RULES_FILE).is_file() {
+            return Ok(());
+        }
+        for text in links
+            .iter()
+            .flat_map(|link| shipped_skills::read_rules(folder.path(), link))
+        {
+            let rule = Rule::parse(&text).map_err(|err| {
+                Error::Refused(format!(
+                    "The shipped skills rule {text} is not one Floti's rules read: {err}."
+                ))
+            })?;
+            rules.rules.add(Effect::Allow, rule);
+        }
+        folder.write_rules(&rules).map(drop)
+    }
+
     /// Composes one launch in `cwd`: a new conversation, or `resume`, the
     /// one agy knows by that id.
     fn compose(
@@ -365,7 +391,10 @@ impl AntigravityBackend {
             ));
         });
         self.check_rules(&composition.tool_lists())?;
-        let layer = PortableLayer::read(&overlays, cwd).walked_from(walk_root(cwd));
+        let shipped = shipped_skills::write(folder, composition)?;
+        let layer = PortableLayer::read(&overlays, cwd)
+            .walked_from(walk_root(cwd))
+            .with_shipped(shipped.as_ref());
         let instructions = launch_instructions(self, &layer, composition);
         let rules = self.rules_of(cwd, folder, composition)?;
         let written = launch::write(
@@ -379,15 +408,12 @@ impl AntigravityBackend {
                 layer: &layer,
             },
         )?;
+        let mode = rules.mode;
+        Self::allow_shipped(folder, rules, &written.shipped)?;
         let (program, leading) = self.command();
         let args: Vec<OsString> = leading
             .into_iter()
-            .chain(launch::argv(
-                folder.path(),
-                &written.settings,
-                rules.mode,
-                prompt,
-            ))
+            .chain(launch::argv(folder.path(), &written.settings, mode, prompt))
             .chain(
                 resume
                     .into_iter()

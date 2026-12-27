@@ -1,4 +1,7 @@
 use super::*;
+use crate::agent::shipped_skills::ShippedSkills;
+use crate::agent::workspace::SkillEntry;
+use crate::platform::links::is_link;
 use crate::testkit::TestDirs;
 
 fn server(name: &str) -> AgentToolServer {
@@ -289,8 +292,42 @@ fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
     assert!(rule.contains("Answer in one line."));
 
     let linked = folder.join(".agents").join("skills").join("plan");
-    assert!(crate::platform::links::is_link(&linked));
+    assert!(is_link(&linked));
     assert!(linked.join("SKILL.md").is_file());
+}
+
+#[test]
+fn a_shipped_skill_is_linked_and_said_to_be_flotis_unless_a_project_has_one_by_its_name() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my app");
+    let skill = |folder: PathBuf| {
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SKILL.md"), "---\nname: floti-artifacts\n---\n").unwrap();
+        SkillEntry::read("floti-artifacts".to_owned(), &folder).unwrap()
+    };
+    let shipped = ShippedSkills {
+        plugin: dirs.folder("floti-app"),
+        skills: vec![skill(
+            dirs.folder("floti-app").join("skills/floti-artifacts"),
+        )],
+    };
+    let overlay = dirs.folder("shared tools");
+    skill(overlay.join(".agents/skills/floti-artifacts"));
+
+    let linked = |name: &str, overlays: &[PathBuf]| {
+        let layer = PortableLayer::read(overlays, &cwd)
+            .walked_from(cwd.clone())
+            .with_shipped(Some(&shipped));
+        let folder = dirs.folder(name);
+        let links = link_skills(&folder, &layer).unwrap();
+        assert!(is_link(&folder.join(".agents/skills/floti-artifacts")));
+        links
+    };
+    assert_eq!(
+        linked("launches/one", &[]),
+        [Path::new(".agents").join("skills").join("floti-artifacts")]
+    );
+    assert!(linked("launches/two", &[overlay]).is_empty());
 }
 
 /// Writes `text` as `project`'s `.agents/mcp_config.json`.

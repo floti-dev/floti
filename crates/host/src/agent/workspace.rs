@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 use floti_protocol::{WorkspacePart, WorkspaceSupport};
 
+use super::shipped_skills::{self, ShippedSkills};
 use super::{AgentBackend, AgentInstructions, Composition, Delivery, guidance};
 use crate::workspace::render::frontmatter::{frontmatter_string, parse_note_frontmatter};
 
@@ -81,6 +82,26 @@ pub struct SkillEntry {
     pub description: Option<String>,
     /// Its `SKILL.md`.
     pub file: PathBuf,
+}
+
+impl SkillEntry {
+    /// The skill in `folder`, called `name` unless its `SKILL.md` says
+    /// otherwise; `None` where there is no `SKILL.md` to read.
+    pub fn read(name: String, folder: &Path) -> Option<Self> {
+        let file = folder.join("SKILL.md");
+        let text = std::fs::read_to_string(&file).ok()?;
+        let front = parse_note_frontmatter(&text);
+        let field = |key: &str| {
+            frontmatter_string(front.data.as_ref(), key)
+                .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|value| !value.is_empty())
+        };
+        Some(Self {
+            name: field("name").unwrap_or(name),
+            description: field("description"),
+            file,
+        })
+    }
 }
 
 impl WorkspaceProject {
@@ -169,21 +190,7 @@ impl WorkspaceProject {
         };
         skill_folders(skills)
             .into_iter()
-            .filter_map(|(folder, path)| {
-                let file = path.join("SKILL.md");
-                let text = std::fs::read_to_string(&file).ok()?;
-                let front = parse_note_frontmatter(&text);
-                let field = |key: &str| {
-                    frontmatter_string(front.data.as_ref(), key)
-                        .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
-                        .filter(|value| !value.is_empty())
-                };
-                Some(SkillEntry {
-                    name: field("name").unwrap_or(folder),
-                    description: field("description"),
-                    file,
-                })
-            })
+            .filter_map(|(name, folder)| SkillEntry::read(name, &folder))
             .collect()
     }
 }
@@ -267,9 +274,11 @@ pub fn project_name(project: &Path) -> String {
 }
 
 /// Names for one launch's projects, made distinct: two projects can share a
-/// folder name, and an agent may namespace what each gives by its name.
+/// folder name, and an agent may namespace what each gives by its name. None
+/// is given the name Floti's own skills go under
+/// ([`shipped_skills::PLUGIN`]).
 pub fn project_names(projects: &[PathBuf]) -> Vec<String> {
-    let mut taken = HashSet::new();
+    let mut taken = HashSet::from([shipped_skills::PLUGIN.to_owned()]);
     projects
         .iter()
         .map(|project| {
@@ -303,6 +312,8 @@ pub struct PortableLayer {
     /// The highest folder the agent walks to from its working folder, or
     /// `None` for an agent that walks to the top of the drive.
     pub walk_root: Option<PathBuf>,
+    /// The skills Floti ships into the launch, which no agent walks to.
+    pub shipped: Vec<SkillEntry>,
 }
 
 impl PortableLayer {
@@ -327,7 +338,15 @@ impl PortableLayer {
             overlays,
             project: WorkspaceProject::read(cwd),
             walk_root: None,
+            shipped: Vec::new(),
         }
+    }
+
+    /// The same layer with the skills Floti ships into the launch, after
+    /// every other.
+    pub fn with_shipped(mut self, shipped: Option<&ShippedSkills>) -> Self {
+        self.shipped = shipped.map_or_else(Vec::new, |shipped| shipped.skills.clone());
+        self
     }
 
     /// The same layer, for an agent that walks from its working folder up
@@ -437,7 +456,7 @@ impl PortableLayer {
     }
 
     /// Every portable skill of the layer, each `SKILL.md` once: the overlays'
-    /// first, then the session's own folder's.
+    /// first, then the session's own folder's, then Floti's own.
     pub fn skills(&self) -> Vec<SkillEntry> {
         let mut seen = HashSet::new();
         self.overlays
@@ -445,6 +464,7 @@ impl PortableLayer {
             .map(|overlay| &overlay.project)
             .chain(std::iter::once(&self.project))
             .flat_map(WorkspaceProject::shared_skill_entries)
+            .chain(self.shipped.iter().cloned())
             .filter(|skill| seen.insert(normal(&skill.file)))
             .collect()
     }
@@ -457,12 +477,14 @@ impl PortableLayer {
     }
 
     /// The skill index of every skill the agent's own walk does not reach:
-    /// those of the projects it does not walk to ([`Self::walks_to`]).
+    /// those of the projects it does not walk to ([`Self::walks_to`]) and
+    /// Floti's own.
     pub fn unwalked_skill_index(&self) -> Option<String> {
         let mut seen = HashSet::new();
         let skills = self
             .unwalked_projects()
             .flat_map(WorkspaceProject::shared_skill_entries)
+            .chain(self.shipped.iter().cloned())
             .filter(|skill| seen.insert(normal(&skill.file)))
             .collect();
         index_of(skills)

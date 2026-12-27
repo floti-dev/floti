@@ -35,6 +35,7 @@ use super::{TestDirs, unique_name};
 use crate::Result;
 use crate::agent::hook::FlotiFormat;
 use crate::agent::rules::{Effect, LaunchRules, RULES_FILE};
+use crate::agent::shipped_skills;
 use crate::agent::workspace::{PortableLayer, launch_instructions};
 use crate::agent::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
@@ -469,7 +470,8 @@ impl OtherAgentBackend {
         // it is ever typed to the session. It reads no instruction file and
         // no skills folder itself. It has no effort setting, so a
         // composition's effort is not passed.
-        let layer = PortableLayer::read(&composition.overlays, cwd);
+        let shipped = shipped_skills::write(folder, composition)?;
+        let layer = PortableLayer::read(&composition.overlays, cwd).with_shipped(shipped.as_ref());
         if let Some(text) = launch_instructions(self, &layer, composition) {
             let file = folder.write("instructions.md", text)?;
             args.extend(["--instructions-file".into(), file.into_os_string()]);

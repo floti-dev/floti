@@ -16,7 +16,7 @@
 //!   always-on rules, cut on line boundaries into files under agy's
 //!   per-file cap.
 //! - `.agents/skills/<name>`: a link to each skill of a project agy does not
-//!   walk to.
+//!   walk to, and to each Floti ships.
 //! - `settings.json`, given with `--settings` and never saved by agy: the
 //!   session's folder trusted, Default as `agentMode ""` where Floti's mode
 //!   is not one of agy's `--mode` values, each rule of the launch agy has a
@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use super::config::{AGENTS_FOLDERS, MCP_FILE};
 use crate::agent::AgentToolServer;
 use crate::agent::rules::{Effect, Kind, Rule, RuleSet};
-use crate::agent::workspace::PortableLayer;
+use crate::agent::workspace::{PortableLayer, WorkspaceProject};
 use crate::platform::links::{FolderLinks, Native as Links};
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
 use crate::plugins::exec::program::plain;
@@ -274,6 +274,9 @@ fn rule_file_name(n: usize) -> String {
 pub struct Written {
     /// The settings file, given with `--settings`.
     pub settings: PathBuf,
+    /// The links made to the skills Floti ships, by their paths in the
+    /// launch folder.
+    pub shipped: Vec<PathBuf>,
 }
 
 /// What one launch writes into its launch folder.
@@ -309,36 +312,47 @@ pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
             std::fs::write(&path, text).map_err(|source| Error::path("write", &path, source))?;
         }
     }
-    link_skills(&agents.join("skills"), contents.layer)?;
+    let shipped = link_skills(folder, contents.layer)?;
     let settings = folder.join(SETTINGS_FILE);
     let text = format!(
         "{:#}",
         self::settings(contents.cwd, contents.mode, contents.rules)
     );
     std::fs::write(&settings, text).map_err(|source| Error::path("write", &settings, source))?;
-    Ok(Written { settings })
+    Ok(Written { settings, shipped })
 }
 
-/// Links each skill of a project agy does not walk to into `skills`, by its
-/// folder's name; of two with one name, the first composed wins.
-fn link_skills(skills: &Path, layer: &PortableLayer) -> Result<()> {
-    for project in layer.unwalked_projects() {
-        for skill in project.shared_skill_entries() {
-            let Some(target) = skill.file.parent() else {
-                continue;
-            };
-            let Some(name) = target.file_name() else {
-                continue;
-            };
-            let link = skills.join(name);
-            if std::fs::symlink_metadata(&link).is_ok() {
-                continue;
-            }
-            create_dir(skills)?;
-            Links.link_folder(target, &link)?;
+/// Links each skill of a project agy does not walk to, then each Floti ships,
+/// into the `.agents/skills` of `folder`, by its folder's name; of two with
+/// one name, the first composed wins. Answers the links to what Floti ships,
+/// by their paths in `folder`.
+fn link_skills(folder: &Path, layer: &PortableLayer) -> Result<Vec<PathBuf>> {
+    let skills = Path::new(AGENTS_DIR).join("skills");
+    let composed = layer
+        .unwalked_projects()
+        .flat_map(WorkspaceProject::shared_skill_entries)
+        .map(|skill| (skill, false));
+    let shipped = layer.shipped.iter().cloned().map(|skill| (skill, true));
+    let mut links = Vec::new();
+    for (skill, ships) in composed.chain(shipped) {
+        let Some(target) = skill.file.parent() else {
+            continue;
+        };
+        let Some(name) = target.file_name() else {
+            continue;
+        };
+        let inside = skills.join(name);
+        let link = folder.join(&inside);
+        if std::fs::symlink_metadata(&link).is_ok() {
+            continue;
+        }
+        create_dir(&folder.join(&skills))?;
+        Links.link_folder(target, &link)?;
+        if ships {
+            links.push(inside);
         }
     }
-    Ok(())
+    Ok(links)
 }
 
 fn create_dir(path: &Path) -> Result<()> {

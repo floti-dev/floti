@@ -59,6 +59,7 @@ pub mod lock_registry;
 pub mod pictures;
 mod plain;
 pub mod rules;
+pub mod shipped_skills;
 pub mod transcript;
 pub mod workspace;
 
@@ -985,6 +986,9 @@ pub struct Composition {
     /// to title itself (`session_title`, `floti session title`), composed
     /// into its instructions the same way.
     pub title_guide: bool,
+    /// Whether the session is given the artifacts family, and so the skill
+    /// Floti ships for it ([`shipped_skills`]).
+    pub artifacts_skill: bool,
     /// The name the session runs Remote Control under, for an agent that has
     /// it ([`AgentBackend::remote_control`]); an adapter without it drops it.
     pub remote_control: Option<String>,
