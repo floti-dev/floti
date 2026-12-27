@@ -64,19 +64,16 @@ export interface SavedTrail {
   ahead: SavedTrailEntry[]
 }
 
-/** A web page is kept by its address: its number is another at the next start. */
+/** No web page is written down. A row that has one (`page`) reads as without it. */
 export type SavedTrailEntry = SavedPane | { kind: 'page'; address: string }
 
-/** The longest address of a web page that a trail keeps. */
+/** The longest address of a web page that a trail has. */
 export const TRAIL_ADDRESS_MAX = 8192
 
-function savedEntry(ref: PanelRef): SavedTrailEntry[] {
-  if (ref.kind === 'browser') return ref.address === undefined ? [] : [{ kind: 'page', address: ref.address }]
-  return isPersistable(ref) ? [storedPane(ref)] : []
-}
+const savedEntry = (ref: PanelRef): SavedTrailEntry[] => (isPersistable(ref) ? [storedPane(ref)] : [])
 
 const keptEntry = (entry: SavedTrailEntry): PanelRef[] =>
-  entry.kind === 'page' ? [{ kind: 'browser', address: entry.address }] : (reopenedPanes(entry) as PaneRef[]).filter(isPanel)
+  entry.kind === 'page' ? [] : (reopenedPanes(entry) as PaneRef[]).filter(isPanel)
 
 const savedTrail = ({ behind, ahead }: Trail): SavedTrail => ({ behind: behind.flatMap(savedEntry), ahead: ahead.flatMap(savedEntry) })
 

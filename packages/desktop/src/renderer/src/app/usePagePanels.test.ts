@@ -6,7 +6,7 @@ import type { PageOpening } from './useBrowsers'
 import { drivenPages, usePagePanels } from './usePagePanels'
 
 const page = (id: number, patch: Partial<BrowserState> = {}) =>
-  ({ id, openedBy: null, openerSession: null, openerRunning: false, sharedWith: null, ...patch }) as BrowserState
+  ({ id, openedBy: null, openerSession: null, openerRunning: false, held: false, sharedWith: null, ...patch }) as BrowserState
 const panel = (id: number): PanelRef => ({ kind: 'browser', page: id })
 
 function mounted(first: { pages: BrowserState[]; held?: number[]; settled?: boolean; openings?: Map<number, PageOpening> }) {

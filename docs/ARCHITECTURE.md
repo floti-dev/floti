@@ -787,10 +787,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   one function each (`replacePanel`, `goBack`, `goForward`). A plugin's strip has
   a step for each page that came in front. A step is a ref and nothing more: what
   leaves a panel is let go as if it were closed, and is opened again by going
-  back. The trail is in `desktop.db` with the arrangement, a web page in it by its
-  address.
+  back. The trail is in `desktop.db` with the arrangement, without the web pages in
+  it: those are in the window's memory alone, and Clear browsing history takes
+  them out of it.
   - A web page's own history comes first (`app/panels/trails.ts`). One that was
-    closed opens at its address, by the same rules as any, and main restores its
+    closed opens at its address, held to an agent's reach if it was, and main restores its
     scroll from the history entry it had (`closed` in `main/browser.ts`), unless a
     form was sent to get there.
   - Where the rest was scrolled to is in the window's memory

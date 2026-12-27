@@ -13,6 +13,7 @@ import {
   floatPanel,
   focusedPanel,
   focusPanel,
+  forgetWebPages,
   keepPanel,
   marksOf,
   openPanel,
@@ -441,13 +442,23 @@ describe('back and forward in a panel', () => {
     expect(nextOnTrail(now, paneId(C), 'back')).toEqual(PAGE)
   })
 
-  it('is written down, a web page by its address alone, and is empty from a build that kept none', () => {
+  it('is written down without the web pages in it, and is read without them', () => {
     const saved = toSavedArrangement(step(read(A, PAGE, B, C), goBack))
     const [mark] = Object.values(saved.marks).filter(({ trail }) => trail !== undefined)
-    expect(mark!.trail).toEqual({ behind: [{ kind: 'page', address: 'https://example.com/a' }, A], ahead: [C] })
-    expect(counts(fromSavedArrangement(saved))).toEqual({ back: 2, forward: 1 })
+    expect(mark!.trail).toEqual({ behind: [A], ahead: [C] })
+    mark!.trail!.behind.push({ kind: 'page', address: 'https://example.com/a' })
+    expect(counts(fromSavedArrangement(saved))).toEqual({ back: 1, forward: 1 })
     delete mark!.trail
     expect(counts(fromSavedArrangement(saved))).toEqual({ back: 0, forward: 0 })
+  })
+
+  it('forgets its web pages, and nothing else, when the browsing history is cleared', () => {
+    const cleared = forgetWebPages(step(read(A, PAGE, B, PAGE, C), goBack))
+    expect(shown(cleared)).toBe(paneId(PAGE))
+    expect([nextOnTrail(cleared, paneId(PAGE), 'back'), nextOnTrail(cleared, paneId(PAGE), 'forward')]).toEqual([B, C])
+    expect(counts(cleared)).toEqual({ back: 2, forward: 1 })
+    const without = read(A, B)
+    expect(forgetWebPages(without)).toBe(without)
   })
 
   describe('of a plugin that shows its pages in one', () => {

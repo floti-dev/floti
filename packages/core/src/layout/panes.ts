@@ -27,8 +27,12 @@ import { isSplit, type PaneAxis, type PaneNode } from './tree'
  */
 export type PaneRef =
   | LastingRef
-  /** `address` is where the page is, as the window last knew it: what brings it back once it is closed (`Trail`). */
-  | { kind: 'browser'; page?: number; address?: string }
+  /**
+   * `address` is where the page is, as the window last knew it: what brings it
+   * back once it is closed (`Trail`). `held` is there while it is held to an
+   * agent's reach, which it still is when it is opened again.
+   */
+  | { kind: 'browser'; page?: number; address?: string; held?: true }
   | SessionRef
   | TerminalRef
   | AgentDraftRef

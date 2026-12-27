@@ -114,6 +114,7 @@ function fakeBrowsers() {
       openedBy: opener?.name ?? null,
       openerSession: opener?.session ?? null,
       openerRunning: opener !== null,
+      held: false,
       sharedWith: null
     }
     tabs.set(id, { state, opener, shared: null, console: [] })

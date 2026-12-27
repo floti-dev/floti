@@ -28,6 +28,7 @@ const page = (id: number, patch: Partial<BrowserState> = {}): BrowserState => ({
   openedBy: null,
   openerSession: null,
   openerRunning: false,
+  held: false,
   sharedWith: null,
   ...patch
 })
@@ -47,6 +48,7 @@ function SideBySide() {
         consoleOpen={false}
         onToggleConsole={vi.fn()}
         onOpenExternal={vi.fn()}
+        onClearHistory={vi.fn()}
       />
     </section>
   ))
