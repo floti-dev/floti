@@ -114,6 +114,8 @@ of the theme on screen here. A theme can also say only what it changes:
   \`hue-green\`, \`hue-amber\`, \`hue-orange\`, \`hue-red\`, \`hue-pink\` and
   \`hue-violet\`. They are solid too, and each is drawn as text on the
   island, so keep it readable there.
+- \`message\` is the ground of your own messages in a chat. Left out, it is
+  made from \`accent\`.
 - The file name is the theme's id: \`My Theme.json\` is \`my-theme\`.
 
 The terminal stands on a dark theme's \`bg\`, with its text from \`fg\`. Its

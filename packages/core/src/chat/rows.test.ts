@@ -6,7 +6,7 @@ import type {
   TodoState
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { lastOf } from './outbox'
-import { type Answered, gapOver, isNamed, namedOnce, type Row, rowsOf, type ToolBlock } from './rows'
+import { type Answered, gapOver, isNamed, namedOnce, type Row, rowsOf, startedBy, type ToolBlock } from './rows'
 
 const user = (id: string): ConversationBlock => ({ id, at: 1, kind: 'user', text: id })
 const tool = (id: string, more: Partial<ToolBlock> = {}): ToolBlock => ({
@@ -32,6 +32,8 @@ const shape = (rows: readonly Row[]) =>
         return row.block.id
       case 'tools':
         return row.tools.map(({ id }) => id)
+      case 'started':
+        return `started ${row.children.join('+')}`
       case 'edit':
         return `edit ${row.tool.id}`
       case 'artifact':
@@ -52,6 +54,50 @@ describe('an artifact', () => {
     expect(shape(rows)).toEqual([['a'], 'art 2', ['c', 'd']])
     expect(rowsOf([...blocks, user('e')], rows)[1]).toBe(rows[1])
     expect([gapOver(rows[0], rows[1] as Row), gapOver(rows[1], rows[2] as Row)]).toEqual(['fromAct', 'toAct'])
+  })
+})
+
+describe('a call that started child sessions', () => {
+  const answer = (name: string) => `Started ${name}.\nname: ${name}\nbackend: codex\nfolder: C:\\work\nbranch: main`
+  const calls = (name: string, summary: string, text: string, more: Partial<ToolBlock> = {}) =>
+    tool('a', { name, summary, output: { text, truncated: false }, ...more })
+  const start = (id: string, name: string, more: Partial<ToolBlock> = {}) => ({ ...calls('mcp__floti-agents__agents_start', 'Draw it', answer(name)), id, ...more })
+
+  it('names them however its agent records the call', () => {
+    const wrapped = `Wall time: 0.1 seconds\nOutput:\n${JSON.stringify([{ type: 'text', text: answer('wave.form') }])}`
+    const both = `${JSON.stringify({ text: answer('waveform') })}${JSON.stringify({ text: answer('snap-points') })}`
+    // Claude Code, Codex, Codex's script, Antigravity, and a shell.
+    expect(startedBy(calls('mcp__floti-agents__agents_start', 'Draw it', `${answer('waveform')}\n{"name":"waveform"}`))).toEqual(['waveform'])
+    expect(startedBy(calls('mcp__floti_agents__agents_start', 'Draw it', wrapped))).toEqual(['wave.form'])
+    expect(startedBy(calls('exec', 'await Promise.all([tools.mcp__floti_agents__agents_start({', both))).toEqual(['waveform', 'snap-points'])
+    expect(startedBy(calls('floti-agents/agents_start', 'Draw it', answer('waveform')))).toEqual(['waveform'])
+    expect(startedBy(calls('Bash', 'floti agent start --name waveform', answer('waveform')))).toEqual(['waveform'])
+  })
+
+  it('is any other call where it cannot be told', () => {
+    const tools = 'mcp__floti-agents__agents_start'
+    for (const other of [
+      calls(tools, '', answer('a'), { state: 'failed' }),
+      calls(tools, '', answer('a'), { state: 'running' }),
+      calls(tools, '', 'The agent started.'),
+      calls(tools, '', answer('a').replace('Started', 'Resumed')),
+      calls('mcp__floti-agents__agents_run', '', 'Started a.\nname: a\ncommand: pnpm test\nfolder: C:\\work'),
+      calls('Bash', 'cat log', answer('a')),
+      calls('exec', 'cat agents_start.log', answer('a'))
+    ])
+      expect(startedBy(other)).toEqual([])
+  })
+
+  it('is one row with those beside it, which keeps its key, and stands outside the runs around it', () => {
+    const waits = start('c', 'snap', { state: 'running', output: null })
+    const before = rowsOf([tool('a'), start('b', 'wave'), waits], [])
+    expect(shape(before)).toEqual([['a'], 'started wave', ['c']])
+    const blocks = [tool('a'), start('b', 'wave'), start('c', 'snap'), tool('d')]
+    const rows = rowsOf(blocks, before)
+    expect(shape(rows)).toEqual([['a'], 'started wave+snap', ['d']])
+    expect(rows.map(({ key }) => key)).toEqual(['a', 'b', 'd'])
+    expect(rowsOf([...blocks, user('u')], rows)[1]).toBe(rows[1])
+    expect(lastOf(rows.slice(0, 2))).toBe('c')
   })
 })
 

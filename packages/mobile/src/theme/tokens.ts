@@ -2,8 +2,10 @@ import { formatColor, parseColor, withAlpha } from '../../../core/src/theme/colo
 import {
   BUILTIN_THEMES,
   deriveAccent,
+  deriveMessage,
   fitMark,
   fitWords,
+  type MessageColor,
   type ThemeDefinition,
   type ThemeKind,
   type ThemeToken,
@@ -30,7 +32,7 @@ export interface Tints {
 export interface Fills {
   /** A field on the page itself, and a disabled button that has a fill. */
   readonly faint: string
-  /** An ordinary button, the user's own message, and anything without a fill while it is pressed. */
+  /** An ordinary button, and anything without a fill while it is pressed. */
   readonly plain: string
   /** The Enter key, and the track of a switch that is off. */
   readonly strong: string
@@ -88,20 +90,21 @@ export const THEMES: ReadonlyMap<string, Theme> = new Map(
   BUILTIN_THEMES.map((theme) => [theme.id, drawn(theme)])
 )
 
-/** Those with an accent the user chose, each made once: styles are kept by the theme they were made from. */
+/** Those with an accent or a ground for messages the user chose, each made once: styles are kept by the theme they were made from. */
 const accented = new Map<string, Theme>()
 
-/** The theme of that id, or Black where there is none, in its own accent or in another. */
-export function themeBy(id: string, accent: string | null = null): Theme {
+/** The theme of that id, or Black where there is none, in its own accent and ground for messages or in others. */
+export function themeBy(id: string, accent: string | null = null, message: MessageColor = null): Theme {
   const builtin = BUILTIN_THEMES.find((each) => each.id === id) ?? BUILTIN_THEMES.find((each) => each.id === PHONE_THEME)
   const plain = builtin && THEMES.get(builtin.id)
   if (!plain) throw new Error(`Floti ships no theme ${PHONE_THEME}`)
-  if (accent === null) return plain
-  const key = `${builtin.id} ${accent}`
+  if (accent === null && message === null) return plain
+  const key = `${builtin.id} ${accent} ${message}`
   const known = accented.get(key)
   if (known) return known
-  const { kind, tokens } = builtin
-  const theme = drawn({ ...builtin, tokens: { ...tokens, ...deriveAccent(tokens, kind, accent) } })
+  const { kind } = builtin
+  const tokens = accent === null ? builtin.tokens : { ...builtin.tokens, ...deriveAccent(builtin.tokens, kind, accent) }
+  const theme = drawn({ ...builtin, tokens: { ...tokens, message: deriveMessage(tokens, kind, message) } })
   accented.set(key, theme)
   return theme
 }

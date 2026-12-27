@@ -98,7 +98,8 @@ export function createThemeService(dir: string): ThemeService {
           systemDark: nativeTheme.shouldUseDarkColors,
           themeDark: settings.themeDark,
           themeLight: settings.themeLight,
-          accentColor: settings.accentColor
+          accentColor: settings.accentColor,
+          messageColor: settings.messageColor
         },
         user.themes
       )

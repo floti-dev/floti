@@ -12,6 +12,9 @@ import {
   DEFAULT_THEME_ID,
   DENSITY_MODES,
   deriveAccent,
+  deriveMessage,
+  GREY_MESSAGES,
+  type MessageColor,
   PANE_GAP,
   settingEntry,
   settingHint,
@@ -1217,7 +1220,7 @@ function WorkspaceGroup({
 
 export type AppearanceSettings = Pick<
   AppSettings,
-  'theme' | 'themeDark' | 'themeLight' | 'paneGap' | 'cornerRadius' | 'density' | 'accentColor'
+  'theme' | 'themeDark' | 'themeLight' | 'paneGap' | 'cornerRadius' | 'density' | 'accentColor' | 'messageColor'
 >
 
 const DENSITY_LABEL: Record<Density, string> = { comfortable: 'Comfortable', compact: 'Compact' }
@@ -1425,9 +1428,35 @@ function AppearanceGroup({
             ))}
           </div>
         </Row>
+
+        <Divider />
+
+        <Row label={labelOf('messageColor')} hint={hintOf('messageColor')}>
+          <div role="radiogroup" aria-label={labelOf('messageColor')} className="flex items-center gap-2.5 px-1">
+            {[{ name: `${showing?.name ?? 'The theme'}'s own`, hex: null }, { name: 'Grey', hex: GREY_MESSAGES }, ...ACCENT_SWATCHES].map(
+              ({ name, hex }) => (
+                <AccentSwatch
+                  key={name}
+                  name={name}
+                  mark={hex ?? 'theme'}
+                  color={state === null ? null : messageGround(all, state, settings.accentColor, hex)}
+                  selected={settings.messageColor === hex}
+                  onPick={() => onChange({ messageColor: hex })}
+                />
+              )
+            )}
+          </div>
+        </Row>
       </div>
     </Group>
   )
+}
+
+/** What the user's messages would stand on with `chosen`, on the theme on screen in its accent of now. */
+function messageGround(all: ThemeDefinition[], state: ThemeState, accent: string | null, chosen: MessageColor): string {
+  const { id, kind, tokens: shown } = state.applied
+  const own = all.find((t) => t.id === id)?.tokens ?? shown
+  return deriveMessage(accent === null ? own : { ...own, ...deriveAccent(own, kind, accent) }, kind, chosen)
 }
 
 /**

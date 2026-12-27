@@ -5198,6 +5198,7 @@ export function App(): JSX.Element {
           cornerRadius: settings?.cornerRadius ?? DEFAULT_SETTINGS.cornerRadius,
           density: settings?.density ?? DEFAULT_SETTINGS.density,
           accentColor: settings?.accentColor ?? DEFAULT_SETTINGS.accentColor,
+          messageColor: settings?.messageColor ?? DEFAULT_SETTINGS.messageColor,
         }}
         onAppearanceChange={writeSettings}
         themes={themes.listing}

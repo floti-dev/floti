@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { fileOf, isPath } from './summary'
+import { fileOf, isPath, runSays } from './summary'
 
 it('tells a path from a command, a pattern and an address', () => {
   for (const path of ['src/cart/total.ts', '/srv/shop/a b/total.ts', 'C:\\shop\\my files\\total.ts', '~/shop/total.ts', '../total.ts'])
@@ -20,4 +20,11 @@ it('knows the file of a call that reads or writes one, and guesses none', () => 
     ['view', 'src/cart/', null]
   ]
   for (const [name, summary, file] of calls) expect(fileOf({ name, summary }), `${name} ${summary}`).toBe(file)
+})
+
+it('says what a run of one kind of call did, and only that tools were used for any other', () => {
+  const says = (...names: string[]) => runSays(names.map((name) => ({ name }))).says
+  expect([says('Read', 'view'), says('Bash', 'shell'), says('Grep', 'Glob')]).toEqual(['Read 2 files', 'Ran 2 commands', 'Searched 2 times'])
+  expect([says('Read', 'Bash'), says('Task', 'Task')]).toEqual(['Used 2 tools', 'Used 2 tools'])
+  expect(runSays([{ name: 'Read' }, { name: 'Bash' }]).glyph).toBeNull()
 })

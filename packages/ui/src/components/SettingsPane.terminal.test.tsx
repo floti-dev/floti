@@ -48,7 +48,8 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
       paneGap: DEFAULT_SETTINGS.paneGap,
       cornerRadius: DEFAULT_SETTINGS.cornerRadius,
       density: DEFAULT_SETTINGS.density,
-      accentColor: DEFAULT_SETTINGS.accentColor
+      accentColor: DEFAULT_SETTINGS.accentColor,
+      messageColor: DEFAULT_SETTINGS.messageColor
     },
     onAppearanceChange: vi.fn(),
     themes: null,

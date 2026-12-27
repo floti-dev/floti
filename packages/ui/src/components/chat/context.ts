@@ -4,7 +4,7 @@ import type { ChatPlace } from './place'
 import type { ChatActions, ChatPictures, ChatProps } from './types'
 
 /** What every row of a chat is drawn with. It stays the same object while none of it changes. */
-export interface ChatWorld extends Pick<ChatProps, 'agent' | 'folder' | 'artifacts' | 'enters'> {
+export interface ChatWorld extends Pick<ChatProps, 'agent' | 'folder' | 'artifacts' | 'childSessions' | 'enters'> {
   readonly place: ChatPlace
   readonly revealing: Store<Revealing | null>
   readonly pictures: ChatPictures
