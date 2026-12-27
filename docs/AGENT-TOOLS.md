@@ -229,24 +229,30 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   kept, zoomed, in focus or in a window of its own. It answers for the caller's
   host alone; of something on show from another computer it says only that. It
   holds nothing of what is in a panel (`app/arranging/describe.ts` has no field
-  for it): an address goes without its sign-in, query and fragment, and a
-  terminal is called by its number, as its title is its program's to set.
+  for it): an address goes without its sign-in, query and fragment, in a web
+  page's title too, a terminal is called by its number, as its title is its
+  program's to set, and a plugin's page has a number for its id, as its own
+  holds what it was opened with.
 - `desktop_arrange` changes them: 1 to 30 steps, in order, all or none. A step
   is the function the user's own click or key calls (`app/arranging/plan.ts`
   plans them over the window's state with core's rules), so there is no
   second way to change an arrangement. The host resolves and checks the path of
   each file a step opens, as `desktop_open`'s; the window judges the rest,
-  a web address by `agentReach` and `browserMcpLocalOnly`.
+  a web address by `agentReach` and `browserMcpLocalOnly`. Main holds the page
+  it opens to them on every navigation and redirect, until the user sends it
+  somewhere by hand.
 - The steps are checked first, then the web pages are opened and the groups
   changed on their host, and then the arrangements change at once
-  (`app/arranging/arrange.ts`). What fails on the way has what was made taken
-  away again. `close` and `group_remove` end no session and no terminal.
+  (`app/arranging/arrange.ts`). Where anything fails on the way, what the call
+  had the host do is taken back, and the answer says so when the host refuses
+  that. `close` and `group_remove` end no session and no terminal.
 - Only `show` changes what is on show or where the keyboard is. It waits until
   no key was pressed in Floti's windows for 3 seconds (main's `lastUse`, over
   the client-only `window:keysRest`) and fails after 30. Any other step that
   would take the keyboard from the panel the user is in is refused.
-- A call shows one toast naming the session, with one Undo, which puts the
-  arrangements and groups back unless one of them was changed since. What a
+- A call shows one toast naming the session, with one Undo, which puts back
+  what the call changed. An arrangement or group that was changed since stays
+  as it is, and the toast says so. What a
   closed panel had, such as its web page, is let go once the toast is gone.
 - From a session's shell it is `floti desktop open <view> ...`
   (`crates/host/src/desktop_cli.rs`: `file <path> [--line <n>]`,

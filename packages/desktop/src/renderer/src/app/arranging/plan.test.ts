@@ -51,7 +51,8 @@ const HERE: Here = {
   hasArtifact: (id) => id === 'plan',
   inFront: null,
   noPages: null,
-  reach: { browserReach: 'web', browserMcpLocalOnly: false }
+  reach: { browserReach: 'web', browserMcpLocalOnly: false },
+  numberOf: (id) => id.length
 }
 const withOne = (arrangement: Arrangement, more: Partial<Here> = {}): Here => ({
   ...HERE,
@@ -199,6 +200,17 @@ it.each<[Step, string]>([
   const plan = planned([{ do: 'keep', panel: notes }, step], HERE)
   expect(plan).toContain(`Step 2 (${step.do}): `)
   expect(plan).toContain(why)
+})
+
+it('refuses to give a window to a panel that has one from another arrangement', () => {
+  const window = held(HERE.window, 4, floatPanel(openPanel(arrangementOf(sessionRef(4)), MAIN, { focus: false, keep: true }), main))
+  expect(planned([{ do: 'float', panel: main }], { ...HERE, window })).toContain('in a window of its own already')
+})
+
+it('takes a plugin’s page by its number', () => {
+  const page: PanelRef = { kind: 'plugin', plugin: 'board', tab: 'item', params: { token: 'abc' }, title: null }
+  const from = openPanel(ONE, page, { focus: false, keep: true })
+  expect(panelsOf(at(done([{ do: 'close', panel: `plugin-page:${String(paneId(page).length)}` }], withOne(from)))).map(paneId)).toEqual(['session:1', main, notes])
 })
 
 it('says which step is no step and why', () => {

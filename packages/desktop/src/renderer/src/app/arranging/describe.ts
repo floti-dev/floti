@@ -84,25 +84,39 @@ function plainAddress(address: string): string {
   }
 }
 
+/**
+ * What a web page is called. One that says no title is called by its address,
+ * in Chromium's spelling or ours, and a title may hold one: each goes as plain
+ * as the address does.
+ */
+export function plainTitle(title: string, address: string | undefined): string {
+  if (/^(https?|data|blob|file|about|javascript):/i.test(title)) return plainAddress(title)
+  const host = address !== undefined && URL.canParse(address) ? new URL(address).host : ''
+  const bare = title.replace(/^[^/@\s]*@/, '')
+  if (host !== '' && bare.toLowerCase().startsWith(host) && /^([/?#]|$)/.test(bare.slice(host.length))) return plainAddress(address!)
+  return title.replace(/(\S*[./:]\S*?)[?#]\S+/g, '$1')
+}
+
 const rounded = (share: number): number => Math.round(share * 100) / 100
 
-function panelSaid(arrangement: Arrangement, ref: PanelRef, host: string, names: PanelNames): PanelSaid {
+function panelSaid(arrangement: Arrangement, ref: PanelRef, here: Here, names: PanelNames): PanelSaid {
   const id = paneId(ref)
   const place = tiledPlace(arrangement.tiled, id)
   const rect = place === undefined ? undefined : placeRects(arrangement.tiled.root).get(place.id)
   const stands = place === undefined ? null : standsBeside(arrangement, id)
   const beside = stands === null ? undefined : panelsOf(arrangement).find((each) => paneId(each) === stands.beside)
   const address = ref.kind === 'browser' && ref.page !== undefined ? names.addressOf(ref.page) : undefined
+  const title = names.titleOf(ref)
   return {
-    id: panelName(ref, host),
+    id: panelName(ref, here),
     kind: ref.kind === 'browser' ? 'web page' : ref.kind,
-    title: names.titleOf(ref),
+    title: ref.kind === 'browser' ? plainTitle(title, address) : title,
     ...(ref.kind === 'file' || ref.kind === 'project' || ref.kind === 'terminal' ? { path: ref.path } : {}),
     ...(ref.kind === 'files' ? { path: ref.root } : {}),
     ...(address === undefined ? {} : { address: plainAddress(address) }),
     ...(ref.kind === 'session' ? { session: ref.id } : {}),
     ...(ref.kind === 'artifact' ? { artifact: ref.artifact } : {}),
-    ...(stands === null || beside === undefined ? {} : { beside: panelName(beside, host), side: stands.edge }),
+    ...(stands === null || beside === undefined ? {} : { beside: panelName(beside, here), side: stands.edge }),
     ...(rect === undefined ? {} : { width: rounded(rect.width), height: rounded(rect.height) }),
     kept: !marksOf(arrangement, id).spot,
     ...(place !== undefined && place.id === arrangement.tiled.focused && { focused: true as const }),
@@ -118,9 +132,9 @@ const whose = ({ session, group }: Pick<HeldArrangement, 'session' | 'group'>): 
 const sessionsIn = (arrangement: Arrangement, host: string): number[] =>
   panelsOf(arrangement).flatMap((ref) => (ref.kind === 'session' && hostOf(ref) === host ? [ref.id] : []))
 
-const arrangementSaid = (held: HeldArrangement, names: PanelNames): Said['arrangements'][number] => ({
+const arrangementSaid = (held: HeldArrangement, here: Here, names: PanelNames): Said['arrangements'][number] => ({
   ...whose(held),
-  panels: panelsOf(held.arrangement).map((ref) => panelSaid(held.arrangement, ref, held.host, names))
+  panels: panelsOf(held.arrangement).map((ref) => panelSaid(held.arrangement, ref, here, names))
 })
 
 /** What is on show and the groups, with the panels of `about`. Of another computer it says which, and no more. */
@@ -136,7 +150,7 @@ export function saidOf(here: Here, about: readonly HeldArrangement[], names: Pan
           : page
         : { ...(front.host === host ? whose(front) : { computer: names.hostName(front.host) }), ...page },
     groups: (here.groups ?? []).map(({ id, name, arrangement }) => ({ id, name, sessions: sessionsIn(arrangement, host) })),
-    arrangements: about.map((held) => arrangementSaid(held, names))
+    arrangements: about.map((held) => arrangementSaid(held, here, names))
   }
 }
 

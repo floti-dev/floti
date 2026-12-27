@@ -51,6 +51,12 @@ function createAgentArranging(): AgentArranging {
   const waiting = new Set<() => void>()
   /** Calls run one after another: each is judged by what the one before it left. */
   let last: Promise<unknown> = Promise.resolve()
+  const numbers = new Map<string, number>()
+  const numberOf = (id: string): number => {
+    const number = numbers.get(id) ?? numbers.size + 1
+    numbers.set(id, number)
+    return number
+  }
 
   const here = (host: string, session: number): Here => {
     const { arrangements, groups, lists, sessionOf, lineOf, hasArtifact, browsers, windows, settings } = deps()
@@ -74,7 +80,8 @@ function createAgentArranging(): AgentArranging {
       hasArtifact: (artifact) => hasArtifact({ kind: 'artifact', artifact, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
       inFront: windows.inFrontNow()?.panel ?? null,
       noPages: browsers.availability.available ? null : 'Floti opens no web pages here: the browser is off',
-      reach: settings
+      reach: settings,
+      numberOf
     }
   }
 
@@ -97,7 +104,7 @@ function createAgentArranging(): AgentArranging {
       }),
     isSynced: (host, group) => deps().groups.isSynced(host, group),
     keysRest: () => desktop.invoke('window:keysRest'),
-    openPage: async (url) => (await deps().browsers.open({ url, project: null }))?.id ?? `Floti could not open ${url}.`,
+    openPage: async (url) => (await deps().browsers.open({ url, project: null, forAgent: true }))?.id ?? `Floti could not open ${url}.`,
     closePage: (page) => deps().browsers.close(page),
     opening: (isOpening) => deps().setOpening(isOpening),
     float: (ids, commit) => deps().windows.floatQuietly(ids, commit),

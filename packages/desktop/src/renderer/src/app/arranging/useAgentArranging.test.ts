@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { focusedPanel, openPanel, paneId, panelsOf, sessionRef, type PanelRef, type PaneRef, type SessionRecord } from '@floti/core/types'
+import { closePanel, focusedPanel, openPanel, paneId, panelsOf, sessionRef, type PanelRef, type PaneRef, type SessionRecord } from '@floti/core/types'
 import desktopTable from '../../../../../../../crates/host/src/server/desktop_tools.json'
 import type { KeptPanel } from '../../../../shared/host/protocol'
 import type { BrowserState } from '../../../../shared/ipc'
@@ -12,6 +12,7 @@ import { useGroupLists, useGroups } from '../groups/useGroups'
 import type { DesktopToolResult } from '../host/desktopTools'
 import type { PanelFacts } from '../panels/panelSubject'
 import { useArrangements } from '../useArrangements'
+import { plainTitle } from './describe'
 import { STEP_NAMES, STEPS_MAX } from './steps'
 import { useAgentArranging, useArrangingTools, type ArrangingDeps } from './useAgentArranging'
 
@@ -29,7 +30,12 @@ function playHost() {
   let next = 0
   let groups: Array<{ id: string; name: string; createdAt: string }> = []
   let panels: Array<{ group: string; panel: KeptPanel }> = []
+  let isLate = false
   const tell = (): void => {
+    if (isLate) setTimeout(said)
+    else said()
+  }
+  const said = (): void => {
     bridge.emit('groups:list', { groups })
     bridge.emit('panels:list', {
       owners: groups.map(({ id }) => ({ owner: { kind: 'group', group: id }, panels: panels.filter(({ group }) => group === id).map(({ panel }) => panel) }))
@@ -74,6 +80,8 @@ function playHost() {
   })
   return {
     tell,
+    /** From now on it answers first and tells its lists after. */
+    late: () => (isLate = true),
     has: () => groups.map(({ id, name }) => [name, panels.filter(({ group }) => group === id).map(({ panel }) => (panel.shows as { session: string }).session)] as const)
   }
 }
@@ -82,6 +90,9 @@ const letGo = vi.fn()
 const goTo = vi.fn()
 const openPage = vi.fn(async ({ url }: { url?: string }) => ({ id: 7, url }) as BrowserState | null)
 const closePage = vi.fn()
+const floatQuietly = vi.fn(async (_ids: readonly string[], commit: () => void) => (commit(), true))
+/** What the web page says it is called. */
+let pageTitle = 'A page'
 
 /** Runs what waits for the window to be drawn, which `act` puts off until its end. */
 async function drawing<T>(run: () => Promise<T>): Promise<T> {
@@ -122,15 +133,16 @@ async function start() {
       lists,
       closing: { letGo },
       browsers: { open: openPage, close: closePage, availability: { available: true } },
-      windows: { floatQuietly: async (_ids, commit) => (commit(), true), inFrontNow: () => null, raise: goTo },
+      windows: { floatQuietly, inFrontNow: () => null, raise: goTo },
       facts: {
         sessionOf: (ref: { id: number }) => ({ name: `s${String(ref.id)}` }),
         projectOf: () => 'work',
+        pluginOf: () => ({ name: 'Board', icon: null, tabs: { item: { title: 'Item' } } }),
         isUnsaved: () => false,
         changesOf: () => null,
         loosePathOf: () => null,
         hostName: (id: string) => id,
-        pageOf: () => ({ title: 'A page', url: 'https://me:secret@example.com/a?token=abc#here', icon: null, sharedWith: null })
+        pageOf: () => ({ title: pageTitle, url: 'https://me:secret@example.com/a?token=abc#here', icon: null, sharedWith: null })
       } as unknown as PanelFacts,
       sessionOf: ({ id }) => SESSIONS.find((each) => each.id === id),
       lineOf: (on, id) => [sessionRef(id, on)],
@@ -141,7 +153,7 @@ async function start() {
       setOpening: () => undefined,
       setClosed
     } satisfies ArrangingDeps)
-    return { arrangements, toast, tools, closed }
+    return { arrangements, groups, toast, tools, closed }
   }
   const { result } = renderHook(useWindow)
   await waitFor(() => expect(result.current.arrangements.settled).toBe(true))
@@ -164,6 +176,7 @@ const undo = ({ result }: Started): Promise<void> => drawing(() => result.curren
 
 beforeEach(() => {
   vi.clearAllMocks()
+  pageTitle = 'A page'
   bridge.reset()
   bridge.answer('ownArrangements:read', () => ({ kept: [], tabsBroughtOver: true }))
   bridge.answer('ownArrangements:write', () => undefined)
@@ -214,6 +227,68 @@ it('puts a removed group, a name, an order and a session taken out back', async 
   await undo(app)
   await waitFor(() => expect(app.host.has().map(([name, sessions]) => [name, [...sessions].sort()])).toEqual([['A', ['t2', 't3']], ['B', ['t4']], ['C', []]]))
   expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2', 'session:3'])
+})
+
+it('gives back what the host did when a panel gets no window, by what the call did and not by what is drawn', async () => {
+  const app = await start()
+  await app.arrange({ do: 'group_make', name: 'A', sessions: [2] }, { do: 'group_make', name: 'B', sessions: [4] })
+  const [a, b] = saidIn(await app.call('desktop_panels', {})).groups as Array<{ id: string }>
+  const before = [app.host.has(), layout(app)]
+  app.result.current.toast.close()
+  floatQuietly.mockResolvedValueOnce(false)
+  const failed = await app.arrange(
+    { do: 'group_rename', group: a!.id, name: 'Other' },
+    { do: 'group_add', group: a!.id, sessions: [3] },
+    { do: 'group_make', name: 'C' },
+    { do: 'group_remove', group: b!.id },
+    { do: 'float', panel: paneId(file('/work/a.ts')) }
+  )
+  expect(textOf(failed)).toBe('Floti could not make a window for that panel. Nothing changed.')
+  await waitFor(() => expect([app.host.has(), layout(app)]).toEqual(before))
+  expect(bridge.invoked('groups:rename').map(({ name }) => name)).toEqual(['Other', 'A'])
+
+  // Where the host does not take it back, the answer does not say that nothing changed.
+  floatQuietly.mockImplementationOnce(async () => {
+    bridge.answer('groups:rename', () => {
+      throw new Error('No.')
+    })
+    return false
+  })
+  const half = await app.arrange({ do: 'group_rename', group: a!.id, name: 'Other' }, { do: 'float', panel: paneId(file('/work/a.ts')) })
+  expect(textOf(half)).toContain('did not take back all')
+})
+
+it('undoes a rename whose list is drawn after the host answered', async () => {
+  const app = await start()
+  await app.arrange({ do: 'group_make', name: 'A' })
+  const [a] = saidIn(await app.call('desktop_panels', {})).groups as Array<{ id: string }>
+  app.host.late()
+  await app.arrange({ do: 'group_rename', group: a!.id, name: 'Other' })
+  expect(app.host.has()).toEqual([['Other', []]])
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toBe('Named A Other'))
+  await undo(app)
+  await waitFor(() => expect(app.host.has()).toEqual([['A', []]]))
+})
+
+it('keeps what the user did while the call ran, and what they did after it', async () => {
+  const app = await start()
+  const b = paneId(file('/work/b.ts'))
+  act(() => app.result.current.arrangements.commit((now) => openPanel(now, file('/work/b.ts'), { focus: false, keep: true })))
+  floatQuietly.mockImplementationOnce(async (_ids, commit) => {
+    app.result.current.arrangements.commit((now) => closePanel(now, b))
+    commit()
+    return true
+  })
+  await app.arrange({ do: 'float', panel: paneId(file('/work/a.ts')) }, { do: 'group_make', name: 'A', sessions: [2] }, { do: 'open', session: 3, file: '/work/c.ts', root: '/work' })
+  // Theirs since: the group has another name.
+  const [group] = saidIn(await app.call('desktop_panels', {})).groups as Array<{ id: string }>
+  await act(async () => app.result.current.groups.rename('local', group!.id, 'Mine'))
+  await undo(app)
+  await waitFor(() => expect(app.result.current.toast.toast?.error).toContain('What was changed since stays'))
+  expect(panelsAt(app, 'session:1')).toEqual(['session:1', paneId(file('/work/a.ts'))])
+  expect(app.window().all.get('session:1')!.arrangement.floating).toEqual([])
+  expect(panelsAt(app, 'session:3')).toEqual(['session:3'])
+  expect(app.host.has()).toEqual([['Mine', ['t2']]])
 })
 
 it('says that something changed since, and leaves it, where the user did', async () => {
@@ -284,10 +359,30 @@ it('answers where panels stand, and nothing of a conversation, a transcript or a
     expect.objectContaining({ id: paneId(file('/work/a.ts')), kind: 'file', path: '/work/a.ts' }),
     expect.objectContaining({ id: 'browser:7', kind: 'web page', address: 'https://example.com/a', beside: expect.any(String), side: 'right' })
   ])
-  const all = JSON.stringify([arranged, listed, await app.call('desktop_panels', { session: 1 }), await app.call('desktop_panels', { group: (saidIn(listed).groups[0] as { id: string }).id })])
+  const id = panelsAt(app, 'session:1').length
+  const plugin: PanelRef = { kind: 'plugin', plugin: 'board', tab: 'item', params: { key: 'secret' }, title: null }
+  act(() => app.result.current.arrangements.commit((now) => openPanel(now, plugin, { focus: false, keep: true })))
+  const pages: DesktopToolResult[] = []
+  for (pageTitle of ['https://me:secret@example.com/a?token=abc#here', 'example.com/a?token=a b', 'Back to https://example.com/cb?token=abc now']) {
+    pages.push(await app.call('desktop_panels', {}))
+  }
+  const withPlugin = saidIn(pages[0]!).arrangements[0]!.panels
+  expect(withPlugin).toHaveLength(id + 1)
+  expect(withPlugin.find(({ kind }) => kind === 'plugin')).toMatchObject({ id: 'plugin-page:1', title: 'Item' })
+  expect(withPlugin.find(({ kind }) => kind === 'web page')).toMatchObject({ title: 'https://example.com/a' })
+  expect(textOf(await app.arrange({ do: 'keep', panel: 'plugin-page:1' }))).toContain('plugin-page:1')
+  const all = JSON.stringify([pages, arranged, listed, await app.call('desktop_panels', { session: 1 }), await app.call('desktop_panels', { group: (saidIn(listed).groups[0] as { id: string }).id })])
   for (const secret of [PROMPT, 'conversation-', 'secret', 'token', 't2"']) expect(all).not.toContain(secret)
   expect(textOf(await app.call('desktop_panels', { session: 9 }))).toContain('no session 9')
   expect(textOf(await app.call('desktop_panels', { group: 'x' }))).toContain('no group x')
+})
+
+it('calls a web page by its title, with no query of an address in it', () => {
+  const titled = (title: string): string => plainTitle(title, 'http://localhost:3000/cb?code=1')
+  expect(['Home', 'What is Node.js?', 'C# or F#?', 'localhost: start'].map(titled)).toEqual(['Home', 'What is Node.js?', 'C# or F#?', 'localhost: start'])
+  expect(['localhost:3000/cb?code=a b', 'http://localhost:3000/cb?code=1'].map(titled)).toEqual(Array(2).fill('http://localhost:3000/cb'))
+  // One that has loaded nothing yet is called by the address it was refused.
+  expect(plainTitle('https://example.com/x?code=1', '')).toBe('https://example.com/x')
 })
 
 it('takes the steps that the host’s table names', () => {

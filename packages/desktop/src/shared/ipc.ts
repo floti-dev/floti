@@ -1948,7 +1948,8 @@ export interface IpcRequests {
    * remembered per-project URL is keyed on.
    */
   'browser:open': {
-    request: { url?: string; project?: string | null }
+    /** `forAgent` for one an agent asked for: it is the user's page, held to an agent's reach too until the user sends it somewhere. */
+    request: { url?: string; project?: string | null; forAgent?: boolean }
     response: { state: BrowserState | null; problem: string | null }
   }
   /**

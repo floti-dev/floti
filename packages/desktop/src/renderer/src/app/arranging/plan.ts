@@ -81,6 +81,8 @@ export interface Here {
   /** Why no web page can be opened, or null. */
   noPages: string | null
   reach: { browserReach: BrowserReach; browserMcpLocalOnly: boolean }
+  /** A number for what has this `paneId`, the same one for as long as the window is open. */
+  numberOf: (id: string) => number
 }
 
 /** What is made outside the arrangements before the steps are done for good, by the number of its step. */
@@ -130,9 +132,15 @@ const focusedId = (arrangement: Arrangement): string | null => {
   return ref === null ? null : paneId(ref)
 }
 
-/** A panel as an agent names it: its `paneId`, without the host where that is the agent's own. */
-export const panelName = (ref: PanelRef, host: string): string =>
-  host !== LOCAL_HOST_KEY && hostOf(ref) === host ? paneId({ ...ref, host: undefined } as unknown as PanelRef) : paneId(ref)
+/**
+ * A panel as an agent names it: its `paneId`, without the host where that is
+ * the agent's own. A plugin's page has a number, as its `paneId` holds what the
+ * page was opened with.
+ */
+export const panelName = (ref: PanelRef, { host, numberOf }: Pick<Here, 'host' | 'numberOf'>): string =>
+  ref.kind === 'plugin'
+    ? `plugin-page:${String(numberOf(paneId(ref)))}`
+    : host !== LOCAL_HOST_KEY && hostOf(ref) === host ? paneId({ ...ref, host: undefined } as unknown as PanelRef) : paneId(ref)
 
 /** `arrangement` changed by `op`, with the keyboard and a zoomed panel left as they are. */
 function quietly(arrangement: Arrangement, op: (arrangement: Arrangement) => Arrangement): Arrangement {
@@ -149,7 +157,7 @@ function quietly(arrangement: Arrangement, op: (arrangement: Arrangement) => Arr
  * Only `show` changes what is on show or where the keyboard is. A step that
  * would, as closing the panel the user is in, is refused.
  */
-export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING_MADE, titleOf: (ref: PanelRef) => string = (ref) => panelName(ref, here.host)): Planned | string {
+export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING_MADE, titleOf: (ref: PanelRef) => string = (ref) => panelName(ref, here)): Planned | string {
   let { window } = here
   let groups: GroupThen[] | null = here.groups?.map(({ id, name }) => ({ id, name, joined: [] })) ?? null
   const keys = new Set<string>()
@@ -209,7 +217,7 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
     if (known !== undefined && 'group' in known) refuse(`${name} is a group, not a panel`)
     const id = known !== undefined && 'panel' in known ? known.panel : null
     return (
-      panelsOf(at(key)).find((ref) => paneId(ref) === (id ?? name) || (id === null && panelName(ref, here.host) === name)) ??
+      panelsOf(at(key)).find((ref) => paneId(ref) === (id ?? name) || (id === null && panelName(ref, here) === name)) ??
       refuse(`there is no panel ${name} there`)
     )
   }
@@ -404,6 +412,7 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
       case 'float':
         if (isFloating(at(key), id)) return
         tiled(key, step.panel!)
+        if (panelsOut(window).some((panel) => panel.id === id)) refuse(`${step.panel!} is in a window of its own already, from another session or group`)
         change(key, (now) => quietly(now, (current) => floatPanel(current, id)))
         said.push(`Gave ${titleOf(ref)} a window`)
         return

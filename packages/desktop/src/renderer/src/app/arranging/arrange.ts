@@ -1,10 +1,21 @@
-import { isFloating, isTiled, paneId, panelsOf, type Arrangement, type PaneNode, type PanelRef } from '@floti/core/types'
-import { arrangementOnShow, groupKey, hold, panelsOut, putBack, showHeld, type Arrangements, type HeldArrangement } from '../arrangements'
+import { closePanel, holdsPanel, isFloating, isTiled, paneId, panelsOf, sessionRef, type Arrangement, type PaneNode, type PanelRef } from '@floti/core/types'
+import {
+  arrangementOnShow,
+  changeAt,
+  groupKey,
+  hold,
+  panelsOut,
+  putBack,
+  showHeld,
+  without,
+  type Arrangements,
+  type HeldArrangement
+} from '../arrangements'
 import { readable } from '../errors'
 import type { DesktopCall, DesktopToolResult } from '../host/desktopTools'
 import { answerOf, askedFor, refused, saidOf, type PanelNames } from './describe'
-import { changeGroups, heldAgain, type ChangeWindow, type GroupWanted } from './groupChanges'
-import { planned, type GroupHere, type Here, type Planned } from './plan'
+import { changeGroups, heldAgain, isTold, takeBack, type ChangeWindow, type GroupWanted, type TakeBack } from './groupChanges'
+import { NOTHING_MADE, planned, type GroupHere, type Here, type Made, type Planned } from './plan'
 import { stepsOf, type Step } from './steps'
 
 /** What the window does for `desktop_panels` and `desktop_arrange`, given by the app. */
@@ -41,6 +52,16 @@ const NOTHING_CHANGED = 'Nothing changed.'
 const TYPING = 'The user kept typing for 30 seconds, so Floti did not take them there. Try again later, or tell them where to look.'
 const SLOW = 'Floti’s host did not answer in time.'
 const CHANGED_SINCE = 'This was changed since, so Floti left it as it is.'
+const PARTLY = 'What was changed since stays as it is. The rest is as it was.'
+const HALF_DONE = 'Floti’s host did not take back all that was done before that. desktop_panels says what there is.'
+
+/** A call that failed with some of it done for good. */
+class HalfDone extends Error {}
+
+const sentenceOf = (error: unknown): string => {
+  const why = readable(error)
+  return /[.!?]$/.test(why) ? why : `${why}.`
+}
 
 /** `desktop_panels`: what is on show, the groups, and the panels of what is asked for. */
 export function panelsForAgent(call: DesktopCall, window: ArrangeWindow): Promise<DesktopToolResult> {
@@ -89,7 +110,7 @@ function drawnGoingOut(before: Arrangement, after: Arrangements): string[] {
  * The steps are checked against the window first. What they need from outside
  * it comes next: a pause in the user's typing for `show`, the web pages, and
  * the groups, which their host keeps. Then all of it changes in one go. Where
- * anything fails before that, what was made is taken away again.
+ * anything fails before that, what the call did so far is taken back.
  */
 export async function arrangeForAgent(call: DesktopCall, window: ArrangeWindow): Promise<DesktopToolResult> {
   const steps = stepsOf(call.arguments)
@@ -106,8 +127,7 @@ export async function arrangeForAgent(call: DesktopCall, window: ArrangeWindow):
   try {
     return await carriedOut(call, steps, first, window)
   } catch (error) {
-    const why = readable(error)
-    return refused(`${/[.!?]$/.test(why) ? why : `${why}.`} ${NOTHING_CHANGED}`)
+    return refused(`${sentenceOf(error)} ${error instanceof HalfDone ? HALF_DONE : NOTHING_CHANGED}`)
   } finally {
     window.opening(false)
   }
@@ -125,140 +145,193 @@ async function carriedOut(call: DesktopCall, steps: readonly Step[], first: Plan
     if (!(await window.until(() => groups.every((group) => window.isSynced(host, group))))) throw new Error(SLOW)
   }
 
-  const here = hereNow()
-  const plan = planned(steps, here, undefined, window.titleOf)
-  if (typeof plan === 'string') throw new Error(plan)
+  const checked = (here: Here, made: Made = NOTHING_MADE): Planned => {
+    const plan = planned(steps, here, made, window.titleOf)
+    if (typeof plan === 'string') throw new Error(plan)
+    return plan
+  }
   const pages = new Map<number, number>()
+  const back: TakeBack = []
   let kept: readonly PanelRef[] = []
+  let done: Done
   try {
-    for (const { step, url } of plan.pages) {
+    for (const { step, url } of checked(hereNow()).pages) {
       const page = await window.openPage(url)
       if (typeof page === 'string') throw new Error(page)
       pages.set(step, page)
     }
-    const from = here.groups ?? []
-    const byName = await changeGroups(host, from, wantedOf(plan, here), window.change, isThere)
+    // Every step once more, on what there is now: from here the host is asked.
+    const from = hereNow()
+    const plan = checked(from, { pages, groups: new Map() })
+    const were = from.groups ?? []
+    const wanted = wantedOf(plan, from)
+    const byName = await changeGroups(host, were, wanted, window.change, isThere, back)
     const made = new Map(plan.groups.flatMap(({ id, madeBy }) => (madeBy === undefined ? [] : [[madeBy, byName.get(id)!] as const])))
-    const giveUp = async (why: string): Promise<never> => {
-      const now = hereNow().groups ?? []
-      const back = new Map(from.map((group) => [group.id, group]))
-      await changeGroups(host, now, from.map(({ id, name, threads }) => ({ id, name, threads })), window.change, isThere).then((again) => {
-        const groups = [...here.window.all].filter(([key, { group }]) => group !== undefined && plan.keys.has(key) && !again.has(group))
-        window.change((all) =>
-          [...again].reduce(
-            (each, [old, id]) => heldAgain(each, host, id, back.get(old)!),
-            groups.reduce((each, [key, held]) => putBack(each, key, held), all)
-          )
-        )
-      })
-      throw new Error(why)
-    }
-    for (const id of made.values()) if (!(await isThere(id))) await giveUp(SLOW)
+    if (!(await window.until(() => isTold(were, wanted, byName, hereNow().groups ?? [])))) throw new Error(SLOW)
 
-    const before = hereNow().window
-    const outcome: { problem: string | null } = { problem: null }
-    const commit = (): void =>
-      window.change((now) => {
-        const done = planned(steps, { ...here, window: now, inFront: hereNow().inFront }, { pages, groups: made }, window.titleOf)
-        outcome.problem = typeof done === 'string' ? done : null
-        return typeof done === 'string' ? now : done.window
-      })
-    const last = planned(steps, { ...here, window: before }, { pages, groups: made }, window.titleOf)
-    if (typeof last === 'string') return await giveUp(last)
-    kept = panelsGone(here.window, last.window)
+    const now = hereNow().window
+    const last = checked({ ...from, window: now }, { pages, groups: made })
+    let before = windowBefore(now, from, last)
+    // The sessions of a group that is removed stay where they are listed, as when the user removes it.
+    const inRemoved = were
+      .filter(({ id }) => !plan.groups.some((group) => group.id === id))
+      .flatMap(({ arrangement }) => panelsOf(arrangement).flatMap((ref) => (ref.kind === 'session' ? [paneId(ref)] : [])))
+    kept = panelsGone(before, last.window).filter((ref) => !inRemoved.includes(paneId(ref)))
     window.keepClosed(kept)
-    const out = drawnGoingOut(arrangementOnShow(before), last.window)
+    let problem: string | null = null
+    const commit = (): void =>
+      window.change((current) => {
+        const next = planned(steps, { ...from, window: current, inFront: hereNow().inFront }, { pages, groups: made }, window.titleOf)
+        problem = typeof next === 'string' ? next : null
+        if (typeof next === 'string') return current
+        before = windowBefore(current, from, next)
+        return next.window
+      })
+    const out = drawnGoingOut(arrangementOnShow(now), last.window)
     if (out.length === 0) commit()
-    else if (!(await window.float(out, commit))) await giveUp('Floti could not make a window for that panel.')
-    if (outcome.problem !== null) await giveUp(outcome.problem)
-    return finished({ call, plan: last, before: here, made, kept, window })
+    else if (!(await window.float(out, commit))) throw new Error('Floti could not make a window for that panel.')
+    if (problem !== null) throw new Error(problem)
+    done = {
+      plan: last,
+      before: { window: before, groups: were },
+      groups: wanted.map(({ id, name }) => ({ id: byName.get(id) ?? id, name })),
+      kept
+    }
   } catch (error) {
+    const isBack = await takeBack(back)
     for (const page of pages.values()) window.closePage(page)
     window.letGo(kept)
-    throw error
+    throw isBack ? error : new HalfDone(readable(error))
   }
+  return finished(call, done, window)
 }
 
-interface Finished {
-  call: DesktopCall
+/**
+ * The window as it would be now without what the host was asked for this call:
+ * its new groups, the sessions it put in others, and those it removed, which
+ * are as they were. What the user did meanwhile is in it.
+ */
+function windowBefore(now: Arrangements, from: Here, plan: Planned): Arrangements {
+  let before = now
+  for (const { id, madeBy, joined } of plan.groups) {
+    const key = groupKey(from.host, id)
+    if (madeBy !== undefined) {
+      before = without(before, key)
+      continue
+    }
+    const had = from.window.all.get(key)?.arrangement
+    if (had === undefined || !before.all.has(key)) continue
+    const came = joined.map((session) => paneId(sessionRef(session, from.host))).filter((panel) => !holdsPanel(had, panel))
+    if (came.length > 0) before = changeAt(before, key, (arrangement) => came.reduce(closePanel, arrangement))
+  }
+  for (const { id } of from.groups ?? []) {
+    const key = groupKey(from.host, id)
+    const held = from.window.all.get(key)
+    if (held === undefined || plan.groups.some((group) => group.id === id)) continue
+    before = { ...before, all: new Map(before.all).set(key, held) }
+  }
+  return before
+}
+
+/** What a call did. */
+interface Done {
   plan: Planned
-  /** The window before the call. */
-  before: Here
-  made: ReadonlyMap<number, string>
+  /** The window as it was, and the groups of the caller's host. */
+  before: Pick<Here, 'window' | 'groups'>
+  /** The groups as the call left them, in their order. */
+  groups: ReadonlyArray<{ id: string; name: string }>
   /** What closed with it, until there is no Undo any more. */
   kept: readonly PanelRef[]
-  window: ArrangeWindow
 }
 
 /** Shows the toast with its Undo, and answers what there is now. */
-function finished({ call, plan, before, made, kept, window }: Finished): DesktopToolResult {
+function finished(call: DesktopCall, done: Done, window: ArrangeWindow): DesktopToolResult {
   const { host, session } = call
+  const { plan, kept } = done
   const after = window.here(host, session)
-  const changed = [...plan.keys].filter((key) => layoutOf(before.window.all.get(key)) !== layoutOf(after.window.all.get(key)))
   if (plan.said.length > 0) {
-    const undo = undoOf({ host, session, before, after, made: new Set(made.values()), changed, window })
-    window.raise(`${window.sessionName(host, session)} arranged your panels`, plan.said.join(' · '), undo, () => window.letGo(kept))
+    window.raise(`${window.sessionName(host, session)} arranged your panels`, plan.said.join(' · '), undoOf(call, done, after.window, window), () => window.letGo(kept))
   }
   if (plan.shows) window.goTo(plan.raise)
   const about = [...plan.keys].flatMap((key) => after.window.all.get(key) ?? [])
   return answerOf(saidOf(after, about, window), plan.said.length === 0 ? [] : ['Done. The user sees a toast with Undo.'])
 }
 
-interface Undoing {
-  host: string
-  session: number
-  before: Here
-  after: Here
-  /** The groups the call made. */
-  made: ReadonlySet<string>
-  /** The arrangements it changed. */
-  changed: readonly string[]
-  window: ArrangeWindow
-}
+/**
+ * Puts back what a call changed. An arrangement, or a group's name or place in
+ * the order, that was changed since stays as it is, and the answer says so.
+ */
+function undoOf({ host, session }: DesktopCall, { plan, before, groups }: Done, after: Arrangements, window: ArrangeWindow): () => Promise<string | null> {
+  const were = before.groups ?? []
+  const changed = [...plan.keys].filter((key) => layoutOf(before.window.all.get(key)) !== layoutOf(after.all.get(key)))
+  const both = new Set(were.flatMap(({ id }) => (groups.some((group) => group.id === id) ? [id] : [])))
+  const orderIn = (list: ReadonlyArray<{ id: string }>): string => list.flatMap(({ id }) => (both.has(id) ? [id] : [])).join(' ')
+  const isOrdered = orderIn(were) !== orderIn(groups)
+  let isDone = false
 
-/** Puts the arrangements and groups back as they were before a call, unless one of them was changed since. */
-const undoOf =
-  ({ host, session, before, after, made, changed, window }: Undoing) =>
-  async (): Promise<string | null> => {
+  return async () => {
+    if (isDone) return CHANGED_SINCE
     const now = window.here(host, session)
-    const was = before.groups ?? []
-    const groupIn = (groups: Here['groups'], id: string): GroupHere | undefined => groups?.find((group) => group.id === id)
-    const ids = (groups: Here['groups']): string => (groups ?? []).map(({ id }) => id).join(' ')
-    const touched = [...was, ...(after.groups ?? [])].map(({ id }) => id).filter((id) => groupIn(was, id)?.name !== groupIn(after.groups, id)?.name)
-    const isChanged =
-      changed.some((key) => layoutOf(now.window.all.get(key)) !== layoutOf(after.window.all.get(key))) ||
-      touched.some((id) => groupIn(now.groups, id)?.name !== groupIn(after.groups, id)?.name) ||
-      (ids(was) !== ids(after.groups) && ids(now.groups) !== ids(after.groups))
-    if (isChanged) return CHANGED_SINCE
+    const there = now.groups ?? []
+    const keys = changed.filter((key) => layoutOf(now.window.all.get(key)) === layoutOf(after.all.get(key)))
+    let [todo, left] = [changed.length, changed.length - keys.length]
 
-    const keys = new Set(changed)
-    // A group another device made since stays, after those there were.
-    const others = (now.groups ?? []).filter(({ id }) => !made.has(id) && groupIn(was, id) === undefined)
-    const wanted = [...was, ...others].map((group) => {
-      const isRemoved = groupIn(now.groups, group.id) === undefined
-      const name = touched.includes(group.id) ? group.name : (groupIn(now.groups, group.id)?.name ?? group.name)
-      return { id: group.id, name, threads: isRemoved || keys.has(groupKey(host, group.id)) ? group.threads : [] }
-    })
+    const wanted: GroupWanted[] = []
+    for (const { id, name } of there) {
+      const was = were.find((group) => group.id === id)
+      const then = groups.find((group) => group.id === id)
+      const key = groupKey(host, id)
+      if (then !== undefined && was === undefined) {
+        // The call made it. It goes, unless somebody made it theirs since.
+        const isTheirs = name !== then.name || !keys.includes(key)
+        if (isTheirs && keys.includes(key)) left += 1
+        if (isTheirs) wanted.push({ id, name, threads: [] })
+        continue
+      }
+      const isRenamed = then !== undefined && was !== undefined && was.name !== then.name
+      if (isRenamed) todo += 1
+      if (isRenamed && name !== then.name) left += 1
+      wanted.push({
+        id,
+        name: isRenamed && name === then.name ? was.name : name,
+        threads: was !== undefined && keys.includes(key) ? was.threads : []
+      })
+    }
+    const gone = were.filter(({ id }) => !groups.some((group) => group.id === id) && !there.some((group) => group.id === id))
+    wanted.push(...gone)
+    if (isOrdered) todo += 1
+    if (orderIn(there) !== orderIn(groups.filter(({ id }) => there.some((group) => group.id === id)))) {
+      if (isOrdered) left += 1
+    } else if (isOrdered || gone.length > 0) {
+      const place = new Map(were.map(({ id }, at) => [id, at]))
+      wanted.sort((a, b) => (place.get(a.id) ?? were.length) - (place.get(b.id) ?? were.length))
+    }
+    if (todo > 0 && left === todo) return CHANGED_SINCE
+
+    const isThere = (group: string): Promise<boolean> => window.until(() => window.here(host, session).groups?.some(({ id }) => id === group) === true)
+    const back: TakeBack = []
     try {
-      const again = before.groups === null ? new Map<string, string>() : await changeGroups(host, now.groups ?? [], wanted, window.change, (id) => isIn(window, host, session, id))
-      for (const id of again.values()) if (!(await isIn(window, host, session, id))) return SLOW
+      const again = now.groups === null ? new Map<string, string>() : await changeGroups(host, there, wanted, window.change, isThere, back)
+      for (const id of again.values()) if (!(await isThere(id))) throw new Error(SLOW)
       window.change((all) => {
-        const remade = [...again].reduce((each, [old, id]) => heldAgain(each, host, id, groupIn(was, old)!), all)
-        const back = changed.reduce((each, key) => {
+        const remade = [...again].reduce((each, [old, id]) => heldAgain(each, host, id, groupIn(were, old)), all)
+        const settled = keys.reduce((each, key) => {
           const held = before.window.all.get(key)
           return held === undefined || (held.group !== undefined && again.has(held.group)) ? each : putBack(each, key, held)
         }, remade)
         const { shown, page } = before.window
-        if (shown === null || shown === after.window.shown || back.shown !== after.window.shown) return back
+        if (shown === null || shown === after.shown || settled.shown !== after.shown) return settled
         const front = before.window.all.get(shown)!.arrangement
         const focused = front.tiled.places.find(({ id }) => id === front.tiled.focused)?.ref
-        return { ...showHeld(back, shown, focused && paneId(focused)), page }
+        return { ...showHeld(settled, shown, focused && paneId(focused)), page }
       })
-      return null
+      isDone = true
+      return left > 0 ? PARTLY : null
     } catch (error) {
+      await takeBack(back)
       return readable(error)
     }
   }
+}
 
-const isIn = (window: ArrangeWindow, host: string, session: number, group: string): Promise<boolean> =>
-  window.until(() => window.here(host, session).groups?.some(({ id }) => id === group) === true)
+const groupIn = (groups: readonly GroupHere[], id: string): GroupHere => groups.find((group) => group.id === id)!
