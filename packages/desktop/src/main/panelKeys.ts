@@ -1,5 +1,5 @@
 import type { Input, WebContents } from 'electron'
-import { isModifierPress, isPanelKey, panelKeyOf } from '@floti/core/types'
+import { isModifierPress, panelKeyOf } from '@floti/core/types'
 import { panelCommand, staysOn, type PanelKeysState } from '../shared/panelKeys'
 
 /**
@@ -15,9 +15,13 @@ import { panelCommand, staysOn, type PanelKeysState } from '../shared/panelKeys'
 export interface PanelKeys {
   /** Reads a key on its way to `contents`. True when it was taken and is nobody else's. */
   press(contents: WebContents, event: { preventDefault: () => void }, input: Input): boolean
-  /** Ends what is on: somebody pressed the mouse, left the window, or there is nothing for the keys to act on. */
+  /** Whether the window has a panel for the keys to act on. While it has none, the panels' key is the program's. */
+  usable(isUsable: boolean): void
+  /** Ends what is on: somebody pressed the mouse in the window, which says itself whether that gives up a new key. */
+  pressed(): void
+  /** Ends what is on and gives up a new key: somebody left the window or went to a page. */
   leave(): void
-  /** The next key that can be the panels' key, as the setting writes it, or null once it is given up. */
+  /** The next key pressed, as the setting writes it, or null once it is given up. */
   record(): Promise<string | null>
 }
 
@@ -31,6 +35,7 @@ export interface PanelKeysDeps {
 
 export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): PanelKeys {
   let on = false
+  let hasPanel = false
   let recording: ((key: string | null) => void) | null = null
   /** The key taken last: held down, it repeats, and none of that is for the program either. */
   let taken: string | null = null
@@ -38,6 +43,12 @@ export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): Pane
   const recorded = (key: string | null): void => {
     recording?.(key)
     recording = null
+  }
+
+  const end = (): void => {
+    if (!on) return
+    on = false
+    tell({ on, command: null })
   }
 
   return {
@@ -53,14 +64,14 @@ export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): Pane
 
       if (recording !== null) {
         if (!isHeld && input.code === 'Escape') recorded(null)
-        else if (!isHeld && isPanelKey(pressed)) recorded(pressed)
+        else if (!isHeld) recorded(pressed)
         return take()
       }
       const isPanels = pressed === panelKey()
       if (!on) {
         if (isHeld) return take()
         taken = null
-        if (!isPanels || input.isAutoRepeat) return false
+        if (!isPanels || !hasPanel || input.isAutoRepeat) return false
         on = true
         tell({ on, command: null })
         return take()
@@ -82,11 +93,16 @@ export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): Pane
       return take()
     },
 
+    usable(isUsable) {
+      hasPanel = isUsable
+      if (!isUsable) end()
+    },
+
+    pressed: end,
+
     leave() {
       recorded(null)
-      if (!on) return
-      on = false
-      tell({ on, command: null })
+      end()
     },
 
     record() {

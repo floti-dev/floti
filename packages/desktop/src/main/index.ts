@@ -16,6 +16,7 @@ import { appCommandBrowserCommand } from '../shared/browserKeys'
 import {
   addPluginFolder,
   openBrowserHistory,
+  panelKeyIn,
   pluginThemeOf,
   quitEndsSessions,
   WALKTHROUGH_SETUP_LAST,
@@ -664,7 +665,7 @@ function startApp(options: AppOptions = {}): void {
 
   /** The panels' key and the ones after it, taken before what has the keyboard sees them. */
   const panelKeys = createPanelKeys({
-    panelKey: () => services.settings.panelKey,
+    panelKey: () => panelKeyIn(services.settings.panelKey, process.platform === 'darwin'),
     window: () => (win === null || win.isDestroyed() ? null : win.webContents),
     tell: (state) => emit(win, 'panelKeys:state', state)
   })
@@ -847,7 +848,7 @@ function startApp(options: AppOptions = {}): void {
     followPresses(shellWindow.webContents)
     shellWindow.webContents.on('before-input-event', (event, input) => panelKeys.press(shellWindow.webContents, event, input))
     shellWindow.webContents.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type === 'mouseDown') panelKeys.leave()
+      if (mouse.type === 'mouseDown') panelKeys.pressed()
     })
     shellWindow.on('blur', () => panelKeys.leave())
 

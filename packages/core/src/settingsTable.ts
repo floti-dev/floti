@@ -1,5 +1,5 @@
 import { BROWSER_SEARCH_ENGINES, browserSearchName, type BrowserSearch } from './browser/reach'
-import { DEFAULT_PANEL_KEY, isPanelKey } from './panelKey'
+import { DEFAULT_PANEL_KEY, isPanelKey, MAC_PANEL_KEY } from './panelKey'
 import { THEME_ID_MAX_LENGTH, THEME_ID_PATTERN } from './theme/themes'
 import {
   AGENT_CHILDREN_PER_PARENT,
@@ -95,7 +95,7 @@ export type SettingValues =
   | { kind: 'relay' }
   /** The `https://` address of the relay that hands messages to a phone's push service. */
   | { kind: 'pushRelay' }
-  /** A key with its modifiers, as `panelKey.ts` writes it. */
+  /** Null for the OS's standard key, or a key with its modifiers, as `panelKey.ts` writes it. */
   | { kind: 'key' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
@@ -810,7 +810,7 @@ export function describeSettingValues(values: SettingValues): string {
     case 'pushRelay':
       return 'a relay’s https:// address'
     case 'key':
-      return `Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as ${DEFAULT_PANEL_KEY} or Ctrl+Shift+KeyB, or a function key`
+      return `null for the standard key (${DEFAULT_PANEL_KEY}, on a Mac ${MAC_PANEL_KEY}), or Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as Ctrl+Shift+KeyB, or a function key; no arrow, and none terminals need, such as Ctrl+KeyC`
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }
@@ -859,7 +859,7 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
       case 'pushRelay':
         return typeof value === 'string' && isPushRelay(value)
       case 'key':
-        return typeof value === 'string' && isPanelKey(value)
+        return value === null || (typeof value === 'string' && isPanelKey(value))
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false
@@ -888,6 +888,7 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'accent') return 'the theme’s own'
     if (values.kind === 'font') return 'the default fonts'
     if (values.kind === 'program') return 'found by Floti'
+    if (values.kind === 'key') return 'the standard key'
   }
   if (Array.isArray(value)) return value.length === 0 ? 'none' : value.join(', ')
   if (values.kind === 'programs' && typeof value === 'object' && value !== null) {

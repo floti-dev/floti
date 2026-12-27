@@ -563,6 +563,7 @@ export function registerIpc(ctx: IpcContext): void {
     },
     'browser:focus': ({ id }) => ctx.browsers.focus(id),
     'panelKeys:leave': () => ctx.panelKeys.leave(),
+    'panelKeys:usable': (isUsable) => ctx.panelKeys.usable(isUsable),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },

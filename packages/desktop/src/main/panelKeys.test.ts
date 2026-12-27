@@ -9,6 +9,7 @@ function world() {
   const window = { focus: () => (state.focused += 1) } as unknown as WebContents
   const page = {} as WebContents
   const keys = createPanelKeys({ panelKey: () => state.key, window: () => window, tell: (each) => told.push(each) })
+  keys.usable(true)
   /** Presses a key, and says whether the program under it got it. */
   const press = (code: string, more: Partial<Input> = {}, at = window): boolean => {
     let reached = true
@@ -36,6 +37,18 @@ describe('the panels’ key', () => {
     const { told, prefix } = world()
     expect([prefix(), prefix(), prefix()]).toEqual([false, true, false])
     expect(told.map(({ on }) => on)).toEqual([true, false, true])
+  })
+
+  it('goes to the program each time while the window has no panel to act on, and ends when it no longer has', () => {
+    const { told, keys, press, prefix } = world()
+    keys.usable(false)
+    expect([prefix(), prefix()]).toEqual([true, true])
+    expect(told).toEqual([])
+    keys.usable(true)
+    expect(prefix()).toBe(false)
+    keys.usable(false)
+    expect(told.at(-1)).toEqual({ on: false, command: null })
+    expect(press('ArrowLeft')).toBe(true)
   })
 
   it('is known by its place on the keyboard under an input method', () => {
@@ -95,10 +108,10 @@ describe('the panels’ key', () => {
     expect(press('Backquote', { alt: true })).toBe(false)
   })
 
-  it('is recorded from the next key that can be it, which does nothing else', async () => {
+  it('is recorded from the next key, which does nothing else', async () => {
     const { told, keys, press, prefix } = world()
     const key = keys.record()
-    expect(press('KeyB')).toBe(false)
+    expect(press('ControlLeft', { control: true })).toBe(true)
     expect(press('KeyB', { control: true })).toBe(false)
     await expect(key).resolves.toBe('Ctrl+KeyB')
     const same = keys.record()
@@ -107,11 +120,15 @@ describe('the panels’ key', () => {
     expect(told).toEqual([])
   })
 
-  it('is not recorded when that is given up', async () => {
-    const { keys, press } = world()
+  it('is not recorded when that is given up, which a press of the mouse alone does not do', async () => {
+    const { keys, press, prefix } = world()
     const escaped = keys.record()
     press('Escape')
     await expect(escaped).resolves.toBeNull()
+    const pressed = keys.record()
+    keys.pressed()
+    prefix()
+    await expect(pressed).resolves.toBe('Ctrl+Space')
     const left = keys.record()
     const again = keys.record()
     await expect(left).resolves.toBeNull()

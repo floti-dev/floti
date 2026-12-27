@@ -1027,7 +1027,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   leaves what has it. Main keeps whether they are on and which key it is; the
   table is `shared/panelKeys.ts`; the window hears `panelKeys:state` and does what
   was asked (`usePanelKeys`). A key taken reaches no page, its repeats included,
-  and the second press of the panels' key is let through as it is. A key an
+  and the second press of the panels' key is let through as it is. While no
+  panel is there to act on - a page or a dialog is over them - the window has
+  told main so (`panelKeys:usable`), and the key is the program's. A key an
   agent sends is never one of them. The list of keys is drawn in the window
   and, over a web page, in the menu layer, which hands the keyboard back for it
   as it does for the suggestions.

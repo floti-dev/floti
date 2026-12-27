@@ -1,13 +1,11 @@
 import { floatAt, overlayMounted } from '@floti/ui'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { keyboardToPanel } from './panelKeyboard'
 
 const drawn = (id: string, body: string): void => {
   document.body.innerHTML = `<button id="rail"></button><section data-panel="${id}" data-panel-focused tabindex="-1"><button id="zoom"></button><div class="pane-body">${body}</div></section>`
 }
 const focused = (): string => document.activeElement?.id ?? ''
-
-beforeEach(() => void vi.stubGlobal('requestAnimationFrame', (run: () => void) => run()))
 
 it('goes to the terminal, the plugin’s page or the panel itself', () => {
   for (const [body, to] of [

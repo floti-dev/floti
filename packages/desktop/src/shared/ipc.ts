@@ -2005,7 +2005,7 @@ export interface IpcRequests {
    */
   'browser:suggest': { request: { text: string }; response: BrowserSuggestions }
 
-  /** The next key that can be the panels' key (`panelKey`), or null once it is given up (`panelKeys:leave`, Escape). */
+  /** The next key pressed, as `panelKey` writes one, or null once it is given up (`panelKeys:leave`, Escape). */
   'panelKeys:record': { request: void; response: string | null }
 
   /**
@@ -2286,8 +2286,10 @@ export interface IpcSends {
   'browser:stop': { id: number }
   /** Gives a page on show the keyboard. */
   'browser:focus': { id: number }
-  /** The keys for the panels end: there is nothing for them to act on, or a new key for them is no longer asked for. */
+  /** A new key for the panels is no longer asked for. */
   'panelKeys:leave': void
+  /** Whether there is a panel for the panels' keys to act on: while there is none, they go to whatever has the keyboard. */
+  'panelKeys:usable': boolean
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
   'browser:forget': { url: string }
   /** Forget the browser's whole history: the More menu's Clear browsing history. */
@@ -2826,6 +2828,7 @@ export const SEND_CHANNELS = Object.keys({
   'browser:stop': true,
   'browser:focus': true,
   'panelKeys:leave': true,
+  'panelKeys:usable': true,
   'browser:forget': true,
   'browser:clearHistory': true,
   'browser:layer': true,

@@ -1171,7 +1171,8 @@ screen. What agents read is written for them and is not held to this.
   goes to a floating panel when it is the nearer one that way, or when nothing
   else is. The last tiled panel cannot float.
 
-  **Every panel is reached from the keyboard** by one key, Ctrl+Space unless
+  **Every panel is reached from the keyboard** by one key, Ctrl+Space (on a Mac
+  Ctrl+Shift+Space) unless
   Settings has another (**Panel key**, General), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** menu, as "Split

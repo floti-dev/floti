@@ -1025,8 +1025,8 @@ describe('settings validation', () => {
     },
     {
       key: 'panelKey',
-      good: ['Ctrl+Space', 'F9'],
-      bad: ['', 'Space', 'space+ctrl', 1, null]
+      good: [null, 'Ctrl+Space', 'F9'],
+      bad: ['', 'Space', 'space+ctrl', 1]
     },
     {
       // `settings` is the one destination that may never be hidden, so it is

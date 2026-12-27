@@ -60,6 +60,7 @@ import {
   type RestorableSession,
   type SessionActivityState,
   type PaneRef,
+  panelKeyIn,
   panelKeyLabel,
   type Profile,
   type ProfileDraft,
@@ -397,7 +398,7 @@ import {
 import { useArrangements } from "./useArrangements";
 import { useSessionOwners } from "./sessionOwners";
 import { changePages, openInStrip, pagesPanel, retitled } from "./pluginPanels";
-import { keyboardToPanel as giveKeyboardToPanel } from "./panels/panelKeyboard";
+import { useKeyboardToPanel } from "./panels/panelKeyboard";
 import { PanelKeysHelp } from "./panels/PanelKeysHelp";
 import { usePanelKeys } from "./panels/usePanelKeys";
 import { useSplitPlace } from "./panels/useSplitPlace";
@@ -1750,17 +1751,13 @@ export function App(): JSX.Element {
     setHistoryError(null);
     setHistoryOpen(true);
   }, [setHistoryError]);
-  /** Gives the keyboard to the panel in focus. */
-  const keyboardToPanel = useCallback(
-    () =>
-      giveKeyboardToPanel((id) => {
-        const shown = browserViews.get(id);
-        if (shown === undefined || browserPageBlank(shown)) return false;
-        desktop.send("browser:focus", { id });
-        return true;
-      }),
-    [browserViews],
-  );
+  /** Gives the keyboard to the panel in focus, once what changed with it is drawn. */
+  const keyboardToPanel = useKeyboardToPanel((id) => {
+    const shown = browserViews.get(id);
+    if (shown === undefined || browserPageBlank(shown)) return false;
+    desktop.send("browser:focus", { id });
+    return true;
+  });
   /** History closed: on Escape or a press outside the keyboard goes back where it was, or to the panel in focus when that is gone. */
   const closeHistory = useCallback((giveBack: boolean) => {
     setHistoryOpen(false);
@@ -3015,7 +3012,7 @@ export function App(): JSX.Element {
     keyboardToPanel,
     gap: settings?.paneGap ?? DEFAULT_SETTINGS.paneGap,
   });
-  const panelKey = settings?.panelKey ?? DEFAULT_SETTINGS.panelKey;
+  const panelKey = panelKeyIn(settings?.panelKey ?? null, isMac());
   /** Why the last choice in a panel's menu was not done. */
   const [menuError, setMenuError] = useState<string | null>(null);
   /** What each connected host shares of its sessions' servers. */
@@ -5406,7 +5403,7 @@ export function App(): JSX.Element {
         filesWrap={filesWrap}
         onFilesWrapChange={setFilesWrap}
         panelKey={{
-          value: panelKey,
+          value: settings?.panelKey ?? null,
           onChange: (next) => writeSettings({ panelKey: next }),
           record: () => desktop.invoke("panelKeys:record"),
           onGiveUp: () => desktop.send("panelKeys:leave"),
@@ -6062,7 +6059,10 @@ change(closePage)
           commit((current) => toggleFloat(current, id));
           keyboardToPanel();
         }}
-        onClose={closing.close}
+        onClose={(id) => {
+          closing.close(id);
+          keyboardToPanel();
+        }}
         onResize={(path, sizes) =>
           commit((current) => resizePanels(current, path, sizes))
         }
@@ -6944,10 +6944,12 @@ change(closePage)
                 at,
                 files.host,
               );
+              keyboardToPanel();
             }}
             onDismiss={() => {
               setQuickOpenRoot(null);
               placeNext(null);
+              keyboardToPanel();
             }}
           />
         )}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { focusedPanel, paneId, panelsOf, toggleFloat, zoomPanel, type Arrangement } from '@floti/core/types'
-import { overlayOpen } from '@floti/ui'
+import { overlayOpen, useOverlayOpen } from '@floti/ui'
 import type { PanelCommand } from '../../../../shared/panelKeys'
 import { desktop } from '../bridge'
 import { movedToward, sizedToward, wentToward } from './panelMoves'
@@ -11,7 +12,7 @@ export interface PanelKeysDeps {
   covered: boolean
   commit: (op: (arrangement: Arrangement) => Arrangement) => void
   close: (id: string) => void
-  /** Gives the keyboard to the panel in focus. */
+  /** Gives the keyboard to the panel in focus, once what changed with it is drawn. */
   keyboardToPanel: () => void
   /** The space between panels, in pixels. */
   gap: number
@@ -62,13 +63,20 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
     keyboardToPanel()
   }
 
+  // Told beforehand: while there is nothing to act on, main leaves the key to whatever has the keyboard.
+  const isOverlaid = useOverlayOpen()
+  const isUsable = !deps.covered && !isOverlaid && focusedPanel(deps.onShow) !== null
+  useEffect(() => desktop.send('panelKeys:usable', isUsable), [isUsable])
+
   const hear = useRef<(command: PanelCommand | null, isOn: boolean) => void>(() => undefined)
   useLayoutEffect(() => {
     hear.current = (command, isOn) => {
-      const isUsable = !deps.covered && !overlayOpen() && focusedPanel(deps.onShow) !== null
-      setOn(isOn && isUsable)
-      if (isUsable && command !== null) run(command)
-      else if (isOn && !isUsable) desktop.send('panelKeys:leave')
+      const canAct = isUsable && !overlayOpen()
+      // Drawn, and the keyboard given, before this returns: the next key finds the panel that is marked.
+      flushSync(() => {
+        setOn(isOn && canAct)
+        if (canAct && command !== null) run(command)
+      })
     }
   })
   useEffect(() => desktop.on('panelKeys:state', ({ on: isOn, command }) => hear.current(command, isOn)), [])

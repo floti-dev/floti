@@ -589,7 +589,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
     typeof value === 'boolean' ? null : `expected true or false, got ${describe(value)}`,
 
   panelKey: (value) =>
-    typeof value === 'string' && isPanelKey(value) ? null : `expected a key such as Ctrl+Space, got ${describe(value)}`,
+    value === null || (typeof value === 'string' && isPanelKey(value)) ? null : `expected a key such as Ctrl+Space or null, got ${describe(value)}`,
 
   /**
    * Known destinations and plugins' rail ids (`plugin:<id>`), each once.

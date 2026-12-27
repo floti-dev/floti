@@ -6,6 +6,11 @@
  */
 
 export const DEFAULT_PANEL_KEY = 'Ctrl+Space'
+/** On a Mac, where Ctrl+Space goes to the next input source. */
+export const MAC_PANEL_KEY = 'Ctrl+Shift+Space'
+
+/** The key the setting stands for: null is the standard one of the OS the window runs on. */
+export const panelKeyIn = (setting: string | null, mac: boolean): string => setting ?? (mac ? MAC_PANEL_KEY : DEFAULT_PANEL_KEY)
 
 /** A key press, as Electron and the DOM both can say it. */
 export interface KeyPress {
@@ -19,6 +24,9 @@ export interface KeyPress {
 
 const MODIFIER_CODE = /^(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)?$|^(?:CapsLock|NumLock|ScrollLock|Fn|FnLock)$/
 const FUNCTION_KEY = /^F(?:[1-9]|1\d|2[0-4])$/
+const ARROW = /^Arrow(?:Left|Right|Up|Down)$/
+/** What every terminal needs, and Floti's own way through the panels: copy, end of input, suspend, paste and Tab. */
+const NEEDED = /^(?:Ctrl|Meta)\+(?:Shift\+)?(?:Key[CDVZ]|Tab)$/
 const CHORD = /^(Ctrl\+)?(Alt\+)?(Shift\+)?(Meta\+)?([A-Z][A-Za-z0-9]{0,30})$/
 
 /** Whether the press is of a modifier or a lock alone. */
@@ -26,14 +34,14 @@ export const isModifierPress = ({ code }: Pick<KeyPress, 'code'>): boolean => MO
 
 /**
  * Whether `value` is a key that can be taken for the panels: one with Ctrl,
- * Alt or Meta held, or a function key. Escape leaves the panels' keys, so it
- * is never the one that starts them.
+ * Alt or Meta held, or a function key, and none that terminals need. Escape
+ * leaves the panels' keys and an arrow is one of them, so neither starts them.
  */
 export function isPanelKey(value: string): boolean {
   const match = CHORD.exec(value)
   if (match === null) return false
   const [, control, alt, , meta, code] = match
-  if (code === undefined || code === 'Escape' || isModifierPress({ code })) return false
+  if (code === undefined || code === 'Escape' || ARROW.test(code) || NEEDED.test(value) || isModifierPress({ code })) return false
   return control !== undefined || alt !== undefined || meta !== undefined || FUNCTION_KEY.test(code)
 }
 
