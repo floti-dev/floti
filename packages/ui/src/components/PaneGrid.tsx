@@ -75,7 +75,7 @@ interface Lift {
 
 /** How far the pointer goes before a press on a header moves it, so that a click and a double click stay that. */
 const SLOP_PX = 3
-/** How far a floating pane's shadow and the edges it is sized by reach outside it. */
+/** How far outside a floating pane its edges can be taken hold of, so no web page may be there. */
 const FLOAT_REACH_PX = 8
 
 const HANDLES: readonly { edges: readonly PaneEdge[]; className: string }[] = [

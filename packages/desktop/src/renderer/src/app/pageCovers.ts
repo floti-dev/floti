@@ -19,6 +19,8 @@ import { floatsOver, overlayOpen, subscribeFloating, subscribeOverlay, type Box 
 
 /** The longest a view stays up over something newly drawn, waiting for its still. */
 const STILL_WAIT_MS = 250
+/** How long a page's size rests before a covered one has its still taken anew: longer than a view takes to go down. */
+const STILL_AGAIN_MS = 300
 /** How long a still stays under a view that has just come back, so nothing flashes between them. */
 const STILL_LINGER_MS = 200
 
@@ -59,6 +61,8 @@ interface Page {
    * after the cover has gone, or after a newer one, knows it is stale.
    */
   turn: number
+  /** Counts its sizes, so a still is taken anew only for the last of them. */
+  size: number
 }
 
 /** A picture decoded before it is drawn, so the frame it is first painted in already has it. */
@@ -140,6 +144,14 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     void paint(id, page, ++page.turn)
   }
 
+  /** A covered page that got another size: its still is of the old one, stretched, until it is taken again. */
+  const retake = (id: number, page: Page): void => {
+    const size = ++page.size
+    later(() => {
+      if (page.size === size && page.view === 'down' && page.showing) void paint(id, page, ++page.turn)
+    }, STILL_AGAIN_MS)
+  }
+
   const settle = (id: number, page: Page): void => {
     if (covered(id, page)) {
       if (page.view !== 'up') return
@@ -162,9 +174,11 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
   const place = (id: number, rect: Box, showing: boolean): void => {
     let page = pages.get(id)
     const appears = showing && page?.showing !== true
-    if (page === undefined) pages.set(id, (page = { rect, showing, view: 'up', turn: 0 }))
+    const isResized = page !== undefined && (page.rect.width !== rect.width || page.rect.height !== rect.height)
+    if (page === undefined) pages.set(id, (page = { rect, showing, view: 'up', turn: 0, size: 0 }))
     page.rect = rect
     page.showing = showing
+    if (isResized) retake(id, page)
     if (appears && covered(id, page)) {
       appearUnder(id, page)
       return
