@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
 use floti_host::fake_agent;
+use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::testkit::{FakeAgent, RunningHost, TestClient, TestDirs};
 use floti_protocol::channels::host::HostStopReason;
@@ -24,11 +25,11 @@ const PANELS: u64 = 31;
 const GROUPS: u64 = 32;
 const TERMINALS: u64 = 33;
 
-fn config(dirs: &TestDirs, agent: &FakeAgent) -> HostConfig {
+fn config(dirs: &TestDirs, endpoint: &Endpoint, agent: &FakeAgent) -> HostConfig {
     HostConfig {
         run: HostRun::default(),
         folders: dirs.folders(),
-        endpoint: dirs.endpoint(),
+        endpoint: endpoint.clone(),
         backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
         inherited_env: std::env::vars_os().collect(),
     }
@@ -41,8 +42,8 @@ fn of<'a>(list: &'a KeptPanels, owner: &PanelOwner) -> Option<&'a [KeptPanel]> {
 }
 
 /// A client that follows both lists, once `owner` is in the panels'.
-async fn follower(dirs: &TestDirs, owner: &PanelOwner) -> TestClient {
-    let mut client = TestClient::connect(&dirs.endpoint(), &["terminal"]).await;
+async fn follower(endpoint: &Endpoint, owner: &PanelOwner) -> TestClient {
+    let mut client = TestClient::connect(endpoint, &["terminal"]).await;
     client
         .state_on(PANELS, "panels:list", "the session", |list: &KeptPanels| {
             of(list, owner).is_some()
@@ -89,8 +90,9 @@ async fn two_clients_see_each_others_panels_and_groups_and_a_restored_session_ha
     let dirs = TestDirs::new();
     let agent = fake_agent!(&dirs);
     let folder = dirs.folder("a project");
-    let host = RunningHost::start(config(&dirs, &agent));
-    let mut starter = TestClient::connect(&dirs.endpoint(), &["terminal"]).await;
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(config(&dirs, &endpoint, &agent));
+    let mut starter = TestClient::connect(&endpoint, &["terminal"]).await;
     let session = starter
         .request::<SessionStart>(&StartSessionRequest {
             cwd: text(&folder),
@@ -104,8 +106,8 @@ async fn two_clients_see_each_others_panels_and_groups_and_a_restored_session_ha
     let lead = PanelOwner::Session {
         session: thread.clone(),
     };
-    let mut one = follower(&dirs, &lead).await;
-    let mut two = follower(&dirs, &lead).await;
+    let mut one = follower(&endpoint, &lead).await;
+    let mut two = follower(&endpoint, &lead).await;
 
     // What either does, both hear.
     let notes = PanelShows::File {
@@ -186,8 +188,8 @@ async fn two_clients_see_each_others_panels_and_groups_and_a_restored_session_ha
     // The next host brings the session back in a row of its own.
     drop((starter, one, two));
     host.stop(HostStopReason::Update).await;
-    let host = RunningHost::start(config(&dirs, &agent));
-    let mut client = TestClient::connect(&dirs.endpoint(), &["terminal"]).await;
+    let host = RunningHost::start(config(&dirs, &endpoint, &agent));
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
     let restored = client
         .request::<SessionRestore>(&RestoreSessionsRequest {
             sessions: vec![SessionToRestore {

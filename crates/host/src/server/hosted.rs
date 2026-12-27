@@ -273,6 +273,7 @@ impl Hosted {
             None => TakenBack::default(),
         };
         let lost = records::reconcile_running(&ledger.store(), &held)?;
+        records::give_threads(&ledger.store())?;
         children.commands_lost(&ledger.store(), &lost);
         // A refusal or an error is kept for a parent that still runs, not for
         // one that ended while no host was there to say so.

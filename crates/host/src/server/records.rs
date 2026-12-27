@@ -569,6 +569,42 @@ pub(crate) fn reconcile_running(store: &Store, held: &[SessionId]) -> Result<Vec
     Ok(lost)
 }
 
+/// Gives a lasting id to each session's row that has none: one an older host
+/// wrote, run on this data after a newer one had. It is that of the work it
+/// went on with, unless a session that runs has it, as for a row written now
+/// ([`crate::session::SessionLedger::started`]). A command has none.
+pub(crate) fn give_threads(store: &Store) -> Result<()> {
+    let give = || -> rusqlite::Result<()> {
+        let tx = store.connection().unchecked_transaction()?;
+        let without: Vec<i64> = tx
+            .prepare(
+                "SELECT id FROM sessions WHERE thread IS NULL \
+                 AND trim(coalesce(command, '')) = '' ORDER BY id",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in without {
+            tx.execute(
+                "UPDATE sessions AS mine SET thread = coalesce( \
+                 (SELECT earlier.thread FROM sessions AS earlier \
+                  WHERE earlier.thread IS NOT NULL \
+                  AND (earlier.claude_session_id \
+                    IN (mine.claude_session_id, mine.last_claude_session_id) \
+                   OR earlier.last_claude_session_id \
+                    IN (mine.claude_session_id, mine.last_claude_session_id)) \
+                  AND (mine.status <> 'running' OR NOT EXISTS (SELECT 1 FROM sessions AS live \
+                   WHERE live.thread = earlier.thread AND live.status = 'running')) \
+                  ORDER BY coalesce(earlier.last_claude_session_id, earlier.claude_session_id) \
+                    = mine.claude_session_id DESC, earlier.id DESC LIMIT 1), \
+                 lower(hex(randomblob(8)))) WHERE id = ?1",
+                [id],
+            )?;
+        }
+        tx.commit()
+    };
+    give().map_err(|err| Error::io("give the sessions their lasting ids", io::Error::other(err)))
+}
+
 /// Records session `id` as `lost`, when it is still running.
 pub(crate) fn record_lost(store: &Store, id: SessionId) -> Result<Option<LostRow>> {
     store
