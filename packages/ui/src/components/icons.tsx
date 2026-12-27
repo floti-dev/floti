@@ -691,6 +691,15 @@ export function ConsoleIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** A session's chat, the other view of its terminal. */
+export function ChatIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M4.6 2.75h6.8A2.2 2.2 0 0 1 13.6 4.95v4.1a2.2 2.2 0 0 1-2.2 2.2H7.6L4.8 13.5v-2.25h-.2a2.2 2.2 0 0 1-2.2-2.2v-4.1a2.2 2.2 0 0 1 2.2-2.2z" />
+    </Icon>
+  )
+}
+
 /** `</>`, for the per-view DevTools - the first one in Floti. */
 export function DevToolsIcon(props: IconProps): JSX.Element {
   return (
@@ -729,6 +738,35 @@ export function ShareIcon(props: IconProps): JSX.Element {
       <path d="M3.25 8.5v4a1 1 0 0 0 1 1h7.5a1 1 0 0 0 1-1v-4" />
       <path d="M8 2.5v7.25" />
       <path d="M5.5 5 8 2.5 10.5 5" />
+    </Icon>
+  )
+}
+
+/** What starts a command: the slash a person types. */
+export function SlashIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M10 3 6 13" />
+    </Icon>
+  )
+}
+
+/** A picture in its frame. */
+export function PictureIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="2" y="2.75" width="12" height="10.5" rx="1.75" />
+      <circle cx="5.5" cy="6.25" r="1" />
+      <path d="m2.5 11.75 3-2.75 2 1.75 3-3.25 3 3" />
+    </Icon>
+  )
+}
+
+/** A square, as every player draws it: stop what is under way. */
+export function StopIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
     </Icon>
   )
 }

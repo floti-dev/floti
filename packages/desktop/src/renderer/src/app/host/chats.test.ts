@@ -1,7 +1,7 @@
-import type { ChannelListener } from '@floti/core/chat'
+import { RequestFailed, type ChannelListener } from '@floti/core/chat'
 import { expect, it, vi } from 'vitest'
 import { FakeConnection, fakeReach, reconnectingReach } from '../../../../../test/fake-connection'
-import { HostConnectionEnded } from '../../../../shared/host/client'
+import { HostConnectionEnded, HostRequestError } from '../../../../shared/host/client'
 import { createChatsAdapter } from './chats'
 
 const QUEUED = { id: 1, text: 'go on', at: 1, state: 'queued', waitsFor: 'working' } as const
@@ -56,4 +56,19 @@ it('says once that a host does not serve it, and asks it no more', async () => {
   const next = new FakeConnection()
   await reach.reconnect(next)
   expect(next.subscriptions.has('session:messages')).toBe(false)
+})
+
+it('tells a chat whether its host is there, and what a refusal is from what was not sent', async () => {
+  const connection = new FakeConnection().answer('session:interrupt', () => {
+    throw new HostRequestError('session:interrupt', 'failed', 'It has no key for that.')
+  })
+  const reach = reconnectingReach(connection)
+  const chats = createChatsAdapter(reach)
+  const failure = () => chats.ask('session:interrupt', { hostSessionId: 7 }).catch((error: unknown) => error)
+  expect(chats.state.get()).toEqual({ state: 'connecting' })
+  expect(await failure()).toMatchObject({ name: 'RequestFailed', kind: 'offline' })
+
+  await reach.connection()
+  expect(chats.state.get()).toEqual({ state: 'online', welcome: connection.welcome })
+  expect(await failure()).toEqual(new RequestFailed('refused', 'failed', 'It has no key for that.'))
 })

@@ -1,0 +1,94 @@
+import { useEffect, useState, type JSX } from 'react'
+import { lasting, troubleOf, type Outgoing } from '@floti/core/chat'
+import { cn } from '../../lib/cn'
+import { Button } from '../Button'
+import { CheckIcon } from '../icons'
+import { StateMark } from '../StateMark'
+import { useChatWorld } from './context'
+import { Attached } from './Pictures'
+import { Bubble } from './Row'
+import type { ChatStatus } from './types'
+
+/** The messages on their way to the session, after what was said in it. */
+export function Going({ items, live }: { items: readonly Outgoing[]; live: boolean }): JSX.Element[] {
+  return items.map((item) => (
+    <div key={item.key} data-going={item.standing} className="flex flex-col items-end gap-1.5 pt-[18px]">
+      {item.text !== '' && (
+        <Bubble>
+          <span className="line-clamp-8">{item.text}</span>
+        </Bubble>
+      )}
+      {item.pictures.length > 0 ? (
+        <div className="flex max-w-full gap-2 overflow-x-auto">
+          {item.pictures.map((picture, index) => (
+            <Attached key={picture.key} picture={picture} index={index} of={item.pictures.length} />
+          ))}
+        </div>
+      ) : (
+        // Sent from elsewhere, and not here to be shown until the chat has it.
+        item.pictureCount > 0 && <p className="text-meta text-fg-muted">{item.pictureCount === 1 ? '1 picture' : `${String(item.pictureCount)} pictures`}</p>
+      )}
+      <Stands item={item} live={live} />
+    </div>
+  ))
+}
+
+function Stands({ item, live }: { item: Outgoing; live: boolean }): JSX.Element {
+  const { actions } = useChatWorld()
+  const { key, standing, behindTyping, cancelling } = item
+  if (standing === 'uploading' || standing === 'sending' || standing === 'queued' || standing === 'sent') {
+    const queued = behindTyping ? 'Queued behind typing in the terminal' : 'Queued'
+    return (
+      <div className="flex min-h-6 items-center gap-1.5 text-meta text-fg-subtle">
+        {standing === 'sent' && <CheckIcon width={12} height={12} />}
+        <span role="status">{standing === 'sent' ? 'Sent' : standing === 'queued' ? queued : 'Sending'}</span>
+        {(standing === 'uploading' || (standing === 'queued' && live && !cancelling)) && (
+          <Button kind="quiet" size="xs" onClick={() => actions.onCancel(key)}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    )
+  }
+  const { says, unsure } = troubleOf(item)
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      <span role="alert" className={cn('text-meta', unsure ? 'text-warn' : 'text-danger')}>
+        {says}
+      </span>
+      <Button kind="quiet" size="xs" onClick={() => actions.onDismiss(key)}>
+        Remove
+      </Button>
+      {item.again && (
+        <Button size="xs" disabled={!live} onClick={() => actions.onSendAgain(key)}>
+          Send again
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** What the session is doing, under what was said. */
+export function StatusLine({ status }: { status: ChatStatus }): JSX.Element {
+  if (status.state === 'working') return <Working since={status.since} />
+  return (
+    <p role="status" className="flex items-center gap-2 pt-[18px] text-secondary text-danger">
+      <StateMark state="error" />
+      <span className="min-w-0 break-words">{['Stopped on an error', status.says].filter(Boolean).join(' · ')}</span>
+    </p>
+  )
+}
+
+function Working({ since }: { since: number | null }): JSX.Element {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <p className="flex items-center gap-2 pt-[18px] text-secondary text-fg-muted tabular-nums">
+      <StateMark state="busy" className="animate-spin motion-reduce:animate-none" />
+      {since === null ? 'Working' : `Working · ${lasting(now - since)}`}
+    </p>
+  )
+}

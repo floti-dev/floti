@@ -18,10 +18,19 @@ export interface SessionCapsulesProps {
   /** The window's clock, which moves every half minute. */
   now: number
   onOpen: (child: number) => void
+  /** What they stand over: the terminal's foot, across the panel, or the chat's message box, in its column. */
+  over?: 'terminal' | 'message'
 }
 
-/** The child sessions and commands of the session whose terminal they stand under. */
-export function SessionCapsules({ host, family, nowOf, isOpen, main, now, onOpen }: SessionCapsulesProps): JSX.Element {
+/** Whether one of these waits on a question that can be answered in its capsule, and so has a main button. */
+export const asksHere = (family: FamilyRow<SessionRecord>, nowOf: SessionCapsulesProps['nowOf']): boolean =>
+  family.children.some(({ session }) => {
+    const { state, prompt } = nowOf(session)
+    return state === 'waiting' && prompt !== undefined && prompt.answers.length > 0
+  })
+
+/** The child sessions and commands of the session they stand in. */
+export function SessionCapsules({ host, family, nowOf, isOpen, main, now, onOpen, over = 'terminal' }: SessionCapsulesProps): JSX.Element {
   const children = family.children.map((row) => row.session)
   // The window's own clock is too coarse for a command, which counts its seconds.
   const clock = useSecondsClock(now, children.some((child) => child.status === 'running' && isCommandChild(child)))
@@ -43,20 +52,23 @@ export function SessionCapsules({ host, family, nowOf, isOpen, main, now, onOpen
     },
     stateOf
   )
+  const drawn = (
+    <Capsules
+      capsules={capsules}
+      main={main}
+      onOpen={onOpen}
+      onAnswer={(id, answer) => {
+        const child = children.find((each) => each.id === id)
+        const prompt = child && promptOf(child)
+        if (prompt !== undefined) answers.give(id, prompt, answer)
+      }}
+    />
+  )
+  // The chat's box says how high the panel is (`SessionPanel`): the foot these stand in is as high as what is in it.
+  if (over === 'message') return <div className="flex max-h-[40cqh] flex-col">{drawn}</div>
   return (
     <div className="flex max-h-[45%] shrink-0 flex-col border-t border-border bg-surface px-[22px] pb-3.5">
-      <div className="flex min-h-0 w-full max-w-[760px] flex-col">
-        <Capsules
-          capsules={capsules}
-          main={main}
-          onOpen={onOpen}
-          onAnswer={(id, answer) => {
-            const child = children.find((each) => each.id === id)
-            const prompt = child && promptOf(child)
-            if (prompt !== undefined) answers.give(id, prompt, answer)
-          }}
-        />
-      </div>
+      <div className="flex min-h-0 w-full max-w-[760px] flex-col">{drawn}</div>
     </div>
   )
 }

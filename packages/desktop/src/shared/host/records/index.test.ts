@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '@floti/core'
 import type * as P from '../protocol'
 import { historyPageFromHost, historySessionFromHost } from './history'
 import {
+  activityFromHost,
   agentSetupsFromHost,
   backendPathsWith,
   endedFromHost,
@@ -606,4 +607,12 @@ describe('a window settings patch, split between the host and Floti', () => {
     expect(split.own).toEqual({ paneLayout })
     expect(split.host).toEqual({})
   })
+})
+
+it('carries the request a session waits on, for its chat to answer', () => {
+  const waiting = { id: 9, activity: 'waiting', waitingFor: 'permission prompt', message: null, conversationId: null } as unknown as P.SessionActivityState
+  const prompt = { id: 'p1', tool: 'Bash', action: 'run', text: 'ls', answers: ['deny'] } as P.SessionPrompt
+  const [asking, plain] = activityFromHost([{ ...waiting, prompt }, waiting])
+  expect(asking?.prompt).toEqual(prompt)
+  expect(plain).not.toHaveProperty('prompt')
 })

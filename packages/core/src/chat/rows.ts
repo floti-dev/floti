@@ -121,8 +121,11 @@ function isAct(row: Row): boolean {
   return row.kind === 'text' ? row.block.kind === 'thinking' : row.kind !== 'todos' && row.kind !== 'artifact'
 }
 
+/** How far a row stands from the one before it. */
+export type Gap = 'none' | 'toAct' | 'fromAct' | 'apart'
+
 /** The room over a row: what was done stands together, and close to what was said before it. */
-export function gapOver(before: Row | undefined, row: Row): 'none' | 'toAct' | 'fromAct' | 'apart' {
+export function gapOver(before: Row | undefined, row: Row): Gap {
   if (before === undefined) return 'none'
   if (isAct(row)) return isAct(before) ? 'none' : 'toAct'
   return isAct(before) ? 'fromAct' : 'apart'
@@ -132,6 +135,21 @@ export function gapOver(before: Row | undefined, row: Row): 'none' | 'toAct' | '
 export function isNamed(before: Row | undefined, row: Row): boolean {
   const answers = (each: Row | undefined) => each?.kind === 'text' && each.block.kind === 'assistant'
   return answers(row) && !answers(before)
+}
+
+/** The rows with the agent's name over them where a turn has it once: the first answer after each thing the user says. */
+export function namedOnce(rows: readonly Row[]): ReadonlySet<string> {
+  const named = new Set<string>()
+  let answered = false
+  for (const row of rows) {
+    if (row.kind !== 'text') continue
+    if (row.block.kind === 'user') answered = false
+    else if (row.block.kind === 'assistant' && !answered) {
+      answered = true
+      named.add(row.key)
+    }
+  }
+  return named
 }
 
 export const answerKey = (promptId: string) => `answer ${promptId}`

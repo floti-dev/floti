@@ -2,13 +2,12 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type JSX } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, settingEntry } from '@floti/core/types'
+import { DEFAULT_SETTINGS, settingEntry, type AgentSetup } from '@floti/core/types'
 import { SettingsPane, type SettingsPaneProps } from './SettingsPane'
 
 /**
  * The settings pane's Agents section (the host's agents and the limits on a
- * family), the Tools section's four choices, and the tick in Sessions that
- * shows children in their parent's tab. The other sections are tested in
+ * family), the Tools section's four choices, and what Sessions starts with. The other sections are tested in
  * their own files.
  */
 
@@ -268,6 +267,86 @@ describe('SettingsPane - Tools', () => {
     await userEvent.click(within(tools()).getByRole('checkbox', { name: 'Let sessions drive the browser' }))
     expect(props.onSessionMcpChange).toHaveBeenCalledWith(false)
     expect(props.onBrowserMcpChange).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('SettingsPane - Sessions: Default program', () => {
+  const setup = (id: string, name: string, installed: boolean): AgentSetup => ({
+    id,
+    name,
+    installed,
+    path: installed ? `C:\\bin\\${id}.exe` : null,
+    source: installed ? 'discovered' : null,
+    version: installed ? '1.0.0' : null,
+    semver: installed ? '1.0.0' : null,
+    tested: installed,
+    testedRange: { min: '', max: '' },
+    configDir: null,
+    configDirExists: false,
+    auth: 'unknown',
+    authSignal: '',
+    error: null
+  })
+
+  it('lists the agent CLIs installed on the host, set to Claude Code out of the box, and keeps a change', async () => {
+    const props = renderPane({
+      section: 'sessions',
+      agents: [setup('claude-code', 'Claude Code', true), setup('codex', 'Codex', true), setup('gemini', 'Gemini', false)]
+    })
+    const picker = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', {
+      name: 'Default program'
+    }) as HTMLSelectElement
+    expect(picker.value).toBe('claude-code')
+    expect(Array.from(picker.options).map((option) => option.textContent)).toEqual(['Claude Code', 'Codex'])
+    await userEvent.selectOptions(picker, 'Codex')
+    expect(props.onDefaultBackendChange).toHaveBeenCalledWith('codex')
+  })
+
+  it('chooses the view new sessions open in', async () => {
+    const onNewSessionViewChange = vi.fn()
+    renderPane({ section: 'sessions', newSessionView: 'terminal', onNewSessionViewChange })
+    const views = screen.getByRole('radiogroup', { name: 'New sessions open in' })
+    expect(within(views).getByRole('radio', { checked: true }).textContent).toBe('Terminal')
+    await userEvent.click(within(views).getByRole('radio', { name: 'Chat' }))
+    expect(onNewSessionViewChange).toHaveBeenCalledWith('chat')
+  })
+
+  it('chooses what a phone is told of a session, and keeps a change', async () => {
+    const props = renderPane({ section: 'sessions' })
+    const picker = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', {
+      name: 'Phone notifications'
+    }) as HTMLSelectElement
+    expect(picker.value).toBe('every')
+    expect(Array.from(picker.options).map((option) => option.textContent)).toEqual([
+      'Every response',
+      'Only when it needs me',
+      'Off'
+    ])
+    await userEvent.selectOptions(picker, 'Only when it needs me')
+    expect(props.onNotifyDefaultChange).toHaveBeenCalledWith('needsMe')
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Notify my phone while I use a computer' })
+    )
+    expect(props.onNotifyFromComputerChange).toHaveBeenCalledWith(true)
+  })
+
+  it('says so when the one chosen is not installed on the host, and names it alone before the agents are read', () => {
+    renderPane({
+      section: 'sessions',
+      defaultBackend: 'codex',
+      agents: [setup('claude-code', 'Claude Code', true), setup('codex', 'Codex', false)]
+    })
+    const options = (name: string): string[] =>
+      Array.from(
+        (within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', { name }) as HTMLSelectElement)
+          .options
+      ).map((option) => option.textContent ?? '')
+    expect(options('Default program')).toEqual(['Claude Code', 'Codex (not installed)'])
+    cleanup()
+
+    renderPane({ section: 'sessions', defaultBackend: 'codex', agents: null })
+    // Unread, the host has not named Codex: Floti's own name for it stands in.
+    expect(options('Default program')).toEqual(['Codex'])
   })
 })
 
