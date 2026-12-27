@@ -1,0 +1,282 @@
+import { describe, expect, it } from 'vitest'
+import { paneId, paneRects, sessionRef, type PaneRect, type SessionRef } from '../panes'
+import {
+  arrangementOf,
+  closePanel,
+  dockPanel,
+  drawnPanels,
+  dropGone,
+  EMPTY_ARRANGEMENT,
+  floatPanel,
+  focusedPanel,
+  focusPanel,
+  keepPanel,
+  marksOf,
+  openPanel,
+  panelsOf,
+  placePanel,
+  refreshPanels,
+  renameOwner,
+  renumbered,
+  replaceSessions,
+  resizePanels,
+  sessionInFocus,
+  settleListed,
+  withOwnPanel,
+  zoomPanel,
+  type Arrangement,
+  type ListedPanel,
+  type PanelRef
+} from '.'
+
+const CHAT = sessionRef(1)
+const CHILD = sessionRef(2)
+const OTHER = sessionRef(3)
+const file = (name: string): PanelRef => ({ kind: 'file', root: 'C:\\my work', path: `C:\\my work\\${name}` })
+const A = file('a.ts')
+const B = file('b.ts')
+const C = file('c.ts')
+const TERMINAL: PanelRef = { kind: 'terminal', id: 5, path: 'C:\\my work', pterm: 9, startedAtMs: 100 }
+const quiet = (maker: SessionRef = CHAT) => ({ maker, focus: false })
+
+const ids = (arrangement: Arrangement): string[] => panelsOf(arrangement).map(paneId)
+const focus = (arrangement: Arrangement): string | null => {
+  const ref = focusedPanel(arrangement)
+  return ref === null ? null : paneId(ref)
+}
+/** Where a tiled panel stands, in hundredths: x, y, width, height. */
+const at = (arrangement: Arrangement, ref: PanelRef): number[] | null => {
+  const group = arrangement.tiled.groups.find((each) => each.activeId === paneId(ref))
+  if (group === undefined) return null
+  const { x, y, width, height } = paneRects(arrangement.tiled).get(group.id) as PaneRect
+  return [x, y, width, height].map((part) => Math.round(part * 100))
+}
+
+describe('opening a panel', () => {
+  it('opens beside its maker, and the next one takes its place until it is kept', () => {
+    const one = openPanel(arrangementOf(CHAT), A, quiet())
+    expect(at(one, CHAT)).toEqual([0, 0, 50, 100])
+    expect(at(one, A)).toEqual([50, 0, 50, 100])
+    expect(focus(one)).toBe(paneId(CHAT))
+
+    const two = openPanel(one, B, quiet())
+    expect(ids(two)).toEqual([CHAT, B].map(paneId))
+    expect(at(two, B)).toEqual([50, 0, 50, 100])
+
+    const three = openPanel(keepPanel(two, paneId(B)), C, quiet())
+    expect(at(three, B)).toEqual([50, 0, 50, 50])
+    expect(at(three, C)).toEqual([50, 50, 50, 50])
+  })
+
+  it('opens to keep, and keeps the one in the spot when it is opened so', () => {
+    const kept = openPanel(arrangementOf(CHAT), A, { maker: CHAT, keep: true })
+    expect(ids(openPanel(kept, B, { maker: CHAT }))).toEqual([CHAT, A, B].map(paneId))
+    const spot = openPanel(arrangementOf(CHAT), A, { maker: CHAT })
+    expect(marksOf(openPanel(spot, A, { maker: CHAT, keep: true }), paneId(A)).spot).toBe(false)
+  })
+
+  it("gives each maker its own spot, and opens a child's below the child", () => {
+    const child = openPanel(arrangementOf(CHAT), CHILD, quiet())
+    const both = openPanel(openPanel(child, A, quiet(CHILD)), B, quiet(CHAT))
+    expect(at(both, CHAT)).toEqual([0, 0, 50, 100])
+    expect(ids(both)).toEqual([CHAT, CHILD, B, A].map(paneId))
+    expect(at(both, A)).toEqual([50, 50, 50, 50])
+  })
+
+  it('never puts a session or terminal in the spot, and shares a stack evenly', () => {
+    const three = [CHILD, OTHER, TERMINAL].reduce((all, ref) => openPanel(all, ref, quiet()), arrangementOf(CHAT))
+    expect(at(three, CHILD)).toEqual([50, 0, 50, 33])
+    expect(at(three, OTHER)).toEqual([50, 33, 50, 33])
+    expect(at(three, TERMINAL)).toEqual([50, 67, 50, 33])
+  })
+
+  it('focuses what is on show already, a terminal by its host and start', () => {
+    const open = openPanel(openPanel(arrangementOf(CHAT), TERMINAL, quiet()), A, quiet())
+    const again = openPanel(open, { ...TERMINAL, id: 77 } as PanelRef, { maker: CHAT })
+    expect(ids(again)).toEqual(ids(open))
+    expect(focus(again)).toBe(paneId(TERMINAL))
+    expect(openPanel(open, A, quiet())).toBe(open)
+  })
+
+  it('does not take the panel a person is in from under them', () => {
+    const reading = openPanel(arrangementOf(CHAT), A, { maker: CHAT })
+    const more = openPanel(reading, B, quiet())
+    expect(ids(more)).toEqual([CHAT, A, B].map(paneId))
+    expect(focus(more)).toBe(paneId(A))
+    expect(ids(openPanel(reading, B, { maker: CHAT }))).toEqual([CHAT, B].map(paneId))
+  })
+
+  it('opens the first panel of an empty arrangement', () => {
+    expect(ids(openPanel(EMPTY_ARRANGEMENT, A))).toEqual([paneId(A)])
+  })
+})
+
+describe('by hand', () => {
+  it('never moves or shrinks what a person placed', () => {
+    const open = openPanel(arrangementOf(CHAT), A, quiet())
+    const placed = placePanel(open, OTHER, paneId(A), 'bottom')
+    const moved = placePanel(placed, A, null, 'top')
+    const where = [at(moved, A), at(moved, OTHER)]
+    const more = [B, CHILD, TERMINAL].reduce((all, ref) => openPanel(all, ref, quiet()), moved)
+    expect([at(more, A), at(more, OTHER)]).toEqual(where)
+    expect(ids(more)).toHaveLength(6)
+  })
+
+  it('takes a moved panel out of the spot, and keeps its maker', () => {
+    const moved = placePanel(openPanel(arrangementOf(CHAT), A, quiet()), A, paneId(CHAT), 'left')
+    expect(at(moved, A)).toEqual([0, 0, 50, 100])
+    expect(marksOf(moved, paneId(A))).toEqual({ maker: CHAT, spot: false, placed: true, listed: false })
+  })
+
+  it('leaves a panel dropped on itself, or on nothing here', () => {
+    const open = openPanel(arrangementOf(CHAT), A, quiet())
+    expect(placePanel(open, A, paneId(A), 'left')).toBe(open)
+    expect(placePanel(open, B, paneId(C), 'left')).toBe(open)
+    expect(ids(placePanel(EMPTY_ARRANGEMENT, B, null, 'left'))).toEqual([paneId(B)])
+  })
+
+  it('resizes a split', () => {
+    const open = openPanel(arrangementOf(CHAT), A, quiet())
+    expect(at(resizePanels(open, [], [0.7, 0.3]), A)).toEqual([70, 0, 30, 100])
+  })
+
+  it('closes a panel into the room beside it, and shows a session closed out of its own again', () => {
+    const open = openPanel(arrangementOf(CHAT), A, quiet())
+    const closed = closePanel(open, paneId(CHAT))
+    expect(at(closed, A)).toEqual([0, 0, 100, 100])
+    expect(Object.keys(closed.marks)).toEqual([paneId(A)])
+    const back = withOwnPanel(closed, CHAT)
+    expect(at(back, CHAT)).toEqual([0, 0, 50, 100])
+    expect(focus(back)).toBe(paneId(CHAT))
+    expect(withOwnPanel(open, CHAT)).toBe(open)
+    expect(ids(closePanel(closed, paneId(A)))).toEqual([])
+  })
+})
+
+describe('zoom', () => {
+  const open = zoomPanel(openPanel(arrangementOf(CHAT), A, quiet()), paneId(CHAT))
+
+  it('draws one panel, and puts the others back', () => {
+    expect(drawnPanels(open)).toEqual([CHAT])
+    expect(drawnPanels(zoomPanel(open, paneId(CHAT)))).toEqual([CHAT, A])
+  })
+
+  it('outlasts what an agent opens, and ends when another is focused or it closes', () => {
+    expect(openPanel(open, TERMINAL, quiet()).zoomed).toBe(paneId(CHAT))
+    expect(focusPanel(open, paneId(A)).zoomed).toBeNull()
+    expect(closePanel(open, paneId(CHAT)).zoomed).toBeNull()
+  })
+})
+
+describe('floating', () => {
+  const open = openPanel(arrangementOf(CHAT), A, quiet())
+  const floats = floatPanel(open, paneId(A))
+
+  it('lifts a panel out of the split and sets it back where it stood', () => {
+    expect(at(floats, CHAT)).toEqual([0, 0, 100, 100])
+    expect(focus(floats)).toBe(paneId(A))
+    const docked = dockPanel(floats, paneId(A))
+    expect(at(docked, A)).toEqual([50, 0, 50, 100])
+    expect(docked.floating).toEqual([])
+  })
+
+  it('moves inside the arrangement only', () => {
+    const moved = floatPanel(floats, paneId(A), { x: 0.9, y: -1, width: 0.5, height: 3 })
+    expect(moved.floating[0]!.at).toEqual({ x: 0.5, y: 0, width: 0.5, height: 1 })
+  })
+
+  it('leaves the last tiled panel, and never floats over nothing', () => {
+    expect(floatPanel(floats, paneId(CHAT))).toBe(floats)
+    const alone = closePanel(floats, paneId(CHAT))
+    expect(alone.floating).toEqual([])
+    expect(at(alone, A)).toEqual([0, 0, 100, 100])
+  })
+
+  it('raises the one in focus', () => {
+    const two = floatPanel(openPanel(floats, B, { maker: CHAT }), paneId(B))
+    expect(focusPanel(two, paneId(A)).floating.map((panel) => paneId(panel.ref))).toEqual([B, A].map(paneId))
+    expect(focus(focusPanel(two, paneId(CHAT)))).toBe(paneId(CHAT))
+  })
+})
+
+describe('as things change', () => {
+  it('puts a session that was taken up again where the ended one stood, once, and renames makers', () => {
+    const open = zoomPanel(openPanel(openPanel(arrangementOf(CHAT), A, quiet()), sessionRef(8), quiet()), paneId(CHAT))
+    const next = replaceSessions(open, new Map([[1, 8]]))
+    expect(ids(next)).toEqual([sessionRef(8), A].map(paneId))
+    expect(at(next, sessionRef(8))).toEqual([0, 0, 50, 100])
+    expect(next.zoomed).toBe(paneId(sessionRef(8)))
+    expect(marksOf(next, paneId(A)).maker).toEqual(sessionRef(8))
+    expect(replaceSessions(open, new Map([[1, 8]]), 'h-build')).toBe(open)
+  })
+
+  it('drops what is gone, and takes a change that keeps the panel the same', () => {
+    const open = openPanel(arrangementOf(CHAT), TERMINAL, quiet())
+    expect(ids(dropGone(open, (ref) => ref.kind !== 'terminal'))).toEqual([paneId(CHAT)])
+    const changed = refreshPanels(open, (ref) => (ref.kind === 'terminal' ? { ...ref, pterm: 10 } : ref))
+    expect(panelsOf(changed)[1]).toMatchObject({ pterm: 10 })
+    expect(refreshPanels(open, (ref) => (ref.kind === 'terminal' ? { ...ref, id: 6 } : ref))).toBe(open)
+  })
+
+  it("finds the session a person's next panel is for", () => {
+    const open = openPanel(openPanel(arrangementOf(CHAT), CHILD, quiet()), A, { maker: CHILD })
+    expect(sessionInFocus(open)).toEqual(CHILD)
+    expect(sessionInFocus(focusPanel(open, paneId(CHAT)))).toEqual(CHAT)
+    expect(sessionInFocus(EMPTY_ARRANGEMENT)).toBeNull()
+  })
+
+  it('moves an arrangement to the new id of its owner', () => {
+    const all = new Map([['old', 1], ['new', 2], ['other', 3]])
+    expect([...renameOwner(all, 'old', 'new')]).toEqual([['new', 1], ['other', 3]])
+    expect(renameOwner(all, 'gone', 'new')).toBe(all)
+  })
+
+  it('numbers every panel anew, the floating ones too', () => {
+    const open = floatPanel(openPanel(openPanel(arrangementOf(CHAT), CHILD, quiet()), A, quiet(CHILD)), paneId(A))
+    const next = renumbered(open, 20)
+    expect(next.tiled.groups.map((group) => group.id)).toEqual([20, 21])
+    expect(next.floating[0]!.id).toBe(22)
+    expect(next.tiled.nextId).toBe(23)
+    expect(at(next, CHILD)).toEqual(at(open, CHILD))
+  })
+})
+
+describe("the host's list", () => {
+  const listed = (ref: PanelRef, kept = false): ListedPanel => ({ ref, maker: CHAT, kept })
+  const base = arrangementOf(CHAT)
+
+  it('changes nothing when the host could not be asked', () => {
+    expect(settleListed(base, null)).toBe(base)
+  })
+
+  it('opens what another device opened without the keyboard, and closes what it closed', () => {
+    const open = settleListed(base, [listed(A), listed(TERMINAL)])
+    expect(ids(open)).toEqual([CHAT, A, TERMINAL].map(paneId))
+    expect(focus(open)).toBe(paneId(CHAT))
+    expect(ids(settleListed(open, [listed(TERMINAL)]))).toEqual([CHAT, TERMINAL].map(paneId))
+  })
+
+  it('leaves what the host has not listed yet, or never does', () => {
+    const open = openPanel(openPanel(base, CHILD, quiet()), A, quiet())
+    expect(ids(settleListed(open, []))).toEqual(ids(open))
+  })
+
+  it('puts the next one in the spot where the last one was replaced elsewhere', () => {
+    const first = resizePanels(settleListed(base, [listed(A)]), [], [0.7, 0.3])
+    const next = settleListed(first, [listed(B)])
+    expect(ids(next)).toEqual([CHAT, B].map(paneId))
+    expect(at(next, B)).toEqual([70, 0, 30, 100])
+  })
+
+  it('keeps two that share a spot, and settles', () => {
+    const list = [listed(A), listed(B)]
+    const both = settleListed(base, list)
+    expect(ids(both)).toEqual([CHAT, A, B].map(paneId))
+    expect(settleListed(both, list)).toBe(both)
+  })
+
+  it('keeps here what was kept elsewhere', () => {
+    const open = settleListed(settleListed(base, [listed(A)]), [listed(A, true)])
+    expect(marksOf(open, paneId(A)).spot).toBe(false)
+  })
+})
