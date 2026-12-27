@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { focusedPanel, paneId, standingPanels, toggleFloat, zoomPanel, type Arrangement } from '@floti/core/types'
 import { overlayOpen, useOverlayOpen } from '@floti/ui'
@@ -14,6 +14,8 @@ export interface PanelKeysDeps {
   close: (id: string) => void
   /** Gives the keyboard to the panel in focus, once what changed with it is drawn. */
   keyboardToPanel: () => void
+  /** Asks what to open on a side of the panel in focus. */
+  onSplit: (edge: 'right' | 'bottom') => void
   /** The space between panels, in pixels. */
   gap: number
 }
@@ -21,23 +23,18 @@ export interface PanelKeysDeps {
 export interface PanelKeys {
   /** The next key is the panels'. */
   on: boolean
-  /** The side of the panel in focus that something is being chosen for, and the header to hang the choice from. */
-  split: { edge: 'right' | 'bottom'; header: HTMLElement } | null
-  endSplit: () => void
 }
 
 /** Does what the panels' keys say, which main takes from whatever has the keyboard (`main/panelKeys.ts`). */
 export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
   const [on, setOn] = useState(false)
-  const [split, setSplit] = useState<PanelKeys['split']>(null)
 
   const run = (command: PanelCommand): void => {
-    const { onShow, commit, close, keyboardToPanel, gap } = deps
+    const { onShow, commit, close, keyboardToPanel, onSplit, gap } = deps
     const inFocus = focusedPanel(onShow)
     if (inFocus === null) return
     if (command.do === 'split') {
-      const header = document.querySelector<HTMLElement>('[data-panel-focused] [data-panel-header]')
-      if (header !== null) setSplit({ edge: command.edge, header })
+      onSplit(command.edge)
       return
     }
     if (command.do === 'restore') {
@@ -85,5 +82,5 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
   })
   useEffect(() => desktop.on('panelKeys:state', ({ on: isOn, command }) => hear.current(command, isOn)), [])
 
-  return { on, split, endSplit: useCallback(() => setSplit(null), []) }
+  return { on }
 }

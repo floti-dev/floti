@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { EMPTY_INVENTORY, type BackendInventory, type ClaudeInventory, type Project } from '@floti/core/types'
 import { ProjectPane } from './ProjectPane'
@@ -30,6 +30,19 @@ function configuration(): string[] {
 function stat(label: string): string | null {
   return screen.getByText(label).parentElement?.textContent?.replace(label, '') ?? null
 }
+
+it('opens a terminal and Files on the project, and has no button for what cannot be opened', () => {
+  const [onOpenTerminal, onOpenFiles] = [vi.fn(), vi.fn()]
+  const shown = project(true, {})
+  const { unmount } = render(<ProjectPane project={shown} onReveal={vi.fn()} onLaunch={vi.fn()} onOpenTerminal={onOpenTerminal} onOpenFiles={onOpenFiles} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Terminal' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Files' }))
+  expect(onOpenTerminal).toHaveBeenCalledOnce()
+  expect(onOpenFiles).toHaveBeenCalledOnce()
+  unmount()
+  renderPane(shown)
+  expect(screen.queryByRole('button', { name: 'Files' })).toBeNull()
+})
 
 describe('ProjectPane - a workspace in either shape, from a host before protocol 4.11', () => {
   it('names AGENTS.md and .agents/ and counts their skills, as it does CLAUDE.md and .claude/', () => {

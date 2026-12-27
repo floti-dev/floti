@@ -9,6 +9,10 @@ import type { MenuEntry } from '@floti/ui'
 
 /** End session: closing its panel leaves it running. */
 export const END_SESSION = 'end-session'
+/** What it was launched as, and what it runs. */
+export const SESSION_DETAILS = 'details'
+
+const DETAILS: MenuEntry = { kind: 'item', id: SESSION_DETAILS, label: 'Details' }
 
 const NOTIFY = 'notify:'
 
@@ -82,11 +86,12 @@ export function serverChoice(item: string): { act: ShareAct; isPublic: boolean; 
 
 /**
  * What a session's own menu offers: the links of the servers it runs, what the
- * user's phones are told of it, where its host says that, and its end. A
- * session that has ended has none.
+ * user's phones are told of it, where its host says that, its Details and its
+ * end. One that has ended has only its Details.
  */
 export function sessionTabMenu(record: SessionRecord | undefined, servers: readonly ServerShare[] = []): MenuEntry[] {
-  if (record?.status !== 'running') return []
+  if (record === undefined) return []
+  if (record.status !== 'running') return [DETAILS]
   const links = servers.flatMap((server) => [
     ...(server.address === null ? [] : linkRows(server, false)),
     ...publicRows(server)
@@ -120,6 +125,7 @@ export function sessionTabMenu(record: SessionRecord | undefined, servers: reado
     ...others,
     ...levels,
     { kind: 'separator', id: 'end-separator' },
+    DETAILS,
     { kind: 'item', id: END_SESSION, label: 'End session' }
   ]
 }

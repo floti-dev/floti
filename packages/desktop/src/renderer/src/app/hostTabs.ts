@@ -62,7 +62,8 @@ export function keepRemoteTab(ref: PaneRef, view: RemoteTabsView): boolean | und
     ref.kind !== 'plugin' &&
     ref.kind !== 'agent' &&
     ref.kind !== 'agent-draft' &&
-    ref.kind !== 'artifact'
+    ref.kind !== 'artifact' &&
+    ref.kind !== 'files'
   )
     return undefined
   if (!view.settingsLoaded) return true
@@ -79,6 +80,8 @@ export function keepRemoteTab(ref: PaneRef, view: RemoteTabsView): boolean | und
       return view.pluginTab(host, ref.plugin, ref.tab) ?? true
     case 'artifact':
       return view.artifact(host, ref.artifact) ?? true
+    // It says itself what it cannot read.
+    case 'files':
     case 'agent':
     case 'agent-draft':
       return true

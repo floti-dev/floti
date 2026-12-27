@@ -6,8 +6,8 @@ export interface SidebarProps {
   /** What the rail has the sidebar showing - "Sessions", "Profiles". */
   title: string
   /**
-   * What the view is scoped to, beside its title - the Files view's project
-   * picker. The title gives up its spare width to it; the actions stay right.
+   * What the view is scoped to, beside its title - a switch
+   * between hosts. The title gives up its spare width to it; the actions stay right.
    */
   scope?: ReactNode | undefined
   /** Small icon buttons on the right of the header. */

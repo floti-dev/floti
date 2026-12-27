@@ -57,7 +57,7 @@ export {
   type CodeEditorProps,
   type EditorStatus
 } from './components/CodeEditor'
-export { FilesEmpty, FilesRootPicker, FilesStatusNote, FilesTree, type FilesTreeProps } from './components/FilesTree'
+export { FilesStatusNote, FilesTree, type FilesTreeProps } from './components/FilesTree'
 export { FileView, type FileViewProps } from './components/FileView'
 export {
   QuickOpenDialog,
@@ -78,7 +78,6 @@ export {
   type LauncherHost,
   type NewSessionDialogProps
 } from './components/NewSessionDialog'
-export { SessionMenu, sessionBackends, type SessionMenuProps } from './components/SessionMenu'
 export {
   SaveAsTemplateDialog,
   type SaveAsTemplateDialogProps
@@ -229,12 +228,7 @@ export { ConversationTab, type ConversationFamily, type ConversationTabProps } f
 export { KeyButton } from './components/KeyButton'
 export { agentGone, historySpan, type HistoryRunning } from './lib/historyPalette'
 export { AgentTag, type AgentTagProps } from './components/AgentTag'
-export {
-  SessionsPane,
-  type SessionsPaneHost,
-  type SessionsPaneProps,
-  type SessionsPaneRemoteSession
-} from './components/SessionsPane'
+export { SessionDetails, type SessionDetailsProps, type SessionPortForwards } from './components/SessionDetails'
 export { Sidebar, SidebarAction, type SidebarProps } from './components/Sidebar'
 export {
   StartupSteps,
@@ -248,15 +242,8 @@ export {
   type StartupWaitingProps
 } from './components/StartupSteps'
 export { StatusBar, type StatusBarProps, type StatusHostItem, type StatusPluginItem } from './components/StatusBar'
-export { TabBar, type Tab, type TabBarProps, type TabIndicator } from './components/TabBar'
 export { SESSION_STATE_LABEL, type SessionState } from './lib/sessionstate'
 export { placePopup, POPUP_MARGIN, type PopupAnchor } from './lib/popup'
-export {
-  PLUGIN_PAGE_MIME,
-  PluginPages,
-  type PluginPageTab,
-  type PluginPagesProps
-} from './components/PluginPages'
 export { TitleBar, type TitleBarProps } from './components/TitleBar'
 export { SettingsFrame, type SettingsFrameProps } from './components/SettingsFrame'
 export {

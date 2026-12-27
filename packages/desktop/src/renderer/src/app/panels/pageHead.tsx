@@ -5,7 +5,6 @@ import {
   GearIcon,
   HistoryIcon,
   PROJECT_KIND_ICON,
-  TerminalIcon,
   WarnIcon,
   type PageHeaderProps
 } from '@floti/ui'
@@ -34,8 +33,6 @@ export function pageHead(ref: PageRef, { hostName, projectOf, isBad, isUnsaved }
       const Icon = PROJECT_KIND_ICON[project.kind]
       return { name: project.name, apart: 'project', icon: <Icon {...BOX} />, facts: [...there, ref.path] }
     }
-    case 'sessions':
-      return { name: 'Sessions', icon: <TerminalIcon {...BOX} />, facts: [] }
     case 'artifacts':
       return { name: 'Artifacts', icon: <ArtifactIcon {...BOX} />, facts: [] }
     case 'settings':

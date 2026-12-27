@@ -4,7 +4,7 @@
 //!
 //! The name, route, instructions and every tool's description and input
 //! schema come from `desktop_tools.json`. `desktop_open` opens one view: a
-//! file's tab at a line, the Files view on a folder, a project's page, the
+//! file at a line, Files on a folder, a project's page, the
 //! History palette with a search typed in, or a Settings section.
 //! `desktop_settings` lists Floti's settings and `desktop_set` changes them:
 //! the settings, what each takes and what a session may do to it are the
@@ -1069,7 +1069,7 @@ mod tests {
         // The instructions say what each view is for.
         for view in [
             "a file shows",
-            "Files view",
+            "Files is a panel",
             "project's page",
             "History",
             "Settings",

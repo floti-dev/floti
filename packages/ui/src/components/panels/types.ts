@@ -2,7 +2,7 @@ import type { PaneEdge, ProjectKind, UrgentState } from '@floti/core/types'
 
 /**
  * What the parts of a panel are drawn from: its header, the capsules of a
- * session, the menu of what opens beside, and where a drag lands. Said in
+ * session, the picker of what opens beside, and where a drag lands. Said in
  * words and states, so the parts know nothing of arrangements or hosts.
  */
 
@@ -12,7 +12,7 @@ export type PanelState = UrgentState | 'lost' | null
 /** What a panel shows, which its icon says. A page's and a plugin's icon may be a picture. */
 export type PanelIcon =
   | { kind: 'session'; backend: string | null }
-  | { kind: 'command' | 'terminal' | 'file' | 'artifact' | 'settings' }
+  | { kind: 'command' | 'terminal' | 'file' | 'files' | 'artifact' | 'settings' }
   | { kind: 'project'; project: ProjectKind }
   | { kind: 'page' | 'plugin'; picture: string | null }
 
@@ -34,15 +34,6 @@ export interface PanelSubject {
 
 /** Where a panel lands: beside one of a panel's edges, or all of an empty arrangement. */
 export type Landing = PaneEdge | 'whole'
-
-/** What can be opened beside a panel. */
-export type BesideKind = 'file' | 'page' | 'artifact' | 'terminal' | 'session'
-
-export interface BesideEntry {
-  kind: BesideKind
-  /** Why it cannot be opened now, or undefined when it can. */
-  unavailable?: string | undefined
-}
 
 export type CapsuleAnswer = 'allowOnce' | 'deny'
 

@@ -26,7 +26,6 @@ function show(start: Arrangement, onDropIn?: PanelAreaProps['onDropIn']) {
           subject: { name: ref.kind, icon: { kind: 'file' }, owner: null, facts: [], ...(ref.kind === 'terminal' ? { apart: 'terminal 2', state: 'waiting' as const } : {}) },
           body: <button type="button">{`${ref.kind} ${focused ? 'focused' : ''} ${alone ? 'alone' : ''}`}</button>
         })}
-        besideOf={() => [{ kind: 'file' }]}
         change={setArrangement}
         onFocus={(id) => setArrangement((current) => focusPanel(current, id))}
         onResize={vi.fn()}
@@ -73,7 +72,6 @@ it('draws a panel that takes another’s place anew, so that nothing of the old 
       <PanelArea
         arrangement={arrangement}
         viewOf={(ref) => ({ subject: { name: paneId(ref), icon: { kind: 'file' }, owner: null, facts: [] }, body: <input /> })}
-        besideOf={() => []}
         {...{ change: none, onBeside: none, onFocus: none, onKeep: none, onZoom: none, onFloat: none, onClose: none, onResize: none, onResizing: none, onDragging: none, bodyRef: none }}
         gap={0}
       />

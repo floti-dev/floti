@@ -11,7 +11,7 @@ import {
   BackendIcon,
   agentCliName,
   CaretIcon,
-  DocIcon,
+  FolderIcon,
   CloseIcon,
   LayersIcon,
   SparkIcon,
@@ -48,8 +48,8 @@ export interface ProjectPaneProps {
    */
   onLaunch: (project: Project) => void
   /**
-   * The agent CLIs installed on the folder's host, in the order the "+" menu
-   * lists them (`sessionBackends`): first the one a start that names none
+   * The agent CLIs installed on the folder's host, in the order a
+   * start offers them (`startOrder`): first the one a start that names none
    * runs on, which the button names. With more than one, its chevron lists
    * each. Absent or empty while they are read, the button names none.
    */
@@ -82,8 +82,10 @@ export interface ProjectPaneProps {
    * any of it.
    */
   onSaveAsTemplate?: ((project: Project) => void) | undefined
-  /** Shows this project in the Files view. */
+  /** Opens this project's folder tree. */
   onOpenFiles?: ((project: Project) => void) | undefined
+  /** Opens a terminal in this folder. */
+  onOpenTerminal?: ((project: Project) => void) | undefined
   /**
    * Takes this folder out of the scan roots. Passed **only for a project whose
    * own path is a root**, which is the whole of what can be removed: a repo
@@ -117,14 +119,8 @@ export interface ProjectPaneProps {
  * sidebar chips carry, laid out so the number that matters - how much this
  * project would contribute to a session - is readable rather than glanceable.
  *
- * The pane is also the project's **hub**. The Files view is a global entry
- * point in the sidebar and stays one - DESIGN.md 5b says why, and nothing here
- * changes it: a destination reachable only through a project pane would be a
- * destination a collapsed tree could hide. What the link here adds is the
- * *scope*. From the sidebar Files opens on whatever root it last had and the
- * user picks this project out of a list; from here it opens on it already. A
- * second route to a view that is still reachable without it is not the failure
- * that rule is about.
+ * The pane is also the project's **hub**: a terminal in its folder and its Files
+ * open from here, each in a panel of its own, so closing the page ends nothing.
  */
 export function ProjectPane({
   project,
@@ -139,6 +135,7 @@ export function ProjectPane({
   onSaveAsProfile,
   onSaveAsTemplate,
   onOpenFiles,
+  onOpenTerminal,
   onRemoveRoot,
   agentWorktrees,
   onRemoveAgentWorktree,
@@ -226,22 +223,32 @@ export function ProjectPane({
           <span className="ml-1 text-meta text-fg-subtle">
             {`Runs ${backends[0]?.name ?? 'the default program'} in this folder.`}
           </span>
-          {/* Pushed to the far end, and a quiet button: it goes somewhere, the
-              ones on the left do something. It carries the sidebar's own icon,
-              so the link and its destination are the same object. */}
-          {onOpenFiles && (
-            <span className="ml-auto flex shrink-0 items-center gap-1">
+          {/* Pushed to the far end, and quiet: they open a panel of this
+              folder, the ones on the left start or make something. */}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {onOpenTerminal && (
               <Button
                 kind="quiet"
-                icon={<DocIcon width={16} height={16} />}
+                icon={<TerminalIcon width={16} height={16} />}
+                data-project-link="terminal"
+                onClick={() => onOpenTerminal(project)}
+                title={`Open a terminal in ${project.name}`}
+              >
+                Terminal
+              </Button>
+            )}
+            {onOpenFiles && (
+              <Button
+                kind="quiet"
+                icon={<FolderIcon width={16} height={16} />}
                 data-project-link="files"
                 onClick={() => onOpenFiles(project)}
-                title={`Show ${project.name} in the Files view`}
+                title={`Open the files of ${project.name}`}
               >
                 Files
               </Button>
-            </span>
-          )}
+            )}
+          </span>
         </div>
 
         <AlreadyRunning sessions={liveHere ?? []} />

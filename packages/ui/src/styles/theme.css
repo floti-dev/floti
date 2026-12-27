@@ -129,7 +129,7 @@
   --floti-card-in: max(0px, calc(var(--floti-card) - 1px));
 
   /* Density: how tightly the repeated things pack - list rows, the sidebar
-   * tree's lines and each pane's tab strip. Text size and every control's own
+   * tree's lines and each bar over a page. Text size and every control's own
    * padding are untouched by it. */
   --floti-row-y: 6px;
   --floti-line: 30px;
@@ -509,6 +509,7 @@ select:focus-visible {
  * than with the utility on the menu, because this sheet's `:focus-visible`
  * is unlayered and outranks every Tailwind utility. */
 [data-menu]:focus-visible,
+[data-details-body]:focus-visible,
 [data-artifact-sharing]:focus-visible {
   outline: none;
 }
@@ -683,51 +684,6 @@ select option[data-agent-bad]::after {
 *::-webkit-scrollbar-thumb:hover {
   background-color: var(--floti-fg-subtle);
   background-clip: content-box;
-}
-
-/**
- * The tab strip keeps its scrollbar.
- *
- * It was hidden once, on the argument that a strip this short has no room for
- * one and that the bar drew a rule through the seam where the active tab met
- * its pane. Half of that was wrong and the other half was the wrong trade. The bar carries
- * no arrow buttons - nothing in this app does, `scrollbar-width: thin` above
- * sees to that - and it is the only thing on screen that says there are more
- * tabs than fit. Hiding it did not make the strip cleaner, it made two open
- * tabs invisible and unreachable.
- *
- * So it stays - but not at the `thin` every other scroll container uses. On
- * Windows `thin` still paints arrow buttons and takes 10px of the strip,
- * which lifted every tab off the strip's centre and ran the arrows into the
- * first and last tab (seen in the overhaul's last visual pass). Here the
- * standard properties are put back to `auto`, which is what hands the bar to
- * the `::-webkit-scrollbar` rules below - Chromium ignores those
- * pseudo-elements on any element whose `scrollbar-width` or `scrollbar-color`
- * is set, which the `*` rule above does for everything else. The result is a
- * 4px thumb with no buttons along the strip's foot: still the thing that says
- * there are more tabs than fit, and the wheel handler in `TabBar.tsx` does the
- * scrolling. It only appears when the tabs actually overflow.
- *
- * The next person to find a bar in the strip inconvenient should find this
- * note before they hide it again.
- */
-.tab-scroll {
-  scrollbar-width: auto;
-  scrollbar-color: auto;
-}
-
-.tab-scroll::-webkit-scrollbar {
-  height: 4px;
-}
-
-.tab-scroll::-webkit-scrollbar-button {
-  display: none;
-}
-
-.tab-scroll::-webkit-scrollbar-thumb {
-  border: 0;
-  border-radius: 2px;
-  background-color: var(--floti-border-strong);
 }
 
 /**

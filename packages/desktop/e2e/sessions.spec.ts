@@ -14,7 +14,7 @@ import {
   flotiChildren,
   handleOf,
   mainPid,
-  openSessions,
+  openDetails,
   panel,
   processAlive,
   runClipboard,
@@ -118,15 +118,14 @@ test('quitting asks first, and End sessions and quit ends every session, everyth
     .toBeGreaterThan(0)
   const run = await claudeRunIn(world, world.projects.alpha)
 
-  // The Sessions page shows the session's process tree and listening ports as the host read them.
-  await (await openSessions(window)).getByRole('region', { name: 'In Floti' }).locator('[data-session-hosted="true"]').click()
-  const tree = window.getByRole('region', { name: 'Process tree' })
+  // Its Details show the session's processes and ports as the host read them.
+  const details = await openDetails(window, 'alpha')
+  const tree = details.getByRole('region', { name: 'Processes' })
   await expect(tree.locator(`[data-tree-pid="${String(run.pid)}"]`)).toBeVisible()
   await expect(tree.locator(`[data-tree-pid="${String(child)}"]`)).toBeVisible()
   // The host looked and the child listens on nothing: said so, not Unknown.
-  await expect(window.getByRole('region', { name: 'Listening ports' })).toContainText(
-    'No process in this session is listening on a port.'
-  )
+  await expect(details.getByRole('region', { name: 'Ports' })).toContainText('No process in this session is listening on a port.')
+  await window.keyboard.press('Escape')
 
   await startSession(window, 'beta')
   const pids = [run.pid, child, (await claudeRunIn(world, world.projects.beta)).pid]
@@ -145,7 +144,7 @@ test('quitting asks first, and End sessions and quit ends every session, everyth
   await expect.poll(() => [main, ...pids, ...floti].filter(processAlive)).toEqual([])
 })
 
-test('a session whose panel is closed runs on and opens again with its screen, is renamed and ended with confirmation, and one not open here is ended from the Sessions page', async ({
+test('a session whose panel is closed runs on and opens again with its screen, is renamed and ended with confirmation, and one not open here is ended from its row', async ({
   desktop,
   world
 }) => {
@@ -166,12 +165,9 @@ test('a session whose panel is closed runs on and opens again with its screen, i
   await expect(window.getByRole('alertdialog')).toHaveCount(0)
   await expect(sessionRow(window, 'alpha', 'idle')).toBeVisible()
   expect(processAlive(run.pid)).toBe(true)
-  await openSessions(window)
-  const notHere = window.getByRole('region', { name: 'Not open here' })
-  await expect(notHere.locator(`[data-not-open-here="${String(id)}"]`)).toContainText('alpha')
 
   // Open: a panel again, drawing its screen as it is, then streaming and taking input.
-  await notHere.getByRole('button', { name: 'Open alpha' }).click()
+  await sessionRow(window, 'alpha').click()
   await expectPanels(window, ['alpha'])
   expect(await sessionIdOf(window, 'alpha')).toBe(id)
   await expect.poll(() => terminalText(window, id)).toContain('You said: before')
@@ -206,19 +202,21 @@ test('a session whose panel is closed runs on and opens again with its screen, i
   await expect(review).toHaveCount(0)
   await expect.poll(() => processAlive(run.pid)).toBe(false)
 
-  // A session not open here is ended from the Sessions page, after the same question.
-  const beta = await startSession(window, 'beta')
+  // A session not open here is ended from its row's menu, after the same question.
+  await startSession(window, 'beta')
   const betaRun = await claudeRunIn(world, world.projects.beta)
   await closePanel(window, 'beta')
-  await openSessions(window)
-  await notHere.getByRole('button', { name: 'End beta' }).click()
+  const endBeta = async (): Promise<void> => {
+    await sessionRow(window, 'beta').click({ button: 'right' })
+    await window.getByRole('menuitem', { name: 'End session', exact: true }).click()
+  }
+  await endBeta()
   await ask('beta').getByRole('button', { name: 'Cancel' }).click()
-  await expect(notHere.locator(`[data-not-open-here="${String(beta)}"]`)).toBeVisible()
+  await expect(sessionRow(window, 'beta')).toBeVisible()
   expect(processAlive(betaRun.pid)).toBe(true)
-  await notHere.getByRole('button', { name: 'End beta' }).click()
+  await endBeta()
   await ask('beta').getByRole('button', { name: 'End session' }).click()
   await expect.poll(() => processAlive(betaRun.pid)).toBe(false)
-  await expect(notHere).toHaveCount(0)
   await expect(window.getByRole('contentinfo')).toContainText('No sessions running')
 })
 

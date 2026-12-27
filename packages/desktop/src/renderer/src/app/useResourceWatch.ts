@@ -1,30 +1,43 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LOCAL_HOST_KEY, type SessionResources } from '@floti/core/types'
 
 export const NO_RESOURCES: ReadonlyMap<number, SessionResources> = new Map()
 
 /**
- * Has the hosts look at their sessions' processes and ports while something
- * here shows them: the sessions pane, which shows every host's, and a chat's
- * side, which tells its own host. A look reads the whole machine, so nobody
- * looking costs nothing.
+ * Has a host look at its sessions' processes and ports while something here
+ * shows them: a chat's side and a session's Details, which each tell their own
+ * host. A look reads the whole machine, so nobody looking costs nothing.
  */
-export function useResourceWatch(paneOpen: boolean, local: (on: boolean) => void, away: (on: boolean) => void): (host: string, on: boolean) => void {
-  const [looking, setLooking] = useState({ local: 0, away: 0 })
-  const isLocal = paneOpen || looking.local > 0
-  const isAway = paneOpen || looking.away > 0
+export function useResourceWatch(local: (on: boolean) => void, away: (host: string, on: boolean) => void): (host: string, on: boolean) => void {
+  /** How many here look at each host. */
+  const [looking, setLooking] = useState<ReadonlyMap<string, number>>(new Map())
+  const told = useRef(new Set<string>())
+  const tell = useCallback(
+    (host: string, on: boolean) => {
+      if (on) told.current.add(host)
+      else told.current.delete(host)
+      if (host === LOCAL_HOST_KEY) local(on)
+      else away(host, on)
+    },
+    [local, away]
+  )
   useEffect(() => {
-    if (!isLocal) return
-    local(true)
-    return () => local(false)
-  }, [isLocal, local])
+    for (const host of looking.keys()) if (!told.current.has(host)) tell(host, true)
+    for (const host of [...told.current]) if (!looking.has(host)) tell(host, false)
+  }, [looking, tell])
   useEffect(() => {
-    if (!isAway) return
-    away(true)
-    return () => away(false)
-  }, [isAway, away])
+    const hosts = told.current
+    return () => {
+      for (const host of [...hosts]) tell(host, false)
+    }
+  }, [tell])
   return useCallback((host, on) => {
-    const at = host === LOCAL_HOST_KEY ? 'local' : 'away'
-    setLooking((now) => ({ ...now, [at]: Math.max(0, now[at] + (on ? 1 : -1)) }))
+    setLooking((now) => {
+      const next = new Map(now)
+      const count = (now.get(host) ?? 0) + (on ? 1 : -1)
+      if (count > 0) next.set(host, count)
+      else next.delete(host)
+      return next
+    })
   }, [])
 }

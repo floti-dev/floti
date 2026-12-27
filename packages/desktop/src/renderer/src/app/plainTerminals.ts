@@ -144,7 +144,7 @@ export function terminalAsks(
 
 /**
  * One host's terminals of no session as rows of the sidebar: those with a panel here, and those with none, which a
- * press opens here. One drawn on its project's page is not listed twice, and one of a session (`owned`) is found there.
+ * press opens here. One of a session (`owned`) is found there.
  */
 export function terminalRows(
   terminals: HostTerminals | undefined,
@@ -180,21 +180,16 @@ export function terminalRows(
 
 /**
  * One host's terminals whose program needs the user, each by the pane or the
- * tree row that shows it: its panel, the page of the project it is drawn on, or
- * the row a press opens a panel from.
+ * tree row that shows it: its panel, or the row a press opens a panel from.
  */
 export function waitingTerminals(
   terminals: HostTerminals | undefined,
   tabs: readonly TerminalRef[]
-): Array<{ id: string; folder: string; onPage: boolean }> {
-  return (terminals?.open ?? []).flatMap((terminal): Array<{ id: string; folder: string; onPage: boolean }> => {
+): Array<{ id: string }> {
+  return (terminals?.open ?? []).flatMap((terminal): Array<{ id: string }> => {
     if (terminals === undefined || terminalState(terminal) !== 'waiting') return []
-    const { folder } = terminal
     const tab = tabs.find((ref) => shows(ref, terminal, terminals))
-    if (tab !== undefined) return [{ id: paneId(tab), folder, onPage: false }]
-    return terminals.here.has(terminal.id)
-      ? [{ id: paneId({ kind: 'project', path: folder }), folder, onPage: true }]
-      : [{ id: `${ROW}${String(terminal.id)}`, folder, onPage: false }]
+    return [{ id: tab === undefined ? `${ROW}${String(terminal.id)}` : paneId(tab) }]
   })
 }
 

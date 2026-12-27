@@ -30,12 +30,12 @@ import {
   closePluginPage,
   frontPluginPage,
   isPluginPageId,
-  movePluginPage,
   pluginPageId,
   RAIL_DESTINATIONS,
   LOCAL_HOST_KEY,
   walkthroughInShell,
   LOCAL_HOST_LABEL,
+  agentState,
   failedLastLine,
   hostFlotiVerdict,
   lineToTryByHand,
@@ -101,7 +101,6 @@ import {
   BROWSER_ZOOM,
   BrowserOff,
   browserPageBlank,
-  PanelMenu,
   AwayList,
   NeedsYouToast,
   AgentList,
@@ -111,7 +110,6 @@ import {
   HistoryToast,
   LineToast,
   cn,
-  CodeIcon,
   CommandPalette,
   EyeIcon,
   ExternalIcon,
@@ -121,7 +119,6 @@ import {
   PinIcon,
   PluginIcon,
   PluginPage,
-  PluginPages,
   PluginsPage,
   SearchIcon,
   PluginSessionDialog,
@@ -137,23 +134,16 @@ import {
   SettingsFrame,
   TitlePath,
   ZoomTitle,
-  FilesEmpty,
-  FilesRootPicker,
-  FilesStatusNote,
-  FilesTree,
   FileView,
-  FolderIcon,
   GearIcon,
   ArtifactIcon,
   HistoryIcon,
   ImportIcon,
   NewWorkspaceDialog,
   NewSessionDialog,
-  fileManagerName,
   hasPrimaryModifier,
   hostOs,
   isMac,
-  isHTMLElement,
   overlayMounted,
   overlayOpen,
   PlusIcon,
@@ -169,7 +159,6 @@ import {
   RestoreWaitingPane,
   SaveAsTemplateDialog,
   HistoryPalette,
-  SessionsPane,
   DropTarget,
   EmptyState,
   GroupBar,
@@ -190,7 +179,6 @@ import {
   startupTreeStep,
   StatusBar,
   TemplateManager,
-  TerminalIcon,
   VersionBanner,
   agentBanner,
   OwnDataBanner,
@@ -204,19 +192,17 @@ import {
   type RestorePick,
   type HistoryRunning,
   type SettingsSectionId,
-  type TabIndicator,
+  type SessionState,
+  OpenPicker,
   type LauncherHost,
   type HostChoice,
   type HostChoiceHost,
   type HostSharing,
   AddHostDialog,
-  type BesideEntry,
-  type BesideKind,
   type PanelCapsule,
   type PanelModes,
   PageHeader,
   panelName,
-  SessionMenu,
   showInFileManager,
 } from "@floti/ui";
 import type { SidebarView } from "./sidebarView";
@@ -274,7 +260,10 @@ import { localHostNotice, useLocalHostUsable } from "./host/localHostUsable";
 import { forwardedAddress, useForwardedPorts } from "./useForwardedPorts";
 import { useLearnStarts } from "./useLearnStarts";
 import { LOCAL_HOST_NAME } from "./host/sessions";
-import { ProjectColumn } from "./ProjectColumn";
+import {
+  SessionDetailsDialog,
+  type SessionDetailsDialogProps,
+} from "./SessionDetailsDialog";
 import type { PlainTerminal } from "../../../shared/host/protocol";
 import {
   hasTerminal,
@@ -289,7 +278,6 @@ import {
   waitingTerminals,
 } from "./plainTerminals";
 import {
-  disposeShell,
   holdsShell,
   terminalShellKey,
 } from "./pterms";
@@ -312,6 +300,7 @@ import {
   END_SESSION,
   notifyChoice,
   serverChoice,
+  SESSION_DETAILS,
   sessionTabMenu,
 } from "./sessionTabMenu";
 import {
@@ -320,7 +309,10 @@ import {
   documentKind,
   type DocumentMode,
 } from "./DocumentTab";
-import { fileKey, joinRoot, relativeTo, useFiles } from "./useFiles";
+import { FilesPane } from "./files/FilesPane";
+import { openFolder } from "./files/openFolders";
+import { fileKey, joinRoot } from "./files/paths";
+import { useFiles, type FilesRoot } from "./files/useFiles";
 import { openForAgent, type DesktopOpenWindow } from "./desktopOpen";
 import {
   listSettings,
@@ -400,6 +392,9 @@ import {
   useBrowserPointerCommands,
 } from "./useBrowserPointerCommands";
 import { useShells } from "./useShells";
+import { findChoices, type PickerTarget } from "./picker/choices";
+import { useRecentPanels } from "./picker/useRecentPanels";
+import { whereOn, type FolderAt } from "./picker/where";
 import { treeLaunchNotice, type TreeLaunchFailure } from "./launchNotice";
 import {
   changeOnShow,
@@ -417,7 +412,10 @@ import { changePages, openInStrip, pagesPanel, retitled } from "./pluginPanels";
 import { useKeyboardToPanel } from "./panels/panelKeyboard";
 import { PanelKeysHelp } from "./panels/PanelKeysHelp";
 import { usePanelKeys } from "./panels/usePanelKeys";
+import { useKeyboardReturn } from "./panels/useKeyboardReturn";
+import { PluginPagesPane, pluginPagesMenu } from "./panels/PluginPagesPane";
 import { useSplitPlace } from "./panels/useSplitPlace";
+import { useStartBeside, type PlaceStarted } from "./picker/useStartBeside";
 import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
 import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
@@ -448,7 +446,6 @@ import { useBrowserShowing } from "./useBrowserShowing";
 import { useClosing } from "./useClosing";
 import { NO_RESOURCES, useResourceWatch } from "./useResourceWatch";
 import { drivenPages, NO_PAGES, usePagePanels } from "./usePagePanels";
-import { useProjectShells } from "./useProjectShells";
 import { useAgentViews } from "./useAgentViews";
 import {
   keepRemoteTab,
@@ -528,15 +525,6 @@ const MODE_LABEL: Record<AppMode, string | null> = {
 };
 
 /**
- * A tab label, cut to what a pill can hold.
- *
- * Cut here rather than left to `text-overflow`, because the label is a number
- * and a title glued together and the number is the half that identifies it.
- */
-const truncate = (text: string, max: number): string =>
-  text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
-
-/**
  * The folder a panel is about, for a launcher to open on: a project panel's, a
  * file's root, or a session's project - or its folder, for a session no project
  * was recorded against, such as a profile's at a workspace root.
@@ -548,7 +536,7 @@ function folderOf(
     undefined,
 ): string | null {
   if (ref?.kind === "project" || ref?.kind === "terminal") return ref.path;
-  if (ref?.kind === "file") return ref.root;
+  if (ref?.kind === "file" || ref?.kind === "files") return ref.root;
   if (ref?.kind !== "session") return null;
   const host = hostOf(ref);
   const session =
@@ -588,10 +576,9 @@ const HISTORY_COMMAND = "history";
 const REDRAW_COMMAND = "redraw-terminal";
 
 /** `settings` is Settings' Floti host group: Programs through Updates, Plugins and Secrets among them. */
-type HostSurface = "history" | "files" | "settings" | "agents";
+type HostSurface = "history" | "settings" | "agents";
 const LOCAL_SURFACES: Readonly<Record<HostSurface, string>> = {
   history: LOCAL_HOST_KEY,
-  files: LOCAL_HOST_KEY,
   settings: LOCAL_HOST_KEY,
   agents: LOCAL_HOST_KEY,
 };
@@ -635,8 +622,6 @@ const sendTurn = (
   text: string,
 ): Promise<string | null> => giveTurn(bridgeFor(host), session, text);
 
-const PREVIEW_HINT = "Preview. Double-click to keep it open.";
-
 /** The strip previews with `plugin`'s set to `page`, or taken away (null). */
 function withPreview(
   previews: ReadonlyMap<string, string>,
@@ -659,13 +644,6 @@ function withoutPreview(
   return previews.get(plugin) === page
     ? withPreview(previews, plugin, null)
     : previews;
-}
-
-function pluginPageTitle(
-  page: PluginPagesRef["pages"][number],
-  plugin: PluginInfo,
-): string {
-  return page.title ?? plugin.tabs[page.tab]?.title ?? page.tab;
 }
 
 /** The session id inside a `session:12` tab id. */
@@ -712,16 +690,13 @@ export function App(): JSX.Element {
     host === LOCAL_HOST_KEY ? launcher.reveal : undefined;
   const { discovery, settings, info } = launcher;
 
-  /**
-   * Open beside's Session was chosen and the menu it opened is on screen: the
-   * button it hangs from, and the folder and host the panel is about, read
-   * once when it opened.
-   */
-  const [sessionMenu, setSessionMenu] = useState<{
-    anchor: HTMLElement;
-    folder: string | null;
-    host: string;
-  } | null>(null);
+  /** What the picker is open for, by its label, or null. */
+  const [picking, setPicking] = useState<string | null>(null);
+  /** The session the launcher starts goes beside what is on show: it was asked for in the picker. */
+  /** The session whose Details are open, by its row in the sidebar. */
+  const [details, setDetails] = useState<{ host: string; id: string } | null>(
+    null,
+  );
   /**
    * The page standing as the preview in each plugin's strip, by plugin
    * (`placePluginPage`). A strip's preview is its own, apart from its
@@ -731,7 +706,7 @@ export function App(): JSX.Element {
     new Map(),
   );
   /** Ctrl+P, open on this project, or null. */
-  const [quickOpenRoot, setQuickOpenRoot] = useState<string | null>(null);
+  const [quickOpen, setQuickOpen] = useState<Required<FilesRoot> | null>(null);
   /** Which half of it: names (Ctrl+P) or text (Ctrl+Shift+F). */
   const [quickOpenMode, setQuickOpenMode] = useState<QuickOpenMode>("files");
   /**
@@ -800,7 +775,6 @@ export function App(): JSX.Element {
   /** What History opens with typed in: a session's agent's search, or nothing. */
   const [historySeed, setHistorySeed] = useState("");
   /** What had the keyboard when History opened, given back when it closes without acting. */
-  const historyReturn = useRef<HTMLElement | null>(null);
   /** The sentence History's last resume or rename was refused with. */
   const [historyError, setHistoryError] = useState<string | null>(null);
   /** The rail's current view, pressed again, puts the sidebar away. */
@@ -808,13 +782,6 @@ export function App(): JSX.Element {
   /** The row the Sessions tree is to bring into view. */
   /** The project a session is starting in, from its page or its `+`. */
   const [launchingPath, setLaunchingPath] = useState<string | null>(null);
-  /**
-   * The row the sessions pane has open, by pid - the one key a session the desktop
-   * does not host also has. Held here rather than in the panel because a panel
-   * can be thrown away and rebuilt at will, and a selection that unmounted with
-   * it would drop whenever somebody looked at another panel.
-   */
-  const [selectedLiveId, setSelectedLiveId] = useState<string | null>(null);
   /** The room a panel alone has, measured to open a pty at roughly the right grid. */
   const launchBox = useRef<HTMLDivElement>(null);
   /** Each panel's body on screen, by its `paneId`. */
@@ -951,7 +918,7 @@ export function App(): JSX.Element {
     hostWaiting: localHostWaiting,
   });
   /**
-   * The host History, Files, Agents and Settings' Floti host group each show:
+   * The host History, Agents and Settings' Floti host group each show:
    * kept in this window only and sent to no host, This PC until switched. A
    * host removed from this device's list falls back to This PC; one that is
    * listed but not connected stays chosen, and its surface says why it cannot
@@ -959,15 +926,6 @@ export function App(): JSX.Element {
    */
   const [surfaceHosts, setSurfaceHosts] =
     useState<Readonly<Record<HostSurface, string>>>(LOCAL_SURFACES);
-  /**
-   * A project's Files asked for while Files showed another host, pointed once
-   * it shows that one: at the project, or with `reveal`, at that folder in it.
-   */
-  const [pendingScope, setPendingScope] = useState<{
-    path: string;
-    host: string;
-    reveal?: string;
-  } | null>(null);
   const shownHostOf = (surface: HostSurface): string => {
     const chosen = surfaceHosts[surface];
     return chosen === LOCAL_HOST_KEY || listedHostIds.includes(chosen)
@@ -981,7 +939,6 @@ export function App(): JSX.Element {
     setHistoryErrorHost(historyHost);
     setHistoryError(null);
   }
-  const filesHost = shownHostOf("files");
   /** The host Settings' Floti host group shows: every section in it, Plugins and Secrets included. */
   const settingsHost = shownHostOf("settings");
   const showHostOn = useCallback(
@@ -1077,7 +1034,6 @@ export function App(): JSX.Element {
    * reaches "Save as template".
    */
   const templates = useTemplates();
-  const shells = useShells();
   /**
    * The browser pane's views, which live in the main process, as does the
    * history the address bar suggests from: main is the side that knows a
@@ -1088,10 +1044,7 @@ export function App(): JSX.Element {
   const browserAvailable = browsers.availability.available;
 
   /**
-   * What the Terminal group shows, and one writer for them. All but the last are
-   * terminal preferences and reach the terminals through `settings:write`;
-   * `projectShellHeightPct` is layout, and sits in that group because it is
-   * where somebody looks for the shell.
+   * What the Terminal group shows. Each reaches the terminals through `settings:write`.
    */
   const terminalSettings = useMemo(
     () => ({
@@ -1108,9 +1061,6 @@ export function App(): JSX.Element {
       terminalScrollback:
         settings?.terminalScrollback ?? DEFAULT_SETTINGS.terminalScrollback,
       terminalShell: settings?.terminalShell ?? null,
-      projectShellHeightPct:
-        settings?.projectShellHeightPct ??
-        DEFAULT_SETTINGS.projectShellHeightPct,
     }),
     [settings],
   );
@@ -1143,13 +1093,6 @@ export function App(): JSX.Element {
         return `The shell could not be checked: ${(error as Error).message}`;
       }
     },
-    [writeSettings],
-  );
-
-  const savedShellHeight =
-    settings?.projectShellHeightPct ?? DEFAULT_SETTINGS.projectShellHeightPct;
-  const setShellHeight = useCallback(
-    (projectShellHeightPct: number) => writeSettings({ projectShellHeightPct }),
     [writeSettings],
   );
 
@@ -1259,7 +1202,7 @@ export function App(): JSX.Element {
     host?: string;
   }): {
     record: SessionRecord;
-    indicator: TabIndicator;
+    indicator: SessionState;
     progress: number | undefined;
   } | null => {
     const host = ref.host ?? LOCAL_HOST_KEY;
@@ -1474,11 +1417,6 @@ export function App(): JSX.Element {
   const launchBackendsOn = (host: string) =>
     startOrder(installedOn.get(host), defaultBackendOn(host));
 
-  /** The running sessions with no panel in any arrangement held. */
-  const notOpen = useMemo(
-    () => sessions.filter(({ id }) => !isHeld(held, paneId(sessionRef(id)))),
-    [held, sessions],
-  );
   /** The panels held of sessions that ended. */
   const heldEnded = useMemo(
     () =>
@@ -1626,7 +1564,7 @@ export function App(): JSX.Element {
       host: string = LOCAL_HOST_KEY,
     ) => {
       // A remote host's plugin opens each of its tabs as a panel of its own,
-      // naming the host; the page strip is this PC's plugins' only.
+      // naming the host; one panel for its pages is this PC's plugins' only.
       if (host === LOCAL_HOST_KEY && plugins.get(plugin)?.pageStrip === true) {
         const opened = { tab, params, title };
         const id = pluginPageId(plugin, opened);
@@ -1695,14 +1633,8 @@ export function App(): JSX.Element {
     });
   }, [pluginsOn, pluginState.list, remotePlugins, listedHostIds]);
 
-  /*
-   * The process pass runs only while the sessions pane is on screen. One
-   * enumeration costs 400ms of a child process, so "off unless somebody is
-   * looking" is the whole budget. Reference-counted in main.
-   */
-  const sessionsPaneOpen = visible.some((ref) => ref.kind === "sessions");
+  /** Has a session's host look at its processes and ports while something here shows them. */
   const lookAtPorts = useResourceWatch(
-    sessionsPaneOpen,
     machineSessions.watch,
     remoteHostLinks.watch,
   );
@@ -1750,7 +1682,7 @@ export function App(): JSX.Element {
   const frontProject = useMemo(() => {
     const ref = page ?? focusedPanel(onShow);
     if (ref?.kind === "project" || ref?.kind === "terminal") return ref.path;
-    if (ref?.kind === "file") return ref.root;
+    if (ref?.kind === "file" || ref?.kind === "files") return ref.root;
     if (ref?.kind === "session" && hostOf(ref) !== LOCAL_HOST_KEY) return null;
     if (ref?.kind === "session")
       return sessionsById.get(ref.id)?.projectPath ?? null;
@@ -1767,19 +1699,6 @@ export function App(): JSX.Element {
     },
     [openPane],
   );
-  const openSessions = useCallback(
-    () => openPane({ kind: "sessions" }),
-    [openPane],
-  );
-  const openHistory = useCallback(() => {
-    setHistorySeed("");
-    historyReturn.current =
-      isHTMLElement(document.activeElement)
-        ? document.activeElement
-        : null;
-    setHistoryError(null);
-    setHistoryOpen(true);
-  }, [setHistoryError]);
   /** Gives the keyboard to the panel in focus, once what changed with it is drawn. */
   const keyboardToPanel = useKeyboardToPanel((id) => {
     const shown = browserViews.get(id);
@@ -1787,15 +1706,22 @@ export function App(): JSX.Element {
     desktop.send("browser:focus", { id });
     return true;
   });
+  /** Each gives the keyboard back to where it was when it closes with nothing chosen. */
+  const { note: noteForHistory, end: endHistory } =
+    useKeyboardReturn(keyboardToPanel);
+  const { note: noteForPicker, end: endPicker } =
+    useKeyboardReturn(keyboardToPanel);
+  const openHistory = useCallback(() => {
+    setHistorySeed("");
+    noteForHistory();
+    setHistoryError(null);
+    setHistoryOpen(true);
+  }, [setHistoryError, noteForHistory]);
   /** History closed: on Escape or a press outside the keyboard goes back where it was, or to the panel in focus when that is gone. */
   const closeHistory = useCallback((giveBack: boolean) => {
     setHistoryOpen(false);
-    const back = historyReturn.current;
-    historyReturn.current = null;
-    if (!giveBack) return;
-    if (back?.isConnected === true) requestAnimationFrame(() => back.focus());
-    else keyboardToPanel();
-  }, [keyboardToPanel]);
+    endHistory(giveBack);
+  }, [endHistory]);
   /**
    * Settings is a page like any other rather than a modal: it is a place, and a dialog over the window would be one
    * more thing to dismiss before looking at what a setting changed.
@@ -1835,16 +1761,16 @@ export function App(): JSX.Element {
 
   /** Shows a web page somebody asked for. The page they are in stays, whatever spot it is in. */
   const showWebPage = useCallback(
-    (page: number) => {
+    (page: number, keep = false) => {
       commit((current) => {
         const inFocus = focusedPanel(current);
         return inFocus?.kind === "browser"
           ? keepPanel(current, paneId(inFocus))
           : current;
       });
-      openPane({ kind: "browser", page });
+      openPanelHere({ kind: "browser", page }, { host: LOCAL_HOST_KEY, keep });
     },
-    [commit, openPane],
+    [commit, openPanelHere],
   );
   /**
    * A new web page, on whichever project the panel in focus is about, so it
@@ -1861,9 +1787,10 @@ export function App(): JSX.Element {
         url?: string;
         project?: string | null;
         focusAddress?: boolean;
+        keep?: boolean;
       } = {},
     ) => {
-      const { url, project, focusAddress } = request;
+      const { url, project, focusAddress, keep } = request;
       // Without Chromium's sandbox no page opens, and a panel says how to turn it on.
       if (!browserAvailable) {
         openPane({ kind: "browser" });
@@ -1876,25 +1803,13 @@ export function App(): JSX.Element {
         })
         .then((state) => {
           if (state === null) return;
-          showWebPage(state.id);
+          showWebPage(state.id, keep);
           if (focusAddress === true || browserPageBlank(state))
             setBrowserFocus({ page: state.id, what: "address" });
         });
     },
     [browsers, browserAvailable, openPane, showWebPage, frontProject],
   );
-
-  /**
-   * The rail's Browser: the page on show, or one that is open elsewhere, and a
-   * new one only where there is none. Ctrl+T is how another is asked for.
-   */
-  const showBrowser = useCallback(() => {
-    const page = [...drawnPanels(onShow), ...held].find(
-      (ref) => ref.kind === "browser",
-    );
-    if (page === undefined) openBrowser();
-    else reveal(paneId(page));
-  }, [onShow, held, openBrowser, reveal]);
 
   const showArtifacts = useCallback(
     () => openPane({ kind: "artifacts" }),
@@ -1920,8 +1835,15 @@ export function App(): JSX.Element {
    * Open in browser on a port of a session on another computer: main forwards
    * it to this PC's loopback, and the browser opens that address.
    */
-  const { forwards, portProblems, openRemotePort } =
-    useForwardedPorts(openBrowser);
+  const ports = useForwardedPorts(
+    useCallback(
+      (request: { url: string; project: null }) => {
+        setDetails(null);
+        openBrowser(request);
+      },
+      [openBrowser],
+    ),
+  );
 
   /**
    * What a plugin asked main for that needs the window: a panel of its own
@@ -2076,7 +1998,7 @@ export function App(): JSX.Element {
   });
   const { begin: beginStart, fail: failStart } = startFailure;
   const launch = useCallback(
-    async (project: Project) => {
+    async (project: Project, place: PlaceStarted = placeSession) => {
       beginStart({ path: project.path, name: project.name });
       setLaunchingPath(project.path);
       try {
@@ -2084,7 +2006,7 @@ export function App(): JSX.Element {
           project,
           launchBox.current,
         );
-        if (id !== null) placeSession(id);
+        if (id !== null) place(id);
       } finally {
         setLaunchingPath(null);
       }
@@ -2098,9 +2020,13 @@ export function App(): JSX.Element {
    */
   const { adopt: adoptThere, forget: forgetThere } = hostWork;
   const launchOn = useCallback(
-    async (host: string, project: Project) => {
+    async (
+      host: string,
+      project: Project,
+      place: PlaceStarted = placeSession,
+    ) => {
       if (host === LOCAL_HOST_KEY) {
-        await launch(project);
+        await launch(project, place);
         return;
       }
       setLaunchingPath(project.path);
@@ -2117,7 +2043,7 @@ export function App(): JSX.Element {
           rows,
         });
         adoptThere(host, record);
-        placeSession(record.id, false, host);
+        place(record.id, false, host);
       } catch (err: unknown) {
         failStart({
           host,
@@ -2138,7 +2064,12 @@ export function App(): JSX.Element {
    * on the project's page, as a plain start's is.
    */
   const launchPicked = useCallback(
-    async (host: string, project: Project, backend: string) => {
+    async (
+      host: string,
+      project: Project,
+      backend: string,
+      place: PlaceStarted = placeSession,
+    ) => {
       setLaunchingPath(project.path);
       beginStart();
       try {
@@ -2158,7 +2089,7 @@ export function App(): JSX.Element {
         });
         if (host === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
         else adoptThere(host, launched.session);
-        placeSession(launched.session.id, false, host);
+        place(launched.session.id, false, host);
       } catch (err: unknown) {
         failStart({
           host,
@@ -2249,25 +2180,6 @@ export function App(): JSX.Element {
     [profileState, sessionState, placeSession],
   );
 
-  /** A profile from the `+` popover, on the host it was opened on: that host's own profile, started there. */
-  const { launch: launchHostProfile } = launcherProfiles;
-  const launchProfileOn = useCallback(
-    async (host: string, profile: Profile, beside = false) => {
-      if (host === LOCAL_HOST_KEY) {
-        await launchProfile(profile, beside);
-        return;
-      }
-      const record = await launchHostProfile(
-        profile,
-        launchBox.current,
-      );
-      if (record === null) return;
-      adoptThere(host, record);
-      placeSession(record.id, beside, host);
-    },
-    [launchProfile, launchHostProfile, adoptThere, placeSession],
-  );
-
   /**
    * A conversation from History resumed on host `on`, in the folder it ran in:
    * a session like any other once it exists, placed in a new panel. The host
@@ -2287,7 +2199,7 @@ export function App(): JSX.Element {
     [sessionState, adoptThere, placeSession],
   );
   /**
-   * A background session's Open and Stop, from the Sessions page. Open shows
+   * A background session's Open and Stop, in its Details. Open shows
    * it in a new panel running its agent's own attach, placed like a resume;
    * Stop ends it through its agent's own stop, and its row leaves the lists
    * on the next pass. Each rejects with a readable sentence.
@@ -2512,12 +2424,16 @@ export function App(): JSX.Element {
     [change],
   );
 
-  /**
-   * What a launcher was showing when Start was pressed: Ctrl+N's, or, with
-   * `beside`, the one from a panel's Open beside, whose session lands there.
-   */
+  /** Where the launcher's session goes: beside what is on show once the picker opened it. */
+  const { ask: askBeside, take: takePlace } = useStartBeside({
+    launcherOpen: newSession.open,
+    hold: splitPlace.hold,
+    clear: placeNext,
+    place: placeSession,
+  });
+  /** What the launcher was showing when Start was pressed. */
   const startChosen = useCallback(
-    async (choice: LaunchChoice, beside = false) => {
+    async (choice: LaunchChoice) => {
       const on = newSession.host;
       const launched = await newSession.launch(
         {
@@ -2536,14 +2452,17 @@ export function App(): JSX.Element {
       if (launched === null) return;
       if (on === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
       else adoptThere(on, launched.session);
-      placeSession(launched.session.id, beside || choice.beside, on);
-      if (beside) setSessionMenu(null);
-      else {
-        firstTurn.launched(on, launched.session.id);
-        newSession.hide();
-      }
+      takePlace()(launched.session.id, choice.beside, on);
+      firstTurn.launched(on, launched.session.id);
+      newSession.hide();
     },
-    [newSession, sessionState, adoptThere, placeSession, firstTurn],
+    [
+      newSession,
+      sessionState,
+      adoptThere,
+      takePlace,
+      firstTurn,
+    ],
   );
 
   /*
@@ -2965,7 +2884,6 @@ export function App(): JSX.Element {
     },
     close: browsers.close,
   });
-  useProjectShells(held, page);
   // A page's window that closed gives the keyboard back to the page, and a
   // press in a page is one in its panel, which the window itself never sees.
   useEffect(() => {
@@ -3036,6 +2954,8 @@ export function App(): JSX.Element {
     commit,
     close: closing.close,
     keyboardToPanel,
+    onSplit: (edge) =>
+      openPicker(edge === "right" ? "Open beside" : "Open below", edge),
     gap: settings?.paneGap ?? DEFAULT_SETTINGS.paneGap,
   });
   const panelKey = panelKeyIn(settings?.panelKey ?? null, isMac());
@@ -3078,6 +2998,10 @@ export function App(): JSX.Element {
     (ref: { id: number; host: string }, item: string) => {
       if (item === END_SESSION) {
         endSession(ref.host, ref.id);
+        return;
+      }
+      if (item === SESSION_DETAILS) {
+        setDetails({ host: ref.host, id: paneId(sessionRef(ref.id, ref.host)) });
         return;
       }
       const chosen = serverChoice(item);
@@ -3302,14 +3226,16 @@ export function App(): JSX.Element {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [frontPagesPlugin, frontStripPageId, commit]);
 
-  /** The folder the panel in focus is about, or the session it belongs to, for the launcher to open on. */
-  const frontFolder = useMemo(
-    () =>
-      folderOf(front, sessionsById, remoteSessionOf) ??
-      folderOf(sessionInFocus(onShow), sessionsById, remoteSessionOf),
-    [front, onShow, sessionsById, remoteSessionOf],
-  );
-  /** The host of what is in front, connected or not: the Files view follows its folder only on the host it shows. */
+  /** The folder the panel in focus is about, or the session it belongs to, and the host it is on. */
+  const frontPlace = useMemo((): FolderAt | null => {
+    for (const ref of [front, sessionInFocus(onShow)]) {
+      const path = folderOf(ref, sessionsById, remoteSessionOf);
+      if (ref !== null && path !== null) return { host: hostOf(ref), path };
+    }
+    return null;
+  }, [front, onShow, sessionsById, remoteSessionOf]);
+  const frontFolder = frontPlace?.path ?? null;
+  /** The host of what is in front, connected or not. */
   const frontRefHost = front === null ? LOCAL_HOST_KEY : hostOf(front);
   /** That host while the window is connected to it; this PC otherwise. */
   const frontHost = connectedHostIds.includes(frontRefHost)
@@ -3386,45 +3312,14 @@ export function App(): JSX.Element {
     return why;
   };
 
-  const { prepare: prepareLauncher, dismissError: dismissLaunchError } =
-    newSession;
-  const closeSessionMenu = useCallback(() => {
-    setSessionMenu(null);
-    placeNext(null);
-    dismissLaunchError();
-  }, [dismissLaunchError, placeNext]);
-
-  /**
-   * Opens something beside the panel in focus, hung from the button it was
-   * asked from where it takes a second step.
-   */
-  const openBeside = (kind: BesideKind, anchor: HTMLElement): void => {
-    const about = sessionInFocus(onShow);
-    const on = about === null ? frontRefHost : hostOf(about);
-    const host = connectedHostIds.includes(on) ? on : LOCAL_HOST_KEY;
-    switch (kind) {
-      case "file":
-        openQuickOpen();
-        return;
-      case "page":
-        openBrowser({ project: null, focusAddress: true });
-        return;
-      case "artifact":
-        openPane({ kind: "artifacts" });
-        return;
-      case "terminal":
-        if (frontFolder !== null) openTerminal(frontFolder, host);
-        return;
-      case "session":
-        // Read afresh, as Ctrl+N reads it.
-        prepareLauncher(host);
-        setSessionMenu({ anchor, folder: frontFolder, host });
-    }
-  };
-
   // ---------------------------------------------------------------------------
   // Files
   // ---------------------------------------------------------------------------
+
+  /** The panels that were in front, the latest first. */
+  const recentPanels = useRecentPanels(front);
+  /** The file last in front, which the tree marks. */
+  const lastFile = recentPanels.find((ref) => ref.kind === "file");
 
   /** The file panels on screen: the ones read, re-read and watched. */
   const shownFiles = useMemo(
@@ -3446,28 +3341,25 @@ export function App(): JSX.Element {
     });
     showLauncher(folder, host);
   }, [showLauncher, frontRefHost, frontFolder]);
+  /** The folder trees on screen. */
+  const shownTrees = useMemo(
+    () =>
+      visible.flatMap((ref) =>
+        ref.kind === "files" ? [{ root: ref.root, host: hostOf(ref) }] : [],
+      ),
+    [visible],
+  );
   const files = useFiles({
-    host: filesHost,
-    active: sidebarShown && sidebarView === "files",
-    follow: frontRefHost === filesHost ? frontFolder : null,
+    front:
+      frontPlace === null
+        ? null
+        : { root: frontPlace.path, host: frontPlace.host },
     shown: shownFiles,
+    trees: shownTrees,
+    hosts: startableHosts,
     revision: discovery,
   });
-  const {
-    noteOpened,
-    loadListing,
-    setRoot: setFilesRoot,
-    reveal: revealInFiles,
-  } = files;
-  // A project's Files asked for while Files showed another host: pointed in
-  // the render that switches it to the project's host, after the switch has
-  // cleared what the other host's showed (adjusted while rendering, so the
-  // root is never painted against the wrong host).
-  if (pendingScope !== null && filesHost === pendingScope.host) {
-    setPendingScope(null);
-    if (pendingScope.reveal === undefined) setFilesRoot(pendingScope.path);
-    else revealInFiles(pendingScope.path, pendingScope.reveal, true);
-  }
+  const { noteOpened, loadListing } = files;
 
   /** Whether long lines wrap in a file - a setting, so it holds for the next file and the next start. */
   const filesWrap = settings?.filesWrap ?? DEFAULT_SETTINGS.filesWrap;
@@ -3476,17 +3368,18 @@ export function App(): JSX.Element {
     [writeSettings],
   );
 
-  /** The project page's Files link: the sidebar's Files view, on that project, on the project's host. */
+  /** A project's folder tree, in a panel. */
   const openFilesAt = useCallback(
-    (project: Project, host: string = LOCAL_HOST_KEY) => {
-      if (filesHost !== host) {
-        showHostOn("files", host);
-        setPendingScope({ path: project.path, host });
-      } else setFilesRoot(project.path);
-      setSidebarView("files");
-      setSidebarHidden(false);
-    },
-    [filesHost, showHostOn, setFilesRoot, setSidebarHidden, setSidebarView],
+    (project: Pick<Project, "path">, host: string = LOCAL_HOST_KEY) =>
+      openPanelHere(
+        {
+          kind: "files",
+          root: project.path,
+          ...(host === LOCAL_HOST_KEY ? {} : { host }),
+        },
+        { host, keep: true },
+      ),
+    [openPanelHere],
   );
 
   /**
@@ -3497,11 +3390,9 @@ export function App(): JSX.Element {
    */
   const scopeOf = useCallback(
     (ref: FileRef): string => {
-      // The folders the desktop knows are the Files view's host's.
-      if (hostOf(ref) !== files.host) return ref.root;
       const lower = ref.path.toLowerCase();
       let best = ref.root;
-      for (const scope of files.roots) {
+      for (const scope of files.scopes.get(hostOf(ref)) ?? []) {
         const root = scope.path.replace(/[\\/]+$/, "");
         if (
           root.length > best.length &&
@@ -3513,7 +3404,7 @@ export function App(): JSX.Element {
       }
       return best;
     },
-    [files.roots, files.host],
+    [files.scopes],
   );
 
   const setDocMode = (ref: FileRef, mode: DocumentMode): void => {
@@ -3530,14 +3421,13 @@ export function App(): JSX.Element {
    * leaves it where the next one takes its place, a double click or Ctrl+P
    * keeps it.
    */
-  const filesShownHost = files.host;
   const openFileAt = useCallback(
     (
       root: string,
       path: string,
       keep: boolean,
       at?: QuickOpenAt,
-      host: string = filesShownHost,
+      host: string = LOCAL_HOST_KEY,
     ) => {
       // A file of another host's carries it, so its panel reads and writes there.
       const ref: FileRef =
@@ -3554,9 +3444,9 @@ export function App(): JSX.Element {
         return next;
       });
       openPanelHere(ref, { host, keep });
-      if (host === filesShownHost) noteOpened(root, relativeTo(root, path));
+      noteOpened({ root, path, host });
     },
-    [filesShownHost, openPanelHere, noteOpened],
+    [openPanelHere, noteOpened],
   );
 
   /** Opens a file a session's chat names beside that session, at the changed line where one is known. */
@@ -3687,10 +3577,7 @@ export function App(): JSX.Element {
       setHistoryQuery(search);
       return;
     }
-    historyReturn.current =
-      isHTMLElement(document.activeElement)
-        ? document.activeElement
-        : null;
+    noteForHistory();
     setHistoryError(null);
     setHistoryOpen(true);
   };
@@ -3715,16 +3602,7 @@ export function App(): JSX.Element {
           pickVersion(paneId(view.ref), null);
           return;
         case "folder":
-          if (filesHost !== view.host) {
-            showHostOn("files", view.host);
-            setPendingScope({
-              path: view.root,
-              host: view.host,
-              reveal: view.path,
-            });
-          } else revealInFiles(view.root, view.path, true);
-          setSidebarView("files");
-          setSidebarHidden(false);
+          openFolder(view.root, view.host, view.path);
           return;
         case "history":
           setHistoryOffer(view);
@@ -3772,34 +3650,26 @@ export function App(): JSX.Element {
     [],
   );
 
-  /**
-   * Ctrl+P: a file in the project the Files view is on, which follows the
-   * panel in front. With nothing to search yet, the Files view opens instead,
-   * and picks a project.
-   */
-  const filesRoot = files.root;
+  /** Ctrl+P: a file in the project what is in front is about, or the one before it. */
+  const { searched } = files;
   const openQuickOpen = useCallback(
-    (mode: QuickOpenMode = "files") => {
-      if (filesRoot === null) {
-        setSidebarView("files");
-        setSidebarHidden(false);
-        return;
-      }
-      loadListing(filesRoot);
+    (mode: QuickOpenMode = "files", at: Required<FilesRoot> | null = searched) => {
+      if (at === null) return;
+      loadListing(at);
       setQuickOpenMode(mode);
-      setQuickOpenRoot(filesRoot);
+      setQuickOpen(at);
     },
-    [filesRoot, loadListing, setSidebarHidden, setSidebarView],
+    [searched, loadListing],
   );
   /** Ctrl+Shift+F's half: the text of the project Ctrl+P is on. */
   const searchText = useCallback(
     (query: string) =>
-      quickOpenRoot === null
+      quickOpen === null
         ? Promise.resolve(null)
-        : bridgeFor(filesShownHost)
-            .invoke("content:search", { scopePath: quickOpenRoot, query })
+        : bridgeFor(quickOpen.host)
+            .invoke("content:search", { scopePath: quickOpen.root, query })
             .catch(() => null),
-    [quickOpenRoot, filesShownHost],
+    [quickOpen],
   );
 
   /**
@@ -3939,7 +3809,7 @@ export function App(): JSX.Element {
     return map;
   }, [profileState.profiles]);
 
-  const stateOf = (session: SessionRecord): TabIndicator =>
+  const stateOf = (session: SessionRecord): SessionState =>
     indicatorOf(
       session,
       session.status === "running"
@@ -4231,15 +4101,13 @@ export function App(): JSX.Element {
         openSession(sessionIdOf(id));
         return;
       }
-      // Somebody else's session has no panel; its row in the sessions page is
-      // where what the desktop can know about it is.
-      setSelectedLiveId(id.slice("live:".length));
-      openSessions();
+      // A session outside Floti has no panel: its Details say what is known of it.
+      setDetails({ host: LOCAL_HOST_KEY, id });
     },
-    [openSession, openSessions, openTreeTerminal],
+    [openSession, openTreeTerminal],
   );
 
-  /** A host's older floti or floti too old, pressed in the tree or the Sessions page: its yes-first update, in Settings > Hosts. */
+  /** A host's older floti or floti too old, pressed in the tree: its yes-first update, in Settings > Hosts. */
   const updateFlotiOn = (id: string): void => {
     openSettings("hosts");
     setHostUpdateRequest((last) => ({
@@ -4301,10 +4169,12 @@ export function App(): JSX.Element {
       openFilesAt(project, host);
     },
     onLaunch: (project, backend) => {
+      // Before the launcher closes, which gives up the side asked for.
+      const place = takePlace();
       newSession.hide();
-      if (backend !== undefined) void launchPicked(host, project, backend);
-      else if (host === LOCAL_HOST_KEY) void launch(project);
-      else void launchOn(host, project);
+      if (backend !== undefined)
+        void launchPicked(host, project, backend, place);
+      else void launchOn(host, project, place);
     },
   });
 
@@ -4336,37 +4206,12 @@ export function App(): JSX.Element {
     if (next === undefined) return;
     const terminal = terminals.find((each) => each.id === next);
     if (terminal === undefined) openSession(sessionIdOf(next));
-    else if (terminal.onPage)
-      openPane({ kind: "project", path: terminal.folder });
     else openTreeTerminal(LOCAL_HOST_KEY, next);
   };
 
   /**
-   * The machine-wide line under the tree: how many sessions are running on
-   * this machine and how many of them are not the desktop's - the half that changes
-   * what somebody does next, and the reason the listing behind it exists.
-   */
-  const sessionsSummaryLine = ((): string => {
-    const all = machineSessions.sessions;
-    if (machineSessions.readAtMs === null) return "Reading…";
-    if (all.length === 0) return "Nothing running on this PC";
-    const foreign = all.filter((session) => session.hostSessionId === null);
-    const background = foreign.filter(
-      (session) => session.background !== null,
-    ).length;
-    const outside = foreign.length - background;
-    const count = `${String(all.length)} on this PC`;
-    if (foreign.length === 0) return `${count} · all in Floti`;
-    return [
-      count,
-      ...(background === 0 ? [] : [`${String(background)} in the background`]),
-      ...(outside === 0 ? [] : [`${String(outside)} outside Floti`]),
-    ].join(" · ");
-  })();
-
-  /**
    * The Agents view and its pages (the design's A1-A16 and A25): one host's
-   * agents at a time, switched as Files is, read only while the view is on
+   * agents at a time, read only while the view is on
    * screen. Each page reads its own host's.
    */
   const agentsHost = shownHostOf("agents");
@@ -5148,18 +4993,10 @@ export function App(): JSX.Element {
       (workspace) => workspace.path.toLowerCase() === path.toLowerCase(),
     ) ?? null;
 
-  const renderProject = (project: Project, focused: boolean): JSX.Element => {
+  const renderProject = (project: Project): JSX.Element => {
     const workspace = workspaceAt(project.path);
     const here = liveSessionsIn(machineSessions.sessions, project.path);
     return (
-      <ProjectColumn
-        path={project.path}
-        focused={focused}
-        windowsBuild={info?.windowsBuild ?? null}
-        shells={shells}
-        heightPct={savedShellHeight}
-        onHeightChange={setShellHeight}
-      >
         <LocalProjectPane
           key={project.path}
           project={project}
@@ -5185,6 +5022,7 @@ export function App(): JSX.Element {
             });
           }}
           onOpenFiles={openFilesAt}
+          onOpenTerminal={(p) => openTerminal(p.path)}
           // A workspace only: it is the one kind of project with a layout to
           // freeze. Decided here because whether a project is a workspace root is
           // discovery's answer, not the page's.
@@ -5195,18 +5033,10 @@ export function App(): JSX.Element {
           // removal can act on.
           {...(isRoot(project.path)
             ? {
-                onRemoveRoot: (p: Project) => {
-                  // The shell goes with the page, exactly as it does on close:
-                  // removing a folder takes it out of discovery, which drops its
-                  // page without going through the close button, and nothing
-                  // else would end the pty.
-                  void disposeShell(p.path);
-                  launcher.removeRoot(p.path);
-                },
+                onRemoveRoot: (p: Project) => launcher.removeRoot(p.path),
               }
             : {})}
         />
-      </ProjectColumn>
     );
   };
 
@@ -5239,48 +5069,6 @@ export function App(): JSX.Element {
             };
           }),
         ];
-  /** The sessions pane's group for each remote host, in the order they were added; none with no remote host. */
-  const sessionsPaneHosts = remoteHosts.map((host) => {
-    const connection = remoteView[host.id]?.connection ?? null;
-    return {
-      id: host.id,
-      name: host.name,
-      connected: connection?.state === "connected",
-      sessions: (remoteView[host.id]?.sessions ?? []).map((session) => {
-        const id = Number(session.key.slice(host.id.length + 1));
-        return {
-          ...session,
-          openHere: tabbedOn(host.id).has(id),
-          ports: remoteView[host.id]?.resources.get(id)?.ports ?? null,
-          forwarded: new Map(
-            forwards
-              .filter(
-                (forward) => forward.host === host.id && forward.session === id,
-              )
-              .map((forward) => [forward.port, forward.local] as const),
-          ),
-          portProblem: portProblems.get(session.key) ?? null,
-        };
-      }),
-      onOpenPort: (key: string, port: number) =>
-        openRemotePort(
-          host.id,
-          Number(key.slice(host.id.length + 1)),
-          key,
-          port,
-        ),
-      onOpenSession: (key: string) =>
-        openSessionOn(host.id, Number(key.slice(host.id.length + 1))),
-      onEndSession: (key: string) =>
-        closeRemoteSession(host.id, Number(key.slice(host.id.length + 1))),
-      // A floti too old or newer than this desktop, with both versions, or a
-      // connected one older than it; too old and older offer the same
-      // yes-first update Settings > Hosts does.
-      floti: hostFlotiVerdict(connection),
-      onUpdateFloti: () => updateFlotiOn(host.id),
-    };
-  });
-
   /** Settings > Plugins, Secrets and each plugin's page; every other section is `SettingsPane`'s. */
   const renderSettings = (): JSX.Element => {
     if (settingsSection === "secrets") {
@@ -5597,103 +5385,33 @@ export function App(): JSX.Element {
     );
   };
 
-  /**
-   * A plugin's one panel: its strip of pages, and the page in front under it.
-   * Pages behind keep running, parked by `pluginFrames.ts` as a panel behind
-   * another does. A page whose tab the plugin no longer declares is not drawn.
-   */
+  /** The page in front of a plugin's panel of pages. */
   const renderPluginPages = (ref: PluginPagesRef): ReactNode => {
     const plugin = plugins.get(ref.plugin);
-    if (plugin === undefined) {
-      return pluginState.error === null ? null : (
-        <PluginsUnavailable
-          reason={pluginState.error}
-          className="absolute inset-0"
+    if (plugin !== undefined)
+      return (
+        <PluginPagesPane
+          pages={ref}
+          plugin={plugin}
+          onOpenSettings={() => openSettings(pluginSection(plugin.path))}
         />
       );
-    }
-    const pages = ref.pages.filter(
-      (page) => plugin.tabs[page.tab] !== undefined,
-    );
-    const shown = frontPluginPage({ ...ref, pages });
-    const surface = shown === null ? undefined : plugin.tabs[shown.tab];
-    const shownId = shown === null ? null : pluginPageId(ref.plugin, shown);
-    const onStrip = (op: Parameters<typeof changePages>[2]): void =>
-      commit((current) => changePages(current, ref.plugin, op));
-    const icon = <PluginIcon url={plugin.icon} size={13} />;
-    return (
-      <div className="absolute inset-0 flex flex-col">
-        <PluginPages
-          label={`${plugin.name} pages`}
-          pages={pages.map((page) => {
-            const title = pluginPageTitle(page, plugin);
-            const id = pluginPageId(ref.plugin, page);
-            const isPreview = id === pagePreviews.get(ref.plugin);
-            return {
-              id,
-              title: truncate(title, 30),
-              hint: isPreview
-                ? `${title} - ${plugin.name}\n${PREVIEW_HINT}`
-                : `${title} - ${plugin.name}`,
-              preview: isPreview,
-            };
-          })}
-          activeId={shownId}
-          icon={icon}
-          focused={frontId === paneId(ref)}
-          onActivate={(id) =>
-            onStrip((strip) => activatePluginPage(strip, ref.plugin, id))
-          }
-          onClose={(id) =>
-            onStrip((strip) => closePluginPage(strip, ref.plugin, id))
-          }
-          onMove={(id, toIndex) =>
-            onStrip((strip) => movePluginPage(strip, ref.plugin, id, toIndex))
-          }
-          onKeep={(id) =>
-            setPagePreviews((current) =>
-              withoutPreview(current, ref.plugin, id),
-            )
-          }
-        />
-        {shown !== null && shownId !== null && surface !== undefined && (
-          <PluginFrame
-            spec={{
-              key: shownId,
-              plugin: ref.plugin,
-              revision: plugin.revision,
-              url: surface.url,
-              surface: "tab",
-              name: shown.tab,
-              params: shown.params,
-              title: shown.title ?? surface.title,
-            }}
-            pluginName={plugin.name}
-            onOpenSettings={() => openSettings(pluginSection(plugin.path))}
-            className="min-h-0 flex-1"
-          />
-        )}
-      </div>
+    return pluginState.error === null ? null : (
+      <PluginsUnavailable
+        reason={pluginState.error}
+        className="absolute inset-0"
+      />
     );
   };
 
-  /** What a page shows, or a panel that is no terminal and no file: `compact` when it shares the room, `focused` when it has the keyboard. */
-  const renderPage = (ref: PaneRef, compact: boolean, focused: boolean): ReactNode => {
+  /** What a page shows, or a panel that is no terminal and no file: `compact` when it shares the room. */
+  const renderPage = (ref: PaneRef, compact: boolean): ReactNode => {
     switch (ref.kind) {
       case "project": {
         if (hostOf(ref) !== LOCAL_HOST_KEY) {
           const host = hostOf(ref);
           const project = remoteProjectOf(host, ref.path);
           return project ? (
-            <ProjectColumn
-              path={project.path}
-              host={host}
-              hostName={hostName(host)}
-              focused={focused}
-              windowsBuild={null}
-              heightPct={savedShellHeight}
-              onHeightChange={setShellHeight}
-            >
               <ProjectPane
                 key={paneId(ref)}
                 project={project}
@@ -5702,15 +5420,15 @@ export function App(): JSX.Element {
                 backends={launchBackendsOn(host)}
                 onLaunchOn={(p, backend) => void launchPicked(host, p, backend)}
                 onOpenFiles={(p) => openFilesAt(p, host)}
+                onOpenTerminal={(p) => openTerminal(p.path, host)}
                 onSaveAsProfile={(p) => saveAsProfileOn(host, p)}
                 launching={launchingPath === project.path}
                 launchError={startFailure.textFor(host, project.path)}
               />
-            </ProjectColumn>
           ) : null;
         }
         const project = projectsByPath.get(ref.path);
-        return project ? renderProject(project, focused) : null;
+        return project ? renderProject(project) : null;
       }
       case "artifacts":
         return (
@@ -5758,36 +5476,6 @@ export function App(): JSX.Element {
             onReveal={revealOn(hostOf(ref))}
             onReadChild={readChild}
             runsNow={conversationRuns}
-          />
-        );
-      case "sessions":
-        return (
-          <SessionsPane
-            sessions={machineSessions.sessions}
-            readAtMs={machineSessions.readAtMs}
-            records={sessionsById}
-            pending={pending}
-            profileNames={profileNames}
-            resources={machineSessions.resources}
-            selectedId={selectedLiveId}
-            onSelect={(session) =>
-              setSelectedLiveId(session === null ? null : liveSessionId(session))
-            }
-            // Bringing the terminal forward, or opening one here for a session
-            // not open here, is what this page does *to* a session, besides
-            // ending one not open here: the page is for looking, the panel is
-            // for working.
-            onOpenSession={openSession}
-            notOpenHere={notOpen}
-            onEndSession={closeSession}
-            onOpenBackground={openBackground}
-            onStopBackground={stopBackground}
-            onReveal={launcher.reveal}
-            onNewSession={openLocalLauncher}
-            listError={machineSessions.error}
-            onRetry={machineSessions.retry}
-            compact={compact}
-            remoteHosts={sessionsPaneHosts}
           />
         );
       case "browser": {
@@ -5944,7 +5632,8 @@ change(closePage)
       case "session":
       case "terminal":
       case "file":
-        // A session or a terminal is its terminal and a file its view, drawn by `viewOf`.
+      case "files":
+        // A session or a terminal is its terminal, a file its view and Files its tree, drawn by `viewOf`.
         return null;
     }
   };
@@ -6187,7 +5876,8 @@ change(closePage)
         beside !== null && isTiled(onShow, beside) ? beside : null,
         "right",
       );
-    } else if (record !== undefined) {
+    } else if (item === SESSION_DETAILS) setDetails({ host, id });
+    else if (record !== undefined) {
       if (item === "close") endSession(host, record.id);
       else if (item === "resume") {
         const conversation = endedConversation(record);
@@ -6311,10 +6001,86 @@ change(closePage)
           },
         };
       }
+      case "files": {
+        const canEdit = files.editor !== null && host === LOCAL_HOST_KEY;
+        const onReveal = revealOn(host);
+        const goToFile = (): void =>
+          openQuickOpen("files", { root: ref.root, host });
+        return {
+          subject,
+          body: (
+            <FilesPane
+              key={paneId(ref)}
+              host={host}
+              root={ref.root}
+              isReached={
+                host === LOCAL_HOST_KEY
+                  ? localReached
+                  : connectedHostIds.includes(host)
+              }
+              name={projectNameOn(host, ref.root)}
+              selectedPath={
+                lastFile !== undefined && hostOf(lastFile) === host
+                  ? lastFile.path
+                  : null
+              }
+              onOpen={(path, keep) => {
+                // The file opens beside the tree, never in its place.
+                commit((current) => keepPanel(current, paneId(ref)));
+                openFileAt(ref.root, path, keep, undefined, host);
+              }}
+              onReveal={onReveal}
+              onCopyPath={copyPath}
+              onOpenInEditor={
+                canEdit ? (path) => openInEditor(path, null) : null
+              }
+              onGoToFile={goToFile}
+            />
+          ),
+          menu: {
+            entries: [
+              { kind: "item", id: "find", label: "Go to file" },
+              ...(canEdit
+                ? [{ kind: "item", id: "editor", label: "Open in VS Code" } as const]
+                : []),
+              ...(onReveal === undefined
+                ? []
+                : [{ kind: "item", id: "reveal", label: showInFileManager() } as const]),
+            ],
+            onSelect: (item) => {
+              if (item === "find") goToFile();
+              else if (item === "editor") openInEditor(ref.root, null);
+              else onReveal?.(ref.root);
+            },
+          },
+        };
+      }
+      case "plugin-pages": {
+        const plugin = plugins.get(ref.plugin);
+        const onPages = (op: Parameters<typeof changePages>[2]): void =>
+          commit((current) => changePages(current, ref.plugin, op));
+        return {
+          subject,
+          body: <div className="absolute inset-0">{renderPage(ref, !alone)}</div>,
+          pages:
+            plugin &&
+            pluginPagesMenu(ref, plugin, {
+              preview: pagePreviews.get(ref.plugin) ?? null,
+              onShow: (id) =>
+                onPages((strip) => activatePluginPage(strip, ref.plugin, id)),
+              onKeep: (id) =>
+                setPagePreviews((current) =>
+                  withoutPreview(current, ref.plugin, id),
+                ),
+              onClose: (id) =>
+                onPages((strip) => closePluginPage(strip, ref.plugin, id)),
+            }),
+        };
+      }
       case "artifact":
         return {
           subject,
-          body: <div className="absolute inset-0">{renderPage(ref, !alone, focused)}</div>,
+          body: <div className="absolute inset-0">{renderPage(ref, !alone)}</div>,
           actions: shareActions({
             host,
             artifact: ref.artifact,
@@ -6328,24 +6094,187 @@ change(closePage)
       default:
         return {
           subject,
-          body: <div className="absolute inset-0">{renderPage(ref, !alone, focused)}</div>,
+          body: <div className="absolute inset-0">{renderPage(ref, !alone)}</div>,
         };
     }
   };
 
   const inFocus = focusedPanel(onShow);
-  const besideEntries: BesideEntry[] = [
-    { kind: "file" },
-    { kind: "page" },
-    { kind: "artifact" },
-    {
-      kind: "terminal",
-      ...(frontFolder === null
-        ? { unavailable: "There is no folder to open it in" }
-        : {}),
-    },
-    { kind: "session" },
-  ];
+  /** What the picker opens is of the host of the arrangement it opens in. */
+  const pickerOn = arrangements.host ?? frontRefHost;
+  const pickerHost = connectedHostIds.includes(pickerOn)
+    ? pickerOn
+    : LOCAL_HOST_KEY;
+  const pickerPlace = whereOn({
+    host: pickerHost,
+    folders: [
+      ...(frontPlace === null ? [] : [frontPlace]),
+      ...recentPanels.flatMap((ref) => {
+        const path = folderOf(ref, sessionsById, remoteSessionOf);
+        return path === null ? [] : [{ host: hostOf(ref), path }];
+      }),
+    ],
+    home: pickerHost === LOCAL_HOST_KEY ? (info?.home ?? null) : null,
+    known: files.scopes.get(pickerHost),
+    projectName: (path) => projectNameOn(pickerHost, path),
+  });
+  const pickerFiles =
+    pickerPlace.project === null
+      ? null
+      : files.listingOf({ root: pickerPlace.project.path, host: pickerHost });
+  const pickerReading =
+    pickerPlace.project === null
+      ? null
+      : pickerFiles === null
+        ? "Reading files…"
+        : pickerFiles.error;
+  /** The one way to open something beside a panel or in a group, on `edge` of the panel in focus where one was asked for. */
+  const openPicker = (label: string, edge: PaneEdge | null = null): void => {
+    noteForPicker();
+    placeNext(edge);
+    if (pickerPlace.project !== null)
+      loadListing({ root: pickerPlace.project.path, host: pickerHost });
+    setPicking(label);
+  };
+  const findToOpen = (typed: string) =>
+    findChoices(typed, {
+      host: pickerHost,
+      sessions: (sessionsByHost.get(pickerHost) ?? []).flatMap((record) => {
+        const ref = sessionRef(record.id, pickerHost);
+        const subject = panelFacts.sessionOf(ref);
+        const isListed =
+          record.status === "running" ||
+          sidebarRows.some(
+            (row) => row.host === pickerHost && row.id === paneId(ref),
+          );
+        return subject === undefined || !isListed
+          ? []
+          : [
+              {
+                ref,
+                name: subject.name,
+                icon: subject.icon,
+                project: projectNameOn(
+                  pickerHost,
+                  record.projectPath ?? record.cwd,
+                ),
+              },
+            ];
+      }),
+      terminals: terminalRows(
+        plainTerminals.get(pickerHost),
+        terminalPanelsOn(pickerHost),
+        {
+          folderName: (path) => terminalFolder(pickerHost, path),
+          shown: () => null,
+        },
+      ),
+      artifacts: (artifacts.get(pickerHost) ?? []).map((artifact) => ({
+        ref: artifactRef(pickerHost, artifact.id),
+        title: artifact.title,
+        from: artifact.sessionTitle,
+      })),
+      pages: [...browserViews.values()]
+        .filter(({ url }) => url !== "")
+        .map(({ id, title, url }) => ({
+          id,
+          title,
+          url,
+          icon: browsers.icons.get(id) ?? null,
+        })),
+      projects: (files.scopes.get(pickerHost) ?? []).map(({ path, label }) => ({
+        path,
+        name: label,
+      })),
+      ...pickerPlace,
+      files: pickerFiles?.files ?? null,
+      recent: recentPanels.filter(
+        (ref) => ref.kind === "browser" || hostOf(ref) === pickerHost,
+      ),
+      inFocus: inFocus === null ? null : paneId(inFocus),
+      onShow: new Set(drawnPanels(onShow).map(paneId)),
+      folderName: (path) => projectNameOn(pickerHost, path),
+    });
+  const openPicked = (target: PickerTarget): void => {
+    setPicking(null);
+    endPicker(false);
+    switch (target.to) {
+      case "panel":
+        if (target.ref.kind === "file")
+          openFileAt(
+            target.ref.root,
+            target.ref.path,
+            true,
+            undefined,
+            pickerHost,
+          );
+        else openPanelHere(target.ref, { host: pickerHost, keep: true });
+        break;
+      case "terminal": {
+        const found = refOfRow(pickerHost, target.row);
+        if (found !== undefined)
+          openPanelHere(
+            "undrawn" in found
+              ? refOfTerminal(pickerHost, found.undrawn)
+              : found,
+            { host: pickerHost },
+          );
+        break;
+      }
+      case "address":
+        openBrowser({ url: target.url, project: null, keep: true });
+        break;
+      case "new":
+        if (target.what === "page")
+          openBrowser({ project: null, focusAddress: true, keep: true });
+        else if (target.what === "terminal") {
+          if (pickerPlace.folder !== null)
+            openTerminal(pickerPlace.folder, pickerHost);
+        } else {
+          askBeside();
+          showLauncher(pickerPlace.folder, pickerHost);
+          return;
+        }
+    }
+    keyboardToPanel();
+  };
+  /** The session whose Details are open, as it is now. */
+  const detailsRow = ((): Omit<
+    SessionDetailsDialogProps,
+    "here" | "onLook" | "ports" | "onDismiss"
+  > | undefined => {
+    if (details === null) return undefined;
+    const { host, id } = details;
+    const isLocal = host === LOCAL_HOST_KEY;
+    const record = recordOfRow(host, id) ?? null;
+    const live =
+      (record === null
+        ? machineSessions.sessions.find(
+            (each) => isLocal && `live:${liveSessionId(each)}` === id,
+          )
+        : isLocal && record.status === "running"
+          ? liveByHostSessionId.get(record.id)
+          : undefined) ?? null;
+    if (record === null && live === null) return undefined;
+    return {
+      host,
+      record,
+      live,
+      state:
+        record === null
+          ? agentState(live?.activity)
+          : (sessionAt({ id: record.id, host })?.indicator ?? "running"),
+      status: statusHint(
+        record === null ? (live ?? undefined) : activityOf(host, record),
+      ),
+      computer: hasSeveralComputers ? hostName(host) : null,
+      profileNames: isLocal ? profileNames : undefined,
+      there: remoteView[host],
+      onReveal: revealOn(host),
+    };
+  })();
+  // Its session has left the lists, as when its computer went away: Details stay closed when it is back.
+  if (details !== null && detailsRow === undefined) setDetails(null);
   const groupOnShow = groupRows.find(({ shown }) => shown);
   const leavePage = (): void => {
     // What was asked for on a side of a panel, and not chosen, goes with it.
@@ -6371,7 +6300,7 @@ change(closePage)
       >
         <PageHeader {...pageHeader} onClose={leavePage} />
         <div className="pane-body relative min-h-0 flex-1 overflow-clip">
-          <div className="absolute inset-0">{renderPage(page, false, true)}</div>
+          <div className="absolute inset-0">{renderPage(page, false)}</div>
         </div>
       </section>
     ) : arrangements.host !== null &&
@@ -6385,7 +6314,7 @@ change(closePage)
             groupOnShow !== undefined &&
             resumeInGroup(groupOnShow.host, groupOnShow.id, panel)
           }
-          beside={{ entries: besideEntries, onOpen: openBeside }}
+          onAdd={() => openPicker("Add panel")}
         />
         <DropTarget
           active={dropping !== null}
@@ -6399,8 +6328,7 @@ change(closePage)
         key="panels"
         arrangement={onShow}
         viewOf={viewOf}
-        besideOf={() => besideEntries}
-        onBeside={openBeside}
+        onBeside={() => openPicker("Open beside")}
         change={commit}
         onFocus={(id) => commit((current) => focusPanel(current, id))}
         onKeep={(id) => commit((current) => keepPanel(current, id))}
@@ -6449,7 +6377,7 @@ change(closePage)
         panels={panelsOf(onShow).length}
         ended={groupOnShow.ended}
         aside={{ entries: asideAt(null), onOpen: showAside }}
-        beside={{ entries: besideEntries, onOpen: openBeside }}
+        onAdd={() => openPicker("Add panel")}
         onRename={(name) =>
           groups.rename(groupOnShow.host, groupOnShow.id, name)
         }
@@ -6677,8 +6605,6 @@ change(closePage)
     pluginsOn,
   );
 
-  const inFront = (...kinds: PaneRef["kind"][]): boolean =>
-    front !== null && kinds.includes(front.kind);
   const railPage = (
     id: string,
     label: string,
@@ -6790,25 +6716,6 @@ change(closePage)
               <PlusIcon width={16} height={16} />
             </SidebarAction>
           }
-          footer={
-            <button
-              type="button"
-              data-open-sessions
-              aria-label={`Sessions, ${sessionsSummaryLine}`}
-              onClick={openSessions}
-              title="Every session running on this PC"
-              aria-current={inFront("sessions") ? "true" : undefined}
-              className={cn(
-                "flex h-7 w-full items-center gap-2 rounded-raised px-2 text-left text-secondary transition-colors",
-                inFront("sessions")
-                  ? "bg-chosen text-fg hover:bg-chosen-hover"
-                  : "text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill",
-              )}
-            >
-              <TerminalIcon width={14} height={14} className="shrink-0" />
-              <span className="min-w-0 truncate">{sessionsSummaryLine}</span>
-            </button>
-          }
         >
           <SessionsSidebar
             groups={groupRows}
@@ -6862,106 +6769,23 @@ change(closePage)
               phase: localPhase,
               onRelist: sessionState.relist,
             }}
+            outsideUnread={
+              machineSessions.error === null
+                ? null
+                : {
+                    reason: machineSessions.error,
+                    onRetry: machineSessions.retry,
+                  }
+            }
             hosts={hostLines}
             onAddHost={() => setAddingHost(true)}
             onNewSession={openLocalLauncher}
           />
         </Sidebar>
       </div>
-      {/* The tree stays mounted while it is out of sight, so what is folded and
-          what the filter holds survive a look at the profiles. The profile list
-          is mounted only while it is the view: its rows are titled buttons
-          inside the sidebar, and kept hidden in the DOM they would be counted
-          by every `aside button[title]` that means "a project row". */}
-      {sidebarView === "files" && (
-        <Sidebar
-          title="Files"
-          scope={
-            <FilesRootPicker
-              roots={files.roots}
-              value={files.root}
-              onChange={files.setRoot}
-              hostChoice={hostChoiceFor("files")}
-            />
-          }
-          actions={
-            files.root === null ? undefined : (
-              <>
-                {files.host === LOCAL_HOST_KEY && (
-                  <SidebarAction
-                    label={`Show project in ${fileManagerName()}`}
-                    onClick={() => {
-                      if (files.root !== null) launcher.reveal(files.root);
-                    }}
-                  >
-                    <FolderIcon width={13} height={13} />
-                  </SidebarAction>
-                )}
-                {files.editor !== null && files.host === LOCAL_HOST_KEY && (
-                  <SidebarAction
-                    label="Open project in VS Code"
-                    onClick={() => {
-                      if (files.root !== null) openInEditor(files.root, null);
-                    }}
-                  >
-                    <CodeIcon width={13} height={13} />
-                  </SidebarAction>
-                )}
-              </>
-            )
-          }
-          footer={
-            files.status !== null &&
-            (files.status.repo === null || files.status.files === null) ? (
-              <FilesStatusNote status={files.status} />
-            ) : undefined
-          }
-        >
-          {files.rootsError !== null && (
-            <p
-              data-files-roots-error
-              role="alert"
-              className="px-3.5 py-2 text-secondary text-danger"
-            >
-              {files.rootsError}
-            </p>
-          )}
-          {files.root === null ? (
-            files.rootsError === null && (
-              <FilesEmpty
-                roots={files.rootsListed ? files.roots : null}
-                onNewWorkspace={() => setup.openDialog("new", files.host)}
-              />
-            )
-          ) : (
-            <FilesTree
-              rootLabel={folderName(files.root)}
-              dirs={files.dirs}
-              expanded={files.expanded}
-              loading={files.loadingDirs}
-              status={files.status}
-              selectedPath={
-                front?.kind === "file" && hostOf(front) === files.host
-                  ? front.path
-                  : null
-              }
-              onToggleDir={files.toggleDir}
-              onOpen={(path, keep) => {
-                if (files.root !== null)
-                  openFileAt(files.root, path, keep, undefined, files.host);
-              }}
-              onReveal={revealOn(files.host)}
-              onCopyPath={copyPath}
-              onOpenInEditor={
-                files.editor === null || files.host !== LOCAL_HOST_KEY
-                  ? null
-                  : (path) => openInEditor(path, null)
-              }
-              onGoToFile={openQuickOpen}
-            />
-          )}
-        </Sidebar>
-      )}
+      {/* The list is mounted only while it is the view: its rows are titled
+          buttons inside the sidebar, and kept hidden in the DOM they would be
+          counted by every `aside button[title]` that means "a project row". */}
       {sidebarView === "agents" && (
         <Sidebar
           title="Roles"
@@ -7157,7 +6981,7 @@ change(closePage)
               failed: true,
               dismiss: () => setMenuError(null),
             }
-          : !newSession.open && sessionMenu === null && newSession.error !== null
+          : !newSession.open && newSession.error !== null
           ? {
               text: newSession.error,
               failed: true,
@@ -7272,6 +7096,7 @@ change(closePage)
               onAddRoot={launcher.addRoot}
               onCreateWorkspace={() => setup.openDialog("new")}
               onNewSession={openLauncher}
+              onAddPanel={() => openPicker("Add panel")}
             />
           </div>
         ) : (
@@ -7286,20 +7111,31 @@ change(closePage)
             layer={pagesOnShow.size === 0 ? null : browsers.menuLayer}
           />
         )}
-        {panelKeys.split !== null && (
-          <PanelMenu
-            label={
-              panelKeys.split.edge === "right" ? "Split right" : "Split below"
-            }
-            entries={besideEntries}
-            at={{ below: panelKeys.split.header.getBoundingClientRect() }}
-            onOpen={(kind) => {
-              if (panelKeys.split === null) return;
-              placeNext(panelKeys.split.edge);
-              openBeside(kind, panelKeys.split.header);
-            }}
+        {picking !== null && (
+          <OpenPicker
+            label={picking}
+            find={findToOpen}
+            reading={pickerReading}
+            onOpen={({ target }) => openPicked(target)}
             onDismiss={() => {
-              panelKeys.endSplit();
+              setPicking(null);
+              placeNext(null);
+              endPicker(true);
+            }}
+          />
+        )}
+        {detailsRow !== undefined && (
+          <SessionDetailsDialog
+            {...detailsRow}
+            here={machineSessions}
+            onLook={lookAtPorts}
+            ports={ports}
+            onOpenBackground={(live) =>
+              openBackground(live).then(() => setDetails(null))
+            }
+            onStopBackground={stopBackground}
+            onDismiss={() => {
+              setDetails(null);
               keyboardToPanel();
             }}
           />
@@ -7333,32 +7169,26 @@ change(closePage)
             onClose={() => setAddingHost(false)}
           />
         )}
-        {quickOpenRoot !== null && (
+        {quickOpen !== null && (
           <QuickOpenDialog
-            rootLabel={
-              files.roots.find(
-                (scope) =>
-                  scope.path.toLowerCase() === quickOpenRoot.toLowerCase(),
-              )?.label ?? folderName(quickOpenRoot)
-            }
-            listing={files.listing}
-            recent={files.recentIn(quickOpenRoot)}
+            rootLabel={projectNameOn(quickOpen.host, quickOpen.root)}
+            listing={files.listingOf(quickOpen)}
+            recent={files.recentIn(quickOpen)}
             initialMode={quickOpenMode}
             onSearchText={searchText}
             onOpen={(relPath, at) => {
-              setQuickOpenRoot(null);
+              setQuickOpen(null);
               openFileAt(
-                quickOpenRoot,
-                joinRoot(quickOpenRoot, relPath),
+                quickOpen.root,
+                joinRoot(quickOpen.root, relPath),
                 true,
                 at,
-                files.host,
+                quickOpen.host,
               );
               keyboardToPanel();
             }}
             onDismiss={() => {
-              setQuickOpenRoot(null);
-              placeNext(null);
+              setQuickOpen(null);
               keyboardToPanel();
             }}
           />
@@ -7560,73 +7390,18 @@ change(closePage)
                 setup.openDialog("new", newSession.host);
               },
             }}
-            onBrowser={() => {
-              newSession.hide();
-              showBrowser();
-            }}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}
             now={now}
             onStart={(choice) => void startChosen(choice)}
             onTerminal={(project) => {
-              openTerminal(project.path);
+              openTerminal(project.path, newSession.host);
               newSession.hide();
             }}
             onDismiss={newSession.hide}
           />
         )}
-        {sessionMenu !== null && (
-          <SessionMenu
-            anchor={sessionMenu.anchor}
-            {...(launcherHosts.length > 1
-              ? {
-                  hosts: launcherHosts,
-                  host: sessionMenu.host,
-                  onHostChange: (next: string) => {
-                    newSession.setHost(next);
-                    setSessionMenu((current) =>
-                      current === null
-                        ? current
-                        : { ...current, host: next, folder: null },
-                    );
-                  },
-                }
-              : {})}
-            projects={
-              sessionMenu.host === LOCAL_HOST_KEY
-                ? (discovery?.projects ?? EMPTY_PROJECTS)
-                : (hostWork.byHost.get(sessionMenu.host)?.discovery?.projects ??
-                  EMPTY_PROJECTS)
-            }
-            recency={newSession.recency}
-            live={
-              sessionMenu.host === LOCAL_HOST_KEY
-                ? machineSessions.sessions
-                : EMPTY_LIVE
-            }
-            profiles={
-              sessionMenu.host === LOCAL_HOST_KEY
-                ? profileState.profiles
-                : launcherProfiles.profiles
-            }
-            home={info?.home ?? null}
-            initialPath={sessionMenu.folder}
-            resumable={newSession.resumable}
-            agents={newSession.agents}
-            defaultBackend={defaultBackendOn(sessionMenu.host)}
-            onShowing={newSession.loadResumable}
-            busy={newSession.busy}
-            error={newSession.error}
-            now={now}
-            onStart={(choice) => void startChosen(choice, true)}
-            onProfile={(profile) =>
-              void launchProfileOn(sessionMenu.host, profile, true)
-            }
-            onDismiss={closeSessionMenu}
-          />
-        )}
-
         {/* What a launch composed, and anything that went wrong doing it. Over
             the panes rather than in one, because a profile is launched from the
             sidebar and whatever is on screen at the time is unrelated - and at

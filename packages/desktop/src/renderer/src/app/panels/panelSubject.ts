@@ -79,6 +79,8 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
         ]
       }
     }
+    case 'files':
+      return { name: 'Files', icon: { kind: 'files' }, owner, facts: [facts.projectOf(host, ref.root), ...there] }
     case 'project': {
       const project = facts.projectAt(host, ref.path)
       if (project === undefined) return undefined

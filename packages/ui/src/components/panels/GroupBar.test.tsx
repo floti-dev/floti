@@ -11,7 +11,7 @@ function bar(more: Partial<GroupBarProps> = {}): GroupBarProps {
     sessions: 1,
     panels: 1,
     ended: [],
-    beside: { entries: [], onOpen: vi.fn() },
+    onAdd: vi.fn(),
     onRename: vi.fn(),
     onResume: vi.fn(),
     onRemove: vi.fn(),

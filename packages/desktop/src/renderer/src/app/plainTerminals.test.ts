@@ -88,13 +88,9 @@ describe('what the program in a terminal reports', () => {
   const working = reporting({ progress: 40 })
   const blocked = { activity: 'waiting', waitingFor: 'permission prompt' } as const
 
-  it('leads to its tab, its project’s page or its row when it needs the user', () => {
+  it('leads to its panel or its row when it needs the user', () => {
     const list = [reporting(blocked), reporting(blocked, { id: 4 }), reporting(blocked, { id: 5 }), { ...working, id: 6 }]
-    expect(waitingTerminals(on(list, [3, 4]), [tab]).map(({ id, onPage }) => [id, onPage])).toEqual([
-      [paneId(tab), false],
-      [paneId({ kind: 'project', path: 'C:\\work\\alpha' }), true],
-      ['pterm:5', false]
-    ])
+    expect(waitingTerminals(on(list, [3]), [tab]).map(({ id }) => id)).toEqual([paneId(tab), 'pterm:4', 'pterm:5'])
     expect(waitingTerminals(undefined, [])).toEqual([])
   })
 })

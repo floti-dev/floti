@@ -136,22 +136,6 @@ export function closePluginPage(layout: PaneLayout, plugin: string, id: string):
 }
 
 /**
- * A page moved along the strip, to `toIndex` counted after it has left its
- * place - what the strip's drag and Ctrl+Shift+Arrow report. It comes to the
- * front, as a dragged tab does everywhere.
- */
-export function movePluginPage(layout: PaneLayout, plugin: string, id: string, toIndex: number): PaneLayout {
-  const ref = pluginPagesTab(layout, plugin)
-  if (ref === null) return layout
-  const page = ref.pages.find((candidate) => pluginPageId(plugin, candidate) === id)
-  if (page === undefined) return layout
-  const rest = ref.pages.filter((candidate) => candidate !== page)
-  const at = Math.max(0, Math.min(toIndex, rest.length))
-  const pages = [...rest.slice(0, at), page, ...rest.slice(at)]
-  return activateTab(withPages(layout, { ...ref, pages, active: id }), pluginPagesId(plugin))
-}
-
-/**
  * A plugin surface renamed itself (`floti.surface.setTitle`), or put the
  * manifest's title back (null). `key` is its frame's key: a plugin tab's id,
  * or a page's. Nothing moves and nothing takes the focus.

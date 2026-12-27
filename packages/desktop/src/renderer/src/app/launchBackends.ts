@@ -1,5 +1,4 @@
 import type { InstalledBackend } from '@floti/core/types'
-import { sessionBackends } from '@floti/ui'
 
 /** What one host offers a start: its installed agent CLIs, and the one a start that names none runs on. */
 export interface LaunchBackends {
@@ -14,8 +13,11 @@ export interface LaunchBackends {
  * CLIs, the one a start that names none runs on first. That is the host's
  * own pick where it names one, which is its order and what is ready now;
  * from a host that does not say, `defaultBackend`, its setting. Nothing while
- * the host has not been read.
+ * the host has not been read. A default the host does not have leaves its order as it is.
  */
 export function startOrder(read: LaunchBackends | undefined, defaultBackend: string): InstalledBackend[] {
-  return sessionBackends(read?.backends ?? [], read?.startsOn ?? defaultBackend)
+  const backends = read?.backends ?? []
+  const startsOn = (read?.startsOn ?? defaultBackend).toLowerCase()
+  const first = backends.find(({ id }) => id.toLowerCase() === startsOn)
+  return first === undefined ? [...backends] : [first, ...backends.filter((backend) => backend !== first)]
 }

@@ -8,6 +8,7 @@ import { CONTENT_KIND_ICON } from '../lib/contentIcons'
 import { ROW_SELECTED } from '../lib/rows'
 import { SEGMENT_OFF, SEGMENT_ON } from '../lib/segmented'
 import { DocIcon, SearchIcon } from './icons'
+import { Marked } from './Marked'
 import { Overlay } from './Overlay'
 
 /**
@@ -467,36 +468,4 @@ function FileIcon({ name, size }: { name: string; size: number }): JSX.Element {
   ) : (
     <DocIcon width={size} height={size} className="shrink-0 text-fg-muted" />
   )
-}
-
-/** A run of text with the characters the query matched in the accent's text tone, and the rest a step back. */
-function Marked({ text, offset, hits }: { text: string; offset: number; hits: ReadonlySet<number> }): JSX.Element {
-  const parts: JSX.Element[] = []
-  let run = ''
-  let lit = false
-  const flush = (key: number): void => {
-    if (run === '') return
-    parts.push(
-      lit ? (
-        <span key={key} className="text-accent-text">
-          {run}
-        </span>
-      ) : (
-        <span key={key} className={hits.size > 0 ? 'text-fg-muted' : undefined}>
-          {run}
-        </span>
-      )
-    )
-    run = ''
-  }
-  for (let i = 0; i < text.length; i += 1) {
-    const on = hits.has(offset + i)
-    if (on !== lit) {
-      flush(i)
-      lit = on
-    }
-    run += text[i]
-  }
-  flush(text.length)
-  return <>{parts}</>
 }

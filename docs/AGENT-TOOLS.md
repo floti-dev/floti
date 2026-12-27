@@ -100,7 +100,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 
 - `desktop_open` (`crates/host/src/server/desktop_tools.rs`) opens one of
   Floti's views for the user: `file` (a path and an optional line: the file
-  beside the caller, scrolled to the line), `folder` (the Files view on
+  beside the caller, scrolled to the line), `folder` (Files, beside the caller, on
   the known folder holding it, that folder opened, its changed files marked),
   `project` (the page of the workspace or project holding it, beside the
   caller), `history` (a notice whose Show opens the History palette with a search
@@ -174,7 +174,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `quitSessions`, which a session may only move to end, and
   `restoreWithoutAsking`) may be
   narrowed and never widened from a session; a set that would widen one is
-  refused saying the user changes it in Settings. The `claude` executable, the project shell and the archive's
+  refused saying the user changes it in Settings. The `claude` executable, the shell and the archive's
   ceiling (lowering it drops conversations an undo cannot bring back) only the
   user changes. A value a setting does not take is refused naming the ones it
   does. One refusal and nothing in the call changes.
@@ -246,7 +246,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   shaped by `crates/host/src/session/describe.rs`) never return any part of
   another session's conversation: no transcript, prompt, output, argv,
   conversation id or child command line. The shaping types have no field for
-  them. The sessions pane may show command lines to the user.
+  them. A session's Details may show command lines to the user.
 - Listing is machine-wide. Detail of a session the host did not spawn gives
   its pid, name, folder, status and version and says so; its Floti number, start
   time, branch, profile, overlays, process tree and ports are only for
@@ -274,8 +274,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   being done, never the folder's name, and to change it when the work changes.
   The title is kept on the row in `floti.db`, inherited by a new row of the
   same conversation, carried to History by conversation (protocol 2.2's
-  optional `title` and `agentTitle`) and shown by the sessions pane beside
-  the name. A session nobody named by hand shows it on its panel, its
+  optional `title` and `agentTitle`) and shown in its Details. A session nobody named by hand shows it on its panel, its
   capsule and its tree row in place of the folder's name, except a child, which keeps the
   name its parent gave it. History calls a conversation by its hand-given name, else its
   agent's title, else the title of its first prompt that says something.

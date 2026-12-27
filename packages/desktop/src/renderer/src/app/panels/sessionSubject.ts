@@ -8,13 +8,13 @@ import {
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
-import { agentCliName, type Capsule, type PanelState, type PanelSubject, type TabIndicator } from '@floti/ui'
+import { agentCliName, type Capsule, type PanelState, type PanelSubject, type SessionState } from '@floti/ui'
 import { runAge, shortAge, startedMs } from '../sessionView'
 import { commandWord } from '../commandWord'
 
 /** What the window knows of a session beside its record. */
 export interface SessionNow {
-  state: TabIndicator
+  state: SessionState
   /** When it entered `state`, in milliseconds, or null where nothing says. */
   since: number | null
   /** How far its program says it is, where it does. */
@@ -36,7 +36,7 @@ export interface SessionPlace {
 const isPlain = (record: SessionRecord): boolean => record.backend === PLAIN_BACKEND
 
 /** The state a session's panel and capsule are marked with: a lost one is lost, whatever it was doing. */
-function stateOf(record: SessionRecord, state: TabIndicator): PanelState {
+function stateOf(record: SessionRecord, state: SessionState): PanelState {
   if (record.status === 'lost') return 'lost'
   return isCommandChild(record) ? commandState(record, state) : state
 }
