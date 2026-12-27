@@ -146,7 +146,13 @@ export function FileView({
 
   return (
     <div data-file-view-pane={view.relPath} className="@container flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 pt-1">
+      <div className="relative min-h-0 flex-1 pt-1">
+        {/* Over the editor, which stays: what is written next is followed there. */}
+        {view.content === '' && (
+          <p role="status" className="pointer-events-none absolute inset-x-0 top-20 z-10 text-center text-secondary text-fg-muted">
+            This file is empty
+          </p>
+        )}
         <CodeEditor
           surface="file"
           path={view.path}

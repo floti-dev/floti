@@ -32,6 +32,8 @@ export interface SideRun {
   readonly port: { readonly session: number; readonly port: number } | null
   /** The session whose panel shows it, or null for one that has none. */
   readonly child: number | null
+  /** The file it writes to, or null where that is not known or it has a panel of its own. */
+  readonly output: string | null
   readonly open: boolean
 }
 

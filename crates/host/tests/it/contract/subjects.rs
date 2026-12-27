@@ -31,6 +31,7 @@ impl Subject for ClaudeCode {
     const ID: &'static str = "claude-code";
     const BEGINS_ANOTHER: Option<&'static str> = Some("/clear");
     const RECORDS_TASKS: &'static [&'static str] = &["command", "monitor", "agent"];
+    const RECORDS_OUTPUT: bool = true;
 
     fn new(dirs: &TestDirs) -> Self {
         Self {
@@ -268,6 +269,7 @@ fn catalog_model(slug: &str, visibility: &str, priority: u32, levels: &[&str]) -
 
 impl Subject for Codex {
     const ID: &'static str = "codex";
+    const RECORDS_TASKS: &'static [&'static str] = &["command"];
 
     fn new(dirs: &TestDirs) -> Self {
         let install = FakeCodex::install(dirs);
@@ -435,7 +437,8 @@ impl Subject for Antigravity {
     /// prompt (1.6.0).
     const STARTS_AT_FIRST_PROMPT: bool = true;
 
-    const RECORDS_TASKS: &'static [&'static str] = &["command"];
+    const RECORDS_TASKS: &'static [&'static str] = &["command", "agent"];
+    const RECORDS_OUTPUT: bool = true;
 
     /// agy was seen to load its walk's files and the launch folder's, in an
     /// order nobody measured.

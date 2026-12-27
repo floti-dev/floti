@@ -848,12 +848,29 @@ pub async fn background_tasks<S: Subject>() {
         reader.enqueue(&format!("/task {kind} {name}")).await;
         started.push(name);
     }
+    // The file a command writes to is the one the agent's record names, and
+    // nothing else has one.
+    let mut outputs = Vec::new();
     for client in [&mut beside, &mut alone] {
-        client
+        let running = client
             .event_on::<BackgroundTasks>(TASKS, "every task", |running| {
                 names(running).is_some_and(|names| names == started)
             })
             .await;
+        let tasks = running.tasks.into_iter().flatten();
+        outputs = tasks.map(|task| task.output).collect();
+        let given: Vec<bool> = outputs.iter().map(Option::is_some).collect();
+        let command = S::RECORDS_TASKS.iter().map(|kind| *kind == "command");
+        let expected: Vec<bool> = command.map(|is| is && S::RECORDS_OUTPUT).collect();
+        assert_eq!(given, expected);
+    }
+    if let Some(output) = &outputs[0] {
+        reader.enqueue("/task write 3 passed").await;
+        eventually("the command's output", || {
+            let written = std::fs::read_to_string(output).ok()?;
+            (written == "3 passed\n").then_some(())
+        })
+        .await;
     }
     reader.enqueue(&format!("/task end {}", started[0])).await;
     beside

@@ -18,7 +18,7 @@ const command = (id: number, name: string, more: Partial<Capsule> = {}): Capsule
 })
 const task = (id: string, name: string, kind: 'command' | 'agent' = 'command'): NonNullable<Tasks>[number] => ({ id, kind, name, nameIsCommandLine: true, startedAtMs: 0 })
 const runs = (more: Partial<RunsFrom>) =>
-  runsOf({ session: { id: 1 }, commands: [], tasks: [], resources: new Map(), clock: 65_000, ...more }).map(({ name, port: at, child, age }) => [name, at?.port ?? null, child, age])
+  runsOf({ session: { id: 1 }, commands: [], tasks: [], resources: new Map(), clock: 65_000, isOpen: () => false, ...more }).map(({ name, port: at, child, age }) => [name, at?.port ?? null, child, age])
 
 it('puts a server on the row of the command that serves it', () => {
   const resources = new Map([
@@ -38,6 +38,17 @@ it('gives a server a row of its own where two commands could serve it', () => {
     ['one', null],
     ['two', null],
     ['node.exe', 3000]
+  ])
+})
+
+it('has the file a task writes to, where the host names one, and says when it is on show', () => {
+  const tasks = [{ ...task('a', 'one'), output: '/tmp/a.output' }, { ...task('b', 'two'), output: '/tmp/b.output' }, task('c', 'Explore', 'agent')]
+  const shown = runsOf({ session: { id: 1 }, commands: [command(2, 'pnpm dev')], tasks, resources: new Map(), clock: 0, isOpen: (path) => path === '/tmp/b.output' })
+  expect(shown.map(({ name, output, open }) => [name, output, open])).toEqual([
+    ['pnpm dev', null, false],
+    ['one', '/tmp/a.output', false],
+    ['two', '/tmp/b.output', true],
+    ['Explore', null, false]
   ])
 })
 

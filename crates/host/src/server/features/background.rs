@@ -159,6 +159,7 @@ mod tests {
                 name: id.into(),
                 name_is_command_line: false,
                 started_at_ms: at,
+                output: None,
             },
             ends_by_ms,
         }

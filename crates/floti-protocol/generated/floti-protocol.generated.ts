@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 33 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 34 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1090,7 +1090,13 @@ nameIsCommandLine: boolean,
 /**
  * When it was started, in epoch milliseconds.
  */
-startedAtMs: number, };
+startedAtMs: number, 
+/**
+ * The file on the host that what it writes goes to, as the agent's record
+ * names it. Absent where the record names none, as a subagent's. Added in
+ * 4.34.
+ */
+output?: string, };
 
 /**
  * What runs in the background. Added in 4.26.
