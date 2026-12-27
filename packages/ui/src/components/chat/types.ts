@@ -1,6 +1,7 @@
 import type { SessionPrompt } from '@floti/core/chat'
 import type { Command, ConversationView, Drawn, OutboxView, PictureOf, PromptState, Published, Revealing, Shown, StopStanding, Store } from '@floti/core/chat'
 import type { ChatPlace } from './place'
+import type { SideActs, SideHolds } from './side/sections'
 
 /** A picture as an address the page can draw. */
 export interface DrawnPicture extends Drawn {
@@ -94,8 +95,16 @@ export interface ChatProps {
    * object while they are the same: every row is drawn with it.
    */
   childSessions: ReadonlyMap<string, ChatChild>
-  /** What stands over the message box: the session's capsules. */
-  above?: React.ReactNode
+  /** What the session has beside its conversation: at the chat's side where there is room, or in a line over the message box. */
+  side?:
+    | {
+        readonly holds: SideHolds
+        readonly acts: SideActs
+        /** The user hid it. */
+        readonly hidden: boolean
+        readonly onHidden: (hidden: boolean) => void
+      }
+    | undefined
   /** The message box, for whoever gives it the keyboard. */
   boxRef?: React.Ref<HTMLTextAreaElement> | undefined
   /** The same object while its calls mean the same: every row is drawn with it. */

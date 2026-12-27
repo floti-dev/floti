@@ -4052,6 +4052,17 @@
     "ConversationSnapshot": {
       "description": "A session's conversation as a subscription starts with it.",
       "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EarlierWork"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the blocks before the first of these came to. Left out when there\nare none, and by a host before protocol 4.33, which does not say."
+        },
         "blocks": {
           "description": "The latest blocks, oldest first: at most 200, and fewer when they\nwould not fit one frame.",
           "items": {
@@ -4512,6 +4523,30 @@
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "EarlierWork": {
+      "description": "What a part of a conversation came to, for a client that has not read it.\nAdded in 4.33.",
+      "properties": {
+        "edits": {
+          "description": "The files its calls changed, in order, without their lines: `hunks` is\nempty. Changes to one file may be counted together in one entry.",
+          "items": {
+            "$ref": "#/$defs/FileEdit"
+          },
+          "type": "array"
+        },
+        "todos": {
+          "description": "The agent's to-do list as it stood after it, empty when it had none.",
+          "items": {
+            "$ref": "#/$defs/TodoItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "edits",
+        "todos"
       ],
       "type": "object"
     },
@@ -17697,5 +17732,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.32"
+  "x-protocolVersion": "4.33"
 }

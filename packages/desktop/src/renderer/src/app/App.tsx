@@ -270,7 +270,7 @@ import {
 import { useDevicesSettings } from "./useDevicesSettings";
 import { useLocalHostStep } from "./host/localHostStep";
 import { localHostNotice, useLocalHostUsable } from "./host/localHostUsable";
-import { useForwardedPorts } from "./useForwardedPorts";
+import { forwardedAddress, useForwardedPorts } from "./useForwardedPorts";
 import { useLearnStarts } from "./useLearnStarts";
 import { LOCAL_HOST_NAME } from "./host/sessions";
 import { ProjectColumn } from "./ProjectColumn";
@@ -378,7 +378,7 @@ import { serversOf, useShares } from "./useShares";
 import { useHasAnswered, useHostStates } from "./useHostStates";
 import { NOT_SENT, useFirstTurn } from "./useFirstTurn";
 import { ArtifactPane } from "./ArtifactPane";
-import { isPublic, shareActions, publicTitles } from "./ArtifactShare";
+import { isPublic, publicArtifacts, shareActions, publicTitles } from "./ArtifactShare";
 import { ArtifactsPane } from "./ArtifactsPane";
 import {
   artifactRef,
@@ -435,6 +435,7 @@ import { rootOfFile, type HostFacts } from "./groups/listed";
 import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
 import { useGroupResume } from "./groups/useGroupResume";
 import { chatFile } from "./chat/chatFile";
+import { shownPanels } from "./panels/shownPanels";
 import { SessionPanel, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
@@ -444,6 +445,7 @@ import { useHeldFrames } from "./useHeldFrames";
 import { BrowserPage } from "./BrowserPage";
 import { useBrowserShowing } from "./useBrowserShowing";
 import { useClosing } from "./useClosing";
+import { NO_RESOURCES, useResourceWatch } from "./useResourceWatch";
 import { drivenPages, NO_PAGES, usePagePanels } from "./usePagePanels";
 import { useProjectShells } from "./useProjectShells";
 import { useAgentViews } from "./useAgentViews";
@@ -1698,17 +1700,11 @@ export function App(): JSX.Element {
    * looking" is the whole budget. Reference-counted in main.
    */
   const sessionsPaneOpen = visible.some((ref) => ref.kind === "sessions");
-  const watchResources = machineSessions.watch;
-  useEffect(() => {
-    if (!sessionsPaneOpen) return undefined;
-    watchResources(true);
-    // Each connected host on another computer runs its own pass while the panel looks.
-    remoteHostLinks.watch(true);
-    return () => {
-      watchResources(false);
-      remoteHostLinks.watch(false);
-    };
-  }, [sessionsPaneOpen, watchResources]);
+  const lookAtPorts = useResourceWatch(
+    sessionsPaneOpen,
+    machineSessions.watch,
+    remoteHostLinks.watch,
+  );
 
   /** The web pages on screen. */
   const pagesOnShow = useMemo(
@@ -6054,6 +6050,16 @@ change(closePage)
             },
           ];
     });
+  /** Opens what a session serves on `port`: from another computer over this PC's loopback, where main brings it. */
+  const openPort = (host: string, session: number, port: number): void => {
+    if (host === LOCAL_HOST_KEY)
+      openBrowser({ url: `http://localhost:${String(port)}/` });
+    else
+      desktop.invoke("forwards:open", { host, session, port }).then(
+        (forward) => openBrowser({ url: forwardedAddress(forward) }),
+        (error: unknown) => setMenuError(readable(error)),
+      );
+  };
   const showAside = (id: string): void => {
     commit((current) => focusPanel(current, id));
     keyboardToPanel();
@@ -6101,6 +6107,25 @@ change(closePage)
         family={familiesById.get(paneId(ref))}
         pages={isLocal ? drivenPages(ref.id, browserViews, held, browsers.icons) : NO_PAGES}
         panels={asideAt(ref)}
+        side={{
+          pages: isLocal
+            ? drivenPages(
+                ref.id,
+                browserViews,
+                held.filter((each) => !hasPanel(onShow, paneId(each))),
+                browsers.icons,
+              )
+            : NO_PAGES,
+          publicArtifacts: publicArtifacts(shares.get(host)),
+          shown: shownPanels(onShow, host),
+          resources: isLocal
+            ? machineSessions.resources
+            : (remoteView[host]?.resources ?? NO_RESOURCES),
+          onLook: lookAtPorts,
+          hidden: (settings ?? DEFAULT_SETTINGS).chatSideHidden,
+          onHidden: (chatSideHidden) => writeSettings({ chatSideHidden }),
+          onOpenPort: openPort,
+        }}
         onOpenPanel={showAside}
         nowOf={(session) => nowOf(host, session)}
         isOpen={(child) => hasPanel(onShow, paneId(sessionRef(child, host)))}
