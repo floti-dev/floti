@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, type JSX } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type JSX } from 'react'
 import type { Published } from '@floti/core/chat'
 import {
   CLAUDE_CODE_BACKEND,
   PLAIN_BACKEND,
   reportNote,
+  sessionLabel,
   type KeptArtifact,
   type SessionActivityState,
   type SessionRecord,
   type SessionView
 } from '@floti/core/types'
-import { agentCliName, Chat, ChatIcon, ConsoleIcon, HostLostBanner, ReportNote, type PanelAction } from '@floti/ui'
+import { agentCliName, Chat, ChatIcon, ConsoleIcon, HostLostBanner, ReportNote, type ChatProps, type PanelAction } from '@floti/ui'
 import { useSessionChat } from '../chat/useSessionChat'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { asksHere, SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
@@ -93,6 +94,14 @@ function ChatView({
   }
   const restore = status === 'lost' && lost?.restoreReady === true ? lost.onRestore : null
 
+  // The window's calls and lists are new at each draw, and every row of the chat is drawn with these.
+  const openChild = useRef(onOpenChild)
+  useLayoutEffect(() => {
+    openChild.current = onOpenChild
+  })
+  const started = JSON.stringify((family?.children ?? []).map(({ session: child }) => [child.name, { id: child.id, label: sessionLabel(child) }]))
+  const childSessions = useMemo((): ChatProps['childSessions'] => new Map(JSON.parse(started)), [started])
+
   const chat = useSessionChat({
     host,
     session,
@@ -100,10 +109,12 @@ function ChatView({
     activity,
     since: nowOf(session).since,
     artifacts: useMemo(() => (artifacts === undefined ? null : new Map(artifacts.map((each) => [each.id, each.title]))), [artifacts]),
+    childSessions,
     main: focused && (asks || !childAsks),
     onResume: restore ?? (onResume === undefined ? null : resume),
     onTerminal: useCallback(() => onView(host, id, 'terminal'), [onView, host, id]),
     onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
+    onOpenChild: useCallback((child: number) => openChild.current(child), []),
     onOpenFile: useCallback((path: string, line: number | null) => onOpenFile(host, { id, cwd }, path, line), [onOpenFile, host, id, cwd]),
     above: (pages.length > 0 || panels.length > 0 || (family !== undefined && family.children.length > 0)) && (
       <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused && !asks} onOpen={onOpenChild} over="message" />

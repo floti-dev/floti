@@ -4,6 +4,7 @@ import type {
   PromptAnswer,
   SessionPrompt
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { glyphOf } from './summary'
 
 /** The version of an artifact that a call published. */
 export interface Published {
@@ -31,6 +32,8 @@ export type Row =
   | { readonly kind: 'edit'; readonly key: string; readonly tool: ToolBlock }
   /** A call that published an artifact. */
   | { readonly kind: 'artifact'; readonly key: string; readonly tool: ToolBlock; readonly artifact: Published }
+  /** Calls that each started child sessions, with nothing between them. `children` are the names they were given, which their parent never gives again. */
+  | { readonly kind: 'started'; readonly key: string; readonly tools: readonly ToolBlock[]; readonly children: readonly string[] }
   /** The latest to-do list. `calls` wrote it, all in one turn, and the last has it as it stands. */
   | { readonly kind: 'todos'; readonly key: string; readonly calls: readonly ToolBlock[] }
   | { readonly kind: 'answered'; readonly key: string; readonly answered: Answered }
@@ -44,6 +47,32 @@ function isEdit(block: ConversationBlock): boolean {
 function publishedBy(block: ToolBlock): Published | null {
   return block.state === 'failed' ? null : (block.artifact ?? null)
 }
+
+/**
+ * Whether a call may have started a child session. Every agent ends an MCP
+ * tool's name with the tool's own, but for Codex's `exec`, which runs a script
+ * that calls it. The same can be asked for in a shell (`floti agent start`).
+ */
+function mayStart({ name, summary }: ToolBlock): boolean {
+  if (/(?:^|[^a-z])agents_start$/.test(name)) return true
+  return (name === 'exec' && summary.includes('agents_start(')) || (glyphOf(name) === 'terminal' && /\bfloti agent start\b/.test(summary))
+}
+
+/**
+ * What a start answers first (`start` in the host's `floti_agents.rs`), with
+ * its line breaks as they are, or written out where an agent records the answer
+ * as JSON. A command's answer has no backend, and a resumed child says Resumed.
+ */
+const STARTED = /Started (\S+)\.(?:\n|\\+n)name: \1(?:\n|\\+n)backend: /g
+
+/** The names of the child sessions a call started: none for any other call, one that failed, and one whose answer does not say. */
+export function startedBy(block: ToolBlock): readonly string[] {
+  if (block.state !== 'done' || !mayStart(block)) return []
+  return [...new Set([...(block.output?.text ?? '').matchAll(STARTED)].map(([, name = '']) => name))]
+}
+
+/** What a row says of `count` child sessions. */
+export const startedSays = (count: number): string => (count === 1 ? 'Started child session' : `Started ${String(count)} child sessions`)
 
 /** A path to compare with another, which may be said from the session's folder on. */
 const plain = (path: string) => path.trim().replaceAll('\\', '/').toLowerCase()
@@ -95,10 +124,12 @@ export function rowsOf(
   for (const row of before) for (const id of idsOf(row)) held.set(id, row)
   const rows: Row[] = []
   let run: ToolBlock[] = []
+  let starts: ToolBlock[] = []
   const endRun = () => {
-    if (run.length === 0) return
-    rows.push(runOf(run, held))
+    if (run.length > 0) rows.push(runOf(run, held))
+    if (starts.length > 0) rows.push(startsOf(starts, held))
     run = []
+    starts = []
   }
   const told = answers.filter((answered) => !isDone(answered, blocks))
   const answeredAfter = (id: string | null) => {
@@ -128,7 +159,11 @@ export function rowsOf(
     } else if (block === list[0]) {
       endRun()
       rows.push(listOf(list, held))
+    } else if (startedBy(block).length > 0) {
+      if (run.length > 0) endRun()
+      starts.push(block)
     } else if (block.todos?.length !== 0 && !list.includes(block)) {
+      if (starts.length > 0) endRun()
       run.push(block)
     }
     answeredAfter(block.id)
@@ -181,6 +216,7 @@ function idsOf(row: Row): readonly string[] {
     case 'text':
       return [row.block.id]
     case 'tools':
+    case 'started':
       return row.tools.map(({ id }) => id)
     case 'edit':
     case 'artifact':
@@ -196,6 +232,12 @@ function runOf(tools: readonly ToolBlock[], held: ReadonlyMap<string, Row>): Row
   const known = tools.map(({ id }) => held.get(id)).find((row) => row?.kind === 'tools')
   if (known?.kind === 'tools' && isSame(known.tools, tools)) return known
   return { kind: 'tools', key: keyOf(tools, known), tools }
+}
+
+function startsOf(tools: readonly ToolBlock[], held: ReadonlyMap<string, Row>): Row {
+  const known = tools.map(({ id }) => held.get(id)).find((row) => row?.kind === 'started')
+  if (known?.kind === 'started' && isSame(known.tools, tools)) return known
+  return { kind: 'started', key: keyOf(tools, known), tools, children: [...new Set(tools.flatMap(startedBy))] }
 }
 
 function listOf(calls: readonly ToolBlock[], held: ReadonlyMap<string, Row>): Row {

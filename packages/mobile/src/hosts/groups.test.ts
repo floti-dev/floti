@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { KeptPanel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { HostSession, HostState } from '../runtime/types'
-import { groupsOf } from './groups'
+import { groupsOf, isInGroup, joinable } from './groups'
 import type { HostNow } from './home'
 
 const session = (id: number, parentId: number | null, state: HostSession['state'], thread: string): HostSession => ({
@@ -57,6 +57,12 @@ it('finds a group by its name and by its sessions', () => {
   expect(found('morn')).toEqual(['m'])
   expect(found('AGENT-3')).toEqual(['r'])
   expect(found('nothing')).toEqual([])
+})
+
+it('puts whole sessions in a group: no child session, no command, and none of a host that does not say what stays the same', () => {
+  const list = [...now.sessions.list, { ...session(4, null, 'working', 'd'), command: 'pnpm dev' }, { ...session(5, null, 'idle', 'e'), thread: undefined }]
+  expect(joinable(list).map(({ thread }) => thread)).toEqual(['a', 'c'])
+  expect([isInGroup(now.panels, 'm', 'a'), isInGroup(now.panels, 'm', 'c'), isInGroup(now.panels, 'none', 'a')]).toEqual([true, false, false])
 })
 
 it('a host that keeps no groups has none', () => {

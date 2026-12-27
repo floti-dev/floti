@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { HostSession } from '../runtime/types'
-import { rowSays, tasksOf } from './agents'
+import { rowSays, startedAs, tasksOf } from './agents'
 
 const session = (id: number, parentId: number | null, more: Partial<HostSession> = {}): HostSession => ({
   id,
@@ -32,6 +32,12 @@ it('a command says what its program reports and how far it is', () => {
   const command = { command: 'pnpm build', since: 0 }
   expect(rowSays({ ...command, state: 'working', progress: 40 }, 600_000)).toBe('working 40%')
   expect(rowSays({ ...command, state: 'waiting' }, 600_000)).toBe('needs you')
+})
+
+it('finds the child session a session started by its name, and none of another session or a command', () => {
+  const list = [session(1, null), session(2, 1, { name: 'docs' }), session(3, 9, { name: 'wave' }), session(4, 1, { name: 'build', command: 'pnpm build' })]
+  const found = (name: string) => startedAs(list, 1, name)?.id ?? null
+  expect([found('docs'), found('wave'), found('build')]).toEqual([2, null, null])
 })
 
 it('takes the tasks by the phone’s clock, and none that could not be told or of a session that is gone', () => {

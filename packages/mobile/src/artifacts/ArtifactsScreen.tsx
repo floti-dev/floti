@@ -12,6 +12,7 @@ import { useHostDetails, useHostState, useNow, useStore } from '../hosts'
 import { agoOf } from '../history/past'
 import { whyAway } from '../launch/reasons'
 import { useAppNavigation } from '../navigation/types'
+import { artifactKey, makerOf } from '../session/panels'
 import { useBackendName } from '../session/parts'
 import { control, makeStyles, space } from '../theme'
 import { useAllArtifacts } from '.'
@@ -39,10 +40,13 @@ export function ArtifactsScreen() {
   // One that has none says so only by its absence, and one that has not said is there to say why.
   const sections = all.filter(({ list, data }) => data.length > 0 || (!searching && (list.tooOld || list.artifacts === null)))
   const open = useCallback(
-    (hostId: string, artifact: string) => {
+    ({ host }: HostArtifacts, artifact: KeptArtifact) => {
       // The search's keyboard would stay up over what opens.
       Keyboard.dismiss()
-      navigation.navigate('Artifact', { hostId, artifact })
+      // Its page is among its session's while that runs.
+      const maker = makerOf(host.sessions.get().list, artifact)
+      if (maker) navigation.navigate('Session', { hostId: host.id, sessionId: maker.id, panel: artifactKey(artifact.id) })
+      else navigation.navigate('Artifact', { hostId: host.id, artifact: artifact.id })
     },
     [navigation]
   )
@@ -125,7 +129,7 @@ interface ArtifactRowProps {
   of: HostArtifacts
   artifact: KeptArtifact
   now: number
-  onOpen: (hostId: string, artifact: string) => void
+  onOpen: (of: HostArtifacts, artifact: KeptArtifact) => void
 }
 
 const ArtifactRow = memo(function ArtifactRow({ of, artifact, now, onOpen }: ArtifactRowProps) {
@@ -140,7 +144,7 @@ const ArtifactRow = memo(function ArtifactRow({ of, artifact, now, onOpen }: Art
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[title, open && 'Public', by, age].filter(Boolean).join(', ')}
-      onPress={() => onOpen(host.id, id)}
+      onPress={() => onOpen(of, artifact)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <ArtifactPicture host={host} artifact={id} version={version} kind={kind} drawn={picture} width={PICTURE} />

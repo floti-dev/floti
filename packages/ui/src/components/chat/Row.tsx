@@ -6,12 +6,13 @@ import {
   clip,
   countsSpoken,
   fileOf,
-  glyphOf,
   OUTPUT,
   parse,
   pathOf,
   picturesOf,
+  runSays,
   SAID,
+  startedSays,
   take,
   THOUGHT,
   totalOf,
@@ -25,7 +26,7 @@ import {
 import type { FileEdit } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { formatMoment } from '../../lib/time'
-import { ArtifactIcon, BackendIcon, CaretIcon, CheckIcon, CloseIcon } from '../icons'
+import { ArtifactIcon, BackendIcon, CaretIcon, CheckIcon, CloseIcon, WorkflowIcon } from '../icons'
 import { StateMark } from '../StateMark'
 import { useChatWorld } from './context'
 import { Counts, FileLink, Files } from './Diff'
@@ -122,6 +123,8 @@ function contentOf(row: Row): JSX.Element | null {
       return <EditLine tool={row.tool} />
     case 'artifact':
       return <ArtifactLine id={row.artifact.id} version={row.artifact.version} />
+    case 'started':
+      return <StartedLine id={row.key} names={row.children} />
     case 'todos':
       return <Todos todos={row.calls.at(-1)?.todos ?? []} />
     case 'answered': {
@@ -195,20 +198,10 @@ function CallState({ state, count }: { state: ToolBlock['state']; count?: number
   )
 }
 
-/** What a run of calls did, in a few words: how many files were read where that is all of it. */
-function runTitle(tools: readonly ToolBlock[]): string {
-  const [glyph, ...others] = new Set(tools.map(({ name }) => glyphOf(name)))
-  const count = String(tools.length)
-  if (others.length > 0) return `Used ${count} tools`
-  if (glyph === 'file') return `Read ${count} files`
-  if (glyph === 'terminal') return `Ran ${count} commands`
-  return glyph === 'search' ? `Searched ${count} times` : `Used ${count} tools`
-}
-
 function ToolRun({ id, tools }: { id: string; tools: readonly ToolBlock[] }): JSX.Element {
   const failed = tools.filter(({ state }) => state === 'failed').length
   const running = tools.some(({ state }) => state === 'running')
-  const title = runTitle(tools)
+  const { says: title } = runSays(tools)
   const names = [...new Set(tools.map(({ name }) => name))].join(', ')
   return (
     <Line id={`run ${id}`} label={[title, names, running ? 'running' : failed > 0 && `${String(failed)} failed`].filter(Boolean).join(', ')} under={() => <Calls id={id} tools={tools} />}>
@@ -342,6 +335,44 @@ function ArtifactLine({ id, version }: { id: string; version: number }): JSX.Ele
       <span className="truncate text-strong">{title}</span>
       <span className="shrink-0 text-secondary text-fg-muted">Version {version}</span>
       {!deleted && <CaretIcon width={12} height={12} className="ml-auto shrink-0 text-fg-muted" />}
+    </button>
+  )
+}
+
+/** The child sessions the agent started: the one there is to go to, or a line that opens onto them. */
+function StartedLine({ id, names }: { id: string; names: readonly string[] }): JSX.Element {
+  const says = startedSays(names.length)
+  const [only] = names
+  if (names.length === 1 && only !== undefined) return <ChildLine name={only} says={says} />
+  return (
+    <Line id={`started ${id}`} label={says} under={() => names.map((name) => <ChildLine key={name} name={name} />)}>
+      <span className="truncate">{says}</span>
+    </Line>
+  )
+}
+
+/** One child session, which a press goes to while there is one of that name. */
+function ChildLine({ name, says }: { name: string; says?: string }): JSX.Element {
+  const { childSessions, actions } = useChatWorld()
+  const child = childSessions.get(name)
+  const label = child?.label ?? name
+  const line = 'flex min-h-[29px] min-w-0 items-center gap-1.5 text-left text-secondary text-fg-muted'
+  const words = (
+    <>
+      <WorkflowIcon width={13} height={13} className="shrink-0" />
+      {says !== undefined && <span className="shrink-0">{says}</span>}
+      <span className={cn('truncate', child !== undefined && 'text-fg')}>{label}</span>
+    </>
+  )
+  if (child === undefined) return <p className={line}>{words}</p>
+  return (
+    <button
+      type="button"
+      aria-label={says === undefined ? label : `${says} ${label}`}
+      onClick={() => actions.onOpenChild(child.id)}
+      className={cn(line, '-mx-1.5 w-[calc(100%+12px)] rounded-raised px-1.5 transition-colors hover:bg-fill-faint active:bg-fill')}
+    >
+      {words}
     </button>
   )
 }

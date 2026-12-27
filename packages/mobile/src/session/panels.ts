@@ -78,6 +78,10 @@ export function pageAfter(panels: readonly Panel[], key: string): string | null 
 
 export const artifactKey = (id: string): string => `artifact ${id}`
 
+/** The one of `list` that made an artifact, or null. One whose session goes on in another is that one's, where the host says so. */
+export const makerOf = (list: readonly HostSession[], { thread, session }: Pick<KeptArtifact, 'thread' | 'session'>): HostSession | null =>
+  (thread === undefined ? undefined : list.find((each) => each.thread === thread)) ?? list.find(({ id }) => id === session) ?? null
+
 /** The deepest a line is set in. */
 const DEEPEST = 2
 
@@ -184,13 +188,9 @@ function pagesOf(has: Has, family: readonly HostSession[], anchor: number): read
 
 /** The artifacts of `family`, and those of `anchor` whatever the phone knows of it. */
 function madeBy(has: Has, family: readonly HostSession[], anchor: number, top: string | null): readonly ArtifactPanel[] {
-  const threads = threadsOf(family)
-  // One whose session goes on in another is that one's, where the host says so.
-  const makerOf = ({ thread, session }: KeptArtifact) =>
-    (thread === undefined ? undefined : threads.get(thread)) ?? family.find(({ id }) => id === session)
   return has.artifacts
     .flatMap((artifact): ArtifactPanel[] => {
-      const maker = makerOf(artifact) ?? (artifact.session === anchor ? null : undefined)
+      const maker = makerOf(family, artifact) ?? (artifact.session === anchor ? null : undefined)
       return maker === undefined ? [] : [{ kind: 'artifact', key: artifactKey(artifact.id), artifact, maker, depth: 1, top }]
     })
     // By when it was first made: a new version leaves its page where it is.

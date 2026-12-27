@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { View } from 'react-native'
 import { Button, Buttons } from '../components/Button'
 import { Field } from '../components/Field'
@@ -6,10 +6,12 @@ import { MenuItem } from '../components/MenuItem'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostState, useStore } from '../hosts'
+import { addToGroup, isInGroup, joinable } from '../hosts/groups'
 import { whyAway, whyFailed } from '../launch/reasons'
 import { groupUnder } from '../navigation/ended'
 import type { PageProps } from '../navigation/types'
 import { useLatest } from '../session/since'
+import { SessionPicker } from './SessionPicker'
 
 /** What can be done with a group, from its row in the list or its pages. Removing it ends no session. */
 export function GroupMenuSheet({ navigation, route }: PageProps<'GroupMenu'>) {
@@ -54,6 +56,7 @@ function Menu({ runtime, host, id, onDone, onRemoved }: MenuProps) {
   const group = useLatest(now)
   const state = useHostState(runtime)
   const [name, setName] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [asking, setAsking] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
   if (!group) {
@@ -81,10 +84,14 @@ function Menu({ runtime, host, id, onDone, onRemoved }: MenuProps) {
       {problem}
     </Text>
   )
+  if (adding) {
+    return <AddSessions runtime={runtime} group={group} off={off} asking={asking} says={says} onAdd={(add) => ask(add(), onDone)} onBack={() => setAdding(false)} />
+  }
   if (name === null) {
     return (
       <Sheet title={group.name}>
         <View>
+          <MenuItem icon="plus" label="Add sessions" off={off} onPress={() => setAdding(true)} />
           <MenuItem icon="pencil" label="Rename" off={off} onPress={() => setName(group.name)} />
           <MenuItem
             icon="trash"
@@ -120,6 +127,38 @@ function Menu({ runtime, host, id, onDone, onRemoved }: MenuProps) {
       <Buttons>
         <Button kind="primary" label={asking ? 'Saving…' : 'Save'} disabled={off || name.trim() === ''} onPress={save} />
         <Button kind="quiet" label="Cancel" onPress={onDone} />
+      </Buttons>
+    </Sheet>
+  )
+}
+
+interface AddSessionsProps {
+  runtime: MenuProps['runtime']
+  group: { readonly id: string; readonly name: string }
+  off: boolean
+  asking: boolean
+  /** Why nothing can be added, or was. */
+  says: ReactNode
+  onAdd: (add: () => Promise<void>) => void
+  onBack: () => void
+}
+
+/** The sessions that are not in the group yet, to put in it in the order they are picked. */
+function AddSessions({ runtime, group, off, asking, says, onAdd, onBack }: AddSessionsProps) {
+  const panels = useStore(runtime.panels)
+  const sessions = joinable(useStore(runtime.sessions).list).filter(({ thread }) => !isInGroup(panels, group.id, thread))
+  const [picked, setPicked] = useState<readonly string[]>([])
+  const members = picked.filter((thread) => sessions.some((each) => each.thread === thread))
+  const add = async () => {
+    // One after another, so they stand in the order they were picked.
+    for (const session of members) await addToGroup(runtime, group.id, session)
+  }
+  return (
+    <Sheet title="Add sessions" detail={group.name} onBack={onBack}>
+      <SessionPicker sessions={sessions} picked={members} off={asking} onPick={setPicked} />
+      {says}
+      <Buttons>
+        <Button kind="primary" label={asking ? 'Adding…' : 'Add'} disabled={off || members.length === 0} onPress={() => onAdd(add)} />
       </Buttons>
     </Sheet>
   )
