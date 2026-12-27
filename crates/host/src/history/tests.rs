@@ -1370,6 +1370,48 @@ fn an_antigravity_conversation_takes_the_folder_floti_first_launched_it_in_and_o
     }
 }
 
+#[test]
+fn a_conversation_names_its_newest_session_until_that_one_moves_on() {
+    let world = Claude::new();
+    let agy = crate::testkit::FakeAntigravity::install(&world.dirs);
+    let backend = agy.backend();
+    agy_transcript(agy.state_dir(), AGY_ONE, "plan the release");
+    agy_transcript(agy.state_dir(), AGY_TWO, "write the notes");
+    let store = Mutex::new(world.open_store());
+    let agy_id = BackendId::new("antigravity");
+    pass_as(&store, backend.history().unwrap(), &agy_id);
+    let named = |id| session_of(&store, id).unwrap().host_session_id;
+    let last = || {
+        let guard = store.lock().unwrap();
+        u64::try_from(guard.connection().last_insert_rowid()).unwrap()
+    };
+    assert_eq!(named(AGY_ONE), None);
+
+    launched(&store, Some("antigravity"), "/work/alpha", AGY_ONE);
+    launched(
+        &store,
+        Some("antigravity"),
+        "/work/alpha",
+        &AGY_ONE.to_uppercase(),
+    );
+    let newest = last();
+    assert_eq!(named(AGY_ONE), Some(newest));
+    assert_eq!(named(AGY_TWO), None);
+
+    // It was cleared, and goes on in the other conversation.
+    store
+        .lock()
+        .unwrap()
+        .connection()
+        .execute(
+            "UPDATE sessions SET last_claude_session_id = ?1 WHERE id = ?2",
+            rusqlite::params![AGY_TWO, i64::try_from(newest).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(named(AGY_ONE), None);
+    assert_eq!(named(AGY_TWO), Some(newest));
+}
+
 /// Antigravity's history, counting how often a transcript is read.
 struct CountingAgy<'a> {
     inner: &'a dyn HistorySource,

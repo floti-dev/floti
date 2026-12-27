@@ -1,5 +1,9 @@
 import type { AgentAuth, AgentSetup } from '@floti/core'
 import type {
+  ArtifactFile,
+  ArtifactFiles,
+  ArtifactPicture,
+  ArtifactVersion,
   AgentWorktree,
   AgentWorktreeRemoval,
   EffortLevel,
@@ -29,6 +33,7 @@ import type {
   EffectiveView,
   GitState,
   HistoryPage,
+  KeptArtifact,
   HistoryProject,
   HistoryPrompt,
   NotifyLevel,
@@ -1617,6 +1622,24 @@ export interface IpcRequests {
   'shares:ask': { request: { session: number; port: number; share: boolean; public: boolean }; response: void }
 
   /**
+   * The pages agents made that a host keeps (`crates/host/src/server/features/artifacts`): one's versions, the newest
+   * first, what a version is made of, one of its files a piece at a time, and its picture. A version never changes.
+   * Each rejects with a sentence for an artifact or a version that is not there, but `artifacts:file`, which answers 404.
+   */
+  'artifacts:versions': { request: { artifact: string }; response: readonly ArtifactVersion[] }
+  'artifacts:files': { request: { artifact: string; version: number }; response: ArtifactFiles }
+  'artifacts:file': {
+    request: { artifact: string; version: number; path: string; offset: number }
+    response: ArtifactFile
+  }
+  /** With `draw`, gives the version a picture, which is kept unless it has one, and answers null. */
+  'artifacts:picture': {
+    request: { artifact: string; version: number; draw?: Uint8Array }
+    response: ArtifactPicture | null
+  }
+  'artifacts:delete': { request: { artifact: string }; response: void }
+
+  /**
    * A draft, tokenised for an editor's underlay.
    *
    * One channel for both editors, because there is one editor component and one
@@ -2286,6 +2309,9 @@ export interface IpcEvents {
   /** What the host shares of its sessions' servers, told at once and on every change; null while it does not say. */
   'shares:state': SharesStatus | null
 
+  /** Every artifact the host keeps, the one changed last first, told at once and on every change; null while it does not say. */
+  'artifacts:list': readonly KeptArtifact[] | null
+
   /**
    * "This session is still running" - asked by main, answered by the renderer
    * on `session:confirmed`.
@@ -2580,6 +2606,11 @@ export const REQUEST_CHANNELS = Object.keys({
   'archive:stats': true,
   'route:newAddress': true,
   'shares:ask': true,
+  'artifacts:versions': true,
+  'artifacts:files': true,
+  'artifacts:file': true,
+  'artifacts:picture': true,
+  'artifacts:delete': true,
   'editor:highlight': true,
   'config:scopes': true,
   'config:tree': true,
@@ -2704,6 +2735,7 @@ export const EVENT_CHANNELS = Object.keys({
   'archive:changed': true,
   'route:state': true,
   'shares:state': true,
+  'artifacts:list': true,
   'content:artifactConsole': true,
   'term:create': true,
   'term:write': true,

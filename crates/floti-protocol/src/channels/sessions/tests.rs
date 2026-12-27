@@ -336,6 +336,7 @@ fn history_session() -> HistorySession {
         children: Some(3),
         branch: Some("feat/auth".into()),
         profile_id: Some(7),
+        host_session_id: Some(41),
         ended_by: Some(EndedBy::Floti),
         exit_code: Some(1),
         last_report: Some(ChildReport {

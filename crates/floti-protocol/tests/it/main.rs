@@ -44,6 +44,7 @@ mod minor_4_27;
 mod minor_4_28;
 mod minor_4_29;
 mod minor_4_3;
+mod minor_4_30;
 mod minor_4_4;
 mod minor_4_5;
 mod minor_4_6;

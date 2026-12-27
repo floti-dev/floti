@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 29 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 30 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -696,6 +696,66 @@ url: string,
  */
 offset: number, };
 
+export type ArtifactDeleteRequest = { artifact: string, };
+
+/**
+ * One file of a version, or the part of it from an offset.
+ *
+ * A client reads from `offset + body.length` until it holds `totalBytes`.
+ * An offset at or past the end answers 200 with an empty body.
+ */
+export type ArtifactFile = { 
+/**
+ * 200, or 404 for a version or a file that is not there.
+ */
+status: number, 
+/**
+ * What the file is served as, or `text/plain` for a refusal's text.
+ */
+contentType: string, 
+/**
+ * The length of the whole file, or of the refusal.
+ */
+totalBytes: number, body: Uint8Array, };
+
+export type ArtifactFileEntry = { 
+/**
+ * The path `artifacts:file` takes: `/` between its parts, not
+ * percent-encoded.
+ */
+path: string, bytes: number, 
+/**
+ * The SHA-256 of its content, as lowercase hex.
+ */
+sha256: string, };
+
+export type ArtifactFileRequest = { artifact: string, version: number, 
+/**
+ * The path on the version's origin, percent-decoded, without its leading
+ * `/`.
+ */
+path: string, 
+/**
+ * Where in the file to start. Left out, it starts at the first byte.
+ */
+offset: number, };
+
+export type ArtifactFiles = { 
+/**
+ * The path of the file to open, at the top of the version: always HTML.
+ */
+entry: string, 
+/**
+ * The headers every file is served with, wherever the version is shown:
+ * its `Content-Security-Policy`, and what lets the page's own files load
+ * in the origin the policy gives it.
+ */
+headers: { [key in string]?: string }, 
+/**
+ * At most 2,000, in the order of their paths.
+ */
+files: Array<ArtifactFileEntry>, };
+
 /**
  * One response header, its name lower-cased.
  */
@@ -705,6 +765,44 @@ export type ArtifactHeader = { name: string, value: string, };
  * Where a frame may load an HTML artifact from.
  */
 export type ArtifactLink = { url: string, token: string, };
+
+export type ArtifactPicture = { contentType: string, body: Uint8Array, };
+
+export type ArtifactPictureAnswer = { 
+/**
+ * Null when it has none, and to a request that gave one.
+ */
+picture: ArtifactPicture | null, };
+
+export type ArtifactPictureRequest = { artifact: string, version: number, 
+/**
+ * The picture to give it: a PNG, JPEG or WebP of at most 2 MiB. Absent,
+ * this asks for the one it has.
+ */
+draw?: Uint8Array, };
+
+export type ArtifactVersion = { number: number, kind: KeptArtifactKind, 
+/**
+ * As in [`KeptArtifact`], for this version.
+ */
+session: number | null, sessionTitle: string | null, backend: BackendId, 
+/**
+ * In ISO 8601.
+ */
+madeAt: string, picture: boolean, };
+
+/**
+ * One version of one artifact.
+ */
+export type ArtifactVersionRequest = { artifact: string, version: number, };
+
+export type ArtifactVersions = { 
+/**
+ * The newest first.
+ */
+versions: Array<ArtifactVersion>, };
+
+export type ArtifactVersionsRequest = { artifact: string, };
 
 /**
  * A device holding at least one open connection to the host.
@@ -2301,6 +2399,12 @@ branch?: string,
  */
 profileId?: number, 
 /**
+ * The row id of its newest session in Floti (protocol 4.30). Absent once
+ * that session is in another conversation, for a conversation Floti ran
+ * no session of, and from a host before 4.30.
+ */
+hostSessionId?: number, 
+/**
  * How its newest session in Floti ended, once it has exited.
  */
 endedBy?: EndedBy, 
@@ -2555,6 +2659,59 @@ export type InterruptedSession = {
  * session was not in a turn, or a prompt was open.
  */
 interrupted: boolean, };
+
+/**
+ * One artifact, by its newest version.
+ */
+export type KeptArtifact = { 
+/**
+ * The same for every version.
+ */
+id: string, title: string, 
+/**
+ * One line saying what it is, or empty.
+ */
+summary: string, kind: KeptArtifactKind, 
+/**
+ * The newest version's number. The first is 1.
+ */
+version: number, 
+/**
+ * The row id of the session that made the newest version, whose record
+ * may be gone. Null when no session did.
+ */
+session: number | null, 
+/**
+ * What that session was called when it did, or null.
+ */
+sessionTitle: string | null, 
+/**
+ * The backend that session runs on.
+ */
+backend: BackendId, 
+/**
+ * When the first version was made, in ISO 8601.
+ */
+createdAt: string, 
+/**
+ * When the newest version was made, in ISO 8601.
+ */
+updatedAt: string, 
+/**
+ * Whether the newest version has a picture (`artifacts:picture`).
+ */
+picture: boolean, };
+
+/**
+ * What an artifact's version was written as.
+ */
+export type KeptArtifactKind = "html" | "markdown";
+
+export type KeptArtifacts = { 
+/**
+ * The one changed last first.
+ */
+artifacts: Array<KeptArtifact>, };
 
 /**
  * A value Floti either has or could not get.
@@ -5735,6 +5892,11 @@ export interface RequestChannels {
   "app:info": { request: null; response: AppInfo; capability: null };
   "archive:conversation": { request: HistorySessionRef; response: ArchivedConversation | null; capability: null };
   "archive:stats": { request: null; response: ArchiveStats; capability: null };
+  "artifacts:delete": { request: ArtifactDeleteRequest; response: null; capability: null };
+  "artifacts:file": { request: ArtifactFileRequest; response: ArtifactFile; capability: null };
+  "artifacts:files": { request: ArtifactVersionRequest; response: ArtifactFiles; capability: null };
+  "artifacts:picture": { request: ArtifactPictureRequest; response: ArtifactPictureAnswer; capability: null };
+  "artifacts:versions": { request: ArtifactVersionsRequest; response: ArtifactVersions; capability: null };
   "carry:conversations": { request: CarriedConversations; response: CarriedConversationsMerged; capability: null };
   "carry:finish": { request: null; response: CarryStatus; capability: null };
   "carry:missing": { request: CarrySessionIds; response: CarrySessionIds; capability: null };
@@ -5885,6 +6047,7 @@ export interface EventChannels {
   "agentPlugin:cancel": { event: AgentPluginCallCancel; snapshot: null; capability: null };
   "agents:changed": { event: AgentsChange; snapshot: null; capability: null };
   "archive:changed": { event: ArchiveStats; snapshot: ArchiveStats; capability: null };
+  "artifacts:list": { event: KeptArtifacts; snapshot: KeptArtifacts; capability: null };
   "devices:attached": { event: AttachedDevices; snapshot: AttachedDevices; capability: null };
   "discovery:updated": { event: DiscoveryResult; snapshot: DiscoveryResult | null; capability: null };
   "files:changed": { event: FilesChange; snapshot: null; capability: "files" };
@@ -5946,6 +6109,12 @@ export const CHANNELS = [
   { name: "archive:changed", kind: "event", capability: null },
   { name: "archive:conversation", kind: "request", capability: null },
   { name: "archive:stats", kind: "request", capability: null },
+  { name: "artifacts:delete", kind: "request", capability: null },
+  { name: "artifacts:file", kind: "request", capability: null },
+  { name: "artifacts:files", kind: "request", capability: null },
+  { name: "artifacts:list", kind: "event", capability: null },
+  { name: "artifacts:picture", kind: "request", capability: null },
+  { name: "artifacts:versions", kind: "request", capability: null },
   { name: "carry:conversations", kind: "request", capability: null },
   { name: "carry:finish", kind: "request", capability: null },
   { name: "carry:missing", kind: "request", capability: null },
