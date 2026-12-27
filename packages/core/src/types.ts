@@ -95,6 +95,7 @@ export * from './layout/familyReport'
 export * from './layout/listed'
 export * from './layout/familyView'
 export * from './layout/childPlace'
+export * from './layout/arrangement'
 
 /**
  * A plugin's tab and rail id, re-exported for the same reason: the renderer

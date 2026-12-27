@@ -1028,3 +1028,22 @@ export const artifactVersions = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.artifact, t.number] })]
 )
+
+/**
+ * How the panels of each session and group are laid out on this device, one
+ * row for each. `desktop.db` alone uses it: what belongs to a session or group
+ * is its host's to keep, and where it stands is this device's.
+ */
+export const arrangements = sqliteTable(
+  'arrangements',
+  {
+    /** The session or group, as the window names it. Nothing reads it apart. */
+    owner: text('owner').notNull(),
+    /** The host the owner is on, by its id in the `hosts` setting, or this PC's key. */
+    host: text('host').notNull(),
+    /** JSON of a `SavedArrangement`, its form numbered in `format`. */
+    layout: text('layout').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (t) => [primaryKey({ columns: [t.host, t.owner] })]
+)
