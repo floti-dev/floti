@@ -509,6 +509,7 @@ select:focus-visible {
  * than with the utility on the menu, because this sheet's `:focus-visible`
  * is unlayered and outranks every Tailwind utility. */
 [data-menu]:focus-visible,
+[data-details-body]:focus-visible,
 [data-artifact-sharing]:focus-visible {
   outline: none;
 }

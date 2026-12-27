@@ -7035,6 +7035,7 @@ change(closePage)
               onAddRoot={launcher.addRoot}
               onCreateWorkspace={() => setup.openDialog("new")}
               onNewSession={openLauncher}
+              onAddPanel={() => openPicker("Add panel")}
             />
           </div>
         ) : (

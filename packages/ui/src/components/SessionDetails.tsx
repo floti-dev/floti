@@ -1,4 +1,4 @@
-import { useState, type JSX, type ReactNode } from "react";
+import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type {
   LaunchedAs,
   LiveSession,
@@ -89,6 +89,9 @@ export function SessionDetails(props: SessionDetailsProps): JSX.Element {
   const cwd = record?.cwd ?? live?.cwd ?? null;
   const recorded = record === null ? NaN : Date.parse(record.startedAt);
   const startedAt = Number.isNaN(recorded) ? (live?.startedAtMs ?? null) : recorded;
+  // The facts have the keyboard, so the arrow keys scroll them and no button has a ring before Tab is pressed.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => bodyRef.current?.focus(), []);
   const branch = record?.branch ?? null;
   const conversation = record?.claudeSessionId ?? live?.claudeSessionId ?? null;
   const background = record === null ? (live?.background ?? null) : null;
@@ -106,11 +109,11 @@ export function SessionDetails(props: SessionDetailsProps): JSX.Element {
         {live !== null && background !== null && (
           <BackgroundActions session={live} onOpen={onOpenBackground} onStop={onStopBackground} />
         )}
-        <IconButton autoFocus label="Close" size="sm" onClick={onDismiss}>
+        <IconButton label="Close" size="sm" onClick={onDismiss}>
           <CloseIcon width={14} height={14} />
         </IconButton>
       </header>
-      <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-4 py-4">
+      <div ref={bodyRef} tabIndex={-1} data-details-body className="flex min-h-0 flex-col gap-5 overflow-y-auto px-4 py-4">
         <Facts>
           {record?.title !== undefined && record.title !== name && (
             <Fact label="Title">

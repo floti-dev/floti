@@ -317,16 +317,12 @@ export async function openFiles(window: Page, project: string): Promise<Locator>
   return panel(window, 'Files').getByRole('group', { name: 'Project files' })
 }
 
-/** Shows a web page: the one on show, or an empty one beside what is, or in a group of its own. */
+/** Shows a web page: the one on show, or an empty one, beside what is on show where something is. */
 export async function openBrowser(window: Page): Promise<void> {
   if ((await window.getByRole('combobox', { name: 'Address' }).count()) > 0) return
   const beside = panels(window).getByRole('button', { name: 'Open beside' })
   if ((await beside.count()) > 0) return openBeside(panels(window).first(), 'Web page')
-  const groups = window.getByRole('region', { name: 'Groups', exact: true })
-  await groups.getByRole('button', { name: 'New group' }).click()
-  await groups.getByRole('textbox', { name: 'Group name' }).fill('Web')
-  await groups.getByRole('textbox', { name: 'Group name' }).press('Enter')
-  await groupBar(window, 'Web').getByRole('button', { name: 'Add panel' }).click()
+  await window.getByRole('button', { name: 'Add panel' }).first().click()
   await window
     .getByRole('dialog', { name: 'Add panel' })
     .getByRole('option', { name: named('Web page') })

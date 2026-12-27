@@ -865,7 +865,7 @@ screen. What agents read is written for them and is not held to this.
   field are Rescan, New workspace and Add folder as icon buttons, before
   it in the tab order, and the host's switch while there are several.
 - **The picker** (`OpenPicker`) is the one way to open anything beside a session:
-  a panel's **Open beside**, a group's **Add panel**, and V and H after the panel
+  a panel's **Open beside**, **Add panel** in a group and where nothing is open, and V and H after the panel
   key. It is the launcher's palette shape, 640px, and one field finds sessions,
   terminals, files, artifacts, web pages and projects' Files by name. Each row is
   its icon, its name with the letters that matched in `accent-text`, where it is
