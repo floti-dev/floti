@@ -69,7 +69,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify [--asked] [--] <text>\n       floti session share <port>\n       floti session unshare <port>";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>\n       floti session unshare <port>";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -208,10 +208,11 @@ pub enum SessionCommand {
         asked: bool,
     },
     /// `floti session share` and `floti session unshare`: a link to the
-    /// server on a port, or its end.
+    /// server on a port, `public` for anybody, or its end.
     Share {
         port: u16,
         on: bool,
+        public: bool,
     },
 }
 
@@ -520,16 +521,18 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
             }
             Ok(SessionCommand::Notify { text, asked })
         }
-        "share" | "unshare" => match rest {
-            [port] => port
-                .parse()
-                .map(|port| SessionCommand::Share {
-                    port,
-                    on: subcommand == "share",
-                })
-                .map_err(|_| format!("`{port}` is not a port: give a number, 1 to 65535.")),
-            _ => Err("Give one port: the one your server listens on.".to_owned()),
-        },
+        "share" | "unshare" => {
+            let on = subcommand == "share";
+            // Before the port or after it.
+            let (public, port) = match rest {
+                [flag, port] | [port, flag] if on && flag == "--public" => (true, port),
+                [port] => (false, port),
+                _ => return Err("Give one port: the one your server listens on.".to_owned()),
+            };
+            port.parse()
+                .map(|port| SessionCommand::Share { port, on, public })
+                .map_err(|_| format!("`{port}` is not a port: give a number, 1 to 65535."))
+        }
         other => Err(format!("`{other}` is not a floti session command.")),
     }
 }
@@ -590,7 +593,9 @@ pub fn run_session(command: &SessionCommand) -> u8 {
             SessionCommand::Title(title) => execute_title(title, &url, &token),
             SessionCommand::Send(send) => execute_peer_send(send, &url, &token),
             SessionCommand::Notify { text, asked } => execute_notify(text, *asked, &url, &token),
-            SessionCommand::Share { port, on } => execute_share(*port, *on, &url, &token),
+            SessionCommand::Share { port, on, public } => {
+                execute_share(*port, *on, *public, &url, &token)
+            }
         },
         None => Outcome::refused(
             "floti session runs inside a Floti session that was given its session tools: FLOTI_AGENT_SESSIONS_URL and FLOTI_AGENT_TOKEN are not set here.",
@@ -613,9 +618,14 @@ pub fn execute_notify(text: &str, asked: bool, url: &str, token: &str) -> Outcom
 
 /// Calls `share_link`, or `share_stop` with `on` false, at `url`, as the
 /// session `token` names.
-pub fn execute_share(port: u16, on: bool, url: &str, token: &str) -> Outcome {
+pub fn execute_share(port: u16, on: bool, public: bool, url: &str, token: &str) -> Outcome {
     let tool = if on { "share_link" } else { "share_stop" };
-    execute_session(tool, json!({ "port": port }), url, token)
+    let arguments = if public {
+        json!({ "port": port, "public": true })
+    } else {
+        json!({ "port": port })
+    };
+    execute_session(tool, arguments, url, token)
 }
 
 /// Calls `session_title` at `url`, as the session `token` names.
@@ -1899,13 +1909,29 @@ pub(crate) mod tests {
 
     #[test]
     fn session_share_and_unshare_take_one_port_and_call_a_tool_each() {
-        for (word, on, tool) in [
-            ("share", true, "share_link"),
-            ("unshare", false, "share_stop"),
+        for words in [["share", "--public", "5173"], ["share", "5173", "--public"]] {
+            assert_eq!(
+                parse_session(&args(&words)),
+                Ok(SessionCommand::Share {
+                    port: 5173,
+                    on: true,
+                    public: true
+                })
+            );
+        }
+        assert!(parse_session(&args(&["unshare", "--public", "5173"])).is_err());
+        for (word, on, tool, public) in [
+            ("share", true, "share_link", false),
+            ("share", true, "share_link", true),
+            ("unshare", false, "share_stop", false),
         ] {
             assert_eq!(
                 parse_session(&args(&[word, "5173"])),
-                Ok(SessionCommand::Share { port: 5173, on })
+                Ok(SessionCommand::Share {
+                    port: 5173,
+                    on,
+                    public: false
+                })
             );
             for refused in [
                 &[word][..],
@@ -1917,13 +1943,14 @@ pub(crate) mod tests {
             }
             let sent = host(vec![rpc_result(json!({})), tool_answer(false, &["Said."])]);
             assert_eq!(
-                execute_share(5173, on, &sent.url, "secret-token"),
+                execute_share(5173, on, public, &sent.url, "secret-token"),
                 Outcome::done("Said.".to_owned())
             );
             let seen = sent.seen.lock().unwrap().clone();
             let call = seen.last().expect("the call");
             assert!(call.contains(&format!(r#""name":"{tool}""#)), "{call}");
             assert!(call.contains(r#""port":5173"#), "{call}");
+            assert_eq!(call.contains(r#""public":true"#), public, "{call}");
         }
     }
 

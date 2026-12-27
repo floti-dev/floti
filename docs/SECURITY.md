@@ -298,7 +298,7 @@ the Tailscale on that computer (`crates/host/src/server/features/shares`).
 - **Who can open one.** Everyone on the user's tailnet that its access rules let
   reach the computer: other people it was shared with too. Floti asks for no
   password; the server's own sign-in, if it has one, is what is left. Nobody
-  outside the tailnet can.
+  outside the tailnet can, unless a public link is made.
 - **The computer's name becomes public.** Tailscale gets a certificate for
   `<computer>.<tailnet>.ts.net`, and certificates are listed in public records.
   What is shared is not listed.
@@ -306,6 +306,16 @@ the Tailscale on that computer (`crates/host/src/server/features/shares`).
   that answers `GET /` with an HTML page. Any other server of a session, such as
   an API or a database's admin port, is shared only when the user asks for it on
   that port, or an agent of the session's own family does (`share_link`).
+- **A public link opens a server for anyone on the internet who has it**, with
+  no sign-in of Tailscale's or Floti's. It is made only when the user, or an
+  agent of the session's own family with `public` on `share_link`, asks for that
+  port, and never by itself. It lasts for that one ask: whatever ends it, it is
+  not made again until somebody asks. It stands beside the link on the tailnet,
+  is marked Public wherever the server shows, whoever asked for it, and has its
+  own Stop sharing. A link is no secret: its address is the computer's public
+  name, and strangers' scanners find such names. It is a `tailscale funnel`
+  command in the foreground, and the user's account has to allow Funnel. Every
+  rule below holds for it too.
 - **A debugger's port never is**, whoever asks: whoever reaches one runs code as
   the user. Floti knows one by its answer to `/json/version`, which Node's
   inspector and Chromium's remote debugging give, before it asks or shares
@@ -317,10 +327,12 @@ the Tailscale on that computer (`crates/host/src/server/features/shares`).
   share ends. So does one whose ports could not be read twice in a row, or not
   in time. On Linux and macOS another user's listeners may not be seen.
 - **It ends** with the server, the session, Stop sharing, the switch and the
-  host. A share is a `tailscale serve` command in the foreground that ends with
+  host. A share is a `tailscale serve` or `funnel` command in the foreground that ends with
   the host, however the host ends, and Tailscale drops what such a command
   shares when it ends. Never `--bg`, which would stay. A share still being made
-  is called off, or ended as soon as it is there.
+  is called off, or ended as soon as it is there, and a stop answers only then.
+  What was asked for before a stop, or before the switch went off, is not made
+  after it.
 - **What the user shares with Tailscale themselves is left alone.** What is
   served is read before each share, and a port that is taken is not used.
 - A server that listens past loopback is shared on another port, as its own is

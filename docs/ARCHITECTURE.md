@@ -525,8 +525,17 @@ while the host's `sharePages` setting is on. The rules are in
   loopback gets its port plus 10000, or the next one nothing listens on by the
   same pass: `serve` on its own
   port would take that port from whoever opens it over the tailnet now.
+- A public link is a second share of the same server, with its own command,
+  `tailscale funnel --yes --https=<port> <target>`, address and stop, and counts
+  once `serve status --json` lists it with `AllowFunnel`. Tailscale has three
+  ports for them, 443, 8443 and 10000: the first that is free is taken. Whether
+  they are allowed is read from the computer's capabilities in `status --json`
+  at each ask; where they are not, the command names the page that allows them
+  and waits, so it is run once for that page, with a loopback port the host holds
+  and answers nothing on as its target, and ended. An ask that fails or whose link ends is over: it is not tried again.
 - `shares:state` is what is shared and what could be, whole on every change, and
-  why nothing can be. `shares:ask` shares a port or stops. A stop holds for that
+  why nothing can be. `shares:ask` shares a port or stops, by the link `public` says;
+  a stop that says neither ends both. A stop of the one on the tailnet holds for that
   port while its session runs, through a restart of the server or the host
   (`shares.stopped.json` in the host's data folder). What was asked for lasts as
   long as the server and the host. A share names its source

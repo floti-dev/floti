@@ -640,8 +640,8 @@ function build(): readonly SettingEntry[] {
       key: 'sharePages',
       label: 'Share web pages',
       description:
-        'Web pages your sessions serve get a link that opens on your other devices. Anyone on your tailnet can open them, and agents can make links. This computer’s name becomes public in certificate records. Needs Tailscale.',
-      hint: 'Anyone on your tailnet can open them, and agents can make links. This computer’s name becomes public in certificate records.',
+        'Web pages your sessions serve get a link that opens on your other devices. Anyone on your tailnet can open them. You and agents can also make public links, which anyone can open. This computer’s name becomes public in certificate records. Needs Tailscale.',
+      hint: 'Anyone on your tailnet can open them. You and agents can also make public links, which anyone can open. This computer’s name becomes public in certificate records.',
       section: 'hosts',
       values: { kind: 'boolean' },
       scope: 'host',

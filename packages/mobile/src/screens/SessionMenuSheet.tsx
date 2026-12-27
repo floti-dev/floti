@@ -19,7 +19,7 @@ import { pagesOfEnded } from '../navigation/ended'
 import type { PageProps } from '../navigation/types'
 import { LEVEL_NAMES, levelsOf } from '../notify/levels'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
-import { type ServerShare, serversOf, SHARE_WORDS } from '../session/shares'
+import { type ServerShare, serversOf, SHARE_WORDS, wordOf } from '../session/shares'
 import { useShares } from '../session/useShares'
 import { control, makeStyles, space } from '../theme'
 
@@ -150,7 +150,7 @@ function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
             key={`${server.session}:${server.port}`}
             icon="link"
             label={`Port ${server.port}`}
-            value={SHARE_WORDS[server.phase]}
+            value={wordOf(server)}
             off={off}
             onPress={() => onAsk({ server })}
           />
@@ -172,7 +172,7 @@ interface ServerLinkProps extends MenuProps {
   onBack: () => void
 }
 
-/** A server's link, to open, copy and stop, or the button that shares it. */
+/** A server's links, to open, copy and stop, or the buttons that share it. */
 function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: ServerLinkProps) {
   const state = useHostState(runtime)
   const shares = useShares(runtime)
@@ -181,25 +181,34 @@ function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: Se
   const [refusal, setRefusal] = useState<string | null>(null)
   const { port } = chosen
   const now = serversOf(shares, list, session.id).find((each) => each.port === port && each.session === chosen.session)
-  const { address, phase } = now ?? chosen
-  const { copied, copy } = useCopy(address ?? '')
+  const { address, phase, public: link } = now ?? chosen
   const away = state && whyAway(state, host)
   const ended = gone || (shares !== null && !now)
   const off = asking || ended || away !== null
   const problem = ended ? 'This server has ended.' : (away ?? refusal)
-  const share = (on: boolean) => {
+  const publishing = link?.phase === 'starting'
+  const share = (on: boolean, isPublic: boolean) => {
     setAsking(true)
     setRefusal(null)
     runtime
-      .request('shares:ask', { session: chosen.session, port, share: on })
+      .request('shares:ask', { session: chosen.session, port, share: on, public: isPublic })
       .catch((error: unknown) => setRefusal(whyFailed(error, host)))
       .finally(() => setAsking(false))
   }
   return (
-    <Sheet title={`Port ${port}`} detail={address === null ? SHARE_WORDS[phase] : 'Shared on your tailnet'} onBack={onBack}>
-      {address !== null && (
-        <Text mono size="secondary" selectable>
-          {address}
+    <Sheet title={`Port ${port}`} detail={address === null ? wordOf(now ?? chosen) : 'Shared on your tailnet'} onBack={onBack}>
+      {address !== null && <SharedAt address={address} ended={ended} off={off} onStop={() => share(false, false)} />}
+      {link?.address && (
+        <>
+          <Text size="secondary" tone="warn">
+            Public: anyone with the link can open it
+          </Text>
+          <SharedAt address={link.address} settling={link.settling} ended={ended} off={off} onStop={() => share(false, true)} />
+        </>
+      )}
+      {link && !link.address && (
+        <Text size="secondary" tone="fgMuted" accessibilityLiveRegion="polite" selectable>
+          {link.problem ?? `Public link: ${SHARE_WORDS[link.phase]}`}
         </Text>
       )}
       {problem !== null && (
@@ -208,17 +217,56 @@ function ServerLink({ runtime, host, session, gone, server: chosen, onBack }: Se
         </Text>
       )}
       <Buttons>
-        {address === null ? (
-          <Button kind="primary" label={asking || phase === 'starting' ? 'Sharing…' : 'Share'} disabled={off || phase === 'starting'} onPress={() => share(true)} />
-        ) : (
-          <>
-            <Button kind="primary" label="Open link" disabled={ended} onPress={() => void Linking.openURL(address).catch(() => {})} />
-            <Button label={copied ? 'Copied' : 'Copy link'} disabled={ended} onPress={copy} />
-            <Button kind="quiet" label="Stop sharing" disabled={off} onPress={() => share(false)} />
-          </>
+        {address === null && (
+          <Button
+            kind="primary"
+            label={phase === 'starting' ? 'Sharing…' : 'Share'}
+            disabled={off || phase === 'starting'}
+            onPress={() => share(true, false)}
+          />
         )}
+        {link !== undefined && !link?.address && !publishing && (
+          <Button label="Share publicly" disabled={off} onPress={() => share(true, true)} />
+        )}
+        {link?.allowAt && <Button label="Allow in Tailscale" onPress={() => open(link.allowAt)} />}
+        {publishing && <Button kind="quiet" label="Stop sharing publicly" disabled={ended || away !== null} onPress={() => share(false, true)} />}
       </Buttons>
     </Sheet>
+  )
+}
+
+const open = (address: string | null) => {
+  if (address) void Linking.openURL(address).catch(() => {})
+}
+
+interface SharedAtProps {
+  address: string
+  /** Whether it is so new that it may not open yet. */
+  settling?: boolean
+  ended: boolean
+  off: boolean
+  onStop: () => void
+}
+
+/** One link of a server that is up. */
+function SharedAt({ address, settling = false, ended, off, onStop }: SharedAtProps) {
+  const { copied, copy } = useCopy(address)
+  return (
+    <>
+      <Text mono size="secondary" selectable>
+        {address}
+      </Text>
+      {settling && (
+        <Text size="small" tone="fgMuted">
+          Can take a minute to open the first time
+        </Text>
+      )}
+      <Buttons>
+        <Button label="Open link" disabled={ended} onPress={() => open(address)} />
+        <Button label={copied ? 'Copied' : 'Copy link'} disabled={ended} onPress={copy} />
+        <Button kind="quiet" label="Stop sharing" disabled={off} onPress={onStop} />
+      </Buttons>
+    </>
   )
 }
 

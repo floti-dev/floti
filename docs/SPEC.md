@@ -1250,6 +1250,9 @@ about the user's own `gh`: Floti no longer runs it.
   there, and any other server of theirs that you or an agent shares, to
   everyone on your tailnet, and the computer's name becomes public in
   certificate records.
+  Nothing is public by itself: a public link is made only when you or an agent
+  asks for one, and anyone on the internet who has it can open that server
+  until it ends.
   A Claude session the host runs can drive the browser pane - open a page,
   read it, screenshot it, click, type and evaluate - and can ask what the
   other Claude Code sessions on this machine are doing, and can start and

@@ -1,8 +1,8 @@
 import type { Share, ShareSource, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { HostSession } from '../runtime/types'
 
-/** A server a session runs, and its link while it is shared. */
-export interface ServerShare extends Pick<Share, 'phase' | 'address'> {
+/** A server a session runs, and its links while it is shared. A host before protocol 4.29 says nothing of a public one. */
+export interface ServerShare extends Pick<Share, 'phase' | 'address' | 'public'> {
   readonly session: number
   readonly port: number
 }
@@ -18,6 +18,9 @@ export const SHARE_WORDS: Readonly<Record<Share['phase'], string>> = {
   failed: 'Could not be shared'
 }
 
+/** What a server's row in the menu says: that it is public before anything else. */
+export const wordOf = ({ phase, public: link }: ServerShare): string => (link?.address ? 'Public' : SHARE_WORDS[phase])
+
 /** The servers of session `id` and of those under it, by port. A debugger's is never shared, so it is left out. */
 export function serversOf(state: SharesState | null, sessions: readonly HostSession[], id: number): ServerShare[] {
   if (!state) return []
@@ -28,9 +31,9 @@ export function serversOf(state: SharesState | null, sessions: readonly HostSess
     for (const session of sessions) if (session.parentId !== null && family.has(session.parentId)) family.add(session.id)
   }
   return state.shares
-    .flatMap(({ source, phase, address }) =>
+    .flatMap(({ source, phase, address, public: link }) =>
       isPort(source) && phase !== 'debugger' && family.has(source.session)
-        ? [{ session: source.session, port: source.port, phase, address }]
+        ? [{ session: source.session, port: source.port, phase, address, ...(link === undefined ? {} : { public: link }) }]
         : []
     )
     .sort((a, b) => a.port - b.port || a.session - b.session)

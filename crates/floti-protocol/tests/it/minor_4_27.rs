@@ -100,6 +100,7 @@ fn what_is_shared_has_the_shape_clients_build_against() {
             phase: SharePhase::Shared,
             address: Some("https://computer.example.ts.net:5173".into()),
             asked_by: Some(ShareAsker::Agent),
+            public: None,
         }],
     };
     assert_eq!(
@@ -113,6 +114,7 @@ fn what_is_shared_has_the_shape_clients_build_against() {
                 "phase": "shared",
                 "address": "https://computer.example.ts.net:5173",
                 "askedBy": "agent",
+                "public": null,
             }],
         })
     );

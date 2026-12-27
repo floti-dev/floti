@@ -1,4 +1,4 @@
-import type { ServerShare, SessionNotifyLevel, SessionRecord } from '@floti/core'
+import type { PublicLink, ServerShare, SessionNotifyLevel, SessionRecord } from '@floti/core'
 import { describe, expect, it } from 'vitest'
 import { KEEP_RUNNING, notifyChoice, serverChoice, sessionTabMenu } from './sessionTabMenu'
 
@@ -56,8 +56,57 @@ describe('a session tab’s menu', () => {
       ['server:share:9:8081', 'Share port 8081', 'Refuses its link', false],
       ['server:share:9:8082', 'Share port 8082', 'Sharing…', true]
     ])
-    expect(serverChoice('server:stop:9:5173')).toEqual({ act: 'stop', session: 9, port: 5173 })
+    expect(serverChoice('server:stop:9:5173')).toEqual({ act: 'stop', isPublic: false, session: 9, port: 5173 })
     expect(serverChoice(KEEP_RUNNING)).toBeNull()
+  })
+
+  it('marks a public link as public, and offers one where the host makes them', () => {
+    const none = { phase: 'failed', address: null, problem: 'Off.', allowAt: null, settling: false } as const
+    const menu = sessionTabMenu(running(), [
+      {
+        session: 9,
+        port: 5173,
+        phase: 'shared',
+        address: 'https://computer.example.ts.net:5173',
+        public: { ...none, phase: 'shared', address: 'https://computer.example.ts.net' }
+      },
+      { session: 9, port: 8080, phase: 'private', address: null, public: null },
+      { session: 9, port: 8081, phase: 'shared', address: 'https://a', public: { ...none, allowAt: 'https://b' } }
+    ])
+    const labels = menu.flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]))
+    expect(labels).toEqual([
+      'Close tab, keep running',
+      'Port 5173',
+      ...['Open link', 'Copy link', 'Stop sharing'],
+      'Port 5173, public',
+      ...['Open link', 'Copy link', 'Stop sharing'],
+      'Port 8081',
+      ...['Open link', 'Copy link', 'Stop sharing'],
+      'Off.',
+      'Share port 8081 publicly',
+      'Allow public links in Tailscale',
+      'Share port 8080',
+      'Share port 8080 publicly'
+    ])
+    expect(serverChoice('public:stop:9:5173')).toEqual({ act: 'stop', isPublic: true, session: 9, port: 5173 })
+  })
+
+  it('says in one line why there is no public link, and stops one that is being made', () => {
+    const link = { phase: 'failed', address: null, problem: null, allowAt: null, settling: false } as const
+    const labels = (open: PublicLink) =>
+      sessionTabMenu(running(), [{ session: 9, port: 5173, phase: 'private', address: null, public: open }])
+        .slice(1)
+        .flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]))
+    const full = 'All public ports are in use.'
+    expect(labels({ ...link, problem: full })).toEqual([full, 'Share port 5173 publicly', 'Share port 5173'])
+    const off = 'Public links are off in your tailnet.'
+    expect(labels({ ...link, problem: off, allowAt: 'https://a' })).toEqual([
+      off,
+      'Share port 5173 publicly',
+      'Allow public links in Tailscale',
+      'Share port 5173'
+    ])
+    expect(labels({ ...link, phase: 'starting' })).toEqual(['Port 5173, public', 'Stop sharing', 'Share port 5173'])
   })
 
   it('chooses a level of the session’s own, or the default to follow it again', () => {

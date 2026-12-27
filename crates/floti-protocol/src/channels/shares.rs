@@ -4,7 +4,9 @@
 //! While its `sharePages` setting is on, a host gives each web page a
 //! running session serves an address on the user's tailnet, until it is told
 //! to stop. Another server is listed and not shared until the user or its
-//! session's agent asks for it. A debugger's port is never shared.
+//! session's agent asks for it. Either can also make a server a public link,
+//! which opens for anybody on the internet. Nothing is made public by itself,
+//! and a debugger's port is never shared.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -27,7 +29,8 @@ request_channel! {
     /// Shares a session's port, whatever it serves, or stops. Refused while
     /// `sharePages` is off, for a port the session does not listen on and
     /// for a debugger's. What was asked lasts as long as the server; a stop
-    /// lasts until it is asked for again or the session ends.
+    /// lasts until it is asked for again or the session ends. `public` (4.29)
+    /// says which of a server's two links is meant.
     SharesAsk = "shares:ask", SharesAskRequest => ()
 }
 
@@ -55,6 +58,33 @@ pub struct Share {
     pub address: Option<String>,
     /// Who asked for it, or null when it was shared by itself, or not at all.
     pub asked_by: Option<ShareAsker>,
+    /// Its public link, beside the one on the tailnet: null while nobody has
+    /// asked for one, and absent from a host before protocol 4.29, which
+    /// makes none.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub public: Option<PublicLink>,
+}
+
+/// A link that opens a server for anybody on the internet who has it. It is
+/// only ever asked for, and once ended it is not made again by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicLink {
+    /// `starting`, `shared`, or why it ended or never was: `failed`,
+    /// `refused` or `debugger`.
+    pub phase: SharePhase,
+    /// Where it opens, while it is shared; null otherwise.
+    pub address: Option<String>,
+    /// Who asked for it.
+    pub asked_by: ShareAsker,
+    /// Why it failed, as one sentence, or null when there is no more to say.
+    pub problem: Option<String>,
+    /// The page where the user can allow public links, when they are not.
+    pub allow_at: Option<String>,
+    /// Whether it is so new that it may not open yet: its name takes up to a
+    /// minute to be known everywhere.
+    pub settling: bool,
 }
 
 /// Who asked for a share.
@@ -118,4 +148,10 @@ pub struct SharesAskRequest {
     pub port: u16,
     /// Whether to share it, or to stop.
     pub share: bool,
+    /// Whether its public link is meant, or the one on the tailnet. Absent,
+    /// as from a client before protocol 4.29, a share is on the tailnet and a
+    /// stop ends both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub public: Option<bool>,
 }

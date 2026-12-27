@@ -1,5 +1,5 @@
-//! Sharing through the Tailscale on this computer: `tailscale serve`, in the
-//! foreground.
+//! Sharing through the Tailscale on this computer: `tailscale serve`, or
+//! `tailscale funnel` for a public link, in the foreground.
 //!
 //! A foreground share is its command's: Tailscale takes it back as soon as
 //! the process is gone, however it went. The process ends with this host
@@ -15,14 +15,15 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::{Checked, Held, NotShared, Sharer, Target, lock};
+use super::{Checked, Held, NotShared, PublicPorts, Reach, Sharer, Target, lock};
 use crate::agent::ask::{Answer, Asked, ask};
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, ProgramLauncher};
@@ -36,6 +37,15 @@ const PROGRAM_VAR: &str = "FLOTI_TAILSCALE";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 /// How long a command that has ended has for its output to close.
 const OUTPUT_GRACE: Duration = Duration::from_secs(1);
+
+/// How often what a command printed is read, while a word of it is waited for.
+const READ_EVERY: Duration = Duration::from_millis(50);
+
+/// The ports Tailscale makes public links at, in the order they are taken:
+/// an address at the first names none.
+const PUBLIC_PORTS: [u16; 3] = [443, 8443, 10000];
+/// Where the pages stand on which the user allows things for their tailnet.
+const ACCOUNT_PAGES: &str = "https://login.tailscale.com/";
 
 const NOT_INSTALLED: &str = "Tailscale is not installed on this computer.";
 const NO_ANSWER: &str = "Tailscale did not answer.";
@@ -147,11 +157,14 @@ impl TailscaleProgram {
 
     /// Starts the command that shares `target` at `port`, the root of a tree
     /// that ends with this host.
-    fn start(&self, port: u16, target: Target) -> std::io::Result<Serving> {
-        let serve = format!("--https={port}");
+    fn start(&self, port: u16, target: Target, reach: Reach) -> std::io::Result<Serving> {
+        let at = format!("--https={port}");
         let target = target_word(target);
-        let program =
-            launcher::Native.resolve(&self.program, &self.words(&["serve", &serve, &target]));
+        let words = match reach {
+            Reach::Tailnet => self.words(&["serve", &at, &target]),
+            Reach::Public => self.words(&["funnel", "--yes", &at, &target]),
+        };
+        let program = launcher::Native.resolve(&self.program, &words);
         let mut command = Command::new(&program.program);
         command
             .args(&program.args)
@@ -173,7 +186,28 @@ impl TailscaleProgram {
             said,
             read,
             ended: false,
+            reach,
         })
+    }
+
+    /// The page where the user can allow public links, as the command names
+    /// it: where they are not allowed it shares nothing, says so and waits.
+    fn allow_page(&self) -> Option<String> {
+        // Held until the command has ended, which is dropped first.
+        let (_held, target) = nowhere().ok()?;
+        let mut asked = self.start(PUBLIC_PORTS[0], target, Reach::Public).ok()?;
+        let until = Instant::now() + ANSWERS_WITHIN;
+        loop {
+            let ended = !asked.alive();
+            let page = page_in(&String::from_utf8_lossy(&lock(&asked.said)));
+            if page.is_some() {
+                return page;
+            }
+            if ended || Instant::now() >= until {
+                return page_in(&asked.end());
+            }
+            std::thread::sleep(READ_EVERY);
+        }
     }
 }
 
@@ -204,6 +238,7 @@ impl Sharer for Tailscale {
         &self,
         port: u16,
         target: Target,
+        reach: Reach,
         wanted: &dyn Fn() -> bool,
     ) -> Result<Box<dyn Held>, NotShared> {
         let program = self
@@ -221,13 +256,30 @@ impl Sharer for Tailscale {
             return Err(NotShared::This("it is not to be any more".to_owned()));
         }
         program
-            .start(port, target)
+            .start(port, target, reach)
             .map(|serving| Box::new(serving) as Box<dyn Held>)
             .map_err(|err| NotShared::This(err.to_string()))
     }
 
-    fn listed(&self) -> Option<Vec<u16>> {
-        Some(foreground_ports(&self.at.find()?.served()?))
+    fn listed(&self) -> Option<Vec<(u16, Reach)>> {
+        Some(foreground_shares(&self.at.find()?.served()?))
+    }
+
+    fn public(&self) -> PublicPorts {
+        let Some(program) = self.at.find() else {
+            return PublicPorts::Unknown(NOT_INSTALLED.to_owned());
+        };
+        let Some(status) = program.ask(&["status", "--json", "--peers=false"]).answer() else {
+            return PublicPorts::Unknown(NO_ANSWER.to_owned());
+        };
+        if let Err(why) = name_in(&status) {
+            return PublicPorts::Unknown(why.to_owned());
+        }
+        let said = serde_json::from_str(&status.stdout).unwrap_or_default();
+        match public_ports_in(&said) {
+            Some(ports) => PublicPorts::Allowed(ports),
+            None => PublicPorts::NotAllowed(program.allow_page()),
+        }
     }
 }
 
@@ -252,6 +304,60 @@ fn name_in(status: &Answer) -> Result<String, &'static str> {
         .ok_or(NO_HTTPS)
 }
 
+/// The ports the user's tailnet lets this computer make public links at, from
+/// what `tailscale status` answered, or `None` when it does not let it. Each
+/// is a capability of this computer: `funnel`, and a list of ports and ranges
+/// of them under `funnel-ports`.
+fn public_ports_in(status: &Value) -> Option<Vec<u16>> {
+    let own = &status["Self"];
+    let named = own["CapMap"]
+        .as_object()
+        .into_iter()
+        .flat_map(|map| map.keys());
+    let listed = own["Capabilities"].as_array().into_iter().flatten();
+    let capabilities: Vec<&str> = named
+        .map(String::as_str)
+        .chain(listed.filter_map(Value::as_str))
+        .map(|name| name.rsplit('/').next().unwrap_or_default())
+        .collect();
+    if !capabilities.contains(&"funnel") {
+        return None;
+    }
+    let within = |part: &str, port: u16| {
+        let (first, last) = part.split_once('-').unwrap_or((part, part));
+        let ends = first.parse::<u16>().ok().zip(last.parse::<u16>().ok());
+        ends.is_some_and(|(first, last)| (first..=last).contains(&port))
+    };
+    let parts: Vec<&str> = capabilities
+        .iter()
+        .filter_map(|name| name.strip_prefix("funnel-ports?ports="))
+        .flat_map(|ports| ports.split(','))
+        .collect();
+    Some(
+        PUBLIC_PORTS
+            .into_iter()
+            .filter(|port| parts.iter().any(|part| within(part, *port)))
+            .collect(),
+    )
+}
+
+/// Where a command leads that is run for its words alone, for as long as the
+/// first is held: a port nobody else can have meanwhile, and that answers
+/// nothing. So it shares nothing, were it to share after all.
+fn nowhere() -> std::io::Result<(TcpListener, Target)> {
+    let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let at = held.local_addr()?;
+    Ok((held, Target { at, secure: false }))
+}
+
+/// The page of the user's account a command named in what it printed.
+fn page_in(said: &str) -> Option<String> {
+    let page = &said[said.find(ACCOUNT_PAGES)?..];
+    // Whole only once something follows it.
+    let end = page.find(char::is_whitespace)?;
+    Some(page[..end].to_owned())
+}
+
 /// How `tailscale serve` is told of `target`. The certificate of a server on
 /// this computer's own loopback is taken as it is: it is made for localhost,
 /// if for anything.
@@ -268,12 +374,37 @@ fn ports_of(part: &Value) -> impl Iterator<Item = u16> + '_ {
         .flat_map(|ports| ports.keys().filter_map(|port| port.parse().ok()))
 }
 
-/// The ports foreground commands serve at.
-fn foreground_ports(served: &Value) -> Vec<u16> {
+/// The ports a part of `serve status --json` opens to everybody.
+fn public_ports_of(part: &Value) -> impl Iterator<Item = u16> + '_ {
+    part["AllowFunnel"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, public)| **public == Value::Bool(true))
+        .filter_map(|(at, _)| at.rsplit(':').next()?.parse().ok())
+}
+
+/// Where foreground commands serve, and for whom. A port the user has opened
+/// to everybody in the background is public for a command at it too.
+fn foreground_shares(served: &Value) -> Vec<(u16, Reach)> {
+    let everywhere: Vec<u16> = public_ports_of(served).collect();
     served["Foreground"]
         .as_object()
         .into_iter()
-        .flat_map(|commands| commands.values().flat_map(ports_of))
+        .flat_map(|commands| commands.values())
+        .flat_map(|command| {
+            let public: Vec<u16> = public_ports_of(command)
+                .chain(everywhere.iter().copied())
+                .collect();
+            ports_of(command).map(move |port| {
+                let reach = if public.contains(&port) {
+                    Reach::Public
+                } else {
+                    Reach::Tailnet
+                };
+                (port, reach)
+            })
+        })
         .collect()
 }
 
@@ -281,9 +412,11 @@ fn foreground_ports(served: &Value) -> Vec<u16> {
 /// in the background never is, whatever its port.
 fn ports_not_ours(served: &Value, ours: &[u16]) -> Vec<u16> {
     ports_of(served)
+        .chain(public_ports_of(served))
         .chain(
-            foreground_ports(served)
+            foreground_shares(served)
                 .into_iter()
+                .map(|(port, _)| port)
                 .filter(|port| !ours.contains(port)),
         )
         .collect()
@@ -314,6 +447,7 @@ struct Serving {
     read: mpsc::Receiver<()>,
     /// Its process has been waited for: its id may be another's.
     ended: bool,
+    reach: Reach,
 }
 
 impl Serving {
@@ -347,7 +481,13 @@ impl Held for Serving {
     }
 
     fn why(&mut self) -> NotShared {
-        why_not(&self.end())
+        match why_not(&self.end()) {
+            // Public links are allowed apart, so what else is shared stands.
+            NotShared::Nothing(why) if self.reach == Reach::Public && why == NO_HTTPS => {
+                NotShared::This("public links are not allowed".to_owned())
+            }
+            why => why,
+        }
     }
 }
 
@@ -451,7 +591,93 @@ mod tests {
             }
         });
         assert_eq!(ports_not_ours(&served, &[5173, 443]), [443, 8080]);
-        assert_eq!(foreground_ports(&served), [5173, 8080]);
+        assert_eq!(
+            foreground_shares(&served),
+            [(5173, Reach::Tailnet), (8080, Reach::Tailnet)]
+        );
         assert!(ports_not_ours(&json!({}), &[]).is_empty());
+    }
+
+    #[test]
+    fn what_is_open_to_everybody_is_told_from_what_is_on_the_tailnet() {
+        let command = |port: &str, public: Value| {
+            json!({
+                "TCP": { port: { "HTTPS": true } },
+                "AllowFunnel": { format!("computer.example.ts.net:{port}"): public },
+            })
+        };
+        let mut served = json!({
+            "Foreground": {
+                "a": command("443", json!(true)),
+                "b": command("5173", json!(false)),
+                "c": { "TCP": { "8080": { "HTTPS": true } } },
+            }
+        });
+        assert_eq!(
+            foreground_shares(&served),
+            [
+                (443, Reach::Public),
+                (5173, Reach::Tailnet),
+                (8080, Reach::Tailnet)
+            ]
+        );
+        // The user opened this one to everybody themselves, and it is theirs.
+        served["AllowFunnel"] = json!({ "computer.example.ts.net:8080": true });
+        assert_eq!(foreground_shares(&served)[2], (8080, Reach::Public));
+        assert_eq!(ports_not_ours(&served, &[443, 5173, 8080]), [8080]);
+    }
+
+    #[test]
+    fn where_public_links_may_be_made_is_read_from_this_computers_capabilities() {
+        let with = |names: &[&str]| {
+            let map: serde_json::Map<String, Value> = names
+                .iter()
+                .map(|name| ((*name).to_owned(), Value::Null))
+                .collect();
+            public_ports_in(&json!({ "Self": { "CapMap": map } }))
+        };
+        assert_eq!(
+            with(&[
+                "funnel",
+                "https",
+                "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"
+            ]),
+            Some(vec![443, 8443, 10000])
+        );
+        assert_eq!(
+            with(&["funnel", "funnel-ports?ports=443,8000-9000"]),
+            Some(vec![443, 8443])
+        );
+        assert_eq!(with(&["https", "funnel-ports?ports=443"]), None);
+        assert_eq!(public_ports_in(&json!({})), None);
+        let older = json!({ "Self": { "Capabilities": ["funnel", "funnel-ports?ports=443"] } });
+        assert_eq!(public_ports_in(&older), Some(vec![443]));
+    }
+
+    #[test]
+    fn a_command_run_for_its_words_leads_to_a_port_that_is_held_and_answers_nothing() {
+        let (held, target) = nowhere().unwrap();
+        assert!(target.at.ip().is_loopback());
+        assert!(TcpListener::bind(target.at).is_err(), "it is held");
+        let mut asking = std::net::TcpStream::connect(target.at).unwrap();
+        std::io::Write::write_all(&mut asking, b"GET / HTTP/1.0\r\n\r\n").unwrap();
+        // It ends with nothing said.
+        drop(held);
+        assert!(!matches!(asking.read(&mut [0; 1]), Ok(1..)));
+    }
+
+    #[test]
+    fn the_page_that_allows_public_links_is_the_one_the_command_names() {
+        let said = "Funnel is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/funnel?node=n1\n\n";
+        assert_eq!(
+            page_in(said).as_deref(),
+            Some("https://login.tailscale.com/f/funnel?node=n1")
+        );
+        assert_eq!(
+            page_in("https://login.tailscale.com/f/fun"),
+            None,
+            "half read"
+        );
+        assert_eq!(page_in("visit https://example.com/ now"), None);
     }
 }

@@ -1301,6 +1301,9 @@ export interface IpcRequests {
    * opens the web pages your sessions serve there, and any other server of
    * theirs that you or an agent shares, to everyone on your tailnet, and the
    * computer's name becomes public in certificate records.
+   * Nothing is public by itself: a public link is made only when you or an
+   * agent asks for one, and anyone on the internet who has it can open that
+   * server until it ends.
    *
    * That is the whole network posture, and it is written identically here, in
    * the README, in docs/PACKAGING.md and in SPEC 5. If it moves again, all four
@@ -1607,8 +1610,11 @@ export interface IpcRequests {
   /** Gives the host another address to be reached by from anywhere; the one before ends for every phone that came by it. */
   'route:newAddress': { request: void; response: void }
 
-  /** Shares the server a session runs on `port`, whatever it serves, or stops. Rejects with why it was not. */
-  'shares:ask': { request: { session: number; port: number; share: boolean }; response: void }
+  /**
+   * Shares the server a session runs on `port`, whatever it serves, or stops:
+   * by its `public` link, or the one on the tailnet. Rejects with why it was not.
+   */
+  'shares:ask': { request: { session: number; port: number; share: boolean; public: boolean }; response: void }
 
   /**
    * A draft, tokenised for an editor's underlay.

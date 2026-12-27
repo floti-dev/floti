@@ -13,13 +13,16 @@ use std::time::Duration;
 
 use floti_protocol::channels::sessions::SessionResources;
 use floti_protocol::channels::shares::{
-    Share, ShareAsker, SharePhase, ShareScope, ShareSource, SharesState,
+    PublicLink, Share, ShareAsker, SharePhase, ShareScope, ShareSource, SharesState,
 };
 use tokio::task::JoinSet;
 
 use super::page::{Answer, Found};
 use super::stopped::Stopped;
-use super::{Ask as Wish, Checked, Held, Later, NotShared, Sharer, Shown, Target, lock};
+use super::{
+    Ask as Wish, Checked, Held, Later, NotShared, PublicPorts, Reach, Sharer, Shown, Target, Want,
+    lock,
+};
 use crate::platform::process_table::PortRow;
 use crate::server::features::forwards::loopback_target;
 use crate::server::features::resources::Pass;
@@ -46,6 +49,13 @@ const PASS_WITHIN: Duration = Duration::from_secs(4);
 const BESIDE: u32 = 10_000;
 /// The lowest port such an address takes.
 const LOWEST: u32 = 10_000;
+
+/// Looks for which a new public link may not open yet: its name takes up to a
+/// minute to be known everywhere.
+const SETTLES: u64 = 15;
+
+const PUBLIC_IS_OFF: &str = "Public links are off in your tailnet.";
+const PUBLIC_IS_FULL: &str = "All public ports are in use.";
 
 /// A session's row id and a port of it.
 pub(super) type Key = (u64, u16);
@@ -75,6 +85,11 @@ pub(super) struct Book {
     stopped: Stopped,
     /// The last number a server was given.
     numbers: u64,
+    /// The links whose command is being started, or ended for having failed:
+    /// one that is no longer wanted too, until it is gone.
+    under_way: Vec<(Key, Reach)>,
+    /// When the public link of a port was last stopped, by an ask's count.
+    called_off: BTreeMap<u16, u64>,
     /// What is being found out. Dropped, it is of no use to anybody.
     asking: JoinSet<Learnt>,
     checking: bool,
@@ -98,14 +113,15 @@ pub(super) enum Learnt {
     Checked(Checked),
     /// What the server of this number said it is.
     Said(Key, u64, Found),
-    /// The ports commands share at, or `None` when that could not be read.
-    Listed(Option<Vec<u16>>),
+    /// Where commands share, or `None` when that could not be read.
+    Listed(Option<Vec<(u16, Reach)>>),
 }
 
 pub(super) enum Moved {
-    Started(Key, u64, u16, Result<Box<dyn Held>, NotShared>),
+    /// A start, by its number, and the port it was at.
+    Started(Key, Reach, u64, u16, Result<Box<dyn Held>, NotShared>),
     /// One that was never listed has ended.
-    Failed(Key, u16, NotShared),
+    Failed(Key, Reach, u16, NotShared),
     Ended,
 }
 
@@ -136,15 +152,88 @@ struct Server {
     failed: bool,
     /// The look from which it is asked, or shared, again.
     not_before: u64,
+    /// Its link on the tailnet.
     link: Link,
+    public: Public,
 }
 
-/// How far the share of a server is, with the port of its address.
+/// A server's public link. It is made for one ask, by somebody: whatever ends
+/// it ends the ask, so that it never comes back by itself.
+#[derive(Default)]
+struct Public {
+    /// Who asked for it, while it stands or is being made.
+    asked: Option<ShareAsker>,
+    /// The ports it may have.
+    ports: Vec<u16>,
+    link: Link,
+    /// The look at which it was up.
+    up_at: u64,
+    /// Why it is not, after an ask that came to nothing or has ended.
+    over: Option<Over>,
+}
+
+struct Over {
+    asked: ShareAsker,
+    phase: SharePhase,
+    problem: Option<String>,
+    allow_at: Option<String>,
+}
+
+impl Public {
+    /// The ask is over, with why.
+    fn end(&mut self, phase: SharePhase, problem: Option<&str>) {
+        if let Some(asked) = self.asked.take() {
+            self.over = Some(Over {
+                asked,
+                phase,
+                problem: problem.map(str::to_owned),
+                allow_at: None,
+            });
+        }
+    }
+
+    fn is_up(&self) -> bool {
+        matches!(self.link, Link::Up(..))
+    }
+
+    fn told(&self, name: &str, looks: u64) -> Option<PublicLink> {
+        if let Some(asked_by) = self.asked {
+            let address = self.link.address(name);
+            return Some(PublicLink {
+                phase: if address.is_some() {
+                    SharePhase::Shared
+                } else {
+                    SharePhase::Starting
+                },
+                settling: address.is_some() && looks < self.up_at + SETTLES,
+                address,
+                asked_by,
+                problem: None,
+                allow_at: None,
+            });
+        }
+        let over = self.over.as_ref()?;
+        Some(PublicLink {
+            phase: over.phase,
+            address: None,
+            asked_by: over.asked,
+            problem: over.problem.clone(),
+            allow_at: over.allow_at.clone(),
+            settling: false,
+        })
+    }
+}
+
+/// How far a link is, with the port of its address.
+#[derive(Default)]
 enum Link {
+    #[default]
     None,
-    /// Its command is being started, for as long as somebody holds this.
+    /// Its command is being started, by this number, for as long as somebody
+    /// holds the last.
     Starting(
         u16,
+        u64,
         #[expect(dead_code, reason = "the start only asks whether it is still held")] Arc<()>,
     ),
     /// Its command runs, and is not listed yet, after this many looks.
@@ -158,11 +247,24 @@ impl Link {
     fn port(&self) -> Option<u16> {
         match self {
             Self::None => None,
-            Self::Starting(port, _)
+            Self::Starting(port, ..)
             | Self::Unlisted(port, ..)
             | Self::Up(port, _)
             | Self::Failing(port) => Some(*port),
         }
+    }
+
+    /// Where it opens, once it is up.
+    fn address(&self, name: &str) -> Option<String> {
+        match self {
+            Self::Up(443, _) => Some(format!("https://{name}")),
+            Self::Up(port, _) => Some(format!("https://{name}:{port}")),
+            _ => None,
+        }
+    }
+
+    fn is_none(&self) -> bool {
+        matches!(self, Self::None)
     }
 }
 
@@ -214,16 +316,49 @@ impl Server {
             failed: false,
             not_before: 0,
             link: Link::None,
+            public: Public::default(),
         }
     }
 
-    /// What is under way for it no longer counts: a start is called off, and
-    /// what it was asked is asked again.
-    fn renew(&mut self, number: u64) {
-        self.number = number;
-        self.being_asked = false;
-        if let Link::Starting(..) = self.link {
-            self.link = Link::None;
+    fn link_mut(&mut self, reach: Reach) -> &mut Link {
+        match reach {
+            Reach::Tailnet => &mut self.link,
+            Reach::Public => &mut self.public.link,
+        }
+    }
+
+    /// Whether it may be opened from elsewhere once somebody asked for that:
+    /// one that takes too long to answer is, once it has had its tries.
+    fn may_be_asked_for(&self) -> bool {
+        self.is_known()
+            && match self.said {
+                Said::Page | Said::Other => true,
+                Said::Nothing { tries, safe } => safe && tries >= TRIES,
+                Said::Refuses | Said::Debugger => false,
+            }
+    }
+
+    /// Why a public link that was asked for is not to be, if that is known.
+    fn never_public(&self) -> Option<(SharePhase, Option<&'static str>)> {
+        if self.contested {
+            return Some((
+                SharePhase::Failed,
+                Some("Another program answers at this port."),
+            ));
+        }
+        if !self.is_known() {
+            return Some((
+                SharePhase::Failed,
+                Some("It ended: Floti could not see whose this port is."),
+            ));
+        }
+        match self.said {
+            Said::Refuses => Some((SharePhase::Refused, None)),
+            Said::Debugger => Some((SharePhase::Debugger, None)),
+            Said::Nothing { tries, safe: false } if tries >= TRIES => {
+                Some((SharePhase::Failed, Some("Its server did not answer.")))
+            }
+            _ => None,
         }
     }
 
@@ -235,14 +370,11 @@ impl Server {
     /// Whether it is to be shared: a page unless it was `stopped`, any other
     /// server when somebody asked for it.
     fn wanted(&self, stopped: bool) -> bool {
-        self.is_known()
-            && match self.said {
-                Said::Page => !stopped,
-                // One that takes too long to answer is asked for all the same,
-                // once it has had its tries.
-                Said::Nothing { tries, safe } => self.asked.is_some() && safe && tries >= TRIES,
-                Said::Other => self.asked.is_some(),
-                Said::Refuses | Said::Debugger => false,
+        self.may_be_asked_for()
+            && if self.said == Said::Page {
+                !stopped
+            } else {
+                self.asked.is_some()
             }
     }
 
@@ -299,6 +431,8 @@ impl Book {
             servers: BTreeMap::new(),
             stopped,
             numbers: 0,
+            under_way: Vec::new(),
+            called_off: BTreeMap::new(),
             asking: JoinSet::new(),
             checking: false,
             listing: false,
@@ -315,6 +449,7 @@ impl Book {
         // ended as soon as it is there.
         for (_, server) in std::mem::take(&mut self.servers) {
             self.end(server.link);
+            self.end(server.public.link);
         }
         while let Some(moved) = self.moving.join_next().await {
             if let Ok(Moved::Started(.., Ok(held))) = moved {
@@ -329,13 +464,42 @@ impl Book {
         self.checking = false;
         self.listing = false;
         self.ending = 0;
+        self.under_way.clear();
+        self.called_off.clear();
         self.shown.show(SharesState::default(), None);
     }
 
     /// Takes a wish, after a look that saw the port if it is there. What is
-    /// to be shared is so later, and what is to end has ended.
+    /// to be shared is so later. What is to end has ended once a stop
+    /// answers, whatever it answers: a start it overtook too.
     pub async fn ask(&mut self, wish: &Wish) -> Result<(), String> {
         self.look().await;
+        let taken = self.take(wish);
+        let stops = |reach| match wish.want {
+            Want::Stop(which) => which.is_none_or(|which| which == reach),
+            _ => false,
+        };
+        if taken.is_err() && !matches!(wish.want, Want::Stop(_)) {
+            return taken;
+        }
+        self.act();
+        let of_it = |((session, port), reach): &(Key, Reach)| {
+            *port == wish.port && wish.sessions.contains(session) && stops(*reach)
+        };
+        while self.ending > 0 || (!self.moving.is_empty() && self.under_way.iter().any(of_it)) {
+            let done = self.next().await;
+            self.apply(done);
+        }
+        self.tell();
+        taken
+    }
+
+    /// Takes down what a wish asks for, or why it cannot be.
+    fn take(&mut self, wish: &Wish) -> Result<(), String> {
+        if let Want::Stop(None | Some(Reach::Public)) = wish.want {
+            let last = self.called_off.entry(wish.port).or_default();
+            *last = wish.begun.max(*last);
+        }
         if let Standing::Cannot(why) = &self.standing {
             return Err(why.clone());
         }
@@ -348,43 +512,90 @@ impl Book {
             .ok_or_else(|| {
                 format!("No server of this session listens on port {port} on localhost.")
             })?;
-        let users = self.is_the_users(port);
-        let server = self.servers.get_mut(&key).expect("just found");
-        if let Some(by) = wish.share {
-            if let Link::None = server.link {
-                if server.said == Said::Debugger {
-                    return Err(format!(
-                        "Port {port} is a debugger's, which is never shared: whoever opens it can run code on this computer."
-                    ));
+        match &wish.want {
+            Want::Share(by) => {
+                if self.servers[&key].link.is_none() {
+                    self.may_ask(key)?;
+                    if self.is_the_users(port) {
+                        return Err(format!(
+                            "Port {port} is already shared outside Floti, which leaves it as it is."
+                        ));
+                    }
+                    let server = self.asked_again(key);
+                    server.failed = false;
+                    server.asked = Some(*by);
                 }
-                if server.contested {
-                    return Err(format!(
-                        "Port {port} is not shared: another program answers at it on localhost, in place of this session's server. Use another port."
-                    ));
-                }
-                if users {
-                    return Err(format!(
-                        "Port {port} is already shared outside Floti, which leaves it as it is."
-                    ));
-                }
-                // Asked again what it is: it may have been set right since.
-                server.said = UNASKED;
-                server.not_before = 0;
-                server.failed = false;
-                server.asked = Some(by);
+                self.stopped.remove(&key);
             }
-            self.stopped.remove(&key);
-        } else {
-            server.asked = None;
-            self.stopped.insert(key);
+            Want::Publish(..) if self.called_off.get(&port) > Some(&wish.begun) => {
+                return Err(format!(
+                    "Port {port} is not public: it was stopped meanwhile."
+                ));
+            }
+            Want::Publish(by, ports) => {
+                if self.servers[&key].public.asked.is_none() {
+                    self.may_ask(key)?;
+                    if let PublicPorts::Unknown(why) = ports {
+                        return Err(why.clone());
+                    }
+                    let public = &mut self.asked_again(key).public;
+                    public.over = None;
+                    public.asked = Some(*by);
+                    match ports {
+                        PublicPorts::Allowed(ports) => public.ports.clone_from(ports),
+                        PublicPorts::NotAllowed(page) => {
+                            public.asked = None;
+                            public.over = Some(Over {
+                                asked: *by,
+                                phase: SharePhase::Failed,
+                                problem: Some(PUBLIC_IS_OFF.to_owned()),
+                                allow_at: page.clone(),
+                            });
+                        }
+                        PublicPorts::Unknown(_) => {}
+                    }
+                }
+            }
+            Want::Stop(which) => {
+                let server = self.servers.get_mut(&key).expect("just found");
+                if *which != Some(Reach::Tailnet) {
+                    server.public.asked = None;
+                    server.public.over = None;
+                }
+                if *which != Some(Reach::Public) {
+                    server.asked = None;
+                    self.stopped.insert(key);
+                }
+            }
         }
-        self.act();
-        while self.ending > 0 {
-            let done = self.next().await;
-            self.apply(done);
-        }
-        self.tell();
         Ok(())
+    }
+
+    /// Whether the server `key` may be asked for, or why not.
+    fn may_ask(&self, key: Key) -> Result<(), String> {
+        let (server, port) = (&self.servers[&key], key.1);
+        if server.said == Said::Debugger {
+            return Err(format!(
+                "Port {port} is a debugger's, which is never shared: whoever opens it can run code on this computer."
+            ));
+        }
+        if server.contested {
+            return Err(format!(
+                "Port {port} is not shared: another program answers at it on localhost, in place of this session's server. Use another port."
+            ));
+        }
+        Ok(())
+    }
+
+    /// The server `key`, to be asked again what it is, as it may have been set
+    /// right since: not while a link of it stands on what it said.
+    fn asked_again(&mut self, key: Key) -> &mut Server {
+        let server = self.servers.get_mut(&key).expect("a server that is there");
+        if server.link.is_none() && server.public.asked.is_none() {
+            server.said = UNASKED;
+            server.not_before = 0;
+        }
+        server
     }
 
     /// Sees whose the ports are, and does what follows from it.
@@ -444,15 +655,17 @@ impl Book {
                 self.listing = false;
                 self.listed(&ports.unwrap_or_default());
             }
-            Done::Moved(Moved::Started(key, number, port, started)) => {
-                self.started(key, number, port, started);
+            Done::Moved(Moved::Started(key, reach, number, port, started)) => {
+                self.is_over(key, reach);
+                self.started(key, reach, number, port, started);
             }
-            Done::Moved(Moved::Failed(key, port, why)) => {
+            Done::Moved(Moved::Failed(key, reach, port, why)) => {
+                self.is_over(key, reach);
                 if let Some(server) = self.servers.get_mut(&key)
-                    && matches!(server.link, Link::Failing(_))
+                    && matches!(server.link_mut(reach), Link::Failing(_))
                 {
-                    server.link = Link::None;
-                    self.failed(key, port, why);
+                    *server.link_mut(reach) = Link::None;
+                    self.failed(key, reach, port, why);
                 }
             }
             Done::Moved(Moved::Ended) => self.ending -= 1,
@@ -460,6 +673,9 @@ impl Book {
                 self.checking = false;
                 self.listing = false;
                 self.ending = self.ending.min(self.moving.len());
+                if self.moving.is_empty() {
+                    self.under_way.clear();
+                }
                 for server in self.servers.values_mut() {
                     server.being_asked = false;
                 }
@@ -469,6 +685,13 @@ impl Book {
         self.tell();
     }
 
+    /// A start of `key`'s link, or its end for having failed, is over.
+    fn is_over(&mut self, key: Key, reach: Reach) {
+        if let Some(at) = self.under_way.iter().position(|of| *of == (key, reach)) {
+            self.under_way.swap_remove(at);
+        }
+    }
+
     /// Takes how the sharer stands.
     fn checked(&mut self, checked: Checked) {
         self.standing = match checked {
@@ -476,7 +699,7 @@ impl Book {
                 self.taken = taken;
                 if self.standing != Standing::Ready(name.clone()) {
                     // Under another name, each address is another.
-                    self.end_where(|_| true);
+                    self.end_all();
                 }
                 Standing::Ready(name)
             }
@@ -492,7 +715,7 @@ impl Book {
         } else {
             self.doubt = false;
             self.check_at = self.looks + RECHECK_EVERY;
-            self.end_where(|_| true);
+            self.end_all();
         }
     }
 
@@ -500,7 +723,8 @@ impl Book {
     fn ports_of_ours(&self) -> Vec<u16> {
         self.servers
             .values()
-            .filter_map(|server| server.link.port())
+            .flat_map(|server| [server.link.port(), server.public.link.port()])
+            .flatten()
             .collect()
     }
 
@@ -557,6 +781,7 @@ impl Book {
                 self.servers.insert(key, server);
             } else {
                 self.end(server.link);
+                self.end(server.public.link);
             }
         }
         for (key, at) in seen {
@@ -568,7 +793,8 @@ impl Book {
             if contested {
                 // What answered may have been the other program.
                 self.numbers += 1;
-                server.renew(self.numbers);
+                server.number = self.numbers;
+                server.being_asked = false;
                 server.said = UNASKED;
                 server.not_before = 0;
             }
@@ -579,10 +805,14 @@ impl Book {
     /// Gives up on the commands that go on without their share being listed.
     fn count_unlisted(&mut self) {
         for (key, server) in &mut self.servers {
-            if let Link::Unlisted(_, _, looks) = &mut server.link {
-                *looks += 1;
-                if *looks > LISTED_WITHIN {
-                    fail(&mut self.moving, *key, &mut server.link);
+            for reach in Reach::BOTH {
+                let link = server.link_mut(reach);
+                if let Link::Unlisted(_, _, looks) = link {
+                    *looks += 1;
+                    if *looks > LISTED_WITHIN {
+                        self.under_way.push((*key, reach));
+                        fail(&mut self.moving, *key, reach, link);
+                    }
                 }
             }
         }
@@ -615,34 +845,45 @@ impl Book {
         };
     }
 
-    fn listed(&mut self, ports: &[u16]) {
+    fn listed(&mut self, listed: &[(u16, Reach)]) {
         for server in self.servers.values_mut() {
-            server.link = match std::mem::replace(&mut server.link, Link::None) {
-                Link::Unlisted(port, held, _) if ports.contains(&port) => {
-                    server.failed = false;
-                    Link::Up(port, held)
+            for reach in Reach::BOTH {
+                let link = server.link_mut(reach);
+                match std::mem::take(link) {
+                    Link::Unlisted(port, held, _) if listed.contains(&(port, reach)) => {
+                        *link = Link::Up(port, held);
+                    }
+                    other => {
+                        *link = other;
+                        continue;
+                    }
                 }
-                link => link,
-            };
+                match reach {
+                    Reach::Tailnet => server.failed = false,
+                    Reach::Public => server.public.up_at = self.looks,
+                }
+            }
         }
     }
 
     fn started(
         &mut self,
         key: Key,
+        reach: Reach,
         number: u64,
         port: u16,
         started: Result<Box<dyn Held>, NotShared>,
     ) {
-        let server = self
+        let link = self
             .servers
             .get_mut(&key)
-            .filter(|server| server.number == number && matches!(server.link, Link::Starting(..)));
-        match (server, started) {
-            (Some(server), Ok(held)) => server.link = Link::Unlisted(port, held, 0),
-            (Some(server), Err(why)) => {
-                server.link = Link::None;
-                self.failed(key, port, why);
+            .map(|server| server.link_mut(reach))
+            .filter(|link| matches!(link, Link::Starting(_, of, _) if *of == number));
+        match (link, started) {
+            (Some(link), Ok(held)) => *link = Link::Unlisted(port, held, 0),
+            (Some(link), Err(why)) => {
+                *link = Link::None;
+                self.failed(key, reach, port, why);
             }
             // Nobody wants it any more.
             (None, Ok(held)) => self.end(Link::Up(port, held)),
@@ -651,19 +892,24 @@ impl Book {
     }
 
     /// The share of `key` at `port` came to nothing.
-    fn failed(&mut self, key: Key, port: u16, why: NotShared) {
+    fn failed(&mut self, key: Key, reach: Reach, port: u16, why: NotShared) {
         match why {
             NotShared::Nothing(why) => {
                 self.standing = Standing::Cannot(why);
                 self.doubt = true;
                 self.check_at = self.looks + RECHECK_EVERY;
-                self.end_where(|_| true);
+                self.end_all();
             }
             NotShared::Taken => self.taken.push(port),
             NotShared::This(why) => {
                 if let Some(server) = self.servers.get_mut(&key) {
-                    server.failed = true;
-                    server.not_before = self.looks + CHECK_EVERY;
+                    match reach {
+                        Reach::Tailnet => {
+                            server.failed = true;
+                            server.not_before = self.looks + CHECK_EVERY;
+                        }
+                        Reach::Public => server.public.end(SharePhase::Failed, None),
+                    }
                 }
                 log_line!("floti host: port {} was not shared: {why}", key.1);
             }
@@ -679,29 +925,42 @@ impl Book {
         };
         let mut over = Vec::new();
         for (key, server) in &mut self.servers {
-            if !server.wanted(self.stopped.has(key)) {
-                if let Link::Starting(..) = server.link {
-                    self.numbers += 1;
-                    server.renew(self.numbers);
-                }
-                if let Link::Unlisted(..) | Link::Up(..) = server.link {
-                    over.push(std::mem::replace(&mut server.link, Link::None));
-                }
+            if let Some((phase, problem)) = server.never_public() {
+                server.public.end(phase, problem);
             }
-            let ended = match &mut server.link {
-                Link::Unlisted(_, held, _) | Link::Up(_, held) => !held.alive(),
-                _ => false,
-            };
-            match server.link {
-                Link::Unlisted(..) if ended => {
-                    fail(&mut self.moving, *key, &mut server.link);
+            for reach in Reach::BOTH {
+                let wanted = match reach {
+                    Reach::Tailnet => server.wanted(self.stopped.has(key)),
+                    Reach::Public => server.public.asked.is_some(),
+                };
+                let link = server.link_mut(reach);
+                // One that fails is ending already.
+                if !wanted && !matches!(link, Link::Failing(_)) {
+                    over.push(std::mem::take(link));
                 }
-                Link::Up(..) if ended => {
-                    // Not again at once: it could end as soon as it is up.
-                    server.not_before = self.looks + 1;
-                    over.push(std::mem::replace(&mut server.link, Link::None));
+                let ended = match link {
+                    Link::Unlisted(_, held, _) | Link::Up(_, held) => !held.alive(),
+                    _ => false,
+                };
+                match link {
+                    Link::Unlisted(..) if ended => {
+                        self.under_way.push((*key, reach));
+                        fail(&mut self.moving, *key, reach, link);
+                    }
+                    Link::Up(..) if ended => {
+                        over.push(std::mem::take(link));
+                        match reach {
+                            // Not again at once: it could end as soon as it is up.
+                            Reach::Tailnet => server.not_before = self.looks + 1,
+                            Reach::Public => {
+                                server
+                                    .public
+                                    .end(SharePhase::Failed, Some("It ended by itself."));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
         for link in over {
@@ -722,7 +981,11 @@ impl Book {
             }
         }
         self.start();
-        let unlisted = |server: &Server| matches!(server.link, Link::Unlisted(..));
+        let unlisted = |server: &Server| {
+            [&server.link, &server.public.link]
+                .iter()
+                .any(|link| matches!(link, Link::Unlisted(..)))
+        };
         if !self.listing && self.servers.values().any(unlisted) {
             self.listing = true;
             let sharer = Arc::clone(&self.sharer);
@@ -741,39 +1004,68 @@ impl Book {
         if self.checking || self.ending > 0 {
             return;
         }
-        let wanted: Vec<Key> = self
-            .servers
-            .iter()
-            .filter(|(key, server)| {
-                matches!(server.link, Link::None)
-                    && server.wanted(self.stopped.has(key))
-                    && self.looks >= server.not_before
-                    && !self.is_the_users(key.1)
-            })
-            .map(|(key, _)| *key)
-            .collect();
-        for key in wanted {
+        let mut wanted: Vec<(Key, Reach)> = Vec::new();
+        for (key, server) in &self.servers {
+            if server.link.is_none()
+                && server.wanted(self.stopped.has(key))
+                && self.looks >= server.not_before
+                && !self.is_the_users(key.1)
+            {
+                wanted.push((*key, Reach::Tailnet));
+            }
+            if server.public.link.is_none()
+                && server.public.asked.is_some()
+                && server.may_be_asked_for()
+            {
+                wanted.push((*key, Reach::Public));
+            }
+        }
+        for (key, reach) in wanted {
             let ours = self.ports_of_ours();
             let server = &self.servers[&key];
             let target = Target {
                 at: server.at.target,
                 secure: server.secure,
             };
-            let Some(port) = self.address_port(key.1, server.at.beyond, &ours) else {
+            let port = match reach {
+                Reach::Tailnet => self.address_port(key.1, server.at.beyond, &ours),
+                Reach::Public => self.public_port(&server.public.ports, &ours),
+            };
+            let Some(server) = self.servers.get_mut(&key) else {
                 continue;
             };
-            let number = server.number;
+            let Some(port) = port else {
+                if reach == Reach::Public {
+                    server.public.end(SharePhase::Failed, Some(PUBLIC_IS_FULL));
+                }
+                continue;
+            };
+            self.numbers += 1;
+            let number = self.numbers;
             let still = Arc::new(());
             let wanted = Arc::downgrade(&still);
-            if let Some(server) = self.servers.get_mut(&key) {
-                server.link = Link::Starting(port, still);
-            }
+            *server.link_mut(reach) = Link::Starting(port, number, still);
+            self.under_way.push((key, reach));
             let sharer = Arc::clone(&self.sharer);
             self.moving.spawn_blocking(move || {
-                let started = sharer.start(port, target, &|| wanted.strong_count() > 0);
-                Moved::Started(key, number, port, started)
+                let started = sharer.start(port, target, reach, &|| wanted.strong_count() > 0);
+                Moved::Started(key, reach, number, port, started)
             });
         }
+    }
+
+    /// The first of `ports` for a public link that nothing has: neither a
+    /// share, nor a program that is reached at it from elsewhere now.
+    fn public_port(&self, ports: &[u16], ours: &[u16]) -> Option<u16> {
+        let beyond = |row: &PortRow| {
+            let address = row.address.as_deref().map(str::parse::<IpAddr>);
+            !matches!(address, Some(Ok(address)) if address.is_loopback())
+        };
+        ports.iter().copied().find(|port| {
+            !ours.contains(port)
+                && !self.taken.contains(port)
+                && !(self.listening.iter()).any(|row| row.port == *port && beyond(row))
+        })
     }
 
     /// Whether the user serves `port` themselves.
@@ -814,16 +1106,28 @@ impl Book {
         }
     }
 
+    /// Ends every share, and every ask for a public link with it.
+    fn end_all(&mut self) {
+        self.end_where(|_| true);
+        for server in self.servers.values_mut() {
+            server.public.end(SharePhase::Failed, None);
+        }
+    }
+
     /// Ends the shares at the ports `which` picks.
     fn end_where(&mut self, which: impl Fn(u16) -> bool) {
         let mut over = Vec::new();
         for server in self.servers.values_mut() {
-            if matches!(server.link, Link::Failing(_)) || !server.link.port().is_some_and(&which) {
-                continue;
+            for reach in Reach::BOTH {
+                let link = server.link_mut(reach);
+                if matches!(link, Link::Failing(_)) || !link.port().is_some_and(&which) {
+                    continue;
+                }
+                over.push(std::mem::take(link));
+                if reach == Reach::Public {
+                    server.public.end(SharePhase::Failed, None);
+                }
             }
-            self.numbers += 1;
-            over.push(std::mem::replace(&mut server.link, Link::None));
-            server.renew(self.numbers);
         }
         for link in over {
             self.end(link);
@@ -844,8 +1148,10 @@ impl Book {
         if name.is_some() && self.doubt {
             // Trying again: whether it can is known once one is up.
             let trying = self.servers.iter().any(|(key, server)| {
-                server.phase(self.stopped.has(key)) == Some(SharePhase::Starting)
-                    && !self.is_the_users(key.1)
+                let on_the_tailnet = server.phase(self.stopped.has(key))
+                    == Some(SharePhase::Starting)
+                    && !self.is_the_users(key.1);
+                on_the_tailnet || (server.public.asked.is_some() && !server.public.is_up())
             });
             if trying && lock(&self.shown.state).problem.is_some() {
                 return;
@@ -857,10 +1163,14 @@ impl Book {
                 .iter()
                 .filter_map(|(key, server)| {
                     let (session, port) = key;
-                    let phase = server.phase(self.stopped.has(key))?;
-                    if matches!(server.link, Link::None) && self.is_the_users(*port) {
-                        return None;
-                    }
+                    let public = server.public.told(name, self.looks);
+                    let users = server.link.is_none() && self.is_the_users(*port);
+                    let phase = match server.phase(self.stopped.has(key)) {
+                        Some(phase) if !users => phase,
+                        // Told of all the same for its public link.
+                        _ if public.is_some() => SharePhase::Private,
+                        _ => return None,
+                    };
                     Some(Share {
                         source: ShareSource::SessionPort {
                             session: *session,
@@ -868,11 +1178,9 @@ impl Book {
                         },
                         scope: ShareScope::Tailnet,
                         phase,
-                        address: match &server.link {
-                            Link::Up(at, _) => Some(format!("https://{name}:{at}")),
-                            _ => None,
-                        },
+                        address: server.link.address(name),
                         asked_by: server.asked,
+                        public,
                     })
                 })
                 .collect()
@@ -890,10 +1198,10 @@ impl Book {
 
 /// Ends the command of a `link` that was not listed, to say why in
 /// [`Moved::Failed`].
-fn fail(moving: &mut JoinSet<Moved>, key: Key, link: &mut Link) {
+fn fail(moving: &mut JoinSet<Moved>, key: Key, reach: Reach, link: &mut Link) {
     let port = link.port().unwrap_or_default();
     if let Link::Unlisted(_, mut held, _) = std::mem::replace(link, Link::Failing(port)) {
-        moving.spawn_blocking(move || Moved::Failed(key, port, held.why()));
+        moving.spawn_blocking(move || Moved::Failed(key, reach, port, held.why()));
     }
 }
 

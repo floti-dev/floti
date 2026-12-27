@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 28 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 29 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -3700,6 +3700,38 @@ follow?: TerminalFollow, };
 export type PtermTakeSizeRequest = { id: number, cols: number, rows: number, };
 
 /**
+ * A link that opens a server for anybody on the internet who has it. It is
+ * only ever asked for, and once ended it is not made again by itself.
+ */
+export type PublicLink = { 
+/**
+ * `starting`, `shared`, or why it ended or never was: `failed`,
+ * `refused` or `debugger`.
+ */
+phase: SharePhase, 
+/**
+ * Where it opens, while it is shared; null otherwise.
+ */
+address: string | null, 
+/**
+ * Who asked for it.
+ */
+askedBy: ShareAsker, 
+/**
+ * Why it failed, as one sentence, or null when there is no more to say.
+ */
+problem: string | null, 
+/**
+ * The page where the user can allow public links, when they are not.
+ */
+allowAt: string | null, 
+/**
+ * Whether it is so new that it may not open yet: its name takes up to a
+ * minute to be known everywhere.
+ */
+settling: boolean, };
+
+/**
  * A phone's address at its push service. Whoever has it can send the phone
  * messages it cannot open, so it is never logged or shown: its `Debug` says
  * only its kind. Added in 4.21.
@@ -4733,7 +4765,13 @@ address: string | null,
 /**
  * Who asked for it, or null when it was shared by itself, or not at all.
  */
-askedBy: ShareAsker | null, };
+askedBy: ShareAsker | null, 
+/**
+ * Its public link, beside the one on the tailnet: null while nobody has
+ * asked for one, and absent from a host before protocol 4.29, which
+ * makes none.
+ */
+public?: PublicLink | null, };
 
 /**
  * Who asked for a share.
@@ -4772,7 +4810,13 @@ session: number, port: number,
 /**
  * Whether to share it, or to stop.
  */
-share: boolean, };
+share: boolean, 
+/**
+ * Whether its public link is meant, or the one on the tailnet. Absent,
+ * as from a client before protocol 4.29, a share is on the tailnet and a
+ * stop ends both.
+ */
+public?: boolean, };
 
 /**
  * What a host shares, and whether it can.
