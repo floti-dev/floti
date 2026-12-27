@@ -853,8 +853,9 @@ screen. What agents read is written for them and is not held to this.
     off. The key strip's Tab says Role.
 
   Its foot is the main button, with its key in it, and the other keys as buttons
-  that look like hints: the key in mono, the word beside it. At its right are
-  Rescan, New workspace, Add folder and Browser as icon buttons.
+  that look like hints: the key in mono, the word beside it. At the right of the
+  field are Rescan, New workspace, Add folder and Browser as icon buttons, before
+  it in the tab order, and the host's switch while there are several.
 - **Open beside** (a panel's header) is a `Menu` of what can stand beside it:
   File, Web page, Artifact, Terminal and Session. A file is picked in Ctrl+P's
   palette, a web page opens empty with the caret in its address bar, an artifact

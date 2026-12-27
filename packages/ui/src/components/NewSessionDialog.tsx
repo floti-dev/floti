@@ -463,6 +463,29 @@ export function NewSessionDialog({
       onKeyDown={onKeyDown}
     >
       <header className="flex h-[50px] shrink-0 items-center gap-2.5 border-b border-border px-4">
+        {/* Drawn at the end, and before the field for the keyboard, so that Tab goes from the field to Role. */}
+        <span className="order-last flex shrink-0 items-center gap-1">
+          {folders !== undefined && (
+            <>
+              <IconButton size="sm" label="Rescan" disabled={folders.scanning} onClick={folders.onRescan}>
+                <RefreshIcon width={14} height={14} className={cn(folders.scanning && 'animate-spin')} />
+              </IconButton>
+              <IconButton size="sm" label="New workspace" onClick={folders.onNewWorkspace}>
+                <WorkspaceIcon width={14} height={14} />
+              </IconButton>
+              {folders.onAdd !== undefined && (
+                <IconButton size="sm" label="Add folder" onClick={folders.onAdd}>
+                  <FolderPlusIcon width={14} height={14} />
+                </IconButton>
+              )}
+            </>
+          )}
+          {onBrowser !== undefined && (
+            <IconButton size="sm" label="Browser" onClick={onBrowser}>
+              <GlobeIcon width={14} height={14} />
+            </IconButton>
+          )}
+        </span>
         <TerminalIcon width={17} height={17} className="shrink-0 text-fg-muted" />
         <input
           ref={inputRef}
@@ -485,19 +508,14 @@ export function NewSessionDialog({
           // around one thing.
           className="min-w-0 flex-1 field-bare text-title font-normal focus:outline-none"
         />
-        {hosts !== undefined && hosts.length > 1 ? (
-          <span className="flex shrink-0 items-center gap-2 text-meta text-fg-subtle">
-            Start a session on
-            <Segmented
-              label="Host"
-              mark="data-launcher-host"
-              options={hosts}
-              chosen={host ?? null}
-              onChoose={(id) => onHostChange?.(id)}
-            />
-          </span>
-        ) : (
-          <span className="shrink-0 text-meta text-fg-subtle">Start a session in…</span>
+        {hosts !== undefined && hosts.length > 1 && (
+          <Segmented
+            label="Host"
+            mark="data-launcher-host"
+            options={hosts}
+            chosen={host ?? null}
+            onChoose={(id) => onHostChange?.(id)}
+          />
         )}
       </header>
 
@@ -708,26 +726,6 @@ export function NewSessionDialog({
           <span className="font-mono text-fg-muted">Tab</span> Role
         </span>
         <span className="flex-1" />
-        {folders !== undefined && (
-          <>
-            <IconButton size="sm" label="Rescan" disabled={folders.scanning} onClick={folders.onRescan}>
-              <RefreshIcon width={14} height={14} className={cn(folders.scanning && 'animate-spin')} />
-            </IconButton>
-            <IconButton size="sm" label="New workspace" onClick={folders.onNewWorkspace}>
-              <WorkspaceIcon width={14} height={14} />
-            </IconButton>
-            {folders.onAdd !== undefined && (
-              <IconButton size="sm" label="Add folder" onClick={folders.onAdd}>
-                <FolderPlusIcon width={14} height={14} />
-              </IconButton>
-            )}
-          </>
-        )}
-        {onBrowser !== undefined && (
-          <IconButton size="sm" label="Browser" onClick={onBrowser}>
-            <GlobeIcon width={14} height={14} />
-          </IconButton>
-        )}
         <KeyButton keys="Esc" onClick={dismiss}>
           Close
         </KeyButton>

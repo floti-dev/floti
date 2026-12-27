@@ -404,7 +404,7 @@ import {
   type HostSessions,
 } from "./sidebar/sessionRows";
 import { rootOfFile, type HostFacts } from "./groups/listed";
-import { useGroupLists, useGroups } from "./groups/useGroups";
+import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
 import { SessionPanel, ViewSwitch } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
@@ -2715,13 +2715,15 @@ export function App(): JSX.Element {
    */
   const closeSession = useCallback(
     (id: number) => {
+      const thread = sessionsById.get(id)?.thread;
       void sessionState.close(id).then((closed) => {
         if (!closed) return;
+        leaveGroups(groupLists, LOCAL_HOST_KEY, thread);
         sessionChats.close(LOCAL_HOST_KEY, id);
         change((current) => closeEverywhere(current, paneId(sessionRef(id))));
       });
     },
-    [sessionState, change],
+    [sessionState, change, sessionsById, groupLists],
   );
 
   /** Ends and forgets a session on a host on another computer; false where the answer was no. */
@@ -2744,14 +2746,16 @@ export function App(): JSX.Element {
    */
   const closeRemoteSession = useCallback(
     (host: string, id: number) => {
+      const thread = remoteSessionOf(host, id)?.thread;
       void endRemoteSession(host, id).then((closed) => {
-        if (closed)
-          change((current) =>
-            closeEverywhere(current, paneId(sessionRef(id, host))),
-          );
+        if (!closed) return;
+        leaveGroups(groupLists, host, thread);
+        change((current) =>
+          closeEverywhere(current, paneId(sessionRef(id, host))),
+        );
       });
     },
-    [endRemoteSession, change],
+    [endRemoteSession, change, remoteSessionOf, groupLists],
   );
 
   /** The version picked in each open artifact that does not show its newest, by panel. */

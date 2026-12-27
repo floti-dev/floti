@@ -27,6 +27,20 @@ export function useGroupLists(hosts: readonly string[]): GroupLists {
 const panelsOfGroup = (panels: KeptPanels | undefined, group: string): KeptPanels['owners'][number] | undefined =>
   panels?.owners.find(({ owner }) => owner.kind === 'group' && owner.group === group)
 
+/** Takes a session a person closed out of the groups of its host. One that comes back by itself, after a crash or a resume, was not closed. */
+export function leaveGroups(lists: GroupLists, host: string, thread: string | undefined): void {
+  if (thread === undefined) return
+  for (const { owner, panels } of lists.panels.get(host)?.owners ?? []) {
+    if (owner.kind !== 'group') continue
+    for (const { id, shows } of panels) {
+      if (shows.kind !== 'session' || shows.session !== thread) continue
+      bridgeFor(host)
+        .invoke('panels:remove', { panel: id })
+        .catch((error: unknown) => console.warn(`groups: panel ${String(id)} stays: ${(error as Error).message}`))
+    }
+  }
+}
+
 export interface GroupsDeps {
   lists: GroupLists
   factsOf: (host: string) => HostFacts

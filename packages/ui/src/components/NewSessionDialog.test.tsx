@@ -372,7 +372,6 @@ describe('NewSessionDialog with more than one host connected', () => {
     const switcher = within(dialog()).getByRole('radiogroup', { name: 'Host' })
     expect(within(switcher).getByRole('radio', { name: 'This PC' }).getAttribute('aria-checked')).toBe('true')
     expect(within(switcher).getByRole('radio', { name: 'build-box' }).getAttribute('aria-checked')).toBe('false')
-    expect(within(dialog()).getByText(/Start a session on/)).toBeTruthy()
 
     await userEvent.click(within(switcher).getByRole('radio', { name: 'build-box' }))
     expect(onHostChange).toHaveBeenCalledWith('h1')
@@ -381,7 +380,6 @@ describe('NewSessionDialog with more than one host connected', () => {
   it('names no host and offers no switch with only this PC', () => {
     renderDialog({ hosts: [HOSTS[0]!], host: 'local' })
     expect(within(dialog()).queryByRole('radiogroup', { name: 'Host' })).toBeNull()
-    expect(within(dialog()).getByText('Start a session in…')).toBeTruthy()
   })
 })
 
