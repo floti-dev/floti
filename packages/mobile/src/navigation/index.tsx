@@ -3,6 +3,7 @@ import { createNavigationContainerRef, DefaultTheme, NavigationContainer, type T
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { useEffect, useMemo } from 'react'
 import { Linking } from 'react-native'
+import { HistoryScreen } from '../history/HistoryScreen'
 import { useStore, useHosts } from '../hosts'
 import { onTapped, tapped } from '../native/tapped'
 import { readSessionLink } from '../notify/link'
@@ -89,6 +90,7 @@ export function Navigation() {
       >
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen name="Session" component={SessionScreen} />
+        <Stack.Screen name="History" component={HistoryScreen} />
         <Stack.Screen name="Terminal" component={TerminalScreen} />
         <Stack.Screen name="Plugin" component={PluginScreen} getId={({ params }) => pageKey(params)} />
         <Stack.Screen name="PluginMenu" component={PluginMenuSheet} options={sheet} />

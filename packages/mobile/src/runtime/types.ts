@@ -158,8 +158,8 @@ export interface HostSession {
 
 /** A session that has ended, to be resumed. */
 export interface Resumable {
-  /** The host brings it back as this one was launched. */
-  readonly sessionId: number
+  /** The host brings it back as this one was launched. Null where only its conversation is known. */
+  readonly sessionId: number | null
   readonly conversationId: string
   /** The agent it was started as, null for none, or undefined where that is not known. */
   readonly agent: string | null | undefined

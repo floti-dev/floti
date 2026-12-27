@@ -7,11 +7,12 @@ interface IconButtonProps {
   label: string
   disabled?: boolean
   tone?: Tone
+  size?: number
   onPress: () => void
 }
 
 /** A glyph to press, named `label` for a screen reader. */
-export function IconButton({ icon, label, disabled = false, tone = 'fgMuted', onPress }: IconButtonProps) {
+export function IconButton({ icon, label, disabled = false, tone = 'fgMuted', size = 20, onPress }: IconButtonProps) {
   const styles = useStyles()
   return (
     <Pressable
@@ -26,7 +27,7 @@ export function IconButton({ icon, label, disabled = false, tone = 'fgMuted', on
         <>
           {/* Always there: Android drops the corners of a ground given only at the press. */}
           <View style={[styles.ground, pressed && styles.pressed]} />
-          <Icon name={icon} tone={disabled ? 'off' : tone} />
+          <Icon name={icon} size={size} tone={disabled ? 'off' : tone} />
         </>
       )}
     </Pressable>

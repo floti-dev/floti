@@ -13,12 +13,14 @@ export const WIDEST = 640
 
 interface TabPageProps {
   title: string
+  /** What is at the title's right. */
+  action?: ReactNode
   children: ReactNode
   refreshControl?: React.ReactElement<RefreshControlProps>
 }
 
 /** A tab: its large title, and its groups under it. */
-export function TabPage({ title, children, refreshControl }: TabPageProps) {
+export function TabPage({ title, action, children, refreshControl }: TabPageProps) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   return (
@@ -33,9 +35,10 @@ export function TabPage({ title, children, refreshControl }: TabPageProps) {
       >
         <View style={styles.head}>
           <FlotiMark size={24} />
-          <Text size="large" accessibilityRole="header">
+          <Text size="large" accessibilityRole="header" style={styles.title}>
             {title}
           </Text>
+          {action !== undefined && <View style={styles.action}>{action}</View>}
         </View>
         <View style={styles.groups}>{children}</View>
       </ScrollView>
@@ -89,6 +92,9 @@ const useStyles = makeStyles(({ colors }) => {
     fill: { flex: 1 },
     tab: column,
     head: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: space.xl },
+    title: { flex: 1 },
+    // Its glyph is as far from the edge as the mark is, and it is wider to the touch.
+    action: { marginRight: -10 },
     groups: { paddingHorizontal: space.xl, paddingTop: 14, gap: 18 },
     body: { ...column, paddingHorizontal: space.xl, paddingTop: space.md, gap: 22 },
     centered: { flexGrow: 1, justifyContent: 'center' },
