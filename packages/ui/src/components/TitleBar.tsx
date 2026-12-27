@@ -1,7 +1,8 @@
-import type { JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { isMac } from '../lib/platform'
-import { FlotiMarkIcon } from './icons'
+import { IconButton } from './IconButton'
+import { FlotiMarkIcon, SidebarIcon } from './icons'
 
 /**
  * The mark's size in the strip. Larger than the rail's 20px icons: at 20 the
@@ -10,6 +11,13 @@ import { FlotiMarkIcon } from './icons'
  * checked checkbox fills (DESIGN.md, the mark).
  */
 export const TITLE_MARK_SIZE = 24
+
+export interface TitleBarProps {
+  /** The sidebar's button; absent, there is none to press. */
+  sidebar?: { shown: boolean; onToggle: () => void } | undefined
+  /** What is on show, and what is done with it as a whole. */
+  children?: ReactNode | undefined
+}
 
 /**
  * The strip that replaces the native title bar, and the window's drag region.
@@ -22,13 +30,14 @@ export const TITLE_MARK_SIZE = 24
  * the mark moves right of them, and there is nothing at the right to keep
  * clear.
  *
- * Nothing else lives here any more. The theme switch went to Settings with the
- * rest of Appearance, and Settings went to the rail.
+ * The window is dragged by it wherever there is no control. A button and a
+ * field are no part of the drag region by themselves (`theme.css`); anything
+ * else that is pressed takes `app-no-drag`.
  */
-export function TitleBar(): JSX.Element {
+export function TitleBar({ sidebar, children }: TitleBarProps): JSX.Element {
   const mac = isMac()
   return (
-    <div className={cn('app-drag flex h-9 shrink-0 items-center', !mac && 'pr-36')}>
+    <div className={cn('app-drag flex h-9 shrink-0 items-center', mac ? 'pr-2' : 'pr-36')}>
       {mac && <span data-traffic-lights aria-hidden className="w-20 shrink-0 self-stretch" />}
       <span className="grid w-12 shrink-0 place-items-center">
         {/* The mark alone - a wordmark beside it would say "Floti" to someone
@@ -45,6 +54,12 @@ export function TitleBar(): JSX.Element {
           className="text-accent"
         />
       </span>
+      {sidebar !== undefined && (
+        <IconButton label={sidebar.shown ? 'Hide sidebar' : 'Show sidebar'} size="sm" className="mr-1" onClick={sidebar.onToggle}>
+          <SidebarIcon width={16} height={16} />
+        </IconButton>
+      )}
+      <div className="@container/title flex min-w-0 flex-1 items-center gap-2 self-stretch pl-1.5">{children}</div>
     </div>
   )
 }

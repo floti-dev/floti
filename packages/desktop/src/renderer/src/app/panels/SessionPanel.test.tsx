@@ -57,7 +57,7 @@ beforeEach(async () => {
 
 it('draws the chat in place of the terminal, with the capsules over its box and the keyboard in it', () => {
   const { rerender } = render(<SessionPanel {...props()} />)
-  const box = screen.getByRole('textbox', { name: 'Message Codex' })
+  const box = screen.getByRole('textbox', { name: 'Message worker-1' })
   expect(document.activeElement).toBe(box)
   expect(screen.queryByText('Terminal of worker-1')).toBeNull()
   expect(screen.getByRole('button', { name: /worker-2/ })).toBeDefined()

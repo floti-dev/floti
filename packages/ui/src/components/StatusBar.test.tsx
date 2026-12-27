@@ -478,3 +478,15 @@ describe("StatusBar: sessions", () => {
     expect(segments()).not.toContain("No sessions running");
   });
 });
+
+it("always ends with the panels' key, lit while the next key is the panels'", () => {
+  const isLit = (on: boolean): boolean => {
+    const { unmount } = renderBar({ panelKey: { label: "Ctrl+Space", on } });
+    const last = screen.getByRole("contentinfo").lastElementChild!;
+    expect(last.textContent).toBe("Ctrl+Space");
+    const lit = last.classList.contains("text-fg");
+    unmount();
+    return lit;
+  };
+  expect([isLit(false), isLit(true)]).toEqual([false, true]);
+});

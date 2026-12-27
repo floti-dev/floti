@@ -8,6 +8,8 @@ import { useChatWorld } from './context'
 import { Attached } from './Pictures'
 
 export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' | 'trouble'> {
+  /** The session it writes to, by its name. */
+  to: string
   commands: readonly Command[]
   takesPictures: boolean
   live: boolean
@@ -18,8 +20,8 @@ export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' |
 }
 
 /** Where the user writes to the session. */
-export function MessageBox({ draft, pictures, trouble, commands, takesPictures, live, stop, main, boxRef }: MessageBoxProps): JSX.Element {
-  const { agent, actions } = useChatWorld()
+export function MessageBox({ to, draft, pictures, trouble, commands, takesPictures, live, stop, main, boxRef }: MessageBoxProps): JSX.Element {
+  const { actions } = useChatWorld()
   const listId = useId()
   const box = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle<HTMLTextAreaElement | null, HTMLTextAreaElement | null>(boxRef, () => box.current, [])
@@ -122,8 +124,8 @@ export function MessageBox({ draft, pictures, trouble, commands, takesPictures, 
           ref={box}
           rows={1}
           value={draft}
-          placeholder={`Message ${agent.name}`}
-          aria-label={`Message ${agent.name}`}
+          placeholder={`Message ${to}`}
+          aria-label={`Message ${to}`}
           aria-autocomplete="list"
           aria-controls={found.length > 0 ? listId : undefined}
           aria-activedescendant={found.length > 0 ? `${listId}-${String(at)}` : undefined}

@@ -71,6 +71,8 @@ export interface ArrangementsState {
   page: PageRef | null
   /** The host of what is on show, or null when there is none. */
   host: string | null
+  /** The session what is on show belongs to, or null for a group's and for what was opened with none. */
+  session: SessionRef | null
   /** The group on show, by its host's id of it, or null. */
   group: string | null
   /** The groups held, on show or not, by key. */
@@ -389,6 +391,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       shown: window.shown,
       page: window.page,
       host: onShow?.host ?? null,
+      session: onShow?.session ?? null,
       group: onShow?.group ?? null,
       groups,
       loose,

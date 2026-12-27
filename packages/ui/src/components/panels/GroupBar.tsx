@@ -7,8 +7,6 @@ import { PanelMenu } from './PanelMenu'
 import { RenameField } from './RenameField'
 import type { BesideEntry, BesideKind, PanelCapsule } from './types'
 
-const BAR = 'flex h-[43px] shrink-0 items-center gap-2.5 px-4 text-fg-muted joined:border-b joined:border-border'
-
 export const countSessions = (count: number): string => `${String(count)} ${count === 1 ? 'session' : 'sessions'}`
 
 export const countPanels = (count: number): string => `${String(count)} ${count === 1 ? 'panel' : 'panels'}`
@@ -27,7 +25,7 @@ export interface GroupBarProps {
   onRemove: () => void
 }
 
-/** Over the panels of a group: its name, and what is done with it as a whole. */
+/** A group in the title bar: its name, and what is done with it as a whole. */
 export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRemove }: GroupBarProps): JSX.Element {
   const [isRenaming, setIsRenaming] = useState(false)
   const [menu, setMenu] = useState<{ of: 'add' | 'more' | 'aside'; at: MenuAnchor } | null>(null)
@@ -37,7 +35,7 @@ export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRe
   const open = (of: 'add' | 'more' | 'aside', button: HTMLElement): void =>
     setMenu((was) => (was?.of === of ? null : { of, at: { below: button.getBoundingClientRect() } }))
   return (
-    <div role="group" aria-label={`Group ${name}`} data-group-bar className={BAR}>
+    <div role="group" aria-label={`Group ${name}`} data-group-bar className="flex min-w-0 flex-1 items-center gap-2 text-fg-muted">
       <SplitIcon width={14} height={14} className="shrink-0" />
       {isRenaming ? (
         <span className="w-56">
@@ -51,7 +49,7 @@ export function GroupBar({ name, sessions, panels, aside, beside, onRename, onRe
           />
         </span>
       ) : (
-        <h2 title={name} onDoubleClick={onRename && (() => setIsRenaming(true))} className="min-w-0 truncate text-heading text-fg">
+        <h2 title={name} onDoubleClick={onRename && (() => setIsRenaming(true))} className="app-no-drag min-w-0 truncate text-strong text-fg">
           {name}
         </h2>
       )}
@@ -127,7 +125,7 @@ export interface KeepGroupBarProps {
 /** The longest name a host takes. */
 const NAME_MAX = 60
 
-/** Over sessions that were put side by side: keeps them as a group. */
+/** Beside the name of what is on show, while sessions were put side by side there: keeps them as a group. */
 export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBarProps): JSX.Element {
   const [name, setName] = useState('')
   const [isKeeping, setIsKeeping] = useState(false)
@@ -147,15 +145,14 @@ export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBa
     <form
       aria-label="New group"
       data-group-bar
-      className={BAR}
+      className="ml-auto flex shrink-0 items-center gap-2 text-fg-muted"
       onSubmit={(event) => {
         event.preventDefault()
         if (naming) keep()
         else onNaming(true)
       }}
     >
-      <SplitIcon width={14} height={14} className="shrink-0" />
-      <span className="min-w-0 flex-1 truncate text-secondary">{countSessions(sessions)}</span>
+      <span className="hidden shrink-0 text-secondary @[460px]/title:inline">{countSessions(sessions)}</span>
       {naming && (
         <>
           <input
@@ -169,7 +166,7 @@ export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBa
               event.stopPropagation()
               if (event.key === 'Escape') leave()
             }}
-            className="field h-7 w-56 min-w-0 rounded-small px-2 text-body text-fg outline-none"
+            className="field h-7 w-44 min-w-0 rounded-small px-2 text-body text-fg outline-none"
           />
           <Button kind="quiet" size="sm" onClick={leave}>
             Cancel

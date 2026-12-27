@@ -60,6 +60,7 @@ import {
   type RestorableSession,
   type SessionActivityState,
   type PaneRef,
+  describeFileChanges,
   panelKeyIn,
   panelKeyLabel,
   type Profile,
@@ -130,7 +131,9 @@ import {
   type StatusPluginItem,
   ConfirmSessionDialog,
   DeleteProfileDialog,
-  FileCrumb,
+  SettingsFrame,
+  TitlePath,
+  ZoomTitle,
   FilesEmpty,
   FilesRootPicker,
   FilesStatusNote,
@@ -174,7 +177,6 @@ import {
   type LauncherProjectActions,
   SplitIcon,
   SettingsPane,
-  SettingsSections,
   Sidebar,
   shortcutLabel,
   SidebarAction,
@@ -207,6 +209,7 @@ import {
   type BesideEntry,
   type BesideKind,
   type PanelCapsule,
+  type PanelModes,
   PageHeader,
   panelName,
   SessionMenu,
@@ -307,8 +310,8 @@ import {
   sessionTabMenu,
 } from "./sessionTabMenu";
 import {
-  DocumentModeSwitch,
   DocumentTab,
+  documentModes,
   documentKind,
   type DocumentMode,
 } from "./DocumentTab";
@@ -415,6 +418,7 @@ import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
 import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
+import { layoutMap, titleParts } from "./panels/windowTitle";
 import { requestOn, useHostAnswers } from "./panels/useAnswers";
 import {
   overRequests,
@@ -1791,17 +1795,14 @@ export function App(): JSX.Element {
   }, [keyboardToPanel]);
   /**
    * Settings is a page like any other rather than a modal: it is a place, and a dialog over the window would be one
-   * more thing to dismiss before looking at what a setting changed. Its
-   * sections are a sidebar view, which opens with it.
+   * more thing to dismiss before looking at what a setting changed.
    */
   const openSettings = useCallback(
     (section?: SettingsSectionId) => {
       if (section !== undefined) setSettingsSection(section);
-      setSidebarView("settings");
-      setSidebarHidden(false);
       openPane({ kind: "settings" });
     },
-    [openPane, setSidebarHidden, setSidebarView],
+    [openPane],
   );
 
   /**
@@ -4570,6 +4571,12 @@ export function App(): JSX.Element {
       return view && { ...view, icon: browsers.icons.get(page) ?? null };
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
+    changesOf: (ref) => {
+      const changes = files.tabs.get(fileKey(ref.path, hostOf(ref)))?.view?.changes;
+      if (changes === undefined) return null;
+      const said = describeFileChanges(changes);
+      return said.marked || changes.kind === "unknown" ? said.short : null;
+    },
   };
   /** What the window knows of a host, to say its groups' panels here. */
   const terminalNumbers = useRef(new Map<string, number>());
@@ -4799,27 +4806,18 @@ export function App(): JSX.Element {
     }),
   );
 
-  /** A file's place in its project and how it stands against the last commit, over its view. */
-  const fileCrumb = (ref: FileRef): JSX.Element => {
+  /** The ways a file can be shown, for its header; undefined for one that is only its text. */
+  const modesOf = (ref: FileRef): PanelModes | undefined => {
     const key = fileKey(ref.path, hostOf(ref));
-    const view = files.tabs.get(key)?.view ?? null;
     const kind = documentKind(ref.path);
-    return (
-      <FileCrumb
-        relPath={view?.relPath ?? relativeTo(ref.root, ref.path)}
-        changes={view?.changes ?? null}
-        trailing={
-          kind === null ? undefined : (
-            <DocumentModeSwitch
-              kind={kind}
-              mode={docModes.get(key) ?? "preview"}
-              readOnly={view?.readOnly}
-              onChange={(mode) => setDocMode(ref, mode)}
-            />
-          )
-        }
-      />
-    );
+    return kind === null
+      ? undefined
+      : documentModes({
+          kind,
+          mode: docModes.get(key) ?? "preview",
+          readOnly: files.tabs.get(key)?.view?.readOnly,
+          onChange: (mode) => setDocMode(ref, mode),
+        });
   };
 
   // ---------------------------------------------------------------------------
@@ -5738,7 +5736,27 @@ export function App(): JSX.Element {
       case "agent-draft":
         return renderAgent(ref);
       case "settings":
-        return renderSettings();
+        return (
+          <SettingsFrame
+            current={settingsSection}
+            host={{
+              name: hostName(settingsHost),
+              choice: hostChoiceFor("settings"),
+            }}
+            plugins={(shownPluginState.list ?? []).map((plugin) => ({
+              path: plugin.path,
+              name: plugin.name,
+              state: !plugin.enabled
+                ? "off"
+                : plugin.error !== null
+                  ? "error"
+                  : "on",
+            }))}
+            onSelect={setSettingsSection}
+          >
+            {renderSettings()}
+          </SettingsFrame>
+        );
       case "plugin": {
         const on = hostOf(ref);
         const plugin = pluginsOn(on).get(ref.plugin);
@@ -6075,12 +6093,8 @@ change(closePage)
         const onReveal = revealOn(host);
         return {
           subject,
-          body: (
-            <div className="absolute inset-0 flex flex-col">
-              {fileCrumb(ref)}
-              <div className="relative min-h-0 flex-1">{renderFile(ref)}</div>
-            </div>
-          ),
+          body: <div className="absolute inset-0">{renderFile(ref)}</div>,
+          modes: modesOf(ref),
           menu: {
             entries: [
               ...(canEdit
@@ -6141,6 +6155,11 @@ change(closePage)
     },
     { kind: "session" },
   ];
+  const leavePage = (): void => {
+    // What was asked for on a side of a panel, and not chosen, goes with it.
+    placeNext(null);
+    closing.leavePage();
+  };
   const pageHeader =
     page === null
       ? null
@@ -6158,7 +6177,7 @@ change(closePage)
         aria-label={panelName(pageHeader)}
         className="absolute inset-0 flex flex-col overflow-clip card"
       >
-        <PageHeader {...pageHeader} onClose={closing.leavePage} />
+        <PageHeader {...pageHeader} onClose={leavePage} />
         <div className="pane-body relative min-h-0 flex-1 overflow-clip">
           <div className="absolute inset-0">{renderPage(page, false, true)}</div>
         </div>
@@ -6214,9 +6233,13 @@ change(closePage)
       : undefined;
   const isNaming = naming !== null && naming === arrangements.shown;
   const isLoose = groupOnShow?.id === OPEN_BEFORE_OWNER;
+  /** Sessions stand side by side in no group that was named. */
+  const isKeeping =
+    canGroup &&
+    (groupOnShow === undefined || isLoose) &&
+    (sessionsOnShow.length > 1 || isNaming);
   const groupBar =
-    groupOnShow !== undefined &&
-    !(isLoose && canGroup && (sessionsOnShow.length > 1 || isNaming)) ? (
+    groupOnShow !== undefined && !isKeeping ? (
       <GroupBar
         key={groupOnShow.id}
         name={groupOnShow.name}
@@ -6235,7 +6258,7 @@ change(closePage)
             : groups.remove(groupOnShow.host, groupOnShow.id)
         }
       />
-    ) : canGroup && (sessionsOnShow.length > 1 || isNaming) ? (
+    ) : isKeeping ? (
       <KeepGroupBar
         key={arrangements.shown}
         sessions={sessionsOnShow.length}
@@ -6248,14 +6271,59 @@ change(closePage)
         }
       />
     ) : null;
-  const panels =
-    groupBar === null ? (
-      pageOrPanels
-    ) : (
-      <div className="absolute inset-0 flex flex-col">
+  const restorePanels = (): void =>
+    commit((current) => ({ ...current, zoomed: null }));
+
+  const zoomedPanel = standingPanels(onShow).find(
+    (ref) => paneId(ref) === onShow.zoomed,
+  );
+  const ownSession =
+    arrangements.session === null
+      ? undefined
+      : panelFacts.sessionOf(arrangements.session);
+  const ownRecord =
+    arrangements.session === null
+      ? undefined
+      : sessionAt(arrangements.session)?.record;
+  const parts = titleParts({
+    group: groupOnShow?.name ?? null,
+    session:
+      ownSession === undefined
+        ? null
+        : {
+            name: ownSession.name,
+            project:
+              ownRecord === undefined
+                ? ""
+                : projectNameOn(
+                    hostOf(arrangements.session!),
+                    ownRecord.projectPath ?? ownRecord.cwd,
+                  ),
+          },
+    zoomed:
+      zoomedPanel === undefined
+        ? null
+        : (panelSubject(zoomedPanel, null, panelFacts)?.name ?? null),
+  });
+  /** What the title bar says of the panels. A page over them has its own header. */
+  const title =
+    page !== null ? null : onShow.zoomed !== null ? (
+      <ZoomTitle
+        parts={parts}
+        isGroup={groupOnShow !== undefined}
+        panels={layoutMap(onShow)}
+        onRestore={() => {
+          restorePanels();
+          keyboardToPanel();
+        }}
+      />
+    ) : isKeeping || groupBar === null ? (
+      <>
+        <TitlePath parts={parts} isGroup={groupOnShow !== undefined} />
         {groupBar}
-        <div className="relative min-h-0 flex-1">{pageOrPanels}</div>
-      </div>
+      </>
+    ) : (
+      groupBar
     );
 
   // A fact about the machine that qualifies the whole window: the host's
@@ -6265,6 +6333,8 @@ change(closePage)
   const bannerKind = setup.bannerDismissed ? null : agentBanner(defaultAgent);
 
   const toggleView = (view: SidebarView): void => {
+    // A zoomed panel has the sidebar's room: who asks for a view of it wants that back.
+    if (zoomed) restorePanels();
     if (sidebarShown && sidebarView === view) {
       setSidebarHidden(true);
       return;
@@ -6482,8 +6552,8 @@ change(closePage)
             "artifacts",
             "Artifacts",
             <ArtifactIcon {...RAIL_ICON} />,
-            showArtifacts,
-            inFront("artifacts", "artifact"),
+            page?.kind === "artifacts" ? leavePage : showArtifacts,
+            page?.kind === "artifacts",
             "data-open-artifacts",
           ),
         ],
@@ -6494,16 +6564,10 @@ change(closePage)
           id: "settings",
           label: "Settings",
           icon: <GearIcon {...RAIL_ICON} />,
-          kind: "view",
-          // A view, because its sections are: the sidebar lists them and the
-          // panel shows the one picked. Pressed again it puts the sidebar away
-          // and leaves the page open, as every view does.
-          current: sidebarShown && sidebarView === "settings",
+          kind: "page",
+          current: page?.kind === "settings",
           hideable: false,
-          onSelect: () =>
-            sidebarShown && sidebarView === "settings"
-              ? setSidebarHidden(true)
-              : openSettings(),
+          onSelect: page?.kind === "settings" ? leavePage : () => openSettings(),
           hooks: { "data-open-settings": true },
         },
       ]}
@@ -6680,30 +6744,6 @@ change(closePage)
               onGoToFile={openQuickOpen}
             />
           )}
-        </Sidebar>
-      )}
-      {sidebarView === "settings" && (
-        <Sidebar title="Settings">
-          <SettingsSections
-            current={settingsSection}
-            host={{
-              name: hostName(settingsHost),
-              choice: hostChoiceFor("settings"),
-            }}
-            plugins={(shownPluginState.list ?? []).map((plugin) => ({
-              path: plugin.path,
-              name: plugin.name,
-              state: !plugin.enabled
-                ? "off"
-                : plugin.error !== null
-                  ? "error"
-                  : "on",
-            }))}
-            onSelect={(section) => {
-              setSettingsSection(section);
-              openPane({ kind: "settings" });
-            }}
-          />
         </Sidebar>
       )}
       {sidebarView === "agents" && (
@@ -6939,6 +6979,10 @@ change(closePage)
 
   return (
     <AppShell
+      title={title}
+      onToggleSidebar={
+        zoomed ? undefined : () => setSidebarHidden((hidden) => !hidden)
+      }
       rail={rail}
       sidebar={sidebar}
       banner={
@@ -6980,7 +7024,10 @@ change(closePage)
           // With sessions in this PC's host: each host, where they run and what
           // quitting does there, which opens the setting that decides.
           hosts={statusHosts}
-          keysOn={panelKeys.on ? panelKeyLabel(panelKey, isMac()) : null}
+          panelKey={{
+            label: panelKeyLabel(panelKey, isMac()),
+            on: panelKeys.on,
+          }}
         />
       }
     >
@@ -7012,7 +7059,7 @@ change(closePage)
             />
           </div>
         ) : (
-          panels
+          pageOrPanels
         )}
         {panelKeys.on && inFocus !== null && (
           <PanelKeysHelp

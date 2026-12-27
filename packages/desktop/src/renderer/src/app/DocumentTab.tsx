@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import type { EditorHighlight } from '@floti/core'
-import { ContentDocumentPane, Segmented, cn, type SegmentedOption } from '@floti/ui'
+import { ContentDocumentPane, cn, type PanelModes } from '@floti/ui'
 import { drafts } from './drafts'
 import { useDocument } from './useDocument'
 
@@ -145,14 +145,14 @@ export function DocumentTab({
 const noop = (): void => undefined
 
 /**
- * The bar's switch between the three. HTML has no Edit: an artifact is
+ * The three in the file's header. HTML has no Edit: an artifact is
  * generated, and the editor that fits it is the one that generated it. A
  * read-only note has none either, and the switch's hint says why; asked to
  * show one in Edit, it shows Preview.
  */
-export function DocumentModeSwitch({
+export function documentModes({
   kind,
-  mode: asked,
+  mode,
   readOnly,
   onChange
 }: {
@@ -161,21 +161,13 @@ export function DocumentModeSwitch({
   /** Why the host will not save this file, when it will not. */
   readOnly?: string | undefined
   onChange: (mode: DocumentMode) => void
-}): JSX.Element {
-  const editable = kind === 'markdown' && readOnly === undefined
-  const mode: DocumentMode = asked === 'edit' && !editable ? 'preview' : asked
-  const options: Array<SegmentedOption<DocumentMode>> = [
-    { id: 'preview', name: 'Preview' },
-    { id: 'source', name: 'Source' },
-    ...(editable ? [{ id: 'edit' as const, name: 'Edit' }] : [])
-  ]
-  return (
-    <div
-      {...(readOnly === undefined ? {} : { 'data-document-read-only': true })}
-      data-document-mode={mode}
-      className="ml-3"
-    >
-      <Segmented size="sm" label="Show as" title={readOnly} options={options} chosen={mode} onChoose={onChange} />
-    </div>
-  )
+}): PanelModes {
+  const canEdit = kind === 'markdown' && readOnly === undefined
+  return {
+    label: 'Show as',
+    title: readOnly,
+    options: [{ id: 'preview', name: 'Preview' }, { id: 'source', name: 'Source' }, ...(canEdit ? [{ id: 'edit', name: 'Edit' }] : [])],
+    chosen: mode === 'edit' && !canEdit ? 'preview' : mode,
+    onChoose: (id) => onChange(id as DocumentMode)
+  }
 }

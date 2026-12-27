@@ -1,7 +1,7 @@
 import type { JSX, ReactNode } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorHighlight, FileChangeState, FileView as FileViewData } from '@floti/core'
-import { changedLineSet, describeFileChanges } from '@floti/core/types'
+import { changedLineSet } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { languageName } from '../lib/languages'
 import { FOOT_BUTTON, PANE_FOOT } from '../lib/paneFoot'
@@ -18,9 +18,6 @@ import { CodeIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
  * is one click away to change it. The code sits on the pane itself, with the
  * lines that differ from the last commit on the tint of an added line, and a
  * status line along the bottom saying where the caret is and what the file is.
- *
- * Two pieces, exported separately because they live in two places: the
- * body is the pane's contents, the crumb is the row above it.
  */
 
 export interface FileViewProps {
@@ -208,71 +205,6 @@ function Notice({ icon, title, children }: { icon: ReactNode; title: string; chi
         <div className="flex justify-center">{icon}</div>
         <p className="mt-2.5 text-strong text-fg">{title}</p>
         <div className="mt-1 text-secondary text-fg-muted">{children}</div>
-      </div>
-    </div>
-  )
-}
-
-/**
- * The row under a file's tab: where it is in its project, and how it stands
- * against the last commit.
- *
- * In a narrow pane the folders give way first and then the end of the file's
- * name, and the sentence about git drops to its short form - below 520px of crumb, measured on the crumb itself, since a
- * pane beside a session is a fraction of the window.
- */
-export function FileCrumb({
-  relPath,
-  changes,
-  trailing
-}: {
-  relPath: string
-  changes: FileChangeState | null
-  /** At the crumb's right end - a note's Preview / Source / Edit switch. */
-  trailing?: ReactNode | undefined
-}): JSX.Element {
-  const parts = relPath.split('/')
-  const said = changes === null ? null : describeFileChanges(changes)
-  return (
-    <div
-      data-pane-crumb
-      data-file-crumb
-      className="@container flex h-8 shrink-0 items-center px-3 text-meta text-fg-subtle"
-    >
-      <div className="flex w-full min-w-0 items-center gap-3">
-        <span className="flex min-w-0 items-center gap-1 font-mono" title={relPath}>
-          {parts.length > 1 && (
-            <span className="flex min-w-0 shrink-[9999] items-center gap-1 overflow-hidden">
-              {parts.slice(0, -1).map((part, index) => (
-                <span key={`${String(index)}:${part}`} className="flex min-w-0 shrink items-center gap-1">
-                  <span className="min-w-0 truncate">{part}</span>
-                  <span aria-hidden className="shrink-0">
-                    ›
-                  </span>
-                </span>
-              ))}
-            </span>
-          )}
-          <span className="min-w-0 truncate text-fg-muted">{parts.at(-1)}</span>
-        </span>
-        <span className="flex-1" />
-        {said !== null && (
-          <span
-            data-file-changes={changes?.kind}
-            title={changes?.kind === 'unknown' ? `${said.text}: ${changes.reason}` : said.text}
-            className={cn(
-              'min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap',
-              // Beside a switch there is no room for both in a narrow pane.
-              trailing === undefined ? 'flex' : 'hidden @[400px]:flex',
-              said.marked ? 'text-fg-muted' : 'text-fg-subtle'
-            )}
-          >
-            {said.marked && <span aria-hidden className="h-[11px] w-[2px] shrink-0 bg-success" />}
-            <span className="hidden @[520px]:inline">{said.text}</span>
-            <span className="@[520px]:hidden">{said.short}</span>
-          </span>
-        )}
-        {trailing !== undefined && <div className="flex shrink-0 items-center">{trailing}</div>}
       </div>
     </div>
   )
