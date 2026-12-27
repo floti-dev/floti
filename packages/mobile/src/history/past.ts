@@ -2,9 +2,6 @@ import type { HistorySession } from '../../../../crates/floti-protocol/generated
 import { ago } from '../hosts/home'
 import type { HostId } from '../runtime/types'
 
-/** As a host from protocol 4.30 lists one: with the number of the session it was last run in, where Floti ran it. */
-type Recorded = HistorySession & { readonly hostSessionId?: number }
-
 /** A session that is over and can be resumed, as History lists it. */
 export interface PastSession {
   readonly hostId: HostId
@@ -24,7 +21,7 @@ export interface PastSession {
 }
 
 /** `session` of a host whose clock the phone's is `ahead` of. */
-export function pastOf(session: Recorded, hostId: HostId, ahead: number): PastSession {
+export function pastOf(session: HistorySession, hostId: HostId, ahead: number): PastSession {
   const { label, agentTitle, title } = session
   return {
     hostId,
