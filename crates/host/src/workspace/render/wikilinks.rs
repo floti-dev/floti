@@ -1,12 +1,21 @@
-//! `[[wikilink]]` resolution, the way Obsidian resolves it.
+//! What a link in a note leads to.
 //!
-//! A link is written by name, not by path: `[[reference-session-history]]`
-//! finds `notes/reference-session-history.md` from anywhere in the scope. The
-//! index is keyed by scope-relative path (with and without its extension)
-//! and by bare name, and a path spelling wins over a name collision. A link
-//! that resolves to nothing is not an error: it marks a note worth writing.
+//! A `[[wikilink]]` is written by name, not by path:
+//! `[[reference-session-history]]` finds `notes/reference-session-history.md`
+//! from anywhere in the scope, and so does the `name` in that note's
+//! frontmatter. It is looked for beside the note it is in first, then in the
+//! scope, by scope-relative path (with and without its extension), by file
+//! name and by frontmatter name. A link that resolves to nothing is not an
+//! error: it marks a note worth writing.
+//!
+//! An ordinary link names a file by a path ([`parse_file_link`]), from the
+//! note's own folder on where it is not absolute.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use crate::agent_config::normalize;
+use crate::workspace::content::artifact::decode_component;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedWikilink {
@@ -20,12 +29,14 @@ pub struct ParsedWikilink {
     pub embed: bool,
 }
 
-/// What a scope's files answer to.
+/// What a folder's files answer to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WikiIndex {
-    /// Lower-cased name (no extension) to every file that answers to it.
+    /// Lower-cased file name (no extension) to every file that has it.
     by_name: HashMap<String, Vec<String>>,
-    /// Lower-cased scope-relative path, with and without its extension.
+    /// Lower-cased frontmatter `name` to every note that has it.
+    by_front: HashMap<String, Vec<String>>,
+    /// Lower-cased relative path, with and without its extension.
     by_path: HashMap<String, String>,
     pub size: usize,
 }
@@ -35,77 +46,151 @@ pub struct WikiIndex {
 pub struct IndexedFile<'a> {
     /// The absolute path a link resolves to.
     pub path: &'a str,
-    /// Relative to the scope, forward-slashed.
+    /// Relative to the folder, forward-slashed.
     pub rel_path: &'a str,
     /// The name without its extension.
     pub slug: &'a str,
+    /// The `name` in a note's frontmatter.
+    pub name: Option<&'a str>,
 }
 
 impl WikiIndex {
     pub fn build<'a>(files: impl IntoIterator<Item = IndexedFile<'a>>) -> Self {
         let mut index = Self::default();
         for file in files {
+            let path = || file.path.to_owned();
             index
                 .by_name
                 .entry(file.slug.to_lowercase())
                 .or_default()
-                .push(file.path.to_owned());
+                .push(path());
+            if let Some(name) = file.name {
+                index
+                    .by_front
+                    .entry(name.trim().to_lowercase())
+                    .or_default()
+                    .push(path());
+            }
             let rel = file.rel_path.to_lowercase();
             let without_ext = strip_extension(&rel).to_owned();
-            index
-                .by_path
-                .entry(rel)
-                .or_insert_with(|| file.path.to_owned());
-            index
-                .by_path
-                .entry(without_ext)
-                .or_insert_with(|| file.path.to_owned());
+            index.by_path.entry(rel).or_insert_with(path);
+            index.by_path.entry(without_ext).or_insert_with(path);
             index.size += 1;
         }
         index
     }
 
-    /// The file a link names, or `None`. `self_path` is the file the link
-    /// is written in: `[[#Heading]]` resolves to it, and of two files that
-    /// answer to one name the one beside it wins.
-    pub fn resolve(&self, link: &ParsedWikilink, self_path: Option<&str>) -> Option<String> {
-        if link.target.is_empty() {
-            return self_path.map(str::to_owned);
-        }
-        let lowered = link.target.to_lowercase().replace('\\', "/");
-        let needle = lowered.strip_prefix("./").unwrap_or(&lowered);
+    /// Whether the file at `path` is one of the index's, and so are the files
+    /// beside it.
+    pub fn lists(&self, path: &str) -> bool {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        self.by_name
+            .get(&strip_extension(name).to_lowercase())
+            .is_some_and(|found| {
+                found
+                    .iter()
+                    .any(|it| it.to_lowercase() == path.to_lowercase())
+            })
+    }
 
-        if let Some(path) = self
+    /// The file in the folder of `note` that `needle` names.
+    fn beside(&self, needle: &str, note: &str) -> Option<&String> {
+        let dir = folder_of(note).to_lowercase();
+        self.named(needle)
+            .find(|path| folder_of(path).to_lowercase() == dir)
+    }
+
+    /// The file `needle` names wherever it is in the folder: by path first,
+    /// and of several with one name, the one under the folder of `note`.
+    fn anywhere(&self, needle: &str, note: Option<&str>) -> Option<&String> {
+        let by_path = self
             .by_path
             .get(needle)
-            .or_else(|| self.by_path.get(strip_extension(needle)))
-        {
-            return Some(path.clone());
+            .or_else(|| self.by_path.get(strip_extension(needle)));
+        if by_path.is_some() {
+            return by_path;
         }
-
         let name = needle.rsplit('/').next().unwrap_or(needle);
-        let candidates = self.by_name.get(name).filter(|found| !found.is_empty())?;
-        if candidates.len() == 1 {
-            return candidates.first().cloned();
-        }
-        if let Some(self_path) = self_path {
-            let cut = self_path
-                .rfind(['/', '\\'])
-                .unwrap_or_else(|| self_path.len().saturating_sub(1));
-            let dir = &self_path[..floor_char_boundary(self_path, cut)];
-            if let Some(sibling) = candidates.iter().find(|path| path.starts_with(dir)) {
-                return Some(sibling.clone());
-            }
-        }
-        candidates.first().cloned()
+        note.map(folder_of)
+            .and_then(|dir| self.named(name).find(|path| path.starts_with(dir)))
+            .or_else(|| self.named(name).next())
+    }
+
+    /// Every file called `name`, then every note whose frontmatter says it.
+    fn named(&self, name: &str) -> impl Iterator<Item = &String> {
+        [
+            self.by_name.get(name),
+            self.by_name.get(strip_note_extension(name)),
+            self.by_front.get(name),
+        ]
+        .into_iter()
+        .flatten()
+        .flatten()
     }
 }
 
-fn floor_char_boundary(text: &str, mut at: usize) -> usize {
-    while at > 0 && !text.is_char_boundary(at) {
-        at -= 1;
+/// What is at a path on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnDisk {
+    pub path: PathBuf,
+    pub is_folder: bool,
+}
+
+/// Looks at one path: `None` where there is nothing Floti opens.
+pub type Look<'a> = dyn Fn(&Path) -> Option<OnDisk> + 'a;
+
+/// What a note's links are looked for in.
+#[derive(Clone, Copy, Default)]
+pub struct Around<'a> {
+    /// The note, which its links start from.
+    pub path: Option<&'a str>,
+    /// The files beside it.
+    pub own: Option<&'a WikiIndex>,
+    /// The files of the known folder it is in.
+    pub scope: Option<&'a WikiIndex>,
+    /// The disk, or `None` where nothing may be waited for.
+    pub look: Option<&'a Look<'a>>,
+}
+
+impl Around<'_> {
+    /// The file a `[[link]]` names, or `None`. `[[#Heading]]` names the note
+    /// it is in.
+    pub fn resolve(&self, link: &ParsedWikilink) -> Option<String> {
+        if link.target.is_empty() {
+            return self.path.map(str::to_owned);
+        }
+        let lowered = link.target.to_lowercase().replace('\\', "/");
+        let needle = lowered.strip_prefix("./").unwrap_or(&lowered);
+        self.path
+            .and_then(|note| self.own?.beside(needle, note).cloned())
+            .or_else(|| self.beside_on_disk(&link.target))
+            .or_else(|| self.scope?.anywhere(needle, self.path).cloned())
     }
-    at
+
+    /// The file `target` spells from the note's folder on, as it is or with a
+    /// note's extension: one the index leaves out, or in a folder below.
+    fn beside_on_disk(&self, target: &str) -> Option<String> {
+        if target.starts_with(['/', '\\']) || target.contains(':') {
+            return None;
+        }
+        let (look, dir) = (self.look?, folder_of(self.path?));
+        [target.to_owned(), format!("{target}.md")]
+            .iter()
+            .find_map(|name| look(&Path::new(dir).join(name)).filter(|found| !found.is_folder))
+            .map(|found| found.path.display().to_string())
+    }
+
+    /// Where `link` leads from the note on, as spelled.
+    pub fn spelled(&self, link: &FileLink) -> Option<PathBuf> {
+        Some(normalize(
+            &Path::new(folder_of(self.path?)).join(&link.target),
+        ))
+    }
+}
+
+/// The folder `path` stands in, with its last separator.
+fn folder_of(path: &str) -> &str {
+    path.rfind(['/', '\\']).map_or("", |cut| &path[..=cut])
 }
 
 /// `rel` without a final `.ext` that holds no `.` or `/`.
@@ -114,6 +199,67 @@ fn strip_extension(rel: &str) -> &str {
         Some(dot) if dot + 1 < rel.len() && !rel[dot + 1..].contains('/') => &rel[..dot],
         _ => rel,
     }
+}
+
+/// `name` without a note's extension.
+fn strip_note_extension(name: &str) -> &str {
+    [".md", ".markdown", ".mdx"]
+        .iter()
+        .find_map(|ext| name.strip_suffix(ext))
+        .unwrap_or(name)
+}
+
+/// An ordinary link that names a file or a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileLink {
+    /// The path, percent-encoding undone.
+    pub target: String,
+    /// What is after the `#`, percent-encoding undone.
+    pub place: Option<String>,
+}
+
+/// The file `href` names, or `None` for a web address, a heading of the note
+/// itself and anything else with a scheme. A path on another computer
+/// (`//server/share`) is none: looking at it would sign in there.
+pub fn parse_file_link(href: &str) -> Option<FileLink> {
+    let (address, place) = match href.split_once('#') {
+        Some((address, place)) => (address, Some(place)),
+        None => (href, None),
+    };
+    let decoded = |text: &str| decode_component(text).unwrap_or_else(|| text.to_owned());
+    let has_scheme = address.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.starts_with(|ch: char| ch.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
+    });
+    let target = decoded(address);
+    if has_scheme || target.is_empty() || target.contains('\0') {
+        return None;
+    }
+    let target = match target.strip_prefix('/') {
+        Some(rest) if starts_with_drive(rest) => rest.to_owned(),
+        _ => target,
+    };
+    if target.starts_with(['/', '\\']) && target[1..].starts_with(['/', '\\']) {
+        return None;
+    }
+    Some(FileLink {
+        target,
+        place: place.filter(|place| !place.is_empty()).map(decoded),
+    })
+}
+
+/// Whether `path` is one from a Windows drive on.
+pub fn starts_with_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic())
+}
+
+/// The line `L12` or `L12-L20` names.
+pub fn line_of(place: &str) -> Option<u32> {
+    let rest = place.strip_prefix(['L', 'l'])?;
+    let digits = rest.split('-').next().unwrap_or(rest);
+    digits.parse().ok().filter(|line| *line > 0)
 }
 
 /// Splits `name#heading|alias`: the heading comes before the alias.
@@ -233,36 +379,99 @@ mod tests {
         assert_eq!(link.target, "");
         assert_eq!(link.heading.as_deref(), Some("Intro"));
         assert_eq!(link.label, "Intro");
-        let index = WikiIndex::default();
         assert_eq!(
-            index.resolve(&link, Some("/v/a.md")).as_deref(),
+            resolve(&WikiIndex::default(), "#Intro", Some("/v/a.md")).as_deref(),
             Some("/v/a.md")
         );
     }
 
+    fn resolve(index: &WikiIndex, raw: &str, note: Option<&str>) -> Option<String> {
+        Around {
+            path: note,
+            own: Some(index),
+            scope: Some(index),
+            look: None,
+        }
+        .resolve(&parse_wikilink(raw, false))
+    }
+
     #[test]
     fn of_two_notes_with_one_name_the_one_beside_the_link_wins() {
-        let index = WikiIndex::build([
-            IndexedFile {
-                path: "/v/docs/index.md",
-                rel_path: "docs/index.md",
-                slug: "index",
-            },
-            IndexedFile {
-                path: "/v/notes/index.md",
-                rel_path: "notes/index.md",
-                slug: "index",
-            },
+        let index = index_of(&[
+            ("/v/docs/index.md", "docs/index.md", "index"),
+            ("/v/notes/index.md", "notes/index.md", "index"),
         ]);
-        let link = parse_wikilink("index", false);
+        let from = |note| resolve(&index, "index", note);
         assert_eq!(
-            index.resolve(&link, Some("/v/notes/today.md")).as_deref(),
+            from(Some("/v/notes/today.md")).as_deref(),
             Some("/v/notes/index.md")
         );
+        assert_eq!(from(None).as_deref(), Some("/v/docs/index.md"));
+    }
+
+    #[test]
+    fn a_note_is_found_by_its_frontmatter_name_after_its_file_name_and_beside_the_link_first() {
+        let file = |path, rel_path, slug, name| IndexedFile {
+            path,
+            rel_path,
+            slug,
+            name,
+        };
+        let index = WikiIndex::build([
+            file("/v/docs/plan.md", "docs/plan.md", "plan", None),
+            file("/v/notes/a.md", "notes/a.md", "a", Some("Plan")),
+            file("/v/notes/b.md", "notes/b.md", "b", Some("the-other")),
+        ]);
+        let beside = Some("/v/notes/today.md");
         assert_eq!(
-            index.resolve(&link, None).as_deref(),
-            Some("/v/docs/index.md")
+            resolve(&index, "plan", beside).as_deref(),
+            Some("/v/notes/a.md")
         );
+        assert_eq!(
+            resolve(&index, "plan", Some("/v/today.md")).as_deref(),
+            Some("/v/docs/plan.md")
+        );
+        assert_eq!(
+            resolve(&index, "The-Other", Some("/v/docs/x.md")).as_deref(),
+            Some("/v/notes/b.md")
+        );
+        assert_eq!(
+            resolve(&index, "b.md", beside).as_deref(),
+            Some("/v/notes/b.md")
+        );
+        assert!(index.lists("/v/notes/A.md"));
+        assert!(!index.lists("/v/elsewhere/a.md"));
+    }
+
+    #[test]
+    fn a_link_names_a_file_by_its_path_and_says_where_in_it() {
+        let link = |href: &str| parse_file_link(href).map(|link| (link.target, link.place));
+        let file =
+            |target: &str, place: Option<&str>| Some((target.to_owned(), place.map(str::to_owned)));
+        assert_eq!(link("other.md"), file("other.md", None));
+        assert_eq!(
+            link("../My%20notes/a%23b.md#The%20end"),
+            file("../My notes/a#b.md", Some("The end"))
+        );
+        assert_eq!(link("/C:/v/a.ts#L12"), file("C:/v/a.ts", Some("L12")));
+        assert_eq!(link("/etc/hosts"), file("/etc/hosts", None));
+        assert_eq!(link("100%.md"), file("100%.md", None));
+        for other in [
+            "",
+            "#here",
+            "https://example.com/a.md",
+            "mailto:a@example.com",
+            "//server/share/a.md",
+            "%5C%5Cserver%5Cshare%5Ca.md",
+            "/%2Fserver/share/a.md",
+            "a%00.md",
+        ] {
+            assert_eq!(link(other), None, "{other}");
+        }
+        assert_eq!(line_of("L12"), Some(12));
+        assert_eq!(line_of("L12-L20"), Some(12));
+        assert_eq!(line_of("Later"), None);
+        assert_eq!(line_of("L0"), None);
     }
 
     fn index_of(files: &[(&'static str, &'static str, &'static str)]) -> WikiIndex {
@@ -270,6 +479,7 @@ mod tests {
             path,
             rel_path,
             slug,
+            name: None,
         }))
     }
 
@@ -290,7 +500,7 @@ mod tests {
     #[test]
     fn a_wikilink_resolves_by_bare_name_prefers_a_path_spelling_and_breaks_on_nothing() {
         let index = index_of(&VAULT);
-        let resolve = |raw: &str| index.resolve(&parse_wikilink(raw, false), None);
+        let resolve = |raw: &str| resolve(&index, raw, None);
         assert_eq!(resolve("gamma").as_deref(), Some("C:/v/notes/gamma.md"));
         assert_eq!(resolve("docs/beta").as_deref(), Some("C:/v/docs/beta.md"));
         assert_eq!(resolve("nothing-here"), None);

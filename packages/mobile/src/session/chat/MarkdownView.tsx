@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { createContext, memo, use, useMemo, useState } from 'react'
 import { Pressable, type TextStyle, useWindowDimensions, View } from 'react-native'
 import { Icon } from '../../components/Icon'
 import { Sideways } from '../../components/Sideways'
@@ -9,10 +9,17 @@ import { makeStyles, MONO, radius, space, type } from '../../theme'
 import { clip, CODE } from '../../../../core/src/chat/clip'
 import { CELL_EDGE, columnWidths } from '../../../../core/src/chat/columns'
 import type { Block, Span } from '../../../../core/src/chat/markdown'
+import type { NoteLink } from '../../../../core/src/chat/noteLinks'
 import { splitFiles } from '../../../../core/src/chat/paths'
 import { useOpenFile } from './folder'
 import { More } from './More'
 import { TodoMark } from './TodoCard'
+
+/** What the links of the note on the screen do: whether one leads to nothing, and what a press does. */
+export const NoteLinksContext = createContext<{
+  isBroken: (link: NoteLink) => boolean
+  open: (link: NoteLink) => void
+} | null>(null)
 
 interface MarkdownProps {
   blocks: readonly Block[]
@@ -116,15 +123,17 @@ function SpanView({ span }: { span: Span }) {
   const styles = useStyles()
   const openLink = useOpenLink()
   const openFile = useOpenFile()
-  const { text, bold, italic, struck, code, href, file, opacity } = span
-  const open = href ? () => openLink(href) : file && openFile(file.path)
+  const note = use(NoteLinksContext)
+  const { text, bold, italic, struck, code, href, file, link, opacity } = span
+  const open = href ? () => openLink(href) : link ? note && (() => note.open(link)) : file && openFile(file.path)
+  const isBroken = link !== undefined && note?.isBroken(link) === true
   if (!bold && !italic && !struck && !code && !open && opacity === undefined) return text
   return (
     <Text
       size={code ? 'small' : 'chat'}
-      tone={open ? 'accentText' : 'fg'}
+      tone={isBroken ? 'warn' : open ? 'accentText' : 'fg'}
       accessibilityRole={open ? 'link' : undefined}
-      onPress={open}
+      onPress={open ?? undefined}
       suppressHighlighting={!open}
       style={[
         styles.span,
@@ -134,6 +143,7 @@ function SpanView({ span }: { span: Span }) {
         struck && styles.struck,
         code && styles.code,
         open && styles.link,
+        isBroken && styles.broken,
         opacity !== undefined && { opacity }
       ]}
     >
@@ -215,6 +225,7 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   struck: { textDecorationLine: 'line-through' },
   code: { fontFamily: MONO, backgroundColor: fills.plain },
   link: { textDecorationLine: 'underline' },
+  broken: { textDecorationStyle: 'dashed' },
   list: { gap: 4 },
   item: { flexDirection: 'row', gap: space.sm },
   mark: { minWidth: 14, textAlign: 'right' },

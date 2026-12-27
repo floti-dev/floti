@@ -396,6 +396,7 @@ the same look.
 | A host's connection | `HostMark` | beside the host's name |
 | A menu | `Menu` | commands, or a choice, from a control or a right-click |
 | A few words about a control | `title`; `Tooltip` | `Tooltip` where there is a shortcut or a second line to draw |
+| What a link in a note opens | `useLinkCard` | a `popup` under the link after a tooltip's delay: a note's title and first lines as they are drawn, another file's path in mono; a web page stands down for it |
 | A dialog | `Overlay` with `DialogHeader`, `DialogFooter`, `DialogProblem` | a question, a form |
 | Nothing to show | `EmptyState` | a page or a list with nothing in it |
 

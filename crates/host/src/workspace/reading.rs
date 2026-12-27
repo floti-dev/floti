@@ -4,7 +4,7 @@
 //! the host knows ([`KnownRoots`]) is what a path is told from, what git
 //! compares it with and what a save is filed under; it is no fence. A file
 //! in none of them is read as part of the folder it stands in, and nothing
-//! above or beside it is walked.
+//! above or beside it is walked to read it.
 //!
 //! Some files are never opened: every agent's and GitHub's credentials, and
 //! the keys Floti keeps. They are told by name, as a path is spelled and

@@ -4,6 +4,15 @@ import type { RenderedMarkdown } from '@floti/core'
 import { cn } from '../lib/cn'
 import { tagHue } from '../lib/hues'
 import { ListIcon } from './icons'
+import { type NoteStart, useLinkCard } from './LinkCard'
+
+/** Where in what it opens a link goes. */
+export interface LinkPlace {
+  /** A heading, by its anchor or its text. */
+  heading: string | null
+  line: number | null
+  isFolder: boolean
+}
 
 /**
  * The rendered document.
@@ -11,15 +20,15 @@ import { ListIcon } from './icons'
  * `dangerouslySetInnerHTML` is doing what it says, and the reason it is
  * acceptable is upstream: this string was produced by `rehype-sanitize` in the
  * main process over a schema that is GitHub's, and the renderer never evaluates
- * any of it. What the renderer *does* own is the click handling - a wikilink is
- * an `<a>` with a data attribute and no destination, so navigation happens here
- * or not at all.
+ * any of it. What the renderer *does* own is the click handling - a link to a
+ * file is an `<a>` with a data attribute and no destination, so navigation
+ * happens here or not at all.
  *
  * Every rendered note goes through it, so there is one set of typography, one
  * shiki wrapper and one answer to "what does a table look like".
  *
  * What differs between its uses is named rather than forked: where a folder is
- * not a vault, no `onOpenPath` is passed and a `[[wikilink]]` there is inert;
+ * not a vault, no `onOpenPath` is passed and a link to a file is inert;
  * and `toc` is off where the pane is a column beside a list rather than a
  * page.
  */
@@ -30,9 +39,12 @@ export function MarkdownBody({
   compact = false,
   toc: wantsToc = true,
   highlight = null,
+  goTo = null,
   surface = 'content',
   gutter,
   onOpenPath,
+  onReadStart,
+  onBrokenLink,
   onOpenExternal
 }: {
   path: string
@@ -50,10 +62,16 @@ export function MarkdownBody({
   toc?: boolean
   /** A term to mark and scroll to - the search hit a document was opened from. */
   highlight?: string | null
+  /** The heading a link opened it at, scrolled to once for each object. */
+  goTo?: { heading: string } | null
   /** Which pane this is, so a driver can tell two rendered bodies apart. */
   surface?: 'content'
   /** Omitted where `[[wikilinks]]` mean nothing, which makes them inert. */
-  onOpenPath?: ((path: string, heading: string | null) => void) | undefined
+  onOpenPath?: ((path: string, place: LinkPlace) => void) | undefined
+  /** Reads the start of a note a link leads to, for the card over it. Omitted, a link has none. */
+  onReadStart?: ((path: string) => Promise<NoteStart | null>) | undefined
+  /** A link to nothing was pressed: `why` says so. */
+  onBrokenLink?: ((why: string) => void) | undefined
   onOpenExternal: (url: string) => void
 }): JSX.Element {
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -79,8 +97,10 @@ export function MarkdownBody({
   // note opened from halfway down another one starts halfway down itself. The
   // same one rendered again - its links resolved, its file changed - stays
   // where the reader is.
+  const wentTo = useRef<object | null>(null)
   useLayoutEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
+    wentTo.current = null
   }, [path])
 
   /**
@@ -132,6 +152,16 @@ export function MarkdownBody({
     first.scrollIntoView({ block: 'center' })
   }, [path, rendered?.html, highlight])
 
+  useLayoutEffect(() => {
+    if (goTo === null || rendered === null || wentTo.current === goTo) return
+    wentTo.current = goTo
+    const asked = goTo.heading.toLowerCase()
+    const found = rendered.headings.find(({ slug, text }) => slug === asked || text.toLowerCase() === asked)
+    if (found) bodyRef.current?.querySelector(`[data-heading="${CSS.escape(found.slug)}"]`)?.scrollIntoView({ block: 'start' })
+  }, [goTo, rendered])
+
+  const { on, card } = useLinkCard(onReadStart, markup)
+
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement | null
     const anchor = target?.closest('a')
@@ -140,13 +170,17 @@ export function MarkdownBody({
     const linked = anchor.getAttribute('data-wikilink-path')
     if (linked !== null) {
       event.preventDefault()
-      if (onOpenPath) onOpenPath(linked, anchor.getAttribute('data-wikilink-heading'))
+      const line = Number(anchor.getAttribute('data-wikilink-line'))
+      onOpenPath?.(linked, {
+        heading: anchor.getAttribute('data-wikilink-heading'),
+        line: line > 0 ? line : null,
+        isFolder: anchor.hasAttribute('data-wikilink-folder')
+      })
       return
     }
     if (anchor.hasAttribute('data-wikilink-broken')) {
-      // Nothing to open. The styling has already said so; following it would
-      // either do nothing silently or create a file nobody asked for.
       event.preventDefault()
+      onBrokenLink?.(`${anchor.title}.`)
       return
     }
 
@@ -188,9 +222,11 @@ export function MarkdownBody({
           // asked for and not the one still on screen from the click before.
           data-content-path={path}
           onClick={onClick}
+          {...on}
           className={cn('markdown min-w-0 flex-1 select-text', stale && 'opacity-70 transition-opacity')}
           dangerouslySetInnerHTML={markup}
         />
+        {card}
 
         {/* A contents column, but only when there is both something to list and
             room to list it. Below 1280px the pane is narrow enough that the

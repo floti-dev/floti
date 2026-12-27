@@ -12,7 +12,8 @@ import { formatAge, formatBytes, formatMoment } from '../lib/time'
 // The rendered body and the frontmatter chips are shared with the config
 // console, which opens the same markdown out of a `.claude` tree.
 import { FileMissing } from './FileView'
-import { FrontmatterChips, MarkdownBody } from './MarkdownBody'
+import type { NoteStart } from './LinkCard'
+import { FrontmatterChips, type LinkPlace, MarkdownBody } from './MarkdownBody'
 import { ArtifactIcon, LinkIcon, RestoreIcon, SaveIcon, WarnIcon, WrapIcon } from './icons'
 
 export type ContentMode = 'read' | 'edit'
@@ -54,6 +55,8 @@ export interface ContentDocumentPaneProps {
 
   /** The search term the file was opened from, highlighted in the reading view. */
   highlight: string | null
+  /** The heading a link opened a note at, scrolled to once for each object. */
+  goTo?: { heading: string } | null | undefined
 
   /**
    * The draft to start the editor on instead of the file - what this panel held
@@ -72,8 +75,12 @@ export interface ContentDocumentPaneProps {
   onRestore: (snapshot: ConfigSnapshotMeta) => void
   onDirtyChange: (dirty: boolean) => void
   onDraftChange: (draft: string) => void
-  /** A `[[wikilink]]` that resolved. */
-  onOpenPath: (path: string, heading: string | null) => void
+  /** A link to a file or a folder. */
+  onOpenPath: (path: string, place: LinkPlace) => void
+  /** Reads the start of a note a link leads to, for the card over it. */
+  onReadStart?: ((path: string) => Promise<NoteStart | null>) | undefined
+  /** A link to nothing was pressed: `why` says so. */
+  onBrokenLink?: ((why: string) => void) | undefined
   /**
    * A `[[wikilink]]` clicked *inside* a sandboxed artifact, which arrives as a
    * name rather than a path - the frame is deliberately told no paths, so the
@@ -108,6 +115,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
     error,
     external,
     highlight,
+    goTo = null,
     initialDraft = null,
     onHighlight = null,
     onSave,
@@ -116,6 +124,8 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
     onDirtyChange,
     onDraftChange,
     onOpenPath,
+    onReadStart,
+    onBrokenLink,
     onOpenWikilink,
     onOpenExternal
   } = props
@@ -263,7 +273,10 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
             // measure narrow enough that every second line wraps.
             compact={editing}
             highlight={editing ? null : highlight}
+            goTo={editing ? null : goTo}
             onOpenPath={onOpenPath}
+            onReadStart={onReadStart}
+            onBrokenLink={onBrokenLink}
             onOpenExternal={onOpenExternal}
           />
         )}
@@ -395,11 +408,11 @@ function Header({
       {broken > 0 && (
         <span
           data-broken-links={broken}
-          title="Links to notes that do not exist yet"
+          title="Links to files that are not there"
           className="flex shrink-0 items-center gap-1 text-meta text-warn"
         >
           <LinkIcon width={12} height={12} />
-          {broken} unwritten
+          {broken} broken {broken === 1 ? 'link' : 'links'}
         </span>
       )}
       {editing && (

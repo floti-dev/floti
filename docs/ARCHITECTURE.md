@@ -1952,14 +1952,23 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - A note's text does not wait for the folder it is in. `content:document` answers
   with the `[[links]]` and code colours the host has at hand, and the view asks
   `content:render` for the rest, which first walks the folder when it has to.
+- Where a note's links lead is the host's one answer, for the desktop and the
+  phone. A `[[link]]` is looked for among the files beside the note, by file name
+  and by the `name` in a note's frontmatter, then in the known folder the note is
+  in. An ordinary link is a path from the note's own folder on. The host names the
+  file in a data attribute it writes after sanitising (`data-wikilink-path`) and
+  in the render's `links`, and only one Floti opens: a credential is nothing
+  there, and a path on another computer (`//server`) is never looked at. A folder's
+  index has every note in it and at most 5,000 files of other kinds
+  (`content/tree.rs`).
 - One file is read wherever it is on the host's computer
   (`workspace/reading.rs`), but for one that holds an agent's or GitHub's
   credential or a key of Floti's. It is read as part of the deepest folder the
   host knows that it is in (`workspace/roots.rs`: a scanned project, a profile's folder, a hosted
   session's working directory): what its path is told from and git compares
   it with. One in none of them is read as part of the folder it stands in: it
-  shows its full path, has no git marks and no Edit, and that folder is not
-  walked, and is watched for the files in it and not below. A folder is listed
+  shows its full path, has no git marks and no Edit, and that folder is
+  watched for the files in it and not below. A folder is listed
   and searched only where the host knows it. Changed lines are the working tree against `HEAD`, said
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
