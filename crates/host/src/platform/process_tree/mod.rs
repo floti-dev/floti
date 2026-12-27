@@ -58,6 +58,7 @@ pub use windows::console_of;
 use floti_protocol::Knowable;
 
 use crate::Result;
+use crate::platform::process_table::FixedStart;
 
 /// Where a program started apart ([`ProcessTree::start_apart`]) runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,10 +144,11 @@ pub trait ProcessTree {
     /// guess.
     fn is_alive(&self, pid: u32) -> Knowable<bool>;
 
-    /// When `pid` started, in milliseconds since the epoch, or `None` once it
-    /// has ended or where the OS will not say. It tells a process from an
-    /// earlier one that had its id.
-    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+    /// When `pid` started ([`ProcessTable::fixed_start`]), which tells it from
+    /// an earlier process that had its id.
+    ///
+    /// [`ProcessTable::fixed_start`]: super::process_table::ProcessTable::fixed_start
+    fn fixed_start(&self, pid: u32) -> Option<FixedStart> {
         let _ = pid;
         None
     }
