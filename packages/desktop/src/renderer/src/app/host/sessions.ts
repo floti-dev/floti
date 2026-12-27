@@ -241,8 +241,23 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     sendSize(record.id)
   }
 
-  /** A session started here, which opens in a tab here. */
-  const adopt = (record: SessionRecord): SessionRecord => {
+  /** How many starts wait for the host's answer, and the exits heard meanwhile of sessions not known here. */
+  let starting = 0
+  const early = new Map<number, SessionRecord>()
+  /** Runs a start. An agent that exits at once can be told before the answer that names it, so its exit is held for `adopt`. */
+  const start = async <T>(run: () => Promise<T>): Promise<T> => {
+    starting += 1
+    try {
+      return await run()
+    } finally {
+      starting -= 1
+      if (starting === 0) early.clear()
+    }
+  }
+
+  /** A session started here, which opens in a panel here, as it ended if it already has. */
+  const adopt = (started: SessionRecord): SessionRecord => {
+    const record = early.get(started.id) ?? started
     records.set(record.id, record)
     shown.add(record.id)
     carry(record)
@@ -428,7 +443,10 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     // A session whose tab was closed has nobody to tell. A command a session started that
     // ended before the window was told of it is the one exit nobody was told of (the host
     // lists running sessions only), and it is kept like any other, to show how it ended.
-    if (!records.has(record.id) && (!isCommandChild(record) || closed.has(record.id))) return
+    if (!records.has(record.id) && (!isCommandChild(record) || closed.has(record.id))) {
+      if (starting > 0) early.set(record.id, record)
+      return
+    }
     records.set(record.id, record)
     events.tell('session:exit', record)
   }
@@ -531,41 +549,42 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
 
   const sessions: HostAdapter = {
     requests: {
-      'session:start': startPlain,
-      'session:launch': async (req) => {
-        const launched = launchedFromHost(
-          await (
+      'session:start': (req) => start(() => startPlain(req)),
+      'session:launch': (req) =>
+        start(async () => {
+          const launched = launchedFromHost(
+            await (
+              await act()
+            ).request('session:launch', launchRequestToHost(req))
+          )
+          return { ...launched, session: adopt(launched.session) }
+        }),
+      'profile:launch': (req) =>
+        start(async () => {
+          const launched = launchedProfileFromHost(
+            await (await act()).request('profile:launch', { profileId: req.profileId, cols: req.cols, rows: req.rows })
+          )
+          return { ...launched, session: adopt(launched.session) }
+        }),
+      'history:resume': (req) =>
+        start(async () => {
+          const resumed = await (
             await act()
-          ).request('session:launch', launchRequestToHost(req))
-        )
-        adopt(launched.session)
-        return launched
-      },
-      'profile:launch': async (req) => {
-        const launched = launchedProfileFromHost(
-          await (await act()).request('profile:launch', { profileId: req.profileId, cols: req.cols, rows: req.rows })
-        )
-        adopt(launched.session)
-        return launched
-      },
-      'history:resume': async (req) => {
-        const resumed = await (
-          await act()
-        ).request('history:resume', {
-          sessionId: req.sessionId,
-          ...(req.agent == null ? {} : { agent: req.agent }),
-          ...(req.session === undefined ? {} : { session: req.session }),
-          cols: req.cols,
-          rows: req.rows
-        })
-        const session = adopt(sessionFromHost(resumed.session))
-        return {
-          session,
-          history: historySessionFromHost(resumed.history),
-          ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {}),
-          ...(resumed.warnings === undefined ? {} : { warnings: resumed.warnings })
-        }
-      },
+          ).request('history:resume', {
+            sessionId: req.sessionId,
+            ...(req.agent == null ? {} : { agent: req.agent }),
+            ...(req.session === undefined ? {} : { session: req.session }),
+            cols: req.cols,
+            rows: req.rows
+          })
+          const session = adopt(sessionFromHost(resumed.session))
+          return {
+            session,
+            history: historySessionFromHost(resumed.history),
+            ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {}),
+            ...(resumed.warnings === undefined ? {} : { warnings: resumed.warnings })
+          }
+        }),
       'session:restorable': async () => {
         // A host that cannot be reached could not say what it holds: that is
         // could not read, never nothing to offer, so an offer already shown stays.
@@ -573,19 +592,19 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         if (offer === null) return null
         return offerFromHost(offer, await own.invoke('windowSessions:lostLayout'))
       },
-      'session:restore': async (req) => {
-        const result = await (await act()).request('session:restore', { sessions: req.sessions })
-        const restored = result.restored.map(({ from, launched }) => {
-          const mapped = launchedFromHost(launched)
-          adopt(mapped.session)
-          return { from, launched: mapped }
-        })
-        const running = (result.running ?? []).map(({ from, session }) => ({
-          from,
-          session: adopt(sessionFromHost(session))
-        }))
-        return { restored, failed: result.failed, ...(running.length === 0 ? {} : { running }) }
-      },
+      'session:restore': (req) =>
+        start(async () => {
+          const result = await (await act()).request('session:restore', { sessions: req.sessions })
+          const restored = result.restored.map(({ from, launched }) => {
+            const mapped = launchedFromHost(launched)
+            return { from, launched: { ...mapped, session: adopt(mapped.session) } }
+          })
+          const running = (result.running ?? []).map(({ from, session }) => ({
+            from,
+            session: adopt(sessionFromHost(session))
+          }))
+          return { restored, failed: result.failed, ...(running.length === 0 ? {} : { running }) }
+        }),
       'session:close': async (req) => {
         const entry = records.get(req.id)
         if (entry === undefined) return { closed: true }

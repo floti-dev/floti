@@ -707,6 +707,18 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.streamsFor('session:data', 7)).toHaveLength(1)
   })
 
+  it('shows a session as it ended when it exited before the answer that started it', async () => {
+    const { adapters, connection } = world()
+    connection.answer('session:restore', () => {
+      connection.push('session:exit', row({ id: 9, status: 'exited', exitCode: 1 }))
+      return { restored: [{ from: 4, launched: { session: row({ id: 9 }), overlays: [], composedInstructions: false, notTaken: [], warnings: [] } }], failed: [] }
+    })
+    const { restored } = await ask(adapters, 'session:restore', { sessions: [{ id: 4, cols: 80, rows: 24 }] })
+    expect(restored[0]?.launched.session).toMatchObject({ id: 9, status: 'exited', exitCode: 1 })
+    expect(connection.streamsFor('session:data', 9)).toEqual([])
+    await expect(ask(adapters, 'session:list')).resolves.toEqual([expect.objectContaining({ id: 9, status: 'exited' })])
+  })
+
   it('hands on a restore’s sessions already running, and an offered row’s unreadable title and profile', async () => {
     const { adapters, connection } = world()
     connection
