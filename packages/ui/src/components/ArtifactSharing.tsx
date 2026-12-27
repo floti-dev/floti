@@ -37,6 +37,7 @@ export function ArtifactSharing(props: ArtifactSharingProps): JSX.Element {
         kind="quiet"
         size="sm"
         icon={<ShareIcon width={14} height={14} />}
+        aria-label="Share"
         aria-haspopup="dialog"
         aria-expanded={at !== null}
         className={cn(at !== null && 'bg-chosen text-fg hover:bg-chosen-hover')}
@@ -45,7 +46,8 @@ export function ArtifactSharing(props: ArtifactSharingProps): JSX.Element {
           setAt((open) => (open === null ? below : null))
         }}
       >
-        Share
+        {/* Its icon alone in a narrow header, which is what holds it. */}
+        <span className="hidden @[420px]:inline">Share</span>
       </Button>
       {at !== null && <Links {...props} at={at} anchorRef={anchorRef} onDismiss={() => setAt(null)} />}
     </>

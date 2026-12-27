@@ -130,7 +130,7 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
         )}
         <span className="min-w-0 flex-1" />
         {isPublic && (
-          <span data-artifact-public className="mr-1 shrink-0 text-secondary text-warn">
+          <span data-artifact-public className="mr-1 hidden shrink-0 text-secondary text-warn @[380px]:inline">
             Public
           </span>
         )}
