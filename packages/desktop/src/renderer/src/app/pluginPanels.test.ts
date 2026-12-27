@@ -16,7 +16,7 @@ it('opens a page in the strip a plugin has here, in place of the last one opened
 })
 
 it('closes the panel with the last page of its strip', () => {
-  const closed = changePages(window, 'notes', (layout) => closePluginPage(layout, 'notes', pluginPageId('notes', page('home'))))
+  const closed = changePages(window, 'notes', (strip) => closePluginPage(strip, pluginPageId('notes', page('home'))))
   expect(pagesPanel(closed, 'notes')).toBeUndefined()
   expect(changePages(window, 'other', () => { throw new Error('it has no strip') })).toBe(window)
 })

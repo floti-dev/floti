@@ -9,8 +9,8 @@ import { isSplit, type PaneAxis, type PaneEdge, type PaneNode } from '@floti/cor
  */
 
 /**
- * The smallest a pane is dragged or split to: a strip, a crumb and a few rows
- * of terminal, and a strip wide enough for a panel and the pane's own buttons.
+ * The smallest a pane is dragged or split to: a header with its name and
+ * buttons, and a few rows of terminal.
  * A window made smaller than its panes need shrinks them anyway; this bounds
  * what a gesture may do, not what a monitor may.
  */
@@ -83,7 +83,7 @@ export function gridGeometry(root: PaneNode, width: number, height: number, gap:
   }
   const place = (node: PaneNode, x0: number, y0: number, x1: number, y1: number, path: number[]): void => {
     if (!isSplit(node)) {
-      panes.set(node.group, box(x0, y0, x1, y1))
+      panes.set(node.place, box(x0, y0, x1, y1))
       return
     }
     const row = node.axis === 'row'
@@ -152,20 +152,20 @@ export function withShares(node: PaneNode, path: readonly number[], sizes: reado
 }
 
 /**
- * What a key that sizes panel group `group` toward `edge` does to the shares:
+ * What a key that sizes the panel in `place` toward `edge` does to the shares:
  * the divider on its right or bottom moves that way by `by` pixels, or the one
  * before it where it is the last of its row or column. Null where no divider
  * could move so, in a box `width` by `height`.
  */
 export function nudged(
   root: PaneNode,
-  group: number,
+  place: number,
   edge: PaneEdge,
   by: number,
   { width, height, gap }: { width: number; height: number; gap: number }
 ): { path: readonly number[]; sizes: readonly number[] } | null {
   const axis: PaneAxis = edge === 'left' || edge === 'right' ? 'row' : 'column'
-  const holds = (node: PaneNode): boolean => (isSplit(node) ? node.children.some(holds) : node.group === group)
+  const holds = (node: PaneNode): boolean => (isSplit(node) ? node.children.some(holds) : node.place === place)
   let found: { split: Extract<PaneNode, { axis: PaneAxis }>; path: readonly number[]; at: number } | null = null
   let node = root
   let path: readonly number[] = []

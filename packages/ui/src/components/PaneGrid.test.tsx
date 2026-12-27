@@ -5,7 +5,7 @@ import type { PaneNode } from '@floti/core/types'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { PaneGrid } from './PaneGrid'
 
-const ROW: PaneNode = { axis: 'row', children: [{ group: 1 }, { group: 2 }], sizes: [0.5, 0.5] }
+const ROW: PaneNode = { axis: 'row', children: [{ place: 1 }, { place: 2 }], sizes: [0.5, 0.5] }
 
 /** The box every pane is placed in: jsdom lays nothing out, so its size is given. */
 let width = 1006
@@ -39,7 +39,7 @@ function panesFor(root: PaneNode): Map<number, JSX.Element> {
   const ids: number[] = []
   const walk = (node: PaneNode): void => {
     if ('axis' in node) node.children.forEach(walk)
-    else ids.push(node.group)
+    else ids.push(node.place)
   }
   walk(root)
   return new Map(ids.map((id) => [id, <section key={id} aria-label={`pane ${String(id)}`} />]))
@@ -87,7 +87,7 @@ describe('PaneGrid', () => {
   })
 
   it('stands a column’s divider on its side', () => {
-    renderGrid({ axis: 'column', children: [{ group: 1 }, { group: 2 }], sizes: [0.5, 0.5] })
+    renderGrid({ axis: 'column', children: [{ place: 1 }, { place: 2 }], sizes: [0.5, 0.5] })
     expect(screen.getByRole('separator').getAttribute('aria-orientation')).toBe('horizontal')
   })
 
@@ -98,7 +98,7 @@ describe('PaneGrid', () => {
 
     rerenderWith({
       axis: 'row',
-      children: [{ group: 1 }, { axis: 'column', children: [{ group: 2 }, { group: 3 }], sizes: [0.5, 0.5] }],
+      children: [{ place: 1 }, { axis: 'column', children: [{ place: 2 }, { place: 3 }], sizes: [0.5, 0.5] }],
       sizes: [0.5, 0.5]
     })
 
@@ -137,7 +137,7 @@ describe('PaneGrid', () => {
     // A pane split elsewhere: the divider being held is still the root's.
     rerenderWith({
       axis: 'row',
-      children: [{ group: 1 }, { axis: 'column', children: [{ group: 2 }, { group: 3 }], sizes: [0.5, 0.5] }],
+      children: [{ place: 1 }, { axis: 'column', children: [{ place: 2 }, { place: 3 }], sizes: [0.5, 0.5] }],
       sizes: [0.5, 0.5]
     })
     fireEvent.pointerMove(window, { buttons: 1, clientX: 703 })
@@ -152,7 +152,7 @@ describe('PaneGrid', () => {
     const { rerenderWith, onResize, onResizing } = renderGrid(ROW)
     fireEvent.pointerDown(screen.getByRole('separator'), { button: 0, pointerId: 1, clientX: 503 })
     fireEvent.pointerMove(window, { buttons: 1, clientX: 603 })
-    rerenderWith({ group: 1 })
+    rerenderWith({ place: 1 })
     expect(onResizing).toHaveBeenLastCalledWith(false)
     expect(document.body.style.cursor).toBe('')
     fireEvent.pointerUp(window)
@@ -215,7 +215,7 @@ describe('PaneGrid', () => {
   })
 
   it('shares a split evenly on a double-click', () => {
-    const { onResize } = renderGrid({ axis: 'row', children: [{ group: 1 }, { group: 2 }, { group: 3 }], sizes: [0.2, 0.3, 0.5] })
+    const { onResize } = renderGrid({ axis: 'row', children: [{ place: 1 }, { place: 2 }, { place: 3 }], sizes: [0.2, 0.3, 0.5] })
     fireEvent.doubleClick(screen.getAllByRole('separator')[1]!)
     expect(onResize).toHaveBeenCalledWith([], [1 / 3, 1 / 3, 1 / 3])
   })

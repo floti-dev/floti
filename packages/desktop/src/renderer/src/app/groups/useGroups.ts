@@ -142,7 +142,7 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: 
       if (synced.arrangement !== arrangement) {
         // One that was changed meanwhile is brought together when it is drawn.
         commitAt(key, (now): Arrangement =>
-          now.tiled.groups === arrangement.tiled.groups && now.marks === arrangement.marks ? syncGroup(now, here, before, facts).arrangement : now
+          now.tiled.places === arrangement.tiled.places && now.marks === arrangement.marks ? syncGroup(now, here, before, facts).arrangement : now
         )
       }
       for (const each of synced.asks) {

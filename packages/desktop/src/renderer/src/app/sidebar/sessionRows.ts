@@ -5,7 +5,7 @@ import {
   OPEN_BEFORE_OWNER,
   paneId,
   panelsOf,
-  paneRects,
+  placeRects,
   sessionLabel,
   sessionRef,
   agentState,
@@ -213,7 +213,7 @@ export interface HostGroups {
 }
 
 /** Where the panels of an arrangement stand, as its group's icon draws them. */
-const layoutOf = ({ tiled }: Arrangement): PaneRect[] => [...paneRects(tiled).values()]
+const layoutOf = ({ tiled }: Arrangement): PaneRect[] => [...placeRects(tiled.root).values()]
 
 /** The sidebar's groups, in the person's order, what was open before there were panels after them: those with a session that needs the user first. */
 export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly SidebarSession[], shown: { host: string; group: string } | null): SidebarGroup[] {

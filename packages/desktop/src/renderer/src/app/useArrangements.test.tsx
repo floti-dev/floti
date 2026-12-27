@@ -3,19 +3,16 @@ import { act, cleanup, render, renderHook, waitFor } from '@testing-library/reac
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   arrangementOf,
-  EMPTY_LAYOUT,
   focusedPanel,
   floatPanel,
   focusPanel,
   openPanel,
   marksOf,
-  openTab,
   paneId,
   panelsOf,
   placePanel,
   sessionRef,
   standingPanels,
-  toSaved,
   toSavedArrangement,
   type Arrangement,
   type PanelRef
@@ -249,7 +246,7 @@ describe('the window’s arrangements', () => {
 
   it('bring over the tabs of an earlier build before the first is shown', async () => {
     bridge.answer('ownArrangements:bringOver', () => true)
-    const saved = toSaved(openTab(EMPTY_LAYOUT, session(1)))
+    const saved = { root: { panes: [sessionRef(1)], activeId: 'session:1' }, focused: 0 }
     bridge.answer('ownArrangements:read', () => ({ kept: [], tabsBroughtOver: false }))
     const { result } = renderHook(() =>
       useArrangements({

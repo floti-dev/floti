@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { arrangementOf, closePanel, EMPTY_LAYOUT, fromSavedArrangement, openPanel, openTab, paneId, panelsOf, sessionRef, toSaved, toSavedArrangement } from '@floti/core/types'
+import { arrangementOf, closePanel, fromSavedArrangement, openPanel, paneId, panelsOf, sessionRef, toSavedArrangement } from '@floti/core/types'
 import { NO_ARRANGEMENTS, openHere, showSession, type Arrangements } from './arrangements'
 import { bridge } from './bridge.testkit'
 import { createKeptArrangements, ownerName } from './keptArrangements'
@@ -103,7 +103,7 @@ describe('the arrangements kept on this device', () => {
 
 describe('the tabs of an earlier build', () => {
   const tabs = {
-    saved: toSaved(openTab(openTab(EMPTY_LAYOUT, sessionRef(1)), { kind: 'settings' })),
+    saved: { root: { panes: [sessionRef(1), { kind: 'settings' as const }], activeId: 'settings' }, focused: 0 },
     ownerOf: () => 'c1'
   }
 

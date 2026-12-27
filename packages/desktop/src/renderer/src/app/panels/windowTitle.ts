@@ -1,4 +1,4 @@
-import { paneId, paneRects, type Arrangement } from '@floti/core/types'
+import { paneId, placeRects, type Arrangement } from '@floti/core/types'
 import type { MappedPanel } from '@floti/ui'
 
 /** What the title bar names, from what holds it to what is on show. */
@@ -19,9 +19,6 @@ export function titleParts({ group, session, zoomed }: OnShow): string[] {
 
 /** Where each panel of an arrangement stands, for the small map of it. */
 export function layoutMap({ tiled, zoomed }: Arrangement): MappedPanel[] {
-  const rects = paneRects(tiled)
-  return tiled.groups.flatMap(({ id, tabs: [ref] }) => {
-    const at = rects.get(id)
-    return ref === undefined || at === undefined ? [] : [{ at, zoomed: paneId(ref) === zoomed }]
-  })
+  const rects = placeRects(tiled.root)
+  return tiled.places.map(({ id, ref }) => ({ at: rects.get(id)!, zoomed: paneId(ref) === zoomed }))
 }

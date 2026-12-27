@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, focusedPanel, focusPanel, openPanel, paneId, paneRects, panelsOf, sessionRef, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOf, focusedPanel, focusPanel, openPanel, paneId, placeRects, panelsOf, sessionRef, type Arrangement, type PanelRef } from '@floti/core/types'
 import type { PanelCommand } from '../../../../shared/panelKeys'
 import { bridge } from '../bridge.testkit'
 import { usePanelKeys } from './usePanelKeys'
@@ -41,7 +41,7 @@ it('goes to the panel on a side, and gives it the keyboard', () => {
 it('moves, sizes and zooms the panel in focus', () => {
   const { press, now } = show(two)
   press({ do: 'size', edge: 'right' })
-  expect([...paneRects(now().tiled).values()].map(({ width }) => Math.round(width * 100))).toEqual([54, 46])
+  expect([...placeRects(now().tiled.root).values()].map(({ width }) => Math.round(width * 100))).toEqual([54, 46])
   press({ do: 'zoom' })
   expect(now().zoomed).toBe(SESSION)
   press({ do: 'zoom' })

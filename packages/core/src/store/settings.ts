@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { eq, inArray, sql } from 'drizzle-orm'
-import { RETIRED_TAB_KINDS, upgradeSavedLayout } from '../layout/panes'
+import { RETIRED_PANE_KINDS, upgradeSavedLayout } from '../layout/panes'
 import {
   isPluginRailId,
   PLUGIN_PAGES_MAX,
@@ -184,7 +184,7 @@ const HOSTED_TAB_KINDS: ReadonlySet<string> = new Set([
 /**
  * Why a tab's `host` is not a host another than this PC, or null when it is
  * one or absent. This PC's tabs carry no host, so its key is refused here: a
- * layout naming it was written by a bug, not by `toSaved`.
+ * layout naming it was written by a bug, not by `toSavedTiled`.
  */
 function tabHostProblem(host: unknown): string | null {
   if (host === undefined) return null
@@ -244,9 +244,9 @@ function paneProblem(pane: unknown): string | null {
   }
   if (kind === 'settings') return null
   // A kind an older build wrote and this one opens nothing for. Accepted so the
-  // rest of the layout it sits in still loads; `fromSaved` drops the tab.
+  // rest of the layout it sits in still loads; `reopenedPanes` drops it.
   if (kind === 'content') return storedContentProblem(pane as Record<string, unknown>)
-  if (typeof kind === 'string' && RETIRED_TAB_KINDS.has(kind)) return null
+  if (typeof kind === 'string' && RETIRED_PANE_KINDS.has(kind)) return null
   if (kind === 'agent') {
     const { name } = pane as Record<string, unknown>
     if (typeof name !== 'string' || !/^[a-z0-9-]+$/.test(name)) {
@@ -503,7 +503,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
     if (!Number.isInteger(focused) || (focused as number) < 0 || (focused as number) >= count.groups) {
       return `expected the place of a group, got ${describe(focused)}`
     }
-    // Every group holds a tab except the window's one empty group: `toSaved`
+    // Every group holds a panel except the one of an empty layout: `toSavedTiled`
     // writes no other. So the tab bound is also the bound on the tree's size.
     if (count.groups > Math.max(1, count.panes)) {
       return `expected every group to hold a tab, got ${String(count.groups)} groups for ${String(count.panes)} tabs`

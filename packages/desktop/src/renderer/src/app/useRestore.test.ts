@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RestoreOffer, SessionRecord } from '@floti/core'
 import type { LaunchedSession, RestoreSessionsResult } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
-import { EMPTY_LAYOUT, openTab, reconcile, type PaneLayout, type PaneRef } from '@floti/core/types'
 import { restoredPairs, restoredToShow, restoreReport, restoreTabKept, useOpenOnFailedRead, useRestore } from './useRestore'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
@@ -267,29 +266,18 @@ describe('useOpenOnFailedRead', () => {
   })
 })
 
-describe('the Restore tab in the layout', () => {
-  /** A saved layout with the Restore tab in it, reconciled as the window does with the tab's keep rule. */
-  const reconciled = (state: Parameters<typeof restoreTabKept>[0]): PaneLayout =>
-    reconcile(
-      openTab(EMPTY_LAYOUT, { kind: 'restore' }),
-      (ref: PaneRef) => ref.kind !== 'restore' || restoreTabKept(state),
-      []
-    )
-  const hasRestore = (layout: PaneLayout): boolean =>
-    layout.groups.some((group) => group.tabs.some((tab) => tab.kind === 'restore'))
+describe('whether the Restore page stays', () => {
+  const WAITING = { offer: null, unread: null, answered: true, hostWaiting: false }
 
-  it('keeps a saved Restore tab while this PC’s host cannot be used, so the next save does not drop it', () => {
-    expect(hasRestore(reconciled({ offer: null, unread: null, answered: true, hostWaiting: true }))).toBe(true)
+  it('does while this PC’s host cannot be used, or the first read still waits for it', () => {
+    expect(restoreTabKept({ ...WAITING, hostWaiting: true })).toBe(true)
+    expect(restoreTabKept({ ...WAITING, answered: false })).toBe(true)
   })
 
-  it('keeps it while the first read still waits for the host, before anything says the host cannot be used', () => {
-    expect(hasRestore(reconciled({ offer: null, unread: null, answered: false, hostWaiting: false }))).toBe(true)
-  })
-
-  it('drops it once a read answered with nothing left to show, and keeps it for an offer or a failed read', () => {
-    expect(hasRestore(reconciled({ offer: null, unread: null, answered: true, hostWaiting: false }))).toBe(false)
-    expect(hasRestore(reconciled({ offer: OFFER, unread: null, answered: true, hostWaiting: false }))).toBe(true)
-    expect(hasRestore(reconciled({ offer: null, unread: 'Unreadable.', answered: true, hostWaiting: false }))).toBe(true)
+  it('goes once a read answered with nothing left to show, and stays for an offer or a failed read', () => {
+    expect(restoreTabKept(WAITING)).toBe(false)
+    expect(restoreTabKept({ ...WAITING, offer: OFFER })).toBe(true)
+    expect(restoreTabKept({ ...WAITING, unread: 'Unreadable.' })).toBe(true)
   })
 })
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { paneId, paneRects, sessionRef, type PaneRect, type SessionRef } from '../panes'
+import { paneId, sessionRef, type SessionRef } from '../panes'
+import { placeRects } from '../tree'
 import {
   arrangementOf,
   closePanel,
@@ -15,6 +16,7 @@ import {
   openPanel,
   panelsOf,
   panelToward,
+  placeOf,
   placePanel,
   refreshPanels,
   renameOwner,
@@ -51,9 +53,9 @@ const focus = (arrangement: Arrangement): string | null => {
 }
 /** Where a tiled panel stands, in hundredths: x, y, width, height. */
 const at = (arrangement: Arrangement, ref: PanelRef): number[] | null => {
-  const group = arrangement.tiled.groups.find((each) => each.activeId === paneId(ref))
-  if (group === undefined) return null
-  const { x, y, width, height } = paneRects(arrangement.tiled).get(group.id) as PaneRect
+  const place = placeOf(arrangement.tiled, paneId(ref))
+  if (place === undefined) return null
+  const { x, y, width, height } = placeRects(arrangement.tiled.root).get(place.id)!
   return [x, y, width, height].map((part) => Math.round(part * 100))
 }
 
@@ -326,7 +328,7 @@ describe('as things change', () => {
   it('numbers every panel anew', () => {
     const open = openPanel(arrangementOf(CHAT), CHILD, quiet())
     const next = renumbered(open, 20)
-    expect(next.tiled.groups.map((group) => group.id)).toEqual([20, 21])
+    expect(next.tiled.places.map((place) => place.id)).toEqual([20, 21])
     expect(next.tiled.nextId).toBe(22)
     expect(at(next, CHILD)).toEqual(at(open, CHILD))
   })

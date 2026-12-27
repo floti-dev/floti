@@ -9,7 +9,7 @@ import {
   zoomPanel,
   type SavedArrangement
 } from '../layout/arrangement'
-import { paneId, sessionRef, type PaneRef } from '../layout/panes'
+import { paneId, sessionRef, type PaneRef, type SavedPane } from '../layout/panes'
 import {
   bringTabsOver,
   pruneArrangements,
@@ -64,6 +64,43 @@ describe('arrangements kept', () => {
     expect(fromSavedArrangement(read).floating.map(({ ref }) => ref)).toEqual([CHAT])
     // What it refuses a row without.
     expect(read).toMatchObject({ format: 1, floatFocused: null, floating: [{ at: { x: 0.2, y: 0.15, width: 0.6, height: 0.7 }, home: null }] })
+  })
+
+  it('open the same from a row of a build that floated panels inside its window: those go back beside what they stood by', () => {
+    // As 3.6.0-preview.12 writes it: a session and a terminal, a file and an artifact over them, and a session set aside.
+    put(
+      'a',
+      String.raw`{"format":1,"tiled":{"root":{"axis":"row","children":[{"panes":[{"kind":"session","id":1}],"activeId":"session:1"},{"panes":[{"kind":"terminal","id":5,"path":"C:\\my work","pterm":9,"startedAtMs":100}],"activeId":"terminal:5"}],"sizes":[0.6,0.4]},"focused":0},"floating":[{"pane":{"kind":"file","root":"C:\\my work","path":"C:\\my work\\a.ts"},"at":{"x":0.2,"y":0.15,"width":0.6,"height":0.7},"home":{"beside":"session:1","edge":"right"}},{"pane":{"kind":"content","shows":"artifact","artifact":"ab12"},"at":{"x":0.1,"y":0.1,"width":0.4,"height":0.5},"home":{"beside":"session:1","edge":"right"}}],"floatFocused":"artifact:ab12","aside":[{"kind":"session","id":2}],"zoomed":null,"marks":{"file:C:\\my work\\a.ts":{"maker":{"kind":"session","id":1},"placed":true},"artifact:ab12":{"maker":{"kind":"session","id":2},"placed":true},"terminal:5":{"maker":{"kind":"session","id":1}},"session:2":{"maker":{"kind":"session","id":1}}}}`
+    )
+    const saved = readArrangement(store, 'local', 'a')!
+    const back = fromSavedArrangement(saved)
+    const place = (pane: SavedPane, activeId: string) => ({ panes: [pane], activeId })
+    expect(toSavedArrangement(back)).toEqual({
+      ...saved,
+      tiled: {
+        root: {
+          axis: 'row',
+          children: [
+            place(CHAT, 'session:1'),
+            place({ kind: 'content', shows: 'artifact', artifact: 'ab12' }, 'artifact:ab12'),
+            place(FILE, paneId(FILE)),
+            place({ kind: 'terminal', id: 5, path: 'C:\\my work', pterm: 9, startedAtMs: 100 }, 'terminal:5')
+          ],
+          sizes: [0.15, 0.15, 0.3, 0.4]
+        },
+        focused: 1
+      },
+      floating: [],
+      floatFocused: null
+    })
+    expect(back.aside).toEqual([sessionRef(2)])
+  })
+
+  it('open the same from a row of an earlier build with everything in its place, and are written as it was', () => {
+    // As 3.6.0-preview.12 writes it.
+    const row = String.raw`{"format":1,"tiled":{"root":{"axis":"row","children":[{"panes":[{"kind":"session","id":1}],"activeId":"session:1"},{"axis":"column","children":[{"panes":[{"kind":"file","root":"C:\\my work","path":"C:\\my work\\a.ts"}],"activeId":"file:C:\\my work\\a.ts"},{"panes":[{"kind":"content","files":"/srv/app","on":"h-build"}],"activeId":"host:h-build/files:/srv/app"}],"sizes":[0.25,0.75]}],"sizes":[0.7,0.3]},"focused":2},"floating":[],"floatFocused":null,"zoomed":"session:1","marks":{"file:C:\\my work\\a.ts":{"maker":{"kind":"session","id":1},"spot":true}}}`
+    put('a', row)
+    expect(JSON.stringify(toSavedArrangement(fromSavedArrangement(readArrangement(store, 'local', 'a')!)))).toBe(row)
   })
 
   it('leave out the Browser and what named it', () => {

@@ -16,7 +16,7 @@ import type { SessionPrompt } from '../../../crates/floti-protocol/generated/flo
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
 import { DEFAULT_THEME_ID, type MessageColor, type ThemePreference } from './theme/themes'
-// A plugin's tab is a `WorkspaceTab`, and its rail id may be in `railHidden`.
+// A plugin's panel is a `LastingRef`, and its rail id may be in `railHidden`.
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
 import { LOCAL_HOST_KEY, type RemoteHost } from './hosts'
@@ -85,6 +85,7 @@ export * from './theme/themes'
  * modules beside it, which import nothing at all.
  */
 export * from './layout/panes'
+export * from './layout/tree'
 export * from './layout/pluginPages'
 export * from './layout/family'
 export * from './layout/closeParent'
@@ -1629,24 +1630,18 @@ export interface DetectedShell {
 }
 
 /**
- * One pane on the workspace tab strip, in the form it is written down in.
+ * A panel or a page that reopens on its own at the next start, in the form it
+ * is written down in.
  *
- * A record and not the strip's `project:C:\...` id string, deliberately: a
- * Windows path can contain a `#` and a `:`, so a tab id is an identity to
- * compare and never a thing to take apart again. Restoring the strip needs the
- * path and the number back, so what is persisted is the fields rather than the
- * id built from them.
+ * A record and not its `project:C:\...` id (`paneId`), deliberately: a Windows
+ * path can contain a `#` and a `:`, so an id is an identity to compare and
+ * never a thing to take apart again.
  *
- * The renderer's `PaneRef` is this type - one definition, because the shape a
- * pane has and the shape it is stored in must not be free to drift apart.
- *
- * `host` names the host a project, file or plugin tab belongs to, by its id in
- * the `hosts` setting, and is absent for this PC's own (`LOCAL_HOST_KEY`). So a
- * layout written before there were other hosts reads as this PC's, and this
- * PC's tabs keep the ids they always had (`paneId`). The layout is this
- * device's own and never reaches a host.
+ * `host` names the host a project, file or plugin panel belongs to, by its id
+ * in the `hosts` setting, and is absent for this PC's own (`LOCAL_HOST_KEY`).
+ * The layout is this device's own and never reaches a host.
  */
-export type WorkspaceTab =
+export type LastingRef =
   | { kind: 'project'; path: string; host?: string }
   | { kind: 'settings' }
   /**
@@ -1658,14 +1653,14 @@ export type WorkspaceTab =
   /**
    * One of the `tabs` a plugin's manifest declares, with what it was opened
    * with. Kept across a restart; a plugin that is gone or disabled by then
-   * takes its tabs with it. `title` is the one the page or the opener gave it,
+   * takes its panels with it. `title` is the one the page or the opener gave it,
    * or null for the manifest's.
    */
   | { kind: 'plugin'; plugin: string; tab: string; params: PluginParams; title: string | null; host?: string }
   /**
-   * The one tab of a plugin that declares `pageStrip`: its tabs, opened as
-   * pages in a strip of their own, in order, and the one in front by its
-   * `pluginPageId`. Kept across a restart as a plugin tab is.
+   * The one panel of a plugin that declares `pageStrip`: its tabs, opened as
+   * pages of it, in order, and the one in front by its `pluginPageId`. Kept
+   * across a restart as a plugin's other panels are.
    */
   | { kind: 'plugin-pages'; plugin: string; pages: PluginPage[]; active: string | null; host?: string }
   /**
@@ -1675,7 +1670,7 @@ export type WorkspaceTab =
    */
   | { kind: 'agent'; name: string; host?: string }
 
-/** How many tabs are worth writing down. Past this the list is a bug, not a
+/** How many panels are worth writing down. Past this the list is a bug, not a
  * workspace, and a settings row nobody can shrink is worse than a truncation. */
 export const WORKSPACE_TABS_MAX = 100
 
