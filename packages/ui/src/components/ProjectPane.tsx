@@ -220,9 +220,6 @@ export function ProjectPane({
               Save as template
             </Button>
           )}
-          <span className="ml-1 text-meta text-fg-subtle">
-            {`Runs ${backends[0]?.name ?? 'the default program'} in this folder.`}
-          </span>
           {/* Pushed to the far end, and quiet: they open a panel of this
               folder, the ones on the left start or make something. */}
           <span className="ml-auto flex shrink-0 items-center gap-1">
@@ -250,6 +247,7 @@ export function ProjectPane({
             )}
           </span>
         </div>
+        <p className="mt-2 text-meta text-fg-subtle">{`Runs ${backends[0]?.name ?? 'the default program'} in this folder.`}</p>
 
         <AlreadyRunning sessions={liveHere ?? []} />
 
