@@ -1,5 +1,5 @@
 import { Pressable, View } from 'react-native'
-import { ACCENT_SWATCHES } from '../../../core/src/theme/themes'
+import { ACCENT_SWATCHES, GREY_MESSAGES } from '../../../core/src/theme/themes'
 import { Icon } from '../components/Icon'
 import { Section } from '../components/Island'
 import { Sheet } from '../components/Sheet'
@@ -8,11 +8,11 @@ import { useStore } from '../hosts'
 import { appearance, chooseAppearance } from '../native/appearance'
 import { control, makeStyles, MATCHING, radius, space, type Theme, themeBy, THEMES, TOUCH, useTheme } from '../theme'
 
-/** The theme and the accent the app is drawn in. A choice shows at once, so the sheet stays. */
+/** The theme and the accent the app is drawn in, and what the user's messages stand on. A choice shows at once, so the sheet stays. */
 export function AppearanceSheet() {
   const styles = useStyles()
   const { id, name } = useTheme()
-  const { theme: chosen, accent } = useStore(appearance)
+  const { theme: chosen, accent, message } = useStore(appearance)
   return (
     <Sheet title="Appearance">
       <View accessibilityRole="radiogroup" style={styles.themes}>
@@ -41,6 +41,19 @@ export function AppearanceSheet() {
               color={themeBy(id, hex).colors.accent}
               chosen={hex === accent}
               onPress={() => chooseAppearance({ accent: hex })}
+            />
+          ))}
+        </View>
+      </Section>
+      <Section title="Your messages">
+        <View accessibilityRole="radiogroup" style={styles.accents}>
+          {[{ name: `${name}’s own`, hex: null }, { name: 'Grey', hex: GREY_MESSAGES }, ...ACCENT_SWATCHES].map(({ name: label, hex }) => (
+            <Swatch
+              key={label}
+              label={label}
+              color={themeBy(id, accent, hex).colors.message}
+              chosen={hex === message}
+              onPress={() => chooseAppearance({ message: hex })}
             />
           ))}
         </View>

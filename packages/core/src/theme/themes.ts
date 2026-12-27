@@ -1,10 +1,10 @@
-import { contrastRatio, formatColor, mix, parseColor, withAlpha, type Rgba } from './color'
+import { contrastRatio, formatColor, mix, oklab, parseColor, withAlpha, type Rgba } from './color'
 
 /**
  * Themes: what one is, the four Floti ships, and how a file becomes one.
  *
- * A theme is the twenty-seven colours the chrome is painted with and nothing
- * else: nineteen roles - grounds, edges, text, accent, status - and the eight
+ * A theme is the twenty-eight colours the chrome is painted with and nothing
+ * else: twenty roles - grounds, edges, text, accent, status - and the eight
  * hues of the categorical palette.
  * Two things are deliberately **not** in it:
  *
@@ -43,6 +43,7 @@ export const THEME_TOKENS = [
   'accent-soft',
   'accent-soft-hover',
   'accent-text',
+  'message',
   'success',
   'warn',
   'danger',
@@ -58,6 +59,10 @@ export const THEME_TOKENS = [
 
 export type ThemeToken = (typeof THEME_TOKENS)[number]
 export type ThemeTokens = Record<ThemeToken, string>
+
+/** The colours a plugin's page is given: every one but the ground of a chat's own messages. */
+export type PageToken = Exclude<ThemeToken, 'message'>
+export const PAGE_TOKENS: readonly PageToken[] = THEME_TOKENS.filter((token) => token !== 'message')
 export type ThemeKind = 'dark' | 'light'
 export const THEME_KINDS: readonly ThemeKind[] = ['dark', 'light']
 
@@ -255,6 +260,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     'accent-soft': 'rgb(145 132 217 / 0.14)',
     'accent-soft-hover': 'rgb(145 132 217 / 0.26)',
     'accent-text': '#d2cefd',
+    message: '#322f4e',
     success: '#8fbf7f',
     warn: '#d9b36c',
     danger: '#d97c76',
@@ -284,6 +290,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     'accent-soft': 'rgb(108 166 245 / 0.15)',
     'accent-soft-hover': 'rgb(108 166 245 / 0.27)',
     'accent-text': '#bbd7ff',
+    message: '#374860',
     success: '#85c28b',
     warn: '#e3b262',
     danger: '#e57a7c',
@@ -313,6 +320,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     'accent-soft': 'rgb(235 235 235 / 0.13)',
     'accent-soft-hover': 'rgb(235 235 235 / 0.22)',
     'accent-text': '#ffffff',
+    message: '#263445',
     success: '#74cf97',
     warn: '#f3b64e',
     danger: '#f77f6f',
@@ -342,6 +350,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     'accent-soft': 'rgb(111 97 196 / 0.1)',
     'accent-soft-hover': 'rgb(111 97 196 / 0.2)',
     'accent-text': '#5a4da8',
+    message: '#c8c6e4',
     success: '#2f7a43',
     warn: '#9a6b12',
     danger: '#c03b38',
@@ -499,11 +508,13 @@ export function parseThemeFile(fileName: string, text: string): ParsedTheme {
   }
 
   const tokens: ThemeTokens = { ...base.tokens }
+  let namesMessage = false
   const colors = doc['colors']
   if (colors !== undefined) {
     if (colors === null || typeof colors !== 'object' || Array.isArray(colors)) {
       problems.push('"colors" must be an object of token names to colours; every colour was inherited')
     } else {
+      namesMessage = 'message' in colors
       for (const [key, value] of Object.entries(colors as Record<string, unknown>)) {
         if (!(THEME_TOKENS as readonly string[]).includes(key)) {
           problems.push(`"${key}" is not a colour Floti uses and was ignored`)
@@ -523,6 +534,7 @@ export function parseThemeFile(fileName: string, text: string): ParsedTheme {
       }
     }
   }
+  if (!namesMessage) tokens.message = messageFrom(tokens)
 
   return {
     ok: true,
@@ -575,7 +587,7 @@ export function deriveAccent(
   tokens: ThemeTokens,
   kind: ThemeKind,
   hex: string
-): Pick<ThemeTokens, 'accent' | 'accent-soft' | 'accent-soft-hover' | 'accent-text'> {
+): Pick<ThemeTokens, 'accent' | 'accent-soft' | 'accent-soft-hover' | 'accent-text' | 'message'> {
   const chosen = parseColor(hex)
   const surface = parseColor(tokens.surface)
   if (chosen === null || surface === null) {
@@ -583,7 +595,8 @@ export function deriveAccent(
       accent: tokens.accent,
       'accent-soft': tokens['accent-soft'],
       'accent-soft-hover': tokens['accent-soft-hover'],
-      'accent-text': tokens['accent-text']
+      'accent-text': tokens['accent-text'],
+      message: tokens.message
     }
   }
   const toward = kind === 'dark' ? WHITE : BLACK
@@ -596,8 +609,37 @@ export function deriveAccent(
     accent: formatColor(accent),
     'accent-soft': formatColor(withAlpha(accent, softAlpha)),
     'accent-soft-hover': formatColor(withAlpha(accent, hoverAlpha)),
-    'accent-text': formatColor(text)
+    'accent-text': formatColor(text),
+    message: messageFrom({ ...tokens, accent: formatColor(accent) })
   }
+}
+
+/** How much of the accent is in the ground of what the user says: more than `accent-soft`, so it is no chosen row. */
+const MESSAGE_TINT = 0.25
+
+/** The OKLab chroma below which an accent reads as a grey. */
+const GREY_CHROMA = 0.03
+
+/** The ground of what the user says, from the accent, or from the palette's blue where the accent has no hue. */
+function messageFrom(tokens: ThemeTokens): string {
+  const accent = colorOf(tokens, 'accent')
+  const [, a, b] = oklab(accent)
+  const hue = Math.hypot(a, b) < GREY_CHROMA ? colorOf(tokens, 'hue-blue') : accent
+  return formatColor(mix(colorOf(tokens, 'bg'), hue, MESSAGE_TINT))
+}
+
+/** The setting's value for messages on grey, whatever the accent. */
+export const GREY_MESSAGES = 'grey'
+
+/** What the user has their own messages stand on: a hue as `#rrggbb`, grey, or null for the theme's own. */
+export type MessageColor = string | null
+
+/** The ground of what the user says in the colour they chose for it, on a theme with its accent folded in. */
+export function deriveMessage(tokens: ThemeTokens, kind: ThemeKind, chosen: MessageColor): string {
+  if (chosen === null) return tokens.message
+  // The weight of an ordinary button's fill.
+  if (chosen === GREY_MESSAGES) return formatColor(mix(colorOf(tokens, 'bg'), colorOf(tokens, 'fg'), 0.085))
+  return deriveAccent(tokens, kind, chosen).message
 }
 
 /** The roles that are drawn as words, and must be readable on every ground words stand on. */
@@ -622,15 +664,16 @@ export function canvasOf(tokens: ThemeTokens): string {
  * A built-in's floors, and what a person looks at in their own file, are for
  * text on an island. Where the canvas itself carries text, each word role moves
  * toward `fg` until it holds **4.5:1** on the canvas, `bg`, `surface` and
- * `surface-raised`.
+ * `surface-raised`, and a link on `message`, where the user's own words stand.
  * A role that holds it already is left as the theme has it.
  */
 export function fitWords(tokens: ThemeTokens): ThemeTokens {
   const fg = colorOf(tokens, 'fg')
   const grounds = [parseColor(canvasOf(tokens))!, colorOf(tokens, 'bg'), colorOf(tokens, 'surface'), colorOf(tokens, 'surface-raised')]
+  const message = colorOf(tokens, 'message')
   const fitted = { ...tokens }
   for (const token of WORD_TOKENS) {
-    fitted[token] = formatColor(reach(colorOf(tokens, token), fg, grounds, 4.5, 0))
+    fitted[token] = formatColor(reach(colorOf(tokens, token), fg, token === 'accent-text' ? [...grounds, message] : grounds, 4.5, 0))
   }
   return fitted
 }
@@ -703,6 +746,7 @@ export interface ThemeChoice {
   themeDark: string
   themeLight: string
   accentColor: string | null
+  messageColor: MessageColor
 }
 
 /**
@@ -726,6 +770,7 @@ export function resolveTheme(
   if (choice.accentColor !== null) {
     Object.assign(tokens, deriveAccent(tokens, theme.kind, choice.accentColor))
   }
+  tokens.message = deriveMessage(tokens, theme.kind, choice.messageColor)
   // Words stand on the canvas too, which no theme file is checked for.
   tokens = fitWords(tokens)
   return {

@@ -81,7 +81,7 @@
  * Tokens - "Quiet" (docs/DESIGN.md)
  *
  * **No palette is declared here.** Colours are data: every theme - the
- * built-ins and any the user writes - is a set of twenty-seven values in
+ * built-ins and any the user writes - is a set of twenty-eight values in
  * `core/theme/themes.ts` or a JSON file, and the renderer paints the one on
  * screen onto `<html>` as `--floti-*` custom properties before React's first
  * frame (`renderer/app/theme.ts`). A second copy of the default in this file
@@ -190,6 +190,8 @@
   --color-accent-soft: var(--floti-accent-soft);
   --color-accent-soft-hover: var(--floti-accent-soft-hover);
   --color-accent-text: var(--floti-accent-text);
+  /* What the user's own messages stand on. */
+  --color-message: var(--floti-message);
 
   --color-success: var(--floti-success);
   --color-warn: var(--floti-warn);

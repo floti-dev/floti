@@ -5,7 +5,7 @@ import { browserKeyCommand } from '../shared/browserKeys'
 import { applicationMenuTemplate, TITLEBAR_HEIGHT, TRAFFIC_LIGHTS, windowChromeFor } from './chrome'
 
 const theme = resolveTheme(
-  { preference: 'dark', systemDark: true, themeDark: 'nocturne', themeLight: 'daylight', accentColor: null } as Parameters<
+  { preference: 'dark', systemDark: true, themeDark: 'nocturne', themeLight: 'daylight', accentColor: null, messageColor: null } as Parameters<
     typeof resolveTheme
   >[0],
   []

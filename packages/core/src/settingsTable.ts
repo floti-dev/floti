@@ -1,6 +1,6 @@
 import { BROWSER_SEARCH_ENGINES, browserSearchName, type BrowserSearch } from './browser/reach'
 import { DEFAULT_PANEL_KEY, isPanelKey, MAC_PANEL_KEY } from './panelKey'
-import { THEME_ID_MAX_LENGTH, THEME_ID_PATTERN } from './theme/themes'
+import { GREY_MESSAGES, THEME_ID_MAX_LENGTH, THEME_ID_PATTERN } from './theme/themes'
 import {
   AGENT_CHILDREN_PER_PARENT,
   BACKEND_ID_PATTERN,
@@ -83,6 +83,8 @@ export type SettingValues =
   | { kind: 'theme' }
   /** Null for the theme's own, or `#rrggbb` in lower case. */
   | { kind: 'accent' }
+  /** As an accent, or `grey`. */
+  | { kind: 'message' }
   /** Null for the default fonts, or one family's name. */
   | { kind: 'font' }
   /** Null to have Floti find it, or a program's absolute path. */
@@ -318,6 +320,14 @@ function build(): readonly SettingEntry[] {
       hint: null,
       section: 'appearance',
       values: { kind: 'accent' }
+    }),
+    plain({
+      key: 'messageColor',
+      label: 'Your messages',
+      description: "What your own messages in a chat stand on: the theme's own, grey, or one of the accents.",
+      hint: null,
+      section: 'appearance',
+      values: { kind: 'message' }
     }),
 
     plain({
@@ -797,6 +807,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'a theme’s id: lower-case letters, digits and dashes'
     case 'accent':
       return 'null for the theme’s own, or a colour as #rrggbb in lower case'
+    case 'message':
+      return `null for the theme’s own, ${GREY_MESSAGES}, or a colour as #rrggbb in lower case`
     case 'font':
       return 'null for the built-in stack, or one font family’s name'
     case 'program':
@@ -832,6 +844,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         return typeof value === 'string' && value.length <= THEME_ID_MAX_LENGTH && THEME_ID_PATTERN.test(value)
       case 'accent':
         return value === null || (typeof value === 'string' && ACCENT_HEX.test(value))
+      case 'message':
+        return value === null || value === GREY_MESSAGES || (typeof value === 'string' && ACCENT_HEX.test(value))
       case 'font':
         return (
           value === null ||
@@ -885,7 +899,7 @@ export function settingValueWords(values: SettingValues, value: unknown): string
   if (values.kind === 'relay' && value === '') return 'the public relays'
   if (values.kind === 'backend' && typeof value === 'string') return backendName(value)
   if (value === null) {
-    if (values.kind === 'accent') return 'the theme’s own'
+    if (values.kind === 'accent' || values.kind === 'message') return 'the theme’s own'
     if (values.kind === 'font') return 'the default fonts'
     if (values.kind === 'program') return 'found by Floti'
     if (values.kind === 'key') return 'the standard key'
