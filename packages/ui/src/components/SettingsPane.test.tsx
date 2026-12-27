@@ -534,6 +534,15 @@ describe('SettingsPane', () => {
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ cornerRadius: CORNER_RADIUS.max - 1 })
     })
 
+    it('draws each theme’s picture with the terminal it has, whichever theme is on screen', () => {
+      renderPane({ section: 'appearance' })
+      const ground = (id: string): string =>
+        document.querySelector<HTMLElement>(`[data-settings-theme-card="${id}"] [data-swatch-terminal]`)!.style.backgroundColor
+      expect(ground('graphite')).not.toBe('')
+      expect(ground('graphite')).not.toBe(ground('nocturne'))
+      expect(ground('daylight')).toBe('')
+    })
+
     it('writes density and accent, and the theme’s own accent clears the choice', async () => {
       const { props, rerender } = renderPane({ section: 'appearance' })
 
