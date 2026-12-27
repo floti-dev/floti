@@ -819,6 +819,7 @@ mod tests {
             }),
             edits: Vec::new(),
             todos: Vec::new(),
+            artifact: None,
         };
         assert_eq!(
             calls,
@@ -1120,6 +1121,7 @@ mod tests {
             }),
             edits: Vec::new(),
             todos: Vec::new(),
+            artifact: None,
         }
     }
 

@@ -149,6 +149,11 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn it_publishes_finds_reads_and_changes_an_artifact_and_another_agent_changes_it() {
+                scenarios::artifacts_across_sessions::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn the_agents_session_title_is_listed_and_a_name_given_by_hand_stays() {
                 scenarios::agent_titles_its_session::<$subject>().await;
             }

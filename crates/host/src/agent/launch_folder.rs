@@ -22,6 +22,7 @@
 use std::path::{Path, PathBuf};
 
 use floti_protocol::Knowable;
+use floti_protocol::channels::common::PermissionMode;
 use serde::{Deserialize, Serialize};
 
 use super::rules::{LaunchRules, RULES_FILE};
@@ -159,6 +160,9 @@ pub struct HookStatus {
     /// and the record then belongs to the session's program as long as it
     /// runs.
     pub agent_pid: Option<u32>,
+    /// The mode the agent said it runs in, which its user may have changed
+    /// since the launch; `None` for an agent whose events do not say.
+    pub mode: Option<PermissionMode>,
     /// When it was written, in milliseconds since the epoch.
     pub at_ms: u64,
 }
@@ -186,6 +190,8 @@ struct StatusForm {
     conversation_id: Option<String>,
     #[serde(default)]
     agent_pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<PermissionMode>,
     at_ms: u64,
 }
 
@@ -230,6 +236,7 @@ impl HookStatus {
             message,
             conversation_id: self.conversation_id.clone(),
             agent_pid: self.agent_pid,
+            mode: self.mode,
             at_ms: self.at_ms,
         })
         .expect("a status serializes")
@@ -258,6 +265,7 @@ impl HookStatus {
             state,
             conversation_id: form.conversation_id.filter(|id| !id.is_empty()),
             agent_pid: form.agent_pid,
+            mode: form.mode,
             at_ms: form.at_ms,
         })
     }
@@ -453,7 +461,6 @@ mod tests {
     #[test]
     fn the_rules_are_written_where_the_hook_reads_them() {
         use super::super::rules::{PathStyle, RuleSet, SessionFolders};
-        use floti_protocol::channels::common::PermissionMode;
         let dirs = TestDirs::new();
         let folder = LaunchFolder::create(&dirs.data).unwrap();
         let rules = LaunchRules {
@@ -486,6 +493,7 @@ mod tests {
                 state,
                 conversation_id: Some("c-1".into()),
                 agent_pid: Some(4068),
+                mode: Some(PermissionMode::Plan),
                 at_ms: 1_800_000_000_000,
             };
             write_status(folder.path(), &status).unwrap();
@@ -498,6 +506,7 @@ mod tests {
                 state: HookState::Idle,
                 conversation_id: None,
                 agent_pid: None,
+                mode: None,
                 at_ms: 5,
             })
         );

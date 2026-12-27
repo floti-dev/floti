@@ -563,7 +563,9 @@ view and have nothing to do with it.
 - A publish takes an `.html` or `.md` file and the files it loads, followed through
   its style sheets, or a folder with an `index.html` without its dotfiles and
   `node_modules`: at most 2,000 files and 64 MB. It refuses a path under no folder the
-  host knows, an agent's config and credentials, a link out of the page's folder
+  host knows, an agent's config and credentials, GitHub's sign-in, Floti's own data
+  and config folders, what the session's rules deny reading, a link out of the page's
+  folder
   and a folder with a `.git`. What the page names and does not have, loads from
   outside or is not given is answered with the version, which is kept all the same.
 - Markdown is made into a page when it is published, with its source beside it, so
@@ -1279,8 +1281,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   the rules, the launch folder's deny included, and gives no answer to what
   they do not name, in every mode as in Auto; the mode table decides the
   rest only for an agent with no modes of its own. It writes
-  `status.json` (state, blocked kind, conversation id, agent pid, time)
-  through a temporary file and a rename. Rules it cannot read, events it
+  `status.json` (state, blocked kind, conversation id, agent pid, the mode
+  the agent says it runs in, time) through a temporary file and a rename. Rules it cannot read, events it
   does not understand and a panic of its own are answered ask, or deny in
   Don't ask (the rules' mode, or the mode the agent's event names when the
   rules cannot be read), never allow.

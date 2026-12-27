@@ -137,6 +137,7 @@ describe('the settings table', () => {
         'agentDepth',
         'agentSessionsPerHost',
         'agentStartsPerParent',
+        'artifacts',
         'browserMcp',
         'browserMcpLocalOnly',
         'browserReach',

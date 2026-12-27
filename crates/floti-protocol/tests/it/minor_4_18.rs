@@ -89,6 +89,7 @@ fn update(edits: Vec<FileEdit>, todos: Vec<TodoItem>) -> ConversationEvent {
                 output: None,
                 edits,
                 todos,
+                artifact: None,
             },
             pictures: Vec::new(),
         },

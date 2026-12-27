@@ -10,6 +10,7 @@ use floti_protocol::channels::artifacts::{KeptArtifactKind, KeptArtifacts};
 use super::page::READ_MAX;
 use super::*;
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use crate::platform::folders::{self, FolderOverrides};
 use crate::platform::process_tree;
 use crate::store::Store;
 use crate::testkit::{TestDirs, link_file, link_folder};
@@ -63,15 +64,18 @@ impl World {
     }
 
     fn publish(&self, path: &Path) -> Result<Published, String> {
-        self.book.publish(&page(path))
+        self.book.publish(&page(path), &|_, _| None)
     }
 
     fn again(&self, id: &str, path: &Path) -> Published {
         self.book
-            .publish(&Publish {
-                id: Some(id),
-                ..page(path)
-            })
+            .publish(
+                &Publish {
+                    id: Some(id),
+                    ..page(path)
+                },
+                &|_, _| None,
+            )
             .unwrap()
     }
 
@@ -297,7 +301,10 @@ fn what_floti_does_not_publish_is_refused_with_why_and_leaves_nothing() {
             folder.join("way out").join("page.html"),
             "not in a folder Floti knows",
         ),
-        (world.config.join("page.html"), "an agent's own config"),
+        (
+            world.config.join("page.html"),
+            "which Floti never publishes",
+        ),
         (folder.join("repo"), "holds a .git"),
         (folder.join("bare"), "has no index.html"),
         (folder.join("bare").join("a.txt"), "is not an .html or .md"),
@@ -320,14 +327,14 @@ fn what_floti_does_not_publish_is_refused_with_why_and_leaves_nothing() {
         .or_else(|_| std::fs::remove_file(folder.join("linked").join("out")))
         .unwrap();
     let refused = world.publish(folder).unwrap_err();
-    assert!(refused.contains("an agent's own config"), "{refused}");
+    assert!(refused.contains("which Floti never publishes"), "{refused}");
 
     assert_eq!(world.kept(), Vec::<String>::new());
     assert!(world.book.list().unwrap().artifacts.is_empty());
 }
 
 #[test]
-fn every_agents_config_and_credentials_are_kept_out() {
+fn every_agents_config_and_credentials_githubs_sign_in_and_flotis_folders_are_kept_out() {
     let dirs = TestDirs::new();
     let config = dirs.folder("claude config");
     let settings = ClaudeCodeSettings {
@@ -345,9 +352,34 @@ fn every_agents_config_and_credentials_are_kept_out() {
     let credentials = backend.credential_paths();
     assert!(!credentials.is_empty());
     let backends = [backend];
-    let kept = protected(&backends, &AgentConfigFolders::of(&backends));
+    let folders = FolderOverrides::under(&dirs.folder("floti"))
+        .resolve(&folders::Native, &UserEnv::default())
+        .unwrap();
+    let env = UserEnv {
+        home: Some(dirs.home.clone()),
+        vars: [
+            ("GH_CONFIG_DIR", dirs.home.join("mine")),
+            ("XDG_CONFIG_HOME", dirs.home.join("xdg")),
+            ("APPDATA", dirs.home.join("roaming")),
+        ]
+        .map(|(name, path)| (name.into(), path.into()))
+        .into(),
+    };
+    let kept = protected(
+        &backends,
+        &AgentConfigFolders::of(&backends),
+        &folders,
+        &env,
+    );
     assert!(kept.contains(&config));
     assert!(credentials.iter().all(|path| kept.contains(path)));
+    for folder in [&folders.data, &folders.logs, &folders.config] {
+        assert!(kept.contains(folder), "{}", folder.display());
+    }
+    for gh in ["mine", "xdg/gh", "roaming/GitHub CLI", ".config/gh"] {
+        let hosts = source::under(&dirs.home, gh).join("hosts.yml");
+        assert!(kept.contains(&hosts), "{}", hosts.display());
+    }
 }
 
 #[test]
@@ -588,16 +620,16 @@ fn a_version_made_from_an_older_one_is_refused_with_the_newests_number() {
         title: Some("Renamed"),
         ..page(&path)
     };
-    let second = world.book.publish(&from(1)).unwrap();
+    let second = world.book.publish(&from(1), &|_, _| None).unwrap();
     assert_eq!((second.version, second.title.as_str()), (2, "Renamed"));
-    let refused = world.book.publish(&from(1)).unwrap_err();
+    let refused = world.book.publish(&from(1), &|_, _| None).unwrap_err();
     assert!(refused.contains("newest version is 2, not 1"), "{refused}");
     let unknown = Publish {
         id: Some("none"),
         ..page(&path)
     };
     assert_eq!(
-        world.book.publish(&unknown).unwrap_err(),
+        world.book.publish(&unknown, &|_, _| None).unwrap_err(),
         "There is no artifact none."
     );
     assert_eq!(world.kept(), [id.as_str()]);

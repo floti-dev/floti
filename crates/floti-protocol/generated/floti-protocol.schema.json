@@ -3751,6 +3751,17 @@
         {
           "description": "A tool the agent called.",
           "properties": {
+            "artifact": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PublishedArtifact"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The version of an artifact the call published. Left out for any\nother call. Added in 4.30."
+            },
             "edits": {
               "description": "The files it changed, one entry a file, where the agent's record\nholds the change. Left out when there is none. Added in 4.18.",
               "items": {
@@ -6204,6 +6215,11 @@
           "minimum": 0,
           "type": "integer"
         },
+        "artifacts": {
+          "default": true,
+          "description": "Whether the host serves floti-artifacts, which keeps the pages agents\nmake, to the sessions it hosts, with the skill for it. A host before\nprotocol 4.30 sends none, which reads as on.",
+          "type": "boolean"
+        },
         "backendPaths": {
           "additionalProperties": {
             "type": "string"
@@ -6372,6 +6388,12 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "artifacts": {
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -10307,6 +10329,25 @@
         "phase",
         "askedBy",
         "settling"
+      ],
+      "type": "object"
+    },
+    "PublishedArtifact": {
+      "description": "The version of an artifact a tool call published, which\n`artifacts:list` says the rest of. The artifact may have been deleted\nsince. Added in 4.30.",
+      "properties": {
+        "id": {
+          "description": "The artifact's id.",
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version"
       ],
       "type": "object"
     },

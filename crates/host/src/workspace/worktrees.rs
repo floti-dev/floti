@@ -4,10 +4,11 @@
 //! `<repo>/.floti/worktrees/<name>` on a new branch `agent/<name>`, cut from
 //! the commit its parent's folder has checked out. The repository is the main
 //! working tree, found through git itself, so a parent that is already in an
-//! agent worktree still makes the next one under the main repository. `/.floti/`
+//! agent worktree still makes the next one under the main repository. `.floti/`
 //! is added to the repository's `info/exclude` once, so `git status` shows
-//! nothing under it. A worktree is never removed here when its child ends: its
-//! branch holds the work.
+//! nothing under it; the artifacts sessions keep in `.floti/artifacts` add it
+//! too ([`hide_floti_folder`]). A worktree is never removed here when its
+//! child ends: its branch holds the work.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -23,7 +24,7 @@ use super::roots::key;
 use crate::agent_config::normalize;
 
 /// Floti's folder in a repository.
-const FLOTI_FOLDER: &str = ".floti";
+pub(crate) const FLOTI_FOLDER: &str = ".floti";
 
 /// The folder in it that holds the worktrees.
 const WORKTREES_FOLDER: &str = "worktrees";
@@ -31,8 +32,9 @@ const WORKTREES_FOLDER: &str = "worktrees";
 /// The branch of every agent worktree starts with this.
 const BRANCH_PREFIX: &str = "agent/";
 
-/// The line `info/exclude` gets.
-const EXCLUDE_LINE: &str = "/.floti/";
+/// The line `info/exclude` gets: that folder at any depth, since a session in
+/// a subfolder keeps its artifacts in one of its own.
+const EXCLUDE_LINE: &str = ".floti/";
 
 /// The longest a worktree's name is.
 const NAME_LENGTH: usize = 40;
@@ -199,7 +201,7 @@ impl Repository {
         Ok(taken)
     }
 
-    /// Adds `/.floti/` to the repository's `info/exclude` when no line says
+    /// Adds `.floti/` to the repository's `info/exclude` when no line says
     /// it, keeping every other line.
     fn exclude_floti_folder(&self) -> Result<(), String> {
         let named = run_git(
@@ -247,6 +249,19 @@ impl Made {
             GIT_TIMEOUT,
         )
         .map(|_| ())
+    }
+}
+
+/// Keeps `.floti/` out of `git status` in the repository `folder` is in, and
+/// does nothing where it is in none. Blocking: it runs git.
+///
+/// # Errors
+///
+/// A sentence when git could not be run or the exclude file not written.
+pub(crate) fn hide_floti_folder(folder: &Path) -> Result<(), String> {
+    match Repository::find(folder)? {
+        Some(repository) => repository.exclude_floti_folder(),
+        None => Ok(()),
     }
 }
 
@@ -665,12 +680,12 @@ mod tests {
     #[test]
     fn the_exclude_line_is_added_once_and_the_other_lines_stay() {
         let added = with_exclude_line("# comment\n*.log").expect("the line is missing");
-        assert_eq!(added, "# comment\n*.log\n/.floti/\n");
+        assert_eq!(added, "# comment\n*.log\n.floti/\n");
         assert_eq!(with_exclude_line(&added), None);
-        assert_eq!(with_exclude_line("a\n  /.floti/  \nb\n"), None);
-        assert_eq!(with_exclude_line("").as_deref(), Some("/.floti/\n"));
+        assert_eq!(with_exclude_line("a\n  .floti/  \nb\n"), None);
+        assert_eq!(with_exclude_line("").as_deref(), Some(".floti/\n"));
         // A different line is not the same line.
-        assert!(with_exclude_line(".floti/\n").is_some());
+        assert!(with_exclude_line("/.floti/\n").is_some());
     }
 
     #[test]

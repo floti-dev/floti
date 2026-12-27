@@ -298,6 +298,7 @@ describe('settings', () => {
       browserProjectUrls: { [join(dir, 'alpha').toLowerCase()]: 'http://localhost:5173/' },
       sessionMcp: false,
       desktopMcp: false,
+      artifacts: false,
       sessionAgents: false,
       agentChildrenPerParent: 6,
       agentSessionsPerHost: 12,
@@ -1163,6 +1164,11 @@ describe('settings validation', () => {
       bad: ['false', 'true', 0, 1, null, [], {}]
     },
     {
+      key: 'artifacts',
+      good: [true, false],
+      bad: ['false', 'true', 0, 1, null, [], {}]
+    },
+    {
       // `'false'` would switch the family on while the pane read it as off.
       key: 'sessionAgents',
       good: [true, false],
@@ -1430,6 +1436,7 @@ describe('settings validation', () => {
       browserProjectUrls: { [join(dir, 'alpha').toLowerCase()]: 'http://localhost:5173/' },
       sessionMcp: false,
       desktopMcp: false,
+      artifacts: false,
       sessionAgents: false,
       agentChildrenPerParent: 6,
       agentSessionsPerHost: 12,
@@ -1496,6 +1503,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   browserProjectUrls: { [join(dir, 'alpha').toLowerCase()]: 'http://localhost:5173/' },
   sessionMcp: false,
   desktopMcp: false,
+  artifacts: false,
   sessionAgents: false,
   agentChildrenPerParent: 6,
   agentSessionsPerHost: 12,

@@ -781,6 +781,7 @@ async fn the_hooks_record_names_the_sessions_conversation_in_the_listing_and_a_d
         state: HookState::Working,
         conversation_id: Some(record.conversation.clone()),
         agent_pid: Some(gone_pid),
+        mode: None,
         at_ms: 1,
     };
     floti_host::agent::launch_folder::write_status(&folder, &stale).unwrap();
