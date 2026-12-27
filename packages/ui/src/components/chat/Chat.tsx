@@ -18,8 +18,8 @@ const COLUMN = 'mx-auto w-full max-w-[758px]'
 const AROUND = 30
 
 /**
- * One session's conversation and the box that writes to it (DESIGN.md 5,
- * "The chat"). Everything it shows is given to it, and everything the user does
+ * One session's conversation and the box that writes to it (DESIGN.md
+ * §5e). Everything it shows is given to it, and everything the user does
  * is told: it knows nothing of hosts, panels or how an agent is reached.
  */
 export function Chat(props: ChatProps): JSX.Element {

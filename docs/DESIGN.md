@@ -194,6 +194,7 @@ One utility sets size, line, weight and spacing together:
 | `text-title` | 15 / 600 | the title of a dialog |
 | `text-heading` | 13.5 / 600 | a section of a page, the sidebar's header |
 | `text-strong` | 13.5 / 500 | the name of a thing: a session, a toast, an empty state |
+| `text-chat` | 14.5 / 400, line 22 | what is said in a session's chat, and its message box |
 | `text-body` | 13 / 400 | body text, a row, a menu item |
 | `text-control` | 13 / 500 | a button, a segment |
 | `text-secondary` | 12.5 / 400 | a row's second line, a hint, a tooltip |
@@ -2029,6 +2030,34 @@ control is written; a component gets them through `makeStyles`.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.
+
+## 5e. A session's chat
+
+The desktop's chat (`packages/ui/src/components/chat`) shows what the phone's
+does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
+
+- **One column** no wider than 746, in the middle of its panel, set in
+  `text-chat`. What the user says is at the right on `fill`, 85% of it at most,
+  with a sheet's corners. An answer has the agent's mark, its name in
+  `text-heading` and the time over it, once for answers that go straight on. No
+  HTML of a conversation is drawn: its Markdown becomes the app's own elements.
+- **What the agent did** is one line in `text-secondary` and `fg-muted` behind a
+  chevron: "Read 4 files", "Edited Player.tsx and trim.ts". It opens in place, and
+  stays where it was pressed. An edit opens onto its diff on `fill-faint`, one
+  column of numbers, then the sign, then the line, which wraps.
+- **An artifact** is a row with its mark, title and version. It opens at that
+  version, and reads Deleted once it is gone.
+- **The message box** is one field with a sheet's corners: `/`, a picture, a file
+  on this PC, the text, Stop in danger while the agent works, and Send. The glyphs
+  stay on its last line as the text grows. Send has the main fill once there is
+  something to send, and `fill` while the agent asks, as the answer is then the one
+  main action. Commands float over the box. Enter sends and Shift+Enter breaks a line.
+- **A request** stands over the box on `fill-faint`: who wants to do what, the
+  command or the diff, then Deny and Allow once. One that is higher than its room
+  has a down mark until its end is in sight.
+- **Reading.** At its end it follows what comes. Anywhere else the first row on
+  show stays where it is, whatever comes in or opens, and Jump to latest floats at
+  its foot with how much is new. Only the rows near the view are drawn.
 
 ## 6. Foreign-ground islands
 
