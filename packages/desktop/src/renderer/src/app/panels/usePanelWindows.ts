@@ -8,7 +8,7 @@ import type { PanelWindow } from './panelWindows'
 /** Which window somebody is in: Floti's (`panel` is null), that of a panel by its `paneId`, or none of them. */
 export type InFront = { panel: string | null } | null
 
-export interface PanelWindows extends Pick<PanelWindowKeeper, 'float' | 'giveBack'> {
+export interface PanelWindows extends Pick<PanelWindowKeeper, 'float' | 'floatQuietly' | 'giveBack'> {
   bodies: PanelBodies
   keeper: PanelWindowKeeper
   /** The windows that are open, by their panel's `paneId`. */
@@ -44,6 +44,7 @@ export function usePanelWindows(): PanelWindows {
     raise: useCallback((id: string) => setAsked({ id }), []),
     asked,
     float: keeper.float,
+    floatQuietly: keeper.floatQuietly,
     giveBack: keeper.giveBack
   }
 }

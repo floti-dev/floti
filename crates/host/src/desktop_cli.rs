@@ -11,7 +11,10 @@
 //! plugin's switch changes on. `floti desktop status` says how Floti stands,
 //! as `desktop_status` does, and `floti desktop log [<word>] [--lines <n>]`
 //! answers the latest lines of the host's and the desktop's logs, as
-//! `desktop_log` does. Each subcommand is one tool of the family, called
+//! `desktop_log` does. `floti desktop panels [--session <n> | --group <id>]`
+//! says which panels and groups there are, as `desktop_panels` does, and
+//! `floti desktop arrange <steps>` changes them, as `desktop_arrange` does: the
+//! steps are its JSON list, or `-` for one on standard input. Each subcommand is one tool of the family, called
 //! over the same endpoint the session's agent tools use, so the host answers
 //! one way whoever asks and the same folder rule applies. The session is
 //! known by the bearer token in `FLOTI_AGENT_TOKEN` and the address in
@@ -39,7 +42,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -56,6 +59,10 @@ const SET_TOOL: &str = "desktop_set";
 const STATUS_TOOL: &str = "desktop_status";
 /// The tool `floti desktop log` calls.
 const LOG_TOOL: &str = "desktop_log";
+/// The tool `floti desktop panels` calls.
+const PANELS_TOOL: &str = "desktop_panels";
+/// The tool `floti desktop arrange` calls.
+const ARRANGE_TOOL: &str = "desktop_arrange";
 
 /// A subcommand, as parsed: the tool it calls and the arguments it passes.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,7 +80,9 @@ pub struct Command {
 /// A sentence naming what is missing or not understood.
 pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: open, settings, set, status or log.".to_owned());
+        return Err(
+            "Say what to do: open, settings, set, status, log, panels or arrange.".to_owned(),
+        );
     };
     match subcommand.as_str() {
         "open" => parse_open(rest, here),
@@ -81,6 +90,11 @@ pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
         "set" => parse_set(rest),
         "status" => parse_status(rest),
         "log" => parse_log(rest),
+        "panels" => parse_panels(rest),
+        "arrange" => parse_arrange(rest, here, || {
+            std::io::read_to_string(std::io::stdin())
+                .map_err(|err| format!("The steps could not be read from standard input: {err}."))
+        }),
         other => Err(format!("`{other}` is not a floti desktop command.")),
     }
 }
@@ -121,6 +135,74 @@ fn parse_status(args: &[String]) -> Result<Command, String> {
     Ok(Command {
         tool: STATUS_TOOL,
         arguments: json!({}),
+        json,
+    })
+}
+
+/// `panels [--session <n> | --group <id>]`.
+fn parse_panels(args: &[String]) -> Result<Command, String> {
+    let mut json = false;
+    let mut arguments = Map::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--session" => {
+                let number = rest
+                    .next()
+                    .and_then(|number| number.parse::<u64>().ok())
+                    .ok_or_else(|| "`--session` takes a session's number.".to_owned())?;
+                arguments.insert("session".to_owned(), json!(number));
+            }
+            "--group" => {
+                let group = rest
+                    .next()
+                    .ok_or_else(|| "`--group` takes a group's id.".to_owned())?;
+                arguments.insert("group".to_owned(), json!(group));
+            }
+            other => {
+                return Err(format!(
+                    "`{other}` is not something floti desktop panels takes: --session <n> or --group <id>."
+                ));
+            }
+        }
+    }
+    Ok(Command {
+        tool: PANELS_TOOL,
+        arguments: Value::Object(arguments),
+        json,
+    })
+}
+
+/// `arrange <steps>`, with every file they open made absolute against `here`.
+/// `piped` reads standard input.
+fn parse_arrange(
+    args: &[String],
+    here: &Path,
+    piped: impl FnOnce() -> Result<String, String>,
+) -> Result<Command, String> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&String> = args.iter().filter(|arg| *arg != "--json").collect();
+    let [given] = words.as_slice() else {
+        return Err("Give the steps as one JSON list, or - to read it from standard input: floti desktop arrange '[{\"do\":\"unzoom\"}]'.".to_owned());
+    };
+    let text = if given.as_str() == "-" {
+        piped()?
+    } else {
+        (*given).clone()
+    };
+    let mut steps: Vec<Value> = serde_json::from_str(&text)
+        .map_err(|err| format!("The steps are not a JSON list of steps: {err}."))?;
+    for step in &mut steps {
+        if let Some(Value::String(file)) = step.get_mut("file")
+            && !file.trim().is_empty()
+        {
+            *file = absolute(file, here);
+        }
+    }
+    Ok(Command {
+        tool: ARRANGE_TOOL,
+        arguments: json!({ "steps": steps }),
         json,
     })
 }
@@ -579,6 +661,51 @@ mod tests {
             (&["log", "--lines", "0"][..], "from 1 to 500"),
             (&["log", "--lines", "501"][..], "from 1 to 500"),
             (&["log", "--since"][..], "not a floti desktop log option"),
+        ] {
+            let refused = parse(&args(words), &here()).unwrap_err();
+            assert!(refused.contains(says), "{words:?}: {refused}");
+        }
+    }
+
+    #[test]
+    fn panels_takes_a_session_or_a_group_and_arrange_takes_steps_with_their_files_made_absolute() {
+        for (words, arguments) in [
+            (&["panels"][..], json!({})),
+            (&["panels", "--session", "12"][..], json!({ "session": 12 })),
+            (&["panels", "--group", "ab"][..], json!({ "group": "ab" })),
+        ] {
+            assert_eq!(
+                parse(&args(words), &here()),
+                Ok(Command {
+                    tool: "desktop_panels",
+                    arguments,
+                    json: false
+                })
+            );
+        }
+        let steps =
+            r#"[{"do":"open","file":"src/main.rs","side":"right"},{"do":"close","panel":"x"}]"#;
+        let arranged = Ok(Command {
+            tool: "desktop_arrange",
+            arguments: json!({ "steps": [
+                { "do": "open", "file": here().join("src/main.rs").display().to_string(), "side": "right" },
+                { "do": "close", "panel": "x" },
+            ] }),
+            json: true,
+        });
+        assert_eq!(
+            parse(&args(&["arrange", steps, "--json"]), &here()),
+            arranged
+        );
+        assert_eq!(
+            parse_arrange(&args(&["-", "--json"]), &here(), || Ok(steps.to_owned())),
+            arranged
+        );
+        for (words, says) in [
+            (&["panels", "--session", "x"][..], "a session's number"),
+            (&["panels", "all"][..], "--session <n> or --group <id>"),
+            (&["arrange"][..], "one JSON list"),
+            (&["arrange", "unzoom"][..], "not a JSON list"),
         ] {
             let refused = parse(&args(words), &here()).unwrap_err();
             assert!(refused.contains(says), "{words:?}: {refused}");

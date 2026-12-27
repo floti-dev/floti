@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest'
+import {
+  arrangementOf,
+  closePanel,
+  dockPanel,
+  EMPTY_ARRANGEMENT,
+  floatPanel,
+  focusedPanel,
+  focusPanel,
+  keepPanel,
+  openPanel,
+  paneId,
+  panelsOf,
+  placePanel,
+  resizePanels,
+  sessionRef,
+  zoomPanel,
+  type Arrangement,
+  type PanelRef,
+  type PaneSplit
+} from '@floti/core/types'
+import { arrangementOnShow, groupKey, hold, NO_ARRANGEMENTS, showChild, showGroup, showHeld, showSession, type Arrangements } from '../arrangements'
+import { planned, type GroupHere, type Here, type Planned } from './plan'
+import { stepsOf, type Step } from './steps'
+
+const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
+const [NOTES, MAIN] = [file('/work/notes.md'), file('/work/main.ts')]
+const [notes, main] = [paneId(NOTES), paneId(MAIN)]
+/** Session 1 with a file it opened in its reused spot and one that is kept, the keyboard in the session. */
+const ONE = openPanel(openPanel(arrangementOf(sessionRef(1)), MAIN, { maker: sessionRef(1), focus: false, keep: true }), NOTES, {
+  maker: sessionRef(1),
+  focus: false
+})
+const RELEASE = openPanel(arrangementOf(sessionRef(2)), sessionRef(3), { focus: false, keep: true })
+const GROUPS: GroupHere[] = [
+  { id: 'g', name: 'Release', arrangement: RELEASE, threads: ['t2', 't3'] },
+  { id: 'h', name: 'Docs', arrangement: EMPTY_ARRANGEMENT, threads: [] }
+]
+const held = (window: Arrangements, session: number, arrangement: Arrangement): Arrangements =>
+  hold(window, `session:${String(session)}`, { session: sessionRef(session), host: 'local', arrangement })
+
+/** Session 1 on show and calling; sessions 1 to 5 are there, 5 started by 4. */
+const HERE: Here = {
+  host: 'local',
+  line: [sessionRef(1)],
+  window: showHeld(held(NO_ARRANGEMENTS, 1, ONE), 'session:1'),
+  groups: GROUPS,
+  session: (id) =>
+    id > 5 ? undefined : { name: `s${String(id)}`, thread: `t${String(id)}`, line: id === 5 ? [sessionRef(5), sessionRef(4)] : [sessionRef(id)] },
+  leftOf: () => undefined,
+  hasArtifact: (id) => id === 'plan',
+  inFront: null,
+  noPages: null,
+  reach: { browserReach: 'web', browserMcpLocalOnly: false }
+}
+const withOne = (arrangement: Arrangement, more: Partial<Here> = {}): Here => ({
+  ...HERE,
+  window: showHeld(held(NO_ARRANGEMENTS, 1, arrangement), 'session:1'),
+  ...more
+})
+
+const done = (steps: Step[], here = HERE): Planned => {
+  const plan = planned(steps, here)
+  if (typeof plan === 'string') throw new Error(plan)
+  return plan
+}
+const at = (plan: Planned, key = 'session:1'): Arrangement => plan.window.all.get(key)!.arrangement
+/** What a user sees of an arrangement: the panels, where each stands and what is known of it. */
+const seen = ({ tiled, floating, aside, zoomed, marks }: Arrangement): unknown => {
+  const named = JSON.stringify(tiled.root).replace(/"place":(\d+)/g, (_, id) => paneId(tiled.places.find((place) => place.id === Number(id))!.ref))
+  const root = named.replace(/\d\.\d+/g, (share) => Number(share).toFixed(4))
+  return [root, floating, aside, zoomed, marks]
+}
+const focusOf = (arrangement: Arrangement): string => paneId(focusedPanel(arrangement)!)
+
+describe('a step on panels', () => {
+  const row = (arrangement: Arrangement): number[] => (arrangement.tiled.root as PaneSplit).sizes.map(Number)
+  it.each<[string, Step, (now: Arrangement) => Arrangement, Arrangement?]>([
+    ['opens a file', { do: 'open', file: '/work/new.ts', root: '/work' }, (now) => openPanel(now, file('/work/new.ts'), { maker: sessionRef(1), focus: false, keep: true })],
+    [
+      'opens a file on a side of a panel',
+      { do: 'open', file: '/work/new.ts', root: '/work', beside: main, side: 'top' },
+      (now) => placePanel(now, file('/work/new.ts'), main, 'top', sessionRef(1))
+    ],
+    ['opens a session beside its own', { do: 'open', panel: 'session:3' }, (now) => openPanel(now, sessionRef(3), { maker: sessionRef(1), focus: false, keep: true })],
+    ['opens an artifact', { do: 'open', artifact: 'plan' }, (now) => openPanel(now, { kind: 'artifact', artifact: 'plan' }, { maker: sessionRef(1), focus: false, keep: true })],
+    ['moves one', { do: 'move', panel: notes, side: 'left' }, (now) => placePanel(now, NOTES, null, 'left')],
+    ['moves one beside another', { do: 'move', panel: notes, beside: 'session:1', side: 'bottom' }, (now) => placePanel(now, NOTES, 'session:1', 'bottom')],
+    ['sizes one', { do: 'size', panel: 'session:1', width: 0.7 }, (now) => resizePanels(now, [], [0.7, 0.3])],
+    ['zooms the one in focus', { do: 'zoom', panel: 'session:1' }, (now) => zoomPanel(now, 'session:1')],
+    ['ends a zoom', { do: 'unzoom' }, (now) => zoomPanel(now, 'session:1'), zoomPanel(ONE, 'session:1')],
+    ['gives one a window', { do: 'float', panel: main }, (now) => floatPanel(now, main)],
+    ['docks one', { do: 'dock', panel: main }, (now) => dockPanel(now, main), floatPanel(ONE, main)],
+    ['keeps one', { do: 'keep', panel: notes }, (now) => keepPanel(now, notes)],
+    ['closes one', { do: 'close', panel: main }, (now) => closePanel(now, main)]
+  ])('%s as the user does, with the keyboard where it was', (_, step, users, from = ONE) => {
+    const now = at(done([step], withOne(from)))
+    expect(seen(now)).toEqual(seen(users(from)))
+    expect(seen(now)).not.toEqual(seen(from))
+    expect(focusOf(now)).toBe('session:1')
+  })
+
+  it('sizes a panel in a stack by its share of the whole room', () => {
+    const now = at(done([{ do: 'size', panel: notes, height: 0.25, width: 0.4 }]))
+    expect(row(now).map((share) => share.toFixed(2))).toEqual(['0.60', '0.40'])
+    expect(JSON.stringify(now.tiled.root)).toContain('[0.75,0.25]')
+  })
+
+  it('opens a web page by the browser’s rules and an agent’s', () => {
+    const open = (address: string, more: Partial<Here> = {}): Planned | string => planned([{ do: 'open', address }], { ...HERE, ...more })
+    const reach = { browserReach: 'web', browserMcpLocalOnly: true } as const
+    expect(open('https://example.com/a')).toMatchObject({ pages: [{ step: 0, url: 'https://example.com/a' }] })
+    expect(open('file:///etc/hosts')).toContain('only http and https')
+    expect(open('https://example.com', { reach })).toContain('Localhost only')
+    expect(open('http://localhost:3000', { reach })).toMatchObject({ pages: [{ url: 'http://localhost:3000/' }] })
+    expect(open('http://localhost:3000', { noPages: 'The browser is off.' })).toContain('The browser is off')
+  })
+
+  it('is about another session or a group when it names one, which stays off show', () => {
+    const plan = done([
+      { do: 'open', session: 4, file: '/work/new.ts', root: '/work' },
+      { do: 'move', group: 'g', panel: 'session:3', side: 'left' }
+    ])
+    expect(panelsOf(at(plan, 'session:4')).map(paneId)).toEqual(['session:4', paneId(file('/work/new.ts'))])
+    expect(panelsOf(at(plan, groupKey('local', 'g'))).map(paneId)).toEqual(['session:3', 'session:2'])
+    expect([...plan.held.keys()]).toEqual(['session:4', groupKey('local', 'g')])
+    expect(plan.window.shown).toBe('session:1')
+  })
+})
+
+describe('a step on groups', () => {
+  it('makes one with its sessions and lets later steps name it and what they opened', () => {
+    const plan = done([
+      { do: 'group_make', name: 'Checks', sessions: [1, 2, 3], ref: 'checks' },
+      { do: 'move', group: 'checks', panel: 'session:3', side: 'right' },
+      { do: 'open', group: 'checks', file: '/work/new.ts', root: '/work', ref: 'new' },
+      { do: 'size', panel: 'new', height: 0.3 }
+    ])
+    expect(plan.groups.at(-1)).toMatchObject({ name: 'Checks', madeBy: 0, joined: [1, 2, 3] })
+    const ids = panelsOf(at(plan, groupKey('local', plan.groups.at(-1)!.id))).map(paneId)
+    expect(ids).toHaveLength(4)
+    expect(plan.window.shown).toBe('session:1')
+  })
+
+  it('names, orders, removes, fills and empties them', () => {
+    const plan = done([
+      { do: 'group_rename', group: 'h', name: 'Manual' },
+      { do: 'group_order', groups: ['h'] },
+      { do: 'group_take_out', group: 'g', sessions: [3] },
+      { do: 'group_add', group: 'h', sessions: [3] }
+    ])
+    expect(plan.groups.map(({ id, name }) => [id, name])).toEqual([['h', 'Manual'], ['g', 'Release']])
+    expect(seen(at(plan, groupKey('local', 'g')))).toEqual(seen(closePanel(RELEASE, 'session:3')))
+    expect(panelsOf(at(plan, groupKey('local', 'h'))).map(paneId)).toEqual(['session:3'])
+    expect(plan.groups[0]!.joined).toEqual([3])
+    expect(done([{ do: 'group_remove', group: 'g' }]).groups.map(({ id }) => id)).toEqual(['h'])
+  })
+})
+
+describe('what the user looks at', () => {
+  it('changes with show, as their own click changes it', () => {
+    const { window } = HERE
+    expect(done([{ do: 'show', session: 2 }]).window).toEqual(showSession(window, sessionRef(2)))
+    expect(done([{ do: 'show', session: 5 }]).window).toEqual(showChild(window, sessionRef(5), sessionRef(4)))
+    const group = done([{ do: 'show', group: 'g' }]).window
+    expect(group.shown).toBe(showGroup(window, 'local', 'g', RELEASE, (same) => same).shown)
+    expect(focusOf(arrangementOnShow(done([{ do: 'show', panel: main }]).window))).toBe(main)
+    expect(done([{ do: 'show', panel: main }], withOne(floatPanel(ONE, main))).raise).toBe(main)
+  })
+
+  it.each<[string, Step, Here?]>([
+    ['closes the panel they are in', { do: 'close', panel: 'session:1' }],
+    ['floats it', { do: 'float', panel: 'session:1' }],
+    ['zooms another', { do: 'zoom', panel: main }],
+    ['closes one whose window they are in', { do: 'close', panel: main }, withOne(floatPanel(ONE, main), { inFront: main })],
+    ['docks one whose window they are in', { do: 'dock', panel: main }, withOne(floatPanel(ONE, main), { inFront: main })],
+    ['removes the group on show', { do: 'group_remove', group: 'g' }, { ...HERE, window: showGroup(HERE.window, 'local', 'g', RELEASE, (same) => same) }]
+  ])('is not changed by a step that %s: it is refused', (_, step, here = HERE) => {
+    expect(planned([step], here)).toMatch(/^Step 1 \(\w+\): .*(the user is in|on show)/)
+  })
+
+  it('keeps a zoomed panel zoomed while others are opened and moved', () => {
+    const now = at(done([{ do: 'open', panel: 'session:3', side: 'right' }, { do: 'move', panel: main, side: 'left' }], withOne(zoomPanel(ONE, 'session:1'))))
+    expect([now.zoomed, focusOf(now)]).toEqual(['session:1', 'session:1'])
+  })
+})
+
+it.each<[Step, string]>([
+  [{ do: 'group_add', group: 'x', sessions: [1] }, 'there is no group x'],
+  [{ do: 'group_add', group: 'g', sessions: [9] }, 'there is no session 9'],
+  [{ do: 'group_take_out', group: 'h', sessions: [1] }, 'session 1 is not in Docs'],
+  [{ do: 'move', panel: 'file:/x', side: 'left' }, 'there is no panel file:/x'],
+  [{ do: 'size', panel: 'session:1', height: 0.5 }, 'whole height'],
+  [{ do: 'size', panel: 'session:1', width: 0.99 }, 'from 0.05 to 0.95'],
+  [{ do: 'dock', panel: main }, 'in no window of its own'],
+  [{ do: 'open', artifact: 'gone' }, 'there is no artifact gone'],
+  [{ do: 'open', panel: 'file:/x' }, 'as session:12']
+])('refuses %j naming the step, and says why', (step, why) => {
+  const plan = planned([{ do: 'keep', panel: notes }, step], HERE)
+  expect(plan).toContain(`Step 2 (${step.do}): `)
+  expect(plan).toContain(why)
+})
+
+it('says which step is no step and why', () => {
+  const problem = (...steps: unknown[]): unknown => stepsOf({ steps })
+  expect(problem()).toContain('1 to 30')
+  expect(problem(...Array.from({ length: 31 }, () => ({ do: 'unzoom' })))).toContain('1 to 30')
+  expect(problem({ do: 'unzoom' }, { do: 'explode' })).toMatch(/^Step 2 \(explode\): do is one of group_make/)
+  expect(problem({ do: 'zoom' })).toBe('Step 1 (zoom): it needs panel.')
+  expect(problem({ do: 'zoom', panel: 'a', side: 'left' })).toBe('Step 1 (zoom): it does not take side.')
+  expect(problem({ do: 'size', panel: 'a', width: 40 })).toContain('between 0 and 1')
+  expect(problem({ do: 'size', panel: 'a' })).toContain('a width or a height')
+  expect(problem({ do: 'open' })).toContain('it opens one thing')
+  expect(problem({ do: 'open', address: 'https://a.example', artifact: 'b' })).toContain('it opens one thing')
+  expect(problem({ do: 'show' })).toContain('a session, a group or a panel')
+  expect(problem({ do: 'group_make', name: 'x'.repeat(61) })).toContain('at most 60')
+  expect(problem({ do: 'group_make', name: ' Release ' })).toEqual([{ do: 'group_make', name: 'Release' }])
+  expect(problem({ do: 'zoom', panel: 'a', group: 'g', session: 1 })).toContain('not both')
+})
+
+it('leaves the window it was given as it was', () => {
+  const before = focusPanel(ONE, 'session:1')
+  const here = withOne(before)
+  const was = JSON.stringify([...here.window.all])
+  planned([{ do: 'close', panel: main }, { do: 'group_make', name: 'A', sessions: [1] }, { do: 'show', session: 2 }], here)
+  expect(JSON.stringify([...here.window.all])).toBe(was)
+})

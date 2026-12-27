@@ -61,3 +61,19 @@ describe('a deleted agent’s toast', () => {
     expect(bridge.invoked('agents:restore')).toEqual([{ name: 'lead' }])
   })
 })
+
+it('says once that there is no Undo any more: when it was done, and when the toast is closed or replaced', async () => {
+  const { result } = renderHook(() => useAgentToast())
+  const gone = [vi.fn(), vi.fn(), vi.fn()]
+  const raise = (at: number, undo: string | null): void => act(() => result.current.raise('A', null, () => Promise.resolve(undo), gone[at]))
+  raise(0, null)
+  raise(1, 'Not now.')
+  expect(gone.map((each) => each.mock.calls.length)).toEqual([1, 0, 0])
+  await act(() => result.current.runUndo())
+  expect(gone[1]).not.toHaveBeenCalled()
+  act(() => result.current.close())
+  raise(2, null)
+  await act(() => result.current.runUndo())
+  act(() => result.current.close())
+  expect(gone.map((each) => each.mock.calls.length)).toEqual([1, 1, 1])
+})

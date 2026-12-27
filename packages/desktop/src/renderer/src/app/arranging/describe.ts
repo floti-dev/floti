@@ -1,0 +1,209 @@
+import {
+  hostOf,
+  isAside,
+  isFloating,
+  marksOf,
+  paneId,
+  panelsOf,
+  placeRects,
+  standsBeside,
+  tiledPlace,
+  type Arrangement,
+  type PaneEdge,
+  type PanelRef
+} from '@floti/core/types'
+import { keyFor, type HeldArrangement } from '../arrangements'
+import type { DesktopToolResult } from '../host/desktopTools'
+import { panelName, type Here } from './plan'
+
+/**
+ * What `desktop_panels` answers, and `desktop_arrange` of what it changed:
+ * which panels there are and where each stands. It holds nothing of what is in
+ * them: no conversation, no output, no text of a file or a page. The types
+ * have no field for that.
+ */
+
+/** What the window knows of what a panel shows. */
+export interface PanelNames {
+  /** What a panel is called: never what a program in a terminal calls itself, which may be a conversation's title. */
+  titleOf: (ref: PanelRef) => string
+  /** The address of a web page. */
+  addressOf: (page: number) => string | undefined
+  hostName: (host: string) => string
+}
+
+export interface PanelSaid {
+  id: string
+  kind: string
+  title: string
+  path?: string
+  address?: string
+  session?: number
+  artifact?: string
+  /** The panel it is beside, and on which side of it. */
+  beside?: string
+  side?: PaneEdge
+  /** Its share of the room. */
+  width?: number
+  height?: number
+  kept: boolean
+  focused?: true
+  zoomed?: true
+  /** In a window of its own. */
+  window?: true
+  /** There is no room for it. */
+  setAside?: true
+}
+
+/** Whose an arrangement is: a session's, a group's, or neither. Of one on another computer, which that is. */
+interface Whose {
+  session?: number
+  group?: string
+  computer?: string
+}
+
+export interface GroupSaid {
+  id: string
+  name: string
+  sessions: number[]
+}
+
+export interface Said {
+  onShow: (Whose & { page?: string }) | null
+  groups: GroupSaid[]
+  arrangements: Array<Whose & { panels: PanelSaid[] }>
+}
+
+/** An address without what may be secret in it: who signs in, what is asked and where on the page. */
+function plainAddress(address: string): string {
+  try {
+    const url = new URL(address)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? `${url.origin}${url.pathname}` : url.protocol
+  } catch {
+    return ''
+  }
+}
+
+const rounded = (share: number): number => Math.round(share * 100) / 100
+
+function panelSaid(arrangement: Arrangement, ref: PanelRef, host: string, names: PanelNames): PanelSaid {
+  const id = paneId(ref)
+  const place = tiledPlace(arrangement.tiled, id)
+  const rect = place === undefined ? undefined : placeRects(arrangement.tiled.root).get(place.id)
+  const stands = place === undefined ? null : standsBeside(arrangement, id)
+  const beside = stands === null ? undefined : panelsOf(arrangement).find((each) => paneId(each) === stands.beside)
+  const address = ref.kind === 'browser' && ref.page !== undefined ? names.addressOf(ref.page) : undefined
+  return {
+    id: panelName(ref, host),
+    kind: ref.kind === 'browser' ? 'web page' : ref.kind,
+    title: names.titleOf(ref),
+    ...(ref.kind === 'file' || ref.kind === 'project' || ref.kind === 'terminal' ? { path: ref.path } : {}),
+    ...(ref.kind === 'files' ? { path: ref.root } : {}),
+    ...(address === undefined ? {} : { address: plainAddress(address) }),
+    ...(ref.kind === 'session' ? { session: ref.id } : {}),
+    ...(ref.kind === 'artifact' ? { artifact: ref.artifact } : {}),
+    ...(stands === null || beside === undefined ? {} : { beside: panelName(beside, host), side: stands.edge }),
+    ...(rect === undefined ? {} : { width: rounded(rect.width), height: rounded(rect.height) }),
+    kept: !marksOf(arrangement, id).spot,
+    ...(place !== undefined && place.id === arrangement.tiled.focused && { focused: true as const }),
+    ...(arrangement.zoomed === id && { zoomed: true as const }),
+    ...(isFloating(arrangement, id) && { window: true as const }),
+    ...(isAside(arrangement, id) && { setAside: true as const })
+  }
+}
+
+const whose = ({ session, group }: Pick<HeldArrangement, 'session' | 'group'>): Whose =>
+  group !== undefined ? { group } : session === null ? {} : { session: session.id }
+
+const sessionsIn = (arrangement: Arrangement, host: string): number[] =>
+  panelsOf(arrangement).flatMap((ref) => (ref.kind === 'session' && hostOf(ref) === host ? [ref.id] : []))
+
+const arrangementSaid = (held: HeldArrangement, names: PanelNames): Said['arrangements'][number] => ({
+  ...whose(held),
+  panels: panelsOf(held.arrangement).map((ref) => panelSaid(held.arrangement, ref, held.host, names))
+})
+
+/** What is on show and the groups, with the panels of `about`. Of another computer it says which, and no more. */
+export function saidOf(here: Here, about: readonly HeldArrangement[], names: PanelNames): Said {
+  const { window, host } = here
+  const front = window.shown === null ? undefined : window.all.get(window.shown)
+  const page = window.page === null ? {} : { page: window.page.kind }
+  return {
+    onShow:
+      front === undefined
+        ? window.page === null
+          ? null
+          : page
+        : { ...(front.host === host ? whose(front) : { computer: names.hostName(front.host) }), ...page },
+    groups: (here.groups ?? []).map(({ id, name, arrangement }) => ({ id, name, sessions: sessionsIn(arrangement, host) })),
+    arrangements: about.map((held) => arrangementSaid(held, names))
+  }
+}
+
+/** The arrangement a `desktop_panels` call asks for, or the sentence saying why there is none. Null for nothing on show. */
+export function askedFor(asked: { session?: number; group?: string }, here: Here): HeldArrangement | string | null {
+  const { window, host } = here
+  if (asked.group !== undefined) {
+    const group = here.groups?.find(({ id }) => id === asked.group)
+    return group === undefined
+      ? `There is no group ${asked.group}.`
+      : { session: null, group: group.id, host, arrangement: group.arrangement }
+  }
+  if (asked.session !== undefined) {
+    const line = here.session(asked.session)?.line
+    const [own] = line ?? []
+    if (line === undefined || own === undefined) return `There is no session ${String(asked.session)} on this computer in Floti.`
+    const held = window.all.get(paneId(own))
+    if (held !== undefined) return held
+    const left = here.leftOf(own)
+    if (left !== undefined) return { session: own, host, arrangement: left }
+    return window.all.get(keyFor(window, line) ?? '') ?? `Session ${String(asked.session)} was not opened yet, so it has no panels.`
+  }
+  const front = window.shown === null ? undefined : window.all.get(window.shown)
+  return front?.host === host ? front : null
+}
+
+const quoted = (text: string): string => `“${text}”`
+
+function whoseWords(one: Whose, groups: readonly GroupSaid[]): string {
+  if (one.computer !== undefined) return `something on ${one.computer}`
+  if (one.session !== undefined) return `session ${String(one.session)}`
+  if (one.group !== undefined) return `the group ${quoted(groups.find(({ id }) => id === one.group)?.name ?? one.group)}`
+  return 'panels of no session'
+}
+
+function panelWords(panel: PanelSaid): string {
+  const shows = panel.path ?? panel.address
+  return [
+    `- ${panel.id} ${quoted(panel.title)}`,
+    ...(shows === undefined || panel.id.includes(shows) ? [] : [shows]),
+    ...(panel.beside === undefined ? [] : [`${panel.side!} of ${panel.beside}`]),
+    ...(panel.width === undefined ? [] : [`${String(panel.width)} wide, ${String(panel.height)} high`]),
+    ...(panel.kept ? [] : ['not kept']),
+    ...(panel.focused ? ['in focus'] : []),
+    ...(panel.zoomed ? ['zoomed'] : []),
+    ...(panel.window ? ['in its own window'] : []),
+    ...(panel.setAside ? ['set aside, no room'] : [])
+  ].join(', ')
+}
+
+/** The answer an agent reads, with the same as JSON for `--json`. */
+export function answerOf(said: Said, before: readonly string[] = []): DesktopToolResult {
+  const { onShow, groups, arrangements } = said
+  const page = onShow?.page === undefined ? '' : `, under the page ${onShow.page}`
+  const lines = [
+    ...before,
+    onShow === null ? 'Nothing is on show.' : `On show: ${whoseWords(onShow, groups)}${page}.`,
+    ...(groups.length === 0 ? [] : ['Groups:']),
+    ...groups.map(({ id, name, sessions }) => `- ${id} ${quoted(name)}: ${sessions.length === 0 ? 'no session that is open' : `sessions ${sessions.join(', ')}`}`),
+    ...arrangements.flatMap(({ panels, ...one }) => [`Panels of ${whoseWords(one, groups)}:`, ...(panels.length === 0 ? ['none'] : panels.map(panelWords))])
+  ]
+  return {
+    content: [
+      { type: 'text', text: lines.join('\n') },
+      { type: 'text', text: JSON.stringify(said) }
+    ]
+  }
+}
+
+export const refused = (sentence: string): DesktopToolResult => ({ content: [{ type: 'text', text: sentence }], isError: true })

@@ -44,7 +44,8 @@ export function createPanelsAdapter(link: HostReach, log: (line: string) => void
       'panels:remove': async (ask) => void (await (await act()).request('panels:remove', ask)),
       'groups:add': async (ask) => (await act()).request('groups:add', ask),
       'groups:rename': async (ask) => void (await (await act()).request('groups:rename', ask)),
-      'groups:remove': async (ask) => void (await (await act()).request('groups:remove', ask))
+      'groups:remove': async (ask) => void (await (await act()).request('groups:remove', ask)),
+      'groups:order': async (ask) => void (await (await act()).request('groups:order', ask))
     },
     events: { 'groups:list': listening(groups), 'panels:list': listening(panels) }
   }

@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { hostOf, paneId, panelsOf, type SessionRef, type TerminalRef } from '@floti/core/types'
+import { hostOf, paneId, panelsOf, type PanelRef, type SessionRef, type TerminalRef } from '@floti/core/types'
 import { closeEverywhere, closePage } from './arrangements'
 import { bridgeFor } from './bridge'
 import { disposeShell, holdsShell, shellRuns, terminalShellKey } from './pterms'
@@ -22,6 +22,8 @@ export interface ClosingDeps {
 export interface Closing {
   /** Closes a panel on show, or one that is out in a window. Nothing it shows ends with it. */
   close: (id: string) => void
+  /** Lets go of what only a panel had that no arrangement holds any more. */
+  letGo: (ref: PanelRef) => void
   /** Closes the page over the arrangement. */
   leavePage: () => void
   /** Ends a terminal and closes its panels. */
@@ -36,12 +38,8 @@ export interface Closing {
 export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage }: ClosingDeps): Closing {
   const { onShow, shown, out, page, change, closeAt } = arrangements
 
-  const close = useCallback(
-    (id: string) => {
-      const here = panelsOf(onShow).find((each) => paneId(each) === id)
-      const away = here === undefined ? out.find((panel) => panel.id === id) : undefined
-      const [ref, key] = [here ?? away?.ref, away?.key ?? shown]
-      if (ref === undefined || key === null || !closeAt(key, id)) return
+  const letGo = useCallback(
+    (ref: PanelRef) => {
       if (ref.kind === 'session' && hasEnded(ref)) forget(ref)
       if (ref.kind === 'terminal') {
         const shell = terminalShellKey(ref.id)
@@ -49,7 +47,18 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
       }
       if (ref.kind === 'browser' && ref.page !== undefined) closeWebPage(ref.page)
     },
-    [onShow, shown, out, closeAt, hasEnded, forget, closeWebPage]
+    [hasEnded, forget, closeWebPage]
+  )
+
+  const close = useCallback(
+    (id: string) => {
+      const here = panelsOf(onShow).find((each) => paneId(each) === id)
+      const away = here === undefined ? out.find((panel) => panel.id === id) : undefined
+      const [ref, key] = [here ?? away?.ref, away?.key ?? shown]
+      if (ref === undefined || key === null || !closeAt(key, id)) return
+      letGo(ref)
+    },
+    [onShow, shown, out, closeAt, letGo]
   )
 
   const endTerminal = useCallback(
@@ -71,5 +80,5 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
     change(closePage)
   }, [page, change, forgetAgentPage, notNow])
 
-  return { close, leavePage, endTerminal }
+  return { close, letGo, leavePage, endTerminal }
 }

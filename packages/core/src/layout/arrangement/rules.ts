@@ -329,6 +329,25 @@ export function panelToward({ tiled }: Arrangement, id: string, edge: PaneEdge):
   return there === undefined ? null : paneId(there.ref)
 }
 
+/** The panel a tiled one stands beside, and the edge of that one it is on. Null for one that stands alone. */
+export function standsBeside(arrangement: Arrangement, id: string): FloatingPanel['home'] {
+  for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
+    const beside = panelToward(arrangement, id, edge)
+    if (beside !== null) return { beside, edge: OPPOSITE[edge] }
+  }
+  return null
+}
+
+/** `after` with the keyboard in the panel that had it in `before`, while that has a place there. */
+export function focusStays(before: Arrangement, after: Arrangement): Arrangement {
+  const focused = focusedPanel(before)
+  const id = focused === null ? null : paneId(focused)
+  const place = id === null ? undefined : tiledPlace(after.tiled, id)
+  return id === null || place === undefined || place.id === after.tiled.focused
+    ? after
+    : { ...after, tiled: { ...after.tiled, focused: place.id }, used: [id, ...after.used.filter((each) => each !== id)] }
+}
+
 /** Takes a panel out of the arrangement. What it showed goes on: a closed panel ends nothing. */
 export function closePanel(arrangement: Arrangement, id: string): Arrangement {
   if (!holdsPanel(arrangement, id)) return arrangement
@@ -346,6 +365,10 @@ export function zoomPanel(arrangement: Arrangement, id: string): Arrangement {
   return isTiled(arrangement, id) ? { ...focusPanel(arrangement, id), zoomed: id } : arrangement
 }
 
+/** Every panel in its place again. */
+export const unzoomed = (arrangement: Arrangement): Arrangement =>
+  arrangement.zoomed === null ? arrangement : { ...arrangement, zoomed: null }
+
 const OPPOSITE: Record<PaneEdge, PaneEdge> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }
 
 /**
@@ -362,13 +385,7 @@ export function floatPanel(arrangement: Arrangement, id: string, window: Floatin
   const ref = tiledPlace(arrangement.tiled, id)?.ref
   if (ref === undefined) return arrangement
 
-  let home: FloatingPanel['home'] = null
-  for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
-    const beside = panelToward(arrangement, id, edge)
-    if (beside === null) continue
-    home = { beside, edge: OPPOSITE[edge] }
-    break
-  }
+  const home = standsBeside(arrangement, id)
   return settled(
     withMarks(
       { ...arrangement, tiled: untile(arrangement, id), floating: [...arrangement.floating, { ref, window, home }], zoomed: null },

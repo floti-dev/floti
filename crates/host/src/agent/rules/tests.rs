@@ -914,6 +914,8 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
             "floti desktop set",
             "floti desktop status",
             "floti desktop log",
+            "floti desktop panels",
+            "floti desktop arrange",
             "floti session title",
             "floti session notify",
             "floti session share",

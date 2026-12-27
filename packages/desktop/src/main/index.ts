@@ -810,6 +810,7 @@ function startApp(options: AppOptions = {}): void {
     browsers,
     menuLayer,
     panelKeys,
+    lastUse,
     panelWindows,
     panelDrag,
     browserMcp,
