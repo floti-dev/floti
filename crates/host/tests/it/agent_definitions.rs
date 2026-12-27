@@ -1660,8 +1660,8 @@ async fn s10_allowed_tools_reach_each_backends_hook_in_floti_grammar_beside_the_
             "{rule} in {allowed:?}"
         );
     }
-    // The agent's `git status`, floti agent start, send, wait, read, stop and
-    // run, and floti session title, send, notify, share and unshare.
+    // The agent's `git status`, and each floti agent and floti session
+    // command.
     let mut commands: Vec<&str> = allowed
         .iter()
         .map(String::as_str)
@@ -1670,6 +1670,7 @@ async fn s10_allowed_tools_reach_each_backends_hook_in_floti_grammar_beside_the_
     commands.sort_unstable();
     let mut expected = vec![
         "command(floti agent read *)",
+        "command(floti agent rename *)",
         "command(floti agent run *)",
         "command(floti agent send *)",
         "command(floti agent start *)",
@@ -1680,6 +1681,10 @@ async fn s10_allowed_tools_reach_each_backends_hook_in_floti_grammar_beside_the_
         "command(floti session share *)",
         "command(floti session title *)",
         "command(floti session unshare *)",
+        "command(floti session history *)",
+        "command(floti session resume *)",
+        "command(floti session rename *)",
+        "command(floti session projects *)",
         "command(git status *)",
     ];
     expected.sort_unstable();

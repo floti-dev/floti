@@ -298,7 +298,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   caller's id: the caller is its token. A hosted session's number is
   what `sessions_send` takes as the recipient.
 - `floti-sessions` is awareness, the caller's own title, peer messages,
-  notifications to the user and links to the caller's own servers: it
+  notifications to the user, links to the caller's own servers, the past
+  sessions and the projects: it
   waits on no session, reads none, stops or interrupts none, and returns no
   part of any session's conversation. One write is `session_title`, which titles the
   caller's own row (resolved from its token, never from an argument) with one
@@ -341,6 +342,34 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   launch, each a rule of its own (`mcp__floti-sessions__sessions_send`,
   `Bash(floti session send:*)`); a user's deny rule still wins, and with the
   family off there is no route, entry or tool.
+- A send that is queued answers its message number, and `cancel` with that
+  number (`floti session send --cancel <message> <number>`) takes it back
+  while it waits. A sender takes back only its own.
+- `sessions_history` (`floti session history`) finds past sessions by title,
+  folder and date, newest first, an agent's children left out. Each has a
+  handle, `past` and ten hex digits, derived under a secret of the host's, so
+  it is good while the host runs and is not the conversation's id. Its title
+  is the name the user gave it, else its agent's; one with neither is
+  "untitled", because what History lists it by is its first prompt, and no
+  search matches that text.
+- `sessions_resume` (`floti session resume`) does what Resume in History does,
+  and a past session that runs already is only named. `sessions_rename`
+  (`floti session rename`) is History's Rename; it refuses one that runs.
+  `projects_list` (`floti session projects [--rescan]`) lists the projects
+  and workspaces, once new ones have been looked for with `rescan`. Each is
+  allowed at launch, a rule of its own.
+- A session resumed this way, or started with `agents_start`'s `standalone`,
+  is the user's own (`hosted/children/own.rs`): it has no parent, no agent
+  tool but `sessions_send` reaches it, it opens on the caller's device and it
+  outlives the caller. It runs in no wider a permission mode than its
+  caller's: a caller launched in none may give any but bypass-permissions.
+  Only a session that may start agents starts or resumes one, and it counts
+  among the caller's starts and the host's agent sessions, by the
+  `started_by` of its row.
+- What an agent started, resumed or renamed for the user is told to their
+  window through the desktop relay, as a call named `agent_did` that no
+  family lists, and the window shows a toast with Show or Undo
+  (`app/agentDid.ts`). No window, or an older one, is no error.
 - `notify_user` (`floti session notify [--asked] <text>` from the shell) sends
   the user's phones a notification from the caller, of at most 300 characters.
   The shell takes `--asked` before the text or after it. Any session may call
@@ -413,7 +442,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `floti-agents` acts on sessions, and only on the caller's own children:
   sessions started with `agents_start` by the session whose token made the
   call. A parent may start its children, type into them (`agents_send`), read
-  their screens (`agents_read`), wait on them and stop them, and may run a
+  their screens (`agents_read`), rename them (`agents_rename`), wait on them
+  and stop them, and may run a
   command it watches as a command child (`agents_run`); a grandchild is
   reached only through its own parent. A child reaches its parent only with
   `agents_report`, which the parent receives as its child's report, never as
@@ -453,7 +483,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   child's model and effort are its agent's for its backend, and what its
   agent leaves out is the profile's for that backend (`composition_of`), so
   a profile with only Claude Code's gives a Codex child neither, and it runs
-  on Codex's defaults. A child starts and
+  on Codex's defaults. `model` and `effort` on a start or a resume come before
+  both; a model that is another backend's, or a level the model does not have,
+  is refused. `standalone` starts a session of the user's own and not a child
+  ([floti-sessions](#floti-sessions)). A child starts and
   works its task with nothing to answer: nobody is at its terminal, so its
   adapter launches it with nothing a person must answer before its first turn,
   without writing the agent's config (for Claude Code `--strict-mcp-config`
@@ -601,7 +634,9 @@ The queue below also carries the peer messages of `sessions_send`
   and when a host starts. A send answers at once: sent, when it was typed
   then, and otherwise queued, saying why and how many wait ahead of it, and
   the parent hears delivered news when it is typed; with `wait`, a queued
-  text's wait holds until news after its delivery.
+  text's wait holds until news after its delivery. `interrupt` with no text
+  only stops the turn. A queued answer has the message's number, and `cancel`
+  with it takes the message back while it waits, which ends a wait on it.
 - A message is typed as one bracketed paste, the adapter's pause, and its
   submit key (`AgentInput`). An agent that reads the paste and the key in one
   read takes the key as part of the paste and starts no turn, and no pause
@@ -744,7 +779,8 @@ The queue below also carries the peer messages of `sessions_send`
   the mode its parent was launched in as a start's is (`child_mode`), so a
   change to its agent file's `permission` line reaches only new starts. It
   keeps its name, parent link, `outlive` and `can_start`, so a resume that
-  also names an agent, backend, folder, profile, worktree or name is refused.
+  also names an agent, backend, folder, profile, worktree or name is refused;
+  a model and effort may be given.
   Also refused, with nothing started: a child still running, a folder or
   worktree gone or no longer tracked, a backend whose adapter has no
   `Resumer`, and a child with no conversation. It is then judged against every
@@ -779,7 +815,7 @@ The queue below also carries the peer messages of `sessions_send`
 
 ### From a session's shell
 
-- `floti agent start`, `send`, `wait`, `read`, `stop` and `run` run the same
+- `floti agent start`, `send`, `wait`, `read`, `stop`, `rename` and `run` run the same
   tools from a session's own shell (`floti agent read <name> [--lines N]
   [--json]` prints the screen as text, `floti agent stop [--keep] <name>`
   stops one, `floti agent wait --background` says it runs as a background

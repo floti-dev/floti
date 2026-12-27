@@ -102,6 +102,37 @@ pub struct IndexInput<'a> {
     pub error: Option<String>,
 }
 
+/// What a past session is looked for by; each that is given narrows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PastQuery {
+    /// Text its title holds.
+    pub title: Option<String>,
+    /// Text its folder's path holds.
+    pub folder: Option<String>,
+    /// Last active then or later, in milliseconds since the epoch.
+    pub since: Option<u64>,
+    /// Last active before then.
+    pub before: Option<u64>,
+    pub limit: u32,
+}
+
+/// A past session as an agent is told of it: nothing said in it is a field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastSession {
+    /// For the host alone: the name of its transcript.
+    pub conversation: String,
+    /// The name given by hand, else its agent's title. `None` where History
+    /// shows it by its first prompt.
+    pub title: Option<String>,
+    pub folder: String,
+    pub last_at: u64,
+    pub backend: String,
+    /// The agent it ran as, if any.
+    pub agent: Option<String>,
+    /// Its transcript and its folder are still there.
+    pub resumable: bool,
+}
+
 /// The history index in `conn`: written for one backend, read for all.
 pub struct HistoryIndex<'a> {
     conn: &'a Connection,
@@ -456,6 +487,86 @@ impl<'a> HistoryIndex<'a> {
             })
             .and_then(Iterator::collect)
             .map_err(sql("read history prompts"))
+    }
+
+    /// The past sessions `query` asks for, newest first, and how many there
+    /// are in all. An agent's children are their parents', so they are left
+    /// out. Nothing is matched or answered of what was said in one: its title
+    /// is the name given by hand, else its agent's.
+    pub fn past(&self, query: &PastQuery) -> Result<(Vec<PastSession>, u32)> {
+        let mut clauses = vec!["g.parent IS NULL"];
+        let mut filter: Vec<SqlValue> = Vec::new();
+        if let Some(title) = &query.title {
+            clauses.push("coalesce(n.name, t.title) LIKE ? ESCAPE '\\'");
+            filter.push(SqlValue::Text(like_pattern(title)));
+        }
+        if let Some(folder) = &query.folder {
+            // Whichever way the folder's separators are written.
+            clauses.push("replace(s.project_key, '\\', '/') LIKE ? ESCAPE '\\'");
+            filter.push(SqlValue::Text(like_pattern(
+                &folder.to_lowercase().replace('\\', "/"),
+            )));
+        }
+        if let Some(since) = query.since {
+            clauses.push("s.last_at >= ?");
+            filter.push(SqlValue::Integer(to_i64(since)));
+        }
+        if let Some(before) = query.before {
+            clauses.push("s.last_at < ?");
+            filter.push(SqlValue::Integer(to_i64(before)));
+        }
+        let of = format!(
+            "FROM history_sessions s {JOINS} WHERE {}",
+            clauses.join(" AND ")
+        );
+        let total: i64 = self
+            .conn
+            .query_row(
+                &format!("SELECT COUNT(*) {of}"),
+                params_from_iter(filter.iter()),
+                |row| row.get(0),
+            )
+            .map_err(sql("count past sessions"))?;
+        filter.push(SqlValue::Integer(i64::from(query.limit)));
+        let mut statement = self
+            .conn
+            .prepare(&format!(
+                "SELECT s.session_id, coalesce(n.name, t.title), s.project, s.last_at, s.backend,
+                        g.agent, s.transcript_file IS NOT NULL AND s.project_exists = 1
+                 {of} ORDER BY s.last_at DESC, s.session_id LIMIT ?"
+            ))
+            .map_err(sql("read past sessions"))?;
+        let found = statement
+            .query_map(params_from_iter(filter), |row| {
+                Ok(PastSession {
+                    conversation: row.get(0)?,
+                    title: row
+                        .get::<_, Option<String>>(1)?
+                        .filter(|title| !title.trim().is_empty()),
+                    folder: row.get(2)?,
+                    last_at: to_u64(row.get(3)?),
+                    backend: row.get(4)?,
+                    agent: row.get(5)?,
+                    resumable: row.get(6)?,
+                })
+            })
+            .and_then(Iterator::collect)
+            .map_err(sql("read past sessions"))?;
+        Ok((found, to_u32(total)))
+    }
+
+    /// The conversation of every past session [`Self::past`] can answer.
+    pub fn past_conversations(&self) -> Result<Vec<String>> {
+        let mut statement = self
+            .conn
+            .prepare(&format!(
+                "SELECT s.session_id FROM history_sessions s {JOINS} WHERE g.parent IS NULL"
+            ))
+            .map_err(sql("read past sessions"))?;
+        statement
+            .query_map([], |row| row.get(0))
+            .and_then(Iterator::collect)
+            .map_err(sql("read past sessions"))
     }
 
     /// The recorded folders, most recently active first. One folder recorded

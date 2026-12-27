@@ -8,8 +8,8 @@ use floti_protocol::channels::sessions::{
 };
 
 use super::{
-    HistoryIndex, IndexInput, PromptLine, RANK_PROBE, TranscriptFile, clean_name, like_pattern,
-    title_rank,
+    HistoryIndex, IndexInput, PastQuery, PastSession, PromptLine, RANK_PROBE, TranscriptFile,
+    clean_name, like_pattern, title_rank,
 };
 use crate::history::archive;
 use crate::store::Store;
@@ -973,6 +973,78 @@ fn a_name_given_by_hand_is_kept_beside_the_agents_title_and_both_are_searched() 
     );
     let page = world.search("delete agents");
     assert_eq!(ids(&page), ["a"]);
+}
+
+#[test]
+fn a_past_session_is_found_by_its_titles_folder_and_date_and_never_by_what_was_said_in_it() {
+    let world = searchable();
+    world.titled_row("a", false, "Agents page: edit and delete agents");
+    world.index().rename("b", Some("Radius")).unwrap();
+    let past = |query: PastQuery| {
+        let (found, total) = world
+            .index()
+            .past(&PastQuery { limit: 10, ..query })
+            .unwrap();
+        assert_eq!(found.len(), usize::try_from(total).unwrap());
+        found
+    };
+    let titled = |title: &str| {
+        past(PastQuery {
+            title: Some(title.to_owned()),
+            ..PastQuery::default()
+        })
+    };
+    let ids = |found: &[PastSession]| -> Vec<String> {
+        found.iter().map(|each| each.conversation.clone()).collect()
+    };
+    assert_eq!(ids(&titled("DELETE agents")), ["a"]);
+    assert_eq!(ids(&titled("radius")), ["b"]);
+    // "unrelated work" was typed into c, and is what History lists it by.
+    assert_eq!(ids(&titled("unrelated")), Vec::<String>::new());
+    let all = past(PastQuery::default());
+    assert_eq!(all.len(), 4);
+    let c = all.iter().find(|each| each.conversation == "c").unwrap();
+    assert_eq!((c.title.as_deref(), c.resumable), (None, false));
+    assert!(
+        all.iter()
+            .any(|each| each.conversation == "a" && each.resumable)
+    );
+
+    let beta = world.beta.replace('\\', "/").to_uppercase();
+    let in_beta = past(PastQuery {
+        folder: Some(beta),
+        ..PastQuery::default()
+    });
+    assert_eq!(ids(&in_beta), ["b"]);
+    let newest = all[0].last_at;
+    let since = past(PastQuery {
+        since: Some(newest),
+        ..PastQuery::default()
+    });
+    assert!(since.iter().all(|each| each.last_at == newest) && !since.is_empty());
+    let before = past(PastQuery {
+        before: Some(newest),
+        ..PastQuery::default()
+    });
+    assert_eq!(before.len() + since.len(), all.len());
+}
+
+#[test]
+fn an_agents_child_is_not_among_the_past_sessions() {
+    let world = searchable();
+    world
+        .store
+        .connection()
+        .execute(
+            "INSERT INTO sessions (name, cwd, argv, claude_session_id, status, child_name, \
+             parent_session_id, parent_conversation_id) \
+             VALUES ('w', '/work', '[]', 'c', 'exited', 'w', 1, 'a')",
+            [],
+        )
+        .unwrap();
+    let mut left = world.index().past_conversations().unwrap();
+    left.sort();
+    assert_eq!(left, ["a", "b", "d"]);
 }
 
 #[test]

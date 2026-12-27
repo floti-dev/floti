@@ -13,6 +13,8 @@ export interface UndoToastProps {
   undoing: boolean
   /** Why Undo did not work, as a sentence. */
   error: string | null
+  /** The button's word: Undo, or Show where it leads to what was done. */
+  action?: 'Undo' | 'Show'
   onUndo: () => void
   onClose: () => void
 }
@@ -23,7 +25,7 @@ export interface UndoToastProps {
  * Undo away from somebody who looked away. Drawn in the window's one stack of
  * notices at its left edge, where no browser view reaches.
  */
-export function UndoToast({ title, detail, undoing, error, onUndo, onClose }: UndoToastProps): JSX.Element {
+export function UndoToast({ title, detail, undoing, error, action = 'Undo', onUndo, onClose }: UndoToastProps): JSX.Element {
   return (
     <div
       role="status"
@@ -46,7 +48,7 @@ export function UndoToast({ title, detail, undoing, error, onUndo, onClose }: Un
           onClick={onUndo}
           className={cn(NOTICE_BUTTON, NOTICE_PLAIN)}
         >
-          {undoing ? 'Undoing…' : 'Undo'}
+          {undoing && action === 'Undo' ? 'Undoing…' : action}
         </button>
       </div>
     </div>

@@ -316,6 +316,11 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   turn, and the user's own message from a client waits for a prompt and for
   keys typed after it was sent. No tool interrupts or stops a session it did
   not start, and no tool returns a transcript, argv or conversation id.
+- A session an agent starts or resumes for the user (`agents_start` with
+  `standalone`, `sessions_resume`) is the user's: no parent, reached only by
+  `sessions_send`, never in a wider permission mode than the agent's own, and
+  shown to the user. A past session's title is one the user or its agent gave
+  it, never its first prompt.
 - `share_link` and `share_stop` reach only ports of the caller's own session
   tree, and artifacts, and make a link only while the user has `sharePages` on. A
   debugger's port is never shared, whoever asks, and nothing shared outlives

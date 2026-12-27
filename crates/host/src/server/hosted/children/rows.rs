@@ -2,7 +2,8 @@
 //! children of a session by row and by conversation, and the sessions a
 //! lifetime rule ends. A row is an agent-started child when it has a
 //! `child_name`; a session a person started never has one, so it counts
-//! toward no limit.
+//! toward no limit. One an agent started for the user has none either, and
+//! says in `started_by` whose start it was, which the limits count.
 
 use std::io;
 
@@ -241,14 +242,91 @@ pub(super) fn starts_of<'a>(made: &[&'a ChildRow]) -> Vec<&'a ChildRow> {
         .collect()
 }
 
-/// Every agent-started session the rows say is running. A command child is
-/// not an agent: it is left out, so it fills no agent limit.
+/// The sessions the user has as their own that `parent`'s agent started or
+/// resumed, running or not, oldest first: by its row or, when its
+/// conversation is known, by an earlier session in it.
+pub(super) fn started_for_the_user(
+    store: &Store,
+    parent: SessionId,
+    conversation: Option<&str>,
+) -> Result<Vec<SessionId>> {
+    let mut select = store
+        .connection()
+        .prepare(
+            "SELECT id FROM sessions WHERE started_by = ?1 \
+             OR (?2 IS NOT NULL AND started_by IN (SELECT by.id FROM sessions AS by \
+                 WHERE coalesce(by.last_claude_session_id, by.claude_session_id) = ?2)) \
+             ORDER BY id",
+        )
+        .map_err(sql("read the sessions an agent started for the user"))?;
+    select
+        .query_map(params![parent.0, conversation], |row| {
+            row.get(0).map(SessionId)
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(sql("read the sessions an agent started for the user"))
+}
+
+/// Calls `parent`'s child `from` by the name `to`, on every row of that name,
+/// in its news and in its notices, so that a wait, a resume and the user's
+/// window all know it by the new one. The running session `session` takes
+/// `session_name` as what the user's window calls it.
+pub(super) fn rename_child(
+    store: &Store,
+    parent: SessionId,
+    conversation: Option<&str>,
+    from: &str,
+    to: &str,
+    (session, session_name): (SessionId, &str),
+) -> Result<()> {
+    const ACTION: &str = "rename an agent";
+    let tx = store
+        .connection()
+        .unchecked_transaction()
+        .map_err(sql(ACTION))?;
+    let of_parent = "(parent_session_id = ?1 OR (?2 IS NOT NULL AND parent_conversation_id = ?2))";
+    tx.execute(
+        &format!(
+            "UPDATE sessions SET child_name = ?4 \
+             WHERE child_name = ?3 COLLATE NOCASE AND {of_parent}"
+        ),
+        params![parent.0, conversation, from, to],
+    )
+    .and_then(|_| {
+        tx.execute(
+            "UPDATE sessions SET name = ?2 WHERE id = ?1",
+            params![session.0, session_name],
+        )
+    })
+    .and_then(|_| {
+        tx.execute(
+            &format!(
+                "UPDATE agent_inbox SET child_name = ?4 \
+                 WHERE child_name = ?3 COLLATE NOCASE AND {of_parent}"
+            ),
+            params![parent.0, conversation, from, to],
+        )
+    })
+    .and_then(|_| {
+        tx.execute(
+            "UPDATE notices SET child_name = ?3 \
+             WHERE child_name = ?2 COLLATE NOCASE AND parent_session_id = ?1",
+            params![parent.0, from, to],
+        )
+    })
+    .and_then(|_| tx.commit())
+    .map_err(sql(ACTION))
+}
+
+/// Every session an agent started that the rows say is running, a child or
+/// one it started for the user. A command child is not an agent: it is left
+/// out, so it fills no agent limit.
 pub(super) fn agent_sessions_running(store: &Store) -> Result<Vec<SessionId>> {
     let mut select = store
         .connection()
         .prepare(
-            "SELECT id FROM sessions WHERE child_name IS NOT NULL AND command IS NULL \
-             AND status = 'running'",
+            "SELECT id FROM sessions WHERE (child_name IS NOT NULL OR started_by IS NOT NULL) \
+             AND command IS NULL AND status = 'running'",
         )
         .map_err(sql("read the agent sessions running"))?;
     select

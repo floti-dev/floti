@@ -74,6 +74,8 @@ pub(crate) struct WaitRequest {
     /// The children it is about, as the caller names them; none for all of
     /// the caller's.
     pub children: Vec<String>,
+    /// The queued message it waits to see delivered, if it waits for one.
+    pub message: Option<i64>,
     /// Whether it may stay unanswered until something happens, and what it
     /// holds up while it does.
     pub holding: Holding,
@@ -101,6 +103,8 @@ pub(crate) enum WaitEnd {
     News,
     /// Every child it was about had stopped working.
     Idle,
+    /// The message it waited to see delivered was taken back.
+    TakenBack,
     /// There was nothing new and the call does not hold.
     NothingNew,
     /// A person typed into the caller's terminal while the wait held up its
@@ -150,6 +154,8 @@ pub(super) struct Snapshot {
     pub news: Vec<News>,
     pub working: Vec<String>,
     pub caller_runs: bool,
+    /// The message the wait is for was taken back.
+    pub taken_back: bool,
 }
 
 /// Whether a wait for `wait_for` has what it waits for in `snapshot`.
@@ -193,17 +199,18 @@ impl Hosted {
             .typing();
         typed.borrow_and_update();
         let mut changes = self.children.news.changes();
-        let names = {
+        let asked = {
             let hosted = Arc::clone(self);
             let asked = request.children.clone();
             off_runtime(move || hosted.resolve_children(parent, &asked)).await?
         };
+        let message = request.message;
         loop {
             changes.borrow_and_update();
             let snapshot = {
                 let hosted = Arc::clone(self);
-                let names = names.clone();
-                off_runtime(move || hosted.snapshot(parent, &names)).await?
+                let asked = asked.clone();
+                off_runtime(move || hosted.snapshot(parent, &asked, message)).await?
             };
             let ended = if !snapshot.caller_runs {
                 Some(WaitEnd::CallerEnded)
@@ -213,6 +220,8 @@ impl Hosted {
                 } else {
                     WaitEnd::News
                 })
+            } else if snapshot.taken_back {
+                Some(WaitEnd::TakenBack)
             } else if request.holding == Holding::No {
                 Some(WaitEnd::NothingNew)
             } else {
@@ -233,17 +242,23 @@ impl Hosted {
                 }
                 end = from_the_callers_terminal(&mut typed, request.holding) => {
                     let hosted = Arc::clone(self);
-                    let names = names.clone();
-                    let latest = off_runtime(move || hosted.snapshot(parent, &names)).await?;
+                    let asked = asked.clone();
+                    let latest =
+                        off_runtime(move || hosted.snapshot(parent, &asked, message)).await?;
                     return Ok(Waited { news: latest.news, working: latest.working, end });
                 }
             }
         }
     }
 
-    /// The names a wait is about, as the caller's children are called: each
-    /// asked name resolved among them, or none for all of them.
-    fn resolve_children(&self, parent: SessionId, asked: &[String]) -> Result<Vec<String>, String> {
+    /// The children a wait is about: the newest row of each asked name, or none
+    /// for all of them. A row and not its name, which the caller may change
+    /// while it waits.
+    fn resolve_children(
+        &self,
+        parent: SessionId,
+        asked: &[String],
+    ) -> Result<Vec<SessionId>, String> {
         if asked.is_empty() {
             return Ok(Vec::new());
         }
@@ -258,7 +273,7 @@ impl Hosted {
                 .rev()
                 .find(|child| child.name.eq_ignore_ascii_case(name.trim()))
             {
-                Some(child) => resolved.push(child.name.to_lowercase()),
+                Some(child) => resolved.push(child.id),
                 None => {
                     let known: Vec<&str> =
                         children.iter().map(|child| child.name.as_str()).collect();
@@ -276,21 +291,41 @@ impl Hosted {
         Ok(resolved)
     }
 
-    /// What the inbox and the children say now, about `names` (lower case) or,
-    /// with none, about all of `parent`'s children.
-    fn snapshot(&self, parent: SessionId, names: &[String]) -> Result<Snapshot, String> {
-        let in_scope =
-            |name: &str| names.is_empty() || names.iter().any(|n| n.eq_ignore_ascii_case(name));
+    /// What the inbox and the children say now, about the children `asked` or,
+    /// with none, about all of `parent`'s, and whether `message` was taken
+    /// back.
+    fn snapshot(
+        &self,
+        parent: SessionId,
+        asked: &[SessionId],
+        message: Option<i64>,
+    ) -> Result<Snapshot, String> {
         let store = self.ledger.store();
         let facts = rows::parent_facts(&store, parent).map_err(|err| err.to_string())?;
         let conversation = facts.conversation_id.as_deref();
+        let children =
+            rows::children_of(&store, parent, conversation).map_err(|err| err.to_string())?;
+        // By the names they have now, which a child resumed keeps on a row of
+        // its own.
+        let names: Vec<&str> = children
+            .iter()
+            .filter(|child| asked.contains(&child.id))
+            .map(|child| child.name.as_str())
+            .collect();
+        let in_scope =
+            |name: &str| asked.is_empty() || names.iter().any(|n| n.eq_ignore_ascii_case(name));
         let news = inbox::unseen(&store, parent, conversation)
             .map_err(|err| err.to_string())?
             .into_iter()
             .filter(|news| in_scope(&news.child))
             .collect();
-        let children =
-            rows::children_of(&store, parent, conversation).map_err(|err| err.to_string())?;
+        let taken_back = match message {
+            Some(message) => {
+                queue::outcome(&store, message).map_err(|err| err.to_string())?
+                    == Some(queue::Outcome::Cancelled)
+            }
+            None => false,
+        };
         let queued = queue::children_waiting(&store).map_err(|err| err.to_string())?;
         drop(store);
         let working = children
@@ -310,6 +345,7 @@ impl Hosted {
             news,
             working,
             caller_runs: self.sessions.get(parent).is_some(),
+            taken_back,
         })
     }
 
@@ -475,6 +511,7 @@ mod tests {
             news: vec![news("a")],
             working: vec!["b".into()],
             caller_runs: true,
+            ..Snapshot::default()
         };
         assert!(!ready(WaitFor::All, &snapshot));
         snapshot.working.clear();

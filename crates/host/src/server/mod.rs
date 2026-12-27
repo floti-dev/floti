@@ -896,7 +896,10 @@ fn start_agent_tools(
         activity: features.activity().clone(),
         resources: features.resources().clone(),
         shares: features.shares().clone(),
+        past: features.past().clone(),
+        projects: features.projects().clone(),
     }));
+    hosted.use_desktop(Arc::downgrade(features.desktop()));
     let listening = Arc::downgrade(&tools);
     let desktop = Arc::new(HostDesktopWorld {
         hosted: Arc::downgrade(hosted),

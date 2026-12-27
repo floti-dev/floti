@@ -38,6 +38,8 @@ pub(super) enum Starting {
     Launch,
     /// Reopening a conversation as it, from History.
     Resume,
+    /// An agent reopening a past session for them, as the agent it ran as.
+    AgentResume,
 }
 
 impl Starting {
@@ -46,6 +48,9 @@ impl Starting {
         match self {
             Self::Launch => "Pick another role, or No role.",
             Self::Resume => "Resume it without the role.",
+            Self::AgentResume => {
+                "Nothing was resumed. The user can resume it from History without the role."
+            }
         }
     }
 }

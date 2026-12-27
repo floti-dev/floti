@@ -74,6 +74,10 @@ pub struct SessionOrigin {
     /// The ended session whose work this one goes on with, when the launch
     /// brings one back. A resume from History names only the conversation.
     pub goes_on: Option<SessionId>,
+    /// The session whose agent started or resumed this one for the user. It is
+    /// no parent: nothing of this session is that one's to read, wait on or
+    /// stop, and the agent limits alone read it.
+    pub started_by: Option<SessionId>,
 }
 
 /// What a child's row keeps of the session that started it, so the link
@@ -169,7 +173,7 @@ impl SessionLedger for Mutex<Store> {
                  project_path, profile_id, permission_mode, branch, parent_session_id, \
                  parent_conversation_id, child_name, agent, command, outlive, can_start, \
                  child_worktree, remote_control_name, launched_as, title, notify_level, \
-                 thread, status) \
+                 thread, started_by, status) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
                  ?16, ?17, ?18, ?19, \
                  (SELECT title FROM sessions AS earlier WHERE ?4 IS NOT NULL \
@@ -188,7 +192,7 @@ impl SessionLedger for Mutex<Store> {
                    ORDER BY earlier.id = ?20 DESC, \
                     coalesce(earlier.last_claude_session_id, earlier.claude_session_id) = ?4 DESC, \
                     earlier.id DESC LIMIT 1), \
-                  lower(hex(randomblob(8)))) END, \
+                  lower(hex(randomblob(8)))) END, ?21, \
                  'running') RETURNING id",
                 params![
                     row.name,
@@ -211,6 +215,7 @@ impl SessionLedger for Mutex<Store> {
                     row.origin.remote_control_name,
                     launched,
                     row.origin.goes_on.map(|earlier| earlier.0),
+                    row.origin.started_by.map(|by| by.0),
                 ],
                 |found| found.get(0),
             )

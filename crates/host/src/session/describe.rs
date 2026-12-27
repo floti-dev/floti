@@ -99,6 +99,17 @@ impl SessionHandles {
         hash.update(key.as_bytes());
         hash.finish_hex()[..10].to_owned()
     }
+
+    /// The handle of the past session of `conversation`: ten hex digits, of
+    /// no running session.
+    pub fn of_past(&self, conversation: &str) -> String {
+        let mut hash = crate::sha256::Sha256::new();
+        hash.update(&self.secret);
+        // No backend's id has a control character in it.
+        hash.update(b"past\x01");
+        hash.update(conversation.to_lowercase().as_bytes());
+        hash.finish_hex()[..10].to_owned()
+    }
 }
 
 /// Says nothing of the secret.

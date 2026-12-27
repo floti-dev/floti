@@ -373,5 +373,11 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
       "CREATE TABLE `artifact_links` (\n\t`artifact` text NOT NULL,\n\t`reach` text NOT NULL,\n\t`id` text NOT NULL,\n\t`port` integer NOT NULL,\n\t`asked_by` text NOT NULL,\n\t`made_at` text NOT NULL,\n\tPRIMARY KEY(`artifact`, `reach`),\n\tFOREIGN KEY (`artifact`) REFERENCES `artifacts`(`id`) ON UPDATE no action ON DELETE cascade\n);",
       "CREATE UNIQUE INDEX `artifact_links_id_idx` ON `artifact_links` (`id`);"
     ]
+  },
+  {
+    "tag": "0047_session_started_by",
+    "statements": [
+      "ALTER TABLE `sessions` ADD `started_by` integer;"
+    ]
   }
 ]

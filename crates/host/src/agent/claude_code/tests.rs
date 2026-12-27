@@ -3686,7 +3686,7 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_stop_and_run_each
     let broad = too_broad(&args.iter().chain(&allowed).cloned().collect::<Vec<_>>());
     assert!(
         broad.is_empty(),
-        "this launch allows more of floti agent than the six commands named on their own: {broad:?}"
+        "this launch allows more of floti agent than the seven commands named on their own: {broad:?}"
     );
     let commands: Vec<&String> = allowed
         .iter()
@@ -3701,6 +3701,7 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_stop_and_run_each
             "command(floti agent read *)",
             "command(floti agent stop *)",
             "command(floti agent run *)",
+            "command(floti agent rename *)",
         ]
     );
     assert!(allowed.contains(&"tool(floti-agents/agents_send)".to_owned()));

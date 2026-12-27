@@ -129,6 +129,7 @@ impl Hosted {
                     // A plain command line: nothing to say it was launched with.
                     launched: None,
                     goes_on: None,
+                    started_by: None,
                     parent: Some(ParentLink {
                         session: parent,
                         conversation_id: facts.conversation_id.clone(),

@@ -364,7 +364,14 @@ export const sessions = sqliteTable(
      * it. No two rows that run have the same. Null for a command child. Only
      * the Floti host writes it.
      */
-    thread: text('thread')
+    thread: text('thread'),
+    /**
+     * The session whose agent started or resumed this one for the user, or
+     * null. It is not this one's parent and reaches it no more than any
+     * other session does: the row is kept only so that the agent limits count
+     * it. Only the Floti host writes it.
+     */
+    startedBy: integer('started_by')
   },
   // The launcher lists sessions newest-first across every project, which is
   // the one query

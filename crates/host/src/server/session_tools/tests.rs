@@ -25,6 +25,10 @@ struct World {
     /// What each share comes to, and every one asked for.
     becomes: Mutex<ShareLink>,
     shared: Mutex<Vec<(u64, ShareOf, LinkWish)>>,
+    /// The past sessions, the session number each runs as, and what was done
+    /// to one, by whom.
+    past: Vec<(PastSession, Option<u64>)>,
+    done: Mutex<Vec<(u64, String)>>,
 }
 
 impl World {
@@ -38,6 +42,8 @@ impl World {
             unsent: Mutex::new(None),
             becomes: Mutex::new(ShareLink::Off),
             shared: Mutex::new(Vec::new()),
+            past: Vec::new(),
+            done: Mutex::new(Vec::new()),
         }
     }
 }
@@ -120,6 +126,53 @@ impl SessionsWorld for World {
         let title = crate::session::session_title(title)?;
         lock(&self.titles).push((host_session_id, title.clone()));
         Ok(title)
+    }
+
+    fn cancel(&self, sender: u64, session: u64, message: i64) -> Result<(String, bool), String> {
+        lock(&self.done).push((sender, format!("cancel {message} to {session}")));
+        Ok(("alpha".to_owned(), message == 31))
+    }
+
+    fn past(&self, _: &PastQuery) -> Result<(Vec<PastSession>, u32), String> {
+        let found: Vec<PastSession> = self.past.iter().map(|(past, _)| past.clone()).collect();
+        let total = u32::try_from(found.len()).expect("few");
+        Ok((found, total))
+    }
+
+    fn past_conversations(&self) -> Result<Vec<String>, String> {
+        Ok(self
+            .past
+            .iter()
+            .map(|(past, _)| past.conversation.clone())
+            .collect())
+    }
+
+    fn runs_as(&self, conversation: &str) -> Result<Option<u64>, String> {
+        Ok(self
+            .past
+            .iter()
+            .find(|(past, _)| past.conversation == conversation)
+            .and_then(|(_, running)| *running))
+    }
+
+    fn resume(&self, me: u64, conversation: &str) -> Result<OwnResumed, String> {
+        lock(&self.done).push((me, format!("resume {conversation}")));
+        let running = self.runs_as(conversation)?;
+        Ok(OwnResumed {
+            session: running.unwrap_or(40),
+            folder: "/work/alpha".to_owned(),
+            already_running: running.is_some(),
+        })
+    }
+
+    fn rename_past(&self, me: u64, conversation: &str, name: &str) -> Result<String, String> {
+        lock(&self.done).push((me, format!("rename {conversation} {name}")));
+        Ok(name.to_owned())
+    }
+
+    fn projects(&self, rescan: bool) -> Result<Vec<CachedProject>, String> {
+        lock(&self.done).push((0, format!("projects {rescan}")));
+        Ok(Vec::new())
     }
 
     fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_> {
@@ -403,9 +456,8 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
         .map(|tool| serde_json::to_value(tool).expect("a tool is JSON"))
         .collect();
     assert_eq!(Value::Array(listed), table["tools"]);
-    // Titling its own session, messaging another and notifying the user are
-    // what a launch does without asking, each a rule of its own, as the tool and as the
-    // command; looking asks as it always has.
+    // What a launch does without asking, each a rule of its own, as the tool
+    // and as the command; sessions_list and session_detail ask.
     assert_eq!(
         tools.allowed_tools(),
         [
@@ -413,7 +465,11 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             SESSIONS_SEND,
             NOTIFY_USER,
             SHARE_LINK,
-            SHARE_STOP
+            SHARE_STOP,
+            SESSIONS_HISTORY,
+            SESSIONS_RESUME,
+            SESSIONS_RENAME,
+            PROJECTS_LIST
         ]
     );
     assert_eq!(
@@ -423,7 +479,11 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             "floti session send",
             "floti session notify",
             "floti session share",
-            "floti session unshare"
+            "floti session unshare",
+            "floti session history",
+            "floti session resume",
+            "floti session rename",
+            "floti session projects"
         ]
     );
 }
@@ -511,12 +571,140 @@ async fn sessions_send_refuses_a_missing_number_or_text_and_a_token_with_no_sess
     assert!(lock(&world.sent).is_empty());
 }
 
+/// A session that ran and is not running, one that runs, and one nobody
+/// titled.
+fn world_with_a_past() -> World {
+    let past = |conversation: &str, title: Option<&str>, running| {
+        (
+            PastSession {
+                conversation: conversation.to_owned(),
+                title: title.map(str::to_owned),
+                folder: "/work/alpha".to_owned(),
+                last_at: 1_000,
+                backend: "claude-code".to_owned(),
+                agent: None,
+                resumable: true,
+            },
+            running,
+        )
+    };
+    World {
+        past: vec![
+            past("conversation-ended", Some("Billing export"), None),
+            past("conversation-live", Some("Search"), Some(12)),
+            past("conversation-bare", None, None),
+        ],
+        ..World::new(true)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn past_sessions_are_listed_by_handle_with_no_conversation_or_its_id() {
+    let tools = SessionTools::new();
+    tools.answer_from(Arc::new(world_with_a_past()) as Arc<dyn SessionsWorld>);
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_HISTORY, json!({})).await;
+    assert!(!failed, "{text}");
+    let handle = HANDLES.of_past("conversation-ended");
+    assert!(
+        text.contains(&format!("past {handle}  \"Billing export\"\n  /work/alpha")),
+        "{text}"
+    );
+    assert!(text.contains("runs now, session number 12"), "{text}");
+    assert!(text.contains("  untitled\n"), "{text}");
+    assert!(!text.contains("conversation-"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_past_session_is_resumed_and_renamed_by_its_handle_for_the_tokens_session() {
+    let tools = SessionTools::new();
+    let world = Arc::new(world_with_a_past());
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    let ended = HANDLES.of_past("conversation-ended");
+    let live = HANDLES.of_past("conversation-live");
+
+    let resume = json!({ "past": format!("past {ended}") });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_RESUME, resume.clone()).await;
+    assert!(!failed && text.contains("session number 40"), "{text}");
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_RESUME, json!({ "past": live })).await;
+    assert!(
+        !failed && text.contains("runs already, as session number 12"),
+        "{text}"
+    );
+    let (failed, text) = ask(
+        &tools,
+        Some(9),
+        SESSIONS_RENAME,
+        json!({ "past": ended, "name": " Billing " }),
+    )
+    .await;
+    assert!(!failed && text.contains("Renamed to Billing"), "{text}");
+    let done = || lock(&world.done).clone();
+    let made = [
+        (9, "resume conversation-ended".to_owned()),
+        (9, "resume conversation-live".to_owned()),
+        (9, "rename conversation-ended Billing".to_owned()),
+    ];
+    assert_eq!(done(), made);
+
+    for (caller, tool, arguments, says) in [
+        (
+            Some(9),
+            SESSIONS_RENAME,
+            json!({ "past": live, "name": "x" }),
+            "runs now, as session number 12",
+        ),
+        (
+            Some(9),
+            SESSIONS_RESUME,
+            json!({ "past": "0123456789" }),
+            "No past session has that handle",
+        ),
+        (Some(9), SESSIONS_RESUME, json!({}), "Give the past session"),
+        (
+            Some(9),
+            SESSIONS_RENAME,
+            json!({ "past": ended }),
+            "Give the new name",
+        ),
+        (None, SESSIONS_RESUME, resume, NO_LIVE_SESSION),
+    ] {
+        let (failed, text) = ask(&tools, caller, tool, arguments).await;
+        assert!(failed && text.contains(says), "{text}");
+    }
+    assert_eq!(done(), made);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_message_is_taken_back_by_its_number() {
+    let tools = SessionTools::new();
+    let world = Arc::new(World::new(true));
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    let cancel = |message: Value| json!({ "session": 7, "cancel": message });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!(31))).await;
+    assert!(!failed && text.contains("Took back message 31"), "{text}");
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!(32))).await;
+    assert!(failed && text.contains("not one of yours"), "{text}");
+    let both = json!({ "session": 7, "cancel": 31, "text": "x" });
+    let (failed, _) = ask(&tools, Some(9), SESSIONS_SEND, both).await;
+    let (unread, _) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!("last"))).await;
+    assert!(failed && unread);
+    assert!(lock(&world.sent).is_empty());
+    assert_eq!(
+        *lock(&world.done),
+        [
+            (9, "cancel 31 to 7".to_owned()),
+            (9, "cancel 32 to 7".to_owned())
+        ]
+    );
+}
+
 #[test]
 fn a_sender_reads_whether_its_message_was_delivered_or_is_queued_why_and_why_a_wait_ended() {
     let queued = |ahead, cut| PeerSent {
         session: 12,
         name: "agnostic".into(),
         state: PeerState::Queued {
+            id: 31,
             ahead,
             why: crate::server::hosted::Hold::Person,
             cut,
@@ -525,11 +713,13 @@ fn a_sender_reads_whether_its_message_was_delivered_or_is_queued_why_and_why_a_w
     let said = describe_sent(&queued(0, None));
     assert_eq!(
         said,
-        "Queued for agnostic (session 12): a person has typed in agnostic's terminal since its last turn, and their keys come first. It is typed in once that session can take a turn, never over a person's typing or into a dialog. Pass wait true to hold until it is delivered."
+        "Queued for agnostic (session 12), as message 31: a person has typed in agnostic's terminal since its last turn, and their keys come first. It is typed in once that session can take a turn, never over a person's typing or into a dialog. Pass wait true to hold until it is delivered."
     );
     let said = describe_sent(&queued(2, Some(WaitCut::PersonTyped)));
     assert!(
-        said.starts_with("Queued for agnostic (session 12) behind 2 messages sent to it before:"),
+        said.starts_with(
+            "Queued for agnostic (session 12) behind 2 messages sent to it before, as message 31:"
+        ),
         "{said}"
     );
     assert!(said.contains("a person typed to you"), "{said}");

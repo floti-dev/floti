@@ -55,7 +55,7 @@ const TITLE_FROM_SHELL: &str =
     ", and run `floti session title \"<title>\"` from your shell only if you cannot call the tool";
 
 /// The guide's last line, for an agent whose shell reaches the host.
-const AGENTS_FROM_SHELL: &str = " `floti agent` in your shell (start, send, wait, read, stop, and `run --name <name> -- <command>`) does what the tools do; use it only for what a tool cannot do, such as a wait as a background command, or where you cannot call the tools.";
+const AGENTS_FROM_SHELL: &str = " `floti agent` in your shell (start, send, wait, read, rename, stop, and `run --name <name> -- <command>`) does what the tools do; use it only for what a tool cannot do, such as a wait as a background command, or where you cannot call the tools.";
 
 /// What a session is told of its title once it knows how to give it one.
 const TITLE_RULES: &str = "Give it a new one whenever the work changes. The user sees it on the session's panel, in the sidebar and in History, so say what is being done, such as \"Agents page: edit and delete agents\", and never the folder's name. One line, at most 60 characters.\n";

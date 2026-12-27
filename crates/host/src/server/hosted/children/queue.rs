@@ -144,7 +144,7 @@ pub(super) enum Outcome {
     Dropped,
     /// Its typing was broken off between two of its parts.
     BrokenOff,
-    /// Its client took it back before it was typed.
+    /// Its sender took it back before it was typed.
     Cancelled,
 }
 
@@ -382,6 +382,36 @@ pub(super) fn cancel_from_client(
             |row| pictures_at(row, 0),
         )
         .optional()
+        .map_err(sql("take back a queued message"))
+}
+
+/// Takes back message `id`, which an agent sent to `child`, if it still waits
+/// and is the one `sender` may take back: a parent any its child was sent as
+/// its parent's, a peer only its own. Whether it did.
+pub(super) fn cancel_from_agent(
+    store: &Store,
+    child: SessionId,
+    sender: Sender,
+    id: i64,
+) -> Result<bool> {
+    let (from, peer) = match sender {
+        Sender::Parent(_) => (None, false),
+        Sender::Peer(id) => (Some(id.0), true),
+        Sender::Client => return Ok(false),
+    };
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE id = ?1 AND child_session_id = ?2 AND peer = ?3 \
+                 AND parent_session_id IS NOT NULL \
+                 AND (?4 IS NULL OR parent_session_id = ?4) \
+                 AND typing_began_at IS NULL AND {WAITS}"
+            ),
+            params![id, child.0, peer, from],
+        )
+        .map(|cancelled| cancelled > 0)
         .map_err(sql("take back a queued message"))
 }
 
@@ -628,6 +658,36 @@ mod tests {
             [CHILD, SessionId(6)],
             "by the oldest message each has waiting"
         );
+    }
+
+    #[test]
+    fn an_agent_takes_back_only_its_own_message_and_only_while_it_waits() {
+        let (_dirs, store) = store();
+        let peer = Sender::Peer(SessionId(2));
+        let from_parent = push(&store, CHILD, PARENT, "from its parent", false).unwrap();
+        let from_peer = push(&store, CHILD, peer, "from a peer", false).unwrap();
+        let from_user = push(&store, CHILD, Sender::Client, "from the user", false).unwrap();
+        let given = push(&store, CHILD, PARENT, "given", false).unwrap();
+        delivered(&store, given).unwrap();
+        let takes = |sender, id| cancel_from_agent(&store, CHILD, sender, id).unwrap();
+        for (sender, id) in [
+            (Sender::Peer(SessionId(3)), from_peer),
+            (peer, from_parent),
+            (peer, from_user),
+            (PARENT, from_peer),
+            (PARENT, from_user),
+            (PARENT, given),
+        ] {
+            assert!(!takes(sender, id), "{sender:?} {id}");
+        }
+        // Another child's queue holds none of them.
+        assert!(!cancel_from_agent(&store, SessionId(6), PARENT, from_parent).unwrap());
+        assert!(takes(PARENT, from_parent));
+        assert!(takes(peer, from_peer));
+        assert!(!takes(peer, from_peer), "once");
+        let left = waiting(&store, CHILD).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].text, "from the user");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! floti-sessions: what the other sessions on this machine are doing, the
-//! caller's own title, and messages to the other sessions the host runs,
+//! caller's own title, messages to the other sessions the host runs, the
+//! past sessions and the projects,
 //! served to the host's sessions on the agent tools listener at
 //! `/mcp/sessions`, under today's name and with today's tools and
 //! instructions (`session_tools.json`).
@@ -16,8 +17,12 @@
 //! A third shares a server of the caller's own family, or an artifact, on the
 //! user's tailnet, while the user has sharing on, or for anybody when a public
 //! link is asked for (`share_link`, `share_stop`).
-//! Nothing here reads another session's screen, starts, stops or
-//! interrupts one, or hands one work through anything but that text.
+//! Nothing here reads another session's screen, stops or interrupts one, or
+//! hands one work through anything but that text, and a sender takes back only
+//! its own message while it waits.
+//!
+//! **The past sessions** ([`past`]) are found by title, folder and date,
+//! resumed as the user's own and renamed, as the user does in History.
 //!
 //! **No answer carries any part of another session's conversation.** The
 //! mechanism is [`crate::session::describe`]'s input types, which have no
@@ -41,6 +46,7 @@
 //! claims about who is asking. The sender a recipient is told of is the
 //! token's session.
 
+mod past;
 #[cfg(test)]
 mod tests;
 
@@ -52,17 +58,25 @@ use std::time::Duration;
 
 use floti_protocol::channels::sessions::{LiveSession, SessionResources, SessionsOverview};
 use floti_protocol::channels::shares::SharePhase;
+use floti_protocol::channels::workspace::CachedProject;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::features::{ActivityHandle, LinkWish, ResourcesHandle, ShareLink, ShareOf, Shares};
-use super::hosted::{Hosted, PeerSent, PeerState, SendPeer, WaitCut, session_id};
+use super::features::{
+    ActivityHandle, HistoryHandle, LinkWish, ProjectsHandle, ResourcesHandle, ShareLink, ShareOf,
+    Shares,
+};
+use super::hosted::{
+    AgentDid, Hosted, OwnResumed, PeerSent, PeerState, SendPeer, WaitCut, session_id,
+};
 use super::records;
 use crate::agent::transcript::parse_instant;
 use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolFamily, ToolFuture,
 };
+use crate::history::index::{PastQuery, PastSession};
 use crate::push::Unsent;
+use crate::session::SessionId;
 use crate::session::describe::{
     HostedSessionFacts, SessionDetailInput, SessionHandles, describe_handle_gone,
     describe_session_detail, describe_session_gone, describe_session_listing, describe_shared_pid,
@@ -102,6 +116,10 @@ const SESSIONS_SEND: &str = "sessions_send";
 const NOTIFY_USER: &str = "notify_user";
 const SHARE_LINK: &str = "share_link";
 const SHARE_STOP: &str = "share_stop";
+const SESSIONS_HISTORY: &str = "sessions_history";
+const SESSIONS_RESUME: &str = "sessions_resume";
+const SESSIONS_RENAME: &str = "sessions_rename";
+const PROJECTS_LIST: &str = "projects_list";
 
 /// The most characters `notify_user` takes: what a phone's notification shows
 /// whole at the usual text size.
@@ -123,6 +141,13 @@ pub(crate) const NOTIFY_COMMAND: &str = "floti session notify";
 /// shell: two, so that each has an allow rule of its own.
 pub(crate) const SHARE_COMMAND: &str = "floti session share";
 pub(crate) const UNSHARE_COMMAND: &str = "floti session unshare";
+
+/// The commands that run `sessions_history`, `sessions_resume`,
+/// `sessions_rename` and `projects_list` from a session's shell.
+pub(crate) const HISTORY_COMMAND: &str = "floti session history";
+pub(crate) const RESUME_COMMAND: &str = "floti session resume";
+pub(crate) const RENAME_COMMAND: &str = "floti session rename";
+pub(crate) const PROJECTS_COMMAND: &str = "floti session projects";
 
 /// How long a send with `wait` holds for its text to be delivered, where the
 /// caller's agent waits in the background: the call is answered as a stream
@@ -176,6 +201,33 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// sessions, and answers what became of it or a sentence saying why it
     /// was refused.
     fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_>;
+
+    /// Takes back message `message`, which the host's session `sender` sent
+    /// `session`, if it still waits: that session's name, and whether it did.
+    /// Blocking.
+    fn cancel(&self, sender: u64, session: u64, message: i64) -> Result<(String, bool), String>;
+
+    /// The past sessions `query` asks for and how many there are in all.
+    /// Blocking: it reads the store.
+    fn past(&self, query: &PastQuery) -> Result<(Vec<PastSession>, u32), String>;
+
+    /// The conversation of every past session. Blocking.
+    fn past_conversations(&self) -> Result<Vec<String>, String>;
+
+    /// The number of the session `conversation` is in now. Blocking.
+    fn runs_as(&self, conversation: &str) -> Result<Option<u64>, String>;
+
+    /// Resumes the past session of `conversation` as the user's own, for the
+    /// agent of the host's session `me`. Blocking.
+    fn resume(&self, me: u64, conversation: &str) -> Result<OwnResumed, String>;
+
+    /// Names the past session of `conversation`, for the agent of the host's
+    /// session `me`, and answers the name kept. Blocking.
+    fn rename_past(&self, me: u64, conversation: &str, name: &str) -> Result<String, String>;
+
+    /// The projects and workspaces, once new ones have been looked for with
+    /// `rescan`. Blocking: a scan reads every project on the disk.
+    fn projects(&self, rescan: bool) -> Result<Vec<CachedProject>, String>;
 
     /// Sends `text` from the host's session `sender` to its user's phones,
     /// who `asked` for it or not, or says why it was not sent. Blocking: it
@@ -262,7 +314,10 @@ impl ToolFamily for SessionTools {
     /// user, as much as they want to hear. `share_link` shares only a server of
     /// the caller's own family or an artifact, which every session has alike,
     /// and only while the user has sharing on, and
-    /// `share_stop` ends that. So each is allowed at launch, each as a rule of
+    /// `share_stop` ends that. What `sessions_history` and `projects_list`
+    /// answer the user's own window lists, and `sessions_resume` and
+    /// `sessions_rename` do what the user asked for, held to the caller's
+    /// permission mode and shown to them. So each is allowed at launch, each as a rule of
     /// its own, beside the tools that only look. A user's deny
     /// rule for any of them still wins.
     fn allowed_tools(&self) -> Vec<String> {
@@ -272,6 +327,10 @@ impl ToolFamily for SessionTools {
         allowed.push(NOTIFY_USER.to_owned());
         allowed.push(SHARE_LINK.to_owned());
         allowed.push(SHARE_STOP.to_owned());
+        allowed.push(SESSIONS_HISTORY.to_owned());
+        allowed.push(SESSIONS_RESUME.to_owned());
+        allowed.push(SESSIONS_RENAME.to_owned());
+        allowed.push(PROJECTS_LIST.to_owned());
         allowed
     }
 
@@ -282,6 +341,10 @@ impl ToolFamily for SessionTools {
             NOTIFY_COMMAND,
             SHARE_COMMAND,
             UNSHARE_COMMAND,
+            HISTORY_COMMAND,
+            RESUME_COMMAND,
+            RENAME_COMMAND,
+            PROJECTS_COMMAND,
         ]
         .map(str::to_owned)
         .to_vec()
@@ -312,6 +375,10 @@ impl ToolFamily for SessionTools {
                 NOTIFY_USER => notify(world, me, &arguments).await,
                 SHARE_LINK => share(world, me, &arguments, true).await,
                 SHARE_STOP => share(world, me, &arguments, false).await,
+                SESSIONS_HISTORY => past::history(world, &arguments).await,
+                SESSIONS_RESUME => past::resume(world, me, &arguments).await,
+                SESSIONS_RENAME => past::rename(world, me, &arguments).await,
+                PROJECTS_LIST => past::projects(world, &arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -716,6 +783,9 @@ async fn send(
             "Give the recipient's session number in session, as sessions_list shows it after \"session number\".",
         );
     };
+    if let Some(message) = arguments.get("cancel").filter(|given| !given.is_null()) {
+        return take_back(world, me, session, message, arguments).await;
+    }
     let Some(Value::String(text_asked)) = arguments.get("text") else {
         return problem("Give the text to send in text: it is the session's next turn.");
     };
@@ -738,6 +808,33 @@ async fn send(
     }
 }
 
+/// `sessions_send` with `cancel`: the caller's own message to `session`, taken
+/// back while it waits.
+async fn take_back(
+    world: Arc<dyn SessionsWorld>,
+    me: u64,
+    session: u64,
+    message: &Value,
+    arguments: &JsonObject,
+) -> CallToolResult {
+    let Some(message) = message.as_i64() else {
+        return problem("cancel is the number of a message, as the send that queued it answered.");
+    };
+    if arguments.get("text").is_some_and(|text| !text.is_null()) {
+        return problem("Give either text to send or cancel, not both. Nothing was done.");
+    }
+    match tokio::task::spawn_blocking(move || world.cancel(me, session, message)).await {
+        Ok(Ok((name, true))) => text(format!(
+            "Took back message {message}: {name} (session {session}) is not given it."
+        )),
+        Ok(Ok((name, false))) => problem(&format!(
+            "Message {message} is not one of yours that waits for {name} (session {session}): it was delivered, or was never yours."
+        )),
+        Ok(Err(why)) => problem(&why),
+        Err(_) => problem(STILL_STARTING),
+    }
+}
+
 /// What a peer send did, as the sender reads it: delivered, or queued and
 /// why, and why a wait ended before it was delivered.
 pub(crate) fn describe_sent(sent: &PeerSent) -> String {
@@ -746,7 +843,12 @@ pub(crate) fn describe_sent(sent: &PeerSent) -> String {
         PeerState::Delivered => format!(
             "Delivered to {recipient}: typed into its terminal as its next turn, under a line naming you as the sender."
         ),
-        PeerState::Queued { ahead, why, cut } => {
+        PeerState::Queued {
+            id,
+            ahead,
+            why,
+            cut,
+        } => {
             let behind = match ahead {
                 0 => String::new(),
                 1 => " behind 1 message sent to it before".to_owned(),
@@ -761,7 +863,7 @@ pub(crate) fn describe_sent(sent: &PeerSent) -> String {
                 ),
             };
             format!(
-                "Queued for {recipient}{behind}: {}. {then}",
+                "Queued for {recipient}{behind}, as message {id}: {}. {then}",
                 why.said(&sent.name)
             )
         }
@@ -804,6 +906,20 @@ pub(crate) struct HostWorld {
     pub activity: ActivityHandle,
     pub resources: ResourcesHandle,
     pub shares: Shares,
+    pub past: HistoryHandle,
+    pub projects: ProjectsHandle,
+}
+
+impl HostWorld {
+    /// The host, and the caller `me` as its row.
+    fn caller(&self, me: u64) -> Result<(Arc<Hosted>, SessionId), String> {
+        let hosted = self
+            .hosted
+            .upgrade()
+            .ok_or_else(|| STILL_STARTING.to_owned())?;
+        let me = session_id(me).ok_or_else(|| NO_LIVE_SESSION.to_owned())?;
+        Ok((hosted, me))
+    }
 }
 
 impl SessionsWorld for HostWorld {
@@ -860,6 +976,54 @@ impl SessionsWorld for HostWorld {
             let id = session_id(sender).ok_or_else(|| NO_LIVE_SESSION.to_owned())?;
             hosted.send_to_peer(id, request).await
         })
+    }
+
+    fn cancel(&self, sender: u64, session: u64, message: i64) -> Result<(String, bool), String> {
+        let (hosted, sender) = self.caller(sender)?;
+        hosted.cancel_to_peer(sender, session, message)
+    }
+
+    fn past(&self, query: &PastQuery) -> Result<(Vec<PastSession>, u32), String> {
+        self.past.past(query)
+    }
+
+    fn past_conversations(&self) -> Result<Vec<String>, String> {
+        self.past.past_conversations()
+    }
+
+    fn runs_as(&self, conversation: &str) -> Result<Option<u64>, String> {
+        self.hosted
+            .upgrade()
+            .ok_or_else(|| STILL_STARTING.to_owned())?
+            .runs_now(conversation)
+    }
+
+    fn resume(&self, me: u64, conversation: &str) -> Result<OwnResumed, String> {
+        let (hosted, me) = self.caller(me)?;
+        let resumed = hosted.resume_for_user(me, conversation)?;
+        if !resumed.already_running {
+            let session = resumed.session;
+            hosted.tell_user(me, AgentDid::Resumed { session });
+        }
+        Ok(resumed)
+    }
+
+    fn rename_past(&self, me: u64, conversation: &str, name: &str) -> Result<String, String> {
+        let (hosted, me) = self.caller(me)?;
+        let (before, kept) = self.past.rename(conversation, name)?;
+        hosted.tell_user(
+            me,
+            AgentDid::Renamed {
+                conversation: conversation.to_owned(),
+                name: kept.clone(),
+                before,
+            },
+        );
+        Ok(kept)
+    }
+
+    fn projects(&self, rescan: bool) -> Result<Vec<CachedProject>, String> {
+        self.projects.list(rescan)
     }
 
     fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent> {

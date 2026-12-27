@@ -145,6 +145,8 @@ pub(crate) struct ChildSent {
 /// A send whose text waits in its child's queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct QueuedSend {
+    /// The message's number, to take it back by.
+    pub id: i64,
     /// How many messages sent to the child before it wait too.
     pub ahead: usize,
     /// Why the first of them cannot be typed now.
@@ -605,6 +607,7 @@ impl Hosted {
             })
             .await?;
             Some(QueuedSend {
+                id,
                 ahead,
                 why: delivery.held.unwrap_or(Hold::Working),
             })
@@ -614,6 +617,71 @@ impl Hosted {
             interrupted: request.interrupt,
             queued,
         })
+    }
+
+    /// Stops the turn in progress of `parent`'s child `name`, with nothing
+    /// said to it: the child's name, and whether there was a turn to stop.
+    /// Call it from a blocking thread.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the name is not one of the caller's running agents, or
+    /// its backend has no stop key.
+    pub(crate) fn stop_childs_turn(
+        &self,
+        parent: SessionId,
+        name: &str,
+    ) -> Result<(String, bool), String> {
+        let target = self.target_of(parent, name)?;
+        self.stop_turn(target.session.id())
+            .map(|stopped| (target.name.clone(), stopped))
+            .map_err(|why| {
+                if why == NO_STOP_KEY {
+                    format!("{} {NO_STOP_KEY}", target.name)
+                } else {
+                    why
+                }
+            })
+    }
+
+    /// Takes back message `message`, which `parent`'s child `name` was sent,
+    /// if it still waits: the child's name, and whether it did. Call it from
+    /// a blocking thread.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the name is not one of the caller's running agents.
+    pub(crate) fn cancel_to_child(
+        &self,
+        parent: SessionId,
+        name: &str,
+        message: i64,
+    ) -> Result<(String, bool), String> {
+        let target = self.target_of(parent, name)?;
+        self.cancel_from_agent(target.session.id(), Sender::Parent(parent), message)
+            .map(|cancelled| (target.name, cancelled))
+    }
+
+    /// Takes back message `message` of `sender`'s to `child`, if it still
+    /// waits. Whether it did.
+    pub(super) fn cancel_from_agent(
+        &self,
+        child: SessionId,
+        sender: Sender,
+        message: i64,
+    ) -> Result<bool, String> {
+        let turn = self.children.typing_lock(child);
+        let _one_at_a_time = turn.blocking_lock();
+        let cancelled = queue::cancel_from_agent(&self.ledger.store(), child, sender, message)
+            .map_err(|err| err.to_string())?;
+        if cancelled {
+            self.children.news.message_settled();
+            // A send that waits for its news waits for nothing now.
+            self.children.news.bump();
+            // The one behind it may be the next to go.
+            self.children.news.queue_moment();
+        }
+        Ok(cancelled)
     }
 
     /// Delivers child `child`'s queue, in order, for as long as it can take

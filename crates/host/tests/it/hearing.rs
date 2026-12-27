@@ -1629,6 +1629,7 @@ async fn s2_a_session_with_no_parent_has_no_agents_report_and_a_child_has_it_all
                 "agents_available",
                 "agents_list",
                 "agents_read",
+                "agents_rename",
                 "agents_run",
                 "agents_send",
                 "agents_start",
@@ -3675,7 +3676,9 @@ async fn s21_each_session_with_the_family_is_given_the_guide_with_its_backends_l
             "{told}"
         );
         assert!(
-            told.contains("start, send, wait, read, stop, and `run --name <name> -- <command>`"),
+            told.contains(
+                "start, send, wait, read, rename, stop, and `run --name <name> -- <command>`"
+            ),
             "{told}"
         );
         assert!(

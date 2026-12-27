@@ -1,5 +1,5 @@
-//! floti-agents: start, send to, read, list, wait on and stop an agent's own
-//! children, list the agents they can be started as, and (for a child) report
+//! floti-agents: start, send to, read, rename, list, wait on and stop an
+//! agent's own children, start a session of its user's own, list the agents they can be started as, and (for a child) report
 //! to its parent,
 //! served to the host's sessions on the agent tools listener at `/mcp/agents`
 //! (`floti_agents.json`).
@@ -11,6 +11,10 @@
 //! `Hosted`'s (`hosted/children.rs`): this module is the tool surface over it,
 //! so that the tools and `floti agent` (which calls these same tools) answer
 //! one way.
+//!
+//! **A standalone start is no child.** `agents_start` with `standalone` starts
+//! a session of the user's own (`hosted/children/own.rs`), which none of these
+//! tools reaches afterwards.
 //!
 //! **Nothing here needs a client.** A call is answered by the host alone, with
 //! nobody attached: a child is started, listed and stopped whether or not a
@@ -61,9 +65,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::hosted::{
-    AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped, ChildrenListed,
-    Holding, Hosted, ReadChild, RunCommand, SendChild, StartChild, WaitEnd, WaitFor, WaitRequest,
-    Waited, off_runtime,
+    AgentDid, AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped,
+    ChildrenListed, Holding, Hosted, ReadChild, RunCommand, SendChild, StartChild, WaitEnd,
+    WaitFor, WaitRequest, Waited, off_runtime,
 };
 use crate::agent::availability::Availability;
 use crate::agent_tools::{
@@ -105,6 +109,7 @@ const AGENTS_LIST: &str = "agents_list";
 const AGENTS_STOP: &str = "agents_stop";
 const AGENTS_AVAILABLE: &str = "agents_available";
 const AGENTS_RUN: &str = "agents_run";
+const AGENTS_RENAME: &str = "agents_rename";
 
 /// What `agents_available` was called before agents were called agents. A
 /// session launched before the rename may still call it by this name.
@@ -126,6 +131,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "floti agent read",
     "floti agent stop",
     "floti agent run",
+    "floti agent rename",
 ];
 
 /// The answer while the host is still assembling what the tools act on.
@@ -312,6 +318,7 @@ impl ToolFamily for FlotiAgents {
                 AGENTS_REPORT => report(Arc::clone(&hosted), me, &arguments).await,
                 AGENTS_LIST => list(hosted, me).await,
                 AGENTS_STOP => stop(hosted, me, &arguments).await,
+                AGENTS_RENAME => rename(hosted, me, &arguments).await,
                 AGENTS_AVAILABLE => agents(hosted, me).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
@@ -349,13 +356,18 @@ impl Waiter<'_> {
     /// always inside an MCP task, which is how such an agent holds), and says
     /// the news returned is heard once the answer has been delivered: for a
     /// task, once `tasks/get` has handed over its completed result.
-    async fn wait(&self, wait_for: WaitFor, children: Vec<String>) -> Result<Waited, String> {
+    async fn wait(
+        &self,
+        wait_for: WaitFor,
+        children: Vec<String>,
+        message: Option<i64>,
+    ) -> Result<Waited, String> {
         let holding = if self.delivery.is_task() || self.hosted.waits_hold(self.me, self.shell) {
             self.held()
         } else {
             Holding::No
         };
-        self.wait_as(holding, wait_for, children).await
+        self.wait_as(holding, wait_for, children, message).await
     }
 
     /// How this call holds when it does: in the background inside an MCP task
@@ -375,6 +387,7 @@ impl Waiter<'_> {
         holding: Holding,
         wait_for: WaitFor,
         children: Vec<String>,
+        message: Option<i64>,
     ) -> Result<Waited, String> {
         let waited = self
             .hosted
@@ -383,6 +396,7 @@ impl Waiter<'_> {
                 WaitRequest {
                     wait_for,
                     children,
+                    message,
                     holding,
                 },
             )
@@ -403,6 +417,11 @@ async fn start(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
         Ok(asked) => asked,
         Err(refusal) => return problem(&refusal),
     };
+    match flag(arguments, "standalone") {
+        Ok(Some(true)) => return start_standalone(from, request, wait).await,
+        Ok(_) => {}
+        Err(refusal) => return problem(&refusal),
+    }
     let resumed = request.resume.is_some();
     let (hosted, me) = (Arc::clone(from.hosted), from.me);
     let started = match off_runtime(move || hosted.start_child(me, request)).await {
@@ -440,7 +459,10 @@ async fn start(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
     });
     if wait {
         // Only that child's news: the rest stays in the inbox for a wait.
-        match from.wait(WaitFor::Any, vec![started.name.clone()]).await {
+        match from
+            .wait(WaitFor::Any, vec![started.name.clone()], None)
+            .await
+        {
             Ok(waited) => {
                 text.push_str("\n\n");
                 text.push_str(&waited_text(&waited));
@@ -460,13 +482,78 @@ async fn start(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
     answer(text, body)
 }
 
+/// `agents_start` with `standalone`: a session of the user's own.
+async fn start_standalone(from: &Waiter<'_>, request: StartChild, wait: bool) -> CallToolResult {
+    let not_its_own: Vec<&str> = [
+        ("resume", request.resume.is_some()),
+        ("wait", wait),
+        ("outlive", request.outlive),
+        ("can_start", request.can_start.is_some()),
+    ]
+    .iter()
+    .filter(|(_, given)| *given)
+    .map(|(key, _)| *key)
+    .collect();
+    if !not_its_own.is_empty() {
+        return problem(&format!(
+            "A standalone session is the user's own and not your agent, so give none of {} with it. Nothing was started.",
+            not_its_own.join(", ")
+        ));
+    }
+    let (hosted, me) = (Arc::clone(from.hosted), from.me);
+    let started = match off_runtime(move || hosted.start_for_user(me, request)).await {
+        Ok(started) => started,
+        Err(refusal) => return problem(&refusal),
+    };
+    let session = started.session;
+    from.hosted.tell_user(me, AgentDid::Started { session });
+    let mut text = format!(
+        "Started {name} as the user's own session, session number {session}. It is not your agent; tell it something with sessions_send.\nname: {name}\nbackend: {backend}\nfolder: {folder}\nbranch: {branch}",
+        name = started.name,
+        backend = started.backend,
+        folder = started.folder,
+        branch = started.branch.as_deref().unwrap_or("none"),
+    );
+    if let Some(worktree) = &started.worktree {
+        text.push_str(&format!("\nworktree: {worktree}"));
+    }
+    answer(
+        text,
+        json!({
+            "session": session,
+            "name": started.name,
+            "backend": started.backend,
+            "folder": started.folder,
+            "branch": started.branch,
+            "worktree": started.worktree,
+        }),
+    )
+}
+
+/// `agents_rename`: one of the caller's children, by a new name.
+async fn rename(hosted: Arc<Hosted>, me: SessionId, arguments: &JsonObject) -> CallToolResult {
+    let Some(child) = text_argument(arguments, "child") else {
+        return problem("Name the agent to rename: child.");
+    };
+    let Some(name) = text_argument(arguments, "name") else {
+        return problem("Give its new name: name.");
+    };
+    match off_runtime(move || hosted.rename_child(me, &child, &name)).await {
+        Ok((before, name)) => answer(
+            format!("{before} is now {name}."),
+            json!({ "before": before, "name": name }),
+        ),
+        Err(refusal) => problem(&refusal),
+    }
+}
+
 /// `agents_wait`: the caller's unseen news, holding where its agent can.
 async fn wait(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
     let (wait_for, children) = match wait_request(arguments) {
         Ok(asked) => asked,
         Err(refusal) => return problem(&refusal),
     };
-    match from.wait(wait_for, children).await {
+    match from.wait(wait_for, children, None).await {
         Ok(waited) => answer(waited_text(&waited), waited_json(&waited)),
         Err(refusal) => problem(&refusal),
     }
@@ -481,7 +568,16 @@ async fn send(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
         Ok((request, wait))
     });
     let (request, wait) = match asked {
-        Ok(asked) => asked,
+        Ok((Sending::Text(request), wait)) => (request, wait),
+        Ok((_, true)) => {
+            return problem(
+                "wait goes with text: give it to wait for what the agent does with it.",
+            );
+        }
+        Ok((Sending::Stop { child }, false)) => return stop_turn(from, child).await,
+        Ok((Sending::Cancel { child, message }, false)) => {
+            return take_back(from, child, message).await;
+        }
         Err(refusal) => return problem(&refusal),
     };
     match from.hosted.send_to_child(from.me, request).await {
@@ -495,7 +591,14 @@ async fn send(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
                 } else {
                     WaitFor::Any
                 };
-                match from.wait(wait_for, vec![sent.name.clone()]).await {
+                match from
+                    .wait(
+                        wait_for,
+                        vec![sent.name.clone()],
+                        sent.queued.map(|queued| queued.id),
+                    )
+                    .await
+                {
                     Ok(waited) => {
                         text.push_str("\n\n");
                         text.push_str(&waited_text(&waited));
@@ -519,6 +622,37 @@ async fn send(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
             }
             answer(text, body)
         }
+        Err(refusal) => problem(&refusal),
+    }
+}
+
+/// `agents_send` with `interrupt` and no text: the child's turn, stopped.
+async fn stop_turn(from: &Waiter<'_>, child: String) -> CallToolResult {
+    let (hosted, me) = (Arc::clone(from.hosted), from.me);
+    match off_runtime(move || hosted.stop_childs_turn(me, &child)).await {
+        Ok((name, stopped)) => {
+            let text = if stopped {
+                format!("Stopped {name}'s turn. It waits for what you send next.")
+            } else {
+                format!("{name} had no turn in progress, so nothing was stopped.")
+            };
+            answer(text, json!({ "child": name, "interrupted": stopped }))
+        }
+        Err(refusal) => problem(&refusal),
+    }
+}
+
+/// `agents_send` with `cancel`: a message to the child, taken back.
+async fn take_back(from: &Waiter<'_>, child: String, message: i64) -> CallToolResult {
+    let (hosted, me) = (Arc::clone(from.hosted), from.me);
+    match off_runtime(move || hosted.cancel_to_child(me, &child, message)).await {
+        Ok((name, true)) => answer(
+            format!("Took back message {message}: {name} is not given it."),
+            json!({ "child": name, "cancelled": message }),
+        ),
+        Ok((name, false)) => problem(&format!(
+            "Message {message} is not one of yours that waits for {name}: it was delivered, or was never yours."
+        )),
         Err(refusal) => problem(&refusal),
     }
 }
@@ -550,11 +684,13 @@ fn sent_answer(sent: &ChildSent) -> (String, Value) {
     };
     (
         format!(
-            "Queued for {name}{ahead}: {}. As soon as it can take it, {how}, and you hear delivered news then.",
+            "Queued for {name}{ahead}, as message {}: {}. As soon as it can take it, {how}, and you hear delivered news then.",
+            queued.id,
             queued.why.said(name)
         ),
         json!({
             "queued": name,
+            "message": queued.id,
             "ahead": queued.ahead,
             "why": queued.why.word(),
             "interrupt": sent.interrupted,
@@ -631,9 +767,10 @@ async fn run(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
         // start that waits does.
         let children = vec![started.name.clone()];
         let waited = if from.shell {
-            from.wait_as(from.held(), WaitFor::Any, children).await
+            from.wait_as(from.held(), WaitFor::Any, children, None)
+                .await
         } else {
-            from.wait(WaitFor::Any, children).await
+            from.wait(WaitFor::Any, children, None).await
         };
         match waited {
             Ok(waited) => {
@@ -738,7 +875,8 @@ fn start_request(arguments: &JsonObject) -> Result<StartChild, String> {
     let task = text_argument(arguments, "task")
         .ok_or_else(|| "Give the agent its task: task is what it is to do.".to_owned())?;
     for key in [
-        "agent", "role", "backend", "folder", "profile", "name", "worktree", "resume",
+        "agent", "role", "backend", "folder", "profile", "name", "worktree", "resume", "model",
+        "effort",
     ] {
         if !matches!(
             arguments.get(key),
@@ -761,21 +899,50 @@ fn start_request(arguments: &JsonObject) -> Result<StartChild, String> {
         outlive: flag(arguments, "outlive")?.unwrap_or(false),
         can_start: flag(arguments, "can_start")?,
         resume: text_argument(arguments, "resume"),
+        model: text_argument(arguments, "model"),
+        effort: text_argument(arguments, "effort"),
     })
 }
 
-/// What `agents_send` was asked: the child, the text and whether to interrupt.
-fn send_request(arguments: &JsonObject) -> Result<SendChild, String> {
+/// What `agents_send` was asked to do with a child.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Sending {
+    /// Give it a turn.
+    Text(SendChild),
+    /// Stop its turn in progress and say nothing.
+    Stop { child: String },
+    /// Take back a message that waits for it.
+    Cancel { child: String, message: i64 },
+}
+
+/// What `agents_send` was asked: the child, and its text, whether to
+/// interrupt, or the message to take back.
+fn send_request(arguments: &JsonObject) -> Result<Sending, String> {
     let child = text_argument(arguments, "child").ok_or_else(|| {
         "Name the agent to send to, as agents_start answered it: child.".to_owned()
     })?;
-    let text = text_argument(arguments, "text")
-        .ok_or_else(|| "Give the text to send: text is the agent's next turn.".to_owned())?;
-    Ok(SendChild {
-        child,
-        text,
-        interrupt: flag(arguments, "interrupt")?.unwrap_or(false),
-    })
+    let text = text_argument(arguments, "text");
+    let interrupt = flag(arguments, "interrupt")?.unwrap_or(false);
+    if let Some(message) = arguments.get("cancel").filter(|given| !given.is_null()) {
+        let message = message.as_i64().ok_or_else(|| {
+            "cancel is the number of a message, as the send that queued it answered.".to_owned()
+        })?;
+        if text.is_some() || interrupt {
+            return Err(
+                "Give cancel alone, without text or interrupt. Nothing was done.".to_owned(),
+            );
+        }
+        return Ok(Sending::Cancel { child, message });
+    }
+    match text {
+        Some(text) => Ok(Sending::Text(SendChild {
+            child,
+            text,
+            interrupt,
+        })),
+        None if interrupt => Ok(Sending::Stop { child }),
+        None => Err("Give the text to send: text is the agent's next turn.".to_owned()),
+    }
 }
 
 /// What `agents_read` was asked: the child, and how many lines above its
@@ -1086,6 +1253,9 @@ fn waited_text(waited: &Waited) -> String {
     if !waited.working.is_empty() {
         lines.push(format!("Still working: {}.", waited.working.join(", ")));
     }
+    if waited.end == WaitEnd::TakenBack {
+        lines.push("You took the message back, so there is nothing to wait for.".to_owned());
+    }
     if waited.end == WaitEnd::Typed {
         lines.push(
             "Someone typed into your terminal, so this wait ended early. Wait again when you are ready."
@@ -1102,6 +1272,7 @@ fn waited_json(waited: &Waited) -> Value {
         WaitEnd::Idle => "idle",
         WaitEnd::NothingNew => "nothingNew",
         WaitEnd::Typed => "typed",
+        WaitEnd::TakenBack => "takenBack",
         WaitEnd::CallerEnded => "callerEnded",
     };
     json!({
@@ -1186,7 +1357,7 @@ pub(crate) mod allowances {
     }
 
     #[test]
-    fn the_check_names_an_argument_that_allows_a_wildcard_and_passes_the_six_commands() {
+    fn the_check_names_an_argument_that_allows_a_wildcard_and_passes_the_seven_commands() {
         let owned = |words: &[&str]| -> Vec<String> {
             words.iter().map(|word| (*word).to_owned()).collect()
         };
@@ -1206,6 +1377,7 @@ pub(crate) mod allowances {
             "Bash(floti agent read:*)",
             "Bash(floti agent stop:*)",
             "Bash(floti agent run:*)",
+            "Bash(floti agent rename:*)",
             "mcp__floti-agents__agents_send",
             "mcp__floti-agents__agents_run",
             "floti agent send",
@@ -1235,7 +1407,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_names_the_nine_tools_and_the_route() {
+    fn the_table_names_the_ten_tools_and_the_route() {
         let family = FlotiAgents::new();
         assert_eq!(family.name(), "floti-agents");
         assert_eq!(family.route(), "/mcp/agents");
@@ -1255,6 +1427,7 @@ mod tests {
                 "agents_available",
                 "agents_wait",
                 "agents_run",
+                "agents_rename",
                 "agents_report"
             ]
         );
@@ -1268,7 +1441,8 @@ mod tests {
                 "floti agent wait",
                 "floti agent read",
                 "floti agent stop",
-                "floti agent run"
+                "floti agent run",
+                "floti agent rename"
             ]
         );
         assert!(!family.is_on());
@@ -1403,18 +1577,32 @@ mod tests {
             send_request(&arguments(
                 json!({ "child": " worker ", "text": " line one\nline two " })
             )),
-            Ok(SendChild {
+            Ok(Sending::Text(SendChild {
                 child: "worker".to_owned(),
                 text: "line one\nline two".to_owned(),
                 interrupt: false,
-            })
+            }))
         );
         assert_eq!(
             send_request(&arguments(
                 json!({ "child": "worker", "text": "x", "interrupt": true })
-            ))
-            .map(|send| send.interrupt),
-            Ok(true)
+            )),
+            Ok(Sending::Text(SendChild {
+                child: "worker".to_owned(),
+                text: "x".to_owned(),
+                interrupt: true,
+            }))
+        );
+        let child = "worker".to_owned();
+        assert_eq!(
+            send_request(&arguments(json!({ "child": "worker", "interrupt": true }))),
+            Ok(Sending::Stop {
+                child: child.clone()
+            })
+        );
+        assert_eq!(
+            send_request(&arguments(json!({ "child": "worker", "cancel": 31 }))),
+            Ok(Sending::Cancel { child, message: 31 })
         );
         for bad in [
             json!({ "text": "x" }),
@@ -1422,6 +1610,9 @@ mod tests {
             json!({ "child": " ", "text": "x" }),
             json!({ "child": "worker", "text": "  " }),
             json!({ "child": "worker", "text": "x", "interrupt": "yes" }),
+            json!({ "child": "worker", "text": "x", "cancel": 31 }),
+            json!({ "child": "worker", "interrupt": true, "cancel": 31 }),
+            json!({ "child": "worker", "cancel": "the last" }),
         ] {
             assert!(send_request(&arguments(bad.clone())).is_err(), "{bad}");
         }

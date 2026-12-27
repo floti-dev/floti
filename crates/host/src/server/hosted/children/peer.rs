@@ -69,6 +69,8 @@ pub(crate) enum PeerState {
     Delivered,
     /// It waits in the recipient's queue.
     Queued {
+        /// The message's number, to take it back by.
+        id: i64,
         /// How many messages sent to the recipient before it wait too.
         ahead: usize,
         /// Why the first of them cannot be typed now.
@@ -214,6 +216,7 @@ impl Hosted {
             return Ok(sent(PeerState::Delivered));
         }
         let queued = PeerState::Queued {
+            id,
             ahead,
             why: delivery.held.unwrap_or(Hold::Working),
             cut: None,
@@ -226,7 +229,8 @@ impl Hosted {
             .await
         {
             Waited::Settled(Outcome::Delivered) => return Ok(sent(PeerState::Delivered)),
-            Waited::Settled(Outcome::Dropped | Outcome::BrokenOff | Outcome::Cancelled) => {
+            Waited::Settled(Outcome::Cancelled) => return Err(taken_back(&peer.name, asked)),
+            Waited::Settled(Outcome::Dropped | Outcome::BrokenOff) => {
                 return Err(format!(
                     "{} (session {asked}) ended before it could take the message, so it was never delivered.",
                     peer.name
@@ -239,16 +243,42 @@ impl Hosted {
         let delivery = self.deliver_to(recipient, None).await;
         match self.outcome_of(id).await? {
             Outcome::Delivered => Ok(sent(PeerState::Delivered)),
-            Outcome::Dropped | Outcome::BrokenOff | Outcome::Cancelled => Err(format!(
+            Outcome::Cancelled => Err(taken_back(&peer.name, asked)),
+            Outcome::Dropped | Outcome::BrokenOff => Err(format!(
                 "{} (session {asked}) ended before it could take the message, so it was never delivered.",
                 peer.name
             )),
             Outcome::Waiting => Ok(sent(PeerState::Queued {
+                id,
                 ahead: self.ahead_of(recipient, id).await?,
                 why: delivery.held.unwrap_or(Hold::Working),
                 cut: Some(cut),
             })),
         }
+    }
+
+    /// Takes back message `message`, which `sender` sent session `asked`, if it
+    /// still waits: the session's name, and whether it did. Call it from a
+    /// blocking thread.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the host has no such session.
+    pub(crate) fn cancel_to_peer(
+        &self,
+        sender: SessionId,
+        asked: u64,
+        message: i64,
+    ) -> Result<(String, bool), String> {
+        let unknown = || {
+            format!("No session {asked} is known to Floti on this host, so nothing was taken back.")
+        };
+        let id = session_id(asked).ok_or_else(unknown)?;
+        let name = rows::label_of(&self.ledger.store(), id)
+            .map_err(|err| err.to_string())?
+            .ok_or_else(unknown)?;
+        self.cancel_from_agent(id, Sender::Peer(sender), message)
+            .map(|cancelled| (name, cancelled))
     }
 
     /// The recipient session number `asked` names for `sender`, and the
@@ -362,6 +392,11 @@ impl Hosted {
             }
         }
     }
+}
+
+/// What a send that waited says of a message its sender took back meanwhile.
+fn taken_back(name: &str, asked: u64) -> String {
+    format!("You took the message back before {name} (session {asked}) was given it.")
 }
 
 /// How a wait for a message ended.

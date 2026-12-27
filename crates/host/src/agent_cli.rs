@@ -4,10 +4,11 @@
 //! prints its name; `floti agent send <name> <text>` types a turn into it;
 //! `floti agent read <name>` prints its screen as plain text;
 //! `floti agent stop <name>` ends it, and `--keep` marks it as one to resume
-//! later (it leaves the user's window either way); `floti agent wait` prints the news its
+//! later (it leaves the user's window either way); `floti agent rename <name>
+//! <new name>` renames it; `floti agent wait` prints the news its
 //! agents have for the session, and `--background` says it runs as a
 //! background command. Each is the `agents_start`, `agents_send`,
-//! `agents_read`, `agents_stop` or `agents_wait` tool called over the same
+//! `agents_read`, `agents_stop`, `agents_rename` or `agents_wait` tool called over the same
 //! endpoint a session's agent tools use, so the host answers one way whoever
 //! asks and the same limits, folder rule and own-children rule apply. The session is
 //! known by the bearer token in `FLOTI_AGENT_TOKEN` and the address in
@@ -39,7 +40,9 @@
 //! `sessions_send` tool does, and `floti session notify <text>` sends the user
 //! a notification, as its `notify_user` tool does, and `floti session share
 //! <port>` and `floti session unshare <port>` make and end a link to a server
-//! of its own, as `share_link` and `share_stop` do: the floti-sessions family at
+//! of its own, as `share_link` and `share_stop` do. `floti session history`,
+//! `resume`, `rename` and `projects` are `sessions_history`,
+//! `sessions_resume`, `sessions_rename` and `projects_list`. All are the floti-sessions family at
 //! `FLOTI_AGENT_SESSIONS_URL`, with the same token. Several words are one
 //! title or one text, so an unquoted one works as a quoted one does.
 //!
@@ -69,10 +72,10 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session history [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <past> <name>\n       floti session projects [--rescan]";
 
 /// What `floti agent` accepts.
-pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
+pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--model <model>] [--effort <level>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--model <model>] [--effort <level>] [--wait] [--json]\n       floti agent start --standalone --task <text> [the same choices but --outlive, --can-start and --wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent send --interrupt [--json] <name>\n       floti agent send --cancel <message> [--json] <name>\n       floti agent rename [--json] <name> <new name>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
 
 /// How long a connection waits to be made.
 const CONNECT_WAIT: Duration = Duration::from_secs(10);
@@ -91,6 +94,15 @@ pub enum Command {
     Run(Run),
     Stop(Stop),
     Wait(Wait),
+    Rename(Rename),
+}
+
+/// `floti agent rename`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rename {
+    pub child: String,
+    pub name: String,
+    pub json: bool,
 }
 
 /// `floti agent read`: a child's screen and the lines above it, as text.
@@ -122,7 +134,10 @@ pub struct Run {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SendText {
     pub child: String,
+    /// Empty where `--interrupt` only stops the turn, and with `cancel`.
     pub text: String,
+    /// The queued message to take back (`--cancel`), in place of a text.
+    pub cancel: Option<i64>,
     /// Whether `--interrupt` was given: the agent's stop key is pressed
     /// before the text.
     pub interrupt: bool,
@@ -146,6 +161,10 @@ pub struct Start {
     /// The name of one of the caller's ended agents to reopen; `task` is then
     /// its next turn.
     pub resume: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// Whether `--standalone` was given: a session of the user's own.
+    pub standalone: bool,
     pub outlive: bool,
     /// Whether `--can-start` was given; without it the agent chooses.
     pub can_start: bool,
@@ -190,7 +209,10 @@ pub struct Title {
 pub struct PeerText {
     /// The recipient's session number, as `sessions_list` shows it.
     pub session: u64,
+    /// Empty with `cancel`.
     pub text: String,
+    /// The message of its own to take back (`--cancel`), in place of a text.
+    pub cancel: Option<i64>,
     /// Whether `--wait` was given: the command then holds until the text is
     /// delivered or cannot be.
     pub wait: bool,
@@ -222,6 +244,32 @@ pub enum SessionCommand {
         on: bool,
         public: bool,
     },
+    /// `floti session history`: the past sessions that match.
+    History(Look),
+    /// `floti session resume`: a past session, by its handle.
+    Resume {
+        past: String,
+    },
+    /// `floti session rename`: a past session, by a new name.
+    Rename {
+        past: String,
+        name: String,
+    },
+    /// `floti session projects`: the projects, new ones looked for first
+    /// with `rescan`.
+    Projects {
+        rescan: bool,
+    },
+}
+
+/// What `floti session history` looks for; each that is given narrows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Look {
+    pub title: Option<String>,
+    pub folder: Option<String>,
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub limit: Option<u32>,
 }
 
 /// Which family a command reaches: the variable that holds its address and
@@ -279,7 +327,7 @@ impl Outcome {
 /// A sentence naming what is missing or not understood.
 pub fn parse(args: &[String]) -> Result<Command, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: start, send, read, run, wait or stop.".to_owned());
+        return Err("Say what to do: start, send, read, run, rename, wait or stop.".to_owned());
     };
     match subcommand.as_str() {
         "start" => parse_start(rest).map(Command::Start),
@@ -288,6 +336,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "run" => parse_run(rest).map(Command::Run),
         "stop" => parse_stop(rest).map(Command::Stop),
         "wait" => parse_wait(rest).map(Command::Wait),
+        "rename" => parse_rename(rest).map(Command::Rename),
         other => Err(format!("`{other}` is not a floti agent command.")),
     }
 }
@@ -318,6 +367,9 @@ fn parse_start(args: &[String]) -> Result<Start, String> {
             "--name" => start.name = Some(value(flag)?),
             "--worktree" => start.worktree = Some(value(flag)?),
             "--resume" => start.resume = Some(value(flag)?),
+            "--model" => start.model = Some(value(flag)?),
+            "--effort" => start.effort = Some(value(flag)?),
+            "--standalone" if inline.is_none() => start.standalone = true,
             "--outlive" if inline.is_none() => start.outlive = true,
             "--can-start" if inline.is_none() => start.can_start = true,
             "--wait" if inline.is_none() => start.wait = true,
@@ -341,6 +393,7 @@ fn parse_send(args: &[String]) -> Result<SendText, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--interrupt" => send.interrupt = true,
+            "--cancel" => send.cancel = Some(message_number(args.next())?),
             "--wait" => send.wait = true,
             "--json" => send.json = true,
             "--" => {
@@ -361,10 +414,39 @@ fn parse_send(args: &[String]) -> Result<SendText, String> {
     send.child = child
         .filter(|child| !child.trim().is_empty())
         .ok_or_else(|| "Name the agent to send to, as floti agent start printed it.".to_owned())?;
-    send.text = text
-        .filter(|text| !text.trim().is_empty())
-        .ok_or_else(|| "Give the text to send as one argument, in quotes.".to_owned())?;
+    let text = text.filter(|text| !text.trim().is_empty());
+    match text {
+        Some(_) if send.cancel.is_some() => {
+            return Err("Give either a text or --cancel, not both.".to_owned());
+        }
+        Some(text) => send.text = text,
+        None if send.cancel.is_some() || send.interrupt => {}
+        None => return Err("Give the text to send as one argument, in quotes.".to_owned()),
+    }
     Ok(send)
+}
+
+/// The number `--cancel` takes.
+fn message_number(given: Option<&String>) -> Result<i64, String> {
+    given
+        .and_then(|number| number.trim().parse().ok())
+        .ok_or_else(|| {
+            "--cancel needs the message's number, as the send that queued it printed.".to_owned()
+        })
+}
+
+/// The agent's name, then its new one.
+fn parse_rename(args: &[String]) -> Result<Rename, String> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&String> = args.iter().filter(|arg| *arg != "--json").collect();
+    match words.as_slice() {
+        [child, name] if !child.starts_with("--") && !name.starts_with("--") => Ok(Rename {
+            child: (*child).clone(),
+            name: (*name).clone(),
+            json,
+        }),
+        _ => Err("Give the agent's name and then its new name.".to_owned()),
+    }
 }
 
 /// The child's name, with `--lines <n>` and `--json` in any order.
@@ -497,7 +579,7 @@ pub fn run(command: &Command) -> u8 {
 /// A sentence naming what is missing or not understood.
 pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: title, send, notify, share or unshare.".to_owned());
+        return Err("Say what to do: title, send, notify, share, unshare, history, resume, rename or projects.".to_owned());
     };
     match subcommand.as_str() {
         "title" => {
@@ -553,6 +635,35 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
                 };
             Ok(SessionCommand::Share { of, on, public })
         }
+        "history" => parse_history(rest).map(SessionCommand::History),
+        "resume" => {
+            let past = words_of(rest);
+            if past.trim().is_empty() || past.starts_with("--") {
+                return Err(PAST_SHAPE.to_owned());
+            }
+            Ok(SessionCommand::Resume { past })
+        }
+        "rename" => {
+            // As the listing writes it, or its digits alone.
+            let rest = match rest.split_first() {
+                Some((first, rest)) if first == "past" => rest,
+                _ => rest,
+            };
+            let (past, name) = rest.split_first().ok_or(PAST_SHAPE)?;
+            let name = words_of(name);
+            if name.trim().is_empty() {
+                return Err("Give the new name after the handle.".to_owned());
+            }
+            Ok(SessionCommand::Rename {
+                past: past.clone(),
+                name,
+            })
+        }
+        "projects" => match rest {
+            [] => Ok(SessionCommand::Projects { rescan: false }),
+            [flag] if flag == "--rescan" => Ok(SessionCommand::Projects { rescan: true }),
+            _ => Err("floti session projects takes --rescan or nothing.".to_owned()),
+        },
         other => Err(format!("`{other}` is not a floti session command.")),
     }
 }
@@ -567,10 +678,54 @@ fn words_of(words: &[String]) -> String {
     words.join(" ")
 }
 
+/// What names a past session.
+const PAST_SHAPE: &str =
+    "Give the past session's handle, as floti session history prints it after \"past\".";
+
+/// The options, and every other word as a part of the title.
+fn parse_history(args: &[String]) -> Result<Look, String> {
+    let mut look = Look::default();
+    let mut title = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let (flag, inline) = match arg.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        let mut value = || {
+            inline
+                .clone()
+                .or_else(|| args.next().cloned())
+                .ok_or_else(|| format!("{flag} needs a value."))
+        };
+        match flag {
+            "--folder" => look.folder = Some(value()?),
+            "--since" => look.since = Some(value()?),
+            "--until" => look.until = Some(value()?),
+            "--limit" => {
+                let given = value()?;
+                look.limit = Some(
+                    given
+                        .trim()
+                        .parse()
+                        .map_err(|_| format!("--limit is a whole number, not `{given}`."))?,
+                );
+            }
+            flag if flag.starts_with("--") => {
+                return Err(format!("`{flag}` is not a floti session history option."));
+            }
+            _ => title.push(arg.as_str()),
+        }
+    }
+    look.title = Some(title.join(" ")).filter(|title| !title.trim().is_empty());
+    Ok(look)
+}
+
 /// `--wait`, the session number, then the text: every word after the number
 /// is the text, and after `--` even a word that starts with a dash.
 fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
     let mut wait = false;
+    let mut cancel = None;
     let mut rest = args;
     let session = loop {
         let Some((first, after)) = rest.split_first() else {
@@ -581,6 +736,10 @@ fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
         rest = after;
         match first.as_str() {
             "--wait" => wait = true,
+            "--cancel" => {
+                cancel = Some(message_number(rest.first())?);
+                rest = rest.get(1..).unwrap_or_default();
+            }
             flag if flag.starts_with("--") => {
                 return Err(format!("`{flag}` is not a floti session send option."));
             }
@@ -594,12 +753,16 @@ fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
         }
     };
     let text = words_of(rest);
-    if text.trim().is_empty() {
+    if cancel.is_some() && (wait || !text.is_empty()) {
+        return Err("Give either a text or --cancel, not both.".to_owned());
+    }
+    if cancel.is_none() && text.trim().is_empty() {
         return Err("Give the text to send: it is that session's next turn.".to_owned());
     }
     Ok(PeerText {
         session,
         text,
+        cancel,
         wait,
     })
 }
@@ -616,6 +779,19 @@ pub fn run_session(command: &SessionCommand) -> u8 {
             SessionCommand::Share { of, on, public } => {
                 execute_share(of, *on, *public, &url, &token)
             }
+            SessionCommand::History(look) => {
+                execute_session("sessions_history", history_arguments(look), &url, &token)
+            }
+            SessionCommand::Resume { past } => {
+                execute_session("sessions_resume", json!({ "past": past }), &url, &token)
+            }
+            SessionCommand::Rename { past, name } => {
+                let arguments = json!({ "past": past, "name": name });
+                execute_session("sessions_rename", arguments, &url, &token)
+            }
+            SessionCommand::Projects { rescan } => {
+                execute_session("projects_list", json!({ "rescan": rescan }), &url, &token)
+            }
         },
         None => Outcome::refused(
             "floti session runs inside a Floti session that was given its session tools: FLOTI_AGENT_SESSIONS_URL and FLOTI_AGENT_TOKEN are not set here.",
@@ -626,8 +802,30 @@ pub fn run_session(command: &SessionCommand) -> u8 {
 
 /// Calls `sessions_send` at `url`, as the session `token` names.
 pub fn execute_peer_send(send: &PeerText, url: &str, token: &str) -> Outcome {
-    let arguments = json!({ "session": send.session, "text": send.text, "wait": send.wait });
+    let arguments = match send.cancel {
+        Some(message) => json!({ "session": send.session, "cancel": message }),
+        None => json!({ "session": send.session, "text": send.text, "wait": send.wait }),
+    };
     execute_session("sessions_send", arguments, url, token)
+}
+
+/// What `sessions_history` is given for `look`.
+fn history_arguments(look: &Look) -> Value {
+    let mut arguments = serde_json::Map::new();
+    for (key, value) in [
+        ("title", &look.title),
+        ("folder", &look.folder),
+        ("since", &look.since),
+        ("until", &look.until),
+    ] {
+        if let Some(value) = value {
+            arguments.insert(key.to_owned(), json!(value));
+        }
+    }
+    if let Some(limit) = look.limit {
+        arguments.insert("limit".to_owned(), json!(limit));
+    }
+    Value::Object(arguments)
 }
 
 /// Calls `notify_user` at `url`, as the session `token` names.
@@ -695,6 +893,11 @@ pub fn execute(command: &Command, url: &str, token: &str) -> Outcome {
         Command::Run(run) => ("agents_run", run_arguments(run), run.json),
         Command::Stop(stop) => ("agents_stop", stop_arguments(stop), stop.json),
         Command::Wait(wait) => ("agents_wait", wait_arguments(wait), wait.json),
+        Command::Rename(rename) => (
+            "agents_rename",
+            json!({ "child": rename.child, "name": rename.name }),
+            rename.json,
+        ),
     };
     match call(AGENTS, url, token, tool, arguments) {
         Ok(answer) => present(command, &answer, json),
@@ -721,10 +924,15 @@ fn start_arguments(start: &Start) -> Value {
         ("name", &start.name),
         ("worktree", &start.worktree),
         ("resume", &start.resume),
+        ("model", &start.model),
+        ("effort", &start.effort),
     ] {
         if let Some(value) = value {
             map.insert(key.to_owned(), json!(value));
         }
+    }
+    if start.standalone {
+        map.insert("standalone".to_owned(), json!(true));
     }
     if start.outlive {
         map.insert("outlive".to_owned(), json!(true));
@@ -739,7 +947,13 @@ fn start_arguments(start: &Start) -> Value {
 }
 
 fn send_arguments(send: &SendText) -> Value {
-    let mut arguments = json!({ "child": send.child, "text": send.text });
+    let mut arguments = json!({ "child": send.child });
+    if !send.text.is_empty() {
+        arguments["text"] = json!(send.text);
+    }
+    if let Some(message) = send.cancel {
+        arguments["cancel"] = json!(message);
+    }
     if send.interrupt {
         arguments["interrupt"] = json!(true);
     }
@@ -849,7 +1063,7 @@ fn present(command: &Command, answer: &Answer, json: bool) -> Outcome {
         }
         // The child's name alone, so a script can keep it; with --wait, the
         // name and then the news the host gave.
-        Command::Start(start) => {
+        Command::Start(start) if !start.standalone => {
             let name = structured
                 .and_then(|text| serde_json::from_str::<Value>(text).ok())
                 .and_then(|value| value["name"].as_str().map(str::to_owned));
@@ -862,9 +1076,13 @@ fn present(command: &Command, answer: &Answer, json: bool) -> Outcome {
             }
         }
         // The screen as text, for a script or a model to read as it is.
-        Command::Send(_) | Command::Read(_) | Command::Stop(_) | Command::Wait(_) => {
-            Outcome::done(first)
-        }
+        // One of the user's own is named by its session number, in the text.
+        Command::Start(_)
+        | Command::Send(_)
+        | Command::Read(_)
+        | Command::Stop(_)
+        | Command::Wait(_)
+        | Command::Rename(_) => Outcome::done(first),
     }
 }
 
@@ -1090,6 +1308,119 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_standalone_start_a_stopped_turn_a_cancel_and_a_rename_call_their_tools_as_asked() {
+        let start = parse(&args(&[
+            "start",
+            "--standalone",
+            "--task",
+            "t",
+            "--model",
+            "opus",
+            "--effort=high",
+        ]));
+        let Ok(Command::Start(start)) = start else {
+            panic!("{start:?}")
+        };
+        assert_eq!(
+            start_arguments(&start),
+            json!({ "task": "t", "model": "opus", "effort": "high", "standalone": true })
+        );
+        let sent = |words: &[&str]| match parse(&args(words)) {
+            Ok(Command::Send(send)) => Ok(send_arguments(&send)),
+            Err(why) => Err(why),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            sent(&["send", "--interrupt", "worker"]),
+            Ok(json!({ "child": "worker", "interrupt": true }))
+        );
+        assert_eq!(
+            sent(&["send", "--cancel", "31", "worker"]),
+            Ok(json!({ "child": "worker", "cancel": 31 }))
+        );
+        for bad in [
+            &["send", "worker"][..],
+            &["send", "--cancel", "x", "worker"],
+            &["send", "--cancel", "31", "worker", "text"],
+        ] {
+            assert!(sent(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            parse(&args(&["rename", "worker", "tests"])),
+            Ok(Command::Rename(Rename {
+                child: "worker".to_owned(),
+                name: "tests".to_owned(),
+                json: false,
+            }))
+        );
+        assert!(parse(&args(&["rename", "worker"])).is_err());
+    }
+
+    #[test]
+    fn the_past_sessions_and_the_projects_are_asked_for_from_the_shell() {
+        let asked = parse_session(&args(&[
+            "history",
+            "billing",
+            "export",
+            "--folder",
+            "floti",
+            "--since=2026-12-24",
+            "--limit",
+            "5",
+        ]));
+        let Ok(SessionCommand::History(look)) = asked else {
+            panic!("{asked:?}")
+        };
+        assert_eq!(
+            history_arguments(&look),
+            json!({
+                "title": "billing export", "folder": "floti", "since": "2026-12-24", "limit": 5
+            })
+        );
+        assert_eq!(
+            parse_session(&args(&["resume", "past", "0123456789"])),
+            Ok(SessionCommand::Resume {
+                past: "past 0123456789".to_owned()
+            })
+        );
+        assert_eq!(
+            parse_session(&args(&[
+                "rename",
+                "past",
+                "0123456789",
+                "Billing",
+                "export"
+            ])),
+            Ok(SessionCommand::Rename {
+                past: "0123456789".to_owned(),
+                name: "Billing export".to_owned()
+            })
+        );
+        assert_eq!(
+            parse_session(&args(&["projects", "--rescan"])),
+            Ok(SessionCommand::Projects { rescan: true })
+        );
+        assert_eq!(
+            parse_session(&args(&["send", "--cancel", "31", "12"])),
+            Ok(SessionCommand::Send(PeerText {
+                session: 12,
+                text: String::new(),
+                cancel: Some(31),
+                wait: false,
+            }))
+        );
+        for bad in [
+            &["resume"][..],
+            &["rename", "0123456789"],
+            &["history", "--limit", "few"],
+            &["projects", "all"],
+            &["send", "--cancel", "31", "12", "text"],
+        ] {
+            assert!(parse_session(&args(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn start_takes_its_task_and_every_choice_by_flag_or_equals() {
         let parsed = parse(&args(&[
             "start",
@@ -1123,6 +1454,9 @@ pub(crate) mod tests {
                 name: Some("rev".to_owned()),
                 worktree: Some("ledger-store".to_owned()),
                 resume: Some("rev".to_owned()),
+                model: None,
+                effort: None,
+                standalone: false,
                 outlive: true,
                 can_start: true,
                 wait: false,
@@ -1231,6 +1565,7 @@ pub(crate) mod tests {
             Ok(Command::Send(SendText {
                 child: "worker".to_owned(),
                 text: "do this\nand that".to_owned(),
+                cancel: None,
                 interrupt: false,
                 wait: false,
                 json: false,
@@ -1241,6 +1576,7 @@ pub(crate) mod tests {
             Ok(Command::Send(SendText {
                 child: "worker".to_owned(),
                 text: "stop".to_owned(),
+                cancel: None,
                 interrupt: true,
                 wait: false,
                 json: true,
@@ -1252,6 +1588,7 @@ pub(crate) mod tests {
             Ok(Command::Send(SendText {
                 child: "worker".to_owned(),
                 text: "--interrupt is a flag".to_owned(),
+                cancel: None,
                 interrupt: false,
                 wait: false,
                 json: false,
@@ -1293,6 +1630,7 @@ pub(crate) mod tests {
         let sent = SendText {
             child: "worker".to_owned(),
             text: "hello".to_owned(),
+            cancel: None,
             interrupt: false,
             wait: false,
             json: false,
@@ -2014,6 +2352,7 @@ pub(crate) mod tests {
             Ok(SessionCommand::Send(PeerText {
                 session,
                 text: text.to_owned(),
+                cancel: None,
                 wait,
             }))
         };
@@ -2055,6 +2394,7 @@ pub(crate) mod tests {
         let send = PeerText {
             session: 12,
             text: "rebase on main".to_owned(),
+            cancel: None,
             wait: true,
         };
         assert_eq!(
