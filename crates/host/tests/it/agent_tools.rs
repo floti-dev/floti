@@ -217,11 +217,12 @@ impl World {
 
 /// Switches off the family that lets a session start agents. These tests
 /// are about the session and browser families, whose lists they read
-/// whole; `agents.rs` is the one that reads the agents family.
+/// whole, so the artifacts family goes too; `agents.rs` is the one that reads the agents family.
 async fn agents_off(client: &mut TestClient) {
     client
         .request::<WriteSettings>(&HostSettingsPatch {
             session_agents: Some(false),
+            artifacts: Some(false),
             ..HostSettingsPatch::default()
         })
         .await

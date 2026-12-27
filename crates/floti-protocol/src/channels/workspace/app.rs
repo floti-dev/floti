@@ -113,6 +113,11 @@ pub struct HostSettings {
     /// sends none, which reads as on.
     #[serde(default = "default_desktop_mcp")]
     pub desktop_mcp: bool,
+    /// Whether the host serves floti-artifacts, which keeps the pages agents
+    /// make, to the sessions it hosts, with the skill for it. A host before
+    /// protocol 4.30 sends none, which reads as on.
+    #[serde(default = "default_artifacts")]
+    pub artifacts: bool,
     /// Reopen the sessions a crash took without asking first.
     pub restore_without_asking: bool,
     /// Whether the sessions the host starts can start, list and stop
@@ -194,6 +199,8 @@ pub const DEFAULT_AGENT_COMMANDS_PER_PARENT: u32 = 4;
 pub const DEFAULT_UPDATE_CHECK: bool = true;
 /// Whether the host serves floti-desktop when nobody has said.
 pub const DEFAULT_DESKTOP_MCP: bool = true;
+/// Whether the host serves floti-artifacts when nobody has said.
+pub const DEFAULT_ARTIFACTS: bool = true;
 /// Where the computer's SSH server listens when nobody has said.
 pub const DEFAULT_REACH_SSH_PORT: u16 = 22;
 /// The relay for phones' messages when nobody has named another.
@@ -233,6 +240,10 @@ fn default_backend() -> BackendId {
 
 fn default_desktop_mcp() -> bool {
     DEFAULT_DESKTOP_MCP
+}
+
+fn default_artifacts() -> bool {
+    DEFAULT_ARTIFACTS
 }
 
 fn default_reach_ssh_port() -> u16 {
@@ -289,6 +300,9 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub desktop_mcp: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifacts: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub restore_without_asking: Option<bool>,

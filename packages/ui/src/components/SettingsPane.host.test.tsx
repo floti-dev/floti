@@ -130,6 +130,8 @@ function base(): SettingsPaneProps {
     onSessionAgentsChange: vi.fn(),
     desktopMcp: s.desktopMcp,
     onDesktopMcpChange: vi.fn(),
+    artifacts: s.artifacts,
+    onArtifactsChange: vi.fn(),
     agentLimits: {
       agentChildrenPerParent: s.agentChildrenPerParent,
       agentCommandsPerParent: s.agentCommandsPerParent,
@@ -284,12 +286,13 @@ describe('Settings across hosts', () => {
     )
     const group = screen.getByRole('region', { name: 'Tools' })
     expect(within(group).queryAllByRole('checkbox')).toHaveLength(0)
-    expect(within(group).getAllByText('Unknown')).toHaveLength(4)
+    expect(within(group).getAllByText('Unknown')).toHaveLength(5)
     expect(
       [...group.querySelectorAll('[data-settings-unknown-row]')].map((row) => row.getAttribute('data-settings-unknown-row'))
     ).toEqual([
       'Let sessions see each other',
       'Let sessions open views and change settings',
+      'Let sessions make artifacts',
       'Let sessions drive the browser',
       'Let sessions start other agents'
     ])

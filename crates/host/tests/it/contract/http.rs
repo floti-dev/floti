@@ -55,6 +55,12 @@ pub async fn call(url: &str, token: &str, tool: &str, arguments: Value) -> Calle
     }
 }
 
+/// The status `url` answers a listing of its tools with, for `token`.
+pub async fn status_of(url: &str, token: &str) -> u16 {
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} });
+    post(url, token, &list).await.status
+}
+
 #[derive(Debug)]
 struct Reply {
     status: u16,

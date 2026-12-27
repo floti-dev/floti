@@ -92,7 +92,7 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
 /// The family's name, as `desktop_tools.json` gives it.
 pub(crate) const DESKTOP_FAMILY: &str = "floti-desktop";
 
-const DESKTOP_OPEN: &str = "desktop_open";
+pub(super) const DESKTOP_OPEN: &str = "desktop_open";
 const DESKTOP_SETTINGS: &str = "desktop_settings";
 const DESKTOP_SET: &str = "desktop_set";
 const DESKTOP_STATUS: &str = "desktop_status";
@@ -121,14 +121,14 @@ const WINDOW_PARTS: [&str; 3] = [
 ];
 
 /// The answer to a call from a token whose session has not started yet.
-const NO_SESSION_YET: &str = "Floti cannot tell which session this call is from yet - it is still starting. Try again in a moment.";
+pub(super) const NO_SESSION_YET: &str = "Floti cannot tell which session this call is from yet - it is still starting. Try again in a moment.";
 
 /// The answer while the host is still assembling what the tools read.
-const STILL_STARTING: &str =
+pub(super) const STILL_STARTING: &str =
     "Floti cannot answer that right now - it is still starting up. Try again in a moment.";
 
 /// The answer for a token whose session the host has no record of.
-const NO_RECORD: &str = "Floti has no record of this session, which should not happen while it is running, so it cannot tell what your folder is.";
+pub(super) const NO_RECORD: &str = "Floti has no record of this session, which should not happen while it is running, so it cannot tell what your folder is.";
 
 /// How many sessions above the caller are looked at: a guard against a
 /// record that names itself somewhere above, never a limit a real tree meets.
@@ -360,7 +360,7 @@ fn hidden(value: Value) -> Value {
 }
 
 /// Who `session` is to the relay, or why the host cannot tell.
-fn caller_for(world: &dyn DesktopWorld, session: u64) -> Result<DesktopCaller, String> {
+pub(super) fn caller_for(world: &dyn DesktopWorld, session: u64) -> Result<DesktopCaller, String> {
     let mine = world.session(session)?.ok_or(NO_RECORD)?;
     Ok(caller_of(world, session, mine))
 }
@@ -760,12 +760,17 @@ fn path_in(arguments: &JsonObject, cwd: &Path, what: &str) -> Result<PathBuf, St
         .map(str::trim)
         .filter(|path| !path.is_empty())
         .ok_or_else(|| format!("Name the {what} to open in path."))?;
+    Ok(path_from(path, cwd))
+}
+
+/// `path` from the folder `cwd` when it is relative, folded.
+pub(super) fn path_from(path: &str, cwd: &Path) -> PathBuf {
     let given = Path::new(path);
-    Ok(normalize(&if given.is_absolute() {
+    normalize(&if given.is_absolute() {
         given.to_path_buf()
     } else {
         cwd.join(given)
-    }))
+    })
 }
 
 /// The Settings sections `desktop_open` opens, as its schema lists them.

@@ -304,6 +304,9 @@ export interface SettingsPaneProps {
    */
   desktopMcp: boolean
   onDesktopMcpChange: (next: boolean) => void
+  /** Whether the sessions a host starts can keep artifacts. Each host keeps its own. */
+  artifacts: boolean
+  onArtifactsChange: (next: boolean) => void
   /** The host's agents in a sentence, with Open Agents: the Agents group's first row. */
   agentsOverview?: AgentsOverview | undefined
   agentLimits: AgentLimitSettings
@@ -490,6 +493,8 @@ export function SettingsPane({
   onSessionAgentsChange,
   desktopMcp,
   onDesktopMcpChange,
+  artifacts,
+  onArtifactsChange,
   agentsOverview,
   agentLimits,
   onAgentLimitsChange,
@@ -595,6 +600,8 @@ export function SettingsPane({
           onSessionMcpChange={onSessionMcpChange}
           desktopMcp={desktopMcp}
           onDesktopMcpChange={onDesktopMcpChange}
+          artifacts={artifacts}
+          onArtifactsChange={onArtifactsChange}
           browserMcp={browserMcp}
           onBrowserMcpChange={onBrowserMcpChange}
           sessionAgents={sessionAgents}
@@ -970,6 +977,8 @@ function ToolsGroup({
   onSessionMcpChange,
   desktopMcp,
   onDesktopMcpChange,
+  artifacts,
+  onArtifactsChange,
   browserMcp,
   onBrowserMcpChange,
   sessionAgents,
@@ -981,13 +990,15 @@ function ToolsGroup({
   onSessionMcpChange: (next: boolean) => void
   desktopMcp: boolean
   onDesktopMcpChange: (next: boolean) => void
+  artifacts: boolean
+  onArtifactsChange: (next: boolean) => void
   browserMcp: boolean
   onBrowserMcpChange: (next: boolean) => void
   sessionAgents: boolean
   onSessionAgentsChange: (next: boolean) => void
 }): JSX.Element {
   const rows: readonly {
-    key: 'sessionMcp' | 'desktopMcp' | 'browserMcp' | 'sessionAgents'
+    key: 'sessionMcp' | 'desktopMcp' | 'artifacts' | 'browserMcp' | 'sessionAgents'
     mark: string
     on: boolean
     set: (next: boolean) => void
@@ -1010,6 +1021,15 @@ function ToolsGroup({
       hint: desktopMcp
         ? `Sessions on ${hostName} can open views, read and change settings, and run diagnostics in a connected window.`
         : `Sessions on ${hostName} cannot open views or change settings.`
+    },
+    {
+      key: 'artifacts',
+      mark: 'data-settings-artifacts',
+      on: artifacts,
+      set: onArtifactsChange,
+      hint: artifacts
+        ? `Sessions can publish pages ${hostName} keeps, and find, read and change them.`
+        : `Sessions on ${hostName} cannot publish pages or read the ones it keeps.`
     },
     {
       key: 'browserMcp',

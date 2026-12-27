@@ -92,6 +92,8 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     onSessionAgentsChange: vi.fn(),
     desktopMcp: true,
     onDesktopMcpChange: vi.fn(),
+    artifacts: true,
+    onArtifactsChange: vi.fn(),
     agentLimits: {
       agentChildrenPerParent: s.agentChildrenPerParent,
       agentCommandsPerParent: s.agentCommandsPerParent,
@@ -170,13 +172,14 @@ const limit = (name: string): HTMLInputElement =>
   within(limits()).getByRole('textbox', { name }) as HTMLInputElement
 
 describe('SettingsPane - Tools', () => {
-  it('shows its four choices, each a tick with its sentence beside it, naming the host', () => {
+  it('shows its five choices, each a tick with its sentence beside it, naming the host', () => {
     renderPane({ section: 'tools' })
 
     const rows = [...tools().querySelectorAll('label')]
     expect(rows.map((row) => row.querySelector('input[type="checkbox"]')?.getAttribute('aria-label'))).toEqual([
       'Let sessions see each other',
       'Let sessions open views and change settings',
+      'Let sessions make artifacts',
       'Let sessions drive the browser',
       'Let sessions start other agents'
     ])
@@ -188,10 +191,10 @@ describe('SettingsPane - Tools', () => {
       expect(row.firstElementChild?.contains(tick)).toBe(true)
     }
     // Each label is the settings table's, which the floti-desktop tools read too.
-    for (const [row, key] of rows.map((row, at) => [row, (['sessionMcp', 'desktopMcp', 'browserMcp', 'sessionAgents'] as const)[at]!] as const)) {
+    for (const [row, key] of rows.map((row, at) => [row, (['sessionMcp', 'desktopMcp', 'artifacts', 'browserMcp', 'sessionAgents'] as const)[at]!] as const)) {
       expect(row.textContent?.startsWith(settingEntry(key).label)).toBe(true)
     }
-    expect(rows[3]?.textContent).toBe(
+    expect(rows[4]?.textContent).toBe(
       'Let sessions start other agentsSessions on This PC can start other agents, within the limits under Agents. A profile can turn this off for its sessions.'
     )
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Tools')
@@ -226,6 +229,18 @@ describe('SettingsPane - Tools', () => {
     expect(offTick.checked).toBe(false)
     await userEvent.click(offTick)
     expect(off.onDesktopMcpChange).toHaveBeenCalledWith(true)
+  })
+
+  it('keeps the choice to let sessions make artifacts, on by default', async () => {
+    const props = renderPane({ section: 'tools' })
+    const tick = within(tools()).getByRole('checkbox', { name: 'Let sessions make artifacts' }) as HTMLInputElement
+    expect(tick.checked).toBe(true)
+    await userEvent.click(tick)
+    expect(props.onArtifactsChange).toHaveBeenCalledWith(false)
+    cleanup()
+
+    renderPane({ section: 'tools', artifacts: false })
+    expect(tools().textContent).toContain('Sessions on This PC cannot publish pages or read the ones it keeps.')
   })
 
   it('a tick is also switched by pressing its words', async () => {

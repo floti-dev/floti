@@ -135,6 +135,8 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onSessionAgentsChange: vi.fn(),
     desktopMcp: true,
     onDesktopMcpChange: vi.fn(),
+    artifacts: true,
+    onArtifactsChange: vi.fn(),
     agentLimits: {
       agentChildrenPerParent: 4,
       agentCommandsPerParent: 4,
@@ -234,7 +236,7 @@ describe('SettingsPane', () => {
         ['checkbox', 'Use system appearance'],
         ['button', 'Duplicate Nocturne'],
         ['button', 'Open folder'],
-        ['button', 'Increase space between panes'],
+        ['button', 'Increase space between panels'],
         ['button', 'Decrease corner radius'],
         ['radiogroup', 'Density'],
         ['radiogroup', 'Accent']
@@ -520,9 +522,9 @@ describe('SettingsPane', () => {
         appearance: { ...APPEARANCE, paneGap: 6, cornerRadius: CORNER_RADIUS.max }
       })
 
-      await userEvent.click(screen.getByRole('button', { name: 'Increase space between panes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Increase space between panels' }))
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ paneGap: 7 })
-      await userEvent.click(screen.getByRole('button', { name: 'Decrease space between panes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Decrease space between panels' }))
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ paneGap: 5 })
 
       expect(screen.getByRole('button', { name: 'Increase corner radius' })).toHaveProperty('disabled', true)

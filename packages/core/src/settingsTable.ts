@@ -490,6 +490,15 @@ function build(): readonly SettingEntry[] {
       ...NARROW_AGENTS
     }),
     plain({
+      key: 'artifacts',
+      label: 'Let sessions make artifacts',
+      description:
+        'Every session you start gets the floti-artifacts tools and their skill: it can publish a page Floti keeps, and find, read and change the ones kept there.',
+      section: 'tools',
+      values: { kind: 'boolean' },
+      ...NARROW_AGENTS
+    }),
+    plain({
       key: 'agentChildrenPerParent',
       label: 'Concurrent agents per session',
       description: 'How many agents one session can run at once. A start past the limit is refused.',

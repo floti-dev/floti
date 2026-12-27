@@ -491,6 +491,7 @@ fn hooked(state: HookState) -> HookStatus {
         state,
         conversation_id: None,
         agent_pid: None,
+        mode: None,
         at_ms: 6,
     }
 }

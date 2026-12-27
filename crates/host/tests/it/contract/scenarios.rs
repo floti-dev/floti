@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
-use floti_host::agent::shipped_skills::{ARTIFACTS, ARTIFACTS_SKILL, TEST_ARTIFACTS_MARKER};
+use floti_host::agent::shipped_skills::{ARTIFACTS, ARTIFACTS_SKILL};
 use floti_host::platform::links::is_link;
 use floti_host::testkit::pictures::png;
-use floti_host::testkit::{HookRun, PATIENCE, PushRelay, TestClient, eventually};
+use floti_host::testkit::{GitRepo, HookRun, PATIENCE, PushRelay, TestClient, eventually};
 use floti_protocol::Message;
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_browser::{
@@ -19,7 +19,7 @@ use floti_protocol::channels::agent_browser::{
 };
 use floti_protocol::channels::agent_desktop::{
     AgentDesktopAnswer, AgentDesktopCalls, AgentDesktopOutcome, AgentDesktopToolAnswer,
-    AgentDesktopToolCall,
+    AgentDesktopToolCall, DesktopOpen,
 };
 use floti_protocol::channels::common::{
     NotifyLevel, PermissionMode, SessionNotifyLevel, SessionRecord,
@@ -47,6 +47,7 @@ use floti_protocol::{BackendFeature, BackendId, Bytes, Payload};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::http::status_of;
 use super::subject::{Run, Subject, resolved};
 use super::subjects::ClaudeCode;
 use super::world::{
@@ -1702,8 +1703,8 @@ async fn window_call<T: DeserializeOwned>(window: &mut TestClient, subscription:
 }
 
 /// The agent calls a tool of each family it was given, under the family's
-/// own name and with the session's token: the sessions and agents families
-/// the host answers, the browser and desktop families the window answers,
+/// own name and with the session's token: the sessions, agents and artifacts
+/// families the host answers, the browser and desktop families the window answers,
 /// and a plugin's.
 pub async fn every_tool_family<S: Subject>() {
     let world = World::<S>::new();
@@ -1748,6 +1749,7 @@ pub async fn every_tool_family<S: Subject>() {
     let families: Vec<&str> = session.run.servers.keys().map(String::as_str).collect();
     for family in [
         "floti-agents",
+        "floti-artifacts",
         "floti-browser",
         "floti-desktop",
         "floti-plugin-notes",
@@ -1760,9 +1762,10 @@ pub async fn every_tool_family<S: Subject>() {
         assert_eq!(given, token, "{family} is given the session's one token");
     }
 
-    let calls: [(&str, &str, Value); 5] = [
+    let calls: [(&str, &str, Value); 6] = [
         ("floti-sessions", "sessions_list", json!({})),
         ("floti-agents", "agents_list", json!({})),
+        ("floti-artifacts", "artifact_find", json!({})),
         ("floti-browser", "browser_tabs", json!({})),
         (
             "floti-desktop",
@@ -2546,6 +2549,7 @@ pub async fn workspace_instructions<S: Subject>() {
 pub async fn workspace_skills<S: Subject>() {
     let world = World::<S>::new();
     let host = world.host().await;
+    artifacts_switched(&world, false).await;
     let workspace = world.folder("my workspace");
     let plan = skill(&workspace, ".agents", "plan", "Plan a change first.");
     let repo = world.folder("my workspace/repos/acme app");
@@ -2606,15 +2610,25 @@ fn folders_called(name: &str, root: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// Switches the artifact tools, as Settings > Floti host > Tools does.
+async fn artifacts_switched<S: Subject>(world: &World<S>, on: bool) {
+    let mut client = world.client().await;
+    client
+        .request::<WriteSettings>(&HostSettingsPatch {
+            artifacts: Some(on),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .expect("the settings are written");
+}
+
 /// With the artifacts family on, a session started in a plain folder with no
 /// profile, a child of it and that child resumed each have the skill by name,
 /// written in their own launch folder, the same text; its agent reads it
 /// unasked in the strictest mode; and nothing of it is written anywhere else,
-/// the project and the agent's own config among it. With the family off no
-/// session has a skill ([`workspace_skills`] holds the list to its own).
+/// the project and the agent's own config among it.
 pub async fn artifacts_skill<S: Subject>() {
     let world = World::<S>::new();
-    std::fs::write(world.dirs.data.join(TEST_ARTIFACTS_MARKER), "").unwrap();
     let host = world.host().await;
     let project = world.project("plain work");
     write(&project.join("notes.txt"), "notes\n");
@@ -2701,6 +2715,214 @@ pub async fn artifacts_skill<S: Subject>() {
             .all(|path| path.starts_with(&world.dirs.data)),
         "{written:?}"
     );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The next artifact `window` is asked to open: for which session, its id and
+/// its version.
+async fn artifact_opened(window: &mut TestClient) -> (u64, String, u32) {
+    let call: AgentDesktopToolCall = window_call(window, DESKTOP_CALLS).await;
+    assert_eq!(call.tool, "desktop_open");
+    match from_payload(&call.arguments).expect("what to open") {
+        DesktopOpen::Artifact { id, version } => (call.session, id, version),
+        other => panic!("an artifact, not {other:?}"),
+    }
+}
+
+/// The agent publishes a page from its own folder without being asked, which
+/// opens in the window; it finds it, reads a section, changes a copy and
+/// publishes that. A session on another agent changes it again, and the first
+/// is refused a change of the version before. A session planning is given no
+/// copy. Switched off, the family is gone from the running session and from
+/// the next, its skill with it.
+pub async fn artifacts_across_sessions<S: Subject>() {
+    let world = World::<S>::new();
+    let claude = ClaudeCode::new(&world.dirs);
+    let on_claude = S::ID == ClaudeCode::ID;
+    let beside = if on_claude {
+        Vec::new()
+    } else {
+        vec![claude.backend()]
+    };
+    let host = world.host_with(beside).await;
+    let mut window = TestClient::connect(&world.endpoint, WINDOW).await;
+    window
+        .subscribe_quietly(DESKTOP_CALLS, AgentDesktopCalls::NAME)
+        .await;
+    // Once this is answered, the window's subscription is in.
+    window
+        .request::<SessionList>(&())
+        .await
+        .expect("the sessions are listed");
+
+    let folder = world.project("reports");
+    let repo = GitRepo::init(&folder);
+    let long = |name: &str| {
+        format!(
+            "## {name}\n\n{}\n\n",
+            format!("{name} is told. ").repeat(300)
+        )
+    };
+    write(
+        &folder.join("sync.md"),
+        &format!("# Sync\n\n{}{}", long("Pull"), long("Push")),
+    );
+    let maker = world.start(world.request(&folder, "maker")).await;
+    world
+        .type_line(
+            &maker,
+            "/mcp floti-artifacts artifact_publish {\"path\":\"sync.md\"}",
+        )
+        .await;
+    let said = world
+        .until("the publish to be answered", &maker, |run| {
+            run.tool_calls.first()?.text.clone()
+        })
+        .await;
+    let id = said
+        .strip_prefix("Published ")
+        .and_then(|rest| rest.strip_suffix(", version 1."))
+        .unwrap_or_else(|| panic!("{}: {said}", S::ID))
+        .to_owned();
+    assert_eq!(
+        artifact_opened(&mut window).await,
+        (maker.id(), id.clone(), 1)
+    );
+
+    let found = maker
+        .artifacts("artifact_find", json!({ "text": "push" }))
+        .await
+        .unwrap();
+    assert_eq!(found, format!("{id} Sync (v1, now)"));
+    let outline = maker
+        .artifacts("artifact_read", json!({ "id": id }))
+        .await
+        .unwrap();
+    assert!(outline.contains("3. Push ("), "{outline}");
+    let section = maker
+        .artifacts("artifact_read", json!({ "id": id, "section": "3" }))
+        .await
+        .unwrap();
+    assert!(section.contains("Push is told."), "{section}");
+    assert!(!section.contains("Pull"), "{section}");
+
+    // Each change is of a copy in the session's own folder.
+    let change = async |session: &Session, folder: &Path, version: u32| {
+        let copy = session
+            .artifacts("artifact_edit", json!({ "id": id }))
+            .await
+            .unwrap();
+        let path = copy
+            .strip_suffix(&format!(", version {version}"))
+            .unwrap_or_else(|| panic!("{copy}"));
+        assert!(Path::new(path).starts_with(folder), "{copy}");
+        let source = std::fs::read_to_string(path).unwrap();
+        write(
+            Path::new(path),
+            &format!("{source}\nBy {}.\n", session.record.name),
+        );
+        session
+            .artifacts(
+                "artifact_publish",
+                json!({ "path": path, "id": id, "from": version }),
+            )
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        change(&maker, &folder, 1).await,
+        format!("Published {id}, version 2.")
+    );
+    artifact_opened(&mut window).await;
+
+    // Git is told of the copy's folder by the edit, and of a page made there
+    // by its publish.
+    let hidden = |repo: &GitRepo| !repo.git(&["status", "--porcelain"]).contains(".floti");
+    assert!(hidden(&repo));
+
+    let theirs = world.project("their work");
+    let repo = GitRepo::init(&theirs);
+    let mut request = world.request(&theirs, "other");
+    let other = if on_claude {
+        world.start(request).await
+    } else {
+        request.backend = Some(BackendId::new(ClaudeCode::ID));
+        world.start_on(&claude, request).await
+    };
+    write(&theirs.join(".floti/artifacts/plan/index.md"), "# Plan\n");
+    assert!(!hidden(&repo));
+    other
+        .artifacts(
+            "artifact_publish",
+            json!({ "path": ".floti/artifacts/plan/index.md" }),
+        )
+        .await
+        .unwrap();
+    assert!(hidden(&repo));
+    artifact_opened(&mut window).await;
+    assert_eq!(
+        change(&other, &theirs, 2).await,
+        format!("Published {id}, version 3.")
+    );
+    assert_eq!(
+        artifact_opened(&mut window).await,
+        (other.id(), id.clone(), 3)
+    );
+    let refused = maker
+        .artifacts(
+            "artifact_publish",
+            json!({ "path": "sync.md", "id": id, "from": 2 }),
+        )
+        .await
+        .unwrap_err();
+    assert!(refused.contains("newest version is 3"), "{refused}");
+
+    if world.backend().hook().is_some() {
+        let plans = world.project("plans");
+        let planner = world
+            .launch(world.launch_request(&plans, "planner", RULED, PermissionMode::Plan))
+            .await;
+        let refused = planner
+            .artifacts("artifact_edit", json!({ "id": id }))
+            .await
+            .unwrap_err();
+        assert!(refused.contains("mode"), "{}: {refused}", S::ID);
+        assert!(!plans.join(".floti").exists());
+    }
+
+    // With the sessions' views switched off nothing opens: the next to open
+    // is what is published once they are on again.
+    let views = async |window: &mut TestClient, on: bool| {
+        window
+            .request::<WriteSettings>(&HostSettingsPatch {
+                desktop_mcp: Some(on),
+                ..HostSettingsPatch::default()
+            })
+            .await
+            .expect("the settings are written");
+    };
+    views(&mut window, false).await;
+    maker
+        .artifacts("artifact_publish", json!({ "path": "sync.md" }))
+        .await
+        .unwrap();
+    views(&mut window, true).await;
+    maker
+        .artifacts("artifact_publish", json!({ "path": "sync.md", "id": id }))
+        .await
+        .unwrap();
+    assert_eq!(
+        artifact_opened(&mut window).await,
+        (maker.id(), id.clone(), 4)
+    );
+
+    let (url, token) = maker.route(ARTIFACTS);
+    assert_eq!(status_of(&url, &token).await, 200);
+    artifacts_switched(&world, false).await;
+    assert_eq!(status_of(&url, &token).await, 404);
+    let without = world.start(world.request(&folder, "without")).await;
+    assert!(!without.run.servers.contains_key(ARTIFACTS));
+    assert!(!without.run.skills.contains_key(ARTIFACTS));
     host.stop(HostStopReason::Stop).await;
 }
 

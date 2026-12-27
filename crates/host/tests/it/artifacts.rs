@@ -41,18 +41,21 @@ fn kept_before(dirs: &TestDirs, bytes: &[u8]) -> String {
     let book =
         ArtifactBook::open(&dirs.data, store, Reach::new(Arc::new(roots), Vec::new)).unwrap();
     let publish = |id: Option<&str>| {
-        book.publish(&Publish {
-            path: &page,
-            title: None,
-            summary: None,
-            id,
-            from: None,
-            by: Maker {
-                session: Some(1),
+        book.publish(
+            &Publish {
+                path: &page,
                 title: None,
-                backend: BackendId::claude_code(),
+                summary: None,
+                id,
+                from: None,
+                by: Maker {
+                    session: Some(1),
+                    title: None,
+                    backend: BackendId::claude_code(),
+                },
             },
-        })
+            &|_, _| None,
+        )
         .unwrap()
         .id
     };

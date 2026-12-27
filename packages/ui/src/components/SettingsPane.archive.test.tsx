@@ -107,6 +107,8 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onSessionAgentsChange: vi.fn(),
     desktopMcp: true,
     onDesktopMcpChange: vi.fn(),
+    artifacts: true,
+    onArtifactsChange: vi.fn(),
     agentLimits: {
       agentChildrenPerParent: 4,
       agentCommandsPerParent: 4,

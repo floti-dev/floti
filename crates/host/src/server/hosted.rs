@@ -1349,8 +1349,7 @@ impl Hosted {
             .iter()
             .any(|server| server.name == SESSIONS_FAMILY);
         // A session given the artifacts family is given the skill for it.
-        composition.artifacts_skill =
-            shipped_skills::artifacts_on(&composition.agent_tools, &self.data);
+        composition.artifacts_skill = shipped_skills::artifacts_on(&composition.agent_tools);
         // What it was launched with, for the sessions pane's Launched as: every
         // launch but a plain command line's, which runs no agent.
         origin.launched = (!is_plain_command(backend.as_ref())).then(|| {

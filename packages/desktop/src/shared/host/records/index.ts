@@ -347,6 +347,7 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     browserMcp: host.browserMcp,
     sessionMcp: host.sessionMcp,
     desktopMcp: host.desktopMcp,
+    artifacts: host.artifacts,
     sessionAgents: host.sessionAgents,
     agentChildrenPerParent: host.agentChildrenPerParent,
     agentSessionsPerHost: host.agentSessionsPerHost,
@@ -430,6 +431,7 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.browserMcp !== undefined) kept.browserMcp = patch.browserMcp
   if (patch.sessionMcp !== undefined) kept.sessionMcp = patch.sessionMcp
   if (patch.desktopMcp !== undefined) kept.desktopMcp = patch.desktopMcp
+  if (patch.artifacts !== undefined) kept.artifacts = patch.artifacts
   if (patch.sessionAgents !== undefined) kept.sessionAgents = patch.sessionAgents
   if (patch.agentChildrenPerParent !== undefined) kept.agentChildrenPerParent = patch.agentChildrenPerParent
   if (patch.agentSessionsPerHost !== undefined) kept.agentSessionsPerHost = patch.agentSessionsPerHost

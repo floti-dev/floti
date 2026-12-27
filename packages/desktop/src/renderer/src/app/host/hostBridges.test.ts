@@ -27,6 +27,7 @@ const HOST_SETTINGS: P.HostSettings = {
   browserMcpLocalOnly: false,
   sessionMcp: true,
   desktopMcp: true,
+  artifacts: true,
   restoreWithoutAsking: false,
   sessionAgents: true,
   agentChildrenPerParent: 4,
