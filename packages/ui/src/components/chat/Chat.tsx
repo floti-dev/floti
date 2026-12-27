@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent, type JSX } from 'react'
+import { useEffect, useMemo, useState, type DragEvent, type JSX } from 'react'
 import { gapOver, namedOnce, pending, type Outgoing, type Row } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
@@ -45,7 +45,14 @@ export function Chat(props: ChatProps): JSX.Element {
       <Asks says={asks} main={main} />
     ) : null
   const hasSide = sections.length > 0 || own !== null || children.length > 0
-  const beside = side !== undefined && hasSide && wide && !side.hidden
+  const offered = side !== undefined && hasSide && wide
+  const beside = offered && !side.hidden
+  const onOffered = side?.onOffered
+  useEffect(() => {
+    if (!offered || onOffered === undefined) return
+    onOffered(true)
+    return () => onOffered(false)
+  }, [offered, onOffered])
   // While something asks for the user, its answer is the one main button.
   const asking = own !== null || children.some((child) => child.request !== null && child.request.answers.length > 0)
   const [dropping, setDropping] = useState(false)
@@ -92,9 +99,7 @@ export function Chat(props: ChatProps): JSX.Element {
             <div className={cn(COLUMN, 'flex flex-col gap-2')}>
               {side !== undefined && !beside && (
                 <>
-                  {(sections.length > 0 || (wide && hasSide)) && (
-                    <SideLine sections={sections} holds={side.holds} acts={side.acts} onShow={wide ? () => side.onHidden(false) : null} />
-                  )}
+                  {sections.length > 0 && <SideLine sections={sections} holds={side.holds} acts={side.acts} />}
                   {children.length > 0 && (
                     <div className="max-h-[40cqh] overflow-y-auto">
                       <SideAsks holds={side.holds} acts={side.acts} main={main && own === null} />
@@ -122,7 +127,7 @@ export function Chat(props: ChatProps): JSX.Element {
             </div>
           </div>
         </div>
-        {beside && <SessionSide sections={sections} holds={side.holds} acts={side.acts} main={main} request={own} onHide={() => side.onHidden(true)} />}
+        {beside && <SessionSide sections={sections} holds={side.holds} acts={side.acts} main={main} request={own} />}
       </div>
     </ChatContext>
   )

@@ -102,7 +102,8 @@ export interface ChatProps {
         readonly acts: SideActs
         /** The user hid it. */
         readonly hidden: boolean
-        readonly onHidden: (hidden: boolean) => void
+        /** Told whether the chat has room for a side and something to put there, which is when it can be hidden and shown. Its identity holds. */
+        readonly onOffered: (offered: boolean) => void
       }
     | undefined
   /** The message box, for whoever gives it the keyboard. */

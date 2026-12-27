@@ -449,7 +449,8 @@ import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
 import { useGroupResume } from "./groups/useGroupResume";
 import { chatFile } from "./chat/chatFile";
 import { shownPanels } from "./panels/shownPanels";
-import { SessionPanel, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
+import { SessionPanel, sideSwitch, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
+import { useChatSides } from "./panels/useChatSides";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
 import { useFailedCommands } from "./panels/useFailedCommands";
@@ -1089,6 +1090,7 @@ export function App(): JSX.Element {
   const { writeSettings } = launcher;
   const sessionViews = useSessionViews(settings, writeSettings);
   const { show: showSessionView, wentOn } = sessionViews;
+  const chatSides = useChatSides();
   const locateShell = useCallback(() => {
     void desktop
       .invoke("path:chooseFile", { title: "Choose a shell" })
@@ -5918,7 +5920,7 @@ change(closePage)
             : (remoteView[host]?.resources ?? NO_RESOURCES),
           onLook: lookAtPorts,
           hidden: (settings ?? DEFAULT_SETTINGS).chatSideHidden,
-          onHidden: (chatSideHidden) => writeSettings({ chatSideHidden }),
+          onOffered: chatSides.onOffered,
           onOpenPort: openPort,
         }}
         // From its own window it is shown here, where it has its place.
@@ -6036,6 +6038,14 @@ change(closePage)
           body: renderSession(ref, at),
           actions: hasChat(record)
             ? [
+                ...(chatSides.isOffered(host, ref.id)
+                  ? [
+                      sideSwitch(
+                        (settings ?? DEFAULT_SETTINGS).chatSideHidden,
+                        (chatSideHidden) => writeSettings({ chatSideHidden }),
+                      ),
+                    ]
+                  : []),
                 viewSwitch(sessionViews.viewOf(host, record), (view) =>
                   showSessionView(host, ref.id, view),
                 ),

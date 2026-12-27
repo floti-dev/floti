@@ -2,8 +2,7 @@ import { useId, useState, type JSX, type ReactNode } from 'react'
 import { cn } from '../../../lib/cn'
 import { commandTone } from '../../../lib/sessionstate'
 import { Button } from '../../Button'
-import { IconButton } from '../../IconButton'
-import { AgentIcon, CaretIcon, CommandChildIcon, DocIcon, ExternalIcon, ServerIcon, SplitIcon } from '../../icons'
+import { AgentIcon, CaretIcon, CommandChildIcon, DocIcon, ExternalIcon, ServerIcon } from '../../icons'
 import { rowFill } from '../../ListRow'
 import { CapsuleRow, FinishedRow, QuietRow } from '../../panels/CapsuleRow'
 import { StateMark } from '../../StateMark'
@@ -41,16 +40,12 @@ interface SessionSideProps extends AsksProps {
   sections: readonly SideKind[]
   /** The session's own request, or null while it has none. */
   request: ReactNode
-  onHide: () => void
 }
 
 /** What a session has beside its chat, where the chat is wide enough for both (DESIGN.md 5e). */
-export function SessionSide({ sections, holds, acts, main, request, onHide }: SessionSideProps): JSX.Element {
+export function SessionSide({ sections, holds, acts, main, request }: SessionSideProps): JSX.Element {
   return (
-    <aside aria-label="Beside the chat" data-chat-side className="relative w-[clamp(320px,29%,456px)] shrink-0 overflow-y-auto border-l border-border bg-canvas text-fg">
-      <IconButton label="Hide side" size="sm" className="absolute top-3 right-3 z-1" onClick={onHide}>
-        <SplitIcon width={16} height={16} />
-      </IconButton>
+    <aside aria-label="Beside the chat" data-chat-side className="w-[clamp(320px,29%,456px)] shrink-0 overflow-y-auto border-l border-border bg-canvas text-fg">
       <div className="flex flex-col divide-y divide-border *:px-4 *:py-4">
         {(request !== null || holds.asks.length > 0) && (
           <section aria-label="Needs you">
@@ -61,8 +56,8 @@ export function SessionSide({ sections, holds, acts, main, request, onHide }: Se
             </div>
           </section>
         )}
-        {sections.map((kind, index) => (
-          <Section key={kind} kind={kind} holds={holds} acts={acts} first={index === 0 && request === null && holds.asks.length === 0} />
+        {sections.map((kind) => (
+          <Section key={kind} kind={kind} holds={holds} acts={acts} />
         ))}
       </div>
     </aside>
@@ -96,18 +91,16 @@ function countOf(kind: SideKind, holds: SideHolds): string | null {
 
 interface SectionProps extends SideProps {
   kind: SideKind
-  /** It is beside the button that hides the side. */
-  first: boolean
 }
 
-function Section({ kind, holds, acts, first }: SectionProps): JSX.Element {
+function Section({ kind, holds, acts }: SectionProps): JSX.Element {
   const [folded, setFolded] = useOpened(`side folded ${kind}`)
   const body = useId()
   const title = titleOf(kind, holds)
   const count = countOf(kind, holds)
   return (
     <section aria-label={title}>
-      <h3 className={cn('m-0 flex', first && 'mr-9')}>
+      <h3 className="m-0 flex">
         <button
           type="button"
           aria-expanded={!folded}
@@ -323,12 +316,10 @@ function ChildRows({ holds, acts }: SideProps): JSX.Element {
 
 interface SideLineProps extends SideProps {
   sections: readonly SideKind[]
-  /** Brings the side back, or null where there is no room for it. */
-  onShow: (() => void) | null
 }
 
 /** The side as one line over the message box. An item opens its list over the line, which stays where it is. */
-export function SideLine({ sections, holds, acts, onShow }: SideLineProps): JSX.Element {
+export function SideLine({ sections, holds, acts }: SideLineProps): JSX.Element {
   const [chosen, setChosen] = useState<SideKind | null>(null)
   const open = chosen !== null && sections.includes(chosen) ? chosen : null
   const body = useId()
@@ -339,35 +330,28 @@ export function SideLine({ sections, holds, acts, onShow }: SideLineProps): JSX.
           <SideList kind={open} holds={holds} acts={acts} />
         </section>
       )}
-      <div className="flex min-w-0 items-center">
-        <div className="-mx-1.5 flex min-w-0 flex-1 flex-wrap items-center gap-x-0.5">
-          {sections.map((kind) => {
-            const state = itemState(kind, holds)
-            const words = itemWords(kind, holds)
-            return (
-              <button
-                key={kind}
-                type="button"
-                aria-expanded={kind === open}
-                aria-controls={kind === open ? body : undefined}
-                aria-label={[kind === 'todos' && 'To-do', words, state !== null && STATE_WORDS[state]].filter(Boolean).join(', ')}
-                onClick={() => setChosen(kind === open ? null : kind)}
-                className={cn(
-                  'flex h-7 items-center gap-1.5 rounded-small px-2 text-secondary whitespace-nowrap text-fg-muted transition-colors hover:text-fg aria-expanded:bg-fill aria-expanded:text-fg',
-                  rowFill()
-                )}
-              >
-                {state !== null && <StateMark state={state} />}
-                {words}
-              </button>
-            )
-          })}
-        </div>
-        {onShow !== null && (
-          <IconButton label="Show side" size="sm" className="self-end" onClick={onShow}>
-            <SplitIcon width={16} height={16} />
-          </IconButton>
-        )}
+      <div className="-mx-1.5 flex min-w-0 flex-wrap items-center gap-x-0.5">
+        {sections.map((kind) => {
+          const state = itemState(kind, holds)
+          const words = itemWords(kind, holds)
+          return (
+            <button
+              key={kind}
+              type="button"
+              aria-expanded={kind === open}
+              aria-controls={kind === open ? body : undefined}
+              aria-label={[kind === 'todos' && 'To-do', words, state !== null && STATE_WORDS[state]].filter(Boolean).join(', ')}
+              onClick={() => setChosen(kind === open ? null : kind)}
+              className={cn(
+                'flex h-7 items-center gap-1.5 rounded-small px-2 text-secondary whitespace-nowrap text-fg-muted transition-colors hover:text-fg aria-expanded:bg-fill aria-expanded:text-fg',
+                rowFill()
+              )}
+            >
+              {state !== null && <StateMark state={state} />}
+              {words}
+            </button>
+          )
+        })}
       </div>
     </div>
   )

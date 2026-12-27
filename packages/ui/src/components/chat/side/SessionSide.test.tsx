@@ -26,7 +26,7 @@ const wide = (width: number) => vi.spyOn(Element.prototype, 'clientWidth', 'get'
 afterEach(() => vi.restoreAllMocks())
 
 function show(has: SideHolds, more: Partial<ChatProps> = {}, hidden = false) {
-  const side = { holds: has, acts: acts(), hidden, onHidden: vi.fn() }
+  const side = { holds: has, acts: acts(), hidden, onOffered: vi.fn() }
   const props = chatProps({ side, ...more })
   return { ...side, props, ...render(<Chat {...props} />) }
 }
@@ -35,12 +35,14 @@ const names = (within_: HTMLElement) => within(within_).getAllByRole('region').m
 
 it('stands beside a wide chat with its sections in order, and is not there for a session with nothing', () => {
   wide(1500)
-  const { unmount } = show({ ...full, asks: [asking] })
+  const { unmount, onOffered } = show({ ...full, asks: [asking] })
   expect(names(side()!)).toEqual(['Needs you', 'To-do', 'Changed files', 'Artifacts', 'Running', 'Child sessions'])
+  expect(onOffered.mock.calls).toEqual([[true]])
   unmount()
-  show(holds())
+  expect(onOffered).toHaveBeenLastCalledWith(false)
+  const empty = show(holds())
   expect(side()).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Show side' })).toBeNull()
+  expect(empty.onOffered).not.toHaveBeenCalled()
 })
 
 it('opens what is pressed, and says what is open already', async () => {
@@ -72,9 +74,9 @@ it('folds a section at its heading, and keeps it so', async () => {
 
 it('is one line over the box in a narrow panel, an item of which opens its list', async () => {
   wide(720)
-  show(full)
+  const { onOffered } = show(full)
   expect(side()).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Show side' })).toBeNull()
+  expect(onOffered).not.toHaveBeenCalled()
   const files = screen.getByRole('button', { name: '2 files' })
   await userEvent.click(files)
   expect(within(screen.getByRole('region', { name: 'Changed files' })).getByRole('button', { name: /a\.ts/ })).toBeDefined()
@@ -85,16 +87,12 @@ it('is one line over the box in a narrow panel, an item of which opens its list'
   expect(screen.queryByText('Trim')).toBeNull()
 })
 
-it('is hidden and shown with a button', async () => {
+it('is the line in a wide chat too once it is hidden, and can still be shown', () => {
   wide(1500)
-  const { onHidden, unmount } = show(full)
-  await userEvent.click(screen.getByRole('button', { name: 'Hide side' }))
-  expect(onHidden).toHaveBeenCalledWith(true)
-  unmount()
-  const again = show(full, {}, true)
+  const { onOffered } = show(full, {}, true)
   expect(side()).toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: 'Show side' }))
-  expect(again.onHidden).toHaveBeenCalledWith(false)
+  expect(screen.getByRole('button', { name: '2 files' })).toBeDefined()
+  expect(onOffered.mock.calls).toEqual([[true]])
 })
 
 it.each([1500, 720])('shows every request once at %i, with one main button', async (width) => {

@@ -1897,9 +1897,10 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   the message box, "1 of 3 done", "4 files", "1 artifact", "Dev server", "3 child
   sessions", with a state's mark where something failed, works or needs the user;
   pressing an item opens its list over the line, and pressing it again closes it.
-  Hide side does the same to a wide chat, and Show side at the line's end brings
-  it back; each device keeps that choice. A session with nothing for a side has
-  neither, and its chat has the whole width.
+  **Hide side**, in the session's header before the switch, does the same to a wide
+  chat, and is Show side then; each device keeps that choice. It is there only
+  while the chat is on show, wide enough and has something for a side: a session
+  with nothing for one has the whole width.
 - **The side** has, in this order, each only while it holds something:
   1. **Needs you**: the session's own request, then each child's, with its
      answers. Where there is no side it stands in full over the message box, so a
