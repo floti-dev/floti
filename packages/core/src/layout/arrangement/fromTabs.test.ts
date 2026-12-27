@@ -50,9 +50,19 @@ describe('tabs brought over', () => {
 
     const saved = row(pane([sessionRef(1)]), pane([TERMINAL]), pane([sessionRef(2, 'h-build')]), pane([file('a')]))
     expect(held(arrangementsFromTabs(saved, facts))).toEqual({
-      c1: [sessionRef(1), TERMINAL].map(paneId),
-      c2: [sessionRef(2, 'h-build'), file('a')].map(paneId)
+      c1: [sessionRef(1), TERMINAL, file('a')].map(paneId),
+      c2: [paneId(sessionRef(2, 'h-build'))]
     })
+  })
+
+  it('gives what is on a host only to a session there, else to that host’s group', () => {
+    const far = file('b', 'h-build')
+    const alone = arrangementsFromTabs({ root: pane([sessionRef(1), far, PLUGIN], far), focused: 0 }, facts)
+    expect(held(alone)).toEqual({ c1: [sessionRef(1), PLUGIN].map(paneId), [OPEN_BEFORE_OWNER]: [paneId(far)] })
+    expect(alone.arrangements[alone.shown!]).toMatchObject({ session: null, host: 'h-build' })
+
+    const both = arrangementsFromTabs(row(pane([sessionRef(1), far]), pane([sessionRef(2, 'h-build')])), facts)
+    expect(held(both)).toEqual({ c1: [paneId(sessionRef(1))], c2: [sessionRef(2, 'h-build'), far].map(paneId) })
   })
 
   it('makes a group for each host when there is no session', () => {
@@ -143,7 +153,8 @@ describe('tabs brought over', () => {
       null
     )
     expect(held(arrangementsFromTabs(tree, facts))).toEqual({
-      c1: [sessionRef(1), { kind: 'artifact', artifact: 'k3', host: 'h-build' } as PaneRef].map(paneId)
+      c1: [paneId(sessionRef(1))],
+      [OPEN_BEFORE_OWNER]: [paneId({ kind: 'artifact', artifact: 'k3', host: 'h-build' })]
     })
   })
 })

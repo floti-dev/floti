@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   arrangementOf,
   EMPTY_LAYOUT,
+  focusedPanel,
   focusPanel,
   openPanel,
   openTab,
@@ -108,6 +109,31 @@ describe('the window’s arrangements', () => {
     act(() => result.current.commit((now) => placePanel(now, c, null, 'right')))
     expect(standingPanels(result.current.onShow).map(paneId)).toEqual(['session:1', a, c].map((ref) => (typeof ref === 'string' ? ref : paneId(ref))))
     expect(result.current.onShow.aside.map(paneId)).toEqual([paneId(b)])
+  })
+
+  it('mark what comes on show, whatever is set aside for it, and leave the mark where an agent opens', async () => {
+    const terminal = (id: number): PanelRef => ({ kind: 'terminal', id, path: '/work' })
+    const { result } = start([{ owner: 'c1', arrangement: arrangementOf(session(1)) }], [1, 2, 3], { roomOf: () => ({ width: 640, height: 300, gap: 1 }) })
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    const marked = (): string => paneId(focusedPanel(result.current.onShow)!)
+    const how = { maker: sessionRef(1), host: 'local' }
+    const ways: Array<[PanelRef, () => void]> = [
+      ...[1, 2, 3, 4, 5].map((id): [PanelRef, () => void] => [terminal(id), () => result.current.open(terminal(id), how)]),
+      [FILE, () => result.current.open(FILE, how)],
+      [BROWSER, () => result.current.open(BROWSER, { ...how, keep: true })],
+      [terminal(1), () => result.current.commit((now) => focusPanel(now, 'terminal:1'))],
+      [terminal(2), () => result.current.commit((now) => openPanel(now, terminal(2), { maker: sessionRef(1) }))],
+      [session(2), () => result.current.showBeside(sessionRef(2), sessionRef(1))],
+      [session(3), () => result.current.commit((now) => placePanel(now, session(3), 'session:1', 'right'))]
+    ]
+    for (const [ref, comes] of ways) {
+      act(comes)
+      expect(marked()).toBe(paneId(ref))
+    }
+    expect(result.current.onShow.aside.length).toBeGreaterThan(5)
+    act(() => result.current.openFor(terminal(9), [sessionRef(1)]))
+    expect(standingPanels(result.current.onShow).map(paneId)).toContain('terminal:9')
+    expect(marked()).toBe('session:3')
   })
 
   it('wait to show one until it is known which sessions there are, and show none when none is left', async () => {

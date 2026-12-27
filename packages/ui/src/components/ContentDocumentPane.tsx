@@ -10,6 +10,7 @@ import { ConsolePanel, consoleCounts, plural } from './ConsolePanel'
 import { formatAge, formatBytes, formatMoment } from '../lib/time'
 // The rendered body and the frontmatter chips are shared with the config
 // console, which opens the same markdown out of a `.claude` tree.
+import { FileMissing } from './FileView'
 import { FrontmatterChips, MarkdownBody } from './MarkdownBody'
 import { ArtifactIcon, LinkIcon, RestoreIcon, SaveIcon, WarnIcon, WrapIcon } from './icons'
 
@@ -159,6 +160,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
   const isMarkdown = file.kind === 'markdown'
   const editing = mode === 'edit' && isMarkdown && loaded !== null && !loaded.content.binary
   const rendered = editing && preview !== null ? preview : (loaded?.rendered ?? null)
+  const missing = loaded !== null && !loaded.content.exists && !editing
   const canSave = loaded !== null && dirty && !saving && external === null && !loaded.content.binary
 
   return (
@@ -208,7 +210,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
         </p>
       )}
 
-      {loaded?.error != null && (
+      {loaded?.error != null && !missing && (
         <p
           role="alert"
           data-content-render-error
@@ -234,7 +236,11 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
           </div>
         )}
 
-        {file.kind === 'html' ? (
+        {missing ? (
+          <div className="min-w-0 flex-1">
+            <FileMissing />
+          </div>
+        ) : loaded?.error != null && rendered === null ? null : file.kind === 'html' ? (
           // Keyed on the URL so a different artifact gets a fresh frame and a
           // fresh "has it painted yet" - the alternative is resetting that
           // state from an effect, which is a cascading render for a value a

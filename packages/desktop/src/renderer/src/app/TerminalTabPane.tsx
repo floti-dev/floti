@@ -84,12 +84,14 @@ export function TerminalTabPane({
       cols: grid.cols,
       rows: grid.rows,
       key: terminalShellKey(id),
-      focus: latest.current.active,
+      focus: false,
       host
     }).then(
       (opened) => {
         if (opened === null || !shown) return
         setMounted(opened.host)
+        // By now, and not as it was asked for: another panel may have come to the front.
+        if (latest.current.active) opened.host.term.focus()
         latest.current.onOpened?.(id, opened.id)
       },
       // A terminal that is gone has its panel closed by the host's list, and one
@@ -130,7 +132,7 @@ export function TerminalTabPane({
         if (opened === null) return
         setMounted(opened.host)
         latest.current.onOpened?.(id, opened.id)
-        if (active) opened.host.term.focus()
+        if (latest.current.active) opened.host.term.focus()
       },
       (error: unknown) => {
         // The bar stays, to try again from.
@@ -138,7 +140,7 @@ export function TerminalTabPane({
         console.warn(`terminal: ${(error as Error).message}`)
       }
     )
-  }, [id, path, windowsBuild, key, active, host])
+  }, [id, path, windowsBuild, key, host])
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-terminal" data-terminal-tab={id}>

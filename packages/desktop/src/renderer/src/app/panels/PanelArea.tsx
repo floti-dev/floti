@@ -90,6 +90,8 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     const { subject, body, ...own } = view
     return (
       <section
+        // One that takes another's place is drawn anew: nothing of the old one, its terminal least of all, keeps the keyboard.
+        key={id}
         data-panel={id}
         data-panel-focused={isFocused || undefined}
         aria-label={panelName(subject)}

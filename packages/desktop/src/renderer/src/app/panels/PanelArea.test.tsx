@@ -1,8 +1,8 @@
-import { cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, floatPanel, focusPanel, openPanel, paneId, sessionRef, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOf, floatPanel, focusPanel, openPanel, paneId, sessionRef, setAside, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
 import { PANEL_MIME } from '@floti/ui'
 import { PanelArea, type PanelAreaProps } from './PanelArea'
 
@@ -57,6 +57,32 @@ it('focuses a panel as it is pressed, before what is in it hears of it', () => {
   fireEvent.pointerDown(button)
   expect(button.textContent).toContain('focused')
   expect(panel('session').getByText(/^session/, { selector: 'button' }).textContent).not.toContain('focused')
+})
+
+it('draws a panel that takes another’s place anew, so that nothing of the old one has the keyboard', () => {
+  const [one, two] = [1, 2].map((id): PanelRef => ({ kind: 'terminal', id, path: '/work' })) as [PanelRef, PanelRef]
+  const start = openPanel(openPanel(arrangementOf(sessionRef(1)), one, { maker: sessionRef(1) }), two, { maker: sessionRef(1) })
+  let comes = (): void => undefined
+  function Window(): React.JSX.Element {
+    const [arrangement, setArrangement] = useState(setAside(start, paneId(two)))
+    comes = () => setArrangement(setAside(start, paneId(one), paneId(two)))
+    const none = vi.fn()
+    return (
+      <PanelArea
+        arrangement={arrangement}
+        viewOf={(ref) => ({ subject: { name: paneId(ref), icon: { kind: 'file' }, owner: null, facts: [] }, body: <input /> })}
+        besideOf={() => []}
+        {...{ change: none, onBeside: none, onFocus: none, onKeep: none, onZoom: none, onFloat: none, onClose: none, onResize: none, onResizing: none, onDragging: none, bodyRef: none }}
+        gap={0}
+      />
+    )
+  }
+  render(<Window />)
+  const old = panel('terminal:1').getByRole('textbox')
+  old.focus()
+  act(comes)
+  expect(old.isConnected).toBe(false)
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'terminal:2' }))
 })
 
 it('says which panel is current, what tells one apart and its state, and what a divider parts', () => {

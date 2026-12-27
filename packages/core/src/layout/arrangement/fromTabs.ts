@@ -64,6 +64,9 @@ export interface TabFacts {
   claimOf?: ((ref: PanelRef, session: SessionRef) => number) | undefined
 }
 
+/** What a window has of its own: it goes to a session on any host. Anything else is on one, and is of no other's session. */
+const OF_WINDOW: ReadonlySet<PanelRef['kind']> = new Set(['browser', 'artifacts', 'plugin', 'plugin-pages', 'settings'])
+
 /** A tab on its way into an arrangement. */
 interface Joined {
   ref: PanelRef
@@ -79,9 +82,9 @@ interface Joined {
  *
  * Each session's tab becomes its arrangement. Every other tab that is a panel
  * joins the session it is of, else the one in front of its pane, else the
- * nearest one: in its own strip first, then in the nearest pane. With no
- * session in the window they become a group for each host, as a group belongs
- * to one computer. Those seen last get a place, and the rest are set aside.
+ * nearest one: in its own strip first, then in the nearest pane. What is on a
+ * host goes only to a session there. With no such session in the window they
+ * become a group for each host, as a group belongs to one computer. Those seen last get a place, and the rest are set aside.
  *
  * Sessions of one host that were in front of panes side by side stand beside
  * the first of them, as when one is dragged there, each with what is its own.
@@ -119,8 +122,9 @@ export function arrangementsFromTabs(saved: SavedPaneLayout | null, { ownerOf, c
         pages.push(ref)
         continue
       }
-      const most = Math.max(0, ...owned.map((tab) => claimOf(ref, tab)))
-      const isIts = (tab: SessionRef): boolean => owns(tab) && claimOf(ref, tab) === most
+      const mayHave = (tab: SessionRef): boolean => owns(tab) && (OF_WINDOW.has(ref.kind) || hostOf(tab) === hostOf(ref))
+      const most = Math.max(0, ...owned.filter(mayHave).map((tab) => claimOf(ref, tab)))
+      const isIts = (tab: SessionRef): boolean => mayHave(tab) && claimOf(ref, tab) === most
       const session = sessionFor(layout, group, at, isIts)
       const into = session === null ? key(hostOf(ref), OPEN_BEFORE_OWNER) : keyOf(session)
       if (!taken.has(into)) taken.set(into, { session: null, owner: OPEN_BEFORE_OWNER, host: hostOf(ref), joined: [] })

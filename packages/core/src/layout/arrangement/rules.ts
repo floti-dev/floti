@@ -250,7 +250,8 @@ function parentOf(
 /**
  * Sets a panel aside: its place goes to the others, or to `instead`, one that
  * stands here already or none. It is kept, so nothing takes its place among
- * those set aside either.
+ * those set aside either. The focus stays where it was, and that of the panel
+ * set aside goes to `instead`.
  */
 export function setAside(arrangement: Arrangement, id: string, instead: string | null = null): Arrangement {
   const ref = standingPanels(arrangement).find((each) => paneId(each) === id)
@@ -260,12 +261,16 @@ export function setAside(arrangement: Arrangement, id: string, instead: string |
     next === undefined || instead === null
       ? { ...arrangement, tiled: untile(arrangement, id) }
       : replacePanel({ ...arrangement, tiled: untile(arrangement, instead) }, id, next, marksOf(arrangement, instead))
-  return settled({
+  const aside = settled({
     ...without,
     floating: without.floating.filter((panel) => paneId(panel.ref) !== id),
     aside: [ref, ...without.aside],
     marks: { ...without.marks, [id]: { ...marksOf(arrangement, id), spot: false } }
   })
+  const focused = focusedPanel(arrangement)
+  const stays = focused !== null && paneId(focused) !== id ? paneId(focused) : instead
+  const now = focusedPanel(aside)
+  return stays === null || (now !== null && paneId(now) === stays) ? aside : focusPanel(aside, stays)
 }
 
 /** Takes a panel out of its maker's reused spot, so nothing takes its place. */

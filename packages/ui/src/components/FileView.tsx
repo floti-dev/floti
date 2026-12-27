@@ -129,13 +129,7 @@ export function FileView({
     </div>
   )
 
-  if (!view.exists) {
-    return (
-      <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="File moved or deleted">
-        {handOff}
-      </Notice>
-    )
-  }
+  if (!view.exists) return <FileMissing>{handOff}</FileMissing>
   if (view.binary) {
     return (
       <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="Not a text file">
@@ -197,6 +191,15 @@ export function FileView({
 
 /** The editor is read-only, so there is nothing to do with a change. */
 const noEdit = (): void => undefined
+
+/** A file that is not on disk. */
+export function FileMissing({ children }: { children?: ReactNode }): JSX.Element {
+  return (
+    <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="File moved or deleted">
+      {children}
+    </Notice>
+  )
+}
 
 function Notice({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }): JSX.Element {
   return (

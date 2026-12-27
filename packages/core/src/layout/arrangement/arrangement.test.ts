@@ -78,6 +78,15 @@ describe('a panel set aside', () => {
     expect(at(instead, A)).toEqual(at(three, CHILD))
   })
 
+  it('leaves the keyboard where it was, or to the one that takes its place', () => {
+    const more = openPanel(three, A, { maker: CHAT })
+    expect(focus(setAside(more, paneId(CHILD), paneId(A)))).toBe(paneId(A))
+    expect(focus(setAside(more, paneId(CHILD)))).toBe(paneId(A))
+    const onChild = focusPanel(more, paneId(CHILD))
+    expect(focus(setAside(onChild, paneId(CHILD), paneId(A)))).toBe(paneId(A))
+    expect(focus(setAside(onChild, paneId(TERMINAL), paneId(A)))).toBe(paneId(CHILD))
+  })
+
   it('goes when it is closed or gone, is placed by hand, and follows its session', () => {
     expect(ids(closePanel(without, paneId(CHILD)))).toEqual([CHAT, TERMINAL].map(paneId))
     expect(standing(placePanel(without, CHILD, null, 'left'))[0]).toBe(paneId(CHILD))
