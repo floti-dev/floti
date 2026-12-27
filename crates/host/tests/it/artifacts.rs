@@ -68,8 +68,10 @@ async fn a_client_lists_artifacts_fetches_their_files_in_pieces_and_hears_of_cha
     let big: Vec<u8> = (0..len).map(|at| (at * 31 % 251) as u8).collect();
     let id = kept_before(&dirs, &big);
 
-    let host = RunningHost::start(config(&dirs, &agent));
-    let mut client = TestClient::connect(&dirs.endpoint(), &[]).await;
+    let config = config(&dirs, &agent);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &[]).await;
     let list: KeptArtifacts = client
         .state_on(
             LIST,
