@@ -141,15 +141,18 @@ const literal = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, '\
 /** What names a thing in the window: its whole name, or a pattern where only the start of it is known. */
 export type Named = string | RegExp
 
+/** What has `name` in its header: after it stands what tells it apart and the state it is in. */
+export const named = (name: Named): RegExp => (typeof name === 'string' ? new RegExp(`^${literal(name)}(, |$)`) : name)
+
 /** A panel, by the name in its header. */
 export const panel = (window: Page, name: Named): Locator =>
-  window.getByRole('region', { name, exact: true }).and(window.locator('[data-panel]'))
+  window.getByRole('region', { name: named(name) }).and(window.locator('[data-panel]'))
 
 /** Every panel on show. */
 export const panels = (window: Page): Locator => window.locator('[data-panel]')
 
-/** The panel the keyboard is in, which is told by its look alone. */
-export const focusedPanel = (window: Page): Locator => window.locator('[data-panel-focused="true"]')
+/** The panel the keyboard is in. */
+export const focusedPanel = (window: Page): Locator => panels(window).and(window.locator('[aria-current="true"]'))
 
 /** Expects exactly these panels on show, by name and in any order. */
 export async function expectPanels(window: Page, names: readonly string[]): Promise<void> {
@@ -159,7 +162,7 @@ export async function expectPanels(window: Page, names: readonly string[]): Prom
 
 /** A page that lies over the panels: Settings, a project, a conversation being read. */
 export const page = (window: Page, name: Named): Locator =>
-  window.getByRole('region', { name, exact: true }).filter({ has: window.getByRole('heading', { level: 1, name, exact: true }) })
+  window.getByRole('region', { name: named(name) }).filter({ has: window.getByRole('heading', { level: 1, name, exact: true }) })
 
 /** A session's row in the sidebar, by its name and, when it matters, the state it says. */
 export function sessionRow(window: Page, name: string, state?: string): Locator {
@@ -315,7 +318,7 @@ export async function openBrowser(window: Page): Promise<void> {
 
 /** Opens the page of every session on this PC, from the line under the sidebar's list. */
 export async function openSessions(window: Page): Promise<Locator> {
-  await window.locator('[data-open-sessions]').click()
+  await window.getByRole('contentinfo').getByRole('button', { name: /^Sessions, / }).click()
   await expect(page(window, 'Sessions')).toBeVisible()
   return page(window, 'Sessions')
 }

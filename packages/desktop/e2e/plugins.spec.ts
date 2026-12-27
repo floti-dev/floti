@@ -625,7 +625,7 @@ test('a plugin page starts a session from a click, once the user has seen what i
   await dialog.getByRole('button', { name: 'Start session' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(focusedPanel(ui).getByRole('textbox', { name: 'Terminal input' })).toBeVisible()
-  await expect(focusedPanel(ui)).toHaveAccessibleName('Second item')
+  await expect(focusedPanel(ui)).toHaveAccessibleName('Second item, idle')
   await expect(item.locator('[data-sample-session-result]')).toHaveText('Started.')
   await destination(ui, 'Sessions').click()
   await expect(sessionRow(ui, 'Second item', 'idle')).toBeVisible()

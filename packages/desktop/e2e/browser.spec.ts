@@ -516,7 +516,7 @@ test('resizing: the page stands down while a divider is held, so the drag toward
 
   await keepClearOfCursor(desktop)
   const before = (await shown.boundingBox())!
-  const divider = (await ui.getByRole('separator').boundingBox())!
+  const divider = (await ui.getByRole('separator', { name: 'Between alpha and Floti fixture one' }).boundingBox())!
   const y = divider.y + divider.height / 2
   await ui.mouse.move(divider.x + divider.width / 2, y)
   await ui.mouse.down()

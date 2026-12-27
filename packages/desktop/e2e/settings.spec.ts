@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { destination, expect, expectPanels, focusedPanel, page, panel, startSession, test } from './desktop'
+import { destination, expect, expectPanels, focusedPanel, named, page, panel, startSession, test } from './desktop'
 
 /** A section of Settings, picked in the sidebar the way a person picks it. */
 const section = (window: Page, name: string): Locator =>
@@ -26,10 +26,10 @@ test('the gear opens Settings over the panels with its sections beside it, Ctrl+
 
   // Bound in capture on the window, so a terminal with the focus does not eat it.
   await panel(window, 'alpha').getByRole('textbox', { name: 'Terminal input' }).focus()
-  await expect(focusedPanel(window)).toHaveAccessibleName('alpha')
+  await expect(focusedPanel(window)).toHaveAccessibleName(named('alpha'))
   for (const next of ['beta', 'alpha']) {
     await window.keyboard.press('Control+Tab')
-    await expect(focusedPanel(window)).toHaveAccessibleName(next)
+    await expect(focusedPanel(window)).toHaveAccessibleName(named(next))
     await expect(panel(window, next).getByRole('textbox', { name: 'Terminal input' })).toBeFocused()
   }
 

@@ -12,6 +12,7 @@ import {
   keepAsGroup,
   keepClearOfCursor,
   keptArrangements,
+  named,
   panel,
   restartKeepingSessions,
   sessionRow,
@@ -91,7 +92,7 @@ test('a session opens where it was left, and one dragged from the sidebar or by 
   // The drag is over: nothing is left lying over the panels to catch a click,
   // and the session that moved is still a working terminal.
   await beta.locator('.xterm-screen').click()
-  await expect(focusedPanel(window)).toHaveAccessibleName('beta')
+  await expect(focusedPanel(window)).toHaveAccessibleName(named('beta'))
   await typeLine(beta, '/wait')
   await expect(sessionRow(window, 'beta', 'needs you')).toBeVisible()
 })
@@ -106,7 +107,7 @@ test('a divider is dragged to resize the panels either side, and the arrangement
 
   await keepClearOfCursor(desktop)
   const before = (await panel(desktop.window, 'alpha').boundingBox())!
-  const divider = (await desktop.window.getByRole('separator').boundingBox())!
+  const divider = (await desktop.window.getByRole('separator', { name: 'Between alpha and beta' }).boundingBox())!
   const { mouse } = desktop.window
   await mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2)
   await mouse.down()

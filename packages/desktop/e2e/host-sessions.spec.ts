@@ -53,7 +53,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   await expect.poll(async () => flotiChildren(await mainPid(desktop)).length).toBe(3)
   const [host] = flotiHostsAmong(flotiChildren(await mainPid(desktop)))
   expect(host).toBeDefined()
-  await expect(window.getByRole('contentinfo').locator('[data-status-host]')).toHaveText('This PC · quit ends sessions')
+  await expect(window.getByRole('contentinfo').getByRole('button', { name: 'Host This PC · quit ends sessions' })).toBeVisible()
 
   // beta's panel closed, which leaves it running, and the artifacts beside alpha.
   await closePanel(window, 'beta')
@@ -110,7 +110,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   expect(flotiHostsAmong(flotiChildren(await mainPid(desktop)))).toEqual([])
   const { quitSessions } = await invoke<AppSettings>(window, 'settings:read')
   expect(quitSessions['local'] ?? 'end').toBe('end')
-  await expect(window.getByRole('contentinfo').locator('[data-status-host]')).toHaveText('This PC · quit ends sessions')
+  await expect(window.getByRole('contentinfo').getByRole('button', { name: 'Host This PC · quit ends sessions' })).toBeVisible()
 })
 
 test('Settings’ Stop host says how many sessions end; Cancel changes nothing, and Stop host ends them and the host', async ({
@@ -202,7 +202,7 @@ test('when the host Floti started dies, Floti starts a new host and reconnects, 
     const seen: string[] = []
     ;(window as unknown as { __hostStopped: string[] }).__hostStopped = seen
     new MutationObserver(() => {
-      const banner = document.querySelector('[data-host-notice="lost"]')
+      const banner = document.querySelector('[role="status"][aria-label="Host stopped"]')
       const text = banner?.textContent ?? null
       if (text !== null && seen.at(-1) !== text) seen.push(text)
     }).observe(document.body, { childList: true, subtree: true, characterData: true })
@@ -218,15 +218,15 @@ test('when the host Floti started dies, Floti starts a new host and reconnects, 
       return hosts.length === 1 && hosts[0] !== host
     })
     .toBe(true)
-  await expect(window.locator('[data-host-notice="lost"]')).toHaveCount(0)
+  await expect(window.getByRole('status', { name: 'Host stopped' })).toHaveCount(0)
   expect(await window.evaluate(() => (window as unknown as { __hostStopped: string[] }).__hostStopped)).toEqual([
     'Starting this PC’s host…'
   ])
 
   // The session ran on in its keeper: its panel is the same session, running,
   // drawn from the new host's redraw, and it takes keys again.
-  await expect(shown.locator('[data-session-ended]')).toHaveCount(0)
-  await expect(shown.locator('[data-terminal-waiting]')).toHaveCount(0)
+  await expect(shown.getByRole('status', { name: /^Session (ended|lost)$/ })).toHaveCount(0)
+  await expect(shown.getByRole('group', { name: 'Terminal, waiting for its host' })).toHaveCount(0)
   expect(await sessionIdOf(window, 'alpha')).toBe(id)
   expect(await terminalText(window, id)).toContain('You said: sketch the migration')
   await typeLine(shown, 'carry on')
