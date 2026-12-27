@@ -327,7 +327,7 @@ impl WorkspacePart {
 /// How a backend takes a workspace, declared before a launch so a client can
 /// say what an agent will and will not get.
 ///
-/// The default is a plain tab's: the folder and nothing else, because Floti
+/// The default is a plain session's: the folder and nothing else, because Floti
 /// cannot know where an unknown CLI reads. Every part in [`WorkspacePart::ALL`]
 /// is in exactly one of `takes` and `cannot_take`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

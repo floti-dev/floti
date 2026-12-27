@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sessionGivenName, sessionLabel } from './types'
+import { sessionLabel } from './types'
 
 describe('sessionLabel', () => {
   const titled = { name: 'floti', label: null, title: 'Tabs: show the agent title' }
@@ -31,12 +31,5 @@ describe('sessionLabel', () => {
 
   it('treats a child whose parent is unknown or absent as nobody’s child', () => {
     expect(sessionLabel({ ...titled, parentId: null })).toBe('Tabs: show the agent title')
-  })
-})
-
-describe('sessionGivenName', () => {
-  it('leaves the agent title out', () => {
-    expect(sessionGivenName({ name: 'floti', label: null })).toBe('floti')
-    expect(sessionGivenName({ name: 'floti', label: 'Tab titles' })).toBe('Tab titles')
   })
 })

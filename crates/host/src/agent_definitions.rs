@@ -144,7 +144,7 @@ impl AgentDefinition {
         }
     }
 
-    /// The command line it runs as a plain tab when it is one: an agent file
+    /// The command line it runs as a plain session when it is one: an agent file
     /// with a `command` line, which a person starts from a launcher.
     pub fn command_line(&self) -> Option<&str> {
         self.command

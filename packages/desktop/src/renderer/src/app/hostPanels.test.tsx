@@ -10,15 +10,15 @@ import { createHostBridges } from './host/hostBridges'
 import type { PageLink } from './host/link'
 import { createRemoteHosts, type RemoteHostsDeps } from './host/remoteHosts'
 import {
-  keepRemoteTab,
+  keepRemotePanel,
   useCarriedSessions,
   useSessionConfirm,
-  type RemoteTabsView
-} from './hostTabs'
+  type RemotePanelsView
+} from './hostPanels'
 import { releaseTerminal } from './terminals'
 
 /**
- * A session's tab on build-box, a host on another computer, as the window
+ * A session's panel on build-box, a host on another computer, as the window
  * keeps it: the end question naming build-box, a closed panel, and the panel
  * across build-box's connection dropping and coming back. The window's
  * bridges, its view of remote hosts and build-box's sessions adapter are the
@@ -123,8 +123,8 @@ function world(first: FakeConnection) {
   }
 }
 
-/** The window's knowledge of build-box for deciding whether its tabs stay. */
-const viewOf = (sessions: readonly SessionRecord[], listed = [BUILD]): RemoteTabsView => ({
+/** The window's knowledge of build-box for deciding whether its panels stay. */
+const viewOf = (sessions: readonly SessionRecord[], listed = [BUILD]): RemotePanelsView => ({
   settingsLoaded: true,
   listed,
   byHost: new Map([[BUILD, { discovery: null, sessions, listed: true }]]),
@@ -152,7 +152,7 @@ it('keeps the terminal of a session that ended for as long as its panel is held,
   expect(releaseTerminal).toHaveBeenLastCalledWith(1, LOCAL_HOST_KEY)
 })
 
-describe('a build-box session’s tab', () => {
+describe('a build-box session’s panel', () => {
   it('asks first naming build-box when it is to end; closing its panel ends nothing, and showing it again brings it back', async () => {
     const first = buildBox([row()])
     const w = world(first)
@@ -186,7 +186,7 @@ describe('a build-box session’s tab', () => {
       folder: '/srv/app',
       sessionNames: ['deploy']
     })
-    // Declined: the session runs on and the tab stays.
+    // Declined: the session runs on and the panel stays.
     act(() => confirm.result.current.answer(false))
     await expect(closing).resolves.toEqual({ closed: false })
     expect(confirm.result.current.ask).toBeNull()
@@ -203,7 +203,7 @@ describe('a build-box session’s tab', () => {
     expect(w.exits).toEqual([])
     expect(w.remote.get()[BUILD]?.sessions.map((session) => session.key)).toEqual([`${BUILD}:7`])
     // Its panel is kept while build-box lists it: nothing closes it behind the user's back.
-    expect(keepRemoteTab(sessionRef(7, BUILD), viewOf(await w.listed()))).toBe(true)
+    expect(keepRemotePanel(sessionRef(7, BUILD), viewOf(await w.listed()))).toBe(true)
 
     // Shown again, it is on a new stream that starts with its screen as it is.
     shownTabs.rerender({ at: [sessionRef(7, BUILD)] })
@@ -218,7 +218,7 @@ describe('a build-box session’s tab', () => {
     expect(w.shown.every((each) => each.host === BUILD)).toBe(true)
   })
 
-  it('S18: keeps its tab while build-box’s connection is down, ends nothing there, and reattaches by itself once it is back', async () => {
+  it('S18: keeps its panel while build-box’s connection is down, ends nothing there, and reattaches by itself once it is back', async () => {
     const first = buildBox([row()])
     const w = world(first)
     w.tell({ [BUILD]: { state: 'connected' } })
@@ -240,12 +240,12 @@ describe('a build-box session’s tab', () => {
     shownTabs.rerender({ connected: [] })
     await settle()
 
-    // Nothing ended, here or there, and the tab stays with what it last drew.
+    // Nothing ended, here or there, and the panel stays with what it last drew.
     expect(w.exits).toEqual([])
     expect(first.payloads('session:close')).toEqual([])
     const whileDown = await w.listed()
     expect(whileDown.map((record) => [record.id, record.status])).toEqual([[7, 'running']])
-    expect(keepRemoteTab(sessionRef(7, BUILD), viewOf(whileDown))).toBe(true)
+    expect(keepRemotePanel(sessionRef(7, BUILD), viewOf(whileDown))).toBe(true)
     expect(w.remote.get()[BUILD]?.connection).toEqual({ state: 'retrying' })
     expect(w.remote.get()[BUILD]?.sessions.map((session) => session.key)).toEqual([`${BUILD}:7`])
     expect(w.drawn).toEqual([{ id: 7, data: 'tick 11' }])
@@ -255,7 +255,7 @@ describe('a build-box session’s tab', () => {
     // Nothing more is asked of the host while it is away.
     expect(w.shown).toHaveLength(1)
 
-    // Main reaches build-box again: the window connects again and the tab takes up where the session is now.
+    // Main reaches build-box again: the window connects again and the panel takes up where the session is now.
     const second = buildBox([row()])
     w.tell({ [BUILD]: { state: 'connected' } })
     await w.link.reconnect(second)
@@ -281,13 +281,13 @@ describe('a build-box session’s tab', () => {
   it('goes once build-box is removed from this device or its own list no longer has the session, and is kept before either is known', () => {
     const ref = sessionRef(7, BUILD)
     const running = [{ ...row(), status: 'running' } as unknown as SessionRecord]
-    expect(keepRemoteTab(ref, viewOf(running))).toBe(true)
-    expect(keepRemoteTab(ref, viewOf([]))).toBe(false)
-    expect(keepRemoteTab(ref, viewOf(running, []))).toBe(false)
-    expect(keepRemoteTab(ref, { ...viewOf([]), settingsLoaded: false })).toBe(true)
-    expect(keepRemoteTab(ref, { ...viewOf([]), byHost: new Map() })).toBe(true)
-    // This PC's tabs are not this function's to decide.
-    expect(keepRemoteTab(sessionRef(7), viewOf([]))).toBeUndefined()
+    expect(keepRemotePanel(ref, viewOf(running))).toBe(true)
+    expect(keepRemotePanel(ref, viewOf([]))).toBe(false)
+    expect(keepRemotePanel(ref, viewOf(running, []))).toBe(false)
+    expect(keepRemotePanel(ref, { ...viewOf([]), settingsLoaded: false })).toBe(true)
+    expect(keepRemotePanel(ref, { ...viewOf([]), byHost: new Map() })).toBe(true)
+    // This PC's panels are not this function's to decide.
+    expect(keepRemotePanel(sessionRef(7), viewOf([]))).toBeUndefined()
   })
 })
 
@@ -298,20 +298,20 @@ describe('a build-box agent’s page', () => {
       { kind: 'agent-draft', id: 1, copyOf: null, host: BUILD }
     ]
     for (const ref of pages) {
-      expect(keepRemoteTab(ref, viewOf([]))).toBe(true)
-      expect(keepRemoteTab(ref, { ...viewOf([], []), settingsLoaded: false })).toBe(true)
-      expect(keepRemoteTab(ref, viewOf([], []))).toBe(false)
+      expect(keepRemotePanel(ref, viewOf([]))).toBe(true)
+      expect(keepRemotePanel(ref, { ...viewOf([], []), settingsLoaded: false })).toBe(true)
+      expect(keepRemotePanel(ref, viewOf([], []))).toBe(false)
     }
-    expect(keepRemoteTab({ kind: 'agent', name: 'reviewer' }, viewOf([], []))).toBeUndefined()
+    expect(keepRemotePanel({ kind: 'agent', name: 'reviewer' }, viewOf([], []))).toBeUndefined()
   })
 })
 
-describe('an artifact’s tab of build-box', () => {
+describe('an artifact’s panel of build-box', () => {
   it('stays until build-box says it keeps the artifact no longer', () => {
     const ref: PaneRef = { kind: 'artifact', artifact: 'ab12', host: BUILD }
-    expect(keepRemoteTab(ref, viewOf([]))).toBe(true)
-    expect(keepRemoteTab(ref, { ...viewOf([]), artifact: (host, id) => host === BUILD && id === 'ab12' })).toBe(true)
-    expect(keepRemoteTab(ref, { ...viewOf([]), artifact: () => false })).toBe(false)
-    expect(keepRemoteTab(ref, viewOf([], []))).toBe(false)
+    expect(keepRemotePanel(ref, viewOf([]))).toBe(true)
+    expect(keepRemotePanel(ref, { ...viewOf([]), artifact: (host, id) => host === BUILD && id === 'ab12' })).toBe(true)
+    expect(keepRemotePanel(ref, { ...viewOf([]), artifact: () => false })).toBe(false)
+    expect(keepRemotePanel(ref, viewOf([], []))).toBe(false)
   })
 })

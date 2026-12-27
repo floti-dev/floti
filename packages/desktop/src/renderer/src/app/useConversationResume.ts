@@ -47,7 +47,7 @@ export interface ConversationResume {
 
 /**
  * History's resumes, from the palette, its Stopped group and a conversation
- * tab: on the host the conversation is on, through that host's bridge, one
+ * page: on the host the conversation is on, through that host's bridge, one
  * at a time.
  */
 export function useConversationResume({ grid, adopt }: ConversationResumeDeps): ConversationResume {

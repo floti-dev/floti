@@ -76,7 +76,7 @@ export const COMMANDS_FOR_THE_PAGE_ONLY: ReadonlySet<BrowserCommand> = new Set<B
 
 /**
  * The commands a held key repeats. Holding Ctrl+= zooms on; holding Ctrl+W
- * does not close every page in the strip.
+ * does not close one page after another.
  */
 export const COMMANDS_THAT_REPEAT: ReadonlySet<BrowserCommand> = new Set<BrowserCommand>([
   'zoom-in',

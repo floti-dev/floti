@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type SessionRecord } from '@floti/core/types'
-import { bridge, hostSessionLastLines, hostSessionTabs, remoteBridge, tellSessionGrid } from './bridge.testkit'
+import { bridge, hostSessionLastLines, hostSessionPanels, remoteBridge, tellSessionGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, Terminal, WebglAddon } from './terminal.testkit'
 import { followTerminals } from '../terminal'
 import { TerminalPane } from './TerminalPane'
@@ -24,7 +24,7 @@ vi.mock('./bridge', () => import('./bridge.testkit'))
 
 /**
  * Session terminals: the grid a pty is opened at before its terminal exists,
- * and a terminal's lifetime, which is its tab's rather than its component's.
+ * and a terminal's lifetime, which is its panel's rather than its component's.
  */
 
 const SAMPLE = 'W'.repeat(32)
@@ -151,7 +151,7 @@ describe('estimateGrid', () => {
 describe('a session terminal', () => {
   const resizes = (): unknown[] => bridge.sent('session:resize')
 
-  it('outlives its pane: an unmount keeps it, and closing the tab ends it', () => {
+  it('outlives its pane: an unmount keeps it, and closing the panel ends it', () => {
     const first = render(<TerminalPane session={session(1)} active windowsBuild={null} onClose={vi.fn()} />)
     const host = getTerminal(1)
     expect(host).toBeDefined()
@@ -231,10 +231,10 @@ describe('a session terminal', () => {
   })
 
   it('says to the session’s host when it has a terminal, and holds nothing for one that is let go without', () => {
-    hostSessionTabs.drawn.length = 0
+    hostSessionPanels.drawn.length = 0
     mountTerminal(1, pane(700, 350), { windowsBuild: null })
     releaseTerminal(1)
-    expect(hostSessionTabs.drawn).toEqual([{ host: 'local', id: 1, hasTerminal: true }, { host: 'local', id: 1, hasTerminal: false }])
+    expect(hostSessionPanels.drawn).toEqual([{ host: 'local', id: 1, hasTerminal: true }, { host: 'local', id: 1, hasTerminal: false }])
     bridge.emit('session:data', { id: 1, data: 'held' })
     releaseTerminal(1)
     mountTerminal(1, pane(700, 350), { windowsBuild: null })
@@ -249,7 +249,7 @@ describe('a session terminal', () => {
     // 700x350 at 14px, with the fake cell of 7x17.5: 100 columns by 20 rows.
     expect(resizes()).toEqual([{ id: 2, cols: 100, rows: 20 }])
 
-    // Another tab comes to the front: the pane's box collapses.
+    // Another panel comes to the front: the pane's box collapses.
     layout.set(box, { width: 0, height: 0 })
     view.rerender(<TerminalPane session={session(2)} active={false} windowsBuild={null} onClose={vi.fn()} />)
     FakeResizeObserver.notifyAll()
@@ -296,7 +296,7 @@ describe('a session terminal', () => {
     expect(getTerminal(1)).toBe(mine)
   })
 
-  it('opens behind another tab at the size the host says, before the screen drawn for that size is written', () => {
+  it('opens behind another panel at the size the host says, before the screen drawn for that size is written', () => {
     const sizes: string[] = []
     const write = Terminal.prototype.write
     vi.spyOn(Terminal.prototype, 'write').mockImplementation(function (this: Terminal, data: string) {

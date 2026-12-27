@@ -1,7 +1,7 @@
 import { ID_PATTERN, NAME_PATTERN } from '@floti-dev/plugin-sdk/manifest'
 
 /**
- * A plugin's tab as the layout holds it: which plugin, which of its tabs, and
+ * A plugin's tab as a panel holds it: which plugin, which of its tabs, and
  * the parameters it was opened with.
  *
  * Pure and browser-safe, like `layout/panes.ts`: the renderer opens these
@@ -75,10 +75,10 @@ export function pluginTabId(plugin: string, tab: string, params: PluginParams): 
 }
 
 /**
- * One page in the strip of a plugin that declares `pageStrip`: one of its
+ * One page in the panel of a plugin that declares `pageStrip`: one of its
  * tabs, with what it was opened with and the title it was given (null for the
- * manifest's) - a plugin tab's fields, held in the plugin's one tab rather
- * than standing in the pane.
+ * manifest's) - a plugin tab's fields, held in the plugin's one panel rather
+ * than having one of its own.
  */
 export interface PluginPage {
   tab: string
@@ -87,7 +87,7 @@ export interface PluginPage {
 }
 
 /**
- * How many pages one plugin's strip keeps. Past this the strip is a runaway
+ * How many pages one plugin's panel keeps. Past this it is a runaway
  * loop rather than somebody's reading, and the page opened longest ago that is
  * not in front makes room for the new one.
  */
@@ -108,7 +108,7 @@ export function isPluginPageId(key: string): boolean {
   return key.startsWith('plugin-page:')
 }
 
-/** The plugin's one tab holding its pages: `plugin-pages:<id>`. */
+/** The plugin's one panel holding its pages: `plugin-pages:<id>`. */
 export function pluginPagesId(plugin: string): string {
   return `plugin-pages:${plugin}`
 }

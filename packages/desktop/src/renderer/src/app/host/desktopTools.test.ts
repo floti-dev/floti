@@ -4,7 +4,7 @@ import { FakeConnection, reconnectingReach } from '../../../../../test/fake-conn
 import type * as P from '../../../../shared/host/protocol'
 import { WINDOW_STARTING, createDesktopTools, type DesktopCall, type DesktopToolResult } from './desktopTools'
 
-const opened: DesktopToolResult = { content: [{ type: 'text', text: 'Opened main.rs beside your tab.' }] }
+const opened: DesktopToolResult = { content: [{ type: 'text', text: 'Opened main.rs beside your session.' }] }
 
 const call = (callId: number, tool = 'desktop_open'): P.AgentDesktopToolCall => ({
   callId,

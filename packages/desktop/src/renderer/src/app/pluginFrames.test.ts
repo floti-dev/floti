@@ -22,7 +22,7 @@ vi.mock('./bridge', () => import('./bridge.testkit'))
 /**
  * The window's plugin frames: one iframe per surface, kept outside React and
  * moved between the slots that show it, so a page survives every re-render,
- * tab switch and pane move. The page is played by the test; the relay's own
+ * panel switch and pane move. The page is played by the test; the relay's own
  * protocol is `relay.test.ts`'s.
  */
 

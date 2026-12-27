@@ -1,4 +1,4 @@
-//! The pass behind the sessions pane, against a machine arranged by hand:
+//! The pass behind a session's Details, against a machine arranged by hand:
 //! which sessions it reports and at which pid, and when it is allowed to
 //! cost anything at all. Today's service cases, with the same inputs and
 //! expectations, and the per-client watching the host adds.

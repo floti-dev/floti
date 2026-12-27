@@ -2,7 +2,7 @@
 //! and its listening ports.
 //!
 //! Requests: `sessions:watch`, a client saying it is or is no longer looking
-//! (the sessions pane on screen). Events: `sessions:resources`, the whole set
+//! (a session's Details on screen). Events: `sessions:resources`, the whole set
 //! of every running hosted session's resources, sent only when it changed.
 //!
 //! A pass reads the whole machine, so it costs something, and it runs only

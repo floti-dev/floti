@@ -602,7 +602,7 @@ export function NewSessionDialog({
           </div>
         )}
         {plain ? (
-          <p data-plain-tab className="-mt-1 pl-[60px] text-meta leading-[1.5] text-fg-subtle">
+          <p data-plain-command className="-mt-1 pl-[60px] text-meta leading-[1.5] text-fg-subtle">
             {PLAIN_TERMINAL_NOTE}
           </p>
         ) : (

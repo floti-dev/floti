@@ -1509,7 +1509,7 @@ fn a_record_from_a_process_that_is_gone_is_ignored_and_one_that_cannot_be_read_i
     assert_eq!(world.backend.read_status(&session), Knowable::Known(None));
 
     // Alive, but its record says nothing yet, or something unrecognised: a
-    // plain tab, never a guess.
+    // session with no status, never a guess.
     world.machine.set(28160, Knowable::Known(true));
     write(&records.join("28160.json"), measured(None, None));
     assert_eq!(world.backend.read_status(&session), Knowable::Unknown);
@@ -1577,7 +1577,7 @@ fn a_running_session_is_read_from_the_record_its_cli_keeps_and_the_key_beside_it
     drop(stdin);
     assert!(child.wait().unwrap().success());
     drain.join().unwrap().unwrap();
-    // A clean exit removes the record: a plain tab, not a stale status.
+    // A clean exit removes the record: no status, not a stale one.
     assert_eq!(world.backend.read_status(&session), Knowable::Known(None));
 }
 

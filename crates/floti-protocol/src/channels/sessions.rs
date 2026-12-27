@@ -174,7 +174,7 @@ request_channel! {
     /// The sessions whose agent crashed and that were not resumed since, the
     /// last to crash first: the 20 newest of the last 7 days. A crash is a
     /// program that exited by itself with a code other than 0; a command and a
-    /// plain tab have no agent to crash, and a child's crash is its parent's to
+    /// plain session have no agent to crash, and a child's crash is its parent's to
     /// see to, unless it had outlived that parent. Each row names the conversation the
     /// session was in last. A client that shows crashed sessions asks on every
     /// connection, for those it was not there to hear of. Added in 4.28.
@@ -182,7 +182,7 @@ request_channel! {
 }
 
 request_channel! {
-    /// Renames a session's tab. Answers with the row as the host now holds it.
+    /// Renames a session. Answers with the row as the host now holds it.
     SessionRename = "session:rename", RenameSessionRequest => SessionRecord
 }
 
@@ -195,8 +195,8 @@ request_channel! {
 }
 
 request_channel! {
-    /// Shows a session its agent runs in the background in a new session
-    /// tab, in the folder its record names: the tab runs the agent's own
+    /// Shows a session its agent runs in the background as a new
+    /// session, in the folder its record names: that one runs the agent's own
     /// attach (`claude attach <job>`) and Floti draws nothing of its own.
     /// Fails with a sentence when no live record names the job or its
     /// backend has no background sessions. Added in 4.9.
@@ -508,7 +508,7 @@ pub struct RestorableSession {
     /// Its row, now `lost`.
     #[ts(type = "number")]
     pub id: u64,
-    /// What its tab said.
+    /// What it was called.
     pub name: String,
     pub cwd: String,
     pub branch: Option<String>,
@@ -564,7 +564,7 @@ pub struct RestorableSession {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreOffer {
-    /// In the order their tabs were in.
+    /// In the order they were started in.
     pub sessions: Vec<RestorableSession>,
     /// How many more were lost whose conversation is still running elsewhere.
     /// Left alone: reopening one would be a second process on one
@@ -686,8 +686,8 @@ pub struct CloseSessionResult {
     pub closed: bool,
 }
 
-/// Renaming a session's tab. Null, or only whitespace, clears the label and
-/// the tab reads the session's name again.
+/// Renaming a session. Null, or only whitespace, clears the label, and the
+/// session is called by its name again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameSessionRequest {
@@ -858,7 +858,7 @@ pub struct AnsweredPrompt {}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionFocusRequest {
-    /// The sessions on screen: the front tab of each pane showing one.
+    /// The sessions on screen: those in the panels on show.
     /// A client that sends no `active` sends none while its window is not
     /// in front.
     #[ts(type = "number[]")]
@@ -1146,8 +1146,8 @@ pub struct BackgroundSessionRequest {
     pub job_id: String,
 }
 
-/// A background session to show in a new tab, with the grid of the pane it
-/// lands in.
+/// A background session to show as a new session, with the grid of the
+/// panel it lands in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenBackgroundRequest {

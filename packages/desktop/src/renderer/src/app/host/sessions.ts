@@ -42,7 +42,7 @@ import { createTerminalsAdapter, type HostTerminals, type ShellShelf } from './t
  * (`show`) and the adapter carries only those sessions' terminals, each on a
  * stream of its own. The host starts each new stream with a redraw of the
  * terminal's screen as it is, so a page that has just loaded, or a session
- * opened here from the sessions pane, draws what is there and then streams.
+ * opened here from the sidebar, draws what is there and then streams.
  * A panel closed with the session kept running lets its stream go (`release`).
  *
  * Asked in the window: the question before a running session is ended,
@@ -775,7 +775,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   const release = (id: number): void => {
     shown.delete(id)
     streams.close('session:data', id)
-    // The size asked for here goes back with the tab: nothing here draws it any more.
+    // The size asked for here goes back with the panel: nothing here draws it any more.
     if (taken.get(id) === current && current !== null) {
       current.request('session:giveSize', { hostSessionId: id }).catch((error: unknown) => {
         log(`host: session:giveSize was not taken (${(error as Error).message})`)

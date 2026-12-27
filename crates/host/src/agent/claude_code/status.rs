@@ -6,7 +6,7 @@
 //! it, so a record is believed only while its process is provably running,
 //! and is not a later one that was given the same id ([`is_live`]).
 //! The first record of a session has no status yet; a record with none, or
-//! one this reader does not recognise, is Unknown and the tab stays plain.
+//! one this reader does not recognise, is Unknown and the session shows none.
 //!
 //! The records are machine-wide: a `claude` started in any terminal registers
 //! beside the ones the host runs. [`registry`] hands back every live one;

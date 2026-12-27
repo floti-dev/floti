@@ -1826,7 +1826,7 @@ export type DeviceSession = {
  */
 id: number, 
 /**
- * What its tab says: its label, or its name when it has none.
+ * What it is called: its label, or its name when it has none.
  */
 name: string, };
 
@@ -3164,8 +3164,8 @@ export type NoticeLimit = "children" | "sessions" | "depth" | "starts";
 export type NotifyLevel = "every" | "needsMe" | "off";
 
 /**
- * A background session to show in a new tab, with the grid of the pane it
- * lands in.
+ * A background session to show as a new session, with the grid of the
+ * panel it lands in.
  */
 export type OpenBackgroundRequest = { backend: BackendId, jobId: string, cols: number, rows: number, };
 
@@ -3536,7 +3536,7 @@ contentHash?: string,
  */
 icon: string | null, rail: PluginRail | null, panels: { [key in string]?: PluginPanelInfo }, tabs: { [key in string]?: PluginTabInfo }, 
 /**
- * Its tabs open as pages in one tab of its own, not a tab each.
+ * Its tabs open as pages of one panel, not a panel each.
  */
 pageStrip: boolean, background: PluginBackgroundInfo | null, commands: Array<PluginCommandInfo>, settings: Array<PluginSettingSpec>, 
 /**
@@ -4041,7 +4041,7 @@ path: string, cols: number, rows: number,
  */
 shell: string | null, 
 /**
- * A shell of its own, for a terminal tab, rather than the folder's one.
+ * A shell of its own, for a terminal's panel, rather than the folder's one.
  */
 separate: boolean, };
 
@@ -4211,8 +4211,8 @@ removed: number, };
 export type RenameHistorySessionRequest = { sessionId: string, name: string | null, };
 
 /**
- * Renaming a session's tab. Null, or only whitespace, clears the label and
- * the tab reads the session's name again.
+ * Renaming a session. Null, or only whitespace, clears the label, and the
+ * session is called by its name again.
  */
 export type RenameSessionRequest = { id: number, label: string | null, };
 
@@ -4307,7 +4307,7 @@ export type RestorableSession = {
  */
 id: number, 
 /**
- * What its tab said.
+ * What it was called.
  */
 name: string, cwd: string, branch: string | null, 
 /**
@@ -4369,7 +4369,7 @@ titleUnreadable?: boolean, };
  */
 export type RestoreOffer = { 
 /**
- * In the order their tabs were in.
+ * In the order they were started in.
  */
 sessions: Array<RestorableSession>, 
 /**
@@ -4718,7 +4718,7 @@ export type SessionEndingsRequest = { ids: number[], };
 
 export type SessionFocusRequest = { 
 /**
- * The sessions on screen: the front tab of each pane showing one.
+ * The sessions on screen: those in the panels on show.
  * A client that sends no `active` sends none while its window is not
  * in front.
  */
@@ -4999,9 +4999,9 @@ outlive?: boolean,
 permissionMode?: PermissionMode, 
 /**
  * What the session was launched with beyond its agent, profile and
- * permission mode, which have fields of their own (protocol 2.3): the
- * sessions pane's Launched as. Absent for a plain command line, a row
- * written before it, and from a host before 2.3.
+ * permission mode, which have fields of their own (protocol 2.3), as its
+ * Details show it. Absent for a plain command line, a row written
+ * before it, and from a host before 2.3.
  */
 launchedAs?: LaunchedAs, 
 /**
@@ -5994,7 +5994,7 @@ export type WorkspacePart = "instructions" | "skills" | "commands" | "subagents"
  * How a backend takes a workspace, declared before a launch so a client can
  * say what an agent will and will not get.
  *
- * The default is a plain tab's: the folder and nothing else, because Floti
+ * The default is a plain session's: the folder and nothing else, because Floti
  * cannot know where an unknown CLI reads. Every part in [`WorkspacePart::ALL`]
  * is in exactly one of `takes` and `cannot_take`.
  */
@@ -6590,7 +6590,7 @@ export const CLIENT_ONLY: readonly OutsideEntry[] = [
   { channels: "hostLink:*", reason: "a Floti page's own connection to the host, whose protocol frames the desktop's main process pipes to a bridge and never reads" },
   { channels: "remoteHosts:*", reason: "where each host on another computer stands with this device: connected, retrying, its key changed since the client pinned it, or its transport's last line, which the client's main process learns from its own links to those hosts and tells only its own window; and adding one, which the client's main process does by connecting to it through the user's own ssh or command, after reading the Host names of this computer's ssh config" },
   { channels: "forwards:*", reason: "a port a session on another computer listens on, forwarded to the client's own loopback: the client's main process listens there and carries each connection to that host on a sessions:port stream" },
-  { channels: "ownSettings:*", reason: "the settings the client keeps for itself: its window, theme, terminal and browser preferences, the programs it picked, which its main process tells the host, and its tabs, panes and splits, which are kept per device and never reach the host" },
+  { channels: "ownSettings:*", reason: "the settings the client keeps for itself: its window, theme, terminal and browser preferences, the programs it picked, which its main process tells the host, and its panels' places, which are kept per device and never reach the host" },
   { channels: "walkthrough:*", reason: "the client's own guided first run: its main process closes the setup window and opens the shell, or opens the setup window again, and keeps the step in the client's own settings" },
   { channels: "ownApp:info", reason: "the client's own build, data folder and runtime versions" },
   { channels: "ownLog:*", reason: "the client's own log, which its main process writes on its machine beside the host's; a session reads it with desktop_log, which the client's window answers over agentDesktop:*" },

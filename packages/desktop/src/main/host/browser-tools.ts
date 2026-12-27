@@ -17,7 +17,7 @@ import type * as P from './protocol'
  * session the desktop runs itself.
  *
  * The session a call names is checked here and turned into the identity the
- * tabs are compared by (`opener`), which only main holds: the host never sees
+ * pages are compared by (`opener`), which only main holds: the host never sees
  * it, and a session that is not running in the host, or has no browser tools,
  * is answered with a sentence and drives nothing.
  */

@@ -118,7 +118,7 @@ describe('what is written down', () => {
     expect(validateSetting('paneLayout', { root: { panes: stored, activeId: null }, focused: 0 })).toBeNull()
     const bad = (pane: object) => validateSetting('paneLayout', { root: { panes: [pane], activeId: null }, focused: 0 })
     expect(bad({ kind: 'content', shows: 'artifact' })).toContain("an artifact's id")
-    expect(bad({ kind: 'content', shows: 'other' })).toContain('what a content tab shows')
+    expect(bad({ kind: 'content', shows: 'other' })).toContain('what a content panel shows')
     expect(bad({ kind: 'content', files: ' ' })).toContain("a project's folder")
   })
 

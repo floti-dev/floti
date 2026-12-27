@@ -7,7 +7,7 @@ import { readable } from './errors'
 import { relativeTo } from './files/paths'
 
 /**
- * One note or artifact open in a file tab: what it says, how it renders, and
+ * One note or artifact open in a file's panel: what it says, how it renders, and
  * the save that writes it back.
  *
  * This is the content viewer's document half, moved to where the documents

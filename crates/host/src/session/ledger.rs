@@ -64,7 +64,7 @@ pub struct SessionOrigin {
     /// one a person picked when starting it. `None` for no agent.
     pub agent: Option<String>,
     /// What it was launched with beyond its agent, profile and permission
-    /// mode, for the sessions pane's Launched as. `None` for a plain command
+    /// mode, for the session's Details. `None` for a plain command
     /// line.
     pub launched: Option<LaunchedAs>,
     /// The name it runs with Remote Control under, when it runs with it. Its

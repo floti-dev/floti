@@ -9,7 +9,7 @@ import { backendName, CLAUDE_CODE_BACKEND } from '@floti/core/types'
 
 /** A session running now, as the window knows it from its host's list. */
 export interface HistoryRunning {
-  /** Mid-turn, as the sessions pane says "working"; otherwise "running". */
+  /** Mid-turn, which the row says as "working"; otherwise "running". */
   working: boolean
   /** The window has a panel for it, so Enter shows that panel; otherwise Enter opens one. */
   here: boolean

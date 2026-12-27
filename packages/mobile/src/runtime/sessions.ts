@@ -79,7 +79,7 @@ export function sessionsOf(
   return parentsFirst(sessions)
 }
 
-/** What the host calls the program of a plain tab, which has no agent. */
+/** What the host calls the program of a plain session, which has no agent. */
 const PLAIN = 'shell'
 
 /** `session` as one that crashed, by how the host says it `ended`. Null for any other end, and for what has no agent. */

@@ -56,7 +56,7 @@ pub struct HostedView {
     /// The conversation it is known to be in.
     pub conversation_id: Option<String>,
     pub cwd: String,
-    /// What its tab says.
+    /// What it is called.
     pub label: String,
     pub started_at_ms: Option<u64>,
     /// What its program last reported about itself (OSC 7501), as its backend
@@ -382,7 +382,7 @@ impl ActivityTracker {
                 pid: found.pid,
                 registered: true,
                 // The host's own row for both: the folder it launched into
-                // and the name the tab has are what a user acts on.
+                // and the name it has are what a user acts on.
                 cwd: Some(session.cwd.clone()),
                 name: Some(session.label.clone()),
                 activity: status.activity,

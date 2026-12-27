@@ -13,7 +13,7 @@ vi.mock('@xterm/addon-web-links', () => import('./terminal.testkit'))
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
 /**
- * The project shell registry: one shell per project, outliving every box that
+ * The registry of plain terminals' shells: one per folder or panel, outliving every box that
  * shows it, and one shell per box.
  */
 
@@ -56,7 +56,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe('project shells', () => {
+describe('a folder’s shells', () => {
   it('hold one terminal per box: another project replaces it, and the first stays alive, detached', async () => {
     const pane = box()
     await mountShell(ALPHA, pane, OPTS)
@@ -97,7 +97,7 @@ describe('project shells', () => {
   })
 })
 
-describe('terminal tabs', () => {
+describe('terminal panels', () => {
   it('take the size their host says in its place among the output, from before they were drawn', async () => {
     const drawn: string[] = []
     const { Terminal: Fake } = await import('./terminal.testkit')
@@ -122,7 +122,7 @@ describe('terminal tabs', () => {
     expect(bridge.invoked('pterm:close')).toEqual([{ id: 31, keep: true }])
   })
 
-  it('start one shell however often their tab is drawn, and leave none running for a tab that is gone', async () => {
+  it('start one shell however often their panel is drawn, and leave none running for a panel that is gone', async () => {
     const key = terminalShellKey(4)
     const pane = box()
     const drawn = await Promise.all([mountShell(ALPHA, pane, { ...OPTS, key }), mountShell(ALPHA, pane, { ...OPTS, key })])
@@ -189,7 +189,7 @@ describe('terminal tabs', () => {
     expect(holdsShell(key)).toBe(false)
   })
 
-  it('get a shell each, separate from the project’s, and end with their tab alone', async () => {
+  it('get a shell each, separate from the project’s, and end with their panel alone', async () => {
     let next = 20
     bridge.answer('pterm:open', () => ({ id: next++, shell: 'C:\\Shells\\pwsh.exe', requested: null, problem: null }))
     await mountShell(ALPHA, box(), OPTS)

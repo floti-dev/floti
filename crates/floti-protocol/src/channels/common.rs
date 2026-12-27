@@ -148,9 +148,9 @@ pub struct SessionRecord {
     #[ts(optional)]
     pub permission_mode: Option<PermissionMode>,
     /// What the session was launched with beyond its agent, profile and
-    /// permission mode, which have fields of their own (protocol 2.3): the
-    /// sessions pane's Launched as. Absent for a plain command line, a row
-    /// written before it, and from a host before 2.3.
+    /// permission mode, which have fields of their own (protocol 2.3), as its
+    /// Details show it. Absent for a plain command line, a row written
+    /// before it, and from a host before 2.3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub launched_as: Option<LaunchedAs>,
@@ -246,7 +246,7 @@ pub enum EndedBy {
     /// The session that started it stopped it (`agents_stop`,
     /// `floti agent stop`).
     Parent,
-    /// A person stopped it, from any device: a tab's End or Stop, or a quit
+    /// A person stopped it, from any device: its End or Stop, or a quit
     /// that ends what the device started.
     Person,
     /// Floti ended it: the session that started it ended, or the host was

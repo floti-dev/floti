@@ -7,12 +7,12 @@ import { bridgeFor, desktop } from './bridge'
 import { eachWindow } from './panels/flotiWindows'
 
 /**
- * The window's plugin frames: one iframe per open panel or tab, owned outside
+ * The window's plugin frames: one iframe per open page of a plugin's, owned outside
  * React.
  *
- * The desktop moves panes all the time - a tab switch unmounts the page in
- * front, a tab dragged to another pane renders under another parent, putting
- * the sidebar away unmounts it - and each of those would restart the plugin
+ * The desktop moves panels all the time - going to another session unmounts
+ * the ones on show, a panel dragged elsewhere renders under another parent,
+ * putting the sidebar away unmounts what is in it - and each of those would restart the plugin
  * with its state gone.
  *
  * So the frame lives here and a component only says where it should be, the
@@ -30,7 +30,7 @@ import { eachWindow } from './panels/flotiWindows'
  */
 
 /**
- * The frame key of a plugin tab: its pane id on its host, with the host named
+ * The frame key of a plugin's page in a panel of its own: its panel's id on its host, with the host named
  * the way every plugin frame names one (`hostFrameKey`).
  */
 export function pluginTabKey(ref: Extract<PaneRef, { kind: 'plugin' }>): string {

@@ -7,7 +7,7 @@ import {
   type TerminalReport
 } from '../terminal'
 import { LOCAL_HOST_KEY, gridOf } from '@floti/core/types'
-import { bridgeFor, desktop, hostSessionTabs } from './bridge'
+import { bridgeFor, desktop, hostSessionPanels } from './bridge'
 import { attachSessionSink, forgetSession } from './sessionStream'
 import { onTerminalPrefs, terminalPrefs } from './termprefs'
 
@@ -134,7 +134,7 @@ export function mountTerminal(
       on
     )
   })
-  hostSessionTabs.draw(id, true, on)
+  hostSessionPanels.draw(id, true, on)
   return host
 }
 
@@ -164,7 +164,7 @@ export function disposeTerminal(id: number, on: string = LOCAL_HOST_KEY): void {
   scrolledTo.delete(key)
   const pane = panes.get(key)
   if (pane) {
-    hostSessionTabs.draw(id, false, on)
+    hostSessionPanels.draw(id, false, on)
     panes.delete(key)
     pane.detach()
     pane.host.dispose()

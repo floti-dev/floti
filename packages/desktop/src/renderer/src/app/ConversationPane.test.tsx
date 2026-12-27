@@ -7,7 +7,7 @@ import { ConversationPane, type ConversationPaneProps } from './ConversationPane
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
-const TAB: ConversationRef = {
+const PANEL: ConversationRef = {
   kind: 'conversation',
   sessionId: 'c1',
   title: 'Rate limits',
@@ -25,7 +25,7 @@ afterEach(() => bridge.reset())
 
 function renderPane(patch: Partial<ConversationPaneProps> = {}): ConversationPaneProps {
   const props: ConversationPaneProps = {
-    tab: TAB,
+    panel: PANEL,
     onResume: vi.fn(() => Promise.resolve(null)),
     onShow: vi.fn(),
     resuming: false,
@@ -45,7 +45,7 @@ describe('a conversation tab’s Resume', () => {
     const props = renderPane({ runsNow: (_tab, id) => id === 'c1' })
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Show' }))
-    expect(props.onShow).toHaveBeenCalledWith(TAB)
+    expect(props.onShow).toHaveBeenCalledWith(PANEL)
     expect(props.onResume).not.toHaveBeenCalled()
   })
 
@@ -54,7 +54,7 @@ describe('a conversation tab’s Resume', () => {
     const props = renderPane()
     await waitFor(() => expect(bridge.invoked('agents:list')).toHaveLength(1))
     await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(props.onResume).toHaveBeenLastCalledWith(TAB, 'lead')
+    expect(props.onResume).toHaveBeenLastCalledWith(PANEL, 'lead')
   })
 
   it('resumes without an agent the host no longer has', async () => {
@@ -63,7 +63,7 @@ describe('a conversation tab’s Resume', () => {
     await waitFor(() => expect(bridge.invoked('agents:list')).toHaveLength(1))
     await Promise.resolve()
     await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(props.onResume).toHaveBeenLastCalledWith(TAB, undefined)
+    expect(props.onResume).toHaveBeenLastCalledWith(PANEL, undefined)
   })
 
   it('says a refused rename with its sentence', async () => {

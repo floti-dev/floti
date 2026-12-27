@@ -52,7 +52,7 @@ const shows = (ref: TerminalRef, terminal: PlainTerminal, there: HostTerminals):
     there.here.has(terminal.id))
 
 /** The terminal a panel shows, as its host lists it. */
-export function terminalOfTab(
+export function terminalOfPanel(
   ref: TerminalRef,
   all: ReadonlyMap<string, HostTerminals>
 ): PlainTerminal | undefined {
@@ -103,8 +103,8 @@ export const terminalPanels = (panels: readonly PaneRef[]): TerminalRef[] =>
 /** A terminal with no panel here, as the tree names its row. */
 const ROW = 'pterm:'
 /** The terminal panel a tree row stands for, or undefined for any other row. */
-export const tabOfRow = (id: string, tabs: readonly TerminalRef[]): TerminalRef | undefined =>
-  tabs.find((ref) => paneId(ref) === id)
+export const panelOfRow = (id: string, panels: readonly TerminalRef[]): TerminalRef | undefined =>
+  panels.find((ref) => paneId(ref) === id)
 /** The host's id of the terminal a tree row stands for, or null for any other row. */
 export const terminalOfRow = (id: string): number | null => (id.startsWith(ROW) ? Number(id.slice(ROW.length)) : null)
 
@@ -122,15 +122,15 @@ export interface OwnedTerminal {
 }
 
 /** The id of the row a terminal has, or would have. */
-function rowOf(terminal: PlainTerminal, tabs: readonly TerminalRef[], there: HostTerminals): string {
-  const tab = tabs.find((ref) => shows(ref, terminal, there))
-  return tab === undefined ? `${ROW}${String(terminal.id)}` : paneId(tab)
+function rowOf(terminal: PlainTerminal, panels: readonly TerminalRef[], there: HostTerminals): string {
+  const panel = panels.find((ref) => shows(ref, terminal, there))
+  return panel === undefined ? `${ROW}${String(terminal.id)}` : paneId(panel)
 }
 
 /** The terminals of session `maker` whose program needs the user, as its row says them. */
 export function terminalAsks(
   terminals: HostTerminals | undefined,
-  tabs: readonly TerminalRef[],
+  panels: readonly TerminalRef[],
   owned: readonly OwnedTerminal[],
   maker: SessionRef,
   folderName: (path: string) => string
@@ -139,7 +139,7 @@ export function terminalAsks(
   const its = owned.filter((each) => paneId(each.maker) === paneId(maker))
   return (terminals.open ?? [])
     .filter((terminal) => terminalState(terminal) === 'waiting' && its.some(({ ref }) => shows(ref, terminal, terminals)))
-    .map((terminal) => ({ id: rowOf(terminal, tabs, terminals), child: terminalName(terminal, folderName(terminal.folder)), request: null }))
+    .map((terminal) => ({ id: rowOf(terminal, panels, terminals), child: terminalName(terminal, folderName(terminal.folder)), request: null }))
 }
 
 /**
@@ -148,16 +148,16 @@ export function terminalAsks(
  */
 export function terminalRows(
   terminals: HostTerminals | undefined,
-  tabs: readonly TerminalRef[],
-  view: { folderName: (path: string) => string; shown: (tab: string) => SidebarSession['shown'] },
+  panels: readonly TerminalRef[],
+  view: { folderName: (path: string) => string; shown: (panel: string) => SidebarSession['shown'] },
   owned: readonly OwnedTerminal[] = []
 ): TerminalRow[] {
   const rows = (terminals?.open ?? []).flatMap((terminal): TerminalRow[] => {
     if (terminals !== undefined && owned.some(({ ref }) => shows(ref, terminal, terminals))) return []
-    const tab = tabs.find((ref) => terminals !== undefined && shows(ref, terminal, terminals))
+    const panel = panels.find((ref) => terminals !== undefined && shows(ref, terminal, terminals))
     const drawn = terminals?.here.has(terminal.id) === true
-    if (tab === undefined && drawn) return []
-    const id = tab === undefined ? `${ROW}${String(terminal.id)}` : paneId(tab)
+    if (panel === undefined && drawn) return []
+    const id = panel === undefined ? `${ROW}${String(terminal.id)}` : paneId(panel)
     const from = openedHere(terminal, terminals?.device ?? null, drawn) ? '' : (terminal.openedBy?.name ?? '')
     return [
       {
@@ -168,7 +168,7 @@ export function terminalRows(
         state: terminalState(terminal),
         note: [terminalWord(terminal), from].filter(Boolean).join(' · '),
         hint: terminalHint(`Terminal · ${terminal.folder}`, terminal),
-        shown: tab === undefined ? null : view.shown(id)
+        shown: panel === undefined ? null : view.shown(id)
       }
     ]
   })
@@ -184,12 +184,12 @@ export function terminalRows(
  */
 export function waitingTerminals(
   terminals: HostTerminals | undefined,
-  tabs: readonly TerminalRef[]
+  panels: readonly TerminalRef[]
 ): Array<{ id: string }> {
   return (terminals?.open ?? []).flatMap((terminal): Array<{ id: string }> => {
     if (terminals === undefined || terminalState(terminal) !== 'waiting') return []
-    const tab = tabs.find((ref) => shows(ref, terminal, terminals))
-    return [{ id: tab === undefined ? `${ROW}${String(terminal.id)}` : paneId(tab) }]
+    const panel = panels.find((ref) => shows(ref, terminal, terminals))
+    return [{ id: panel === undefined ? `${ROW}${String(terminal.id)}` : paneId(panel) }]
   })
 }
 

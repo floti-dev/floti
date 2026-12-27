@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RestoreOffer, SessionRecord } from '@floti/core'
 import type { LaunchedSession, RestoreSessionsResult } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
-import { restoredPairs, restoredToShow, restoreReport, restoreTabKept, useOpenOnFailedRead, useRestore } from './useRestore'
+import { restoredPairs, restoredToShow, restoreReport, restoreKept, useOpenOnFailedRead, useRestore } from './useRestore'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
@@ -270,14 +270,14 @@ describe('whether the Restore page stays', () => {
   const WAITING = { offer: null, unread: null, answered: true, hostWaiting: false }
 
   it('does while this PC’s host cannot be used, or the first read still waits for it', () => {
-    expect(restoreTabKept({ ...WAITING, hostWaiting: true })).toBe(true)
-    expect(restoreTabKept({ ...WAITING, answered: false })).toBe(true)
+    expect(restoreKept({ ...WAITING, hostWaiting: true })).toBe(true)
+    expect(restoreKept({ ...WAITING, answered: false })).toBe(true)
   })
 
   it('goes once a read answered with nothing left to show, and stays for an offer or a failed read', () => {
-    expect(restoreTabKept(WAITING)).toBe(false)
-    expect(restoreTabKept({ ...WAITING, offer: OFFER })).toBe(true)
-    expect(restoreTabKept({ ...WAITING, unread: 'Unreadable.' })).toBe(true)
+    expect(restoreKept(WAITING)).toBe(false)
+    expect(restoreKept({ ...WAITING, offer: OFFER })).toBe(true)
+    expect(restoreKept({ ...WAITING, unread: 'Unreadable.' })).toBe(true)
   })
 })
 

@@ -168,7 +168,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   window's one notice (`HostNotice` in the banner slot, read from
   `localHostUsable.ts`) gives the sentence and the action as a button (Try
   again, or Update Floti for a host newer than the desktop), and the
-  Sessions pane and the restore offer say they wait for the host. The window's
+  sidebar and the restore offer say they wait for the host. The window's
   reads wait rather than fail: main answers a page's `hostLink:open` only
   once its own link has a host (`HostLink.usable`), main's link tries a failed
   connect again on its own backoff (`retryFailedConnects`), and only that
@@ -829,9 +829,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   panel, its capsule, its tree row, the dialog before it is ended - by `sessionLabel` in
   `core/types.ts`: the name a person gave it (`label`), else the title its
   agent gave it (`session_title`), else its `-n` name; a child keeps the `-n`
-  name its parent gave it over its own title. The Sessions pane alone names it
-  by the given name (`sessionGivenName`) and draws the title beside it, and
-  History has its own rule (`historyTitle`).
+  name its parent gave it over its own title. History has
+  its own rule (`historyTitle`).
 - A child that has exited, by itself or stopped, kept or not, has no capsule but
   while its panel is on show, and its parent still hears how it ended. A lost
   child keeps its own. When a parent ends, a running child started to outlive it

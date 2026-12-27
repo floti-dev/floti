@@ -128,7 +128,7 @@ impl PluginSessions {
     }
 
     /// The caller a tool call from session `row` names: the id plugins know
-    /// it by, what its tab says and its folder. `None` for a session the host
+    /// it by, what it is called and its folder. `None` for a session the host
     /// has no record of.
     pub fn caller(&self, row: u64) -> Option<AgentPluginCaller> {
         let mut known = lock(&self.known);

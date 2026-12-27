@@ -5,7 +5,7 @@ import { setGrayText, terminalFontStack, TERMINAL_DEFAULTS, type TerminalPrefs }
  * The terminal preferences currently in force, for terminals that live outside
  * React.
  *
- * Both registries - session panes (`terminals.ts`) and project shells
+ * Both registries - sessions (`terminals.ts`) and plain terminals
  * (`pterms.ts`) - hold live `Terminal` objects that no render owns, so a
  * settings change cannot reach them by being a prop. `settings:changed` reaches
  * React state and stops there; this is the other half of that push.

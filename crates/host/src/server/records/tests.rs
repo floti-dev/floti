@@ -732,7 +732,7 @@ fn the_crashed_sessions_are_the_newest_that_no_later_session_goes_on_from() {
         );
     };
 
-    // One that exits as done, one that was stopped, a command and a plain tab.
+    // One that exits as done, one that was stopped, a command and a plain session.
     let done = world.start("done", None);
     world.store.finished(done, &exit(0)).unwrap();
     let stopped = world.start("stopped", None);

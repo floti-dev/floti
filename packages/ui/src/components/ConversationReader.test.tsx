@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ArchiveMessage, ArchivedConversation } from '@floti/core'
 import { historyMoment } from '../lib/historyPalette'
 import { historySession } from '../lib/historyPalette.testkit'
-import { ConversationTab, readAsTurns, summariseTools, type ConversationTabProps } from './ConversationTab'
+import { ConversationReader, readAsTurns, summariseTools, type ConversationReaderProps } from './ConversationReader'
 import { showInFileManager } from '../lib/platform'
 
 const message = (uuid: string, role: 'user' | 'assistant', text: string, minute: number): ArchiveMessage => ({
@@ -40,8 +40,8 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
 })
 
-function renderTab(overrides: Partial<ConversationTabProps> = {}): ConversationTabProps {
-  const props: ConversationTabProps = {
+function renderTab(overrides: Partial<ConversationReaderProps> = {}): ConversationReaderProps {
+  const props: ConversationReaderProps = {
     title: 'Rate limits on the public endpoints',
     project: 'C:\\code\\atlas-api',
     facts: [],
@@ -49,7 +49,7 @@ function renderTab(overrides: Partial<ConversationTabProps> = {}): ConversationT
     onRename: vi.fn(),
     ...overrides
   }
-  render(<ConversationTab {...props} />)
+  render(<ConversationReader {...props} />)
   return props
 }
 
@@ -104,7 +104,7 @@ describe('a conversation read back', () => {
     const onResume = vi.fn()
     const onShow = vi.fn()
     const { unmount } = render(
-      <ConversationTab title="t" project="C:\code" facts={[]} conversation={CONVERSATION} onRename={vi.fn()} onResume={onResume} onShow={onShow} />
+      <ConversationReader title="t" project="C:\code" facts={[]} conversation={CONVERSATION} onRename={vi.fn()} onResume={onResume} onShow={onShow} />
     )
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Show' }))

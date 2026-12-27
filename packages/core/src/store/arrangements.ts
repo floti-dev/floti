@@ -24,7 +24,7 @@ const BROUGHT_OVER_KEY = 'tabsBroughtOver'
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** Why `pane` is not a tab that is written down, by the check every one in `paneLayout` gets. */
+/** Why `pane` is not a panel that is written down, by the check every one in `paneLayout` gets. */
 const paneProblem = (pane: unknown): string | null =>
   validateSetting('paneLayout', { root: { panes: [pane], activeId: null }, focused: 0 })
 

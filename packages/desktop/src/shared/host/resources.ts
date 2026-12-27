@@ -75,7 +75,7 @@ export function createHostResources({ link, emit, log }: HostResourcesDeps): Hos
     try {
       await connection.request('sessions:watch', { watching })
     } catch (error) {
-      log(`host: could not tell the host whether the sessions pane is open (${(error as Error).message})`)
+      log(`host: could not tell the host whether anything shows what sessions hold (${(error as Error).message})`)
     }
   }
 

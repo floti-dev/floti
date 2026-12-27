@@ -145,7 +145,7 @@ pub(crate) enum ToKeeper {
     Input { handle: u64, bytes: ByteBuf },
     /// `handle`'s terminal is now this size.
     Resize { handle: u64, cols: u16, rows: u16 },
-    /// Ask `handle`'s program to end, as closing its tab does, and end its
+    /// Ask `handle`'s program to end, as closing the session does, and end its
     /// tree outright once the grace has passed.
     Close { handle: u64 },
     /// End `handle`'s whole tree now.

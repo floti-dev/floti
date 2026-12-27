@@ -350,12 +350,12 @@ describe('sessions through the local host', () => {
       },
       expect.objectContaining({ cwd: '/work/elsewhere', projectPath: null, name: 'notes', openingPrompt: 'hi' })
     ])
-    // The name the host made unique is the one the tab shows.
+    // The name the host made unique is the one the panel shows.
     expect(record).toMatchObject({ id: 14, name: 'review-2', cwd: '/WORK/APP' })
     expect(w.host.sessions.list().map((session) => session.id)).toEqual([14])
   })
 
-  it('fails a plugin’s session with the host’s sentence when the host cannot start it, and no tab appears', async () => {
+  it('fails a plugin’s session with the host’s sentence when the host cannot start it, and no panel appears', async () => {
     const w = world()
     w.connection.answer('session:start', () => {
       throw refusal('session:start', 'The folder /work/gone does not exist.')
@@ -417,7 +417,7 @@ describe('sessions through the local host', () => {
     expect(w.connection.streamsFor('session:data', 7)[0]?.closed).toBe(true)
   })
 
-  it('keeps an exited session’s tab until it is closed, and tells the window it exited', async () => {
+  it('keeps an exited session’s panel until it is closed, and tells the window it exited', async () => {
     const w = world()
     w.connection.answer('session:start', () => row())
     await w.connect()
@@ -431,7 +431,7 @@ describe('sessions through the local host', () => {
     expect(w.host.sessions.list()).toEqual([expect.objectContaining({ id: 7, status: 'exited' })])
     expect(w.host.sessions.runningCount()).toBe(0)
 
-    // Closing an ended session's tab asks nobody and tells the host nothing.
+    // Closing an ended session's panel asks nobody and tells the host nothing.
     await w.host.sessions.close({ id: 7 })
     expect(w.asked).toEqual([])
     expect(w.connection.payloads('session:close')).toEqual([])
@@ -653,7 +653,7 @@ describe('sessions through the local host', () => {
     expect(w.emitted).toContainEqual({ channel: 'session:activity', payload: w.host.activity.states() })
   })
 
-  it('renames a tab at once and sends the host the trimmed label', async () => {
+  it('renames a session at once and sends the host the trimmed label', async () => {
     const w = world({ listed: [row()] })
     await w.connect()
     w.connection.answer('session:rename', (request) => row({ label: request.label }))
@@ -726,13 +726,13 @@ describe('sessions through the local host', () => {
       expect(app).toEqual({ key: expect.stringMatching(/^[0-9a-f]{64}$/) as string, name: 'app', session: 7 })
       expect(api?.name).toBe('api')
       expect(api?.key).not.toBe(app?.key)
-      // Asked again, the same identity: a tab it opened stays its own.
+      // Asked again, the same identity: a page it opened stays its own.
       expect(w.host.sessions.browserOpener(7)).toEqual(app)
       // An ended session, and one the window does not know, have none.
       expect(w.host.sessions.browserOpener(9)).toBeNull()
       expect(w.host.sessions.browserOpener(10)).toBeNull()
 
-      // The label is the tab's name now; the key does not move with it.
+      // The label is the session's name now; the key does not move with it.
       w.connection.answer('session:rename', ({ id, label }) => row({ id, label }))
       w.host.sessions.rename({ id: 7, label: 'frontend' })
       expect(w.host.sessions.browserOpener(7)).toEqual({ key: app?.key, name: 'frontend', session: 7 })
@@ -756,7 +756,7 @@ describe('sessions through the local host', () => {
       expect(w.host.sessions.browserSessions()).toEqual([{ session: 7, name: 'app' }])
     })
 
-    it('ends a session’s identity, and so its shares, when it exits, when its tab is closed and when Floti quits', async () => {
+    it('ends a session’s identity, and so its shares, when it exits, when its panel is closed and when Floti quits', async () => {
       const w = world({
         listed: [row(), row({ id: 8, name: 'api' }), row({ id: 9, name: 'docs' })]
       })
@@ -786,7 +786,7 @@ describe('sessions through the local host', () => {
   })
 
   describe('a session a plugin asked for', () => {
-    it('is adopted from the host’s answer, so the window opens it as a tab and its terminal is carried', async () => {
+    it('is adopted from the host’s answer, so the window opens it as a panel and its terminal is carried', async () => {
       const w = world({ listed: [] })
       await w.connect()
       let changes = 0

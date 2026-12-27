@@ -3,12 +3,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { ContentDocument } from '@floti/core'
 import { bridge } from './bridge.testkit'
 import { noteDocument } from './document.testkit'
-import { DocumentTab, documentKind, documentModes, type DocumentMode, type DocumentTabProps } from './DocumentTab'
+import { DocumentPane, documentKind, documentModes, type DocumentMode, type DocumentPaneProps } from './DocumentPane'
 import { drafts } from './drafts'
 
 /**
- * A note's file tab: which of Preview, Source and Edit is on screen, and the
- * draft that outlives the tab going out of sight.
+ * A note's file panel: which of Preview, Source and Edit is on screen, and the
+ * draft that outlives the panel going out of sight.
  */
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
@@ -42,7 +42,7 @@ afterEach(() => {
   drafts.set(KEY, null)
 })
 
-function tab(mode: DocumentMode, over: Partial<DocumentTabProps> = {}): DocumentTabProps {
+function tab(mode: DocumentMode, over: Partial<DocumentPaneProps> = {}): DocumentPaneProps {
   return {
     scopePath: ROOT,
     path: PATH,
@@ -71,26 +71,26 @@ describe('documentKind', () => {
   })
 })
 
-describe('DocumentTab', () => {
+describe('DocumentPane', () => {
   it('previews the note, and shows the file view for Source', async () => {
-    const { rerender } = render(<DocumentTab {...tab('preview')} />)
+    const { rerender } = render(<DocumentPane {...tab('preview')} />)
     expect(await screen.findByRole('heading', { level: 1, name: 'A' })).toBeTruthy()
-    rerender(<DocumentTab {...tab('source')} />)
+    rerender(<DocumentPane {...tab('source')} />)
     expect(screen.getByText('the plain file view')).toBeTruthy()
     expect(screen.queryByRole('heading', { level: 1, name: 'A' })).toBeNull()
   })
 
-  it('keeps a draft through the tab going out of sight, says it is unsaved, and forgets it once saved', async () => {
+  it('keeps a draft through the panel going out of sight, says it is unsaved, and forgets it once saved', async () => {
     const onDirtyChange = vi.fn()
-    const first = render(<DocumentTab {...tab('edit', { onDirtyChange })} />)
+    const first = render(<DocumentPane {...tab('edit', { onDirtyChange })} />)
     await waitFor(() => expect(editor().value).toBe('# A\n'))
     fireEvent.change(editor(), { target: { value: '# A\ndrafted\n' } })
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
     expect(drafts.get(KEY)).toEqual({ content: '# A\ndrafted\n', baseHash: 'h1' })
 
-    // Another tab comes to the front: this one unmounts, and comes back with the draft.
+    // Another panel comes to the front: this one unmounts, and comes back with the draft.
     first.unmount()
-    render(<DocumentTab {...tab('edit', { onDirtyChange })} />)
+    render(<DocumentPane {...tab('edit', { onDirtyChange })} />)
     await waitFor(() => expect(editor().value).toBe('# A\ndrafted\n'))
     expect(screen.getByText('Unsaved changes')).toBeTruthy()
 
@@ -104,7 +104,7 @@ describe('DocumentTab', () => {
   })
 
   it('forgets the draft when the edit is typed back to what is on disk', async () => {
-    render(<DocumentTab {...tab('edit')} />)
+    render(<DocumentPane {...tab('edit')} />)
     await waitFor(() => expect(editor().value).toBe('# A\n'))
     fireEvent.change(editor(), { target: { value: '# A!\n' } })
     await waitFor(() => expect(drafts.get(KEY)).not.toBeNull())
@@ -118,7 +118,7 @@ describe('DocumentTab', () => {
     bridge.answer('content:wikilink', () => ({ path: 'C:\\p\\notes\\b.md' }))
     onDisk = { ...noteDocument('C:\\p\\lesson.html', 'lesson.html', '<p>x</p>', 'h1'), rendered: null }
     onDisk.file.kind = 'html'
-    render(<DocumentTab {...tab('preview', { path: 'C:\\p\\lesson.html', kind: 'html', onOpenPath })} />)
+    render(<DocumentPane {...tab('preview', { path: 'C:\\p\\lesson.html', kind: 'html', onOpenPath })} />)
     const frame = (await screen.findByTitle(/^lesson/)) as HTMLIFrameElement
     // Posted again on every try: the frame can be on screen before the
     // document behind it has loaded, and a click that early resolves nothing.
@@ -149,7 +149,7 @@ describe('documentModes', () => {
 
 describe('a read-only note', () => {
   it('opens in no editor when asked for Edit, and is shown as its preview', async () => {
-    render(<DocumentTab {...tab('edit', { readOnly: "It is Claude Code's own config." })} />)
+    render(<DocumentPane {...tab('edit', { readOnly: "It is Claude Code's own config." })} />)
     expect(await screen.findByRole('heading', { level: 1, name: 'A' })).toBeTruthy()
     expect(screen.queryByRole('textbox', { name: 'Edit notes/a.md' })).toBeNull()
   })

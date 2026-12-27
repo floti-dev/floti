@@ -689,7 +689,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     const watcher = launchAgent('watcher', { command: 'npm run watch', backends: ['shell'], listedBackends: [] })
     const props = renderDialog({ agents: { ...AGENTS, agents: [watcher] }, initialPath: timepiece.path })
     await userEvent.selectOptions(picker('Role'), 'watcher')
-    expect(dialog().querySelector('[data-plain-tab]')?.textContent).toBe(
+    expect(dialog().querySelector('[data-plain-command]')?.textContent).toBe(
       'Runs as a plain terminal, with no tools, rules or history.'
     )
     for (const name of ['Profile', 'Model', 'Effort', 'Permissions']) {

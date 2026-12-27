@@ -2696,7 +2696,7 @@ async fn a_background_session_is_listed_as_one_opened_in_a_tab_through_attach_an
         .unwrap_err();
     assert!(refused.message.contains("no longer running"), "{refused:?}");
 
-    // Open: a tab in its folder, named as its record names it, running the
+    // Open: a session in its folder, named as its record names it, running the
     // agent's own attach, which shows it as watched.
     let opened = client
         .request::<SessionOpenBackground>(&OpenBackgroundRequest {

@@ -25,7 +25,7 @@ export function documentKind(path: string): 'markdown' | 'html' | null {
   return null
 }
 
-export interface DocumentTabProps {
+export interface DocumentPaneProps {
   /** The host the file is on, when it is not this PC: read, saved and snapshotted there only. */
   host?: string | undefined
   /** The deepest folder the desktop knows that holds the file - what it is saved and linked as part of. */
@@ -47,7 +47,7 @@ export interface DocumentTabProps {
   onOpenExternal: (url: string) => void
 }
 
-export function DocumentTab({
+export function DocumentPane({
   host,
   scopePath,
   path,
@@ -61,7 +61,7 @@ export function DocumentTab({
   onHighlight,
   onOpenPath,
   onOpenExternal
-}: DocumentTabProps): JSX.Element {
+}: DocumentPaneProps): JSX.Element {
   const editing = mode === 'edit' && kind === 'markdown' && readOnly === undefined
   // The draft as it stands, for whichever editor mounts next: the panel's own
   // edits are the truth from the moment it opens, and Source unmounts the

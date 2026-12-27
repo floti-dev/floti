@@ -17,7 +17,7 @@ export interface AgentTagProps {
 
 /**
  * The agent tag: marks a session started as an agent everywhere it is named,
- * after its name (its row in the Sessions tree, the sessions pane and
+ * after its name (its row in the sidebar, its Details and
  * History). The session is named after its folder,
  * as any session is; the tag says what it was started as.
  */

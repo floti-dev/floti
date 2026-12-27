@@ -582,9 +582,9 @@ export interface BrowserState {
    * The name of the session that opened this page, or null when the user did.
    *
    * The **name**, never the token it is looked up by: attribution is something
-   * the strip paints, and the bearer token that decides which pages a session
+   * a page's panel paints, and the bearer token that decides which pages a session
    * may drive stays in the main process. A page with a name here is one an agent
-   * opened, it says so in the strip, and it is the only kind `browser_close`
+   * opened, it says so in its panel's head, and it is the only kind `browser_close`
    * will close.
    */
   openedBy: string | null
@@ -634,7 +634,7 @@ export interface BrowserConsoleEntry {
 }
 
 /**
- * A page's icon for its tab: a `data:` URL main fetched through the browser
+ * A page's icon for its panel's head: a `data:` URL main fetched through the browser
  * partition (`main/favicons.ts`), or null for none - the page shows the globe.
  * Its own event rather than a field of `BrowserState`, so the state announced
  * on every load, title and console line stays small, and sent only when the
@@ -1564,10 +1564,9 @@ export interface IpcRequests {
   'session:stopBackground': { request: BackgroundSessionRequest; response: void }
 
   /**
-   * The project shell - a plain terminal under the project pane, opened in
-   * that project's directory. Not a session: no row, no history, no
+   * A plain terminal's shell, opened in the folder it is given. Not a session: no row, no history, no
    * notification (see main/pterm.ts). Opening an already-open path reattaches
-   * to the shell it has.
+   * to the shell it has, unless it is `separate`.
    */
   'pterm:open': {
     request: {
@@ -1579,7 +1578,7 @@ export interface IpcRequests {
        * `terminalShell` setting, and failing that the first shell the host finds.
        */
       shell?: string
-      /** A shell of its own, for a terminal panel, rather than the project's one. */
+      /** A shell of its own, for a terminal panel, rather than the folder's one. */
       separate?: boolean
       /**
        * A terminal that is open on the host already, whichever device opened
@@ -1591,7 +1590,7 @@ export interface IpcRequests {
     }
     response: {
       id: number
-      /** The executable actually running, which the pane header shows. */
+      /** The executable actually running, which its panel's head shows. */
       shell: string
       /** What was asked for when that is not what runs; null when they agree. */
       requested: string | null
@@ -1604,8 +1603,7 @@ export interface IpcRequests {
    */
   'pterm:close': { request: { id: number; keep?: boolean }; response: void }
   /**
-   * Shells this machine has, for the settings pane's default picker and the
-   * per-pane one in a project shell's header. Probed once per process - the
+   * Shells this machine has, for the picker in Settings that sets the default. Probed once per process - the
    * answer is a property of the installation, not of the desktop's state.
    */
   'pterm:shells': { request: void; response: DetectedShell[] }
@@ -1943,7 +1941,7 @@ export interface IpcRequests {
 
   /**
    * Make a view. `url` is optional: a new page with no address is an empty pane
-   * with the caret in the address bar, which is what a new-tab button should do.
+   * with the caret in the address bar, which is what a new page should have.
    * `project` is the project the page was opened beside, and it is what the
    * remembered per-project URL is keyed on.
    */
@@ -2083,11 +2081,11 @@ export interface IpcRequests {
    * The answer to a plugin's `sessions.start`: the user started the session or
    * cancelled. Main holds what the plugin asked for and composes the launch
    * from that, never from this request; a started one answers with its row,
-   * for the window to give a tab. Rejects with a sentence when the request has
+   * for the window to give a panel. Rejects with a sentence when the request has
    * gone or the session could not start.
    */
   'plugins:session': { request: { requestId: string; start: boolean; cols: number; rows: number }; response: SessionRecord | null }
-  /** A Quick Open command with no tab, for the plugin's background. */
+  /** A Quick Open command that opens no page, for the plugin's background. */
   'plugins:command': { request: { plugin: string; id: string }; response: void }
   /** Memory and CPU per plugin. Asked while a plugin's settings page is open, never polled otherwise. */
   'plugins:metrics': { request: void; response: PluginMetrics[] }
@@ -2224,8 +2222,8 @@ export type PluginUiRequest =
   | { kind: 'link'; plugin: string; url: string }
 
 /**
- * An event for a plugin's pages, which the window delivers to the panels and
- * tabs it frames. One `to` the background is for the host's own engine.
+ * An event for a plugin's pages, which the window delivers to the ones
+ * it frames. One `to` the background is for the host's own engine.
  */
 export interface PluginDelivery {
   plugin: string
@@ -2259,7 +2257,7 @@ export interface IpcSends {
   /** The user takes the size back from the device that has it, until another one takes it or the panel closes. */
   'session:takeSize': { id: number; cols: number; rows: number }
 
-  /** The project shell's wire, one-way for the same echo-path reason. */
+  /** A plain terminal's wire, one-way for the same echo-path reason. */
   'pterm:input': { id: number; data: string }
   'pterm:resize': { id: number; cols: number; rows: number }
   /** `session:takeSize`, for a plain terminal. */
@@ -2581,7 +2579,7 @@ export interface IpcEvents {
 
   /** Every plugin folder, after anything about any of them moved. */
   'plugins:changed': PluginInfo[]
-  /** A plugin asked for something only the window can do: open a tab, ask for a secret. */
+  /** A plugin asked for something only the window can do: open a page, ask for a secret. */
   'plugins:ui': PluginUiRequest
   /** An event for a plugin's pages; see `PluginDelivery`. */
   'plugins:deliver': PluginDelivery

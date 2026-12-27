@@ -235,7 +235,7 @@ describe("one bridge per host", () => {
     expect(w.linked).toEqual([]);
   });
 
-  it("keeps each host’s terminal tabs under a key of its own, this PC’s where it always was", () => {
+  it("keeps each host’s terminal panels under a key of its own, this PC’s where it always was", () => {
     expect(shelfKeyFor(LOCAL_HOST_KEY)).toBe(SHELF_KEY);
     expect(shelfKeyFor("h-build")).toBe(`${SHELF_KEY}.h-build`);
     expect(shelfKeyFor("h-lab")).not.toBe(shelfKeyFor("h-build"));

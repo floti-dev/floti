@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from 'react'
 import type { ArchivedConversation, ConversationRef, HistoryPrompt, HistorySession, LaunchAgents } from '@floti/core'
 import { hostOf } from '@floti/core/types'
-import { agentGone, ConversationTab, historySpan, type ConversationFamily } from '@floti/ui'
+import { agentGone, ConversationReader, historySpan, type ConversationFamily } from '@floti/ui'
 import { bridgeFor } from './bridge'
 import { readable } from './errors'
 
@@ -13,32 +13,32 @@ import { readable } from './errors'
  * conversation is another mount.
  */
 export interface ConversationPaneProps {
-  tab: ConversationRef
+  panel: ConversationRef
   /**
    * Resumes it on its host as `agent` (none when its agent is gone); resolves
    * to the sentence a refusal gave, or null. Null, and nothing started, while
    * another resume is in flight.
    */
-  onResume: (tab: ConversationRef, agent: string | undefined) => Promise<string | null> | null
+  onResume: (panel: ConversationRef, agent: string | undefined) => Promise<string | null> | null
   /** Shows the session running this conversation now. */
-  onShow: (tab: ConversationRef) => void
+  onShow: (panel: ConversationRef) => void
   /** A resume is in flight. */
   resuming: boolean
   /** Names it by hand, or clears the name; the page takes the new title. Resolves to the sentence a refusal gave, or null. */
-  onRename: (tab: ConversationRef, name: string | null) => Promise<string | null>
+  onRename: (panel: ConversationRef, name: string | null) => Promise<string | null>
   /** Absent where its folder cannot be shown from here. */
   onReveal?: ((path: string) => void) | undefined
   /** Opens a child's conversation as a page, on this page's host. */
-  onReadChild: (tab: ConversationRef, child: HistorySession) => void
+  onReadChild: (panel: ConversationRef, child: HistorySession) => void
   /** Whether a conversation runs now on this page's host. */
-  runsNow: (tab: ConversationRef, conversationId: string) => boolean
+  runsNow: (panel: ConversationRef, conversationId: string) => boolean
 }
 
 /** How many children and commands a parent's page lists, as History lists a parent's children. */
 const FAMILY_LIMIT = 50
 
 export function ConversationPane({
-  tab,
+  panel,
   onResume,
   onShow,
   resuming,
@@ -47,7 +47,7 @@ export function ConversationPane({
   onReadChild,
   runsNow
 }: ConversationPaneProps): JSX.Element {
-  const host = hostOf(tab)
+  const host = hostOf(panel)
   const [conversation, setConversation] = useState<ArchivedConversation | null | undefined>(undefined)
   const [prompts, setPrompts] = useState<HistoryPrompt[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -58,12 +58,12 @@ export function ConversationPane({
   useEffect(() => {
     let live = true
     const desktop = bridgeFor(host)
-    desktop.invoke('archive:conversation', { sessionId: tab.sessionId }).then(
+    desktop.invoke('archive:conversation', { sessionId: panel.sessionId }).then(
       (answer) => {
         if (!live) return
         setConversation(answer)
         if (answer === null || answer.state !== 'archived') {
-          desktop.invoke('history:prompts', { sessionId: tab.sessionId }).then(
+          desktop.invoke('history:prompts', { sessionId: panel.sessionId }).then(
             (typed) => live && setPrompts(typed),
             (err: unknown) => live && setError(readable(err))
           )
@@ -76,14 +76,14 @@ export function ConversationPane({
       (listed) => live && setAgents(listed),
       () => undefined
     )
-    desktop.invoke('history:sessions', { parent: tab.sessionId, limit: FAMILY_LIMIT }).then(
+    desktop.invoke('history:sessions', { parent: panel.sessionId, limit: FAMILY_LIMIT }).then(
       (page) => live && setFamily({ children: page.sessions, commands: page.commands ?? [] }),
       (err: unknown) => live && setFamily({ error: readable(err) })
     )
     return () => {
       live = false
     }
-  }, [host, tab.sessionId])
+  }, [host, panel.sessionId])
 
   const facts =
     conversation === null || conversation === undefined || conversation.firstAt === null || conversation.lastAt === null
@@ -91,36 +91,36 @@ export function ConversationPane({
       : [historySpan(conversation.firstAt, conversation.lastAt)]
 
   return (
-    <ConversationTab
-      title={tab.title}
-      agent={tab.agent}
-      backend={tab.backend}
-      project={tab.project}
+    <ConversationReader
+      title={panel.title}
+      agent={panel.agent}
+      backend={panel.backend}
+      project={panel.project}
       facts={facts}
       conversation={conversation}
       error={error}
       prompts={prompts}
-      at={tab.at ?? null}
-      find={tab.find}
+      at={panel.at ?? null}
+      find={panel.find}
       onResume={() => {
         // A resume composes its agent again from its file as it reads now, or
         // runs without it when the agent is gone, as History's Enter does.
-        const started = onResume(tab, agentGone(tab.agent, agents) ? undefined : tab.agent)
+        const started = onResume(panel, agentGone(panel.agent, agents) ? undefined : panel.agent)
         if (started === null) return
         setResumeError(null)
         void started.then(setResumeError)
       }}
-      onShow={runsNow(tab, tab.sessionId) ? () => onShow(tab) : undefined}
+      onShow={runsNow(panel, panel.sessionId) ? () => onShow(panel) : undefined}
       resuming={resuming}
       onRename={(name) => {
         setResumeError(null)
-        void onRename(tab, name).then(setResumeError)
+        void onRename(panel, name).then(setResumeError)
       }}
-      onReveal={onReveal === undefined ? undefined : () => onReveal(tab.project)}
+      onReveal={onReveal === undefined ? undefined : () => onReveal(panel.project)}
       resumeError={resumeError}
       family={family}
-      onReadChild={(child) => onReadChild(tab, child)}
-      childRuns={(child) => runsNow(tab, child.sessionId)}
+      onReadChild={(child) => onReadChild(panel, child)}
+      childRuns={(child) => runsNow(panel, child.sessionId)}
     />
   )
 }

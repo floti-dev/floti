@@ -495,7 +495,7 @@ pub(super) fn ended_of(store: &Store, id: SessionId) -> Result<Option<Ended>> {
         .map_err(sql("read how an agent ended"))
 }
 
-/// What session `id`'s tab says: its label, or its name when it has none.
+/// What session `id` is called: its label, or its name when it has none.
 pub(super) fn label_of(store: &Store, id: SessionId) -> Result<Option<String>> {
     store
         .connection()

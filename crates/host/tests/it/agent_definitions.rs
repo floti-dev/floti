@@ -3540,7 +3540,7 @@ async fn a_person_starts_a_session_as_an_agent_composed_as_a_childs_with_no_pare
     assert!(!lead.run.argv.iter().any(|arg| arg == "--strict-mcp-config"));
     // It counts toward no agent limit: it is no child.
     assert_eq!(world.children_made(), 0);
-    // What it was launched with is on its record, for the sessions pane.
+    // What it was launched with is on its record, for its Details.
     let launched = lead
         .record
         .launched_as
@@ -3654,7 +3654,7 @@ async fn an_agent_file_with_a_command_line_starts_from_the_launcher_as_a_plain_t
     assert_eq!(watcher.cannot_run, None);
     assert!(watcher.fields.command.is_some());
 
-    // Started, it is a plain tab running its command in the folder, with
+    // Started, it is a plain session running its command in the folder, with
     // the agent on its row and no conversation.
     let launched = client
         .request::<SessionLaunch>(&launch_request(&folder, Some("watcher")))
@@ -3683,7 +3683,7 @@ async fn an_agent_file_with_a_command_line_starts_from_the_launcher_as_a_plain_t
         "{ran}"
     );
 
-    // A profile is refused too: a plain tab takes none.
+    // A profile is refused too: a plain session takes none.
     let mut with_profile = launch_request(&folder, Some("watcher"));
     with_profile.profile_id = Some(1);
     let refused = client

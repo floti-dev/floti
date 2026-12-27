@@ -21,7 +21,7 @@ import {
 /**
  * The desktop side of every plugin frame: the half of `wire.ts` that answers.
  *
- * The window runs one for the plugins' panels and tabs, and its own code
+ * The window runs one for the plugins' pages, and its own code
  * talks to a plugin no other way. A relay makes the frame,
  * answers its `HELLO` with a port of its own, carries its bridge calls to main
  * and the answers back, and hands it Floti's events: the theme, its visibility,

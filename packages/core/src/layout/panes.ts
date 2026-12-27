@@ -318,8 +318,8 @@ export const writtenTree = (node: PaneNode, at: (place: number) => SavedPaneGrou
 
 /**
  * Kinds an older build wrote down that open nothing now. The content
- * viewer's tab went when it merged into Files, the pull request list and its
- * per-PR tabs went when pull requests became a plugin, Config's tab
+ * viewer went when it merged into Files, the pull request list and its
+ * page per PR went when pull requests became a plugin, Config
  * went when its page did, the agent's own commands editing its config,
  * History's went when it became a palette (Ctrl+H), and the Sessions page
  * went when a session's Details took its place: a layout naming any of

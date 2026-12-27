@@ -1,6 +1,6 @@
 import type { SessionRecord } from '@floti/core'
 import { isCommandChild, sessionRef, type SessionRef } from '@floti/core/types'
-import { isPlainTab } from './sessionView'
+import { isPlainSession } from './sessionView'
 
 /** What an ended session's bar resumes it by: its conversation, and the agent it was started as. */
 export interface EndedConversation {
@@ -15,7 +15,7 @@ export interface EndedConversation {
  */
 export function endedConversation(session: SessionRecord): EndedConversation | null {
   const { status, claudeSessionId: id, agent } = session
-  if (status !== 'exited' || id === null || isCommandChild(session) || isPlainTab(session)) return null
+  if (status !== 'exited' || id === null || isCommandChild(session) || isPlainSession(session)) return null
   return { id, agent: agent ?? undefined }
 }
 

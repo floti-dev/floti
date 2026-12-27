@@ -12,8 +12,8 @@ import { readable } from './errors'
  * The **overview** is machine-wide and effectively free - main is already
  * reading Claude Code's registry every 750ms for the panel dots, and this is the
  * same `readdir`. It is subscribed for the whole life of the window, because
- * the launch-time warning needs it on the project pane and not only on the
- * sessions pane.
+ * the launch-time warning needs it on the project pane and not only in the
+ * sidebar.
  *
  * The **resources** - process tree and ports - cost a 400ms child process per
  * pass, so they are asked for only while something is looking. `watch()` is the

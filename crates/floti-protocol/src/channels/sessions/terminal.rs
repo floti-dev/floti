@@ -93,7 +93,7 @@ pub struct PtermOpenRequest {
     /// failing that whatever the host detects.
     #[serde(default)]
     pub shell: Option<String>,
-    /// A shell of its own, for a terminal tab, rather than the folder's one.
+    /// A shell of its own, for a terminal's panel, rather than the folder's one.
     #[serde(default)]
     pub separate: bool,
 }

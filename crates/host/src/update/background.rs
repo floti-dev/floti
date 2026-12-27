@@ -22,7 +22,7 @@
 //!   on, starts the new floti in its place and exits, and the new host takes
 //!   the keeper back. A new host that does not speak the keeper's link
 //!   version ends it with what it holds, and those sessions come back
-//!   through the restore offer in their tabs.
+//!   through the restore offer in their panels.
 //! - A client may ask for a check now (`update:check`): it runs at once,
 //!   whatever the setting says, and the client is answered once it has
 //!   ended. Every check is told as it starts and ends ([`Told`]), for the

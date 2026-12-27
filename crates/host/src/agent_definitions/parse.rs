@@ -233,7 +233,7 @@ pub fn read_agent_file(name: &str, source: &str) -> AgentFileReading {
             });
         }
     }
-    // A command line runs as a plain tab, which takes no profile: refused
+    // A command line runs as a plain session, which takes no profile: refused
     // here rather than dropped at launch, so the file says what is wrong.
     if agent.command_line().is_some() && agent.profile.is_some() {
         problems.push(DefinitionProblem {

@@ -36,8 +36,8 @@ export const localHostStep: LocalHostStepStore = createLocalHostStep(window.desk
 
 /**
  * Whether this PC's host can be used, from main's steps, kept through main's
- * retries: what the window's one notice, the Sessions pane and the Restore
- * panel say while it cannot be (`host/localHostUsable.ts`).
+ * retries: what the window's one notice, the sidebar and the Restore
+ * page say while it cannot be (`host/localHostUsable.ts`).
  */
 export const localHostUsable: LocalHostUsableStore = createLocalHostUsable(localHostStep)
 
@@ -157,7 +157,7 @@ export const reconnectLocalHost = (): void => link.reconnectNow()
  * device's own, so the window tells that host's connection which terminals to
  * carry. This PC's by default.
  */
-export const hostSessionTabs = {
+export const hostSessionPanels = {
   show: (ids: readonly number[], host: string = LOCAL_HOST_KEY): void => hostBridges.hostBridge(host).sessions.show(ids),
   draw: (id: number, hasTerminal: boolean, host: string = LOCAL_HOST_KEY): void =>
     hostBridges.hostBridge(host).sessions.draw(id, hasTerminal),

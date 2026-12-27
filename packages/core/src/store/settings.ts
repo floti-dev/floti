@@ -47,7 +47,7 @@ import {
   isRelay,
   REACH_SSH_PORT,
   TRANSCRIPT_ARCHIVE_BYTES,
-  WORKSPACE_TABS_MAX,
+  PANES_MAX,
   HOST_SETTING_KEYS,
   LEGACY_CLAUDE_PATH_KEY,
   BACKEND_ID_PATTERN,
@@ -170,7 +170,7 @@ const themeId = (value: unknown): string | null =>
  */
 const ACCENT_HEX = /^#[0-9a-f]{6}$/
 
-/** The tab kinds that belong to one host, and name it when it is not this PC (`SavedPane`). */
+/** The kinds of panel that belong to one host, and name it when it is not this PC (`SavedPane`). */
 const HOSTED_TAB_KINDS: ReadonlySet<string> = new Set([
   'session',
   'terminal',
@@ -182,8 +182,8 @@ const HOSTED_TAB_KINDS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Why a tab's `host` is not a host another than this PC, or null when it is
- * one or absent. This PC's tabs carry no host, so its key is refused here: a
+ * Why a panel's `host` is not a host another than this PC, or null when it is
+ * one or absent. This PC's panels carry no host, so its key is refused here: a
  * layout naming it was written by a bug, not by `toSavedTiled`.
  */
 function tabHostProblem(host: unknown): string | null {
@@ -191,27 +191,27 @@ function tabHostProblem(host: unknown): string | null {
   if (typeof host !== 'string' || host.trim() === '' || host.length > REMOTE_HOST_ID_MAX) {
     return `expected a host's id, got ${describe(host)}`
   }
-  if (host === LOCAL_HOST_KEY) return `expected no host on a tab of this PC's, got ${describe(host)}`
+  if (host === LOCAL_HOST_KEY) return `expected no host on a panel of this PC's, got ${describe(host)}`
   return null
 }
 
-/** Why a `content` tab is not an older build's, an artifact's (`StoredArtifact`) or a project's Files (`StoredFiles`), or null when it is one. */
+/** Why a `content` panel is not an older build's, an artifact's (`StoredArtifact`) or a project's Files (`StoredFiles`), or null when it is one. */
 function storedContentProblem({ shows, artifact, files, on }: Record<string, unknown>): string | null {
   if (files !== undefined) {
     return typeof files !== 'string' || files.trim() === '' ? `expected a project's folder, got ${describe(files)}` : tabHostProblem(on)
   }
   if (shows === undefined || shows === 'artifacts') return null
-  if (shows !== 'artifact') return `expected what a content tab shows, got ${describe(shows)}`
+  if (shows !== 'artifact') return `expected what a content panel shows, got ${describe(shows)}`
   if (typeof artifact !== 'string' || artifact.trim() === '') return `expected an artifact's id, got ${describe(artifact)}`
   return tabHostProblem(on)
 }
 
 /**
- * Why one persisted tab is not a tab, or null when it is.
+ * Why one persisted panel is not a panel, or null when it is.
  *
  * Every `kind` is checked against the union and every kind's own fields with
  * it, because this is read back and rendered as panes - a `project` with no
- * path is a tab pointing nowhere, and it would fail at the pane rather than at
+ * path is a panel pointing nowhere, and it would fail when it is drawn rather than at
  * the write.
  */
 function paneProblem(pane: unknown): string | null {
@@ -219,10 +219,10 @@ function paneProblem(pane: unknown): string | null {
     return `expected a pane, got ${describe(pane)}`
   }
   const { kind, path, id, host, pterm, startedAtMs } = pane as Record<string, unknown>
-  // A tab of another host's names it; this PC's tabs, and every tab of a
+  // A panel of another host's names it; this PC's, and every panel of a
   // layout written before there were other hosts, carry none.
   if (host !== undefined && !HOSTED_TAB_KINDS.has(kind as string)) {
-    return `expected no host on a ${describe(kind)} tab, got ${describe(host)}`
+    return `expected no host on a ${describe(kind)} panel, got ${describe(host)}`
   }
   const hostProblem = tabHostProblem(host)
   if (hostProblem !== null) return hostProblem
@@ -235,7 +235,7 @@ function paneProblem(pane: unknown): string | null {
     return null
   }
   if (kind === 'terminal') {
-    if (!isFiniteNumber(id) || !Number.isInteger(id) || id <= 0) return `expected a terminal tab's id, got ${describe(id)}`
+    if (!isFiniteNumber(id) || !Number.isInteger(id) || id <= 0) return `expected a terminal panel's id, got ${describe(id)}`
     if (typeof path !== 'string' || path.trim() === '') return `expected a terminal's folder, got ${describe(path)}`
     // The host's own id of the terminal, which is looked for there at the next start.
     if (!isFiniteNumber(pterm) || !Number.isInteger(pterm) || pterm < 0) return `expected a terminal's id, got ${describe(pterm)}`
@@ -293,14 +293,14 @@ function paneProblem(pane: unknown): string | null {
   return `expected a pane kind, got ${describe(kind)}`
 }
 
-/** Why a plugin tab, or a page in a plugin's strip, is not one a manifest could have opened. */
+/** Why a plugin's page, in a panel of its own or among others, is not one a manifest could have opened. */
 function pluginSurfaceProblem(plugin: unknown, tab: unknown, params: unknown, title: unknown): string | null {
   const named = pluginTabNameProblem(plugin, tab)
   if (named !== null) return named
   const problem = pluginParamsProblem(params)
   if (problem !== null) return problem
   if (title !== null && (typeof title !== 'string' || title.trim() === '' || title.length > PLUGIN_TITLE_MAX)) {
-    return `expected a tab title or null, got ${describe(title)}`
+    return `expected a page title or null, got ${describe(title)}`
   }
   return null
 }
@@ -354,8 +354,8 @@ function paneTreeProblem(node: unknown, depth: number, count: { groups: number; 
   }
   count.groups += 1
   count.panes += panes.length
-  if (count.panes > WORKSPACE_TABS_MAX) {
-    return `expected at most ${String(WORKSPACE_TABS_MAX)} panes in all, got more`
+  if (count.panes > PANES_MAX) {
+    return `expected at most ${String(PANES_MAX)} panes in all, got more`
   }
   for (const pane of panes) {
     const problem = paneProblem(pane)
@@ -482,9 +482,9 @@ export const SETTING_VALIDATORS: SettingValidators = {
   },
 
   /**
-   * The panes. State like `windowBounds`, and validated like it: written by
-   * the window on every tab change, so a malformed value here is a layout that
-   * cannot be restored on the next launch.
+   * The panes of tabs an earlier build left. State like `windowBounds`, and
+   * validated like it: a malformed value here is a window that cannot be
+   * brought over.
    *
    * A tree of splits and groups (`paneTreeProblem`), and a focus that is the
    * place of one of its groups in reading order. The whole value is rejected
@@ -814,7 +814,7 @@ export function validateSetting(key: keyof AppSettings, value: unknown): string 
 }
 
 /** Rail ids an older build could hide that name nothing now. See `readSettings`. */
-const RETIRED_RAIL_DESTINATIONS: ReadonlySet<string> = new Set(['pulls', 'config', 'history'])
+const RETIRED_RAIL_DESTINATIONS: ReadonlySet<string> = new Set(['pulls', 'config', 'history', 'files', 'browser'])
 
 export function readSettings(store: Store): AppSettings {
   const rows = store.db.select().from(appSettings).all()

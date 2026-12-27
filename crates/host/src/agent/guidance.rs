@@ -158,7 +158,7 @@ fn guide_section(words: &AgentWords) -> String {
     )
 }
 
-/// `text` on one line and cut to a name's length: it comes from a tab's name,
+/// `text` on one line and cut to a name's length: it comes from a session's name,
 /// which may hold anything.
 fn one_line(text: &str) -> String {
     let flat: String = text

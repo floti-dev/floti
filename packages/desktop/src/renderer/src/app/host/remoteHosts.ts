@@ -18,7 +18,7 @@ import type { PageLink } from './link'
  * - Main says where each host stands on `remoteHosts:changed`. The window
  *   connects to a host once main says it is connected, and never asks main to
  *   try: a host that cannot be reached holds up no other.
- * - A host that drops keeps its last rows, which the sessions pane dims: its
+ * - A host that drops keeps its last rows, which the sidebar dims: its
  *   sessions are still running there. Once main says it is connected again,
  *   the window connects again and its rows come back live by themselves.
  * - The window's own connection can end or fail while main's stays up. The

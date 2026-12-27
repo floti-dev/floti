@@ -1,7 +1,7 @@
 //! `floti desktop`: the floti-desktop family from a session's own shell.
 //!
 //! `floti desktop open <view> ...` opens one of Floti's views beside the
-//! session's tab, as its `desktop_open` tool does: `file <path> [--line <n>]`,
+//! session, as its `desktop_open` tool does: `file <path> [--line <n>]`,
 //! `folder <path>`, `project <path>`, `history [<search>...]` and
 //! `settings [<section>]`. `floti desktop settings` lists Floti's settings, as
 //! `desktop_settings` does, and `floti desktop set <name> <value> ...` changes
@@ -627,18 +627,24 @@ mod tests {
             rpc_result(json!({})),
             tool_answer(
                 false,
-                &["Opened main.rs beside your tab.", r#"{"opened":"file"}"#],
+                &[
+                    "Opened main.rs beside your session.",
+                    r#"{"opened":"file"}"#,
+                ],
             ),
             rpc_result(json!({})),
             tool_answer(
                 false,
-                &["Opened main.rs beside your tab.", r#"{"opened":"file"}"#],
+                &[
+                    "Opened main.rs beside your session.",
+                    r#"{"opened":"file"}"#,
+                ],
             ),
         ]);
         let command = open(json!({ "view": "file", "path": "/x/main.rs" }), false);
         assert_eq!(
             execute(&command, &opened.url, "secret-token"),
-            Outcome::done("Opened main.rs beside your tab.".to_owned())
+            Outcome::done("Opened main.rs beside your session.".to_owned())
         );
         let as_json = open(json!({ "view": "file", "path": "/x/main.rs" }), true);
         assert_eq!(
