@@ -6,7 +6,7 @@ import {
   type TerminalHost,
   type TerminalReport
 } from '../terminal'
-import { LOCAL_HOST_KEY, gridOf, type CellSize } from '@floti/core/types'
+import { LOCAL_HOST_KEY, gridOf } from '@floti/core/types'
 import { bridgeFor, desktop } from './bridge'
 import { attachSessionSink, forgetSession } from './sessionStream'
 import { onTerminalPrefs, terminalPrefs } from './termprefs'
@@ -66,11 +66,7 @@ onTerminalPrefs((prefs) => {
 export interface MountOptions {
   /** From `app:info`; picks xterm's ConPTY quirk handling. */
   windowsBuild: number | null
-  /**
-   * Whether a terminal made by this call takes the keyboard. A child's card in
-   * its parent's tab says false, because its parent keeps the caret. Only the
-   * call that makes the terminal reads it.
-   */
+  /** Whether a terminal made by this call takes the keyboard: false for a panel that is not in focus. Only the call that makes it reads this. */
   focus?: boolean
 }
 
@@ -109,7 +105,7 @@ export function mountTerminal(
       fit: true,
       programClipboard: true,
       ...(opts.windowsBuild !== null ? { windowsBuild: opts.windowsBuild } : {}),
-      ...(opts.focus === false ? { focus: false } : {})
+      focus: opts.focus ?? true
     },
     {
       onInput: (data) => {
@@ -198,23 +194,7 @@ export function estimateGrid(container: HTMLElement | null): { cols: number; row
   const cell = measureCell(prefs)
   if (cell === null) return fallback
 
-  // The same arithmetic the family view's room rule runs (`gridOf`), so a pane
-  // the rule calls wide enough for 80 columns is one a terminal fits 80 in.
   return gridOf({ width, height }, cell, prefs.scrollback)
-}
-
-/**
- * One cell of this device's terminal font as `estimateGrid` measures it, or
- * null when it cannot be measured. The family view's room rule reads it, so a
- * larger font in Settings needs more pixels for the same floors in columns.
- */
-export function terminalCell(prefs: { fontFamily: string; fontSize: number } = terminalPrefs()): CellSize | null {
-  return measureCell(prefs)
-}
-
-/** The lines of scrollback this device's terminals keep, which decide the ruler's strip (`gridOf`). */
-export function terminalScrollback(): number {
-  return terminalPrefs().scrollback
 }
 
 /** Enough characters that a sub-pixel advance averages out, as xterm uses. */

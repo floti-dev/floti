@@ -13,7 +13,7 @@ import type { BrowserAvailability } from '../shared/ipc'
  * whenever unprivileged user namespaces are refused (Ubuntu 24.04's AppArmor
  * restriction does that), so the desktop never degrades silently: with the switch
  * present, no web page is opened and no browser tool is served, and the
- * Browser tab says how to give the sandbox back. Everything else keeps
+ * browser says how to give the sandbox back. Everything else keeps
  * working.
  *
  * Decided once, at start: the switch cannot change while the desktop runs.

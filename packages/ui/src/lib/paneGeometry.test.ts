@@ -2,15 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { PaneNode } from '@floti/core/types'
 import {
   dragShares,
-  dropZoneAt,
   gridGeometry,
   minExtent,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
   sashesOf,
   splitAt,
-  withShares,
-  type PaneDropZone
+  withShares
 } from './paneGeometry'
 
 // 1 | 2
@@ -98,31 +96,5 @@ describe('withShares and splitAt', () => {
     expect(splitAt(changed, [1])?.sizes).toEqual([0.6, 0.4])
     expect(splitAt(changed, [])?.sizes).toEqual([0.5, 0.5])
     expect(withShares({ group: 1 }, [], [1])).toEqual({ group: 1 })
-  })
-})
-
-describe('dropZoneAt', () => {
-  const all = (): boolean => true
-  const zone = (x: number, y: number, allows: (zone: PaneDropZone) => boolean = all): PaneDropZone | null =>
-    dropZoneAt(x, y, 900, 600, allows)
-
-  it('is a side within a third of it, and the middle otherwise', () => {
-    expect(zone(450, 300)).toBe('center')
-    expect(zone(100, 300)).toBe('left')
-    expect(zone(800, 300)).toBe('right')
-    expect(zone(450, 50)).toBe('top')
-    expect(zone(450, 550)).toBe('bottom')
-  })
-
-  it('takes the nearer side at a corner, measured as a share of each', () => {
-    expect(zone(60, 150)).toBe('left')
-    expect(zone(250, 30)).toBe('top')
-  })
-
-  it('passes over a side it may not use, for the next nearest and then the middle', () => {
-    expect(zone(60, 150, (candidate) => candidate !== 'left')).toBe('top')
-    expect(zone(100, 300, (candidate) => candidate !== 'left')).toBe('center')
-    expect(zone(450, 300, (candidate) => candidate !== 'center')).toBeNull()
-    expect(dropZoneAt(1, 1, 0, 600, all)).toBeNull()
   })
 })

@@ -10,7 +10,7 @@ import type { ParkedDraft } from './useDocument'
  * rather than losing them to a click on a cross.
  *
  * Not React state, deliberately. A draft changes on every keystroke and
- * nothing outside the tab draws it; the tab strip's unsaved dot is told
+ * nothing outside the tab draws it; the panel's unsaved dot is told
  * separately, once per change of dirty, not once per letter.
  */
 const parked = new Map<string, ParkedDraft>()

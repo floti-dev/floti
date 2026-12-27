@@ -12,7 +12,7 @@ import type { PageBridge } from './launcher'
  * frame.
  *
  * - Only the desktop's own pages may open one, checked by web-contents id: never a
- *   plugin frame, an artifact frame or a page in the Browser tab.
+ *   plugin frame, an artifact frame or a page in the browser.
  * - A page's connection is answered only after main's own link has connected,
  *   so the host key it pinned and the settings main writes come first.
  * - For a remote host whose key is already pinned, main has a bridge started

@@ -145,7 +145,7 @@ export function DocumentTab({
 const noop = (): void => undefined
 
 /**
- * The crumb's switch between the three. HTML has no Edit: an artifact is
+ * The bar's switch between the three. HTML has no Edit: an artifact is
  * generated, and the editor that fits it is the one that generated it. A
  * read-only note has none either, and the switch's hint says why; asked to
  * show one in Edit, it shows Preview.

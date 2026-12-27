@@ -51,7 +51,7 @@ import {
  *
  * **So the view is main-owned state, like a pty.** React paints a placeholder
  * rectangle and sends its bounds; everything about lifetime is here. That is
- * not tidiness: the workspace strip unmounts a pane on every tab switch, and a
+ * not tidiness: the window unmounts a panel each time another session is shown, and a
  * view destroyed on unmount is a page whose scroll position, form state and
  * session cookie are gone every time somebody looks at something else.
  *
@@ -122,7 +122,7 @@ export const BROWSER_PARTITION = 'persist:floti-browser'
  * `key` is the session's bearer token and is never shown anywhere: it is what
  * makes "only a tab this session opened" a comparison rather than a promise,
  * and it cannot be guessed or spoofed from inside a page. `name` is the tab's
- * label - the thing a person reads in the strip and the whole of the
+ * label - the thing a person reads in the panel's header and the whole of the
  * attribution affordance.
  */
 export interface BrowserOpener {
@@ -142,7 +142,7 @@ export interface BrowserShareTo {
  * The rectangle a view gets when **nothing is looking at it**.
  *
  * A tab the window has mounted reports its own rectangle every frame. A tab an
- * agent opened has no pane at all - the workspace strip only mounts the pane
+ * agent opened has no pane at all - the window only mounts the panel
  * for the tab in front - so without this it would sit at the 0x0 every view is
  * constructed with, and every claim M17 makes about a tab nobody is looking at
  * would be a claim about a view with no pixels: a screenshot of nothing, a
@@ -310,7 +310,7 @@ interface View {
    * `sendInputEvent` raises `before-input-event` and `before-mouse-event`
    * synchronously (both measured on Electron 43.3.0), so a key an agent
    * presses or a click it makes arrives while this is above zero. A key is
-   * then the page's, never a Browser tab command: an agent pressing Ctrl+T
+   * then the page's, never a browser command: an agent pressing Ctrl+T
    * must not open the user a page, nor Ctrl+W close one. A click is no press
    * of the user's: it leaves the address suggestions open.
    */
@@ -475,12 +475,12 @@ export interface BrowserHostOptions {
   onChanged: (state: BrowserState) => void
   /**
    * A page the window did not ask for: a page's `window.open`, or an agent's.
-   * Also a page the window already has, brought to the front of the strip: the
+   * Also a page the window already has, brought to the front: the
    * one a popup window opened from, when that popup closes.
    */
   onOpened: (opened: BrowserOpened) => void
   onClosed: (id: number) => void
-  /** A Browser tab key pressed with the caret in a page - see `before-input-event` in `create`. */
+  /** A browser key pressed with the caret in a page - see `before-input-event` in `create`. */
   onCommand: (command: BrowserCommandEvent) => void
   /**
    * The OS whose browser keys a page's key presses are read against
@@ -571,7 +571,7 @@ export function browserWillNavigate(webContentsId: number, url: string): boolean
  * What a browser view gets is one of two answers, chosen by what the page
  * actually asked for:
  *
- *   - a **page in the Browser tab**, for `target="_blank"`, a plain
+ *   - a **page in the browser**, for `target="_blank"`, a plain
  *     `window.open` and a middle click. The page adopts the web contents
  *     Chromium made for it, so `window.open` returns a live handle and the new
  *     page keeps `window.opener` - see `adoptPage`;
@@ -620,7 +620,7 @@ interface InternalHost {
   ): WindowOpenHandlerResponse
   /** A download this partition refused, so every open pane can say so. */
   noteDownload(url: string): void
-  /** Whether these are a page in the Browser tab: a view's contents, not a popup's. */
+  /** Whether these are a page's view: a view's contents, not a popup's. */
   isPage(webContentsId: number): boolean
 }
 
@@ -658,7 +658,7 @@ export function browserSession(): Session {
    *
    * Writing to the clipboard, for the Copy buttons every docs site and
    * dashboard has, and the whole screen, for a video or a slide deck. Both go
-   * only to a page in the Browser tab that has the keyboard: Chromium already
+   * only to a page in the browser that has the keyboard: Chromium already
    * wants a click for either, and the focus test is what keeps them from a
    * page an agent is clicking in the background, and from popups, which are
    * sign-in windows and need neither. Measured on Electron 43.3.0: a Copy
@@ -728,16 +728,16 @@ export function flushBrowserCookies(): Promise<void> {
   return flushCookies(configured.cookies, keeper.settled())
 }
 
-/** What a page in the Browser tab may be granted. See `browserSession`. */
+/** What a page in the browser may be granted. See `browserSession`. */
 const BROWSER_PERMISSIONS: ReadonlySet<string> = new Set(['clipboard-sanitized-write', 'fullscreen'])
 
-/** Whether these web contents are a page in some host's Browser tab. */
+/** Whether these web contents are a page in some host's browser. */
 function isPage(webContentsId: number): boolean {
   for (const host of hosts) if (host.isPage(webContentsId)) return true
   return false
 }
 
-/** One of the two permissions, asked for by a page in the Browser tab that has the keyboard. */
+/** One of the two permissions, asked for by a page in the browser that has the keyboard. */
 function pageMay(contents: WebContents, permission: string): boolean {
   return (
     BROWSER_PERMISSIONS.has(permission) &&
@@ -892,7 +892,7 @@ function contentsOf(entry: View): WebContents | null {
 
 /** What opening a page answers while the pane is off. */
 export const BROWSER_OFF_PROBLEM =
-  "Floti is running without Chromium's sandbox, so it opens no web page. The Browser tab says how to turn the sandbox on."
+  "Floti is running without Chromium's sandbox, so it opens no web page. The browser says how to turn the sandbox on."
 
 export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   const views = new Map<number, View>()
@@ -968,7 +968,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       find: entry.find,
       project: entry.project,
       // The name, never the key. This crosses to the renderer and is painted
-      // in the tab strip; the token it is derived from stays in this process.
+      // in the panel's header; the token it is derived from stays in this process.
       openedBy: entry.openedBy?.name ?? null,
       openerSession: entry.openedBy?.session ?? null,
       openerRunning: entry.openedBy !== null && !entry.openerEnded,
@@ -1505,14 +1505,14 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     wc.on('devtools-closed', () => announce(entry))
 
     /*
-     * The Browser tab's keys, pressed with the caret in the page.
+     * The browser's keys, pressed with the caret in the page.
      *
      * Keys typed into a page go to that page's process, so the window never
      * sees them, and Ctrl+W in a page that did nothing was the clearest way the
      * pane felt like something other than a browser. Main reads them here,
      * before the page does, from the table both sides share
      * (`shared/browserKeys.ts`), swallows the ones that are the browser's, and
-     * hands the command to the window, which owns the strip, the find field and
+     * hands the command to the window, which owns the panels, the find field and
      * the address bar - giving the window the keyboard first when the answer is
      * drawn there. An agent's keys (`agentInput`) and every other key are the
      * page's; a held key repeats only where repeating means something.
@@ -1715,7 +1715,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
    * Where the keyboard goes when a popup that had it closes: back to what
    * opened it, as a browser does. A popup opened by a popup that is still open
    * hands it to that window. Otherwise the tab that opened the chain comes to
-   * the front of the strip and takes the keyboard, so the page that was
+   * the front and takes the keyboard, so the page that was
    * waiting for the sign-in is the one in front when it finishes. Nothing,
    * when that tab is gone: a popup also closes because the tab that opened it
    * did.
@@ -1815,7 +1815,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   /**
    * A page's `target="_blank"`, plain `window.open` or middle click, as a page
-   * in the Browser tab.
+   * in the browser.
    *
    * Electron hands over the web contents Chromium already made for the new
    * page (`createWindow`), and the view **adopts** them rather than loading
@@ -2524,7 +2524,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       if (live === null) return
       const wc = live.wc
       const mods = [...modifiers]
-      // The page's key, even when it is one of the Browser tab's: an agent
+      // The page's key, even when it is one of the browser's: an agent
       // pressing Ctrl+W is driving the page, not closing the user's tab.
       asAgent(live.entry, () => {
         wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: mods })

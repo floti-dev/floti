@@ -57,7 +57,7 @@ export {
   type EditorStatus
 } from './components/CodeEditor'
 export { FilesEmpty, FilesRootPicker, FilesStatusNote, FilesTree, type FilesTreeProps } from './components/FilesTree'
-export { FileActions, FileCrumb, FileView, type FileViewProps } from './components/FileView'
+export { FileCrumb, FileView, type FileViewProps } from './components/FileView'
 export {
   QuickOpenDialog,
   type QuickOpenAt,
@@ -190,44 +190,16 @@ export {
   type ProjectRowProps,
   type SessionRowProps
 } from './components/ProjectRow'
-export {
-  PaneActions,
-  PaneCrumb,
-  PaneGroup,
-  paneName,
-  type CrumbChip,
-  type CrumbParent,
-  type CrumbTag,
-  type CrumbTone,
-  type PaneCrumbProps,
-  type PaneGroupProps
-} from './components/PaneGroup'
 export { ChildMarkIcon, type ChildMarkView } from './components/ChildMark'
+export { ReportNote, type ReportNoteProps } from './components/ReportNote'
 export { AwayList, type AwayListProps, type AwayRowView, type AwayTone } from './components/AwayList'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
-export type { ServerLinksProps } from './components/ServerLinks'
-export { ChildPeek, type ChildPeekProps, type PeekScreenRoom, type PeekTone } from './components/ChildPeek'
-export {
-  ChildHeader,
-  FAMILY_HEADER_PX,
-  FamilyCard,
-  FamilyFrame,
-  FamilyKids,
-  ReportNote,
-  type ChildHeaderProps,
-  type ChildHeaderShape,
-  type FamilyFrameProps,
-  type FamilyKidsProps,
-  type ReportNoteProps
-} from './components/FamilyView'
-export { PaneDrop, type PaneDropProps } from './components/PaneDrop'
 export { PaneGrid, type PaneGridProps } from './components/PaneGrid'
 export {
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
-  PANES_MOVED_EVENT,
-  type PaneDropZone
+  PANES_MOVED_EVENT
 } from './lib/paneGeometry'
 export { Rail, RAIL_ICON, type RailItem, type RailProps } from './components/Rail'
 export {
@@ -340,4 +312,4 @@ export { AgentPage, type AgentPageProps, type AgentExternalChange } from './comp
 export { UndoToast, type UndoToastProps } from './components/UndoToast'
 export * from './components/panels'
 export { PROJECT_KIND_ICON } from './lib/projectIcons'
-export { FOCUS_RING_ROOM } from './components/PaneGroup'
+export { FOCUS_RING_ROOM } from './lib/focusRing'

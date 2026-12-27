@@ -1,5 +1,5 @@
 import { AgentCardIcon, LayersIcon, RAIL_ICON, TerminalIcon, type RailItem } from '@floti/ui'
-import type { SidebarView } from './sidebarFor'
+import type { SidebarView } from './sidebarView'
 
 /**
  * The rail's first views, in their order: Sessions, Profiles, then Agents.

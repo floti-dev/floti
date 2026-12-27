@@ -377,8 +377,7 @@ export interface CloseSessionRequest {
   force?: boolean
   /**
    * Ends the session and keeps its record in the window, so the surface that
-   * ended it still shows it: a child's card in its parent's tab, whose Stop
-   * leaves a header reading "Stopped" (`session:exit` brings the ended row).
+   * ended it still shows it: a panel, which then says how it ended (`session:exit` brings the ended row).
    * Without it a close also lets the window forget the session. Read by the
    * window's connection to a host only.
    */
@@ -658,7 +657,7 @@ export interface BrowserFavicon {
  * reason about any of them; it calls `setVisible`.
  */
 /**
- * A Browser tab key pressed with the caret in a page (`shared/browserKeys.ts`).
+ * A browser key pressed with the caret in a page (`shared/browserKeys.ts`).
  * Main swallowed it before the page saw it; the window does what it says.
  */
 export interface BrowserCommandEvent {
@@ -670,7 +669,7 @@ export interface BrowserCommandEvent {
  * A mouse's back or forward button, pressed anywhere in the window on Windows
  * or Linux, where the window gets it as an `app-command`. Main knows only where
  * the pointer was, in the window's content coordinates; whether that is over
- * the Browser tab, and which page is in front, is the window's to say.
+ * the browser, and which page is in front, is the window's to say.
  */
 export interface BrowserPointerCommandEvent {
   command: BrowserCommand
@@ -802,7 +801,7 @@ export type BrowserLayerReport =
   | { turn: number; closed: 'escape' | 'pick' }
 
 /**
- * A page the window did not ask for, and where it goes in the Browser tab's
+ * A page the window did not ask for, and where it goes in the browser's
  * strip.
  *
  * Placement travels with the page because main is the only side that knows
@@ -2157,7 +2156,7 @@ export type PluginUiRequest =
   /** The request went away before it was answered: its page closed, or the plugin was turned off. */
   | { kind: 'sessionWithdrawn'; requestId: string }
   /**
-   * An address to open in the Browser tab, from a click in the plugin's page.
+   * An address to open in the browser, from a click in the plugin's page.
    * Main has checked it is an `https` address; `browser:open` holds it to the
    * reach rule like any other.
    */
@@ -2306,11 +2305,11 @@ export interface IpcEvents {
    * Main's question before the desktop quits with sessions running, asked in the window; answered on `windowSessions:quitConfirmed`.
    */
   'windowSessions:quitConfirm': SessionConfirmRequest
-  /** A click on a session's notification: bring its tab forward. */
+  /** A click on a session's notification: show it. */
   'windowSessions:activate': { id: number }
   /**
-   * A click on the notification for a child that needs a person: the window shows the child where it is on screen
-   * here, or in its peek, as a press on its row in the Sessions tree does.
+   * A click on the notification for a child that needs a person: the window shows the child as a panel,
+   * as a press on its row in the Sessions tree does.
    */
   'windowSessions:showChild': { host: string; id: number }
   /** Where the copy of the desktop's own database into the local host stands, after each change. */
@@ -2470,7 +2469,7 @@ export interface IpcEvents {
   /** A page's icon changed: it reported a new one, or went to another site. */
   'browser:favicon': BrowserFavicon
 
-  /** A Browser tab key pressed inside a page. Keyboard focus is already back in the window when it needs to be. */
+  /** A browser key pressed inside a page. Keyboard focus is already back in the window when it needs to be. */
   'browser:command': BrowserCommandEvent
 
   /** Somebody pressed in a page, which the window does not see: its panel takes the focus. */

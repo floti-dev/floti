@@ -172,7 +172,7 @@ export interface SessionsPaneHost {
   onEndSession?: ((key: string) => void) | undefined;
   /**
    * Forwards `port` of one of its sessions to this PC's loopback and opens it
-   * in the Browser tab.
+   * in the browser.
    */
   onOpenPort?: ((key: string, port: number) => void) | undefined;
 }

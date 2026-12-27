@@ -143,10 +143,6 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
       agentStartsPerParent: 16
     },
     onAgentLimitsChange: vi.fn(),
-    showChildrenInParentTab: true,
-    showCommandsInParentTab: false,
-    onShowChildrenInParentTabChange: vi.fn(),
-    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',
@@ -254,7 +250,6 @@ describe('SettingsPane', () => {
       ],
       Sessions: [
         ['switch', 'Resume sessions after a crash without asking'],
-        ['switch', 'Show agents in the tab of the session that started them'],
         ['combobox', 'When you quit Floti'],
         ['button', 'Stop host']
       ],

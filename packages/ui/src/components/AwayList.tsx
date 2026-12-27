@@ -33,7 +33,7 @@ const MARK: Record<AwayTone, SessionState> = { needs: 'waiting', danger: 'error'
 
 /**
  * While you were away on a host: the notices standing there when this window
- * connected, each saying what it is about, with Peek and Open for a child that
+ * connected, each saying what it is about, with Show for a child that
  * needs you and Dismiss for a refused start or an error. The close button
  * closes the list in this window only; the notices stand on the host.
  */

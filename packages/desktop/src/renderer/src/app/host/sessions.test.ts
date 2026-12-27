@@ -372,124 +372,17 @@ describe('sessions over the window’s own connection', () => {
     })
   })
 
-  describe('a peek at a child', () => {
-    it('S4: watches the child on a stream of its own that opens watch-only, and draws its screen and live output', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      await ask(adapters, 'session:list')
-      const heard: string[] = []
-      const ended: Array<string | null> = []
-      adapters.peek(8, { data: (text) => heard.push(text), closed: (reason) => ended.push(reason) })
-      await settle()
-      const [stream] = connection.streamsFor('session:data', 8)
-      expect(stream?.params).toEqual({ id: 8, watch: true })
-      stream?.send('\x1b[H\x1b[2Jscreen as it is')
-      stream?.send(new Uint8Array([0xe2, 0x9c]))
-      stream?.send(new Uint8Array([0x93]))
-      expect(heard).toEqual(['\x1b[H\x1b[2Jscreen as it is', '✓'])
-      expect(ended).toEqual([])
+  it('reads what an ended command last printed, and none from a host that cannot say', async () => {
+    const { adapters, connection } = world()
+    connection.answer('session:lastLines', () => ({ lines: ['1 failed', 'exit 1'] }))
+    expect(await adapters.lastLines(8)).toEqual(['1 failed', 'exit 1'])
+    expect(connection.payloads('session:lastLines')).toEqual([{ hostSessionId: 8 }])
+
+    const { adapters: older, connection: old } = world()
+    old.answer('session:lastLines', () => {
+      throw new Error('Floti protocol 4.23 has no channel `session:lastLines`.')
     })
-
-    it('S4: sends the child no keys and no size, and carries no terminal of the window’s for it', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      await ask(adapters, 'session:list')
-      const stop = adapters.peek(8, { data: () => undefined, closed: () => undefined })
-      await settle()
-      expect(connection.streamsFor('session:data', 8)).toHaveLength(1)
-      expect(connection.streamsFor('session:data', 8)[0]?.written).toEqual([])
-      expect(connection.payloads('session:resize')).toEqual([])
-      stop()
-      expect(connection.streamsFor('session:data', 8)[0]?.written).toEqual([])
-      expect(connection.payloads('session:resize')).toEqual([])
-    })
-
-    it('closes its stream from here without telling the peek, and tells it once when the host ends the stream', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      await ask(adapters, 'session:list')
-      const ended: Array<string | null> = []
-      const stop = adapters.peek(8, { data: () => undefined, closed: (reason) => ended.push(reason) })
-      await settle()
-      stop()
-      expect(connection.streamsFor('session:data', 8)[0]?.closed).toBe(true)
-      expect(ended).toEqual([])
-
-      adapters.peek(8, { data: () => undefined, closed: (reason) => ended.push(reason) })
-      await settle()
-      connection.streamsFor('session:data', 8)[1]?.end(null)
-      connection.streamsFor('session:data', 8)[1]?.end(null)
-      expect(ended).toEqual([null])
-    })
-
-    it('S1: asks the child’s grid first and tells it before any data, and opens the stream telling no grid when the host cannot say', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      connection.answer('session:size', () => ({ cols: 100, rows: 30 }))
-      await ask(adapters, 'session:list')
-      const heard: string[] = []
-      adapters.peek(8, {
-        size: (grid) => heard.push(`${grid?.cols}x${grid?.rows}`),
-        data: (text) => heard.push(text),
-        closed: () => undefined
-      })
-      await settle()
-      expect(connection.payloads('session:size')).toEqual([{ id: 8 }])
-      connection.streamsFor('session:data', 8)[0]?.send('screen')
-      expect(heard).toEqual(['100x30', 'screen'])
-
-      // A host with no such channel: the stream opens, and the grid told is none.
-      const { adapters: older, connection: old } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      old.answer('session:size', () => {
-        throw new Error('The host has no such channel.')
-      })
-      await ask(older, 'session:list')
-      const sizes: string[] = []
-      older.peek(8, { size: (grid) => sizes.push(String(grid?.cols ?? null)), data: () => undefined, closed: () => undefined })
-      await settle()
-      expect(old.streamsFor('session:data', 8)).toHaveLength(1)
-      expect(sizes).toEqual(['null'])
-    })
-
-    it('draws the child’s screen afresh when another device gives it another size', async () => {
-      const { adapters, connection } = world({
-        connection: new FakeConnection(['terminal'], { major: 4, minor: 23 }),
-        listed: [row({ id: 8, name: 'worker', parentId: 7 })]
-      })
-      await ask(adapters, 'session:list')
-      const heard: string[] = []
-      adapters.peek(8, {
-        size: (grid) => heard.push(`${String(grid?.cols)}x${String(grid?.rows)}`),
-        data: (text) => heard.push(text),
-        closed: () => heard.push('closed')
-      })
-      const [first] = connection.streamsFor('session:data', 8)
-      first?.state({ cols: 100, rows: 30, fill: { kind: 'whole', bytes: 4 } })
-      first?.send('wide')
-      first?.state({ cols: 45, rows: 50 })
-      first?.send('late')
-      const [, second] = connection.streamsFor('session:data', 8)
-      second?.state({ cols: 45, rows: 50, fill: { kind: 'whole', bytes: 6 } })
-      second?.send('narrow')
-      expect(heard).toEqual(['100x30', 'wide', '45x50', 'narrow'])
-    })
-
-    it('reads what an ended command last printed, and none from a host that cannot say', async () => {
-      const { adapters, connection } = world()
-      connection.answer('session:lastLines', () => ({ lines: ['1 failed', 'exit 1'] }))
-      expect(await adapters.lastLines(8)).toEqual(['1 failed', 'exit 1'])
-      expect(connection.payloads('session:lastLines')).toEqual([{ hostSessionId: 8 }])
-
-      const { adapters: older, connection: old } = world()
-      old.answer('session:lastLines', () => {
-        throw new Error('Floti protocol 4.23 has no channel `session:lastLines`.')
-      })
-      expect(await older.lastLines(8)).toEqual([])
-    })
-
-    it('says so when there is no connection to watch on, and opens no stream', async () => {
-      const { adapters } = world({ connection: null })
-      const ended: Array<string | null> = []
-      adapters.peek(8, { data: () => undefined, closed: (reason) => ended.push(reason) })
-      await settle()
-      expect(ended).toEqual(['this PC’s host is not connected.'])
-    })
+    expect(await older.lastLines(8)).toEqual([])
   })
 
   it('tells the size a session’s screen was drawn for before the screen, and holds what comes sooner', async () => {

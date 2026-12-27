@@ -56,7 +56,7 @@ export interface HostBridge {
   /** Which of this host's sessions have a tab in this window, for its connection to carry. */
   readonly sessions: Pick<
     SessionsAdapters,
-    'show' | 'release' | 'adopt' | 'onGrid' | 'peek' | 'lastLines' | 'terminals' | 'onTerminals'
+    'show' | 'release' | 'adopt' | 'onGrid' | 'lastLines' | 'terminals' | 'onTerminals'
   >
   /** Follows one of this host's sessions for its chat. */
   readonly chats: Pick<ChatsAdapter, 'follow'>

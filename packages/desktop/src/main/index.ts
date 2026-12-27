@@ -222,7 +222,7 @@ protocol.registerSchemesAsPrivileged([
  * view, and that is still the whole of the app's own posture - the window, the
  * spike page and an artifact frame cannot open anything, ever. A browser view
  * gets its answer from `browserWindowOpen`, which turns `target="_blank"` and a
- * plain `window.open` into a page in the Browser tab and a sized `window.open`
+ * plain `window.open` into a page in the browser and a sized `window.open`
  * into a real popup window - both keeping `window.opener`, on the same
  * partition, under the same reach rule, in the same registry.
  *
@@ -550,7 +550,7 @@ function startApp(options: AppOptions = {}): void {
 
   /*
    * The window's own connection to the local host. No other page - a plugin
-   * frame, an artifact frame, a page in the Browser tab - may open one.
+   * frame, an artifact frame, a page in the browser - may open one.
    */
   const isWindow = (page: BrowserWindow | null, id: number): boolean =>
     page !== null && !page.isDestroyed() && page.webContents.id === id
@@ -822,7 +822,7 @@ function startApp(options: AppOptions = {}): void {
     // The mouse's back and forward buttons arrive as an `app-command` on Windows
     // and Linux (macOS has none; the window reads the buttons itself). Main only
     // says where the pointer was: which page is in front, and whether the pointer
-    // is over the Browser tab, is the window's.
+    // is over the browser, is the window's.
     shellWindow.on('app-command', (_event, appCommand) => {
       const command = appCommandBrowserCommand(appCommand)
       if (command === null) return

@@ -165,7 +165,7 @@ export interface BrowserPaneProps {
  * A page with nothing in it: a new tab that has not been sent anywhere, is
  * loading nothing, and has no refusal or problem to show. Its view is clear
  * (main grounds it white only on its first navigation), so the window hides
- * it and the pane says the Browser tab's empty state where the page would be.
+ * it and the pane says the browser's empty state where the page would be.
  */
 export function browserPageBlank(
   state: Pick<BrowserPaneState, 'url' | 'pendingUrl' | 'refusedUrl' | 'loading' | 'problem'>

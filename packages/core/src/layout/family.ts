@@ -3,14 +3,13 @@ import { isCrash } from './crash'
 import { isReportedState, type ReportedState } from './reported'
 
 /**
- * Sessions that started other sessions, as the Sessions tree and the tabs draw
- * them. Pure and browser-safe, like `panes.ts`, so every rule about where a
- * child is drawn and what pressing it does is tested here and not found in a
- * window.
+ * Sessions that started other sessions, as the Sessions tree and the
+ * capsules draw them. Pure and browser-safe, like `panes.ts`, so every rule
+ * about where a child is drawn is tested here and not found in a window.
  *
  * A child is a full session the host started for a parent. It is drawn under
- * its parent whatever folder it runs in, it is shown inside its parent's tab,
- * and it never gets a tab or a pane of its own by being started.
+ * its parent whatever folder it runs in, it is a capsule of its
+ * parent's session, and it never opens a panel by being started.
  */
 
 /** What the family rules read of a session: its row id, whether it runs, and the parent it names. */
@@ -19,7 +18,7 @@ export interface FamilyMember {
   status: string
   /** The session that started this one, by row id, or absent / null for one a person started. */
   parentId?: number | null
-  /** What the parent is called on screen. It outlasts the parent's row being open anywhere. */
+  /** What the parent is called on screen. It outlasts the parent's row. */
   parentName?: string | null
   /** The command line a command child runs; absent for every session that is not one. */
   command?: string | null
@@ -29,18 +28,6 @@ export interface FamilyMember {
   stopped?: boolean | undefined
   /** Whether the host keeps this stopped child for its parent to resume by name (`kept`). No view reads it. Absent reads false. */
   kept?: boolean
-}
-
-/**
- * Whether `session` is drawn in its parent's family view. A child that has
- * exited, by itself or stopped, leaves it at once, kept or not: it is still in
- * History, its parent still hears how it ended and can resume it by name, and
- * it comes back as a running child when it does. A running child, a lost one
- * and every session a person started are drawn. The Sessions tree has its own
- * rule (`inSessionTree`).
- */
-export function inFamilyTree(session: FamilyMember): boolean {
-  return !isChild(session) || session.status !== 'exited'
 }
 
 /**
@@ -103,9 +90,23 @@ export function commandState(
   return isCrash(session) ? 'failed' : 'ended'
 }
 
-/** Whether a session is a command that ran and failed by itself: it exited with a code other than 0, and nobody stopped it. */
-export function isFailedCommand(session: FamilyMember): boolean {
-  return isCommandChild(session) && session.status === 'exited' && commandState(session) === 'failed'
+/**
+ * The commands that failed and are the last their session started: each keeps
+ * its capsule after its end. A later command of the same session takes the
+ * place, so failed ones never pile up.
+ */
+export function lastFailedCommands(sessions: readonly FamilyMember[]): Set<number> {
+  const latest = new Map<number, FamilyMember>()
+  for (const session of sessions) {
+    if (!isChild(session) || !isCommandChild(session)) continue
+    const before = latest.get(session.parentId as number)
+    if (before === undefined || before.id < session.id) latest.set(session.parentId as number, session)
+  }
+  return new Set(
+    [...latest.values()]
+      .filter((command) => command.status === 'exited' && commandState(command) === 'failed')
+      .map(({ id }) => id)
+  )
 }
 
 /**
@@ -255,75 +256,7 @@ export function foldedState<T extends FamilyMember, S extends UrgentState>(
   return mostPressingState(states)
 }
 
-/**
- * What pressing a child's row does:
- *
- * - `own-tab`: the child has a tab in this window, and it comes forward.
- * - `parent-tab`: it has none, so the tab of the nearest running parent that
- *   has one comes forward - the family view in it is where the child is on
- *   screen here.
- * - `open`: neither has a tab here and the session is not a running child of a
- *   running parent, so it is opened as any running session not open here is.
- *   This is the one way a session gets a tab from a press, and it is the user's
- *   press.
- * - `peek`: a running child with nowhere on screen here - its parent's tab is
- *   not open here, its pane has no room for the family view, or this device
- *   does not show children in their parent's tab. Nothing opens or moves; the
- *   window shows the child in a peek, a read-only look at its screen.
- *
- * `id` is the session whose tab comes forward, the one to open, or the one to
- * peek at.
- */
-export interface FamilyPress {
-  to: 'own-tab' | 'parent-tab' | 'open' | 'peek'
-  id: number
-}
-
-/**
- * Where a press on session `id`'s row goes, given the sessions listed and the
- * ids this window has a tab for (`sessionTabIds`).
- */
-export function resolveFamilyPress<T extends FamilyMember>(
-  sessions: readonly T[],
-  id: number,
-  tabbed: ReadonlySet<number>
-): FamilyPress {
-  if (tabbed.has(id)) return { to: 'own-tab', id }
-  const holder = tabHolder(new Map(sessions.map((session) => [session.id, session])), id, tabbed)
-  return holder === null ? { to: 'open', id } : { to: 'parent-tab', id: holder }
-}
-
-/**
- * Whether session `id` is a child of a session that is running and listed: the
- * Sessions tree nests it under that parent, and it is a child of a family
- * whether or not any tab here holds it.
- */
-export function hasRunningParent<T extends FamilyMember>(byId: ReadonlyMap<number, T>, id: number): boolean {
-  const session = byId.get(id)
-  if (session === undefined || !isChild(session)) return false
-  const parent = byId.get(session.parentId as number)
-  return parent !== undefined && parent.id !== id && parent.status === 'running'
-}
-
-/**
- * The nearest ancestor of session `id` that is running and has a tab, by row
- * id, or null. A parent that ended is not holding its children any more, so
- * only running parents are climbed through; a loop in the links is not climbed
- * twice.
- */
-export function tabHolder<T extends FamilyMember>(
-  byId: ReadonlyMap<number, T>,
-  id: number,
-  tabbed: ReadonlySet<number>
-): number | null {
-  const seen = new Set<number>([id])
-  let current = byId.get(id)
-  while (current !== undefined && isChild(current)) {
-    const parent = byId.get(current.parentId as number)
-    if (parent === undefined || parent.status !== 'running' || seen.has(parent.id)) break
-    if (tabbed.has(parent.id)) return parent.id
-    seen.add(parent.id)
-    current = parent
-  }
-  return null
+/** Whether a child has ended: it is anything but running. */
+export function hasEnded(child: Pick<FamilyMember, 'status'>): boolean {
+  return child.status !== 'running'
 }

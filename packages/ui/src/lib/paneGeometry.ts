@@ -1,4 +1,4 @@
-import { isSplit, type PaneAxis, type PaneEdge, type PaneNode } from '@floti/core/types'
+import { isSplit, type PaneAxis, type PaneNode } from '@floti/core/types'
 
 /**
  * Pixels for the pane tree: where each pane and each divider goes, how far a
@@ -156,36 +156,4 @@ export function splitAt(node: PaneNode, path: readonly number[]): Extract<PaneNo
   let current: PaneNode | undefined = node
   for (const at of path) current = current !== undefined && isSplit(current) ? current.children[at] : undefined
   return current !== undefined && isSplit(current) ? current : null
-}
-
-/** Where a dragged tab would land on a pane: one of its sides, or its middle. */
-export type PaneDropZone = 'center' | PaneEdge
-
-/**
- * The zone under the pointer at (`x`, `y`) in a pane `width` by `height`.
- *
- * Within a third of a side is that side - the nearest, when two are near, as
- * at a corner - and the middle is the rest: VS Code's thirds, which is the
- * gesture this copies. A zone `allows` refuses is passed over, a side for the
- * next nearest and then the middle, and the middle for nothing at all.
- */
-export function dropZoneAt(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  allows: (zone: PaneDropZone) => boolean
-): PaneDropZone | null {
-  if (width <= 0 || height <= 0) return null
-  const fx = x / width
-  const fy = y / height
-  const sides: [PaneEdge, number][] = [
-    ['left', fx],
-    ['right', 1 - fx],
-    ['top', fy],
-    ['bottom', 1 - fy]
-  ]
-  const near = sides.filter(([edge, distance]) => distance < 1 / 3 && allows(edge)).sort((a, b) => a[1] - b[1])
-  if (near.length > 0) return near[0]![0]
-  return allows('center') ? 'center' : null
 }

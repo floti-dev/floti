@@ -38,8 +38,7 @@ export interface SessionEndedBarProps {
   /**
    * Set when the host ended the session (Stop, its parent, its parent ending),
    * so the number the system gave its termination is not an exit code: the bar
-   * says "Stopped" in the ended tone, as the tab's crumb and the family view's
-   * ended header do, and never in danger.
+   * says "Stopped" in the ended tone, as its panel's header does, and never in danger.
    */
   stopped?: boolean
   /**

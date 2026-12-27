@@ -490,24 +490,6 @@ function build(): readonly SettingEntry[] {
       ...NARROW_AGENTS
     }),
     plain({
-      key: 'showChildrenInParentTab',
-      label: 'Show agents in the tab of the session that started them',
-      description:
-        "On this device. A parent's tab shows its running children beside its terminal while its pane has room, and never takes the focus from it. Off, the parent shows alone, with its children as chips in its crumb and rows in the tree.",
-      hint: null,
-      section: 'sessions',
-      values: { kind: 'boolean' }
-    }),
-    plain({
-      key: 'showCommandsInParentTab',
-      label: 'Show commands beside their session',
-      description:
-        "On this device. A command a session runs has a card in its tab, as an agent has. Off, it is a chip in the crumb and a row in the tree until it is opened. Does nothing while agents are not shown in their parent's tab.",
-      hint: null,
-      section: 'sessions',
-      values: { kind: 'boolean' }
-    }),
-    plain({
       key: 'agentChildrenPerParent',
       label: 'Concurrent agents per session',
       description: 'How many agents one session can run at once. A start past the limit is refused.',

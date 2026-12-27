@@ -186,16 +186,6 @@ export const openTerminals: OpenTerminals = createOpenTerminals((listener) =>
 )
 
 /**
- * Watches one of a host's sessions on a stream of its own that is watch-only
- * (`peek` in `host/sessions.ts`); returns the way to close it.
- */
-export const hostSessionPeek = (
-  host: string,
-  id: number,
-  handlers: Parameters<HostBridge['sessions']['peek']>[1]
-): (() => void) => hostBridges.hostBridge(host).sessions.peek(id, handlers)
-
-/**
  * Follows one of a host's sessions, on every connection to that host while it
  * lasts (`follow` in `host/chats.ts`); its answer ends it.
  */

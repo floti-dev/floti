@@ -50,7 +50,7 @@ function noticeText(notice: HostNoticeState, hostName: string): string {
 
 /**
  * The one place the window says this PC's host cannot be used, or is being
- * updated, or stopped: a strip above the tabs like the version guard, with
+ * updated, or stopped: a strip above the panels like the version guard, with
  * the action that fixes it as its button. Everything that waits on the host
  * says only that it waits. It goes by itself once the host answers, so it has
  * no close.

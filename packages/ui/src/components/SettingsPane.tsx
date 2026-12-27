@@ -308,11 +308,6 @@ export interface SettingsPaneProps {
   agentsOverview?: AgentsOverview | undefined
   agentLimits: AgentLimitSettings
   onAgentLimitsChange: (patch: Partial<AgentLimitSettings>) => void
-  /** Whether a parent's tab shows its running children beside its terminal. Kept on this device. */
-  showChildrenInParentTab: boolean
-  onShowChildrenInParentTabChange: (next: boolean) => void
-  showCommandsInParentTab: boolean
-  onShowCommandsInParentTabChange: (next: boolean) => void
   /** The agent CLI the launchers start on until another is picked (`defaultBackend`), kept on this device. */
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
@@ -498,10 +493,6 @@ export function SettingsPane({
   agentsOverview,
   agentLimits,
   onAgentLimitsChange,
-  showChildrenInParentTab,
-  onShowChildrenInParentTabChange,
-  showCommandsInParentTab,
-  onShowCommandsInParentTabChange,
   defaultBackend,
   onDefaultBackendChange,
   notifyDefault,
@@ -664,10 +655,6 @@ export function SettingsPane({
           onNotifyFromComputerChange={onNotifyFromComputerChange}
           restore={restoreWithoutAsking}
           onRestoreChange={onRestoreWithoutAskingChange}
-          inParentTab={showChildrenInParentTab}
-          onInParentTabChange={onShowChildrenInParentTabChange}
-          commandsInParentTab={showCommandsInParentTab}
-          onCommandsInParentTabChange={onShowCommandsInParentTabChange}
           quit={quitSessions}
           onQuitChange={onQuitSessionsChange}
           onStopHost={onStopHost}
@@ -1980,8 +1967,8 @@ export function defaultBackendChoices(
 }
 
 /**
- * What this desktop does with the sessions it starts: after a crash, in a
- * parent's tab, and when it quits; and this PC's host, which they run in.
+ * What this desktop does with the sessions it starts: after a crash
+ * and when it quits; and this PC's host, which they run in.
  * Its first three rows, the default agent CLI and the phone's notifications,
  * are the shown host's own.
  */
@@ -1995,10 +1982,6 @@ function SessionsGroup({
   onNotifyFromComputerChange,
   restore,
   onRestoreChange,
-  inParentTab,
-  onInParentTabChange,
-  commandsInParentTab,
-  onCommandsInParentTabChange,
   quit,
   onQuitChange,
   onStopHost,
@@ -2013,10 +1996,6 @@ function SessionsGroup({
   onNotifyFromComputerChange: (next: boolean) => void
   restore: boolean
   onRestoreChange: (next: boolean) => void
-  inParentTab: boolean
-  onInParentTabChange: (next: boolean) => void
-  commandsInParentTab: boolean
-  onCommandsInParentTabChange: (next: boolean) => void
   quit: QuitSessions
   onQuitChange: (next: QuitSessions) => void
   onStopHost: () => void
@@ -2067,25 +2046,6 @@ function SessionsGroup({
             on={restore}
             onChange={onRestoreChange}
             label={labelOf('restoreWithoutAsking')}
-          />
-        </span>
-      </Row>
-      <Row label={labelOf('showChildrenInParentTab')} hint={hintOf('showChildrenInParentTab')}>
-        <span data-settings-children-in-parent-tab={String(inParentTab)}>
-          <Switch
-            on={inParentTab}
-            onChange={onInParentTabChange}
-            label={labelOf('showChildrenInParentTab')}
-          />
-        </span>
-      </Row>
-      <Row label={labelOf('showCommandsInParentTab')} hint={hintOf('showCommandsInParentTab')}>
-        <span data-settings-commands-in-parent-tab={String(commandsInParentTab)}>
-          <Switch
-            on={commandsInParentTab}
-            onChange={onCommandsInParentTabChange}
-            disabled={!inParentTab}
-            label={labelOf('showCommandsInParentTab')}
           />
         </span>
       </Row>

@@ -51,7 +51,7 @@ export function installOverlayInspector(): void {
  *
  * Only on the desktop's own top-level window. It is the same object the app imports
  * and reaches nothing the page did not already have: a plugin page, an
- * artifact frame and a page in the Browser tab are other origins and never see
+ * artifact frame and a page in the browser are other origins and never see
  * this window's globals.
  */
 export function installRoutedBridge(routed: DesktopBridge): void {

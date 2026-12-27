@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import type { TerminalChannel, TerminalGrid } from '../../../shared/host/streams'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
 import type { ConnectedHosts } from './host/hostBridges'
@@ -196,6 +197,9 @@ export const connectedHosts: ConnectedHosts = {
   get: () => NO_CONNECTED_HOSTS,
   subscribe: () => () => undefined
 }
+
+/** What an ended command last printed: nothing, unless a test says otherwise. */
+export const hostSessionLastLines = vi.fn((_host: string, _id: number): Promise<readonly string[]> => Promise.resolve([]))
 
 /** Which sessions have a tab here, as the window tells each host: recorded, for a test to read. */
 export const hostSessionTabs = {

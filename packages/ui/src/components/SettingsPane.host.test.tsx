@@ -138,10 +138,6 @@ function base(): SettingsPaneProps {
       agentStartsPerParent: s.agentStartsPerParent
     },
     onAgentLimitsChange: vi.fn(),
-    showChildrenInParentTab: s.showChildrenInParentTab,
-    showCommandsInParentTab: s.showCommandsInParentTab,
-    onShowChildrenInParentTabChange: vi.fn(),
-    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',

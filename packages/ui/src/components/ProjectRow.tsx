@@ -340,7 +340,7 @@ const CARET_LEFT_PX = 17
  * The mark is the tab's (`StateMark`), and the session in front of the focused
  * pane has the chosen fill, so the tree and the pane agree about which session
  * you are looking at. The one in front of the *other* pane gets the plain
- * fill, the same split the two panes' tab strips make.
+ * fill, the same split the panels' headers make.
  *
  * A session Floti did not start is listed too, muted and saying so, because it
  * holds a working tree exactly as hard as one of Floti's does - the reason the

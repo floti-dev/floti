@@ -1,9 +1,9 @@
 import type { PaneRef, ReportedState, TerminalRef } from '@floti/core/types'
 import { isReportedState, LOCAL_HOST_KEY, paneId, reportedWord, runsIn } from '@floti/core/types'
-import type { CrumbTone, MenuEntry, Tab, TreeSession } from '@floti/ui'
+import type { MenuEntry, TreeSession } from '@floti/ui'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
-import { reportedStatus, statusHint } from './sessionView'
+import { statusHint } from './sessionView'
 
 /**
  * What the window makes of the plain terminals open on each host: what a tab
@@ -28,24 +28,6 @@ export function terminalState(terminal: PlainTerminal | undefined): ReportedStat
 function terminalWord(terminal: PlainTerminal | undefined): string | null {
   const state = terminalState(terminal)
   return state === null ? null : reportedWord(state, terminal?.report?.progress)
-}
-
-/** What a terminal's tab adds while its program reports: the terminal glyph in the state's tone, as a command's has. */
-export function terminalTab(terminal: PlainTerminal | undefined): Pick<Tab, 'indicator' | 'command' | 'stateWord'> | null {
-  const state = terminalState(terminal)
-  const stateWord = terminalWord(terminal)
-  return state === null || stateWord === null ? null : { indicator: state, command: true, stateWord }
-}
-
-/** What a terminal's crumb says while its program reports. */
-export function terminalStatus(
-  terminal: PlainTerminal | undefined,
-  now: number
-): { text: string; tone: CrumbTone } | undefined {
-  const state = terminalState(terminal)
-  const report = terminal?.report
-  if (state === null || report === undefined) return undefined
-  return reportedStatus(state, { since: report.sinceMs, now, message: report.message, progress: report.progress })
 }
 
 /** `place`, a terminal's hover text, with what its program waits on or its error's message on a line under it. */

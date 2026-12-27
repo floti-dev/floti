@@ -2,18 +2,15 @@ import { useEffect, useState } from 'react'
 import {
   agentState,
   commandState,
-  endedHeaderText,
   isCommandChild,
   isCrash,
   isReportedState,
   PLAIN_BACKEND,
-  reportedWord,
   type ReportedState,
   type SessionActivityState,
   type SessionRecord
 } from '@floti/core/types'
-import type { CrumbParent, CrumbTag, CrumbTone, Tab, TabIndicator, TreeSession } from '@floti/ui'
-import { commandWord } from './treeFamilies'
+import type { TabIndicator, TreeSession } from '@floti/ui'
 
 /**
  * What a session's dot says.
@@ -54,14 +51,9 @@ export function isPlainTab(session: Pick<SessionRecord, 'backend' | 'command'>):
   return session.backend === PLAIN_BACKEND && !isCommandChild(session)
 }
 
-/** The states a plain tab is in when its program reports nothing: it runs, or it ended. */
-export function unreported(indicator: TabIndicator | null): boolean {
-  return indicator === null || indicator === 'running' || indicator === 'ended' || indicator === 'failed'
-}
-
 /**
  * A span as one short figure: "now", "4m", "2h", "3d". The sidebar and the
- * crumb say how long a session has been doing what it is doing, and nobody
+ * capsules say how long a session has been doing what it is doing, and nobody
  * reading "working for 4 minutes" wants the seconds.
  */
 export function shortAge(ms: number): string {
@@ -116,90 +108,15 @@ export function waitedFor(state: TabIndicator, since: number | null, now: number
   return state !== 'pending' || since === null || now - since < 60_000 ? undefined : shortAge(now - since)
 }
 
-/**
- * What a session, a command or a terminal reports, as its crumb says it: how
- * far a working one is, and for how long it has been so. An error carries its
- * program's own message, which the host already cut to 200 characters.
- */
-export function reportedStatus(
-  state: ReportedState,
-  { since, now, message = null, progress }: { since: number | null; now: number; message?: string | null; progress?: number | undefined }
-): { text: string; tone: CrumbTone } {
-  const word = reportedWord(state, progress)
-  const said = word.charAt(0).toUpperCase() + word.slice(1)
-  if (state === 'error') return { text: message === null ? said : `${said} · ${message}`, tone: 'danger' }
-  const tone: Record<typeof state, CrumbTone> = { waiting: 'warn', busy: 'success', idle: 'subtle' }
-  return { text: since === null ? said : `${said} · ${shortAge(now - since)}`, tone: tone[state] }
-}
-
-/** The crumb's status: what the session is doing, and for how long. */
-export function crumbStatus(
-  session: SessionRecord,
-  state: TabIndicator,
-  since: number | null,
-  now: number,
-  message: string | null = null,
-  progress?: number
-): { text: string; tone: CrumbTone } {
-  const shown = isCommandChild(session) ? commandState(session, state) : state
-  if (isReportedState(shown)) return reportedStatus(shown, { since, now, message, progress })
-  if (isCommandChild(session)) return commandCrumbStatus(session, now)
-  switch (state) {
-    // A session that handed control back says how long ago, as its card's
-    // header does.
-    case 'pending':
-      return { text: since === null ? 'Waiting' : `Waiting · ${shortAge(now - since)}`, tone: 'subtle' }
-    case 'failed':
-      return { text: `Exited ${String(session.exitCode ?? '')}`.trim(), tone: 'danger' }
-    case 'ended':
-      return {
-        text: session.durationMs === null ? 'Ended' : `Ended after ${shortAge(session.durationMs)}`,
-        tone: 'subtle'
-      }
-    default:
-      // A run counts its seconds until it has run a minute, as a command
-      // child's card does while its output scrolls.
-      return { text: since === null ? 'Running' : `Running · ${runAge(now - since)}`, tone: 'subtle' }
-  }
-}
-
 /** When a session started, in milliseconds, or null for a time that is not one: how long a command has run. */
 export function startedMs(session: Pick<SessionRecord, 'startedAt'>): number | null {
   const started = Date.parse(session.startedAt)
   return Number.isNaN(started) ? null : started
 }
 
-/**
- * The crumb of a command child that reports nothing, or that ended: it runs,
- * counted from when it started, and once it exited it says what its ended header says -
- * "exited 0 · 14:52" - in fg-subtle after exit 0 and in danger for any other
- * code. A code never seen keeps the ended header's agent wording.
- */
-function commandCrumbStatus(session: SessionRecord, now: number): { text: string; tone: CrumbTone } {
-  const state = commandState(session)
-  if (state !== 'running') return { text: endedHeaderText(session), tone: state === 'failed' ? 'danger' : 'subtle' }
-  const from = startedMs(session)
-  return { text: from === null ? 'Running' : `Running · ${runAge(now - from)}`, tone: 'success' }
-}
-
 /** How long a command has run: seconds under a minute, then as {@link shortAge} says it. */
 export function runAge(ms: number): string {
   return ms < 60_000 ? `${String(Math.max(1, Math.floor(ms / 1000)))}s` : shortAge(ms)
-}
-
-/**
- * A child's state in its card's header: what the crumb says of a session, kept
- * to a few words. An error is the one word because its program's message does
- * not fit a header (the crumb, the tab and the tooltip of its dot have it).
- */
-export function childStatus(
-  session: SessionRecord,
-  state: TabIndicator,
-  since: number | null,
-  now: number,
-  progress?: number
-): string {
-  return crumbStatus(session, state, since, now, null, progress).text
 }
 
 /**
@@ -295,30 +212,6 @@ export function useSecondsClock(now: number, active: boolean): number {
 }
 
 /**
- * What the crumb of a child's own tab begins with: its tag (`command` for a
- * command child, the agent an agent child was started as, none for a child
- * with no agent) and the session that started it. `openParent` is given only
- * where the window lists that session, so the link is plain text otherwise.
- */
-export function childCrumb(
-  session: Pick<SessionRecord, 'command' | 'agent' | 'parentId' | 'parentName'>,
-  openParent: (parentId: number) => void,
-  listsParent: (parentId: number) => boolean
-): { tag: CrumbTag | undefined; parent: CrumbParent | undefined } {
-  const tag: CrumbTag | undefined = isCommandChild(session)
-    ? { kind: 'command', text: 'command' }
-    : typeof session.agent === 'string' && session.agent !== ''
-      ? { kind: 'agent', text: session.agent }
-      : undefined
-  const { parentId, parentName } = session
-  const parent: CrumbParent | undefined =
-    parentId === null || parentId === undefined || typeof parentName !== 'string' || parentName === ''
-      ? undefined
-      : { name: parentName, onOpen: listsParent(parentId) ? () => openParent(parentId) : undefined }
-  return { tag, parent }
-}
-
-/**
  * The agent a person started this session as, for its agent tag: set only for
  * a session with no parent. A child is named after its agent already, and is
  * marked by its family (the tree's guide, its tab's parent badge), so it has
@@ -338,41 +231,4 @@ export function agentRow(
 ): Pick<TreeSession, 'agent'> | null {
   const agent = startedAsAgent(session)
   return agent === undefined ? null : { agent }
-}
-
-/**
- * What a child's own tab adds to a session tab. A command child's indicator is
- * the terminal glyph in the glyph's tones (what its program reports, or success
- * while it runs, fg-subtle after exit 0, danger otherwise), and its accessible
- * name says the same (`working 40%`, `running`, `exited <code>`). Any
- * child, command or agent, carries the name of the session that started it as
- * the muted badge after its title, and the tab's accessible name ends with
- * `started by <parent>`. A session a person started as an agent, which has no
- * parent, carries its agent tag after its title instead (`startedAsAgent`).
- */
-export function childTab(
-  session: Pick<
-    SessionRecord,
-    'status' | 'exitCode' | 'stopped' | 'command' | 'parentName' | 'parentId' | 'agent' | 'backend'
-  >,
-  indicator: TabIndicator,
-  progress?: number
-): Pick<Tab, 'indicator' | 'command' | 'stateWord' | 'badge' | 'startedBy' | 'agent'> {
-  const parent = typeof session.parentName === 'string' && session.parentName !== '' ? session.parentName : undefined
-  const marks = isCommandChild(session)
-    ? {
-        indicator: commandState(session, indicator),
-        command: true,
-        stateWord: commandWord(session, indicator, progress)
-      }
-    : isPlainTab(session) && unreported(indicator)
-      ? {
-          indicator,
-          command: true,
-          stateWord: indicator === 'running' ? 'plain tab' : commandWord(session)
-        }
-      : { indicator }
-  if (parent !== undefined) return { ...marks, badge: parent, startedBy: parent }
-  const agent = startedAsAgent(session)
-  return agent === undefined ? marks : { ...marks, agent }
 }

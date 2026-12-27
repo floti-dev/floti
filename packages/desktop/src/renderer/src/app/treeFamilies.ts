@@ -62,8 +62,7 @@ export function backendRow(
 /**
  * The word for a command child's state: what its program reports (`working
  * 40%`) or `running`, then `exited <code>`, `stopped` where the host ended it, or `ended` where its code was never seen.
- * The row's note, the row's accessible label and the glyph's hover text in the
- * family view all say this.
+ * The row's note, the row's accessible label and the capsule all say this.
  */
 export function commandWord(
   session: {

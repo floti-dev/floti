@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   commandState,
   foldedState,
-  inFamilyTree,
   inSessionTree,
   isCommandChild,
+  lastFailedCommands,
   mostPressingState,
-  resolveFamilyPress,
   SESSION_URGENCY,
   sessionFamilies,
   stoppedText,
@@ -132,24 +131,6 @@ describe('inSessionTree', () => {
   })
 })
 
-describe('inFamilyTree', () => {
-  it('keeps every session a person started and every running or lost child', () => {
-    const sessions = [
-      running(1, 'a', { status: 'exited' }),
-      running(2, 'a'),
-      child(3, 'a', 2, 'lead'),
-      child(4, 'a', 2, 'lead', { status: 'lost' })
-    ]
-    expect(sessions.map((session) => inFamilyTree(session))).toEqual([true, true, true, true])
-  })
-
-  it('keeps no child that has exited, kept or not, a command child included', () => {
-    expect(inFamilyTree(child(2, 'a', 1, 'lead', { status: 'exited', kept: true }))).toBe(false)
-    expect(inFamilyTree(child(3, 'a', 1, 'lead', { status: 'exited' }))).toBe(false)
-    expect(inFamilyTree(child(4, 'a', 1, 'lead', { status: 'exited', command: 'pnpm test', exitCode: 0 }))).toBe(false)
-  })
-})
-
 describe('isCommandChild', () => {
   it('is a session that carries a command line, and no other', () => {
     expect(isCommandChild({ command: 'pnpm test' })).toBe(true)
@@ -264,46 +245,19 @@ describe('foldedState', () => {
   })
 })
 
-describe('resolveFamilyPress', () => {
-  const sessions = [
-    running(1, 'a'),
-    child(2, 'b', 1, 'lead'),
-    child(3, 'c', 2, 'reviewer'),
-    running(4, 'd'),
-    child(5, 'e', 4, 'lead')
-  ]
-  const tabs = (...ids: number[]): ReadonlySet<number> => new Set(ids)
+describe('lastFailedCommands', () => {
+  const command = (id: number, patch: Partial<Listed> = {}): Listed =>
+    running(id, 'a', { parentId: 1, command: 'pnpm test', status: 'exited', exitCode: 1, ...patch })
 
-  it('brings the child’s own tab forward when it has one in this window', () => {
-    expect(resolveFamilyPress(sessions, 2, tabs(1, 2))).toEqual({ to: 'own-tab', id: 2 })
+  it('has a failed command until its session starts another, and none that exited 0, was stopped or still runs', () => {
+    expect(lastFailedCommands([running(1, 'a'), command(2)])).toEqual(new Set([2]))
+    expect(lastFailedCommands([command(3, { status: 'running', exitCode: null }), command(2)])).toEqual(new Set())
+    expect(lastFailedCommands([command(2, { exitCode: 0 })])).toEqual(new Set())
+    expect(lastFailedCommands([command(2, { stopped: true })])).toEqual(new Set())
   })
 
-  it('brings its parent’s tab forward when the child has none', () => {
-    expect(resolveFamilyPress(sessions, 2, tabs(1))).toEqual({ to: 'parent-tab', id: 1 })
-  })
-
-  it('brings the nearest parent with a tab forward when the one above has none', () => {
-    expect(resolveFamilyPress(sessions, 3, tabs(1))).toEqual({ to: 'parent-tab', id: 1 })
-    expect(resolveFamilyPress(sessions, 3, tabs(1, 2))).toEqual({ to: 'parent-tab', id: 2 })
-  })
-
-  it('does what pressing any running session not open here does when no tab of the family is here', () => {
-    expect(resolveFamilyPress(sessions, 2, tabs(4))).toEqual({ to: 'open', id: 2 })
-    expect(resolveFamilyPress(sessions, 5, tabs())).toEqual({ to: 'open', id: 5 })
-  })
-
-  it('does not reach through a parent that ended, which no longer holds the child in its tab', () => {
-    const ended = [running(1, 'a', { status: 'exited' }), child(2, 'b', 1, 'lead')]
-    expect(resolveFamilyPress(ended, 2, tabs(1))).toEqual({ to: 'open', id: 2 })
-  })
-
-  it('opens a session with no parent as it always has', () => {
-    expect(resolveFamilyPress(sessions, 4, tabs(1))).toEqual({ to: 'open', id: 4 })
-    expect(resolveFamilyPress(sessions, 4, tabs(4))).toEqual({ to: 'own-tab', id: 4 })
-  })
-
-  it('stops at a loop in the parent links', () => {
-    const looped = [child(1, 'a', 2, 'two'), child(2, 'a', 1, 'one')]
-    expect(resolveFamilyPress(looped, 1, tabs())).toEqual({ to: 'open', id: 1 })
+  it('counts the commands of each session apart, and no agent', () => {
+    const agent = running(5, 'a', { parentId: 1, status: 'exited', exitCode: 1 })
+    expect(lastFailedCommands([command(2), command(3, { parentId: 9 }), agent])).toEqual(new Set([2, 3]))
   })
 })

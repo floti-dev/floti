@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { JSX } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,9 +11,15 @@ const terminal = vi.hoisted(() => ({
   elsewhere: vi.fn(() => false),
   onElsewhere: () => () => undefined,
   find: { asked: () => 0, subscribe: () => () => undefined },
-  term: { focus: vi.fn(), blur: vi.fn(), options: {} as Record<string, unknown> }
+  term: {
+    focus: vi.fn(),
+    blur: vi.fn(),
+    options: {} as Record<string, unknown>,
+    buffer: { active: { baseY: 0, cursorX: 3, cursorY: 1 } }
+  }
 }))
 
+vi.mock('./bridge', () => import('./bridge.testkit'))
 vi.mock('./terminals', () => ({
   mountTerminal: vi.fn(() => terminal),
   getTerminal: () => terminal
@@ -243,42 +249,6 @@ describe('TerminalPane', () => {
     expect(container.querySelector('[data-terminal-waiting]')).toBeNull()
     expect(terminal.term.options).toMatchObject({ cursorBlink: true, disableStdin: false })
     expect(terminal.term.focus).toHaveBeenCalledTimes(1)
-  })
-
-  it('as a card in its parent’s tab, never takes the keyboard by showing, and takes it when its terminal is pressed', async () => {
-    const child: SessionRecord = { ...SESSION, id: 7, name: 'reviewer', parentId: 3 }
-    const { container, rerender } = render(<TerminalPane card session={child} active windowsBuild={null} onClose={vi.fn()} />)
-    rerender(<TerminalPane card session={child} active windowsBuild={null} onClose={vi.fn()} />)
-    // The parent keeps the caret: the card was refit for its size and nothing more.
-    expect(terminal.refit).toHaveBeenCalled()
-    expect(terminal.term.focus).not.toHaveBeenCalled()
-
-    await userEvent.click(container.querySelector('[data-terminal-card]')!)
-    expect(terminal.term.focus).toHaveBeenCalledTimes(1)
-  })
-
-  it('as a card, keeps the keyboard it was given when the press lands on the gutter xterm does not cover', () => {
-    const child: SessionRecord = { ...SESSION, id: 7, name: 'reviewer', parentId: 3 }
-    const { container } = render(<TerminalPane card session={child} active windowsBuild={null} onClose={vi.fn()} />)
-    const gutter = container.querySelector('[data-terminal-card]')!
-
-    // Not cancelled, the browser would move the focus to the page once the press is over.
-    expect(fireEvent.mouseDown(gutter)).toBe(false)
-    expect(terminal.term.focus).toHaveBeenCalledTimes(1)
-    // Inside xterm's own area the press is xterm's, and nothing is cancelled.
-    expect(fireEvent.mouseDown(gutter.firstElementChild!)).toBe(true)
-    expect(terminal.term.focus).toHaveBeenCalledTimes(2)
-  })
-
-  it('as a card, says nothing in a bar of its own and takes no press on an ended session’s last screen', async () => {
-    const ended: SessionRecord = { ...SESSION, id: 7, status: 'exited', exitCode: 0, durationMs: 4_000, parentId: 3 }
-    const { container } = render(<TerminalPane card session={ended} active windowsBuild={null} onClose={vi.fn()} />)
-
-    // Its header says how it ended, so the pane draws no bar, and the screen takes no keys.
-    expect(screen.queryByRole('status')).toBeNull()
-    expect(terminal.term.options).toMatchObject({ cursorBlink: false, disableStdin: true })
-    await userEvent.click(container.querySelector('[data-terminal-card]')!)
-    expect(terminal.term.focus).not.toHaveBeenCalled()
   })
 
   it('S5: a remote session whose host cannot be reached shows the last line ssh wrote and the line to try by hand on its tab', () => {

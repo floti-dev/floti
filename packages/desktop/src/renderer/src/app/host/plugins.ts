@@ -26,7 +26,7 @@ import type { HostAdapter } from './router'
  *
  * What concerns only the page on screen is answered in the page that draws
  * it, with the checks in `client-calls.ts`:
- * opening one of the plugin's tabs, and opening a link in the Browser tab,
+ * opening one of the plugin's tabs, and opening a link in the browser,
  * which the window opens through `browser:open` and the reach rule. A call the
  * host cannot be reached for settles in the page as unavailable, with the
  * link's sentence, and nowhere in the desktop's chrome.

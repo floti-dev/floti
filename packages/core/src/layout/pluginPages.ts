@@ -5,8 +5,7 @@ import { activateTab, closeTab, findTab, groupById, openTab, retitleTab, type Pa
  * The pages of a plugin that declares `pageStrip`, as data.
  *
  * Such a plugin has one tab (`plugin-pages`), and every `floti.tabs.open` is a
- * page in a strip inside it rather than a tab among a pane's tabs - the way
- * the Browser tab holds its pages (`browserStrip.ts`). The pages live in the
+ * page in a strip inside it rather than a panel of its own. The pages live in the
  * tab's ref, so they move, split and are written down with it, and every rule
  * about them is here rather than discovered in a window.
  *
@@ -27,7 +26,7 @@ export function frontPluginPage(ref: PluginPagesRef): PluginPage | null {
 }
 
 /** The plugin's pages tab, wherever it is, or null when it has none open. */
-export function pluginPagesTab(layout: PaneLayout, plugin: string): PluginPagesRef | null {
+function pluginPagesTab(layout: PaneLayout, plugin: string): PluginPagesRef | null {
   const at = findTab(layout, pluginPagesId(plugin))
   if (at === null) return null
   const ref = groupById(layout, at.group)!.tabs[at.index]!
@@ -55,25 +54,6 @@ function appended(ref: PluginPagesRef, page: PluginPage): PluginPage[] {
   const front = ref.active
   const oldest = pages.findIndex((candidate) => pluginPageId(ref.plugin, candidate) !== front)
   return pages.filter((_, index) => index !== oldest)
-}
-
-/**
- * `floti.tabs.open` for a plugin with a page strip: the page comes to the front
- * of the plugin's tab, and that tab to the front of its pane.
- *
- * A page with the same tab and parameters is brought forward rather than
- * opened twice, and the title it was asked for this time is the one it shows
- * (null keeps the one it has). A new page goes at the end of the strip. With
- * no tab of the plugin's open, one opens in group `group` - the focused group
- * unless told otherwise - holding this page.
- */
-export function openPluginPage(
-  layout: PaneLayout,
-  plugin: string,
-  page: PluginPage,
-  group = layout.focused
-): PaneLayout {
-  return placePluginPage(layout, plugin, page, null, true, group).layout
 }
 
 /**
@@ -191,15 +171,4 @@ export function retitlePluginSurface(layout: PaneLayout, key: string, title: str
     }
   }
   return layout
-}
-
-/** Every page open in any plugin's strip, by its id: the frames that must stay. */
-export function openPluginPageIds(layout: PaneLayout): Set<string> {
-  const ids = new Set<string>()
-  for (const group of layout.groups) {
-    for (const ref of group.tabs) {
-      if (ref.kind === 'plugin-pages') for (const page of ref.pages) ids.add(pluginPageId(ref.plugin, page))
-    }
-  }
-  return ids
 }

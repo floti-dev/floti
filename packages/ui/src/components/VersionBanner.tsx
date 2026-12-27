@@ -16,7 +16,7 @@ export interface VersionBannerProps {
 }
 
 /**
- * The version guard for the host's default agent, as a strip above the tabs.
+ * The version guard for the host's default agent, as a strip above the panels.
  *
  * A warning and not a gate (SPEC 7). An agent's flags are a stable public
  * surface and a newer CLI is far more likely to work than not, so an app that

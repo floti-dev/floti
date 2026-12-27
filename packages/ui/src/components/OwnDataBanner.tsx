@@ -10,7 +10,7 @@ export interface OwnDataBannerProps {
 
 /**
  * Says that copying what only the desktop's own database holds into the local host
- * stopped part way, as a strip above the tabs like the version guard.
+ * stopped part way, as a strip above the panels like the version guard.
  *
  * Nothing is lost: the desktop's database is never written by the copy, and the host
  * keeps every whole batch it was sent, so this is a fact to know rather than

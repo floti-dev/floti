@@ -594,12 +594,11 @@ describe('a window settings patch, split between the host and Floti', () => {
   it('keeps which children are shown, shrunk or opened as tabs, and the setting for it, on this device', () => {
     const paneLayout = {
       root: { panes: [{ kind: 'session' as const, id: 7 }], activeId: 'session:7' },
-      focused: 0,
-      families: { 'session:7': { order: [9, 8], shrunk: [8], closed: [], opened: [], seen: [], screens: [] } }
+      focused: 0
     }
-    const split = splitSettingsPatch({ paneLayout, showChildrenInParentTab: false })
+    const split = splitSettingsPatch({ paneLayout })
 
-    expect(split.own).toEqual({ paneLayout, showChildrenInParentTab: false })
+    expect(split.own).toEqual({ paneLayout })
     expect(split.host).toEqual({})
   })
 })

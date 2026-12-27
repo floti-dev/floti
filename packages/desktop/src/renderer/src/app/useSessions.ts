@@ -144,7 +144,7 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
       // stale dot until that session happens to move again.
       desktop.on('session:activity', (states) => {
         setActivity(new Map(states.map((state) => [state.id, state])))
-        // A child's report, which its parent's tab shows in its card, and a
+        // A child's report, which its panel shows, and a
         // session's title change with what its agent does, so a window holding a
         // running session lists again whenever the activity moves. The host moves
         // it when a report is made or cleared and when a title is set, and a

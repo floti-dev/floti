@@ -3,15 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorHighlight, FileChangeState, FileView as FileViewData } from '@floti/core'
 import { changedLineSet, describeFileChanges } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { COPY_REFUSED, copyPathLabel, useCopyFeedback } from '../lib/copyFeedback'
 import { languageName } from '../lib/languages'
 import { FOOT_BUTTON, PANE_FOOT } from '../lib/paneFoot'
 import { showInFileManager } from '../lib/platform'
 import { formatBytes } from '../lib/time'
 import { Button } from './Button'
 import { CodeEditor, type CodeEditorHandle, type EditorLineMarks, type EditorStatus } from './CodeEditor'
-import { IconButton } from './IconButton'
-import { CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
+import { CodeIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
 
 /**
  * A file, read beside the session changing it.
@@ -21,9 +19,8 @@ import { CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon 
  * lines that differ from the last commit on the tint of an added line, and a
  * status line along the bottom saying where the caret is and what the file is.
  *
- * Three pieces, exported separately because they live in three places: the
- * body is the pane's contents, the crumb is the row under the tab strip, and
- * the actions sit at the end of the strip itself.
+ * Two pieces, exported separately because they live in two places: the
+ * body is the pane's contents, the crumb is the row above it.
  */
 
 export interface FileViewProps {
@@ -269,62 +266,6 @@ export function FileCrumb({
         )}
         {trailing !== undefined && <div className="flex shrink-0 items-center">{trailing}</div>}
       </div>
-    </div>
-  )
-}
-
-/**
- * The hand-offs, at the end of a file tab's strip: VS Code, Explorer and the
- * path. VS Code is named because it is the editor the file goes to; the other
- * two are glyphs every Windows user reads without a word.
- */
-export function FileActions({
-  path,
-  onOpenInEditor,
-  onReveal,
-  onCopyPath
-}: {
-  path: string
-  /** Null where VS Code is not installed; the button says so rather than vanishing. */
-  onOpenInEditor: (() => void) | null
-  /** Shows a path in this PC's file manager; absent for a host on another computer, whose paths are not here. */
-  onReveal?: ((path: string) => void) | undefined
-  /** Resolves false when the clipboard refused it. */
-  onCopyPath: (path: string) => Promise<boolean>
-}): JSX.Element {
-  const [copy, pressCopy] = useCopyFeedback(() => onCopyPath(path))
-
-  return (
-    <div className="mr-1 flex items-center gap-0.5" data-file-actions>
-      {copy === 'refused' && (
-        <span role="status" className="mr-1 truncate text-secondary text-danger" title={COPY_REFUSED}>
-          Not copied
-        </span>
-      )}
-      <Button
-        kind="quiet"
-        size="sm"
-        icon={<CodeIcon width={16} height={16} />}
-        onClick={onOpenInEditor ?? undefined}
-        disabled={onOpenInEditor === null}
-        title={onOpenInEditor === null ? 'VS Code is not installed on this PC' : 'Open in VS Code at the current line'}
-      >
-        Open in VS Code
-      </Button>
-      {onReveal !== undefined && (
-        <IconButton size="sm" label={showInFileManager()} onClick={() => onReveal(path)}>
-          <FolderIcon width={16} height={16} />
-        </IconButton>
-      )}
-      <IconButton size="sm" label={copyPathLabel(copy)} onClick={pressCopy}>
-        {copy === 'copied' ? (
-          <CheckIcon width={16} height={16} className="text-success" />
-        ) : copy === 'refused' ? (
-          <WarnIcon width={16} height={16} className="text-danger" />
-        ) : (
-          <CopyIcon width={16} height={16} />
-        )}
-      </IconButton>
     </div>
   )
 }

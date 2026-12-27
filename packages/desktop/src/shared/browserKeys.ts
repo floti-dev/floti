@@ -1,7 +1,7 @@
 /**
  * The browser's keyboard, as one table both processes read.
  *
- * A key can reach the Browser tab two ways. With the caret in the desktop's own
+ * A key can reach the browser two ways. With the caret in the desktop's own
  * chrome - the address bar, the strip - it is a DOM event in the window, and
  * `App.tsx` reads it. With the caret in the page, it goes to that page's own
  * process and the window never sees it; main reads it there, in
@@ -86,7 +86,7 @@ export const COMMANDS_THAT_REPEAT: ReadonlySet<BrowserCommand> = new Set<Browser
 ])
 
 /**
- * What a key press does in the Browser tab, or null when it is the page's.
+ * What a key press does in the browser, or null when it is the page's.
  * `platform` is Node's name for the OS: `darwin` takes the macOS table, any
  * other the Windows one.
  */
@@ -197,7 +197,7 @@ function windowsCommand(press: BrowserKey): BrowserCommand | null {
 }
 
 /**
- * What a mouse's side buttons do in the Browser tab. Windows and Linux
+ * What a mouse's side buttons do in the browser. Windows and Linux
  * deliver them to the window as an `app-command` (`browser-backward`,
  * `browser-forward`); macOS has no such event, so the window reads a DOM
  * `mouseup` whose `button` is 3 (back) or 4 (forward). One press arrives one

@@ -1,7 +1,7 @@
 import type { ChildReport } from '../types'
 
 /**
- * A child's report as its card draws it: a note under the card's header.
+ * A child's report as its panel draws it: a note above its terminal.
  *
  * The host keeps a child's last report on the child's row until its next turn
  * starts, and lists it with the row. What the note says, and when there is
@@ -26,10 +26,10 @@ const NOTE_LABELS: Readonly<Record<string, string>> = {
 const NOTE_LABEL_OTHER = 'Note'
 
 /**
- * The note for `child`'s card, or null when the card has none.
+ * The note for `child`'s panel, or null when it has none.
  *
- * A card has one while its child runs and its last report stands. An ended
- * child's report is not shown: its header says how it ended, and its last
+ * It has one while the child runs and its last report stands. An ended
+ * child's report is not shown: its panel says how it ended, and its last
  * screen is what is left to read. A command child runs a program and not an
  * agent, so it has nothing to report and never has one, whatever its row says.
  */

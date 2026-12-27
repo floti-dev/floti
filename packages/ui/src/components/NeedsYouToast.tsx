@@ -21,10 +21,9 @@ export interface NeedsYouToastProps {
 }
 
 /**
- * A child that needs a person, for one that is not on screen as a card or a
- * tab: its name, what it waits on and who started it, with Show (a child in a
- * shrunk header) or Peek (a child with nowhere on screen), Open as tab, and a
- * close button that closes it in this window.
+ * A child that needs a person, for one that is on screen neither as a panel
+ * nor as a capsule: its name, what it waits on and who started it, with Show,
+ * and a close button that closes it in this window.
  *
  * Not an overlay: the window draws the stack of notices where no browser view
  * reaches, so a toast does not stand the page down.

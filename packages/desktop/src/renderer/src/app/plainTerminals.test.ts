@@ -7,13 +7,10 @@ import {
   learnStart,
   openedHere,
   tabOfRow,
-  terminalHint,
   terminalName,
   terminalOfRow,
   terminalOfTab,
   terminalRows,
-  terminalStatus,
-  terminalTab,
   waitingTerminals
 } from './plainTerminals'
 
@@ -69,24 +66,6 @@ describe('what the program in a terminal reports', () => {
     terminal({ report: { activity: 'busy', waitingFor: null, message: null, sinceMs: 0, ...report }, ...fields })
   const working = reporting({ progress: 40 })
   const blocked = { activity: 'waiting', waitingFor: 'permission prompt' } as const
-
-  it('is its tab’s glyph, its row’s word and its crumb’s status', () => {
-    expect(terminalTab(working)).toEqual({ indicator: 'busy', command: true, stateWord: 'working 40%' })
-    expect(terminalStatus(working, 60_000)).toEqual({ text: 'Working 40% · 1m', tone: 'success' })
-    const [entry] = terminalRows(on([reporting(blocked, { openedBy: phone })]), [], { folderName: () => 'alpha', shown: () => null })
-    expect(entry?.row).toMatchObject({ state: 'waiting', plain: true, note: 'needs you · Pixel' })
-    expect(entry?.row.hint).toContain('Needs you: permission prompt')
-  })
-
-  it('is nothing where none reports', () => {
-    expect(terminalTab(terminal())).toBeNull()
-    expect(terminalStatus(terminal(), 0)).toBeUndefined()
-    expect(terminalHint('here', undefined)).toBe('here')
-    expect(terminalRows(on([terminal()]), [], { folderName: () => 'alpha', shown: () => null })[0]?.row).toMatchObject({
-      state: null,
-      note: ''
-    })
-  })
 
   it('leads to its tab, its project’s page or its row when it needs the user', () => {
     const list = [reporting(blocked), reporting(blocked, { id: 4 }), reporting(blocked, { id: 5 }), { ...working, id: 6 }]

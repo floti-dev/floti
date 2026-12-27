@@ -4,7 +4,7 @@ import type { HostConnection, HostStream, HostSubscription } from './client'
 
 /**
  * Ports of sessions on hosts on other computers, forwarded to this PC's
- * loopback, so the Browser tab can show a dev server running there.
+ * loopback, so the browser can show a dev server running there.
  *
  * - Main owns every forward. It listens on `127.0.0.1` only: on the session's
  *   own port number when that is free here, and on another free one when not.

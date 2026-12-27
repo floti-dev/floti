@@ -162,8 +162,7 @@ function windowToFront(window: () => BrowserWindow | null): BrowserWindow | null
 /**
  * The OS notification for a child that began to need a person while the window
  * is not in front. The window decided that and worded it; clicking it brings
- * the window forward and tells it which child to show, which it shows where it
- * is on screen, or in its peek. False when this OS shows none.
+ * the window forward and tells it which child to show. False when this OS shows none.
  */
 export function showNeedsYouNotification(
   window: () => BrowserWindow | null,

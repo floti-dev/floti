@@ -82,22 +82,18 @@ export * from './theme/themes'
  * The pane layout, re-exported for the same reason: the renderer arranges tabs
  * into groups with it on every render. `layout/panes.ts` imports nothing but a
  * type from this file, the host key from `hosts.ts`, which is as pure, and the
- * family modules beside it, which import nothing at all. The family view's
- * room rule, state and layout operations are re-exported with it: the window
- * draws and arranges the family view from them.
+ * modules beside it, which import nothing at all.
  */
 export * from './layout/panes'
 export * from './layout/pluginPages'
 export * from './layout/family'
-export * from './layout/familyRoom'
+export * from './layout/closeParent'
+export * from './layout/grid'
 export * from './layout/pending'
 export * from './layout/crash'
 export * from './layout/reported'
-export * from './layout/familyState'
 export * from './layout/familyReport'
 export * from './layout/listed'
-export * from './layout/familyView'
-export * from './layout/childPlace'
 export * from './layout/arrangement'
 
 /**
@@ -412,8 +408,7 @@ export interface SessionRecord {
   /**
    * Whether the host keeps this stopped child for its parent to resume: its
    * parent stopped it with keep, or a person stopped it. No view reads it: a
-   * child that has exited leaves the Sessions tree (`inSessionTree`) and its
-   * parent's family view (`inFamilyTree`) either way. Cleared when it is
+   * child that has exited leaves the Sessions tree (`inSessionTree`) either way. Cleared when it is
    * resumed. Absent reads false, as it does from a host before protocol 2.2.
    */
   kept?: boolean
@@ -606,7 +601,7 @@ export interface RestorableSession {
   /** What its tab said: `sessionLabel` of the row. */
   name: string
   cwd: string
-  /** The branch it was started on, as its tab's crumb had it. */
+  /** The branch it was started on, as it was listed. */
   branch: string | null
   /** The profile it was launched from, by name, or null for none. */
   profile: string | null
@@ -1851,7 +1846,7 @@ export interface AppSettings {
    * ends every session, so on an ordinary start a saved session names nothing
    * and is dropped before it is drawn; after a crash, this is where the restore
    * offer finds the pane each one was in (`SavedPane`, `placeRestored`).
-   * Browser tabs are not written down at all. A group that held only sessions
+   * Web pages are not written down at all. A group that held only sessions
    * is restored as no group at all.
    *
    * It replaced `workspaceTabs`, the single strip the window had before it had
@@ -2172,21 +2167,6 @@ export interface AppSettings {
    */
   agentCommandsPerParent: number
   /**
-   * Whether a parent's tab shows its running children beside its terminal while
-   * its pane has room, or the parent shows alone with its children in the tree
-   * and in its crumb. Kept on this device with the rest of its layout and never
-   * told to a host: which children a window shows is that window's own choice.
-   * On by default, because watching children work is what starting them is for.
-   */
-  showChildrenInParentTab: boolean
-  /**
-   * Whether a command a session starts has a card in that tab as an agent has,
-   * or is a chip in the crumb and a row in the tree until the user opens it.
-   * Kept on this device, and nothing while `showChildrenInParentTab` is off.
-   * Off by default: a test run or a server is worth finding, not watching.
-   */
-  showCommandsInParentTab: boolean
-  /**
    * The agent CLI a launch that names no backend runs on: the "+" menu's
    * first row, the session popover, Ctrl+N, a project's Start, a profile on
    * Default and a plugin's session. A backend's id, such as `claude-code` or
@@ -2464,8 +2444,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentDepth: AGENT_DEPTH.default,
   agentStartsPerParent: AGENT_STARTS_PER_PARENT.default,
   agentCommandsPerParent: AGENT_COMMANDS_PER_PARENT.default,
-  showChildrenInParentTab: true,
-  showCommandsInParentTab: false,
   // `CLAUDE_CODE_BACKEND`, written out: this module is loaded before the one
   // that declares it is evaluated.
   defaultBackend: 'claude-code',

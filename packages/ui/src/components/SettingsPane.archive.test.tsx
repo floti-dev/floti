@@ -115,10 +115,6 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
       agentStartsPerParent: 16
     },
     onAgentLimitsChange: vi.fn(),
-    showChildrenInParentTab: true,
-    showCommandsInParentTab: false,
-    onShowChildrenInParentTabChange: vi.fn(),
-    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',

@@ -49,7 +49,7 @@ const METHOD_MAX = 64
 const TITLE_MAX = 120
 /**
  * Calls that put something of Floti's in front of the user - its dialog, a
- * page in the Browser tab - so only the user can cause one: each is let through only while this page has transient
+ * page in the browser - so only the user can cause one: each is let through only while this page has transient
  * activation. A click or key press in a plugin's frame activates the page
  * framing it too (Chromium's user activation v2), so this is a check the page
  * cannot answer for itself - its own bridge checks its own frame as well.

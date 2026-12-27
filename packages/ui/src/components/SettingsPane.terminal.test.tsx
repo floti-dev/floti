@@ -105,10 +105,6 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
       agentStartsPerParent: 16
     },
     onAgentLimitsChange: vi.fn(),
-    showChildrenInParentTab: true,
-    showCommandsInParentTab: false,
-    onShowChildrenInParentTabChange: vi.fn(),
-    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',

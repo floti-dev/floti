@@ -396,9 +396,9 @@ export interface TerminalHooks {
  * xterm draws no cursor, the outline of a terminal without the keyboard
  * included, until its terminal has had the keyboard once: `isCursorInitialized`
  * is set by the first focus or key and by switching to the alternate screen,
- * and a card made beside a parent that keeps the caret has had none of them.
- * Claude Code draws on the normal screen, so its card would show no cursor at
- * all until pressed. Setting the flag and drawing again gives the card the
+ * and a terminal made in a panel that is not in focus has had none of them.
+ * Claude Code draws on the normal screen, so its panel would show no cursor at
+ * all until pressed. Setting the flag and drawing again gives it the
  * hollow cursor without taking the keyboard or sending the program a focus
  * report. The flag is xterm's own state with no public setter; an xterm that
  * keeps it elsewhere is left as it is.
@@ -450,8 +450,8 @@ export function createTerminal(
     focus?: boolean
     /**
      * Whether a program's OSC 52 copy reaches the clipboard (`programClipboard.ts`).
-     * Only a terminal that takes input here says true: a session tab or a plain
-     * terminal, never a watch-only peek, which must not change this client.
+     * Only a terminal that takes input here says true: a session's or a plain
+     * terminal.
      */
     programClipboard?: boolean
   },
@@ -479,7 +479,7 @@ export function createTerminal(
     cursorStyle: prefs.cursorStyle,
     // A terminal without the keyboard draws its cursor as an outline, whatever
     // style the user chose for the one that has it. xterm's own default, set
-    // here so the family view's cards, which start without focus beside a parent
+    // here so terminals that start without focus beside another
     // that keeps it, are known to show a hollow cursor rather than assumed to.
     cursorInactiveStyle: 'outline',
     // A program that captures the mouse gets every drag as mouse reports, so
@@ -778,8 +778,8 @@ export function createTerminal(
     { capture: true, passive: true }
   )
 
-  // A card in a family view is made beside a parent that has the keyboard, and
-  // leaves it there: the cursor it draws is the outline of a terminal without it.
+  // Made beside the panel in focus it leaves the keyboard there: the cursor it
+  // draws is the outline of a terminal without it.
   if (opts.focus !== false) term.focus()
   else drawCursorWithoutFocus(term)
   const host: TerminalHost = {

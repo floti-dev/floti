@@ -204,7 +204,7 @@ import {
   SessionMenu,
   showInFileManager,
 } from "@floti/ui";
-import type { SidebarView } from "./sidebarFor";
+import type { SidebarView } from "./sidebarView";
 import { viewRailItems } from "./railViews";
 import { AgentTab } from "./agents/AgentTab";
 import { forgetAgentDraft } from "./agents/useAgentDraft";
@@ -407,6 +407,7 @@ import { PanelArea, panelAfter, type PanelAreaProps } from "./panels/PanelArea";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
 import { SessionCapsules } from "./panels/SessionCapsules";
+import { useFailedCommands } from "./panels/useFailedCommands";
 import { sessionSubject, type SessionNow } from "./panels/sessionSubject";
 import { useHeldFrames } from "./useHeldFrames";
 import { BrowserPage } from "./BrowserPage";
@@ -454,11 +455,9 @@ const desktopOpenExternal = (url: string): Promise<{ opened: boolean }> =>
 const BROWSER_SANDBOX_DOC =
   "https://github.com/floti-dev/floti/blob/main/docs/PACKAGING.md#the-browser-pane-needs-the-sandbox";
 
-/** The Browser tab's command copied to the clipboard; true once it is there. */
+/** The browser's command copied to the clipboard; true once it is there. */
 const copyCommand = async (command: string): Promise<boolean> =>
   (await desktop.invoke("clipboard:write", command)).outcome === "copied";
-
-/** The Browser tab: one, however many pages it holds. */
 
 /** The same, for a project with nothing running in it - which is most of them. */
 const EMPTY_LIVE: LiveSession[] = [];
@@ -708,7 +707,7 @@ export function App(): JSX.Element {
   const [docModes, setDocModes] = useState<ReadonlyMap<string, DocumentMode>>(
     new Map(),
   );
-  /** Notes with a draft that is not on disk - the tab strip's dot. */
+  /** Notes with a draft that is not on disk - its panel's dot. */
   const [docDirty, setDocDirty] = useState<ReadonlySet<string>>(new Set());
   /** Agent pages whose file the host cannot load (Not loaded): the tab's warn glyph. */
   const [badAgentTabs, setBadAgentTabs] = useState<ReadonlySet<string>>(
@@ -1699,7 +1698,7 @@ export function App(): JSX.Element {
   );
 
   /**
-   * Where the caret should go in the Browser tab - a page's address bar (Ctrl+L,
+   * Where the caret should go in the browser - a page's address bar (Ctrl+L,
    * a new page) or its find field (Ctrl+F) - until that page's pane has put it
    * there and said so (`onFocusRequestDone`). Answered once, so a page coming
    * back to the front later does not take the caret again.
@@ -1808,7 +1807,7 @@ export function App(): JSX.Element {
 
   /**
    * Open in browser on a port of a session on another computer: main forwards
-   * it to this PC's loopback, and the Browser tab opens that address.
+   * it to this PC's loopback, and the browser opens that address.
    */
   const { forwards, portProblems, openRemotePort } =
     useForwardedPorts(openBrowser);
@@ -2334,7 +2333,7 @@ export function App(): JSX.Element {
     [openPane, history.query, historyHost],
   );
 
-  /** A child's conversation, from its parent's tab, in a tab of its own on the parent's host. */
+  /** A child's conversation, from its parent's, as a page of its own on the parent's host. */
   const readChild = useCallback(
     (tab: ConversationRef, child: HistorySession) => {
       openPane({
@@ -2916,7 +2915,7 @@ export function App(): JSX.Element {
     notNow,
     forgetAgentPage,
   });
-  /** Why the last choice in a tab's menu, or a peek's link, was not done. */
+  /** Why the last choice in a panel's menu was not done. */
   const [menuError, setMenuError] = useState<string | null>(null);
   /** What each connected host shares of its sessions' servers. */
   const shares = useShares(
@@ -5125,10 +5124,6 @@ export function App(): JSX.Element {
           agentStartsPerParent: kept.agentStartsPerParent,
         }}
         onAgentLimitsChange={(limits) => writeHostSettings(limits)}
-        showChildrenInParentTab={
-          settings?.showChildrenInParentTab ??
-          DEFAULT_SETTINGS.showChildrenInParentTab
-        }
         defaultBackend={kept.defaultBackend}
         onDefaultBackendChange={(defaultBackend) =>
           writeHostSettings({ defaultBackend })
@@ -5140,16 +5135,6 @@ export function App(): JSX.Element {
         notifyFromComputer={kept.notifyFromComputer}
         onNotifyFromComputerChange={(notifyFromComputer) =>
           writeHostSettings({ notifyFromComputer })
-        }
-        onShowChildrenInParentTabChange={(showChildrenInParentTab) =>
-          writeSettings({ showChildrenInParentTab })
-        }
-        showCommandsInParentTab={
-          settings?.showCommandsInParentTab ??
-          DEFAULT_SETTINGS.showCommandsInParentTab
-        }
-        onShowCommandsInParentTabChange={(showCommandsInParentTab) =>
-          writeSettings({ showCommandsInParentTab })
         }
         restoreWithoutAsking={
           settings?.restoreWithoutAsking ?? DEFAULT_SETTINGS.restoreWithoutAsking
@@ -5606,6 +5591,7 @@ change(closePage)
   // The frame
   // ---------------------------------------------------------------------------
 
+  const failedCommands = useFailedCommands();
   /** Each session with what it started, by its panel: what its capsules are. */
   const familiesById = new Map<string, FamilyRow<SessionRecord>>();
   for (const [host, there] of sessionsByHost) {
@@ -5615,7 +5601,9 @@ change(closePage)
         add(row.children);
       }
     };
-    add(sessionFamilies(there, onScreenOn(host)));
+    // A command that failed stays until it is looked at.
+    const shown = [...onScreenOn(host), ...failedCommands.unseen(host, there)];
+    add(sessionFamilies(there, new Set(shown)));
   }
 
   const renderSession = (ref: SessionRef, focused: boolean): ReactNode => {
@@ -5672,9 +5660,12 @@ change(closePage)
             }
             main={focused}
             now={now}
-            onOpen={(child) =>
-              arrangements.showBeside(sessionRef(child, host), ref)
-            }
+            onOpen={(child) => {
+              const opened = sessionRef(child, host);
+              if (sessionAt(opened)?.record.status !== "running")
+                failedCommands.look(opened);
+              arrangements.showBeside(opened, ref);
+            }}
           />
         )}
       </div>

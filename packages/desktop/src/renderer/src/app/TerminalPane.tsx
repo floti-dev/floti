@@ -1,9 +1,10 @@
 import type { JSX } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { SessionRecord } from '@floti/core'
-import { LOCAL_HOST_KEY, stoppedText } from '@floti/core/types'
+import { isCommandChild, LOCAL_HOST_KEY, stoppedText } from '@floti/core/types'
 import { cn, HostLostBanner, SessionEndedBar, type SessionLost } from '@floti/ui'
 import type { TerminalHost } from '../terminal'
+import { hostSessionLastLines } from './bridge'
 import { TerminalBars } from './TerminalBars'
 import { getTerminal, mountTerminal } from './terminals'
 import { terminalPrefs } from './termprefs'
@@ -37,13 +38,6 @@ export interface TerminalPaneProps {
    * Reconnect now, until the link is back.
    */
   hostLost?: HostLost | undefined
-  /**
-   * The terminal is a child's card in its parent's tab, not a tab of its own.
-   * It never takes the keyboard when it shows (the parent keeps it), takes it
-   * when its terminal is pressed, and says nothing in a bar of its own: its
-   * header says how it ended, and the parent's tab says where the host went.
-   */
-  card?: boolean
 }
 
 /** What a remote session's tab says while its host's link is down. */
@@ -56,6 +50,10 @@ export interface HostLost {
   tryLine: string
   onReconnect: () => void
 }
+
+/** Whether nothing has been drawn in a terminal. */
+const isBlank = ({ term: { buffer } }: TerminalHost): boolean =>
+  buffer.active.baseY === 0 && buffer.active.cursorX === 0 && buffer.active.cursorY === 0
 
 /**
  * A session's terminal, in a box.
@@ -74,8 +72,7 @@ export function TerminalPane({
   lost,
   hostGone = false,
   host: on = LOCAL_HOST_KEY,
-  hostLost,
-  card = false
+  hostLost
 }: TerminalPaneProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState<TerminalHost | null>(null)
@@ -92,11 +89,10 @@ export function TerminalPane({
     })
   }
 
+  const isActive = useEffectEvent(() => active)
   useEffect(() => {
-    // A card made while its parent has the keyboard leaves it there.
-    if (boxRef.current)
-      setMounted(mountTerminal(session.id, boxRef.current, { windowsBuild, ...(card ? { focus: false } : {}) }, on))
-  }, [session.id, windowsBuild, on, card])
+    if (boxRef.current) setMounted(mountTerminal(session.id, boxRef.current, { windowsBuild, focus: isActive() }, on))
+  }, [session.id, windowsBuild, on])
 
   const ended = session.status !== 'running'
   const away = !ended && hostLost !== undefined
@@ -130,8 +126,8 @@ export function TerminalPane({
     const host = getTerminal(session.id, on)
     if (!host) return
     host.refit()
-    if (!ended && !waiting && !card) host.term.focus()
-  }, [active, ended, waiting, session.id, on, card])
+    if (!ended && !waiting) host.term.focus()
+  }, [active, ended, waiting, session.id, on])
 
   // A terminal with no process behind it should not look like one that has.
   // The buffer stays readable and selectable; the blinking cursor and the
@@ -145,12 +141,26 @@ export function TerminalPane({
     host.term.blur()
   }, [ended, session.id, on])
 
+  // A command that ended before this window carried its terminal sends no
+  // screen, so what it last printed is asked for.
+  const isEndedCommand = ended && isCommandChild(session)
+  useEffect(() => {
+    if (mounted === null || !isEndedCommand || !isBlank(mounted)) return
+    let live = true
+    void hostSessionLastLines(on, session.id).then((lines) => {
+      if (live && isBlank(mounted)) mounted.term.write(lines.join('\r\n'))
+    })
+    return () => {
+      live = false
+    }
+  }, [mounted, isEndedCommand, session.id, on])
+
   return (
     // The terminal's own fixed ground, edge to edge in its pane's body
     // (DESIGN.md "foreign-ground islands"). The pane is the island - its edge,
-    // corners and tab strip - so this draws no chrome of its own.
+    // corners and header - so this draws no chrome of its own.
     <div className="flex h-full w-full flex-col overflow-hidden bg-terminal">
-      {!card && away && hostLost !== undefined && (
+      {away && hostLost !== undefined && (
         <HostLostBanner
           hostName={hostLost.hostName}
           lastLine={hostLost.lastLine}
@@ -158,7 +168,7 @@ export function TerminalPane({
           onReconnect={hostLost.onReconnect}
         />
       )}
-      {!card && ended && (
+      {ended && (
         <SessionEndedBar
           exitCode={session.exitCode}
           durationMs={session.durationMs}
@@ -179,26 +189,10 @@ export function TerminalPane({
       <div
         data-terminal-lost={lost !== undefined && session.status === 'lost' ? true : undefined}
         data-terminal-waiting={waiting ? true : undefined}
-        data-terminal-card={card ? true : undefined}
-        className={cn('relative min-h-0 flex-1', card ? 'px-2.5 py-2' : 'p-2.5', dimmed && 'opacity-60')}
-        // Pressing a card's terminal gives it the keyboard. xterm would on its
-        // own, but it is the one promise a card makes about keys, so it is said
-        // here and not left to the renderer. A press on the gutter, which xterm
-        // does not cover, would otherwise move the focus to the page after this
-        // has run, leaving the parent without the caret and the card without
-        // the keys.
-        onMouseDown={
-          card && !ended && !waiting
-            ? (event) => {
-                if (event.button !== 0) return
-                if (event.target === event.currentTarget) event.preventDefault()
-                getTerminal(session.id, on)?.term.focus()
-              }
-            : undefined
-        }
+        className={cn('relative min-h-0 flex-1 p-2.5', dimmed && 'opacity-60')}
       >
         <div ref={boxRef} className="h-full w-full" />
-        {!card && <TerminalBars host={mounted} ended={ended} />}
+        {<TerminalBars host={mounted} ended={ended} />}
       </div>
     </div>
   )
