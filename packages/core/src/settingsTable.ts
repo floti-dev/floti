@@ -16,7 +16,6 @@ import {
   PANE_GAP,
   PLAIN_BACKEND,
   PINNED_PROJECTS_MAX,
-  PROJECT_SHELL_HEIGHT_PCT,
   REACH_SSH_PORT,
   quitChoice,
   SESSION_VIEWS,
@@ -393,14 +392,6 @@ function build(): readonly SettingEntry[] {
       session: 'nothing',
       why: 'it names the program every project shell runs',
       scope: 'host'
-    }),
-    plain({
-      key: 'projectShellHeightPct',
-      label: 'Project shell height',
-      description: 'How much of a project page the shell takes, up to half. Dragging the divider changes it too.',
-      hint: 'Percent of the project page.',
-      section: 'terminal',
-      values: integer(PROJECT_SHELL_HEIGHT_PCT)
     }),
 
     plain({

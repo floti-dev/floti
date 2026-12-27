@@ -258,7 +258,7 @@ describe('settings', () => {
               panes: [
                 { kind: 'project', path: dir },
                 { kind: 'agent', name: 'lead' },
-                { kind: 'sessions' },
+                { kind: 'content', files: dir },
                 { kind: 'session', id: 7 }
               ],
               activeId: `project:${dir}`
@@ -266,7 +266,7 @@ describe('settings', () => {
             {
               axis: 'column',
               children: [
-                { panes: [{ kind: 'sessions' }], activeId: null },
+                { panes: [{ kind: 'agent', name: 'lead' }], activeId: null },
                 { panes: [{ kind: 'settings' }], activeId: null }
               ],
               sizes: [0.7, 0.3]
@@ -286,7 +286,6 @@ describe('settings', () => {
       terminalCursorBlink: false,
       terminalScrollback: 2500,
       terminalShell: join(dir, 'pwsh.exe'),
-      projectShellHeightPct: 42,
       filesWrap: true,
       panelKey: 'Ctrl+KeyB',
       railHidden: ['files', 'browser'],
@@ -489,23 +488,23 @@ describe('settings', () => {
         .run(key, JSON.stringify(value), '')
     }
     const SETTINGS = { panes: [{ kind: 'settings' }], activeId: 'settings' }
-    const SESSIONS = { panes: [{ kind: 'sessions' }], activeId: null }
+    const LEAD = { panes: [{ kind: 'agent', name: 'lead' }], activeId: null }
 
     it('reads two groups as the row they were, with the divider where it was left', () => {
-      raw('paneLayout', { groups: [SETTINGS, SESSIONS], focused: 1 })
+      raw('paneLayout', { groups: [SETTINGS, LEAD], focused: 1 })
       raw('paneSplitPct', 62)
 
       expect(readSettings(store).paneLayout).toEqual({
-        root: { axis: 'row', children: [SETTINGS, SESSIONS], sizes: [0.38, 0.62] },
+        root: { axis: 'row', children: [SETTINGS, LEAD], sizes: [0.38, 0.62] },
         focused: 1
       })
     })
 
     it('reads two groups at the old default split when the divider was never moved', () => {
-      raw('paneLayout', { groups: [SETTINGS, SESSIONS], focused: 0 })
+      raw('paneLayout', { groups: [SETTINGS, LEAD], focused: 0 })
 
       expect(readSettings(store).paneLayout).toEqual({
-        root: { axis: 'row', children: [SETTINGS, SESSIONS], sizes: [0.55, 0.45] },
+        root: { axis: 'row', children: [SETTINGS, LEAD], sizes: [0.55, 0.45] },
         focused: 0
       })
     })
@@ -570,7 +569,7 @@ describe('settings', () => {
 })
 
 /** Two groups to split, for the validator's split cases. */
-const H = { panes: [{ kind: 'sessions' }], activeId: null }
+const H = { panes: [{ kind: 'agent', name: 'lead' }], activeId: null }
 const S = { panes: [{ kind: 'settings' }], activeId: null }
 
 /** Splits nested `depth` deep, alternating axis, each beside one group. */
@@ -1014,16 +1013,6 @@ describe('settings validation', () => {
       bad: ['pwsh.exe', 'bin\\pwsh.exe', '', 42, {}]
     },
     {
-      // A percentage of the project page's column. 51 is in the bad column
-      // because the ceiling is the user's own ask - the project pane is never
-      // the smaller half of its own page - and the non-finite cases are there
-      // because this number becomes a `height`, where `NaN%` is a declaration
-      // the style parser drops without a word.
-      key: 'projectShellHeightPct',
-      good: [10, 30, 50],
-      bad: [9, 51, 0, -30, 100, 30.5, '30', null, Number.NaN, Number.POSITIVE_INFINITY]
-    },
-    {
       // Whether a file wraps. `'true'` and `1` are in the bad column because
       // this value is read straight into a class decision, where any truthy
       // string would switch wrapping on and `'false'` would too.
@@ -1390,7 +1379,7 @@ describe('settings validation', () => {
       pinnedProjects: [join(dir, 'alpha')],
       windowBounds: { width: 1280, height: 820, x: 40, y: 60 },
       paneLayout: {
-        root: { panes: [{ kind: 'project', path: dir }, { kind: 'sessions' }], activeId: 'sessions' },
+        root: { panes: [{ kind: 'project', path: dir }, { kind: 'settings' }], activeId: 'settings' },
         focused: 0
       },
       firstRunCompletedAt: '2026-08-11T09:00:00.000Z',
@@ -1402,7 +1391,6 @@ describe('settings validation', () => {
       terminalCursorBlink: false,
       terminalScrollback: 50_000,
       terminalShell: join(dir, 'cmd.exe'),
-      projectShellHeightPct: 45,
       filesWrap: true,
       panelKey: 'Ctrl+KeyB',
       railHidden: ['browser'],
@@ -1457,7 +1445,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   pinnedProjects: [join(dir, 'alpha')],
   windowBounds: { width: 1280, height: 820, x: 40, y: 60 },
   paneLayout: {
-    root: { panes: [{ kind: 'project', path: dir }, { kind: 'sessions' }], activeId: 'sessions' },
+    root: { panes: [{ kind: 'project', path: dir }, { kind: 'settings' }], activeId: 'settings' },
     focused: 0
   },
   firstRunCompletedAt: '2026-08-11T09:00:00.000Z',
@@ -1469,7 +1457,6 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   terminalCursorBlink: false,
   terminalScrollback: 50_000,
   terminalShell: join(dir, 'cmd.exe'),
-  projectShellHeightPct: 45,
   filesWrap: true,
   panelKey: 'Ctrl+KeyB',
   railHidden: ['browser'],

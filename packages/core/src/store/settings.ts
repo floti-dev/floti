@@ -26,7 +26,6 @@ import {
   NOTICES_SEEN_HOSTS_MAX,
   PANE_GAP,
   PINNED_PROJECTS_MAX,
-  PROJECT_SHELL_HEIGHT_PCT,
   QUIT_SESSIONS,
   WALKTHROUGH_START,
   WALKTHROUGH_STEPS,
@@ -195,8 +194,11 @@ function tabHostProblem(host: unknown): string | null {
   return null
 }
 
-/** Why a `content` tab is neither an older build's nor an artifact's (`StoredArtifact`), or null when it is one. */
-function storedArtifactProblem({ shows, artifact, on }: Record<string, unknown>): string | null {
+/** Why a `content` tab is not an older build's, an artifact's (`StoredArtifact`) or a project's Files (`StoredFiles`), or null when it is one. */
+function storedContentProblem({ shows, artifact, files, on }: Record<string, unknown>): string | null {
+  if (files !== undefined) {
+    return typeof files !== 'string' || files.trim() === '' ? `expected a project's folder, got ${describe(files)}` : tabHostProblem(on)
+  }
   if (shows === undefined || shows === 'artifacts') return null
   if (shows !== 'artifact') return `expected what a content tab shows, got ${describe(shows)}`
   if (typeof artifact !== 'string' || artifact.trim() === '') return `expected an artifact's id, got ${describe(artifact)}`
@@ -239,10 +241,10 @@ function paneProblem(pane: unknown): string | null {
     if (!isFiniteNumber(startedAtMs)) return `expected when a terminal started, got ${describe(startedAtMs)}`
     return null
   }
-  if (kind === 'settings' || kind === 'sessions') return null
+  if (kind === 'settings') return null
   // A kind an older build wrote and this one opens nothing for. Accepted so the
   // rest of the layout it sits in still loads; `fromSaved` drops the tab.
-  if (kind === 'content') return storedArtifactProblem(pane as Record<string, unknown>)
+  if (kind === 'content') return storedContentProblem(pane as Record<string, unknown>)
   if (typeof kind === 'string' && RETIRED_TAB_KINDS.has(kind)) return null
   if (kind === 'agent') {
     const { name } = pane as Record<string, unknown>
@@ -568,21 +570,6 @@ export const SETTING_VALIDATORS: SettingValidators = {
     if (!isAbsolute(value)) return `expected an absolute path, got ${JSON.stringify(value)}`
     return null
   },
-
-  /**
-   * A percentage of the project page's column, bounded at both ends.
-   *
-   * The non-finite case is the one worth naming. This number is divided into a
-   * layout - it becomes a `height` - and `NaN%` is a declaration the style
-   * parser drops silently, so the pane would keep whatever height it happened
-   * to have and nothing on screen would say the setting was broken. The bound
-   * that refuses it is the same one that refuses 900.
-   *
-   * Whole numbers only, because that is what the drag writes: a percentage is
-   * rounded before it is stored, so the settings row shows the number a person
-   * can retype rather than 31.4159.
-   */
-  projectShellHeightPct: boundedInteger(PROJECT_SHELL_HEIGHT_PCT),
 
   /** Whether a file in the Files view wraps. A boolean and nothing truthy. */
   filesWrap: (value) =>

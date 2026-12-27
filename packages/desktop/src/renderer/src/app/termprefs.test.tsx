@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AppSettings, type SessionRecord } from '@floti/core/types'
 import { bridge } from './bridge.testkit'
 import { FakeResizeObserver, layout, type Terminal, WebglAddon } from './terminal.testkit'
-import { ProjectShellPane } from './ProjectShellPane'
-import { disposeShell, getShell } from './pterms'
+import { TerminalTabPane } from './TerminalTabPane'
+import { disposeShell, getShell, terminalShellKey } from './pterms'
 import { TerminalPane } from './TerminalPane'
 import { disposeTerminal, getTerminal } from './terminals'
 import { applyTerminalSettings } from './termprefs'
@@ -19,11 +19,12 @@ vi.mock('./bridge', () => import('./bridge.testkit'))
 
 /**
  * Terminal settings applied live: every open terminal takes them, sessions and
- * project shells alike, and only a change that moves cells tells a pty about
+ * terminals alike, and only a change that moves cells tells a pty about
  * its grid - and then only a pty whose pane is on screen.
  */
 
 const PROJECT = 'C:\\work\\alpha'
+const SHELL = terminalShellKey(1)
 const SHELL_ID = 41
 const BUILT_IN_STACK = '"Cascadia Mono", "SF Mono", Menlo, Consolas, ui-monospace, monospace'
 
@@ -53,7 +54,7 @@ function box(width: number, height: number): HTMLDivElement {
   return element
 }
 
-/** A session pane and a project shell, both on screen at 700x350. */
+/** A session and a terminal, both on screen at 700x350. */
 async function openBoth(): Promise<{ sessionBox: HTMLDivElement; sessionView: RenderResult }> {
   const sessionBox = box(700, 350)
   const shellBox = box(700, 350)
@@ -61,10 +62,10 @@ async function openBoth(): Promise<{ sessionBox: HTMLDivElement; sessionView: Re
     container: sessionBox
   })
   render(
-    <ProjectShellPane focused path={PROJECT} windowsBuild={null} visible shells={[]} heightPct={30} />,
+    <TerminalTabPane id={1} path={PROJECT} active windowsBuild={null} />,
     { container: shellBox }
   )
-  await waitFor(() => expect(getShell(PROJECT)).toBeDefined())
+  await waitFor(() => expect(getShell(SHELL)).toBeDefined())
   return { sessionBox, sessionView }
 }
 
@@ -75,8 +76,8 @@ const sessionTerminal = (): Terminal => {
 }
 
 const shellTerminal = (): Terminal => {
-  const term = getShell(PROJECT)?.term as unknown as Terminal | undefined
-  if (term === undefined) throw new Error('no project shell')
+  const term = getShell(SHELL)?.term as unknown as Terminal | undefined
+  if (term === undefined) throw new Error('no terminal')
   return term
 }
 
@@ -89,7 +90,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   disposeTerminal(SESSION.id)
-  await disposeShell(PROJECT)
+  await disposeShell(SHELL)
   document.body.replaceChildren()
   applyTerminalSettings(DEFAULT_SETTINGS)
   bridge.reset()
@@ -98,7 +99,7 @@ afterEach(async () => {
 })
 
 describe('terminal settings, applied live', () => {
-  it('reach every open terminal, session panes and project shells alike', async () => {
+  it('reach every open terminal, sessions’ and plain ones alike', async () => {
     await openBoth()
 
     applyTerminalSettings(

@@ -13,7 +13,7 @@ const SESSION = 'session:1'
 const two = focusPanel(openPanel(arrangementOf(sessionRef(1)), FILE, { maker: sessionRef(1) }), SESSION)
 
 function show(start: Arrangement, covered = false) {
-  const did = { close: vi.fn(), keyboardToPanel: vi.fn() }
+  const did = { close: vi.fn(), keyboardToPanel: vi.fn(), onSplit: vi.fn() }
   const { result } = renderHook(() => {
     const [now, commit] = useState(start)
     return { now, keys: usePanelKeys({ onShow: now, covered, commit, gap: 0, ...did }) }
@@ -87,13 +87,11 @@ it('leaves a panel alone as it is', () => {
 })
 
 it('closes the panel in focus, and asks what a split shows', () => {
-  const { press, close, keys } = show(two)
+  const { press, close, onSplit } = show(two)
   press({ do: 'close' })
   expect(close).toHaveBeenCalledWith(SESSION)
   press({ do: 'split', edge: 'bottom' })
-  expect(keys().split?.edge).toBe('bottom')
-  act(() => keys().endSplit())
-  expect(keys().split).toBeNull()
+  expect(onSplit).toHaveBeenCalledExactlyOnceWith('bottom')
 })
 
 it('is on until main says it is not, and main hears that there is nothing to act on under a page over the panels', () => {

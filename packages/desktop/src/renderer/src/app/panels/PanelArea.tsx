@@ -20,15 +20,13 @@ import {
   PaneGrid,
   PanelHeader,
   panelName,
-  type BesideEntry,
-  type BesideKind,
   type PanelHeaderProps,
   type PanelSubject
 } from '@floti/ui'
 import { movedToward } from './panelMoves'
 
 /** What the window draws of one panel. */
-export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'menu' | 'onRename'> {
+export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'pages' | 'menu' | 'onRename'> {
   subject: PanelSubject
   body: ReactNode
 }
@@ -37,10 +35,8 @@ export interface PanelAreaProps {
   arrangement: Arrangement
   /** What a panel shows, or null while the window cannot say yet. */
   viewOf: (ref: PanelRef, at: { focused: boolean; alone: boolean }) => PanelView | null
-  /** What can be opened beside a panel. */
-  besideOf: (ref: PanelRef) => readonly BesideEntry[]
-  /** Opens one of those: `anchor` is the button it was asked from. */
-  onBeside: (kind: BesideKind, anchor: HTMLElement) => void
+  /** Asks what to open beside the panel in focus. */
+  onBeside: () => void
   /** Changes the arrangement. */
   change: (op: (arrangement: Arrangement) => Arrangement) => void
   onFocus: (id: string) => void
@@ -61,7 +57,7 @@ export interface PanelAreaProps {
 
 /** The panels of an arrangement, each under its header, on a card each. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
-  const { arrangement, viewOf, besideOf, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
+  const { arrangement, viewOf, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
   const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
   const [dragged, setDragged] = useState<string | null>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -113,16 +109,9 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           focused={isFocused}
           alone={isAlone}
           onKeep={marksOf(arrangement, id).spot ? () => onKeep(id) : undefined}
-          beside={{
-            entries: besideOf(ref),
-            onOpen: (kind) => {
-              const header = area.current?.querySelector(`[data-panel="${CSS.escape(id)}"] [data-panel-header]`)
-              const buttons = [...(header?.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]') ?? [])]
-              const anchor = buttons.find((button) => button.getClientRects().length > 0)
-              if (anchor === undefined) return
-              onFocus(id)
-              onBeside(kind, anchor)
-            }
+          onBeside={() => {
+            onFocus(id)
+            onBeside()
           }}
           onZoom={isAlone && zoomed === null ? undefined : () => onZoom(id)}
           zoomed={zoomed === id}

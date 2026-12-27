@@ -13,7 +13,6 @@ import {
   DENSITY_MODES,
   deriveAccent,
   PANE_GAP,
-  PROJECT_SHELL_HEIGHT_PCT,
   settingEntry,
   settingHint,
   TERMINAL_CURSOR_STYLES,
@@ -267,7 +266,7 @@ export interface SettingsPaneProps {
   /** Opens the templates folder itself, for the editing this app does not do. */
   onRevealTemplates: () => void
 
-  /** Whether long lines wrap in the Files view. */
+  /** Whether long lines wrap in a file. */
   filesWrap: boolean
   onFilesWrapChange: (wrap: boolean) => void
 
@@ -392,15 +391,8 @@ export interface UpdateView {
 }
 
 /**
- * The six the Terminal group owns, named once so nothing has to list them
- * twice. The shell for project panes is a host's, in Programs.
- *
- * `projectShellHeightPct` is the odd one: it is not a terminal preference and
- * never reaches `applyPrefs`, it is how tall a project page's shell is. It is
- * shown here because this is the group somebody looks in for the shell under a
- * project - the shell picker is already here - and a settings pane organised by
- * where a person would look for a thing beats one organised by which module
- * consumes it.
+ * What the Terminal group owns, named once so nothing has to list them twice.
+ * The shell for terminals is a host's, in Programs.
  */
 export type TerminalSettings = Pick<
   AppSettings,
@@ -410,7 +402,6 @@ export type TerminalSettings = Pick<
   | 'terminalCursorStyle'
   | 'terminalCursorBlink'
   | 'terminalScrollback'
-  | 'projectShellHeightPct'
 >
 
 /** The limits on a family of agents, named once for the group that edits them. */
@@ -1871,7 +1862,7 @@ function checkedWhen(checkedAt: string | null): string {
 }
 
 /**
- * The Files view. One row: whether a long line wraps, which the toggle in a
+ * Files. One row: whether a long line wraps, which the toggle in a
  * file's own status line writes too, so the two never disagree.
  */
 function FilesGroup({ wrap, onWrapChange }: { wrap: boolean; onWrapChange: (wrap: boolean) => void }): JSX.Element {
@@ -2472,24 +2463,6 @@ function TerminalGroup({
           label="Scrollback lines"
           data-settings-terminal-scrollback={String(terminal.terminalScrollback)}
           onCommit={(terminalScrollback) => onChange({ terminalScrollback })}
-        />
-      </Row>
-
-      <Divider />
-
-      {/* The drag handle above the shell is the control for this; the row is
-          here so the value is findable and so a drag that landed somewhere
-          silly can be typed back. Which is also why it is a field rather than a
-          stepper: nobody nudges this while watching it, because the thing it
-          moves is on a different tab. */}
-      <Row label={labelOf('projectShellHeightPct')} hint={hintOf('projectShellHeightPct')}>
-        <NumberField
-          value={terminal.projectShellHeightPct}
-          min={PROJECT_SHELL_HEIGHT_PCT.min}
-          max={PROJECT_SHELL_HEIGHT_PCT.max}
-          label="Project shell height"
-          data-settings-shell-height={String(terminal.projectShellHeightPct)}
-          onCommit={(projectShellHeightPct) => onChange({ projectShellHeightPct })}
         />
       </Row>
 

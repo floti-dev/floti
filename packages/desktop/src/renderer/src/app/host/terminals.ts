@@ -90,7 +90,7 @@ const ranOn = (shell: Shell, now: PlainTerminal | undefined): boolean =>
 export interface HostTerminals {
   /** The host's list, or null until it has said one. One that cannot (before protocol 4.23) never does. */
   open: readonly PlainTerminal[] | null
-  /** The terminals drawn in this window, in a panel of their own or on a project's page, and those of pages that are not open now. */
+  /** The terminals drawn in this window. */
   here: ReadonlySet<number>
   /** This device's key on that host, as `openedBy` names a device. */
   device: string | null
@@ -150,14 +150,6 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
   const sizes = new Map<number, { cols: number; rows: number }>()
 
   let listed: HostTerminals = { open: null, here: new Set(), device: null }
-  /** A page's shell from before a reload or a restart is still that page's, which has it when it is opened. */
-  const hereNow = (terminals: readonly PlainTerminal[] | null): Set<number> =>
-    new Set([
-      ...open.keys(),
-      ...waiting.flatMap(({ id, separate, startedAtMs }) =>
-        !separate && terminals?.some((each) => each.id === id && each.startedAtMs === startedAtMs) === true ? [id] : []
-      )
-    ])
   const listListeners = new Set<() => void>()
   const list = (change: Partial<HostTerminals>): void => {
     listed = { ...listed, ...change }
@@ -181,7 +173,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
 
   const carry = (shell: Shell): void => {
     open.set(shell.id, shell)
-    list({ here: hereNow(listed.open) })
+    list({ here: new Set(open.keys()) })
     keep()
     streams.open('pterm:data', shell.id)
   }
@@ -191,7 +183,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     unproven.delete(id)
     keep()
     taken.delete(id)
-    list({ here: hereNow(listed.open) })
+    list({ here: new Set(open.keys()) })
     sizes.delete(id)
     streams.close('pterm:data', id)
   }
@@ -247,7 +239,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     const heard = (terminals: readonly PlainTerminal[]): void => {
       prove(terminals, connection)
       learnStarts(terminals)
-      list({ open: terminals, here: hereNow(terminals), device: device ?? null })
+      list({ open: terminals, here: new Set(open.keys()), device: device ?? null })
       listSaid = true
       listHeard()
     }

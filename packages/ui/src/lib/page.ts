@@ -16,12 +16,6 @@ import { iconButtonClass } from '../components/IconButton'
  */
 export const PAGE_BAR = 'flex min-h-strip shrink-0 items-center gap-3 px-3'
 
-/**
- * A list beside its detail: the hairline between them is the list's right edge.
- * Only while both are shown - a lone list already has the pane's own edge there.
- */
-export const PAGE_LIST_BESIDE = 'border-r border-border'
-
 /** A square icon-only control: refresh on a bar, a row's hand-off. */
 export const ICON_BUTTON = iconButtonClass('sm')
 

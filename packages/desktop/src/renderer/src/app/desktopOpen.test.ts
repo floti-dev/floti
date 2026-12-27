@@ -44,11 +44,12 @@ describe('desktop_open in the window', () => {
     expect(texts(result)[0]).toBe('Opened a.ts beside your session.')
   })
 
-  it('points Files at a folder, opens a project’s page beside the caller, and offers History with the search', async () => {
+  it('opens Files on a folder beside the caller, opens a project’s page beside the caller, and offers History with the search', async () => {
     const { window, done } = windowWith()
     const folder = await openForAgent(call({ view: 'folder', root: ROOT, path: `${ROOT}\\src` }), window)
     expect(done).toContainEqual(['show', { view: 'folder', host: LOCAL_HOST_KEY, root: ROOT, path: `${ROOT}\\src` }, LOCAL_HOST_KEY, 7])
-    expect(texts(folder)[0]).toBe(`Showed src in the Files view, on ${ROOT}, with its changed files marked.`)
+    expect(done).toContainEqual(['openBeside', { kind: 'files', root: ROOT }, LOCAL_HOST_KEY, 7])
+    expect(texts(folder)[0]).toBe(`Opened src in Files beside your session, on ${ROOT}, with its changed files marked.`)
 
     const page = await openForAgent(call({ view: 'project', path: ROOT }), window)
     expect(done).toContainEqual(['openBeside', { kind: 'project', path: ROOT }, LOCAL_HOST_KEY, 7])

@@ -8,10 +8,9 @@ import { Menu, type MenuEntry } from '../Menu'
 import { Segmented } from '../Segmented'
 import { StateMark } from '../StateMark'
 import { PanelIconView } from './PanelIconView'
-import { besideRows, PanelMenu } from './PanelMenu'
 import { saidOnce, spokenState, stateWord } from './panelState'
 import { RenameField } from './RenameField'
-import type { BesideEntry, BesideKind, PanelSubject } from './types'
+import type { PanelSubject } from './types'
 import { usePanelDrag } from './usePanelDrag'
 
 /** Where what a panel's action opens hangs from, and how it is closed. */
@@ -51,8 +50,10 @@ export interface PanelHeaderProps {
   onRename?: ((name: string | null) => void) | undefined
   /** Keeps it from being replaced by the next thing opened. Given only while it would be. */
   onKeep?: (() => void) | undefined
-  /** What can be opened beside it; absent, nothing can. */
-  beside?: { entries: readonly BesideEntry[]; onOpen: (kind: BesideKind) => void } | undefined
+  /** What its name opens: the pages it has, to go to another. Absent, the name is only a name. */
+  pages?: { label: string; entries: readonly MenuEntry[]; onSelect: (id: string) => void } | undefined
+  /** Asks what to open beside it; absent, nothing can. */
+  onBeside?: (() => void) | undefined
   /** Fills the arrangement with it, or (`zoomed`) gives the others their place back. Absent, there is nothing to fill. */
   onZoom?: (() => void) | undefined
   zoomed?: boolean | undefined
@@ -67,7 +68,7 @@ export interface PanelHeaderProps {
   onDragging: (dragging: boolean) => void
 }
 
-type OpenMenu = 'own' | 'beside' | 'more' | 'all' | 'modes'
+type OpenMenu = 'own' | 'more' | 'all' | 'modes' | 'pages'
 
 const RENAME = 'panel:rename'
 const ACTION = 'panel:does:'
@@ -89,14 +90,14 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  * the grip and the icon go: the name, the menu and the cross are left.
  */
 export function PanelHeader(props: PanelHeaderProps): JSX.Element {
-  const { subject, focused, alone = false, actions = [], onKeep, beside, onZoom, zoomed = false, onFloat, floating = false } = props
-  const { modes, menu: own, onRename, onClose, onMove, carries, onDragging } = props
+  const { subject, focused, alone = false, actions = [], onKeep, onBeside, onZoom, zoomed = false, onFloat, floating = false } = props
+  const { modes, pages, menu: own, onRename, onClose, onMove, carries, onDragging } = props
   const { name, icon, state, owner, facts, isPublic = false } = subject
   const { drag, ghost } = usePanelDrag(subject, carries, onDragging)
   const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
   const [isRenaming, setIsRenaming] = useState(false)
   const ownRef = useRef<HTMLButtonElement>(null)
-  const besideRef = useRef<HTMLButtonElement>(null)
+  const pagesRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const allRef = useRef<HTMLButtonElement>(null)
   const modesRef = useRef<HTMLButtonElement>(null)
@@ -110,6 +111,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   const line = saidOnce(name, [spoken, owner, ...facts].filter((part) => part !== null)).join(' · ')
   const does = {
     keep: { label: 'Keep', run: onKeep, icon: <PinIcon width={14} height={14} /> },
+    beside: { label: 'Open beside', run: onBeside, icon: <SplitIcon width={14} height={14} /> },
     zoom: {
       label: zoomed ? 'Restore panels' : 'Zoom',
       run: onZoom,
@@ -125,10 +127,6 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
     each.run === undefined ? [] : [{ kind: 'item', id, label: each.label, icon: each.icon }]
   )
   const more = [...common, ...(common.length > 0 && ownRows.length > 0 ? [{ kind: 'separator', id: 'own' } as const] : []), ...ownRows]
-  if (beside !== undefined) {
-    if (more.length > 0) more.push({ kind: 'separator', id: 'rest' })
-    more.push({ kind: 'heading', id: 'beside', label: 'Open beside' }, ...besideRows(beside.entries))
-  }
 
   const modeRows: MenuEntry[] = (modes?.options ?? []).map((each) => ({
     kind: 'item',
@@ -159,8 +157,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
     if (action !== undefined) act(action, allRef)
     else if (id.startsWith(MODE)) modes?.onChoose(id.slice(MODE.length))
     else if (id === RENAME) setIsRenaming(true)
-    else if (id === 'keep' || id === 'zoom' || id === 'float') does[id].run?.()
-    else if (beside?.entries.some((entry) => entry.kind === id) === true) beside.onOpen(id as BesideKind)
+    else if (id === 'keep' || id === 'beside' || id === 'zoom' || id === 'float') does[id].run?.()
     else own?.onSelect(id)
   }
 
@@ -208,7 +205,21 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
               />
             ) : (
               <h2 title={name} onDoubleClick={onRename && (() => setIsRenaming(true))} className="truncate text-heading text-fg">
-                {name}
+                {pages === undefined ? (
+                  name
+                ) : (
+                  <button
+                    ref={pagesRef}
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={menu?.of === 'pages'}
+                    onClick={(event) => toggle('pages', event.currentTarget.getBoundingClientRect())}
+                    className="-ml-1.5 flex max-w-full min-w-0 items-center gap-1 rounded-small px-1.5 transition-colors hover:bg-fill aria-expanded:bg-fill"
+                  >
+                    <span className="truncate">{name}</span>
+                    <CaretIcon width={10} height={10} className="shrink-0 rotate-90 text-fg-subtle" />
+                  </button>
+                )}
               </h2>
             )}
             {(line !== '' || state !== undefined || isPublic) && (
@@ -267,16 +278,9 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
           </span>
         )}
         <span className="hidden @[380px]:contents">
-          {beside !== undefined && (
-            <IconButton
-              ref={besideRef}
-              label="Open beside"
-              size="sm"
-              open={menu?.of === 'beside'}
-              aria-haspopup="menu"
-              onClick={(event) => toggle('beside', event.currentTarget.getBoundingClientRect())}
-            >
-              <SplitIcon width={14} height={14} />
+          {onBeside !== undefined && (
+            <IconButton label={does.beside.label} size="sm" aria-haspopup="dialog" onClick={onBeside}>
+              {does.beside.icon}
             </IconButton>
           )}
           {onFloat !== undefined && (
@@ -334,8 +338,8 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
           <CloseIcon width={14} height={14} />
         </IconButton>
       </div>
-      {menu?.of === 'beside' && beside !== undefined && (
-        <PanelMenu entries={beside.entries} at={{ below: menu.at }} anchorRef={besideRef} onOpen={beside.onOpen} onDismiss={() => setMenu(null)} />
+      {menu?.of === 'pages' && pages !== undefined && (
+        <Menu label={pages.label} at={{ below: menu.at }} anchorRef={pagesRef} entries={pages.entries} onSelect={pages.onSelect} onDismiss={() => setMenu(null)} />
       )}
       {menu?.of === 'modes' && modes !== undefined && (
         <Menu label={modes.label} at={{ below: menu.at }} anchorRef={modesRef} entries={modeRows} onSelect={choose} onDismiss={() => setMenu(null)} />

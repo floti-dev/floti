@@ -102,8 +102,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
       terminalTextSmoothing: DEFAULT_SETTINGS.terminalTextSmoothing,
       terminalCursorStyle: DEFAULT_SETTINGS.terminalCursorStyle,
       terminalCursorBlink: DEFAULT_SETTINGS.terminalCursorBlink,
-      terminalScrollback: DEFAULT_SETTINGS.terminalScrollback,
-      projectShellHeightPct: DEFAULT_SETTINGS.projectShellHeightPct
+      terminalScrollback: DEFAULT_SETTINGS.terminalScrollback
     },
     onTerminalChange: vi.fn(),
     terminalFontStack: 'Cascadia Mono, monospace',

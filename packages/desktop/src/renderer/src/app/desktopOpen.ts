@@ -11,11 +11,10 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
  *
  * The host has already resolved and checked every path: it sends a
  * `DesktopOpen` naming the known folder holding a path and the path. So the
- * window only places what it is told. A file, an artifact, a project and
- * Settings open beside the caller in its reused spot, where the next one the
- * agent opens takes their place until the user keeps them. Files is the
- * sidebar, pointed at the folder. History is a palette that takes the
- * keyboard, so the user opens it, from a notice.
+ * window only places what it is told. A file, a folder's tree, an artifact, a
+ * project and Settings open beside the caller in its reused spot, where the
+ * next one the agent opens takes their place until the user keeps them. History
+ * is a palette that takes the keyboard, so the user opens it, from a notice.
  *
  * For a caller that is not on show, nothing on show changes: what opens stands
  * in its arrangement, and the rest waits there (`useAgentViews`).
@@ -106,8 +105,9 @@ export function openForAgent(call: DesktopCall, window: DesktopOpenWindow): Prom
       }
       case 'folder':
         show({ view: 'folder', host: call.host, root: target.root, path: target.path })
+        openBeside({ kind: 'files', root: target.root, ...onHost(call.host) })
         return text(
-          `Showed ${baseName(target.path)} in the Files view, on ${target.root}, with its changed files marked.`,
+          `Opened ${baseName(target.path)} in Files beside your session, on ${target.root}, with its changed files marked.`,
           { opened: 'folder', root: target.root, path: target.path }
         )
       case 'project':

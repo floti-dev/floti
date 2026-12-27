@@ -48,7 +48,7 @@ export interface Arrangement {
 }
 
 /** What belongs to no session. Opened by a person, it is a page over the arrangement. */
-export type PageKind = 'artifacts' | 'project' | 'sessions' | 'settings' | 'agent' | 'agent-draft' | 'conversation' | 'restore'
+export type PageKind = 'artifacts' | 'project' | 'settings' | 'agent' | 'agent-draft' | 'conversation' | 'restore'
 /** The pages that stand as a panel beside a session when its agent opens them. */
 export type PagePanelKind = 'project' | 'settings'
 export type PageRef = Extract<PaneRef, { kind: PageKind }>
@@ -59,7 +59,6 @@ export type PanelRef = Exclude<PaneRef, { kind: Exclude<PageKind, PagePanelKind>
 const PAGE_KINDS: ReadonlySet<string> = new Set<PageKind>([
   'artifacts',
   'project',
-  'sessions',
   'settings',
   'agent',
   'agent-draft',

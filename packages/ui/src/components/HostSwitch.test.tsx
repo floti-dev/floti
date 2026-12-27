@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HostChoice, HostChoiceHost } from './HostSwitch'
 import { HostSwitch } from './HostSwitch'
-import { FilesRootPicker } from './FilesTree'
 import { PluginsPage } from './PluginSettings'
 
 const HOSTS = [
@@ -175,42 +174,6 @@ describe('HostSwitch', () => {
     const button = screen.getByRole('button', { name: 'Settings host' })
     expect(button.textContent).toBe('lab-pi')
     expect(button.querySelector('[data-host-state]')?.getAttribute('data-host-state')).toBe('away')
-  })
-})
-
-describe('Files root picker on more than one host', () => {
-  it('lists one host’s folders and says which host, with a switch', async () => {
-    const onHostChange = vi.fn()
-    render(
-      <FilesRootPicker
-        roots={[{ kind: 'project', path: '/home/you/work/infra', label: 'infra' }]}
-        value="/home/you/work/infra"
-        onChange={vi.fn()}
-        hostChoice={choice('h1', onHostChange)}
-      />
-    )
-    const group = screen.getByRole('radiogroup', { name: 'Files host' })
-    expect(within(group).getByRole('radio', { checked: true })?.textContent).toContain('build-box')
-    expect(screen.getByRole('button', { name: 'Project' })?.textContent).toContain('infra')
-    await userEvent.click(within(group).getByRole('radio', { name: 'This PC' }))
-    expect(onHostChange).toHaveBeenCalledWith('local')
-  })
-
-  it('has no switch with only this PC', () => {
-    render(<FilesRootPicker roots={[]} value={null} onChange={vi.fn()} />)
-    expect(screen.queryByRole('radiogroup')).toBeNull()
-  })
-
-  it('gets the menu too, with four hosts', () => {
-    render(
-      <FilesRootPicker
-        roots={[]}
-        value={null}
-        onChange={vi.fn()}
-        hostChoice={{ hosts: FOUR, host: 'h2', onHostChange: vi.fn() }}
-      />
-    )
-    expect(screen.getByRole('button', { name: 'Files host' }).textContent).toBe('mac-air')
   })
 })
 

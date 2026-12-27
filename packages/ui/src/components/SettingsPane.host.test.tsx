@@ -97,8 +97,7 @@ function base(): SettingsPaneProps {
       terminalTextSmoothing: s.terminalTextSmoothing,
       terminalCursorStyle: s.terminalCursorStyle,
       terminalCursorBlink: s.terminalCursorBlink,
-      terminalScrollback: s.terminalScrollback,
-      projectShellHeightPct: s.projectShellHeightPct
+      terminalScrollback: s.terminalScrollback
     },
     onTerminalChange: vi.fn(),
     terminalFontStack: 'monospace',

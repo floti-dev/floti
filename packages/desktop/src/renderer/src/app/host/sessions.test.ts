@@ -1446,7 +1446,7 @@ describe('plain terminals over the window’s own connection', () => {
     expect(after.connection.streamsFor('pterm:data', 20)).toHaveLength(1)
   })
 
-  it('has the shell of a project’s page for that page after a restart of the app, and never as a terminal of nobody here', async () => {
+  it('lists a shell the last run had on a project’s page as any other terminal, which a panel here joins', async () => {
     let next = 20
     const opening = () => new FakeConnection().answer('pterm:open', () => ({ id: next++, shell: 'bash', requested: null, problem: null }))
     const lasting: Shelf = { text: null }
@@ -1469,16 +1469,11 @@ describe('plain terminals over the window’s own connection', () => {
     const after = started()
     await ask(after.adapters, 'session:list')
     after.connection.snapshot('pterm:list', [listed(20), listed(21)])
-    // The panel's terminal is found by its panel, which the page's has not.
+    expect(after.adapters.terminals().open?.map(({ id }) => id)).toEqual([20, 21])
+    expect([...after.adapters.terminals().here]).toEqual([])
+    const { startedAtMs } = listed(20)
+    expect((await ask(after.adapters, 'pterm:open', { ...page, separate: true, join: { id: 20, startedAtMs } })).id).toBe(20)
     expect([...after.adapters.terminals().here]).toEqual([20])
-    expect((await ask(after.adapters, 'pterm:open', page)).id).toBe(20)
-    expect([...after.adapters.terminals().here]).toEqual([20])
-
-    // Its number is another terminal's once the host started anew.
-    const anew = started()
-    await ask(anew.adapters, 'session:list')
-    anew.connection.snapshot('pterm:list', [listed(20, { startedAtMs: 9000 })])
-    expect([...anew.adapters.terminals().here]).toEqual([])
   })
 
   it('gives a page no shell that has its last one’s number after the host started anew', async () => {

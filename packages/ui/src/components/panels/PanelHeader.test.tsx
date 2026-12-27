@@ -48,16 +48,18 @@ it('does what its buttons say', async () => {
 })
 
 it('has everything but the cross in one menu too, for a narrow panel', async () => {
-  const [onKeep, onOpen] = [vi.fn(), vi.fn()]
-  show({ onKeep, beside: { entries: [{ kind: 'file' }, { kind: 'artifact', unavailable: 'No artifacts yet.' }], onOpen } })
+  const [onKeep, onBeside] = [vi.fn(), vi.fn()]
+  show({ onKeep, onBeside })
   const more = screen.getByRole('button', { name: 'More' })
   await userEvent.click(more)
   await userEvent.click(screen.getByRole('menuitem', { name: 'Keep' }))
   expect(onKeep).toHaveBeenCalledOnce()
   expect(screen.queryByRole('menu')).toBeNull()
   await userEvent.click(more)
-  await userEvent.click(screen.getByRole('menuitem', { name: 'File' }))
-  expect(onOpen).toHaveBeenCalledWith('file')
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Open beside' }))
+  expect(onBeside).toHaveBeenCalledOnce()
+  await userEvent.click(screen.getByRole('button', { name: 'Open beside' }))
+  expect(onBeside).toHaveBeenCalledTimes(2)
 })
 
 it('has its own actions in its menu too, for the narrowest panel, and opens what they open from there', async () => {
@@ -91,15 +93,19 @@ it('has its own actions in its menu too, for the narrowest panel, and opens what
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('opens a kind of panel beside it by keyboard, and not one that cannot be opened', async () => {
-  const onOpen = vi.fn()
-  show({ beside: { entries: [{ kind: 'artifact', unavailable: 'No artifacts yet.' }, { kind: 'page' }], onOpen } })
-  const button = screen.getByRole('button', { name: 'Open beside' })
-  button.focus()
+it('opens the pages it has from its name, by keyboard, the one on show ticked', async () => {
+  const onSelect = vi.fn()
+  const entries = [
+    { kind: 'item', id: 'list', label: 'Issues', checked: false },
+    { kind: 'item', id: 'one', label: 'Issue 7', checked: true }
+  ] as const
+  show({ subject: { ...child, name: 'Issue 7' }, pages: { label: 'Tracker pages', entries, onSelect } })
+  screen.getByRole('button', { name: 'Issue 7' }).focus()
   await userEvent.keyboard('{Enter}')
-  expect(screen.getByRole('menuitem', { name: 'Artifact' }).getAttribute('aria-disabled')).toBe('true')
-  await userEvent.keyboard('{Enter}')
-  expect(onOpen.mock.calls).toEqual([['page']])
+  screen.getByRole('menu', { name: 'Tracker pages' })
+  expect(screen.getByRole('menuitemcheckbox', { name: 'Issue 7' }).getAttribute('aria-checked')).toBe('true')
+  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Issues' }))
+  expect(onSelect).toHaveBeenCalledWith('list')
   expect(screen.queryByRole('menu')).toBeNull()
 })
 

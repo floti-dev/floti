@@ -16,7 +16,6 @@ import {
   activatePluginPage,
   closePluginPage,
   frontPluginPage,
-  movePluginPage,
   placePluginPage,
   retitlePluginSurface,
   type PluginPagesRef
@@ -131,13 +130,6 @@ describe('a plugin with a page strip', () => {
     const layout = closePluginPage(opened('TC-1'), 'trackr', pageId('TC-1'))
     expect(tabs(layout)).toEqual([['*session:1']])
     expect(pluginPagesTab(layout, 'trackr')).toBeNull()
-  })
-
-  it('moves a page along the strip, counted after it has left its place, and brings it to the front', () => {
-    let layout = movePluginPage(opened('TC-1', 'TC-2', 'TC-3'), 'trackr', pageId('TC-1'), 2)
-    expect(strip(layout)).toEqual(['TC-2', 'TC-3', '*TC-1'])
-    layout = movePluginPage(layout, 'trackr', pageId('TC-1'), -5)
-    expect(strip(layout)).toEqual(['*TC-1', 'TC-2', 'TC-3'])
   })
 
   it('takes a title from the page that sets one, without moving anything', () => {

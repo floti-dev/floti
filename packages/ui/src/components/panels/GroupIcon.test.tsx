@@ -28,12 +28,11 @@ it('counts what needs the user', () => {
   expect(words).toEqual(['Needs you', '1 needs you', '3 need you'])
 })
 
-it('lists the ended sessions of a group with no panels to resume', async () => {
-  const onResume = vi.fn()
-  render(
-    <GroupEmpty ended={[{ panel: 4, name: 'payroll', backend: null }]} resuming={false} onResume={onResume} beside={{ entries: [], onOpen: vi.fn() }} />
-  )
+it('lists the ended sessions of a group with no panels to resume, and asks what to add', async () => {
+  const [onResume, onAdd] = [vi.fn(), vi.fn()]
+  render(<GroupEmpty ended={[{ panel: 4, name: 'payroll', backend: null }]} resuming={false} onResume={onResume} onAdd={onAdd} />)
   await userEvent.click(screen.getByRole('button', { name: /Resume/ }))
   expect(onResume).toHaveBeenCalledWith(4)
-  expect(screen.getByRole('button', { name: 'Add panel' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Add panel' }))
+  expect(onAdd).toHaveBeenCalledOnce()
 })

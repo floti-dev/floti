@@ -6,10 +6,8 @@ import { MoreIcon, PlusIcon } from '../icons'
 import { Menu, type MenuAnchor } from '../Menu'
 import { GroupIcon } from './GroupIcon'
 import { chooseInGroupMenu, countSessions, GROUP_NAME_MAX, groupHolds, groupMenu, type EndedSession } from './groupWords'
-import { PanelMenu } from './PanelMenu'
 import { RenameField } from './RenameField'
-import type { BesideEntry, BesideKind, PanelCapsule } from './types'
-
+import type { PanelCapsule } from './types'
 
 export interface GroupBarProps {
   name: string
@@ -22,21 +20,20 @@ export interface GroupBarProps {
   ended: readonly EndedSession[]
   /** The panels set aside, where no session on show has them as its capsules. */
   aside?: { entries: readonly PanelCapsule[]; onOpen: (panel: string) => void } | undefined
-  /** What can be added to it. */
-  beside: { entries: readonly BesideEntry[]; onOpen: (kind: BesideKind, anchor: HTMLElement) => void }
+  /** Asks what to add to it. */
+  onAdd: () => void
   onRename: (name: string) => void
   onResume: (panel: number) => void
   onRemove: () => void
 }
 
 /** A group in the title bar: its name, and what is done with it as a whole. */
-export function GroupBar({ name, layout, sessions, panels, ended, aside, beside, onRename, onResume, onRemove }: GroupBarProps): JSX.Element {
+export function GroupBar({ name, layout, sessions, panels, ended, aside, onAdd, onRename, onResume, onRemove }: GroupBarProps): JSX.Element {
   const [isRenaming, setIsRenaming] = useState(false)
-  const [menu, setMenu] = useState<{ of: 'add' | 'more' | 'aside'; at: MenuAnchor } | null>(null)
-  const addRef = useRef<HTMLButtonElement>(null)
+  const [menu, setMenu] = useState<{ of: 'more' | 'aside'; at: MenuAnchor } | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const asideRef = useRef<HTMLButtonElement>(null)
-  const open = (of: 'add' | 'more' | 'aside', button: HTMLElement): void =>
+  const open = (of: 'more' | 'aside', button: HTMLElement): void =>
     setMenu((was) => (was?.of === of ? null : { of, at: { below: button.getBoundingClientRect() } }))
   return (
     <div role="group" aria-label={`Group ${name}`} data-group-bar className="flex min-w-0 flex-1 items-center gap-2 text-fg-muted">
@@ -64,28 +61,12 @@ export function GroupBar({ name, layout, sessions, panels, ended, aside, beside,
           {aside.entries.length} more
         </Button>
       )}
-      <Button
-        ref={addRef}
-        kind="quiet"
-        size="sm"
-        icon={<PlusIcon width={13} height={13} />}
-        aria-haspopup="menu"
-        onClick={(event) => open('add', event.currentTarget)}
-      >
+      <Button kind="quiet" size="sm" icon={<PlusIcon width={13} height={13} />} aria-haspopup="dialog" onClick={onAdd}>
         Add panel
       </Button>
       <IconButton ref={moreRef} label="Group menu" size="sm" open={menu?.of === 'more'} aria-haspopup="menu" onClick={(event) => open('more', event.currentTarget)}>
         <MoreIcon width={14} height={14} />
       </IconButton>
-      {menu?.of === 'add' && (
-        <PanelMenu
-          entries={beside.entries}
-          at={menu.at}
-          anchorRef={addRef}
-          onOpen={(kind) => addRef.current !== null && beside.onOpen(kind, addRef.current)}
-          onDismiss={() => setMenu(null)}
-        />
-      )}
       {menu?.of === 'aside' && aside !== undefined && (
         <Menu
           label="More panels"
