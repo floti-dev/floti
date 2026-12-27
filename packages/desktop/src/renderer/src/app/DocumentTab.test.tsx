@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { ContentDocument } from '@floti/core'
 import { bridge } from './bridge.testkit'
 import { noteDocument } from './document.testkit'
-import { DocumentModeSwitch, DocumentTab, documentKind, type DocumentMode, type DocumentTabProps } from './DocumentTab'
+import { DocumentTab, documentKind, documentModes, type DocumentMode, type DocumentTabProps } from './DocumentTab'
 import { drafts } from './drafts'
 
 /**
@@ -131,27 +131,19 @@ describe('DocumentTab', () => {
   })
 })
 
-describe('DocumentModeSwitch', () => {
-  it('offers Edit for a note and not for an artifact, and says which is on', () => {
-    const onChange = vi.fn()
-    const { rerender } = render(<DocumentModeSwitch kind="markdown" mode="preview" onChange={onChange} />)
-    const radios = (): string[] => screen.getAllByRole('radio').map((radio) => radio.textContent ?? '')
-    expect(radios()).toEqual(['Preview', 'Source', 'Edit'])
-    expect(screen.getByRole('radio', { name: 'Preview' }).getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByRole('radio', { name: 'Edit' }))
-    expect(onChange).toHaveBeenCalledWith('edit')
+describe('documentModes', () => {
+  const said = (of: Partial<Parameters<typeof documentModes>[0]>) => {
+    const { options, chosen, title } = documentModes({ kind: 'markdown', mode: 'preview', onChange: vi.fn(), ...of })
+    return [options.map(({ name }) => name).join(' '), chosen, title]
+  }
 
-    rerender(<DocumentModeSwitch kind="html" mode="source" onChange={onChange} />)
-    expect(radios()).toEqual(['Preview', 'Source'])
-    expect(screen.getByRole('radio', { name: 'Source' }).getAttribute('aria-checked')).toBe('true')
+  it('offers Edit for a note and not for an artifact', () => {
+    expect(said({ mode: 'edit' })).toEqual(['Preview Source Edit', 'edit', undefined])
+    expect(said({ kind: 'html', mode: 'source' })).toEqual(['Preview Source', 'source', undefined])
   })
 
   it('offers no Edit for a note the host says is read-only, says why, and shows Preview for Edit', () => {
-    const why = "Claude Code edits its own config."
-    render(<DocumentModeSwitch kind="markdown" mode="edit" readOnly={why} onChange={vi.fn()} />)
-    expect(screen.getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['Preview', 'Source'])
-    expect(screen.getByRole('radio', { name: 'Preview' }).getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('radiogroup', { name: 'Show as' }).getAttribute('title')).toBe(why)
+    expect(said({ mode: 'edit', readOnly: 'Its own config.' })).toEqual(['Preview Source', 'preview', 'Its own config.'])
   })
 })
 

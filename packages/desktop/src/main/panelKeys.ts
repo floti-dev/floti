@@ -10,7 +10,7 @@ import { panelCommand, staysOn, type PanelKeysState } from '../shared/panelKeys'
  *
  * Pressed twice, the second press is let through as it came, so the program
  * under it gets the key itself. Any other key is Floti's: one it does not
- * know, as Escape, only ends it.
+ * know only ends it.
  */
 export interface PanelKeys {
   /** Reads a key on its way to `contents`. True when it was taken and is nobody else's. */
@@ -88,7 +88,7 @@ export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): Pane
       on = staysOn(command)
       // The window gives the keyboard to the panel it lands in, which a page of its own would keep.
       const own = window()
-      if (command !== null && own !== null && own !== contents) own.focus()
+      if (command !== null && command.do !== 'restore' && own !== null && own !== contents) own.focus()
       tell({ on, command })
       return take()
     },

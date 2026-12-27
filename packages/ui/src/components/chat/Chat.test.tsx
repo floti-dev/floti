@@ -13,7 +13,7 @@ function show(more: Partial<ChatProps> = {}) {
   const props = chatProps({ actions: calls, ...more })
   return { calls, props, ...render(<Written {...props} />) }
 }
-const box = () => screen.getByRole('textbox', { name: 'Message Claude Code' })
+const box = () => screen.getByRole('textbox', { name: 'Message Clip editor' })
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
 
 it('draws what was said, who answered, and what the agent did on lines that open', async () => {

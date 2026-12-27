@@ -2,8 +2,9 @@ import { useId, useState, type JSX } from 'react'
 import { cn } from '../../lib/cn'
 import { commandTone } from '../../lib/sessionstate'
 import { Button } from '../Button'
-import { BackendIcon, CaretIcon, CommandChildIcon } from '../icons'
+import { BackendIcon, CaretIcon, ChildIcon, CommandChildIcon } from '../icons'
 import { rowFill } from '../ListRow'
+import { NeedsYou } from '../NeedsYou'
 import { StateMark } from '../StateMark'
 import { capsuleCount, groupCapsules, needsYou } from './capsuleGroups'
 import { spokenState, stateWord } from './panelState'
@@ -52,12 +53,7 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
           <span className="truncate text-label text-fg">{capsuleCount(capsules, pages, panels)}</span>
         </button>
         {open.length > 0 && <span className="shrink-0">{open.length} open</span>}
-        {folded && asking > 0 && (
-          <span className="flex min-w-0 items-center gap-1.5 text-fg">
-            <StateMark state="waiting" size={11} />
-            <span className="truncate">{asking === 1 ? '1 needs you' : `${String(asking)} need you`}</span>
-          </span>
-        )}
+        {folded && asking > 0 && <NeedsYou count={asking} />}
         <span className="ml-auto hidden min-w-0 justify-end gap-1 overflow-hidden @[380px]:flex">
           {open.map(({ id, name }) => (
             <button
@@ -68,7 +64,7 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
               onClick={() => onOpen(id)}
               className="flex min-w-0 max-w-[180px] items-center gap-1.5 rounded-small px-1.5 py-1 hover:bg-fill-faint hover:text-fg"
             >
-              <BranchDownIcon />
+              <ChildIcon width={14} height={14} className="shrink-0" />
               <span className="truncate">{name}</span>
             </button>
           ))}
@@ -145,28 +141,33 @@ function CapsuleRow({ capsule, main, onOpen, onAnswer }: CapsuleRowProps): JSX.E
   const isCommand = backend === null
   const spoken = spokenState(state)
   const belowSays = below === 'waiting' && state !== 'waiting' ? 'One it started needs you' : null
-  const isPressing = spoken !== null || belowSays !== null
-  const says = spoken ?? belowSays ?? doing ?? (state === null ? null : stateWord(state))
+  const says = spoken ?? doing ?? (state === null ? null : stateWord(state))
   const label = [name, stateWord(state), belowSays, doing, open && 'open', age].filter(Boolean).join(', ')
   return (
     <li data-capsule={id} className={cn(request !== null && 'rounded-sheet bg-fill-faint pb-1.5')}>
-      <button type="button" aria-label={label} title={doing ?? undefined} onClick={() => onOpen(id)} className={cn(ROW, rowFill())}>
+      <button type="button" aria-label={label} title={belowSays ?? doing ?? undefined} onClick={() => onOpen(id)} className={cn(ROW, rowFill())}>
         <span className={cn('grid size-4 shrink-0 place-items-center', isCommand && commandTone(state === 'lost' ? null : state))}>
           {isCommand ? <CommandChildIcon width={14} height={14} /> : <BackendIcon backend={backend} width={16} height={16} />}
         </span>
         <span className={cn('min-w-0 truncate text-control @[300px]:max-w-[60%]', isCommand && 'font-mono')}>{name}</span>
-        {says !== null && (
-          <span
-            className={cn(
-              // Where there is no room for words, the mark says it, and a command's glyph does.
-              'min-w-0 items-center gap-1.5 text-secondary',
-              isCommand && belowSays === null ? 'hidden @[300px]:flex' : 'flex shrink-0 @[300px]:shrink',
-              isPressing ? 'font-medium' : 'text-fg-muted @[300px]:rounded-sheet @[300px]:bg-fill-faint @[300px]:px-2.5 @[300px]:py-0.5'
-            )}
-          >
-            {(!isCommand || belowSays !== null) && <StateMark state={belowSays === null ? state : 'waiting'} size={12} />}
-            <span className={'hidden truncate @[300px]:inline'}>{says}</span>
+        {needsYou(capsule) ? (
+          <span className="flex min-w-0 shrink-0 text-secondary @[300px]:shrink">
+            <NeedsYou wordClass="hidden @[300px]:inline" />
           </span>
+        ) : (
+          says !== null && (
+            <span
+              className={cn(
+                // Where there is no room for words, the mark says it, and a command's glyph does.
+                'min-w-0 items-center gap-1.5 text-secondary',
+                isCommand ? 'hidden @[300px]:flex' : 'flex shrink-0 @[300px]:shrink',
+                spoken !== null ? 'font-medium' : 'text-fg-muted @[300px]:rounded-sheet @[300px]:bg-fill-faint @[300px]:px-2.5 @[300px]:py-0.5'
+              )}
+            >
+              {!isCommand && <StateMark state={state} size={12} />}
+              <span className={'hidden truncate @[300px]:inline'}>{says}</span>
+            </span>
+          )
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2.5 text-meta text-fg-muted tabular-nums">
           {open ? 'Open' : age}
@@ -198,14 +199,5 @@ function CapsuleRow({ capsule, main, onOpen, onAnswer }: CapsuleRowProps): JSX.E
         </div>
       )}
     </li>
-  )
-}
-
-/** One of several under another: an open child, named in the heading. */
-function BranchDownIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
-      <path d="M4 3v5.5a1.5 1.5 0 0 0 1.5 1.5H12M9.5 7.5 12 10l-2.5 2.5" />
-    </svg>
   )
 }

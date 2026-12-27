@@ -170,3 +170,20 @@ it('draws a plugin’s icon in the header’s own colour, and a web page’s as 
   const page = show({ subject: { name: 'Docs', icon: { kind: 'page', picture }, owner: null, facts: [] } })
   expect(page.container.querySelector('img')?.getAttribute('src')).toBe(picture)
 })
+
+it('says nothing twice: not its name, nor one thing two ways', () => {
+  show({ subject: { name: 'notes-app', icon: { kind: 'terminal' }, owner: 'Notes-app', facts: ['Terminal', 'notes-app', 'main', 'main'] } })
+  screen.getByText('Terminal · main')
+})
+
+it('switches how it shows its thing, beside its name or from a menu in a narrower panel', async () => {
+  const onChoose = vi.fn()
+  const options = [{ id: 'preview', name: 'Preview' }, { id: 'source', name: 'Source' }]
+  show({ modes: { label: 'Show as', options, chosen: 'preview', onChoose } })
+  await userEvent.click(screen.getByRole('radio', { name: 'Source' }))
+  for (const button of ['Show as', 'Panel menu']) {
+    await userEvent.click(screen.getByRole('button', { name: button }))
+    await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Source' }))
+  }
+  expect(onChoose.mock.calls).toEqual([['source'], ['source'], ['source']])
+})

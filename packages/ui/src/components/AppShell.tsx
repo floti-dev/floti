@@ -3,6 +3,10 @@ import { cn } from '../lib/cn'
 import { TitleBar } from './TitleBar'
 
 export interface AppShellProps {
+  /** What is on show, in the title bar. */
+  title?: ReactNode | undefined
+  /** The title bar's button for the sidebar; absent while there is none to show. */
+  onToggleSidebar?: (() => void) | undefined
   /** The destinations down the left edge. */
   rail: ReactNode
   /** The sidebar, or nothing while it is hidden. */
@@ -30,15 +34,16 @@ export interface AppShellProps {
  * `min-height: auto`, so a tall pane grows the row instead of scrolling inside
  * it, and the status bar walks off the bottom of the window.
  */
-export function AppShell({ rail, sidebar, children, statusBar, banner }: AppShellProps): JSX.Element {
+export function AppShell({ title, onToggleSidebar, rail, sidebar, children, statusBar, banner }: AppShellProps): JSX.Element {
+  const hasSidebar = sidebar !== undefined && sidebar !== null
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-canvas text-fg">
-      <TitleBar />
+      <TitleBar sidebar={onToggleSidebar && { shown: hasSidebar, onToggle: onToggleSidebar }}>{title}</TitleBar>
       <div className="flex min-h-0 flex-1 pr-gutter">
         {rail}
         <div className="flex min-h-0 min-w-0 flex-1 gap-gutter">
           {sidebar}
-          <main className={cn('flex min-h-0 min-w-0 flex-1 flex-col gap-gutter', sidebar !== undefined && sidebar !== null && 'joined:border-l joined:border-border')}>
+          <main className={cn('flex min-h-0 min-w-0 flex-1 flex-col gap-gutter', hasSidebar && 'joined:border-l joined:border-border')}>
             {banner}
             <div className="min-h-0 flex-1">{children}</div>
           </main>

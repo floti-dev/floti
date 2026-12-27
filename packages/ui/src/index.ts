@@ -58,7 +58,7 @@ export {
   type EditorStatus
 } from './components/CodeEditor'
 export { FilesEmpty, FilesRootPicker, FilesStatusNote, FilesTree, type FilesTreeProps } from './components/FilesTree'
-export { FileCrumb, FileView, type FileViewProps } from './components/FileView'
+export { FileView, type FileViewProps } from './components/FileView'
 export {
   QuickOpenDialog,
   type QuickOpenAt,
@@ -191,6 +191,7 @@ export { AwayList, type AwayListProps, type AwayRowView, type AwayTone } from '.
 export type { LauncherProjectActions } from './components/LauncherProjects'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
 export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
+export { NeedsYou, type NeedsYouProps } from './components/NeedsYou'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
 export { PaneGrid, type FloatingPane, type PaneGridProps } from './components/PaneGrid'
 export {
@@ -256,7 +257,8 @@ export {
   type PluginPageTab,
   type PluginPagesProps
 } from './components/PluginPages'
-export { TitleBar } from './components/TitleBar'
+export { TitleBar, type TitleBarProps } from './components/TitleBar'
+export { SettingsFrame, type SettingsFrameProps } from './components/SettingsFrame'
 export {
   RestorePane,
   RestoreUnreadPane,

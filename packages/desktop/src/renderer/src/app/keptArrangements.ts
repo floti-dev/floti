@@ -4,7 +4,6 @@ import {
   GROUP_OWNER_PREFIX,
   isPersistable,
   LOCAL_HOST_KEY,
-  OPEN_BEFORE_OWNER,
   panelsOf,
   replaceSessions,
   toSavedArrangement,
@@ -46,8 +45,10 @@ export interface EarlierTabs extends TabFacts {
 export interface KeptArrangements {
   /** What the last run left for this owner, or this one since. */
   get: (host: string, owner: string) => Arrangement | undefined
-  /** What was open with no session, by its host. */
-  loose: () => Map<string, Arrangement>
+  /** What is kept for this owner on each host, by the host. */
+  onHosts: (owner: string) => Map<string, Arrangement>
+  /** Everything kept, whoever's it is. */
+  all: () => Arrangement[]
   /** Forgets what is kept for an owner. */
   forget: (host: string, owner: string) => void
   /** Every owner, the one changed last first, as they were read. */
@@ -106,13 +107,14 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
   return {
     get: (host, owner) => kept.get(nameOf(host, owner)),
     owners: () => order,
-    loose: () =>
+    onHosts: (owner) =>
       new Map(
         [...kept].flatMap(([name, arrangement]) => {
-          const [host, owner] = JSON.parse(name) as [string, string]
-          return owner === OPEN_BEFORE_OWNER ? [[host, arrangement] as const] : []
+          const [host, its] = JSON.parse(name) as [string, string]
+          return its === owner ? [[host, arrangement] as const] : []
         })
       ),
+    all: () => [...kept.values()],
     forget,
     ofSession: ({ id, host }, owner) => {
       const [on, row] = [host ?? LOCAL_HOST_KEY, ownerName(id, null)]

@@ -84,7 +84,8 @@ describe('what a panel’s header says', () => {
       icon: null,
       sharedWith: page === 1 ? null : { name: 'api' }
     }),
-    isUnsaved: ({ path }) => path.endsWith('b.ts')
+    isUnsaved: ({ path }) => path.endsWith('b.ts'),
+    changesOf: ({ path }) => (path.endsWith('b.ts') ? '2 changed' : null)
   }
   const said = (ref: PanelRef, maker = 1) => {
     const subject = panelSubject(ref, sessionRef(maker), facts)
@@ -92,7 +93,7 @@ describe('what a panel’s header says', () => {
   }
 
   it.each<[PanelRef, unknown[]]>([
-    [{ kind: 'file', root: '/work', path: '/work/src/b.ts' }, ['b.ts', 'Clip editor', 'floti', 'Not saved']],
+    [{ kind: 'file', root: '/work', path: '/work/src/b.ts' }, ['b.ts', 'Clip editor', 'Not saved', 'floti', 'src', '2 changed']],
     [{ kind: 'file', root: 'C:\\work', path: 'C:\\work\\a.ts', host: 'h' }, ['a.ts', 'Clip editor', 'floti', 'build-box']],
     [{ kind: 'artifact', artifact: 'x' }, ['Costs', 'Clip editor', 'Artifact']],
     [{ kind: 'project', path: '/work', host: 'h' }, ['floti', 'Clip editor', 'build-box', '/work']],
@@ -137,6 +138,7 @@ describe('what a page’s header says', () => {
     }
     expect(said({ kind: 'project', path: '/work', host: 'h' })).toEqual(['floti', 'build-box', '/work'])
     expect(said({ kind: 'project', path: '/gone' })).toBeNull()
+    expect(said({ kind: 'artifacts' })).toEqual(['Artifacts'])
     expect(said({ kind: 'agent', name: 'reviewer' })).toEqual(['reviewer', 'Role', 'Not saved'])
   })
 })

@@ -75,6 +75,25 @@ export const panelsHere = (panels: readonly KeptPanel[], facts: HostFacts): Pane
   })
 }
 
+/** A session of a group that ended and that the window lists no more, with what resumes it. */
+export interface EndedInGroup {
+  /** The host's id of its panel. */
+  panel: number
+  /** The session's row, which the host brings it back from. */
+  id: number
+  name: string
+  conversation: string
+  backend: string
+}
+
+/** The sessions among a group's panels that ended and can be resumed. One a crash took is the restore offer's. */
+export const endedHere = (panels: readonly KeptPanel[], facts: HostFacts): EndedInGroup[] =>
+  panels.flatMap(({ id: panel, shows, session }): EndedInGroup[] =>
+    shows.kind !== 'session' || session?.conversationId == null || sessionOfPanel(shows.session, session, facts) !== null
+      ? []
+      : [{ panel, id: session.id, name: session.name, conversation: session.conversationId, backend: session.backend }]
+  )
+
 export const threadOf = ({ sessions }: Pick<HostFacts, 'sessions'>, { id }: SessionRef): string | undefined =>
   sessions.find((each) => each.id === id)?.thread
 

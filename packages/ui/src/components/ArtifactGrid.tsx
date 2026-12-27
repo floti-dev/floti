@@ -86,12 +86,8 @@ export function ArtifactGrid({ artifacts, unknownOn, onShown, onOpen }: Artifact
   }
   const shown = found(artifacts, query, order)
   return (
-    <div data-artifact-grid className="@container h-full overflow-y-auto px-6 pt-2.5 pb-6">
+    <div data-artifact-grid className="@container h-full overflow-y-auto px-6 pt-4 pb-6">
       <header className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="text-page text-fg">Artifacts</h1>
-        <span className="text-fg-subtle tabular-nums">{artifacts.length}</span>
-        {unknown !== null && <span className="min-w-0 truncate text-secondary text-fg-muted">{unknown}</span>}
-        <span className="flex-1" />
         <Search
           size="sm"
           label="Find artifact"
@@ -100,6 +96,11 @@ export function ArtifactGrid({ artifacts, unknownOn, onShown, onOpen }: Artifact
           clearLabel="Clear search"
           className="w-full @[620px]:w-[286px]"
         />
+        <span data-artifact-count className="text-secondary text-fg-subtle tabular-nums">
+          {shown.length === artifacts.length ? artifacts.length : `${String(shown.length)} of ${String(artifacts.length)}`}
+        </span>
+        {unknown !== null && <span className="min-w-0 truncate text-secondary text-fg-muted">{unknown}</span>}
+        <span className="flex-1" />
         <Button
           ref={orderRef}
           kind="quiet"

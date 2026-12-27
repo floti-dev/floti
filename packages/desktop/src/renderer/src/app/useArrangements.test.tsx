@@ -70,17 +70,18 @@ describe('the window’s arrangements', () => {
     expect(idsOf(result.current.onShow)).toEqual(['session:1', paneId(FILE)])
   })
 
-  it('lead back to what was open with no session until it is empty or removed', async () => {
+  it('have what was open before there were panels as a group until it is opened, and then as what is open with no session', async () => {
     const before = openPanel(arrangementOf(FILE), session(3), { maker: null })
     const kept = [{ owner: 'c1', arrangement: arrangementOf(session(1)) }, { owner: 'open-before', arrangement: before }]
     const { result } = start(kept, [1])
     await waitFor(() => expect(result.current.settled).toBe(true))
     // The session that is gone is not counted.
-    expect([...result.current.loose].map(([host, all]) => [host, idsOf(all)])).toEqual([['local', [paneId(FILE)]]])
+    expect([...result.current.openBefore].map(([host, all]) => [host, idsOf(all)])).toEqual([['local', [paneId(FILE)]]])
+    expect(result.current.loose.size).toBe(0)
     act(() => result.current.showLoose('local'))
     expect(idsOf(result.current.onShow)).toEqual([paneId(FILE)])
     act(() => result.current.show(sessionRef(1)))
-    expect(result.current.loose.size).toBe(1)
+    expect([result.current.openBefore.size, result.current.loose.size]).toEqual([0, 1])
     act(() => result.current.removeLoose('local'))
     expect(result.current.loose.size).toBe(0)
     expect(result.current.shown).toBe('session:1')

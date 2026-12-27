@@ -535,6 +535,16 @@ export function UnmaximizeIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** The sidebar, at a window's left. */
+export function SidebarIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="2.25" y="3" width="11.5" height="10" rx="1.5" />
+      <path d="M6 3v10" />
+    </Icon>
+  )
+}
+
 /** The split editor/preview toggle. */
 export function SplitIcon(props: IconProps): JSX.Element {
   return (
@@ -550,6 +560,15 @@ export function EyeIcon(props: IconProps): JSX.Element {
     <Icon {...props}>
       <path d="M1.5 8s2.4-4.25 6.5-4.25S14.5 8 14.5 8s-2.4 4.25-6.5 4.25S1.5 8 1.5 8z" />
       <circle cx="8" cy="8" r="1.75" />
+    </Icon>
+  )
+}
+
+/** One under another: a child session, named under the one that started it. */
+export function ChildIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M4 3v5.5a1.5 1.5 0 0 0 1.5 1.5H12M9.5 7.5 12 10l-2.5 2.5" />
     </Icon>
   )
 }

@@ -55,10 +55,12 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   expect(host).toBeDefined()
   await expect(window.getByRole('contentinfo').getByRole('button', { name: 'Host This PC · quit ends sessions' })).toBeVisible()
 
-  // beta's panel closed, which leaves it running, and the artifacts beside alpha.
+  // beta's panel closed, which leaves it running, and a file beside alpha.
   await closePanel(window, 'beta')
-  await openBeside(panel(window, 'alpha'), 'Artifact')
-  await expectPanels(window, ['alpha', 'Artifacts'])
+  await openBeside(panel(window, 'alpha'), 'File')
+  await window.getByRole('combobox', { name: 'File name' }).fill('README')
+  await window.getByRole('option', { name: 'README.md' }).click()
+  await expectPanels(window, ['alpha', 'README.md'])
 
   // Kept on this device: alpha's panel and the one beside it, and none for beta.
   const saved = async (): Promise<string> => JSON.stringify((await keptArrangements(window))[0]?.layout ?? null)
@@ -66,7 +68,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
     .poll(async () => {
       const layout = await saved()
       return (
-        layout.includes(`"id":${String(alpha)}`) && !layout.includes(`"id":${String(beta)}`) && layout.includes('"artifacts"')
+        layout.includes(`"id":${String(alpha)}`) && !layout.includes(`"id":${String(beta)}`) && layout.includes('README.md')
       )
     })
     .toBe(true)
@@ -77,7 +79,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   await expect(question.getByRole('button')).toHaveText(['Cancel', 'Quit and keep sessions running', 'End sessions and quit'])
   await question.getByRole('button', { name: 'Cancel' }).click()
   await expect(question).toHaveCount(0)
-  await expectPanels(window, ['alpha', 'Artifacts'])
+  await expectPanels(window, ['alpha', 'README.md'])
   expect([host!, ...runs].every(processAlive)).toBe(true)
 
   const main = await mainPid(desktop)
@@ -91,7 +93,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   Object.assign(desktop, next)
   window = next.window
   // Nothing opened for beta, so the arrangement stands as it was saved.
-  await expectPanels(window, ['alpha', 'Artifacts'])
+  await expectPanels(window, ['alpha', 'README.md'])
   expect(await sessionIdOf(window, 'alpha')).toBe(alpha)
   expect(await saved()).toBe(before)
 

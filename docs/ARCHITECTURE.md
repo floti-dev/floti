@@ -774,8 +774,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   in that agent's session's arrangement, on show or not, and never takes the
   keyboard (`openFor`). A session already on show is focused and never drawn
   twice.
-- A project, the sessions pane, settings, an agent, a past conversation and the
-  restore offer belong to no session: each is a page over the arrangement
+- A project, the sessions pane, settings, the artifacts, an agent, a past
+  conversation and the restore offer belong to no session: each is a page over the arrangement
   (`PageKind`), and the arrangement is held under it as it was.
 - Closing a panel ends nothing that runs: a session and a plain terminal keep
   their rows in the sidebar, which bring the panel back. What only the panel had

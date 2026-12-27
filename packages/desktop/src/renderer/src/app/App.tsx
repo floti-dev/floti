@@ -60,6 +60,7 @@ import {
   type RestorableSession,
   type SessionActivityState,
   type PaneRef,
+  describeFileChanges,
   panelKeyIn,
   panelKeyLabel,
   type Profile,
@@ -74,12 +75,14 @@ import {
   type PanelRef,
   type PaneEdge,
   type SessionRef,
+  type TerminalRef,
   panelsOf,
   placePanel,
   focusedPanel,
   drawnPanels,
   focusPanel,
   hasPanel,
+  isTiled,
   isPage,
   keepPanel,
   marksOf,
@@ -126,11 +129,14 @@ import {
   SecretsPage,
   TrashIcon,
   pluginSection,
+  type MenuEntry,
   type PaletteCommand,
   type StatusPluginItem,
   ConfirmSessionDialog,
   DeleteProfileDialog,
-  FileCrumb,
+  SettingsFrame,
+  TitlePath,
+  ZoomTitle,
   FilesEmpty,
   FilesRootPicker,
   FilesStatusNote,
@@ -166,15 +172,14 @@ import {
   DropTarget,
   EmptyState,
   GroupBar,
+  GroupEmpty,
   KeepGroupBar,
   SessionsSidebar,
   type SessionsSidebarProps,
   type HostLineProps,
   type HostPhase,
   type LauncherProjectActions,
-  SplitIcon,
   SettingsPane,
-  SettingsSections,
   Sidebar,
   shortcutLabel,
   SidebarAction,
@@ -207,6 +212,7 @@ import {
   type BesideEntry,
   type BesideKind,
   type PanelCapsule,
+  type PanelModes,
   PageHeader,
   panelName,
   SessionMenu,
@@ -276,6 +282,7 @@ import {
   terminalOfTab,
   terminalRows,
   TERMINAL_MENU,
+  terminalAsks,
   terminalState,
   terminalPanels,
   waitingTerminals,
@@ -307,8 +314,8 @@ import {
   sessionTabMenu,
 } from "./sessionTabMenu";
 import {
-  DocumentModeSwitch,
   DocumentTab,
+  documentModes,
   documentKind,
   type DocumentMode,
 } from "./DocumentTab";
@@ -398,7 +405,6 @@ import {
   closeEverywhere,
   closePage,
   isHeld,
-  looseKey,
   openFromPage,
   openPage,
   sessionsOf,
@@ -415,15 +421,19 @@ import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
 import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
+import { layoutMap, titleParts } from "./panels/windowTitle";
 import { requestOn, useHostAnswers } from "./panels/useAnswers";
 import {
   overRequests,
   sidebarGroups,
   sidebarSessions,
   type HostSessions,
+  type LoosePanel,
 } from "./sidebar/sessionRows";
+import { rowMenu } from "./sidebar/rowMenu";
 import { rootOfFile, type HostFacts } from "./groups/listed";
 import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
+import { useGroupResume } from "./groups/useGroupResume";
 import { chatFile } from "./chat/chatFile";
 import { SessionPanel, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
@@ -1791,17 +1801,14 @@ export function App(): JSX.Element {
   }, [keyboardToPanel]);
   /**
    * Settings is a page like any other rather than a modal: it is a place, and a dialog over the window would be one
-   * more thing to dismiss before looking at what a setting changed. Its
-   * sections are a sidebar view, which opens with it.
+   * more thing to dismiss before looking at what a setting changed.
    */
   const openSettings = useCallback(
     (section?: SettingsSectionId) => {
       if (section !== undefined) setSettingsSection(section);
-      setSidebarView("settings");
-      setSidebarHidden(false);
       openPane({ kind: "settings" });
     },
-    [openPane, setSidebarHidden, setSidebarView],
+    [openPane],
   );
 
   /**
@@ -3968,21 +3975,6 @@ export function App(): JSX.Element {
   /** The sessions on `host` with a panel here, on show or not. */
   const tabbedOn = (host: string): Set<number> =>
     new Set(held.flatMap((ref) => (isSessionOn(ref, host) ? [ref.id] : [])));
-  /** A host's plain terminals as rows of the tree, open here or not. */
-  const terminalRowsOn = (host: string) =>
-    terminalRows(
-      plainTerminals.get(host),
-      terminalPanels(held).filter((ref) => hostOf(ref) === host),
-      {
-        folderName: (path) =>
-          (host === LOCAL_HOST_KEY
-            ? projectsByPath.get(path)
-            : remoteProjectOf(host, path)
-          )?.name ?? folderName(path),
-        shown: (id) =>
-          id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
-      },
-    );
   /** How each other computer's host stands, in the order they were added. */
   const otherHosts = listedHosts.map((host) => {
     const work = hostWork.byHost.get(host.id);
@@ -4039,6 +4031,34 @@ export function App(): JSX.Element {
       })),
     [sessionsByHost, noticeViews],
   );
+  const shownAs = (id: string): "focused" | "visible" | null =>
+    id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null;
+  /** What a terminal's folder is called. */
+  const terminalFolder = (host: string, path: string): string =>
+    (host === LOCAL_HOST_KEY
+      ? projectsByPath.get(path)
+      : remoteProjectOf(host, path)
+    )?.name ?? folderName(path);
+  const terminalPanelsOn = (host: string): TerminalRef[] =>
+    terminalPanels(held).filter((ref) => hostOf(ref) === host);
+  /** The terminals of the sessions a host lists: one whose session is gone is its own again. */
+  const ownedTerminalsOn = (host: string) =>
+    arrangements.terminalsOfSessions.filter(
+      ({ maker }) =>
+        hostOf(maker) === host &&
+        sessionsByHost.get(host)?.some(({ id }) => id === maker.id),
+    );
+  /** A host's plain terminals of no session as rows of the sidebar, open here or not. */
+  const terminalRowsOn = (host: string) =>
+    terminalRows(
+      plainTerminals.get(host),
+      terminalPanelsOn(host),
+      {
+        folderName: (path) => terminalFolder(host, path),
+        shown: shownAs,
+      },
+      ownedTerminalsOn(host),
+    );
   /** Whether a child is on screen: its panel, or its capsule in the session that started it. */
   const isInView = (host: string, child: SessionRecord): boolean => {
     const there = onScreenOn(host);
@@ -4231,9 +4251,23 @@ export function App(): JSX.Element {
     }));
   };
 
-  /** What each host's group in the tree asks for, through that host. */
+  /** A panel of what is open on a host with no session, by its row in the sidebar. */
+  const looseOfRow = (host: string, id: string): PanelRef | undefined => {
+    const pterm = terminalOfRow(id);
+    return panelsOf(arrangements.loose.get(host) ?? EMPTY_ARRANGEMENT).find(
+      (ref) =>
+        ref.kind !== "session" &&
+        (paneId(ref) === id ||
+          (pterm !== null && ref.kind === "terminal" && ref.pterm === pterm)),
+    );
+  };
   /** A row of the sidebar, pressed. */
   const openRow = (host: string, id: string): void => {
+    const loose = looseOfRow(host, id);
+    if (loose !== undefined) {
+      arrangements.showLoose(host, paneId(loose));
+      return;
+    }
     if (host === LOCAL_HOST_KEY) {
       openTreeSession(id);
       return;
@@ -4245,11 +4279,11 @@ export function App(): JSX.Element {
     if (session !== undefined) openSessionOn(host, session.id);
   };
   /** The session a row of the sidebar stands for, or undefined for a terminal's. */
-  const sessionOfRow = (host: string, id: string): number | undefined =>
+  const recordOfRow = (host: string, id: string): SessionRecord | undefined =>
     (host === LOCAL_HOST_KEY
       ? sessionState.sessions
       : (hostWork.byHost.get(host)?.sessions ?? [])
-    ).find((each) => paneId(sessionRef(each.id, host)) === id)?.id;
+    ).find((each) => paneId(sessionRef(each.id, host)) === id);
   const togglePinOn = (host: string, path: string): void =>
     host === LOCAL_HOST_KEY ? togglePin(path) : hostWork.togglePin(host, path);
   /** What the launcher does with a project of the host it is on. */
@@ -4570,6 +4604,12 @@ export function App(): JSX.Element {
       return view && { ...view, icon: browsers.icons.get(page) ?? null };
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
+    changesOf: (ref) => {
+      const changes = files.tabs.get(fileKey(ref.path, hostOf(ref)))?.view?.changes;
+      if (changes === undefined) return null;
+      const said = describeFileChanges(changes);
+      return said.marked || changes.kind === "unknown" ? said.short : null;
+    },
   };
   /** What the window knows of a host, to say its groups' panels here. */
   const terminalNumbers = useRef(new Map<string, number>());
@@ -4620,34 +4660,74 @@ export function App(): JSX.Element {
       ? marksOf(onShow, paneId(ref)).maker !== null
       : record.parentId != null;
   };
-  /** The session being dragged from the sidebar. */
+  const resumeInGroup = useGroupResume({
+    resume: historyResume,
+    groups,
+    grid: historyGrid,
+    adopt: (host, record) =>
+      host === LOCAL_HOST_KEY
+        ? sessionState.adopt(record)
+        : adoptThere(host, record),
+    warn: (warnings) => setResumeWarning(warnings.join(" ")),
+    onProblem: setMenuError,
+  });
+  /** What a row of the sidebar is as a panel, or undefined for what has none. A terminal with no panel here is `undrawn`: it gets its number once it is opened. */
+  const refOfRow = (
+    host: string,
+    id: string,
+  ): PanelRef | { undrawn: PlainTerminal } | undefined => {
+    const open = tabOfRow(id, terminalPanelsOn(host)) ?? looseOfRow(host, id);
+    if (open !== undefined) return open;
+    const pterm = terminalOfRow(id);
+    if (pterm === null)
+      return sessionsByHost
+        .get(host)
+        ?.map((each) => sessionRef(each.id, host))
+        .find((ref) => paneId(ref) === id);
+    const terminal = plainTerminals
+      .get(host)
+      ?.open?.find((each) => each.id === pterm);
+    return terminal && { undrawn: terminal };
+  };
+  const refOfTerminal = (host: string, terminal: PlainTerminal): TerminalRef => ({
+    kind: "terminal",
+    id: factsOf(host).terminalId(terminal),
+    path: terminal.folder,
+    pterm: terminal.id,
+    ...(terminal.startedAtMs === null
+      ? {}
+      : { startedAtMs: terminal.startedAtMs }),
+    ...(host === LOCAL_HOST_KEY ? {} : { host }),
+  });
+  /** The row being dragged from the sidebar. */
   const [carried, setCarried] = useState<{ host: string; id: string } | null>(
     null,
   );
   /** The arrangement a group is being named for, by its key. */
   const [naming, setNaming] = useState<string | null>(null);
-  const carriedSession =
-    carried === null
-      ? undefined
-      : sessionsByHost
-          .get(carried.host)
-          ?.map(({ id }) => sessionRef(id, carried.host))
-          .find((ref) => paneId(ref) === carried.id);
-  /** Puts the dragged session beside a panel, where it has a place: on show are panels of its own computer, and it is not among them. */
-  const dropIn =
-    carriedSession === undefined ||
-    page !== null ||
-    arrangements.host !== hostOf(carriedSession) ||
-    hasPanel(onShow, paneId(carriedSession))
-      ? undefined
-      : (beside: string | null, edge: PaneEdge): void => {
-          commit((current) => placePanel(current, carriedSession, beside, edge));
-          if (
-            arrangements.group === null &&
-            groupLists.of.has(hostOf(carriedSession))
-          )
-            setNaming(arrangements.shown);
-        };
+  /** Whether a row's panel has a place beside another: on show are panels of its own computer, and it is not among them. */
+  const canPlaceRow = (host: string, id: string): boolean => {
+    if (page !== null || arrangements.host !== host) return false;
+    const found = refOfRow(host, id);
+    return (
+      found !== undefined &&
+      ("undrawn" in found || !hasPanel(onShow, paneId(found)))
+    );
+  };
+  /** Puts a row's panel beside another. */
+  const placeRow = (
+    { host, id }: { host: string; id: string },
+    beside: string | null,
+    edge: PaneEdge,
+  ): void => {
+    const found = refOfRow(host, id);
+    if (found === undefined || !canPlaceRow(host, id)) return;
+    const ref = "undrawn" in found ? refOfTerminal(host, found.undrawn) : found;
+    commit((current) => placePanel(current, ref, beside, edge));
+  };
+  /** The dragged row, while it has a place on show. */
+  const dropping =
+    carried !== null && canPlaceRow(carried.host, carried.id) ? carried : null;
 
   /**
    * The sessions a host's part of the sidebar has: those that run, those
@@ -4670,6 +4750,26 @@ export function App(): JSX.Element {
       onScreenOn(host),
     );
   };
+  /** What is open on a host with no session, but for sessions and terminals, which have rows of their own. */
+  const looseOn = (host: string): LoosePanel[] =>
+    panelsOf(arrangements.loose.get(host) ?? EMPTY_ARRANGEMENT).flatMap(
+      (ref) => {
+        const subject =
+          ref.kind === "session" || ref.kind === "terminal"
+            ? undefined
+            : panelSubject(ref, null, panelFacts);
+        return subject === undefined
+          ? []
+          : [
+              {
+                id: paneId(ref),
+                subject,
+                project:
+                  ref.kind === "file" ? projectNameOn(host, ref.root) : "",
+              },
+            ];
+      },
+    );
   const onOtherComputers = otherHosts.map(
     ({ id, name, phase }): HostSessions => ({
       host: id,
@@ -4677,6 +4777,7 @@ export function App(): JSX.Element {
       away: phase.kind !== "live",
       families: familiesOn(id),
       terminals: terminalRowsOn(id),
+      loose: looseOn(id),
       outside: [],
     }),
   );
@@ -4691,6 +4792,7 @@ export function App(): JSX.Element {
         away: false,
         families: familiesOn(LOCAL_HOST_KEY),
         terminals: terminalRowsOn(LOCAL_HOST_KEY),
+        loose: looseOn(LOCAL_HOST_KEY),
         outside: machineSessions.sessions.filter(
           ({ hostSessionId }) => hostSessionId === null,
         ),
@@ -4711,8 +4813,15 @@ export function App(): JSX.Element {
       projectOf: projectNameOn,
       subjectOf: (host, { id }) =>
         panelFacts.sessionOf(sessionRef(id, host)) ?? null,
-      shownOf: (id) =>
-        id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
+      shownOf: shownAs,
+      terminalsAsking: (host, id) =>
+        terminalAsks(
+          plainTerminals.get(host),
+          terminalPanelsOn(host),
+          ownedTerminalsOn(host),
+          sessionRef(id, host),
+          (path) => terminalFolder(host, path),
+        ),
       requestOf: requestOn,
       noticeOf: (host, id) => limitNotices.get(host)?.get(id),
       publicOf: (host, session) =>
@@ -4748,19 +4857,27 @@ export function App(): JSX.Element {
         : null,
       away: !startableHosts.includes(host),
       groups: (groupLists.known.get(host)?.groups ?? []).map(
-        ({ id, name }) => ({ id, name, sessions: groups.sessionsIn(host, id) }),
+        ({ id, name }) => ({ id, name, ...groups.inside(host, id) }),
       ),
-      loose: panelsOf(arrangements.loose.get(host) ?? EMPTY_ARRANGEMENT).length,
+      openBefore: arrangements.openBefore.get(host),
     })),
     sidebarRows,
-    arrangements.host === null || page !== null
+    arrangements.host === null || arrangements.group === null || page !== null
       ? null
-      : arrangements.group !== null
-        ? { host: arrangements.host, group: arrangements.group }
-        : arrangements.shown === looseKey(arrangements.host)
-          ? { host: arrangements.host, group: OPEN_BEFORE_OWNER }
-          : null,
+      : { host: arrangements.host, group: arrangements.group },
   );
+  /** Where a new group goes: the computer on show, or else this PC, or else any that keeps groups. */
+  const groupHost = [
+    arrangements.host,
+    LOCAL_HOST_KEY,
+    ...groupLists.of.keys(),
+  ].find((host) => host !== null && groupLists.of.has(host));
+  /** Makes a group of the sessions on show, or an empty one where they are in one already or there are none. */
+  const addGroup = (host: string, name: string): void => {
+    void (canGroup && sessionsOnShow.length > 0
+      ? groups.make(host, name, (id) => isChildSession(sessionRef(id, host)))
+      : groups.makeEmpty(host, name));
+  };
   const giveAnswer = useHostAnswers(
     [
       overRequests(groupRows, sidebarRows),
@@ -4799,27 +4916,18 @@ export function App(): JSX.Element {
     }),
   );
 
-  /** A file's place in its project and how it stands against the last commit, over its view. */
-  const fileCrumb = (ref: FileRef): JSX.Element => {
+  /** The ways a file can be shown, for its header; undefined for one that is only its text. */
+  const modesOf = (ref: FileRef): PanelModes | undefined => {
     const key = fileKey(ref.path, hostOf(ref));
-    const view = files.tabs.get(key)?.view ?? null;
     const kind = documentKind(ref.path);
-    return (
-      <FileCrumb
-        relPath={view?.relPath ?? relativeTo(ref.root, ref.path)}
-        changes={view?.changes ?? null}
-        trailing={
-          kind === null ? undefined : (
-            <DocumentModeSwitch
-              kind={kind}
-              mode={docModes.get(key) ?? "preview"}
-              readOnly={view?.readOnly}
-              onChange={(mode) => setDocMode(ref, mode)}
-            />
-          )
-        }
-      />
-    );
+    return kind === null
+      ? undefined
+      : documentModes({
+          kind,
+          mode: docModes.get(key) ?? "preview",
+          readOnly: files.tabs.get(key)?.view?.readOnly,
+          onChange: (mode) => setDocMode(ref, mode),
+        });
   };
 
   // ---------------------------------------------------------------------------
@@ -5738,7 +5846,27 @@ export function App(): JSX.Element {
       case "agent-draft":
         return renderAgent(ref);
       case "settings":
-        return renderSettings();
+        return (
+          <SettingsFrame
+            current={settingsSection}
+            host={{
+              name: hostName(settingsHost),
+              choice: hostChoiceFor("settings"),
+            }}
+            plugins={(shownPluginState.list ?? []).map((plugin) => ({
+              path: plugin.path,
+              name: plugin.name,
+              state: !plugin.enabled
+                ? "off"
+                : plugin.error !== null
+                  ? "error"
+                  : "on",
+            }))}
+            onSelect={setSettingsSection}
+          >
+            {renderSettings()}
+          </SettingsFrame>
+        );
       case "plugin": {
         const on = hostOf(ref);
         const plugin = pluginsOn(on).get(ref.plugin);
@@ -5993,6 +6121,66 @@ change(closePage)
     );
   };
 
+  const renameSession = (host: string, id: number, label: string | null): void => {
+    if (host === LOCAL_HOST_KEY) void sessionState.rename(id, label);
+    else
+      void bridgeFor(host)
+        .invoke("session:rename", { id, label })
+        .then((record) => adoptThere(host, record));
+  };
+
+  /** What a right-click on a row of the sidebar offers. */
+  const rowEntries = (host: string, id: string): MenuEntry[] => {
+    const record = recordOfRow(host, id);
+    const kind = sidebarRows.find(
+      (row) => row.host === host && row.id === id,
+    )?.kind;
+    return kind === undefined
+      ? []
+      : rowMenu({
+          kind,
+          record,
+          servers: record === undefined ? [] : serversUnder(host, record.id),
+          canStandBeside:
+            panelsOf(onShow).length > 0 && canPlaceRow(host, id),
+          canResume:
+            record !== undefined &&
+            (endedConversation(record) !== null ||
+              mayReturn(sessionRef(record.id, host))),
+        });
+  };
+  const onRowMenu = (host: string, id: string, item: string): void => {
+    const record = recordOfRow(host, id);
+    const ref = refOfRow(host, id);
+    if (item === "open") openRow(host, id);
+    else if (item === "beside") {
+      const beside = inFocus === null ? null : paneId(inFocus);
+      placeRow(
+        { host, id },
+        beside !== null && isTiled(onShow, beside) ? beside : null,
+        "right",
+      );
+    } else if (record !== undefined) {
+      if (item === "close") endSession(host, record.id);
+      else if (item === "resume") {
+        const conversation = endedConversation(record);
+        if (conversation === null) restoreSession(record.id);
+        else
+          void resumeEnded(host, record, conversation)?.then((problem) => {
+            if (problem !== null) setMenuError(problem);
+          });
+      } else onSessionMenu({ id: record.id, host }, item);
+    } else if (ref === undefined) return;
+    else if ("undrawn" in ref)
+      closing.endTerminal(refOfTerminal(host, ref.undrawn));
+    else if (ref.kind === "terminal") closing.endTerminal(ref);
+    else if (item === "close") {
+      const isLast = arrangements.closeLoose(host, id);
+      if (isLast && ref.kind === "browser" && ref.page !== undefined)
+        browsers.close(ref.page);
+    }
+  };
+
   /** A panel of the arrangement on show, as `PanelArea` draws it. */
   const viewOf: PanelAreaProps["viewOf"] = (ref, { focused, alone }) => {
     const { maker } = marksOf(onShow, paneId(ref));
@@ -6035,13 +6223,7 @@ change(closePage)
             ),
             onSelect: (item) => onSessionMenu(of, item),
           },
-          onRename: (label) => {
-            if (host === LOCAL_HOST_KEY) void sessionState.rename(ref.id, label);
-            else
-              void bridgeFor(host)
-                .invoke("session:rename", { id: ref.id, label })
-                .then((record) => adoptThere(host, record));
-          },
+          onRename: (label) => renameSession(host, ref.id, label),
         };
       }
       case "terminal":
@@ -6075,12 +6257,8 @@ change(closePage)
         const onReveal = revealOn(host);
         return {
           subject,
-          body: (
-            <div className="absolute inset-0 flex flex-col">
-              {fileCrumb(ref)}
-              <div className="relative min-h-0 flex-1">{renderFile(ref)}</div>
-            </div>
-          ),
+          body: <div className="absolute inset-0">{renderFile(ref)}</div>,
+          modes: modesOf(ref),
           menu: {
             entries: [
               ...(canEdit
@@ -6141,6 +6319,12 @@ change(closePage)
     },
     { kind: "session" },
   ];
+  const groupOnShow = groupRows.find(({ shown }) => shown);
+  const leavePage = (): void => {
+    // What was asked for on a side of a panel, and not chosen, goes with it.
+    placeNext(null);
+    closing.leavePage();
+  };
   const pageHeader =
     page === null
       ? null
@@ -6158,19 +6342,29 @@ change(closePage)
         aria-label={panelName(pageHeader)}
         className="absolute inset-0 flex flex-col overflow-clip card"
       >
-        <PageHeader {...pageHeader} onClose={closing.leavePage} />
+        <PageHeader {...pageHeader} onClose={leavePage} />
         <div className="pane-body relative min-h-0 flex-1 overflow-clip">
           <div className="absolute inset-0">{renderPage(page, false, true)}</div>
         </div>
       </section>
-    ) : arrangements.group !== null && panelsOf(onShow).length === 0 ? (
+    ) : arrangements.host !== null &&
+      arrangements.group !== null &&
+      panelsOf(onShow).length === 0 ? (
       <div className="absolute inset-0 card">
-        <EmptyState icon={<SplitIcon width={18} height={18} />} title="No panels" />
+        <GroupEmpty
+          ended={groupOnShow?.ended ?? []}
+          resuming={historyResume.resuming !== null}
+          onResume={(panel) =>
+            groupOnShow !== undefined &&
+            resumeInGroup(groupOnShow.host, groupOnShow.id, panel)
+          }
+          beside={{ entries: besideEntries, onOpen: openBeside }}
+        />
         <DropTarget
-          active={dropIn !== undefined}
+          active={dropping !== null}
           does="open"
           empty
-          onDrop={() => dropIn?.(null, "right")}
+          onDrop={() => dropping !== null && placeRow(dropping, null, "right")}
         />
       </div>
     ) : (
@@ -6205,37 +6399,39 @@ change(closePage)
           else panelBodies.current.set(id, body);
         }}
         gap={paneGap}
-        onDropIn={dropIn && ((_, beside, edge) => dropIn(beside, edge))}
+        onDropIn={
+          dropping === null
+            ? undefined
+            : (_, beside, edge) => placeRow(dropping, beside, edge)
+        }
       />
     );
-  const groupOnShow =
-    page === null
-      ? groupRows.find(({ shown }) => shown)
-      : undefined;
   const isNaming = naming !== null && naming === arrangements.shown;
-  const isLoose = groupOnShow?.id === OPEN_BEFORE_OWNER;
+  /** Sessions stand side by side in no group. */
+  const isKeeping =
+    canGroup &&
+    groupOnShow === undefined &&
+    (sessionsOnShow.length > 1 || isNaming);
   const groupBar =
-    groupOnShow !== undefined &&
-    !(isLoose && canGroup && (sessionsOnShow.length > 1 || isNaming)) ? (
+    groupOnShow !== undefined ? (
       <GroupBar
         key={groupOnShow.id}
         name={groupOnShow.name}
+        layout={groupOnShow.layout}
         sessions={sessionsOnShow.length}
-        panels={groupOnShow.panels}
+        panels={panelsOf(onShow).length}
+        ended={groupOnShow.ended}
         aside={{ entries: asideAt(null), onOpen: showAside }}
         beside={{ entries: besideEntries, onOpen: openBeside }}
-        onRename={
-          isLoose
-            ? undefined
-            : (name) => groups.rename(groupOnShow.host, groupOnShow.id, name)
+        onRename={(name) =>
+          groups.rename(groupOnShow.host, groupOnShow.id, name)
         }
-        onRemove={() =>
-          isLoose
-            ? arrangements.removeLoose(groupOnShow.host)
-            : groups.remove(groupOnShow.host, groupOnShow.id)
+        onResume={(panel) =>
+          resumeInGroup(groupOnShow.host, groupOnShow.id, panel)
         }
+        onRemove={() => groups.remove(groupOnShow.host, groupOnShow.id)}
       />
-    ) : canGroup && (sessionsOnShow.length > 1 || isNaming) ? (
+    ) : isKeeping ? (
       <KeepGroupBar
         key={arrangements.shown}
         sessions={sessionsOnShow.length}
@@ -6248,14 +6444,59 @@ change(closePage)
         }
       />
     ) : null;
-  const panels =
-    groupBar === null ? (
-      pageOrPanels
-    ) : (
-      <div className="absolute inset-0 flex flex-col">
+  const restorePanels = (): void =>
+    commit((current) => ({ ...current, zoomed: null }));
+
+  const zoomedPanel = standingPanels(onShow).find(
+    (ref) => paneId(ref) === onShow.zoomed,
+  );
+  const ownSession =
+    arrangements.session === null
+      ? undefined
+      : panelFacts.sessionOf(arrangements.session);
+  const ownRecord =
+    arrangements.session === null
+      ? undefined
+      : sessionAt(arrangements.session)?.record;
+  const parts = titleParts({
+    group: groupOnShow?.name ?? null,
+    session:
+      ownSession === undefined
+        ? null
+        : {
+            name: ownSession.name,
+            project:
+              ownRecord === undefined
+                ? ""
+                : projectNameOn(
+                    hostOf(arrangements.session!),
+                    ownRecord.projectPath ?? ownRecord.cwd,
+                  ),
+          },
+    zoomed:
+      zoomedPanel === undefined
+        ? null
+        : (panelSubject(zoomedPanel, null, panelFacts)?.name ?? null),
+  });
+  /** What the title bar says of the panels. A page over them has its own header. */
+  const title =
+    page !== null ? null : onShow.zoomed !== null ? (
+      <ZoomTitle
+        parts={parts}
+        layout={groupOnShow?.layout}
+        panels={layoutMap(onShow)}
+        onRestore={() => {
+          restorePanels();
+          keyboardToPanel();
+        }}
+      />
+    ) : isKeeping || groupBar === null ? (
+      <>
+        <TitlePath parts={parts} />
         {groupBar}
-        <div className="relative min-h-0 flex-1">{pageOrPanels}</div>
-      </div>
+      </>
+    ) : (
+      groupBar
     );
 
   // A fact about the machine that qualifies the whole window: the host's
@@ -6265,6 +6506,8 @@ change(closePage)
   const bannerKind = setup.bannerDismissed ? null : agentBanner(defaultAgent);
 
   const toggleView = (view: SidebarView): void => {
+    // A zoomed panel has the sidebar's room: who asks for a view of it wants that back.
+    if (zoomed) restorePanels();
     if (sidebarShown && sidebarView === view) {
       setSidebarHidden(true);
       return;
@@ -6482,8 +6725,8 @@ change(closePage)
             "artifacts",
             "Artifacts",
             <ArtifactIcon {...RAIL_ICON} />,
-            showArtifacts,
-            inFront("artifacts", "artifact"),
+            page?.kind === "artifacts" ? leavePage : showArtifacts,
+            page?.kind === "artifacts",
             "data-open-artifacts",
           ),
         ],
@@ -6494,16 +6737,10 @@ change(closePage)
           id: "settings",
           label: "Settings",
           icon: <GearIcon {...RAIL_ICON} />,
-          kind: "view",
-          // A view, because its sections are: the sidebar lists them and the
-          // panel shows the one picked. Pressed again it puts the sidebar away
-          // and leaves the page open, as every view does.
-          current: sidebarShown && sidebarView === "settings",
+          kind: "page",
+          current: page?.kind === "settings",
           hideable: false,
-          onSelect: () =>
-            sidebarShown && sidebarView === "settings"
-              ? setSidebarHidden(true)
-              : openSettings(),
+          onSelect: page?.kind === "settings" ? leavePage : () => openSettings(),
           hooks: { "data-open-settings": true },
         },
       ]}
@@ -6554,10 +6791,26 @@ change(closePage)
                 : groups.show(host, id)
             }
             onAddGroup={
-              canGroup && sessionsOnShow.length > 0
-                ? () => setNaming(arrangements.shown)
-                : undefined
+              groupHost == null
+                ? undefined
+                : (name) => addGroup(groupHost, name)
             }
+            groupMenus={{
+              onRename: groups.rename,
+              onResume: resumeInGroup,
+              onRemove: (host, id) =>
+                id === OPEN_BEFORE_OWNER
+                  ? arrangements.removeLoose(host)
+                  : groups.remove(host, id),
+            }}
+            menus={{
+              entriesOf: rowEntries,
+              onSelect: onRowMenu,
+              onRename: (host, id, name) => {
+                const record = recordOfRow(host, id);
+                if (record !== undefined) renameSession(host, record.id, name);
+              },
+            }}
             sessions={sidebarRows}
             onOpen={openRow}
             onAnswer={(host, id, answer) => {
@@ -6568,8 +6821,8 @@ change(closePage)
                 giveAnswer(host, asked.session, asked.prompt, answer);
             }}
             onClose={(host, id) => {
-              const record = sessionOfRow(host, id);
-              if (record !== undefined) endSession(host, record);
+              const record = recordOfRow(host, id);
+              if (record !== undefined) endSession(host, record.id);
             }}
             onHistory={openHistory}
             onDragging={(session) => {
@@ -6680,30 +6933,6 @@ change(closePage)
               onGoToFile={openQuickOpen}
             />
           )}
-        </Sidebar>
-      )}
-      {sidebarView === "settings" && (
-        <Sidebar title="Settings">
-          <SettingsSections
-            current={settingsSection}
-            host={{
-              name: hostName(settingsHost),
-              choice: hostChoiceFor("settings"),
-            }}
-            plugins={(shownPluginState.list ?? []).map((plugin) => ({
-              path: plugin.path,
-              name: plugin.name,
-              state: !plugin.enabled
-                ? "off"
-                : plugin.error !== null
-                  ? "error"
-                  : "on",
-            }))}
-            onSelect={(section) => {
-              setSettingsSection(section);
-              openPane({ kind: "settings" });
-            }}
-          />
         </Sidebar>
       )}
       {sidebarView === "agents" && (
@@ -6939,6 +7168,10 @@ change(closePage)
 
   return (
     <AppShell
+      title={title}
+      onToggleSidebar={
+        zoomed ? undefined : () => setSidebarHidden((hidden) => !hidden)
+      }
       rail={rail}
       sidebar={sidebar}
       banner={
@@ -6980,7 +7213,10 @@ change(closePage)
           // With sessions in this PC's host: each host, where they run and what
           // quitting does there, which opens the setting that decides.
           hosts={statusHosts}
-          keysOn={panelKeys.on ? panelKeyLabel(panelKey, isMac()) : null}
+          panelKey={{
+            label: panelKeyLabel(panelKey, isMac()),
+            on: panelKeys.on,
+          }}
         />
       }
     >
@@ -7012,7 +7248,7 @@ change(closePage)
             />
           </div>
         ) : (
-          panels
+          pageOrPanels
         )}
         {panelKeys.on && inFocus !== null && (
           <PanelKeysHelp
