@@ -1866,7 +1866,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     entry.problem = `A page tried to open another, but Floti holds at most ${String(BROWSER_TABS_MAX)} web pages. Close one first.`
     log(entry, {
       level: 'warning',
-      message: `window.open(${url}) refused: ${String(BROWSER_TABS_MAX)} tabs is the cap`,
+      message: `window.open(${url}) refused: ${String(BROWSER_TABS_MAX)} web pages is the cap`,
       source: url,
       line: 0
     })
@@ -1998,7 +1998,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       }
 
       if (popupsOf(entry.id) >= BROWSER_POPUPS_MAX) {
-        entry.problem = `This page already has ${String(BROWSER_POPUPS_MAX)} popup windows open, the most one tab can have. Close one first.`
+        entry.problem = `This page already has ${String(BROWSER_POPUPS_MAX)} popup windows open, the most one page can have. Close one first.`
         log(entry, {
           level: 'warning',
           message: `window.open(${url}) refused: ${String(BROWSER_POPUPS_MAX)} popups is the cap`,
@@ -2578,7 +2578,7 @@ const unknownTab = (id: number): string =>
 
 const notYours = (id: number, entry: View, asking: BrowserOpener): string =>
   entry.openedBy !== null
-    ? `Web page ${String(id)} belongs to the session "${entry.openedBy.name}". A session may only drive the tabs it opened itself and the ones the user shares with it.`
+    ? `Web page ${String(id)} belongs to the session "${entry.openedBy.name}". A session may only drive the pages it opened itself and the ones the user shares with it.`
     : entry.sharedWith?.opener.key === asking.key
       ? `Web page ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
       : `Web page ${String(id)} was opened by the user and is not shared with this session. Open your own with browser_open, or ask the user to share it from the Share button in Floti's browser bar.`

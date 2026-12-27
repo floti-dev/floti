@@ -713,7 +713,7 @@ async fn send(
     };
     let Some(session) = arguments.get("session").and_then(Value::as_u64) else {
         return problem(
-            "Give the recipient's session number in session, as sessions_list shows it after \"in Floti tab\".",
+            "Give the recipient's session number in session, as sessions_list shows it after \"session number\".",
         );
     };
     let Some(Value::String(text_asked)) = arguments.get("text") else {

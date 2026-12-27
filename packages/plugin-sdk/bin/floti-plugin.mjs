@@ -32,7 +32,7 @@ const USAGE = `floti-plugin - make a Floti plugin, and check one
 Usage:
   floti-plugin create <folder> [--id <id>] [--name <name>]
       Writes a new apiVersion 2 plugin into <folder>, which must be new or
-      empty: a rail icon, a sidebar panel, a tab and a background module, in
+      empty: a rail icon, a sidebar panel, a page and a background module, in
       plain HTML and JavaScript.
       --id    the plugin's id: lower-case letters, digits and dashes
               (default: made from the folder's name)

@@ -104,7 +104,7 @@ export interface NormalizedManifest {
   rail: RailSpec | null
   panels: Record<string, { title: string; entry: string; actions: PanelActionSpec[]; mobile: boolean }>
   tabs: Record<string, Required<TabSpec>>
-  /** Its tabs open as pages in one tab of its own, with their own strip, rather than a tab each in the pane. */
+  /** Its `tabs` open as pages in one panel of its own, rather than a panel each. */
   pageStrip: boolean
   background: string | null
   commands: Array<{ id: string; title: string; tab: string | null }>

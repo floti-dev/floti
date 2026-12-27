@@ -45,6 +45,7 @@ export interface PluginManifest {
   /** A rail icon that opens one of the panels in the sidebar. */
   rail?: RailSpec
   panels?: Record<string, PanelSpec>
+  /** Pages that open as panels beside the session on show, by name. */
   tabs?: Record<string, TabSpec>
   /**
    * Code that runs from the moment the plugin is enabled, with no surface
@@ -122,7 +123,7 @@ export interface PanelActionSpec {
 }
 
 export interface TabSpec {
-  /** The tab's title until the page sets its own with `floti.surface.setTitle`. */
+  /** The page's title until it sets its own with `floti.surface.setTitle`. */
   title: string
   entry: string
   /**
@@ -136,7 +137,7 @@ export interface CommandSpec {
   id: string
   /** Shown in Quick Open after the plugin's name: "Factory: Open run". */
   title: string
-  /** Opens this tab. Without it the command arrives as the `command` event. */
+  /** Opens this page of `tabs`. Without it the command arrives as the `command` event. */
   tab?: string
 }
 
@@ -250,7 +251,7 @@ export interface AgentToolSpec {
 
 export type SurfaceKind = 'panel' | 'tab' | 'background'
 
-/** A tab's parameters: part of its identity, so the same tab with other parameters is another tab. */
+/** The parameters of a page of `tabs`: part of its identity, so the same page with other parameters is another panel. */
 export type PluginParams = Record<string, string | number | boolean>
 
 /** Where this page is running. Read synchronously; it never changes for the life of the page. */
@@ -345,11 +346,11 @@ export interface SessionStartRequest {
   cwd: string
   /** Its first message, said once it opens. One line of up to 2000 characters, with no `"` and not starting with `-`. */
   prompt: string
-  /** What its tab is called. The folder's name when absent. Up to 60 characters. */
+  /** What it is called. The folder's name when absent. Up to 60 characters. */
   name?: string
 }
 
-/** `started`: the user started it and its tab is open. `cancelled`: the user said no, or the page went away first. */
+/** `started`: the user started it and its panel is open. `cancelled`: the user said no, or the page went away first. */
 export type SessionStartResult = 'started' | 'cancelled'
 
 /**
@@ -359,7 +360,7 @@ export type SessionStartResult = 'started' | 'cancelled'
 export interface PluginSession {
   /** The same id a tool call from this session carries (`ToolSession.id`). It means nothing outside Floti and does not survive a restart. */
   id: string
-  /** What its tab is called now. */
+  /** What it is called now. */
   name: string
   /** The folder it is working in. */
   cwd: string
@@ -405,7 +406,7 @@ export interface FlotiEvents {
 
 /** Why a bridge call failed: `error.code` on the `Error` it rejects with. */
 export type FlotiErrorCode =
-  /** The URL, command or tab is not declared in the manifest. */
+  /** The URL, command or page is not declared in the manifest. */
   | 'not-declared'
   /** A `{{secret}}` is not stored, not permitted for this plugin, or not bound to the request's host. */
   | 'secret'
@@ -434,7 +435,7 @@ export interface FlotiError extends Error {
 export interface ToolSession {
   /** The same for every call the session makes, for as long as it runs. It means nothing outside Floti. */
   id: string
-  /** The session's name, as its tab shows it. */
+  /** The session's name, as its panel shows it. */
   name: string
   /** The folder it is working in. */
   cwd: string
@@ -496,39 +497,39 @@ export interface PluginBridge {
   exec(command: string, args?: readonly string[], options?: ExecOptions): Promise<ExecResult>
 
   /**
-   * Opens an `https` address in Floti's Browser tab, where the user's own pages
-   * are. Needs a click or key press the user just made in the page: call it
-   * from the handler. Panels and tabs only, one link a second. Floti holds it to
-   * the same rule as an address typed in the Browser tab, and says on that tab
-   * when it will not go there.
+   * Opens an `https` address as a web page in a panel of Floti's. Needs a
+   * click or key press the user just made in the page: call it from the
+   * handler. Never from the background, and one link a second. Floti holds it
+   * to the same rule as an address the user types, and says on that page when
+   * it will not go there.
    */
   open(url: string): Promise<void>
 
   tabs: {
     /**
-     * Opens one of the plugin's tabs, or brings it forward if it is open with
-     * the same parameters. `title` names the tab until its page sets one.
+     * Opens one of the pages in `tabs` as a panel, or brings it forward if it
+     * is open with the same parameters. `title` names it until it sets its own.
      *
      * `preview: true` opens it as the preview, the way a single click opens a
-     * file in Floti: the next tab opened as a preview takes its place, so
-     * clicking through a list does not leave a tab per item. The user keeps it
-     * by double-clicking its tab, and the page by `floti.surface.keep()`.
-     * Opened without it, the tab stays, and opening the preview that way keeps
+     * file in Floti: the next page opened as a preview takes its place, so
+     * clicking through a list does not leave a panel per item. The user keeps
+     * it with Keep in its header, and the page by `floti.surface.keep()`.
+     * Opened without it, the page stays, and opening the preview that way keeps
      * it. A plugin with `pageStrip` has a preview of its own among its pages;
-     * one without shares the pane's with Floti's files.
+     * one without shares the session's with Floti's files.
      */
     open(tab: string, params?: PluginParams, options?: { title?: string; preview?: boolean }): Promise<void>
   }
 
   /** The page's own surface. */
   surface: {
-    /** A tab's title in the strip. Null puts back the manifest's. No effect outside a tab. */
+    /** The title of a page of `tabs`. Null puts back the manifest's. No effect in a sidebar panel. */
     setTitle(title: string | null): void
     /**
-     * Keeps a tab opened as a preview, so the next preview does not replace
+     * Keeps a page opened as a preview, so the next preview does not replace
      * it. Call it once the user starts changing something in the page, as an
-     * editor keeps a file once it is edited. No effect on a tab that already
-     * stays, or outside a tab.
+     * editor keeps a file once it is edited. No effect on a page that
+     * already stays, or in a sidebar panel.
      */
     keep(): void
   }
@@ -559,7 +560,7 @@ export interface PluginBridge {
      * Asks to start a Claude Code session in a folder with a first message.
      * Needs `"start"` in the manifest's `sessions`, and a click or key press the user just
      * made in the page: call it from the handler. Floti shows the folder and the
-     * message and the user starts it or not. Panels and tabs only.
+     * message and the user starts it or not. Never from the background.
      */
     start(request: SessionStartRequest): Promise<SessionStartResult>
     /**
@@ -617,10 +618,10 @@ export interface FlotiBackground {
   /** As `PluginBridge.exec`, run on the host. */
   exec(command: string, args?: readonly string[], options?: ExecOptions): Promise<ExecResult>
 
-  /** Rejects with `code` `unavailable`: a background script has no Browser tab to open a link in. */
+  /** Rejects with `code` `unavailable`: a background script has no window to open a link in. */
   open(url: string): Promise<never>
   tabs: {
-    /** Rejects with `code` `unavailable`: a background script has no window to open a tab in. */
+    /** Rejects with `code` `unavailable`: a background script has no window to open a page in. */
     open(tab: string, params?: PluginParams, options?: { title?: string; preview?: boolean }): Promise<never>
   }
   /** Does nothing: a background has no surface. */

@@ -166,7 +166,7 @@
             "minLength": 1,
             "maxLength": 60,
             "pattern": "\\S",
-            "description": "The tab title until its page sets one with floti.surface.setTitle."
+            "description": "The page's title until it sets one with floti.surface.setTitle."
           },
           "entry": {
             "$ref": "#/$defs/htmlEntry"
@@ -182,7 +182,7 @@
     "pageStrip": {
       "type": "boolean",
       "default": false,
-      "description": "Open the tabs as pages in one tab of the plugin's own, with a strip of pages inside it, rather than a tab each among the pane's tabs."
+      "description": "Open the pages in tabs in one panel of the plugin's own, rather than a panel each."
     },
     "background": {
       "$ref": "#/$defs/moduleEntry",
@@ -215,7 +215,7 @@
           },
           "tab": {
             "type": "string",
-            "description": "Opens this tab. Without it the command arrives as the command event, at the background or else the rail panel."
+            "description": "Opens this page of tabs. Without it the command arrives as the command event, at the background or else the rail panel."
           }
         }
       }
