@@ -2,12 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
   ConversationBlock,
   ConversationPictureRequest,
-  PicturePiece,
-  SessionPictureRequest
+  PicturePiece
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Cell } from '../runtime/store'
 import { FakeClock, settle } from '../runtime/testkit'
-import { type HostRuntime, type HostState, RequestFailed } from '../runtime/types'
+import { type HostState, RequestFailed } from '../runtime/types'
 import { rowsOf } from '../../../core/src/chat/rows'
 import { boxOf, fitted, inSight, THUMB, thumbMost } from './box'
 import { Limited } from './limited'

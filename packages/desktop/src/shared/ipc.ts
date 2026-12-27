@@ -95,6 +95,7 @@ import type {
 
 export type { LocalHostRestartOffer }
 import type { BrowserCommand } from './browserKeys'
+import type * as P from './host/protocol'
 import type { ProbeOp, TermCreateOptions } from './protocol'
 
 /**
@@ -1404,10 +1405,26 @@ export interface IpcRequests {
    */
   'session:launch': { request: LaunchSessionRequest; response: LaunchedSession }
   /**
-   * Gives a session its next turn as the user wrote it here. The host types it
-   * in once the session can take one, never over what a person is typing.
+   * Gives a session its next turn as the user wrote it here, with the pictures
+   * brought on `session:picture`. The host types it in once the session can take
+   * one, never over what a person is typing. This channel and those below are
+   * what a session's chat asks, in the protocol's own shapes.
    */
-  'session:enqueue': { request: { id: number; text: string }; response: void }
+  'session:enqueue': { request: P.EnqueueMessageRequest; response: P.EnqueuedMessage }
+  /** Takes back a queued text that was not typed in yet. */
+  'session:cancelQueued': { request: P.CancelQueuedRequest; response: P.CancelledMessage }
+  /** A piece of a picture that goes with a session's next turn. */
+  'session:picture': { request: P.SessionPictureRequest; response: P.ReceivedPicture }
+  /** Answers the prompt a session waits on with one of the answers the host says it has. */
+  'session:answerPrompt': { request: P.AnswerPromptRequest; response: P.AnsweredPrompt }
+  /** Stops the turn a session's agent is in. */
+  'session:interrupt': { request: P.SessionInterruptRequest; response: P.InterruptedSession }
+  /** The commands and skills a session takes. */
+  'session:commands': { request: P.HostSessionKey; response: P.SessionCommand[] }
+  /** The blocks of a session's conversation before one the window has. */
+  'conversation:before': { request: P.ConversationBeforeRequest; response: P.ConversationPage }
+  /** One picture of a conversation's block, a piece at a time. */
+  'conversation:picture': { request: P.ConversationPictureRequest; response: P.PicturePiece }
   /**
    * The sessions the last run was hosting when it stopped without shutting
    * down, or null when there are none or they have been answered for.
@@ -2500,6 +2517,14 @@ export type RequestResult<K extends RequestChannel> = IpcRequests[K]['response']
 export type SendChannel = keyof IpcSends
 export type SendPayload<K extends SendChannel> = IpcSends[K]
 
+/**
+ * What the window follows for one session at a time: its conversation, the
+ * messages that wait for it, and what its agent runs in the background. `on`
+ * names no session, so these are followed by `hostSessionFollow` in
+ * `renderer/src/app/bridge.ts`, on the window's own connection to the host.
+ */
+export type FollowedChannel = 'session:conversation' | 'session:messages' | 'session:tasks'
+
 export type EventChannel = keyof IpcEvents
 export type EventPayload<K extends EventChannel> = IpcEvents[K]
 
@@ -2592,6 +2617,13 @@ export const REQUEST_CHANNELS = Object.keys({
   'session:start': true,
   'session:launch': true,
   'session:enqueue': true,
+  'session:cancelQueued': true,
+  'session:picture': true,
+  'session:answerPrompt': true,
+  'session:interrupt': true,
+  'session:commands': true,
+  'conversation:before': true,
+  'conversation:picture': true,
   'session:restorable': true,
   'session:restore': true,
   'session:close': true,

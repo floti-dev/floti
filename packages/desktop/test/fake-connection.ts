@@ -2,6 +2,7 @@ import type {
   HostConnection,
   HostStream,
   HostSubscription,
+  KeyOf,
   StreamHandlers,
   SubscriptionHandlers
 } from '../src/shared/host/client'
@@ -102,6 +103,8 @@ export class FakeConnection {
   readonly sent: SentRequest[] = []
   readonly streams: FakeStream[] = []
   readonly subscriptions = new Map<string, SubscriptionHandlers<keyof EventChannels>>()
+  /** What each channel was last subscribed on, for a keyed one. */
+  readonly keys = new Map<string, unknown>()
   private readonly answers = new Map<string, Answer>()
   private nextStream = 1
   private endWith: (sentence: string) => void = () => undefined
@@ -134,7 +137,8 @@ export class FakeConnection {
     return this.sent.filter((request) => request.channel === channel).map((request) => request.payload)
   }
 
-  subscribe<C extends keyof EventChannels>(channel: C, handlers: SubscriptionHandlers<C>): HostSubscription {
+  subscribe<C extends keyof EventChannels>(channel: C, handlers: SubscriptionHandlers<C>, ...key: KeyOf<C>): HostSubscription {
+    this.keys.set(channel, key[0])
     this.subscriptions.set(channel, handlers as unknown as SubscriptionHandlers<keyof EventChannels>)
     return {
       unsubscribe: () => {

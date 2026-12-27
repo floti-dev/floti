@@ -124,6 +124,9 @@ export interface SubscriptionHandlers<C extends EventChannel> {
   error?: (error: Error) => void
 }
 
+/** What a keyed channel is subscribed on, such as a session; nothing on any other. */
+export type KeyOf<C extends EventChannel> = EventChannels[C] extends { key: infer K } ? [key: K] : []
+
 export interface HostSubscription {
   unsubscribe(): void
 }
@@ -176,7 +179,7 @@ export interface HostConnection {
     channel: C,
     payload: RequestChannels[C]['request']
   ): Promise<RequestChannels[C]['response']>
-  subscribe<C extends EventChannel>(channel: C, handlers: SubscriptionHandlers<C>): HostSubscription
+  subscribe<C extends EventChannel>(channel: C, handlers: SubscriptionHandlers<C>, ...key: KeyOf<C>): HostSubscription
   openStream<C extends StreamChannel>(
     channel: C,
     params: StreamChannels[C]['open'],
@@ -276,6 +279,7 @@ type Pending = {
 
 interface Subscription {
   channel: string
+  key: unknown
   handlers: SubscriptionHandlers<EventChannel>
   /** The sequence number the next event must carry; null until the first one. */
   expected: number | null
@@ -370,9 +374,10 @@ class Connection implements HostConnection {
     })
   }
 
-  subscribe<C extends EventChannel>(channel: C, handlers: SubscriptionHandlers<C>): HostSubscription {
+  subscribe<C extends EventChannel>(channel: C, handlers: SubscriptionHandlers<C>, ...key: KeyOf<C>): HostSubscription {
     const subscription: Subscription = {
       channel,
+      key: key[0],
       handlers: handlers as unknown as SubscriptionHandlers<EventChannel>,
       expected: null,
       stateful: false,
@@ -445,7 +450,8 @@ class Connection implements HostConnection {
     this.send({
       type: 'subscribe',
       subscription: id,
-      channel: subscription.channel
+      channel: subscription.channel,
+      ...(subscription.key === undefined ? {} : { key: subscription.key })
     })
   }
 

@@ -54,7 +54,7 @@ export async function conversationOf(bridge: DesktopBridge, session: number): Pr
 /** Gives a session its next turn. Resolves to why it was not taken, or null. */
 export async function giveTurn(bridge: DesktopBridge, session: number, text: string): Promise<string | null> {
   try {
-    await bridge.invoke('session:enqueue', { id: session, text })
+    await bridge.invoke('session:enqueue', { hostSessionId: session, text })
     return null
   } catch (error) {
     return readable(error)

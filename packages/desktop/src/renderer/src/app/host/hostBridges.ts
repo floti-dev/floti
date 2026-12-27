@@ -2,6 +2,7 @@ import { LOCAL_HOST_KEY } from '@floti/core/types'
 import { isClientOnly } from '../../../../shared/host/protocol'
 import type { DesktopBridge } from '../../../../shared/ipc'
 import { createCompositionAdapter } from './composition'
+import { createChatsAdapter, type ChatsAdapter } from './chats'
 import { createFilesAdapter } from './files'
 import { createHistoryAdapter } from './history'
 import { WINDOW_CAPABILITIES, createPageLink, type PageLink } from './link'
@@ -57,6 +58,8 @@ export interface HostBridge {
     SessionsAdapters,
     'show' | 'release' | 'adopt' | 'onGrid' | 'peek' | 'lastLines' | 'terminals' | 'onTerminals'
   >
+  /** Follows one of this host's sessions for its chat. */
+  readonly chats: Pick<ChatsAdapter, 'follow'>
   /** The notices standing on this host, and what stood when the window's connection opened. */
   readonly notices: NoticesStore
   readonly workspace: WorkspaceAdapter
@@ -157,6 +160,7 @@ export function createHostBridge(
     log: deps.log
   })
   const notices = createNoticesAdapter(link, deps.log, deps.seen?.forHost(host))
+  const chats = createChatsAdapter(link)
   const adapters: HostAdapter[] = [
     createHistoryAdapter(link, deps.log),
     workspace,
@@ -169,6 +173,7 @@ export function createHostBridge(
     createSharesAdapter(link, deps.log),
     createArtifactsAdapter(link, deps.log),
     notices,
+    chats,
     ...sessions,
     // A session a plugin asked for, started after the user's yes, opens as one of the window's tabs.
     createPluginsAdapter({ link, host, own, adopt: (row) => sessions.adopt(row), log: deps.log })
@@ -179,7 +184,7 @@ export function createHostBridge(
     clientOnly: isClientOnly,
     log: deps.log
   })
-  return { host, desktop, link, sessions, notices: notices.store, workspace, adapters }
+  return { host, desktop, link, sessions, chats, notices: notices.store, workspace, adapters }
 }
 
 export interface HostBridges {
