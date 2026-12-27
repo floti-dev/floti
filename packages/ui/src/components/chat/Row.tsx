@@ -34,6 +34,7 @@ import { Line } from './Line'
 import { Markdown, READS, Words } from './Markdown'
 import { More, useWhole } from './More'
 import { Thumbs } from './Pictures'
+import { Reach } from './Reach'
 import { TodoList } from './TodoList'
 import type { Reading } from './useReading'
 
@@ -74,7 +75,9 @@ function RowView({ row, named }: Pick<RowProps, 'row' | 'named'>): JSX.Element {
       {contentOf(row)}
       {pictures.length > 0 && (
         <div className="pt-2">
-          <Thumbs pictures={pictures} />
+          <Reach>
+            <Thumbs pictures={pictures} />
+          </Reach>
         </div>
       )}
     </div>
@@ -224,7 +227,7 @@ function Calls({ id, tools }: { id: string; tools: readonly ToolBlock[] }): JSX.
   const from = Math.max(0, tools.length - CALLS)
   const { whole, more } = useWhole(`calls ${id}`, from === 0 ? null : `Show ${String(from)} earlier`)
   return (
-    <div>
+    <div className="chat-calls">
       {more !== null && <More {...more} className="-ml-2" />}
       {(whole ? tools : tools.slice(from)).map((tool) => (
         <ToolLine key={tool.id} tool={tool} />
@@ -239,7 +242,11 @@ function ToolLine({ tool }: { tool: ToolBlock }): JSX.Element {
   const on = within(summary, folder)
   const file = fileOf(tool)
   return (
-    <Line id={id} title={summary} label={[name, on, state === 'done' ? null : state].filter(Boolean).join(', ')} under={() => <Output tool={tool} />}>
+    <Line id={id} title={summary} label={[name, on, state === 'done' ? null : state].filter(Boolean).join(', ')} under={() => (
+        <Reach>
+          <Output tool={tool} />
+        </Reach>
+      )}>
       <span className="max-w-[50%] shrink-0 truncate">{name}</span>
       {file === null ? (
         <span className="min-w-0 truncate font-mono text-meta">{on}</span>
@@ -258,7 +265,7 @@ function Output({ tool: { id, summary, state, output } }: { tool: ToolBlock }): 
   const { whole, more } = useWhole(`output ${id}`, start.more)
   const text = 'm-0 font-mono text-meta break-words whitespace-pre-wrap select-text'
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="chat-output flex flex-col gap-1.5">
       {summary !== '' && <pre className={cn(text, 'text-soft')}>{summary}</pre>}
       {output === null ? (
         <p className="text-meta text-fg-subtle">{state === 'running' ? 'Still running' : 'No output'}</p>
@@ -286,9 +293,11 @@ function EditLine({ tool: { id, state, edits = [] } }: { tool: ToolBlock }): JSX
       title={edits.map((edit) => pathOf(edit, folder)).join('\n')}
       label={[verb, what, countsSpoken(total), running && 'running'].filter(Boolean).join(', ')}
       under={() => (
-        <div className="overflow-hidden rounded-field bg-canvas pb-1">
-          <Files id={id} edits={edits} />
-        </div>
+        <Reach whole>
+          <div className="overflow-hidden rounded-field bg-canvas pb-1">
+            <Files id={id} edits={edits} />
+          </div>
+        </Reach>
       )}
     >
       <span className="shrink-0">{verb}</span>

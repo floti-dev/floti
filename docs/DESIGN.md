@@ -1920,9 +1920,14 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   A line in `border` stands between the sections, and one folds at its heading.
   What has a panel on show says Open, and
   pressing it goes there. The terminal keeps its capsules (§5).
-- **One column** no wider than 1016, in the middle of the chat, set in
-  `text-chat`. Words run no wider than 700, and code, tables, diffs and the
-  message box take all of the column. What the user says is at the right on
+- **One column** in the middle of the chat, set in `text-chat`. Beside a side it
+  is no wider than 1016: words run no wider than 700, and code, tables, diffs and
+  the message box take all of it. Without a side, words, lists and what the user
+  says keep one measure of 756 in the middle, and what gains from room reaches out
+  of it evenly on both sides, to 1136 at most (`chat.css`): code, diffs and the
+  message box all the way, and a table, pictures and a tool's output as far as they
+  need. A heading stands with the words, whatever is under it. As a side comes or
+  goes, what is being read stays where it is. What the user says is at the right on
   `message`, 85% of the column and 700 at most, with a sheet's corners, its pictures over
   its words in the one bubble. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No
