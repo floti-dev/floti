@@ -428,7 +428,7 @@ import { usePointerTrail } from "./panels/usePointerTrail";
 import { comeHome, keysTaken, useWindowKeys } from "./panels/useWindowKeys";
 import { usePanelKeys } from "./panels/usePanelKeys";
 import { useKeyboardReturn } from "./panels/useKeyboardReturn";
-import { useTabPress } from "./panels/tabPress";
+import { takeTabPress, useTabPress } from "./panels/tabPress";
 import { useSplitPlace } from "./panels/useSplitPlace";
 import { useStartBeside, type PlaceStarted } from "./picker/useStartBeside";
 import { InOwnWindow, PanelArea } from "./panels/PanelArea";
@@ -1877,6 +1877,8 @@ export function App(): JSX.Element {
     const stop = eachHostBridge((host, bridge) => {
       offs.push(
         bridge.on("plugins:ui", (request) => {
+          // Pressed in the plugin's own page, which says itself what stays.
+          takeTabPress();
           if (request.kind === "secret") {
             setSecretAsks((current) => [...current, { ...request, host }]);
             return;

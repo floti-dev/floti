@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { focusedPanel, paneId, type Arrangement, type PaneEdge } from '@floti/core/types'
 import type { ArrangementsState } from '../useArrangements'
-import { pressAsksForTab } from './tabPress'
+import { takeTabPress } from './tabPress'
 
 export interface SplitPlace {
   /** `open` of the arrangements, except that the next panel that takes the keyboard goes where `next` says. */
@@ -24,7 +24,8 @@ export function useSplitPlace(onShow: Arrangement, open: ArrangementsState['open
     (ref, how) => {
       const at = place.current
       if (how.focus === false) return open(ref, how)
-      if (at === null) return open(ref, pressAsksForTab() ? { ...how, keep: true } : how)
+      const asksForTab = takeTabPress()
+      if (at === null) return open(ref, asksForTab ? { ...how, keep: true } : how)
       place.current = null
       if (at === 'apart') return open(ref, { ...how, apart: true })
       open(ref, at.beside === focused.current ? { ...how, at } : how)
