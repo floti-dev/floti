@@ -1523,6 +1523,8 @@ async fn an_exit_is_sent_for_a_notification_only_to_the_clients_whose_user_canno
     for client in [&mut watching, &mut elsewhere, &mut silent] {
         client.subscribe_quietly(EXITS, SessionExit::NAME).await;
         client.subscribe_quietly(NOTIFY, SessionNotify::NAME).await;
+        // Once this is answered, the client hears of what the others do.
+        client.request::<SessionList>(&()).await.unwrap();
     }
     let first = watching
         .request::<SessionStart>(&start_request(&folder))
@@ -1851,6 +1853,9 @@ async fn activity_comes_from_the_agents_own_records_and_the_whole_set_is_sent_on
     // last, which a client resumes it by.
     let mut exits = world.client().await;
     exits.subscribe_quietly(9, SessionExit::NAME).await;
+    // Messages of one client are handled in order: once this is answered, it
+    // hears of exits, whichever client a session is ended from.
+    exits.request::<SessionList>(&()).await.unwrap();
     client.type_into(1, b"/exit\r").await;
     let _: Vec<SessionActivityState> =
         next_on(&mut client, 8, |states: &Vec<SessionActivityState>| {
