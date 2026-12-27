@@ -718,7 +718,9 @@ The queue below also carries the peer messages of `sessions_send`
   reopened before its children whatever order they were asked for in, and a
   child's parent is found by the row its link names, or by the conversation
   that session was in last or started it in (`Hosted::link_again`). A restore
-  uses up none of the parent's starts and is held to no limit.
+  uses up none of the parent's starts and is held to no limit. A command is not
+  in the offer: it has no conversation to resume, and its parent hears that it
+  was cut off.
 - A child restored while its parent is not running is a session of its own: it
   has a row in the sidebar, runs on, and keeps its link and its news for its parent.
   When the parent's conversation is reopened, from the offer or from History,
