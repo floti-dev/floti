@@ -78,7 +78,7 @@ export {
   type LauncherHost,
   type NewSessionDialogProps
 } from './components/NewSessionDialog'
-export { NewTabMenu, sessionBackends, type NewTabMenuProps } from './components/NewTabMenu'
+export { SessionMenu, sessionBackends, type SessionMenuProps } from './components/SessionMenu'
 export {
   SaveAsTemplateDialog,
   type SaveAsTemplateDialogProps
@@ -346,3 +346,5 @@ export { AgentList, NewAgentButton, type AgentListProps, type NewAgentButtonProp
 export { AgentPage, type AgentPageProps, type AgentExternalChange } from './components/AgentPage'
 export { UndoToast, type UndoToastProps } from './components/UndoToast'
 export * from './components/panels'
+export { PROJECT_KIND_ICON } from './lib/projectIcons'
+export { FOCUS_RING_ROOM } from './components/PaneGroup'

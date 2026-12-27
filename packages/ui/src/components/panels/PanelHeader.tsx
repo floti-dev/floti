@@ -9,6 +9,7 @@ import { StateMark } from '../StateMark'
 import { PanelIconView } from './PanelIconView'
 import { besideRows, PanelMenu } from './PanelMenu'
 import { spokenState, stateWord } from './panelState'
+import { RenameField } from './RenameField'
 import type { BesideEntry, BesideKind, PanelSubject } from './types'
 import { usePanelDrag } from './usePanelDrag'
 
@@ -20,6 +21,10 @@ export interface PanelHeaderProps {
   alone?: boolean | undefined
   /** The panel's own actions, before the ones every panel has (`PanelAction`). */
   actions?: ReactNode | undefined
+  /** What only this kind of panel does, behind its three dots, before what every panel does. */
+  menu?: { entries: readonly MenuEntry[]; onSelect: (id: string) => void } | undefined
+  /** Gives what it shows another name, or its own back for null. Absent, it cannot be renamed. */
+  onRename?: ((name: string | null) => void) | undefined
   /** Keeps it from being replaced by the next thing opened. Given only while it would be. */
   onKeep?: (() => void) | undefined
   /** What can be opened beside it; absent, nothing can. */
@@ -38,6 +43,10 @@ export interface PanelHeaderProps {
   onDragging: (dragging: boolean) => void
 }
 
+type OpenMenu = 'own' | 'beside' | 'more'
+
+const RENAME = 'panel:rename'
+
 const ARROWS: Partial<Record<string, PaneEdge>> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
@@ -54,13 +63,15 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  */
 export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   const { subject, focused, alone = false, actions, onKeep, beside, onZoom, zoomed = false, onFloat, floating = false } = props
-  const { onClose, onMove, carries, onDragging } = props
+  const { menu: own, onRename, onClose, onMove, carries, onDragging } = props
   const { name, icon, state, owner, facts } = subject
   const { drag, ghost } = usePanelDrag(subject, carries, onDragging)
-  const [menu, setMenu] = useState<{ of: 'beside' | 'more'; at: DOMRect } | null>(null)
+  const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
+  const [isRenaming, setIsRenaming] = useState(false)
+  const ownRef = useRef<HTMLButtonElement>(null)
   const besideRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
-  const toggle = (of: 'beside' | 'more', at: DOMRect): void => setMenu((open) => (open?.of === of ? null : { of, at }))
+  const toggle = (of: OpenMenu, at: DOMRect): void => setMenu((open) => (open?.of === of ? null : { of, at }))
 
   const spoken = state === undefined ? null : spokenState(state)
   const line = [spoken, owner, ...facts].filter((part) => part !== null).join(' · ')
@@ -73,12 +84,24 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
     },
     float: { label: floating ? 'Stop floating' : 'Float', run: onFloat, icon: <LayersIcon width={14} height={14} /> }
   }
-  const more: MenuEntry[] = Object.entries(does).flatMap(([id, each]) =>
+  const ownRows: MenuEntry[] = [
+    ...(onRename === undefined ? [] : [{ kind: 'item', id: RENAME, label: 'Rename' } as const]),
+    ...(own?.entries ?? [])
+  ]
+  const common: MenuEntry[] = Object.entries(does).flatMap(([id, each]) =>
     each.run === undefined ? [] : [{ kind: 'item', id, label: each.label, icon: each.icon }]
   )
+  const more = [...common, ...(common.length > 0 && ownRows.length > 0 ? [{ kind: 'separator', id: 'own' } as const] : []), ...ownRows]
   if (beside !== undefined) {
     if (more.length > 0) more.push({ kind: 'separator', id: 'rest' })
     more.push({ kind: 'heading', id: 'beside', label: 'Open beside' }, ...besideRows(beside.entries))
+  }
+
+  const choose = (id: string): void => {
+    if (id === RENAME) setIsRenaming(true)
+    else if (id === 'keep' || id === 'zoom' || id === 'float') does[id].run?.()
+    else if (beside?.entries.some((entry) => entry.kind === id) === true) beside.onOpen(id as BesideKind)
+    else own?.onSelect(id)
   }
 
   const onHandleKey = (event: KeyboardEvent): void => {
@@ -102,6 +125,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
         <div {...drag} className="flex min-w-0 flex-1 cursor-grab items-center self-stretch active:cursor-grabbing">
           <button
             type="button"
+            data-panel-grip
             aria-label={`Move ${name}`}
             title="Drag, or press an arrow key, to move"
             onKeyDown={onHandleKey}
@@ -113,9 +137,20 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             <PanelIconView icon={icon} />
           </span>
           <div className="min-w-0">
-            <h2 title={name} className="truncate text-heading text-fg">
-              {name}
-            </h2>
+            {isRenaming && onRename !== undefined ? (
+              <RenameField
+                what="session"
+                initial={name}
+                onDone={(next) => {
+                  setIsRenaming(false)
+                  if (next !== undefined) onRename(next)
+                }}
+              />
+            ) : (
+              <h2 title={name} onDoubleClick={onRename && (() => setIsRenaming(true))} className="truncate text-heading text-fg">
+                {name}
+              </h2>
+            )}
             {(line !== '' || state !== undefined) && (
               <p title={line} className="flex min-w-0 items-center gap-1.5 text-secondary">
                 {state !== undefined && <StateMark state={state} size={11} />}
@@ -154,6 +189,18 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
               {does.zoom.icon}
             </IconButton>
           )}
+          {ownRows.length > 0 && (
+            <IconButton
+              ref={ownRef}
+              label="More"
+              size="sm"
+              open={menu?.of === 'own'}
+              aria-haspopup="menu"
+              onClick={(event) => toggle('own', event.currentTarget.getBoundingClientRect())}
+            >
+              <MoreIcon width={14} height={14} />
+            </IconButton>
+          )}
         </span>
         {more.length > 0 && (
           <span className="contents @[380px]:hidden">
@@ -176,16 +223,13 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
       {menu?.of === 'beside' && beside !== undefined && (
         <PanelMenu entries={beside.entries} at={{ below: menu.at }} anchorRef={besideRef} onOpen={beside.onOpen} onDismiss={() => setMenu(null)} />
       )}
-      {menu?.of === 'more' && (
+      {(menu?.of === 'more' || menu?.of === 'own') && (
         <Menu
           label="More"
           at={{ below: menu.at }}
-          anchorRef={moreRef}
-          entries={more}
-          onSelect={(id) => {
-            if (id === 'keep' || id === 'zoom' || id === 'float') does[id].run?.()
-            else beside?.onOpen(id as BesideKind)
-          }}
+          anchorRef={menu.of === 'own' ? ownRef : moreRef}
+          entries={menu.of === 'own' ? ownRows : more}
+          onSelect={choose}
           onDismiss={() => setMenu(null)}
         />
       )}

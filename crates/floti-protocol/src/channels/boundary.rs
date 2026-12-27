@@ -121,6 +121,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "a picture of the part of the client's own window that shows an artifact's page, taken by its main process; the window sends the host what it took over artifacts:picture",
     ),
     outside(
+        "ownArrangements:*",
+        "where the panels of each session stand on this device, which its main process keeps in desktop.db and only the client's window reads",
+    ),
+    outside(
         "ownData:*",
         "where the copy of the client's own database into the host stands: only the client's main process reads that database, and it sends the rows over carry:*",
     ),

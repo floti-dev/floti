@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
+import {
+  focusedPanel,
+  groupById,
+  isPanel,
+  marksOf,
+  neighbourAt,
+  paneId,
+  panelsOf,
+  placePanel,
+  tiledPanels,
+  type Arrangement,
+  type PaneEdge,
+  type PanelRef
+} from '@floti/core/types'
+import {
+  cn,
+  DropTarget,
+  FOCUS_RING_ROOM,
+  PaneGrid,
+  PanelHeader,
+  type BesideEntry,
+  type BesideKind,
+  type PanelHeaderProps,
+  type PanelSubject
+} from '@floti/ui'
+
+/** What the window draws of one panel. */
+export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'menu' | 'onRename'> {
+  subject: PanelSubject
+  body: ReactNode
+}
+
+export interface PanelAreaProps {
+  arrangement: Arrangement
+  /** What a panel shows, or null while the window cannot say yet. */
+  viewOf: (ref: PanelRef, at: { focused: boolean; alone: boolean }) => PanelView | null
+  /** What can be opened beside a panel. */
+  besideOf: (ref: PanelRef) => readonly BesideEntry[]
+  /** Opens one of those: `anchor` is the button it was asked from. */
+  onBeside: (kind: BesideKind, anchor: HTMLElement) => void
+  /** Changes the arrangement. */
+  change: (op: (arrangement: Arrangement) => Arrangement) => void
+  onFocus: (id: string) => void
+  onKeep: (id: string) => void
+  onZoom: (id: string) => void
+  onClose: (id: string) => void
+  onResize: (path: readonly number[], sizes: readonly number[]) => void
+  onResizing: (resizing: boolean) => void
+  onDragging: (dragging: boolean) => void
+  /** Each panel's body as it comes and goes, by its `paneId`: what a terminal in it is sized by. */
+  bodyRef: (id: string, body: HTMLElement | null) => void
+  gap: number
+}
+
+/** Puts a panel beside the one on that side of it, or along that side of them all when there is none. */
+export function movedToward(arrangement: Arrangement, ref: PanelRef, edge: PaneEdge): Arrangement {
+  const { tiled } = arrangement
+  const group = tiled.groups.find((each) => each.activeId === paneId(ref))
+  const beside = group === undefined ? null : neighbourAt(tiled, group.id, edge)
+  return placePanel(arrangement, ref, beside === null ? null : groupById(tiled, beside)!.activeId, edge)
+}
+
+/** The panels of an arrangement, each under its header, with the lines between them. */
+export function PanelArea(props: PanelAreaProps): JSX.Element {
+  const { arrangement, viewOf, besideOf, onBeside, change, onFocus, onKeep, onZoom, onClose } = props
+  const { onResize, onResizing, onDragging, bodyRef, gap } = props
+  const [dragged, setDragged] = useState<string | null>(null)
+  const area = useRef<HTMLDivElement>(null)
+  const { tiled, zoomed } = arrangement
+  const focused = focusedPanel(arrangement)
+  const focusedId = focused === null ? null : paneId(focused)
+  const isAlone = zoomed !== null || panelsOf(arrangement).length === 1
+
+  // The keyboard follows the focus out of another panel, and is never taken
+  // from what is outside them. A terminal takes it by itself.
+  useEffect(() => {
+    if (focusedId === null) return
+    const panel = area.current?.querySelector<HTMLElement>(`[data-panel="${CSS.escape(focusedId)}"]`)
+    const active = document.activeElement
+    if (panel == null || active === null || panel.contains(active)) return
+    if (active === document.body || area.current?.contains(active) === true) panel.focus({ preventScroll: true })
+  }, [focusedId])
+
+  const draw = (ref: PanelRef): JSX.Element | null => {
+    const id = paneId(ref)
+    const isFocused = id === focusedId
+    const view = viewOf(ref, { focused: isFocused, alone: isAlone })
+    if (view === null) return null
+    const { subject, body, ...own } = view
+    return (
+      <section
+        data-panel={id}
+        data-panel-focused={isFocused || undefined}
+        aria-label={subject.name}
+        tabIndex={-1}
+        // Before anything in it sees the press, so that none of it has to know there are panels.
+        onPointerDownCapture={isFocused ? undefined : () => onFocus(id)}
+        className={cn(
+          'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-island border border-border bg-surface outline-none joined:border-0',
+          FOCUS_RING_ROOM
+        )}
+      >
+        <PanelHeader
+          subject={subject}
+          {...own}
+          focused={isFocused}
+          alone={isAlone}
+          onKeep={marksOf(arrangement, id).spot ? () => onKeep(id) : undefined}
+          beside={{
+            entries: besideOf(ref),
+            onOpen: (kind) => {
+              const header = area.current?.querySelector(`[data-panel="${CSS.escape(id)}"] [data-panel-header]`)
+              const buttons = [...(header?.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]') ?? [])]
+              const anchor = buttons.find((button) => button.getClientRects().length > 0)
+              if (anchor === undefined) return
+              onFocus(id)
+              onBeside(kind, anchor)
+            }
+          }}
+          onZoom={isAlone && zoomed === null ? undefined : () => onZoom(id)}
+          zoomed={zoomed === id}
+          onClose={() => onClose(id)}
+          onMove={(edge) => {
+            change((current) => movedToward(current, ref, edge))
+            // It is drawn anew where it went, and the arrow may be pressed again.
+            requestAnimationFrame(() =>
+              area.current?.querySelector<HTMLElement>(`[data-panel="${CSS.escape(id)}"] [data-panel-grip]`)?.focus()
+            )
+          }}
+          carries={id}
+          onDragging={(dragging) => {
+            setDragged(dragging ? id : null)
+            onDragging(dragging)
+          }}
+        />
+        <div ref={(element) => bodyRef(id, element)} className={cn('pane-body relative min-h-0 flex-1 overflow-clip', FOCUS_RING_ROOM)}>
+          {body}
+        </div>
+        <DropTarget
+          active={dragged !== null && dragged !== id}
+          does="move"
+          onDrop={(carried, at) => {
+            const moved = panelsOf(arrangement).find((each) => paneId(each) === carried)
+            if (moved !== undefined && at !== 'whole') change((current) => placePanel(current, moved, id, at))
+          }}
+        />
+      </section>
+    )
+  }
+
+  const zoomedGroup = zoomed === null ? undefined : tiled.groups.find((group) => group.activeId === zoomed)
+  const shown = zoomedGroup === undefined ? tiled.groups : [zoomedGroup]
+  return (
+    <div ref={area} className="absolute inset-0">
+      <PaneGrid
+        root={tiled.root}
+        maximized={zoomedGroup?.id ?? null}
+        gap={gap}
+        panes={
+          new Map(
+            shown.map((group) => {
+              const ref = group.tabs[0]
+              return [group.id, ref !== undefined && isPanel(ref) ? draw(ref) : null]
+            })
+          )
+        }
+        onResize={onResize}
+        onResizing={onResizing}
+      />
+    </div>
+  )
+}
+
+/** The panel `step` places from the one in focus, in reading order and round again; null where there is no other. */
+export function panelAfter(arrangement: Arrangement, step: 1 | -1): string | null {
+  const ids = tiledPanels(arrangement).map(paneId)
+  const focused = focusedPanel(arrangement)
+  if (ids.length < 2 || focused === null) return null
+  return ids[(ids.indexOf(paneId(focused)) + step + ids.length) % ids.length]!
+}

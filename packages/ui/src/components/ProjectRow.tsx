@@ -326,17 +326,6 @@ export interface SessionRowProps {
    * name so a parent says who needs you before anyone opens it.
    */
   needs?: number | undefined
-  /**
-   * The child's peek is open, opened from this row: the row keeps the hover
-   * fill and says `aria-expanded` while it is.
-   */
-  peeking?: boolean | undefined
-  /**
-   * Pressing this row opens the child's peek: it has nowhere on screen here.
-   * Only such a row says `aria-haspopup`; a child with a tab or a card here
-   * brings that forward when pressed.
-   */
-  peeks?: boolean | undefined
 }
 
 /** How far a child's mark sits in from its parent's: one step. */
@@ -384,13 +373,9 @@ export function SessionRow({
   command = false,
   plain = false,
   backend,
-  needs = 0,
-  peeking = false,
-  peeks = false
+  needs = 0
 }: SessionRowProps): JSX.Element {
   const waiting = state === 'waiting'
-  // Only a child with nowhere on screen here opens a peek when pressed.
-  const peekable = peeks && shown === null && !outside
   const folds = expanded !== null && onToggle !== undefined
   const runsOn = backend === undefined ? undefined : agentCliName(backend)
   return (
@@ -405,15 +390,13 @@ Runs on ${runsOn}`} className="relative">
         type="button"
         data-session-row={id}
         aria-current={shown === 'focused' ? 'true' : undefined}
-        aria-haspopup={peekable ? 'dialog' : undefined}
-        aria-expanded={peekable ? peeking : undefined}
         aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${waited === undefined ? '' : ` ${waited}`}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} role`}${outside ? `, ${note === '' ? 'outside Floti' : note}` : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions ${needs === 1 ? 'needs' : 'need'} you`}`}
         onClick={() => onOpen(id)}
         style={{ paddingLeft: indent }}
         className={cn(
           rowClass('line', shown === 'focused'),
           'group/row',
-          (shown === 'visible' || peeking) && 'bg-fill-faint hover:bg-fill'
+          shown === 'visible' && 'bg-fill-faint hover:bg-fill'
         )}
       >
         {command || plain ? (

@@ -17,8 +17,8 @@ export interface AwayRowView {
   title: string
   /** The sentence saying more. */
   detail: string
-  /** Peek and Open as tab for a child that needs you; Dismiss for a refused start or an error. */
-  actions: ReadonlyArray<{ label: 'Preview' | 'Open as tab' | 'Dismiss'; onPress: () => void }>
+  /** Show for a child that needs you; Dismiss for a refused start or an error. */
+  actions: ReadonlyArray<{ label: 'Show' | 'Dismiss'; onPress: () => void }>
 }
 
 export interface AwayListProps {
@@ -66,7 +66,7 @@ export function AwayList({ host, rows, onClose }: AwayListProps): JSX.Element {
                   key={action.label}
                   type="button"
                   onClick={action.onPress}
-                  className={cn(NOTICE_BUTTON, action.label === 'Open as tab' ? NOTICE_PRIMARY : NOTICE_PLAIN)}
+                  className={cn(NOTICE_BUTTON, action.label === 'Show' ? NOTICE_PRIMARY : NOTICE_PLAIN)}
                 >
                   {action.label}
                 </button>

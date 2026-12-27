@@ -2,31 +2,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   LOCAL_HOST_KEY,
   childMark,
-  closeTab,
-  reopenFamilyChild,
   hostOf,
+  isSessionOn,
   paneId,
   sessionLabel,
-  sessionRef,
-  shownSessionIds,
   type ChildMember,
   type CloseParentPlan,
-  type FamilyMember,
-  type FamilyShown,
-  type PaneLayout,
   type PaneRef,
   type SessionRecord,
+  type SessionRef,
   type UrgentState
 } from '@floti/core/types'
 import type { ConfirmChild } from '@floti/ui'
 import type { DesktopBridge, SessionConfirmRequest } from '../../../shared/ipc'
+import { disposeTerminal } from './terminals'
 import type { HostWorkspace } from './useHostWorkspaces'
 
 /**
- * The window's session tabs across hosts: which of a host's tabs stay while
- * that host is away, which sessions each host's connection carries, the
- * question a host asks before a running session's tab closes, and Close tab,
- * keep running. App wires these; each is tested here without the window.
+ * The window's sessions across hosts: which of a host's panels stay while that
+ * host is away, which sessions each host's connection carries, and the
+ * question a host asks before a running session ends. App wires these; each
+ * is tested here without the window.
  */
 
 /** What the window knows of the hosts on other computers, for deciding whether one of their tabs stays. */
@@ -89,82 +85,52 @@ export function keepRemoteTab(ref: PaneRef, view: RemoteTabsView): boolean | und
   }
 }
 
-/**
- * What the window knows of children shown in their parent's tab, passed while
- * this device shows them and null while it does not. Memoised by the caller:
- * a new object is a new question about who is open here.
- */
-export interface FamilyScope extends FamilyShown {
-  /** The sessions each host lists, running or ended, children among them. */
-  sessions: ReadonlyMap<string, readonly FamilyMember[]>
-}
-
-/** The ids of `host`'s sessions that `layouts` have open: those with a tab, and the children a family view shows. */
-export const carriedSessionIds = (layouts: readonly PaneLayout[], host: string, family: FamilyScope | null): number[] =>
-  [...new Set(layouts.flatMap((layout) => shownSessionIds(layout, family?.sessions.get(host) ?? [], host, family)))].sort(
-    (a, b) => a - b
-  )
-
-/** The same, as one string a memo can compare. */
-const carriedIds = (layouts: readonly PaneLayout[], host: string, family: FamilyScope | null): string =>
-  carriedSessionIds(layouts, host, family).join(',')
+/** The ids of `host`'s sessions among these panels. */
+const sessionIds = (panels: readonly PaneRef[], host: string): number[] =>
+  [...new Set(panels.flatMap((ref) => (isSessionOn(ref, host) ? [ref.id] : [])))].sort((a, b) => a - b)
 
 /** Tells one host's connection which of its sessions are shown in this window. */
 export type ShowSessionTabs = (ids: readonly number[], host: string) => void
 
 /**
- * Which sessions each host's connection carries: those with a tab here, and
- * the running children a parent's tab here shows in its family view (`family`),
- * which count as open here though none has a tab. `held` is every arrangement
- * the window holds, so a session in one that is not on show keeps its stream.
+ * Which sessions each host's connection carries: those among `live`, the
+ * panels whose terminals this window keeps. One that leaves them has its
+ * stream let go and its terminal ended here; the session runs on, and the
+ * stream it is shown on next starts with its screen as it is then.
  *
- * This PC's is told each time they change. Each host on another
- * computer is told while the window is connected to it, and told
- * again each time it is connected again: a tab whose host dropped kept its
- * last screen, and reattaches here on a new stream that starts with the
- * session's screen as it is now.
+ * This PC's host is told each time they change. Each host on another
+ * computer is told while the window is connected to it, and told again each
+ * time it is connected again: a panel whose host dropped kept its last
+ * screen, and reattaches here.
  */
-export function useCarriedSessions(
-  held: readonly PaneLayout[],
-  connected: readonly string[],
-  show: ShowSessionTabs,
-  family: FamilyScope | null = null
-): void {
+export function useCarriedSessions(live: readonly PaneRef[], connected: readonly string[], show: ShowSessionTabs): void {
   const showRef = useRef(show)
   useEffect(() => {
     showRef.current = show
   }, [show])
-  const local = useMemo(() => carriedIds(held, LOCAL_HOST_KEY, family), [held, family])
-  // A host is told when it has something shown, and once more when the last of
-  // it goes, so a child that lost its pane's room is let go of.
-  const toldLocal = useRef('')
+  const hosts = useMemo(() => [LOCAL_HOST_KEY, ...connected], [connected])
+  /** Compared as one string: `live` is made anew with every change to a panel. */
+  const carried = JSON.stringify(hosts.map((host) => [host, sessionIds(live, host)]))
+  const told = useRef(new Map<string, string>())
   useEffect(() => {
-    const before = toldLocal.current
-    toldLocal.current = local
-    if (local === '' && before === '') return
-    showRef.current(local === '' ? [] : local.split(',').map(Number), LOCAL_HOST_KEY)
-  }, [local])
-  const remote = useMemo(
-    () => connected.map((host) => `${host}=${carriedIds(held, host, family)}`).join('\n'),
-    [connected, held, family]
-  )
-  const toldRemote = useRef(new Map<string, string>())
+    const now = JSON.parse(carried) as [string, number[]][]
+    for (const host of [...told.current.keys()]) {
+      if (!now.some(([each]) => each === host)) told.current.delete(host)
+    }
+    for (const [host, ids] of now) {
+      const [before, after] = [told.current.get(host) ?? '', ids.join(',')]
+      told.current.set(host, after)
+      // A host is told when it has something shown, and once more when the last of it goes.
+      if (before !== after) showRef.current(ids, host)
+    }
+  }, [carried])
+
+  const kept = useRef(new Map<string, SessionRef>())
   useEffect(() => {
-    const told = toldRemote.current
-    for (const host of [...told.keys()]) {
-      if (!connected.includes(host)) told.delete(host)
-    }
-    for (const line of remote === '' ? [] : remote.split('\n')) {
-      const at = line.lastIndexOf('=')
-      const shown = line.slice(at + 1)
-      const host = line.slice(0, at)
-      const before = told.get(host) ?? ''
-      told.set(host, shown)
-      if (shown === '' && before === '') continue
-      showRef.current(shown === '' ? [] : shown.split(',').map(Number), host)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `remote` is `connected` and what is held, joined
-  }, [remote])
+    const now = new Map(live.flatMap((ref) => (ref.kind === 'session' ? [[paneId(ref), ref] as const] : [])))
+    for (const [id, ref] of kept.current) if (!now.has(id)) disposeTerminal(ref.id, hostOf(ref))
+    kept.current = now
+  }, [live])
 }
 
 /** Every host's bridge, as the window reaches them (`eachHostBridge` and `bridgeFor` in `bridge.ts`). */
@@ -266,35 +232,4 @@ export function confirmRows(
 export function hostQuestionMessage(message: string, host: string): string {
   const suffix = ' is still running.'
   return message.endsWith(suffix) ? `${message.slice(0, -1)} on ${host}.` : message
-}
-
-/** What Close tab, keep running lets go of (the host's stream, the terminal drawn from it) and the panes it changes. */
-export interface KeepRunningDeps {
-  release: (id: number, host: string) => void
-  disposeTerminal: (id: number, host: string) => void
-  commit: (op: (layout: PaneLayout) => PaneLayout) => void
-}
-
-/**
- * Close tab, keep running: the session's tab goes, its host stops carrying
- * its terminal to this window, and nothing is asked or ended there. The
- * session stays listed under its host as not open here, where Open brings its
- * tab back on a new stream.
- *
- * A child that `returnsToFamily` is the exception: its parent's tab shows it
- * in its family view next, so its stream and its terminal stay, and only the
- * tab goes. A child closed out of that family view earlier is back in it
- * (`reopenFamilyChild`).
- */
-export function closeKeepingRunning(
-  id: number,
-  host: string,
-  deps: KeepRunningDeps,
-  staysInFamily = false
-): void {
-  if (!staysInFamily) {
-    deps.release(id, host)
-    deps.disposeTerminal(id, host)
-  }
-  deps.commit((layout) => reopenFamilyChild(closeTab(layout, paneId(sessionRef(id, host))), host, id))
 }

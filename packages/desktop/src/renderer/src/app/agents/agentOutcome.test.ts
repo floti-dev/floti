@@ -1,16 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  EMPTY_LAYOUT,
-  findTab,
   LOCAL_HOST_KEY,
-  openTab,
   paneId,
   type AgentChangeResult,
-  type AgentFileText,
-  type PaneLayout,
-  type PaneRef
+  type AgentFileText
 } from '@floti/core/types'
+import type { PageRef } from '../arrangements'
 import { bridge } from '../bridge.testkit'
 import { agentOutcomeIn, agentRefOn, type AgentOutcomeWindow } from './agentOutcome'
 import { useAgentDraft, type AgentDraftTarget, type AgentOutcome } from './useAgentDraft'
@@ -36,23 +32,23 @@ const change = (patch: Partial<AgentChangeResult>): AgentChangeResult => ({
   ...patch
 })
 
-/** A window holding one tab, `ref`, that agent outcomes act on. */
-function windowWith(ref: PaneRef) {
-  let layout: PaneLayout = openTab(EMPTY_LAYOUT, ref)
+/** A window with one page, `ref`, that agent outcomes act on. */
+function windowWith(ref: PageRef) {
+  let shown: PageRef | null = ref
   const dirty = new Set<string>()
   const toasts: { title: string; undo: () => Promise<string | null> }[] = []
   const window: AgentOutcomeWindow = {
-    commit: (op) => {
-      layout = op(layout)
+    replacePage: (from, to) => {
+      if (shown !== null && paneId(shown) === from) shown = to
     },
     markDocDirty: (key, on) => (on ? dirty.add(key) : dirty.delete(key)),
     raise: (title, _detail, undo) => toasts.push({ title, undo })
   }
-  return { window, dirty, toasts, has: (tab: PaneRef) => findTab(layout, paneId(tab)) !== null }
+  return { window, dirty, toasts, has: (tab: PageRef) => shown !== null && paneId(shown) === paneId(tab) }
 }
 
-/** The page as App draws it: its draft kept under its tab's id, its outcomes acted on by the window. */
-function page(window: AgentOutcomeWindow, ref: PaneRef, target: AgentDraftTarget) {
+/** The page as App draws it: its draft kept under its id, its outcomes acted on by the window. */
+function page(window: AgentOutcomeWindow, ref: PageRef, target: AgentDraftTarget) {
   const id = paneId(ref)
   const onOutcome = agentOutcomeIn(window, id, LOCAL_HOST_KEY)
   return renderHook(() => useAgentDraft(LOCAL_HOST_KEY, id, target, onOutcome))
@@ -68,7 +64,7 @@ function heldWrite() {
 beforeEach(() => bridge.reset())
 
 describe('an agent page’s outcome in the window', () => {
-  it('moves the tab to the new name on a rename, with what was typed while the save was on its way', async () => {
+  it('moves to the new name on a rename, with what was typed while the save was on its way', async () => {
     const triage = agentRefOn('triage', LOCAL_HOST_KEY)
     const issueTriage = agentRefOn('issue-triage', LOCAL_HOST_KEY)
     const saved = file('issue-triage', TEXT, 'h2')
@@ -98,8 +94,8 @@ describe('an agent page’s outcome in the window', () => {
     expect(after.result.current.dirty).toBe(true)
   })
 
-  it('moves a new agent’s tab to its name on its first save, with what was typed while it was on its way', async () => {
-    const draft: PaneRef = { kind: 'agent-draft', id: 1, copyOf: null }
+  it('moves a new agent’s page to its name on its first save, with what was typed while it was on its way', async () => {
+    const draft: PageRef = { kind: 'agent-draft', id: 1, copyOf: null }
     const triage = agentRefOn('triage', LOCAL_HOST_KEY)
     const saved = file('triage', TEXT, 'h1')
     bridge.answer('agents:read', () => saved)
@@ -127,7 +123,7 @@ describe('an agent page’s outcome in the window', () => {
     expect(after.result.current.dirty).toBe(true)
   })
 
-  it('gives the tab its old name back on Undo of a save over a change that renamed', async () => {
+  it('gives the page its old name back on Undo of a save over a change that renamed', async () => {
     const foo = agentRefOn('foo', LOCAL_HOST_KEY)
     const bar = agentRefOn('bar', LOCAL_HOST_KEY)
     bridge.answer('agents:restore', () => change({}))

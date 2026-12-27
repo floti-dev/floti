@@ -11,6 +11,7 @@ import type {
   AgentChangeResult,
   AgentFileText,
   StandingNotice,
+  KeptArrangement,
   AppSettings,
   SettingsPatch,
   LocalHostRestartOffer,
@@ -905,6 +906,12 @@ export interface OwnLogTail {
   lines: string[] | null
 }
 
+/** What `ownArrangements:read` answers. */
+export interface OwnArrangements {
+  kept: KeptArrangement[]
+  tabsBroughtOver: boolean
+}
+
 /** How many rows of each kind a copy of the desktop's own data added to the local host. */
 export interface OwnDataCopied {
   conversations: number
@@ -1064,6 +1071,19 @@ export interface IpcRequests {
    * there is no log yet.
    */
   'ownLog:tail': { request: { lines: number; word?: string }; response: OwnLogTail }
+  /**
+   * The arrangements of panels this device keeps, one for each session, the
+   * one changed last first, and whether the tabs of an earlier build were
+   * brought over into them.
+   */
+  'ownArrangements:read': { request: void; response: OwnArrangements }
+  /** Keeps one in place of the one its owner had. */
+  'ownArrangements:write': { request: KeptArrangement; response: void }
+  'ownArrangements:remove': { request: { host: string; owner: string }; response: void }
+  /** What `from` owned is owned by `to`: a session known by another id. */
+  'ownArrangements:rename': { request: { host: string; from: string; to: string }; response: void }
+  /** Keeps what an earlier build's tabs became, once. False when that was done before. */
+  'ownArrangements:bringOver': { request: { kept: KeptArrangement[] }; response: boolean }
   /**
    * Where the copy of the desktop's own database into the local host stands, which
    * main runs and keeps; changes arrive on `ownData:changed`.
@@ -2575,6 +2595,11 @@ export const REQUEST_CHANNELS = Object.keys({
   'ownSettings:write': true,
   'ownApp:info': true,
   'ownLog:tail': true,
+  'ownArrangements:read': true,
+  'ownArrangements:write': true,
+  'ownArrangements:remove': true,
+  'ownArrangements:rename': true,
+  'ownArrangements:bringOver': true,
   'ownData:state': true,
   'profileDialog:export': true,
   'profileDialog:import': true,

@@ -97,3 +97,20 @@ it('is dragged by its header, with its name at the pointer', () => {
   expect(onDragging.mock.calls).toEqual([[true], [false]])
   expect(document.querySelector('[data-panel-ghost]')).toBeNull()
 })
+
+it('has what only its kind does behind its own dots, and renames in place', async () => {
+  const [onSelect, onRename] = [vi.fn(), vi.fn()]
+  show({ menu: { entries: [{ kind: 'item', id: 'end', label: 'End session' }], onSelect }, onRename })
+  const [own] = screen.getAllByRole('button', { name: 'More' })
+  await userEvent.click(own!)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'End session' }))
+  expect(onSelect).toHaveBeenCalledWith('end')
+  await userEvent.click(own!)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+  await userEvent.clear(screen.getByRole('textbox'))
+  await userEvent.keyboard('Loudness{Enter}')
+  expect(onRename.mock.calls).toEqual([['Loudness']])
+  await userEvent.dblClick(screen.getByRole('heading', { name: 'Waveform' }))
+  await userEvent.keyboard('x{Escape}')
+  expect(onRename).toHaveBeenCalledOnce()
+})

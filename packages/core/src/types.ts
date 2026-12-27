@@ -12,6 +12,7 @@
 
 // Imported as well as re-exported: `AppSettings.browserReach` names it, and
 // a re-export alone does not bring a name into this file's scope.
+import type { SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
 import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
@@ -19,6 +20,8 @@ import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
 import { LOCAL_HOST_KEY, type RemoteHost } from './hosts'
+
+export type { SessionPrompt }
 
 /**
  * The browser pane's URL rules, re-exported here rather than from the package
@@ -582,6 +585,8 @@ export interface SessionActivityState {
   message: string | null
   /** How far a `busy` session's program says it is, 0 to 100. Absent where it does not say. */
   progress?: number
+  /** The question a `waiting` session has open, where its host knows what it asks. */
+  prompt?: SessionPrompt
   /**
    * The conversation id the registry is currently reporting under.
    *

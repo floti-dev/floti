@@ -1,6 +1,7 @@
 export { Capsules, type CapsulesProps } from './Capsules'
 export { capsulesOf } from './capsuleGroups'
 export { DropTarget, type DropTargetProps } from './DropTarget'
+export { PageHeader, type PageHeaderProps } from './PageHeader'
 export { PanelAction, PanelHeader, type PanelHeaderProps } from './PanelHeader'
 export { PanelMenu, type PanelMenuProps } from './PanelMenu'
 export { PANEL_MIME, usePanelDrag, type PanelDragProps } from './usePanelDrag'

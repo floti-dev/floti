@@ -1,6 +1,5 @@
 import type { SessionRecord } from '@floti/core'
-import { findTab, isCommandChild, openTab, paneId, type PaneLayout, replaceSessionTabs, sessionRef } from '@floti/core/types'
-import { heldIn, type ArrangementPlace, type HeldChange } from './arrangements'
+import { isCommandChild, sessionRef, type SessionRef } from '@floti/core/types'
 import { isPlainTab } from './sessionView'
 
 /** What an ended session's bar resumes it by: its conversation, and the agent it was started as. */
@@ -20,39 +19,26 @@ export function endedConversation(session: SessionRecord): EndedConversation | n
   return { id, agent: agent ?? undefined }
 }
 
-/**
- * Puts session `resumed` in the tab of the ended one it goes on from, in each
- * arrangement that has it, or in a new tab where that was closed meanwhile.
- */
-export function resumedInPlace(
-  layout: PaneLayout,
-  { onShow, others }: ArrangementPlace,
-  ended: number,
-  resumed: number,
-  host: string
-): PaneLayout {
-  const ref = sessionRef(resumed, host)
-  const placed = replaceSessionTabs(layout, new Map([[ended, resumed]]), host)
-  if (!onShow || findTab(placed, paneId(ref)) !== null || heldIn(others, paneId(sessionRef(ended, host)))) return placed
-  return openTab(placed, ref)
-}
-
-/** The window's own ways to take a session, change its panes and forget a session. */
+/** The window's own ways to take a session, change its panels and forget a session. */
 export interface GoOnSteps {
   readonly adopt: (record: SessionRecord) => void
-  readonly commitHeld: (op: HeldChange) => void
+  /** Whether the ended session still has a panel anywhere. */
+  readonly isHeld: boolean
+  readonly replace: (pairs: ReadonlyMap<number, number>, host: string) => void
+  readonly show: (session: SessionRef) => void
   readonly close: (id: number) => Promise<boolean>
 }
 
 /**
- * Shows `resumed` where session `ended` was, and forgets the ended one.
+ * Shows `resumed` where session `ended` was, in each arrangement that has it,
+ * or in its own where that was closed meanwhile, and forgets the ended one.
  *
- * The panes change once. An ended session closes at once, before the window has
- * drawn the resumed one, and a second change would be measured against the
- * sessions drawn last and drop the resumed one's tab as a session that is gone.
+ * The panels change first. An ended session closes at once, before the window
+ * has drawn the resumed one, and what has no session left would be let go.
  */
 export function goOnInPlace(host: string, ended: number, resumed: SessionRecord, steps: GoOnSteps): void {
   steps.adopt(resumed)
-  steps.commitHeld((current, place) => resumedInPlace(current, place, ended, resumed.id, host))
+  steps.replace(new Map([[ended, resumed.id]]), host)
+  if (!steps.isHeld) steps.show(sessionRef(resumed.id, host))
   void steps.close(ended)
 }

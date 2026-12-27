@@ -1,9 +1,8 @@
-import type { PaneLayout, ReportedState, TerminalRef } from '@floti/core/types'
-import { isReportedState, LOCAL_HOST_KEY, mapTerminals, paneId, reportedWord, runsIn } from '@floti/core/types'
+import type { PaneRef, ReportedState, TerminalRef } from '@floti/core/types'
+import { isReportedState, LOCAL_HOST_KEY, paneId, reportedWord, runsIn } from '@floti/core/types'
 import type { CrumbTone, MenuEntry, Tab, TreeSession } from '@floti/ui'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
-import { KEEP_RUNNING } from './sessionTabMenu'
 import { reportedStatus, statusHint } from './sessionView'
 
 /**
@@ -11,9 +10,6 @@ import { reportedStatus, statusHint } from './sessionView'
  * calls one, the rows the sessions tree lists them in, which saved tabs still
  * have theirs, and what closing one does.
  */
-
-/** The terminal tab menu's End terminal, for one another device opened. */
-export const END_TERMINAL = 'end-terminal'
 
 /**
  * What a terminal is called: what runs in it, by the title that program gave
@@ -83,20 +79,19 @@ export function terminalOfTab(
 }
 
 /**
- * The layout with when each tab's terminal started, as its host lists it, for
- * the tabs whose shell runs here (`runs`): only those are known to be the
- * terminal that has their number now.
+ * A terminal's panel with when its terminal started, as its host lists it, for
+ * one whose shell runs here (`runs`): only that is known to be the terminal
+ * that has its number now.
  */
-export const learnStarts = (
-  layout: PaneLayout,
+export const learnStart = (
+  ref: TerminalRef,
   all: ReadonlyMap<string, HostTerminals>,
   runs: (ref: TerminalRef) => boolean
-): PaneLayout =>
-  mapTerminals(layout, (ref) => {
-    const startedAtMs =
-      all.get(ref.host ?? LOCAL_HOST_KEY)?.open?.find((terminal) => terminal.id === ref.pterm)?.startedAtMs ?? null
-    return startedAtMs === null || startedAtMs === ref.startedAtMs || !runs(ref) ? ref : { ...ref, startedAtMs }
-  })
+): TerminalRef => {
+  const startedAtMs =
+    all.get(ref.host ?? LOCAL_HOST_KEY)?.open?.find((terminal) => terminal.id === ref.pterm)?.startedAtMs ?? null
+  return startedAtMs === null || startedAtMs === ref.startedAtMs || !runs(ref) ? ref : { ...ref, startedAtMs }
+}
 
 /**
  * Whether `terminal` is this device's own, which closing its tab here ends: its
@@ -119,9 +114,9 @@ export function hasTerminal(ref: TerminalRef, all: ReadonlyMap<string, HostTermi
   return there === null || there.some((each) => names(ref, each))
 }
 
-/** The terminal tabs of a layout. */
-export const terminalTabs = (layout: PaneLayout): TerminalRef[] =>
-  layout.groups.flatMap((group) => group.tabs.filter((ref): ref is TerminalRef => ref.kind === 'terminal'))
+/** The terminals among these panels. */
+export const terminalPanels = (panels: readonly PaneRef[]): TerminalRef[] =>
+  panels.filter((ref): ref is TerminalRef => ref.kind === 'terminal')
 
 /** A terminal with no tab here, as the tree names its row. */
 const ROW = 'pterm:'
@@ -185,9 +180,5 @@ export function waitingTerminals(
   })
 }
 
-/** A terminal tab's menu while its shell runs: what closing the tab does not do. */
-export const terminalTabMenu = (elsewhere: boolean): MenuEntry[] => [
-  elsewhere
-    ? { kind: 'item', id: END_TERMINAL, label: 'End terminal' }
-    : { kind: 'item', id: KEEP_RUNNING, label: 'Close tab, keep running' }
-]
+/** A terminal's own menu: closing its panel leaves it running. */
+export const TERMINAL_MENU: MenuEntry[] = [{ kind: 'item', id: 'end-terminal', label: 'End terminal' }]

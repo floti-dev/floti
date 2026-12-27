@@ -1,28 +1,23 @@
 import type { JSX } from 'react'
 import { useMemo, useRef, useState } from 'react'
-import { DEFAULT_SETTINGS, type InstalledBackend, type Profile, type Project } from '@floti/core/types'
-import { folderName, homePath, profilesInOrder, rankProjects } from '../lib/launcher'
+import { DEFAULT_SETTINGS, type InstalledBackend, type Profile } from '@floti/core/types'
+import { folderName, profilesInOrder, rankProjects } from '../lib/launcher'
 import { agentOptions } from '../lib/launchAgent'
 import { shortcutLabel } from '../lib/platform'
 import type { PopupAnchor } from '../lib/popup'
-import { PROJECT_KIND_ICON } from '../lib/projectIcons'
-import { AgentCardIcon, BackendIcon, ConsoleIcon, GlobeIcon, LayersIcon, TerminalIcon } from './icons'
+import { AgentCardIcon, BackendIcon, LayersIcon, TerminalIcon } from './icons'
 import { Menu, type MenuEntry } from './Menu'
 import type { LauncherHost } from './NewSessionDialog'
 import { NewSessionPopover, type NewSessionPopoverProps } from './NewSessionPopover'
 
-export interface NewTabMenuProps
+export interface SessionMenuProps
   extends Omit<NewSessionPopoverProps, 'at' | 'anchorRef' | 'hostName' | 'initialAgent' | 'initialBackend'> {
-  /** The `+` that was pressed. Everything here hangs from it. */
+  /** The button that asked for it. Everything here hangs from it. */
   anchor: HTMLElement
   /** One click on a profile starts it, in its own folder. */
   onProfile: (profile: Profile) => void
-  /** A new, empty browser tab. */
-  onBrowser: () => void
-  /** A plain terminal in a folder - a shell, no `claude`. */
-  onTerminal: (project: Project) => void
   /**
-   * The hosts a session, a profile or a terminal can open on, this PC first,
+   * The hosts a session or a profile can open on, this PC first,
    * while more than one is connected. The menu names the one it opens on
    * (`host`) and offers the others; the folders and profiles it is given are
    * that host's. Absent, it names no host: there is only this PC.
@@ -50,12 +45,11 @@ export function sessionBackends(installed: readonly InstalledBackend[], defaultB
   return first === undefined ? [...installed] : [first, ...installed.filter((backend) => backend !== first)]
 }
 
-type Stage = 'kind' | 'session' | 'profile' | 'agent' | 'terminal'
+type Stage = 'kind' | 'session' | 'profile' | 'agent'
 
 /**
- * What a pane's `+` opens: first what kind of tab, then whatever that kind
- * needs - all of it hanging from the `+`, the way a browser's new-tab button
- * works, and all of it landing in the pane the `+` belongs to.
+ * What Open beside's Session opens: first what kind of session, then whatever
+ * that kind needs, all of it hanging from the button it was asked from.
  *
  * - **Session** is one row per agent CLI installed on the host, by its name
  *   ("Claude Code", "Codex") and brand mark (`BackendIcon`), the default
@@ -67,28 +61,22 @@ type Stage = 'kind' | 'session' | 'profile' | 'agent' | 'terminal'
  *   its own folder, which is the launch the Profiles view's rows make.
  * - **Agent session** becomes the host's agents, each with its description,
  *   one no backend here can run disabled with the reason; picking one becomes
- *   the session popover with that agent picked, in the pane's folder (A22). A
+ *   the session popover with that agent picked, in the panel's folder (A22). A
  *   file that cannot be loaded is left out here: the dialog lists it.
- * - **Browser tab** opens straight away: an empty page, its address bar taking
- *   the caret.
- * - **Terminal** becomes the list of folders, the pane's own first and then the
- *   ones worked in last; one click opens a plain shell there.
  *
  * Each step replaces the one before rather than stacking beside it, so there is
  * one popup at a time and Escape always means "none of this".
  */
-export function NewTabMenu({
+export function SessionMenu({
   anchor,
   profiles,
   onProfile,
-  onBrowser,
-  onTerminal,
   onDismiss,
   hosts,
   host,
   onHostChange,
   ...session
-}: NewTabMenuProps): JSX.Element {
+}: SessionMenuProps): JSX.Element {
   const [stage, setStage] = useState<Stage>('kind')
   /** The agent Agent session's list picked, which the popover opens with. */
   const [pickedAgent, setPickedAgent] = useState<string | null>(null)
@@ -99,7 +87,7 @@ export function NewTabMenu({
   const [at] = useState<PopupAnchor>(() => ({ below: anchor.getBoundingClientRect() }))
   const anchorRef = useRef<HTMLElement | null>(anchor)
   const sorted = useMemo(() => profilesInOrder(profiles), [profiles])
-  const { projects, recency, initialPath, home } = session
+  const { projects, recency, initialPath } = session
   const folders = useMemo(() => {
     const ranked = rankProjects(projects, '', recency).map((match) => match.project)
     const own = initialPath?.toLowerCase()
@@ -185,31 +173,6 @@ export function NewTabMenu({
     )
   }
 
-  if (stage === 'terminal') {
-    return (
-      <Menu
-        label="Open a terminal in"
-        at={at}
-        anchorRef={anchorRef}
-        entries={folders.map((project): MenuEntry => {
-          const Icon = PROJECT_KIND_ICON[project.kind]
-          return {
-            kind: 'item',
-            id: project.path,
-            label: project.name,
-            icon: <Icon width={13} height={13} />,
-            title: homePath(project.path, home)
-          }
-        })}
-        onSelect={(path) => {
-          const project = folders.find((candidate) => candidate.path === path)
-          if (project !== undefined) onTerminal(project)
-        }}
-        onDismiss={onDismiss}
-      />
-    )
-  }
-
   const ctrlN = shortcutLabel('N', { separator: ' ' })
   const backends = sessionBackends(session.agents?.backends ?? [], session.defaultBackend ?? DEFAULT_SETTINGS.defaultBackend)
   const sessionRows: MenuEntry[] =
@@ -247,19 +210,9 @@ export function NewTabMenu({
           : agentRows.length === 0
             ? `${hostName} has no roles yet.`
             : undefined
-    },
-    {
-      kind: 'item',
-      id: 'terminal',
-      label: 'Terminal',
-      icon: <ConsoleIcon width={13} height={13} />,
-      disabled: folders.length === 0,
-      title: folders.length === 0 ? 'No folders yet. Add one to scan from the sidebar.' : undefined
-    },
-    { kind: 'item', id: 'browser', label: 'Browser tab', icon: <GlobeIcon width={13} height={13} /> }
+    }
   ]
-  // Which host a session, a profile or a terminal opens on, chosen here first
-  // while there is more than one; the browser is this PC's whichever is ticked.
+  // Which host it opens on, chosen here first while there is more than one.
   const entries: MenuEntry[] = choosing
     ? [
         { kind: 'heading', id: 'hosts', label: 'Open on' },
@@ -273,12 +226,11 @@ export function NewTabMenu({
 
   return (
     <Menu
-      label="New tab"
+      label="Session beside"
       at={at}
       anchorRef={anchorRef}
       entries={entries}
-      // Choosing a kind moves on to its step rather than closing: the menu
-      // closes itself only for the one that has no step.
+      // Choosing a kind moves on to its step rather than closing.
       stayOpen
       onSelect={(id) => {
         if (id.startsWith(HOST_ENTRY)) {
@@ -287,11 +239,8 @@ export function NewTabMenu({
         } else if (id.startsWith(BACKEND_ENTRY)) {
           setPickedBackend(id.slice(BACKEND_ENTRY.length))
           setStage('session')
-        } else if (id === 'browser') {
-          onBrowser()
-          onDismiss()
         } else {
-          setStage(id === 'session' || id === 'terminal' || id === 'agent' ? id : 'profile')
+          setStage(id === 'session' || id === 'agent' ? id : 'profile')
         }
       }}
       onDismiss={onDismiss}

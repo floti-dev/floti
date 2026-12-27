@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { paneId, type PaneLayout, type TerminalRef } from '@floti/core/types'
+import { paneId, type TerminalRef } from '@floti/core/types'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
 import {
   hasTerminal,
-  learnStarts,
+  learnStart,
   openedHere,
   tabOfRow,
   terminalHint,
@@ -111,12 +111,11 @@ it('a saved tab keeps its place until its host says its terminal is not there', 
 
 it('a tab learns when its terminal started once its shell runs here, and is known by it from then on', () => {
   const { startedAtMs: _, ...fresh } = tab
-  const layout: PaneLayout = { root: { group: 1 }, groups: [{ id: 1, tabs: [fresh], activeId: null }], focused: 1, nextId: 2, families: {} }
   const all = new Map([['local', on([terminal({ startedAtMs: 9 })], [3])]])
-  expect(learnStarts(layout, all, () => false)).toBe(layout)
-  const learnt = learnStarts(layout, all, () => true)
-  expect(learnt.groups[0]?.tabs).toEqual([{ ...fresh, startedAtMs: 9 }])
-  expect(learnStarts(learnt, all, () => true)).toBe(learnt)
+  expect(learnStart(fresh, all, () => false)).toBe(fresh)
+  const learnt = learnStart(fresh, all, () => true)
+  expect(learnt).toEqual({ ...fresh, startedAtMs: 9 })
+  expect(learnStart(learnt, all, () => true)).toBe(learnt)
   expect(terminalOfTab(fresh, all)?.id).toBe(3)
   expect(terminalOfTab(tab, all)).toBeUndefined()
 })

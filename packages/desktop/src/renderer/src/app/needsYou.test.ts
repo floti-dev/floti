@@ -1,19 +1,7 @@
-import {
-  LOCAL_HOST_KEY,
-  closeFamilyChild,
-  fromSaved,
-  openTab,
-  paneId,
-  sessionRef,
-  shrinkFamilyChild,
-  type ChildMember,
-  type PaneLayout,
-  type PlaceScope,
-  type StandingNotice
-} from '@floti/core/types'
+import { LOCAL_HOST_KEY, type ChildMember, type StandingNotice } from '@floti/core/types'
 import { describe, expect, it } from 'vitest'
 import { noticeKey, type NoticesView } from './host/notices'
-import { needsYouAlerts, needsYouKeys, needsYouToasts, pruneClosed, type HostAttention } from './needsYou'
+import { needsYouAlerts, needsYouKeys, needsYouToasts, pruneClosed, type HostAttention, type InView } from './needsYou'
 
 const session = (id: number, parentId?: number, status = 'running'): ChildMember => ({
   id,
@@ -51,79 +39,38 @@ const hostOf = (notices: StandingNotice[], atConnect: StandingNotice[] = [], ses
   sessions
 })
 
-/** The parent's tab alone in the window. */
-const parentOnly = (): PaneLayout => fromSaved({ root: { panes: [sessionRef(1)], activeId: null }, focused: 0 })
-const scope = (over: Partial<PlaceScope> = {}): PlaceScope => ({
-  enabled: true,
-  roomOf: () => true,
-  capacityOf: () => 2,
-  commandCards: false,
-  ...over
-})
+/** What the window has on screen: these children, as a panel or a capsule. */
+const showing =
+  (...ids: number[]): InView<ChildMember> =>
+  (_, child) =>
+    ids.includes(child.id)
 
 describe('the toasts for children that need a person', () => {
-  it('S9: gives a child shown as a card its warn edge and no toast', () => {
-    expect(needsYouToasts([hostOf([waiting(2)])], parentOnly(), scope(), new Set())).toEqual([])
+  it('gives a child that is on screen no toast', () => {
+    expect(needsYouToasts([hostOf([waiting(2)])], showing(2), new Set())).toEqual([])
   })
 
-  it('S9: gives a child with a tab of its own no toast', () => {
-    const layout = openTab(parentOnly(), sessionRef(4))
-    expect(needsYouToasts([hostOf([waiting(4)])], layout, scope(), new Set())).toEqual([])
-  })
-
-  it('S10: names a child shown as a header, what it waits on and who started it, and offers Show', () => {
-    expect(needsYouToasts([hostOf([waiting(4, { text: 'question' })])], parentOnly(), scope(), new Set())).toEqual([
+  it('names a child that is on screen nowhere, what it waits on and who started it', () => {
+    expect(needsYouToasts([hostOf([waiting(4, { text: 'question' })])], showing(2), new Set())).toEqual([
       {
         key: `${LOCAL_HOST_KEY}\nneeds-you-4\n2026-11-06T10:00:00Z`,
         host: LOCAL_HOST_KEY,
         childId: 4,
         childName: 'worker-4',
         waitsOn: 'question',
-        startedBy: 'lead',
-        action: 'show'
+        startedBy: 'lead'
       }
     ])
   })
 
-  it('S10: offers Show for a header the user shrank, whatever room the pane has', () => {
-    const shrunk = shrinkFamilyChild(parentOnly(), paneId(sessionRef(1)), FAMILY[1]!)
-    const [toast] = needsYouToasts([hostOf([waiting(2)])], shrunk, scope({ capacityOf: () => 4 }), new Set())
-    expect(toast).toMatchObject({ childId: 2, action: 'show' })
-  })
-
-  it('S11: offers Peek for a child with nowhere on screen, whose parent’s tab is not open here', () => {
-    const elsewhere = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
-    const [toast] = needsYouToasts([hostOf([waiting(3)])], elsewhere, scope(), new Set())
-    expect(toast).toMatchObject({ childId: 3, childName: 'worker-3', startedBy: 'lead', action: 'peek' })
-  })
-
-  it('leaves what stood when the connection opened to While you were away, which lists it with its own Peek and Open', () => {
+  it('leaves what stood when the connection opened to While you were away, which lists it', () => {
     const before = waiting(3)
     const after = waiting(2, { since: '2026-11-06T10:30:00Z' })
-    const elsewhere = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
-    const toasts = needsYouToasts([hostOf([before, after], [before])], elsewhere, scope(), new Set())
+    const toasts = needsYouToasts([hostOf([before, after], [before])], showing(), new Set())
     expect(toasts.map((toast) => toast.childId)).toEqual([2])
   })
 
-  it('S11: offers Peek for a child that is a chip in a pane with no room, and for every child with the setting off', () => {
-    expect(needsYouToasts([hostOf([waiting(3)])], parentOnly(), scope({ roomOf: () => false }), new Set())).toEqual([
-      expect.objectContaining({ childId: 3, action: 'peek' })
-    ])
-    expect(needsYouToasts([hostOf([waiting(2)])], parentOnly(), scope({ enabled: false }), new Set())).toEqual([
-      expect.objectContaining({ childId: 2, action: 'peek' })
-    ])
-  })
-
-  it('offers Peek for a running child the user closed out of its parent’s family view, which would have been a card', () => {
-    const closed = closeFamilyChild(parentOnly(), paneId(sessionRef(1)), 2)
-    expect(needsYouToasts([hostOf([waiting(2)])], parentOnly(), scope(), new Set())).toEqual([])
-    expect(needsYouToasts([hostOf([waiting(2)])], closed, scope(), new Set())).toEqual([
-      expect.objectContaining({ childId: 2, action: 'peek' })
-    ])
-  })
-
   it('is one for each needs-you notice, and none for a limit or an error notice, an ended child or a child not listed', () => {
-    const elsewhere = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
     const family = [...FAMILY.slice(0, 3), session(4, 1, 'exited'), session(5, 1)]
     const notices = [
       waiting(2),
@@ -132,32 +79,29 @@ describe('the toasts for children that need a person', () => {
       waiting(7),
       waiting(5)
     ]
-    const toasts = needsYouToasts([hostOf(notices, [], family)], elsewhere, scope(), new Set())
+    const toasts = needsYouToasts([hostOf(notices, [], family)], showing(), new Set())
     expect(toasts.map((toast) => toast.childId)).toEqual([2, 5])
   })
 
   it('is none for a command child, which has no conversation to wait in, whatever a notice says', () => {
-    const elsewhere = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
     const family = [...FAMILY.slice(0, 2), { ...session(3, 1), command: 'pnpm test' }]
     const sessions = [waiting(2), waiting(3)]
-    expect(needsYouToasts([hostOf(sessions, [], family)], elsewhere, scope(), new Set()).map((toast) => toast.childId)).toEqual([2])
+    expect(needsYouToasts([hostOf(sessions, [], family)], showing(), new Set()).map((toast) => toast.childId)).toEqual([2])
   })
 
   it('is closed for this window by its close button, and a child that waits again is a new toast', () => {
-    const elsewhere = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
     const first = waiting(2)
-    const [toast] = needsYouToasts([hostOf([first])], elsewhere, scope(), new Set())
+    const [toast] = needsYouToasts([hostOf([first])], showing(), new Set())
     const closed = new Set([toast!.key])
-    expect(needsYouToasts([hostOf([first])], elsewhere, scope(), closed)).toEqual([])
+    expect(needsYouToasts([hostOf([first])], showing(), closed)).toEqual([])
     const again = waiting(2, { since: '2026-11-06T11:00:00Z' })
-    expect(needsYouToasts([hostOf([again])], elsewhere, scope(), closed)).toHaveLength(1)
+    expect(needsYouToasts([hostOf([again])], showing(), closed)).toHaveLength(1)
   })
 
   it('is gone when the child stops waiting, and what was closed is forgotten with it', () => {
-    const elsewhere = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
     const notice = waiting(2)
-    const [toast] = needsYouToasts([hostOf([notice])], elsewhere, scope(), new Set())
-    expect(needsYouToasts([hostOf([])], elsewhere, scope(), new Set())).toEqual([])
+    const [toast] = needsYouToasts([hostOf([notice])], showing(), new Set())
+    expect(needsYouToasts([hostOf([])], showing(), new Set())).toEqual([])
     const closed = new Set([toast!.key, 'devbox\nneeds-you-9\nold'])
     expect(pruneClosed(closed, [hostOf([notice])])).toEqual(new Set([toast!.key]))
     expect(pruneClosed(closed, [hostOf([])])).toEqual(new Set())
@@ -166,9 +110,8 @@ describe('the toasts for children that need a person', () => {
   })
 
   it('keeps the same notice number on two hosts apart', () => {
-    const elsewhere = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
     const there: HostAttention<ChildMember> = { ...hostOf([waiting(2)]), host: 'devbox' }
-    const toasts = needsYouToasts([hostOf([waiting(2)]), there], elsewhere, scope(), new Set())
+    const toasts = needsYouToasts([hostOf([waiting(2)]), there], showing(), new Set())
     expect(toasts.map((toast) => toast.host)).toEqual([LOCAL_HOST_KEY, 'devbox'])
     expect(new Set(toasts.map((toast) => toast.key)).size).toBe(2)
   })

@@ -1,11 +1,4 @@
-import {
-  LOCAL_HOST_KEY,
-  fromSaved,
-  sessionRef,
-  type ChildMember,
-  type PaneLayout,
-  type PlaceScope
-} from '@floti/core/types'
+import { LOCAL_HOST_KEY, type ChildMember } from '@floti/core/types'
 import { describe, expect, it, vi } from 'vitest'
 import { FakeConnection, fakeReach, reconnectingReach } from '../../../../test/fake-connection'
 import type * as P from '../../../shared/host/protocol'
@@ -42,9 +35,6 @@ const standing = (childId: number, since: string): P.StandingNotice => ({
 const BEFORE = [standing(2, '2026-11-07T10:00:00Z'), standing(3, '2026-11-07T10:01:00Z')]
 const AFTER = standing(4, '2026-11-07T10:30:00Z')
 
-/** The parent's tab is on another device's screen: every child shown here has nowhere, so each would toast. */
-const elsewhere = (): PaneLayout => fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
-const scope: PlaceScope = { enabled: true, roomOf: () => true, capacityOf: () => 2, commandCards: false }
 
 /** One window's view of this PC's host, through its own adapter. */
 function window(adapter: NoticesAdapter) {
@@ -63,7 +53,7 @@ function window(adapter: NoticesAdapter) {
     toasts: () => {
       const notices = source.get().get(LOCAL_HOST_KEY)
       if (notices === undefined) return []
-      return needsYouToasts([{ host: LOCAL_HOST_KEY, notices, sessions: FAMILY }], elsewhere(), scope, new Set()).map(
+      return needsYouToasts([{ host: LOCAL_HOST_KEY, notices, sessions: FAMILY }], () => false, new Set()).map(
         (toast) => toast.childId
       )
     },

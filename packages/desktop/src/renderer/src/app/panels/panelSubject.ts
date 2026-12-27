@@ -1,0 +1,84 @@
+import {
+  hostOf,
+  LOCAL_HOST_KEY,
+  frontPluginPage,
+  type ArtifactRef,
+  type PanelRef,
+  type SessionRef,
+  type TerminalRef
+} from '@floti/core/types'
+import type { PanelSubject } from '@floti/ui'
+import type { PlainTerminal } from '../../../../shared/host/protocol'
+import { terminalName, terminalState } from '../plainTerminals'
+
+/** What the window knows of what its panels show. Each answers undefined for a thing it has not. */
+export interface PanelFacts {
+  sessionOf: (ref: SessionRef) => PanelSubject | undefined
+  hostName: (host: string) => string
+  /** What a folder's project is called, or the folder's own name. */
+  projectOf: (host: string, path: string) => string
+  terminalOf: (ref: TerminalRef) => PlainTerminal | undefined
+  artifactOf: (ref: ArtifactRef) => { title: string } | undefined
+  pluginOf: (host: string, id: string) => { name: string; icon: string | null; tabs: Readonly<Record<string, { title: string } | undefined>> } | undefined
+  /** The web page in front, or null for none. */
+  pageInFront: { title: string; url: string; icon: string | null } | null
+  /** Whether a file has changes that are not saved. */
+  isUnsaved: (ref: Extract<PanelRef, { kind: 'file' }>) => boolean
+}
+
+const nameOf = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
+
+/**
+ * A panel as its header says it: its name, the session it belongs to and what
+ * it is. Undefined while the window does not have what it shows.
+ */
+export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: PanelFacts): PanelSubject | undefined {
+  if (ref.kind === 'session') return facts.sessionOf(ref)
+  const host = hostOf(ref)
+  const there = host === LOCAL_HOST_KEY ? [] : [facts.hostName(host)]
+  const owner = (maker === null ? undefined : facts.sessionOf(maker)?.name) ?? null
+  switch (ref.kind) {
+    case 'terminal': {
+      const project = facts.projectOf(host, ref.path)
+      const terminal = facts.terminalOf(ref)
+      const state = terminalState(terminal)
+      const message = terminal?.report?.message ?? null
+      return {
+        name: terminalName(terminal, project),
+        icon: { kind: 'terminal' },
+        ...(state === null ? {} : { state }),
+        owner,
+        facts: [...(message === null ? [] : [message]), 'Terminal', project, ...there]
+      }
+    }
+    case 'file':
+      return {
+        name: nameOf(ref.path),
+        icon: { kind: 'file' },
+        owner,
+        facts: [facts.projectOf(host, ref.root), ...there, ...(facts.isUnsaved(ref) ? ['Not saved'] : [])]
+      }
+    case 'artifacts':
+      return { name: 'Artifacts', icon: { kind: 'artifact' }, owner, facts: [] }
+    case 'artifact':
+      return { name: facts.artifactOf(ref)?.title ?? 'Artifact', icon: { kind: 'artifact' }, owner, facts: ['Artifact', ...there] }
+    case 'browser': {
+      const page = facts.pageInFront
+      const name = page === null || page.title === '' ? page?.url || 'New page' : page.title
+      return { name, icon: { kind: 'page', picture: page?.icon ?? null }, owner, facts: ['Web page'] }
+    }
+    case 'plugin': {
+      const plugin = facts.pluginOf(host, ref.plugin)
+      const tab = plugin?.tabs[ref.tab]
+      if (plugin === undefined || tab === undefined) return undefined
+      return { name: ref.title ?? tab.title, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name, ...there] }
+    }
+    case 'plugin-pages': {
+      const plugin = facts.pluginOf(LOCAL_HOST_KEY, ref.plugin)
+      if (plugin === undefined) return undefined
+      const page = frontPluginPage(ref)
+      const title = page === null ? undefined : (page.title ?? plugin.tabs[page.tab]?.title)
+      return { name: title ?? plugin.name, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name] }
+    }
+  }
+}

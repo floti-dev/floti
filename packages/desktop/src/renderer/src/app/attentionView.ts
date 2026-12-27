@@ -56,10 +56,8 @@ export function awayDetail(notice: StandingNotice): string {
 }
 
 export interface AwayActions {
-  /** Peek: the child where it is on screen here, or its peek. */
+  /** Shows the child beside the session that started it. */
   show: (childId: number) => void
-  /** Open as tab: the child as a tab. */
-  open: (childId: number) => void
   dismiss: (id: string) => void
 }
 
@@ -74,10 +72,7 @@ export function awayRows(away: readonly StandingNotice[], actions: AwayActions):
       detail: awayDetail(notice),
       actions:
         notice.kind === 'needs-you' && childId !== null
-          ? [
-              { label: 'Preview', onPress: () => actions.show(childId) },
-              { label: 'Open as tab', onPress: () => actions.open(childId) }
-            ]
+          ? [{ label: 'Show', onPress: () => actions.show(childId) }]
           : [{ label: 'Dismiss', onPress: () => actions.dismiss(notice.id) }]
     }
   })

@@ -10,7 +10,7 @@ import {
   type Profile,
   type Project
 } from '@floti/core/types'
-import { NewTabMenu, type NewTabMenuProps } from './NewTabMenu'
+import { SessionMenu, type SessionMenuProps } from './SessionMenu'
 
 const HOME = 'C:\\Users\\someone'
 const WORKSPACE = `${HOME}\\.harness\\dev`
@@ -83,12 +83,12 @@ let anchor: HTMLButtonElement
 
 afterEach(() => anchor.remove())
 
-function renderMenu(overrides: Partial<NewTabMenuProps> = {}) {
+function renderMenu(overrides: Partial<SessionMenuProps> = {}) {
   anchor = document.createElement('button')
-  anchor.textContent = '+'
+  anchor.textContent = 'Open beside'
   document.body.append(anchor)
   anchor.focus()
-  const props: NewTabMenuProps = {
+  const props: SessionMenuProps = {
     anchor,
     projects: PROJECTS,
     recency: new Map([
@@ -108,39 +108,28 @@ function renderMenu(overrides: Partial<NewTabMenuProps> = {}) {
     now: NOW,
     onStart: vi.fn(),
     onProfile: vi.fn(),
-    onBrowser: vi.fn(),
-    onTerminal: vi.fn(),
     onDismiss: vi.fn(),
     ...overrides
   }
-  const view = render(<NewTabMenu {...props} />)
+  const view = render(<SessionMenu {...props} />)
   return { props, ...view }
 }
 
 /** Picks a session row, "Session" while the host's backends are not read, else the agent CLI's name. */
 async function chooseSession(row = 'Session'): Promise<HTMLElement> {
-  await userEvent.click(within(screen.getByRole('menu', { name: 'New tab' })).getByText(row))
+  await userEvent.click(within(screen.getByRole('menu', { name: 'Session beside' })).getByText(row))
   return screen.getByRole('dialog', { name: 'New session' })
 }
 
-describe('NewTabMenu: the kinds', () => {
-  it('asks what kind of tab first', () => {
+describe('SessionMenu: the kinds', () => {
+  it('asks what kind of session first', () => {
     renderMenu()
-    const menu = screen.getByRole('menu', { name: 'New tab' })
+    const menu = screen.getByRole('menu', { name: 'Session beside' })
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'SessionCtrl N',
       'Profile session',
-      'Role session',
-      'Terminal',
-      'Browser tab'
+      'Role session'
     ])
-  })
-
-  it('opens a browser tab straight away and closes', async () => {
-    const { props } = renderMenu()
-    await userEvent.click(screen.getByText('Browser tab'))
-    expect(props.onBrowser).toHaveBeenCalledOnce()
-    expect(props.onDismiss).toHaveBeenCalledOnce()
   })
 
   it('offers no profile session when there are no profiles', async () => {
@@ -159,7 +148,7 @@ describe('NewTabMenu: the kinds', () => {
   })
 })
 
-describe('NewTabMenu: profile session', () => {
+describe('SessionMenu: profile session', () => {
   it('lists the profiles, pinned first, and one click starts one', async () => {
     const { props } = renderMenu()
     await userEvent.click(screen.getByText('Profile session'))
@@ -171,33 +160,8 @@ describe('NewTabMenu: profile session', () => {
   })
 })
 
-describe('NewTabMenu: terminal', () => {
-  it('lists the pane’s folder first, then the rest by recency, and one click opens a terminal there', async () => {
-    const { props } = renderMenu({ initialPath: dev.path })
-    await userEvent.click(screen.getByText('Terminal'))
-    const menu = screen.getByRole('menu', { name: 'Open a terminal in' })
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'dev',
-      'timepiece',
-      'floti',
-      'notes'
-    ])
-    await userEvent.click(within(menu).getByText('floti'))
-    expect(props.onTerminal).toHaveBeenCalledWith(floti)
-    expect(props.onStart).not.toHaveBeenCalled()
-  })
-
-  it('offers no terminal when there are no folders', async () => {
-    renderMenu({ projects: [] })
-    const item = screen.getByText('Terminal').closest('[role="menuitem"]')!
-    expect(item.getAttribute('aria-disabled')).toBe('true')
-    await userEvent.click(item)
-    expect(screen.queryByRole('menu', { name: 'Open a terminal in' })).toBeNull()
-  })
-})
-
-describe('NewTabMenu: session', () => {
-  it('opens on the folder the pane is about, with the profile most about it, and says what will run', async () => {
+describe('SessionMenu: session', () => {
+  it('opens on the folder the panel is about, with the profile most about it, and says what will run', async () => {
     const { props } = renderMenu({ initialPath: timepiece.path })
     const popover = await chooseSession()
     expect(within(popover).getByRole('combobox', { name: 'Folder' })).toHaveProperty('value', timepiece.path)
@@ -208,7 +172,7 @@ describe('NewTabMenu: session', () => {
     expect(props.onShowing).toHaveBeenCalledWith([timepiece.path])
   })
 
-  it('opens on the most recent folder when the pane is about none', async () => {
+  it('opens on the most recent folder when the panel is about none', async () => {
     renderMenu({ initialPath: null })
     const popover = await chooseSession()
     expect(within(popover).getByRole('combobox', { name: 'Folder' })).toHaveProperty('value', timepiece.path)
@@ -303,7 +267,7 @@ describe('NewTabMenu: session', () => {
     const resume = within(popover).getByRole('button', { name: 'Resume…' })
     expect(resume).toHaveProperty('disabled', true)
     expect(resume.getAttribute('title')).toBe('Reading the conversations in floti…')
-    rerender(<NewTabMenu {...props} resumable={new Map([[floti.path.toLowerCase(), []]])} />)
+    rerender(<SessionMenu {...props} resumable={new Map([[floti.path.toLowerCase(), []]])} />)
     expect(resume.getAttribute('title')).toBe('No conversations to resume in floti.')
   })
 
@@ -316,7 +280,7 @@ describe('NewTabMenu: session', () => {
   })
 })
 
-describe('NewTabMenu: more than one host', () => {
+describe('SessionMenu: more than one host', () => {
   const HOSTS = [
     { id: 'local', name: 'This PC', remote: false },
     { id: 'h-build', name: 'build-box', remote: true }
@@ -325,7 +289,7 @@ describe('NewTabMenu: more than one host', () => {
   it('names the host it opens on and switches to another, staying open', async () => {
     const onHostChange = vi.fn()
     const { props } = renderMenu({ hosts: HOSTS, host: 'local', onHostChange })
-    const menu = screen.getByRole('menu', { name: 'New tab' })
+    const menu = screen.getByRole('menu', { name: 'Session beside' })
     const choices = within(menu).getAllByRole('menuitemcheckbox')
     expect(choices.map((item) => [item.textContent, item.getAttribute('aria-checked')])).toEqual([
       ['This PC', 'true'],
@@ -334,7 +298,7 @@ describe('NewTabMenu: more than one host', () => {
     await userEvent.click(within(menu).getByText('build-box'))
     expect(onHostChange).toHaveBeenCalledWith('h-build')
     expect(props.onDismiss).not.toHaveBeenCalled()
-    expect(screen.getByRole('menu', { name: 'New tab' })).toBeTruthy()
+    expect(screen.getByRole('menu', { name: 'Session beside' })).toBeTruthy()
   })
 
   it('on build-box, its session popover says so and starts in the folders it is given', async () => {
@@ -399,7 +363,7 @@ const AGENTS: LaunchAgents = {
   shipped: []
 }
 
-describe('NewTabMenu: agent session', () => {
+describe('SessionMenu: agent session', () => {
   it('lists the host’s agents with what each is, one that cannot run here disabled with why, and leaves a bad file out', async () => {
     renderMenu({ agents: AGENTS })
     await userEvent.click(screen.getByText('Role session'))
@@ -415,7 +379,7 @@ describe('NewTabMenu: agent session', () => {
     expect(menu.textContent).not.toContain('deploy-check')
   })
 
-  it('turns into the session popover with the agent picked, in the pane’s folder, and starts as the agent', async () => {
+  it('turns into the session popover with the agent picked, in the panel’s folder, and starts as the agent', async () => {
     const { props } = renderMenu({ agents: AGENTS })
     await userEvent.click(screen.getByText('Role session'))
     await userEvent.click(screen.getByText('research-lead'))
@@ -491,22 +455,20 @@ function saidBy(popover: HTMLElement): string {
   return copy.textContent ?? ''
 }
 
-describe('NewTabMenu: one session row per agent CLI', () => {
+describe('SessionMenu: one session row per agent CLI', () => {
   it('lists one row with one backend installed, by its name, with Ctrl+N’s hint', () => {
     renderMenu({ agents: withBackends(CLAUDE_CODE) })
-    const menu = screen.getByRole('menu', { name: 'New tab' })
+    const menu = screen.getByRole('menu', { name: 'Session beside' })
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Claude CodeCtrl N',
       'Profile session',
-      'Role session',
-      'Terminal',
-      'Browser tab'
+      'Role session'
     ])
   })
 
   it('lists a row for each installed backend, the default first with the hint', () => {
     renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX), defaultBackend: 'codex' })
-    const items = within(screen.getByRole('menu', { name: 'New tab' })).getAllByRole('menuitem')
+    const items = within(screen.getByRole('menu', { name: 'Session beside' })).getAllByRole('menuitem')
     expect(items.slice(0, 2).map((item) => item.textContent)).toEqual(['CodexCtrl N', 'Claude Code'])
     // Each with its agent CLI's brand mark.
     expect(
@@ -516,7 +478,7 @@ describe('NewTabMenu: one session row per agent CLI', () => {
 
   it('keeps the host’s order, the hint on its first, when the default is not installed', () => {
     renderMenu({ agents: withBackends(CODEX, CLAUDE_CODE), defaultBackend: 'retired-agent' })
-    const items = within(screen.getByRole('menu', { name: 'New tab' })).getAllByRole('menuitem')
+    const items = within(screen.getByRole('menu', { name: 'Session beside' })).getAllByRole('menuitem')
     expect(items.slice(0, 2).map((item) => item.textContent)).toEqual(['CodexCtrl N', 'Claude Code'])
   })
 

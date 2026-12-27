@@ -1,21 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
-import {
-  DEFAULT_SETTINGS,
-  EMPTY_LAYOUT,
-  closeFamilyChild,
-  familyOf,
-  notOpenHere,
-  openTab,
-  paneId,
-  returnsToFamily,
-  sessionRef,
-  sessionTabIds,
-  showClosedFamilyChild,
-  type PaneLayout,
-  type PaneRef,
-  type SessionRecord
-} from '@floti/core/types'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_SETTINGS, sessionRef, type PaneRef, type SessionRecord } from '@floti/core/types'
 import { FakeConnection, fakeReach, reconnectingReach } from '../../../../test/fake-connection'
 import { CLAUDE_CODE_BACKEND } from '../../../shared/host/backend'
 import type * as P from '../../../shared/host/protocol'
@@ -25,21 +10,22 @@ import { createHostBridges } from './host/hostBridges'
 import type { PageLink } from './host/link'
 import { createRemoteHosts, type RemoteHostsDeps } from './host/remoteHosts'
 import {
-  closeKeepingRunning,
   keepRemoteTab,
   useCarriedSessions,
   useSessionConfirm,
-  type FamilyScope,
   type RemoteTabsView
 } from './hostTabs'
+import { disposeTerminal } from './terminals'
 
 /**
  * A session's tab on build-box, a host on another computer, as the window
- * keeps it: the close question naming build-box, Close tab, keep running, and
- * the tab across build-box's connection dropping and coming back. The window's
+ * keeps it: the end question naming build-box, a closed panel, and the panel
+ * across build-box's connection dropping and coming back. The window's
  * bridges, its view of remote hosts and build-box's sessions adapter are the
  * real ones; build-box is a fake connection behind a link the test drops.
  */
+
+vi.mock('./terminals', () => ({ disposeTerminal: vi.fn() }))
 
 const BUILD = 'h-build'
 
@@ -147,17 +133,18 @@ const viewOf = (sessions: readonly SessionRecord[], listed = [BUILD]): RemoteTab
 
 beforeEach(() => {
   bridge.reset()
+  vi.mocked(disposeTerminal).mockClear()
 })
 
 describe('a build-box session’s tab', () => {
-  it('S17: closing it asks first naming build-box; Close tab, keep running ends nothing, and Open brings its tab back', async () => {
+  it('asks first naming build-box when it is to end; closing its panel ends nothing, and showing it again brings it back', async () => {
     const first = buildBox([row()])
     const w = world(first)
     w.tell({ [BUILD]: { state: 'connected' } })
     await settle()
-    let layout: PaneLayout = openTab(EMPTY_LAYOUT, sessionRef(7, BUILD))
-    const shownTabs = renderHook(({ at }) => useCarriedSessions(at, [BUILD], w.show), {
-      initialProps: { at: [layout] }
+    const connected = [BUILD]
+    const shownTabs = renderHook(({ at }) => useCarriedSessions(at, connected, w.show), {
+      initialProps: { at: [sessionRef(7, BUILD)] }
     })
     await settle()
     expect(first.streamsFor('session:data', 7)).toHaveLength(1)
@@ -170,7 +157,7 @@ describe('a build-box session’s tab', () => {
       })
     )
 
-    // Closing the tab: build-box's adapter asks in the window before anything ends.
+    // Ending it: build-box's adapter asks in the window before anything ends.
     let closing: Promise<{ closed: boolean }> = Promise.resolve({ closed: true })
     await act(async () => {
       closing = w.build.invoke('session:close', { id: 7 })
@@ -190,32 +177,20 @@ describe('a build-box session’s tab', () => {
     expect(first.payloads('session:close')).toEqual([])
     expect(w.here.payloads('session:close')).toEqual([])
 
-    // Close tab, keep running, from the tab's menu: the tab goes and nothing is asked or ended.
-    const disposed: Array<[number, string]> = []
-    closeKeepingRunning(7, BUILD, {
-      release: (id, host) => w.bridges.hostBridge(host).sessions.release(id),
-      disposeTerminal: (id, host) => disposed.push([id, host]),
-      commit: (op) => {
-        layout = op(layout)
-      }
-    })
-    shownTabs.rerender({ at: [layout] })
+    // Closing its panel ends nothing and asks nothing: its stream and its terminal are let go.
+    shownTabs.rerender({ at: [] })
     await settle()
-    expect(disposed).toEqual([[7, BUILD]])
+    expect(disposeTerminal).toHaveBeenCalledExactlyOnceWith(7, BUILD)
     expect(first.streamsFor('session:data', 7)[0]?.closed).toBe(true)
     expect(first.payloads('session:close')).toEqual([])
     expect(confirm.result.current.ask).toBeNull()
     expect(w.exits).toEqual([])
-    // Listed under build-box as not open here, still running there.
-    const records = await w.listed()
-    expect(notOpenHere(layout, records, BUILD).map((record) => record.id)).toEqual([7])
     expect(w.remote.get()[BUILD]?.sessions.map((session) => session.key)).toEqual([`${BUILD}:7`])
-    // Its tab is kept while build-box lists it: nothing closes it behind the user's back.
-    expect(keepRemoteTab(sessionRef(7, BUILD), viewOf(records))).toBe(true)
+    // Its panel is kept while build-box lists it: nothing closes it behind the user's back.
+    expect(keepRemoteTab(sessionRef(7, BUILD), viewOf(await w.listed()))).toBe(true)
 
-    // Open brings its tab back, on a new stream that starts with its screen as it is.
-    layout = openTab(layout, sessionRef(7, BUILD))
-    shownTabs.rerender({ at: [layout] })
+    // Shown again, it is on a new stream that starts with its screen as it is.
+    shownTabs.rerender({ at: [sessionRef(7, BUILD)] })
     await settle()
     expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7] })
     const reopened = first.streamsFor('session:data', 7)
@@ -232,8 +207,7 @@ describe('a build-box session’s tab', () => {
     const w = world(first)
     w.tell({ [BUILD]: { state: 'connected' } })
     await settle()
-    const layout: PaneLayout = openTab(EMPTY_LAYOUT, sessionRef(7, BUILD))
-    const held = [layout]
+    const held = [sessionRef(7, BUILD)]
     const shownTabs = renderHook(({ connected }) => useCarriedSessions(held, connected, w.show), {
       initialProps: { connected: [BUILD] as readonly string[] }
     })
@@ -323,188 +297,5 @@ describe('an artifact’s tab of build-box', () => {
     expect(keepRemoteTab(ref, { ...viewOf([]), artifact: (host, id) => host === BUILD && id === 'ab12' })).toBe(true)
     expect(keepRemoteTab(ref, { ...viewOf([]), artifact: () => false })).toBe(false)
     expect(keepRemoteTab(ref, viewOf([], []))).toBe(false)
-  })
-})
-
-describe('a child shown in its parent’s tab on build-box', () => {
-  const lead = row({ id: 7, name: 'lead' })
-  const reviewer = row({ id: 8, name: 'reviewer', parentId: 7, parentName: 'lead', agent: 'reviewer' })
-  const worker = row({ id: 9, name: 'worker', parentId: 7, parentName: 'lead', agent: 'worker' })
-  const hasRoom = (): boolean => true
-  const noRoom = (): boolean => false
-
-  /** build-box listing a parent and two children, connected, with the parent’s tab the only one here. */
-  async function connected() {
-    const first = buildBox([lead, reviewer, worker])
-    const w = world(first)
-    w.tell({ [BUILD]: { state: 'connected' } })
-    await settle()
-    const records = await w.listed()
-    const scope = (roomOf: (tab: string) => boolean): FamilyScope => ({
-      sessions: new Map([[BUILD, records]]),
-      roomOf,
-      commandCards: false
-    })
-    return { first, w, records, scope }
-  }
-
-  it('is open here: the connection carries its terminal live, and the sessions pane does not list it as not open here', async () => {
-    const { first, w, records, scope } = await connected()
-    const layout = openTab(EMPTY_LAYOUT, sessionRef(7, BUILD))
-    const held = [layout]
-    const family = scope(hasRoom)
-    renderHook(() => useCarriedSessions(held, [BUILD], w.show, family))
-    await settle()
-
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 8, 9] })
-    for (const id of [7, 8, 9]) expect(first.streamsFor('session:data', id)).toHaveLength(1)
-    first.streamsFor('session:data', 8)[0]!.send('reviewing…')
-    expect(w.drawn).toContainEqual({ id: 8, data: 'reviewing…' })
-    expect(notOpenHere(layout, records, BUILD, family)).toEqual([])
-  })
-
-  it('is listed as not open here, and not carried, while this device does not show children in their parent’s tab', async () => {
-    const { first, w, records } = await connected()
-    const layout = openTab(EMPTY_LAYOUT, sessionRef(7, BUILD))
-    const held = [layout]
-    renderHook(() => useCarriedSessions(held, [BUILD], w.show, null))
-    await settle()
-
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7] })
-    expect(first.streamsFor('session:data', 8)).toEqual([])
-    expect(notOpenHere(layout, records, BUILD).map((record) => record.id)).toEqual([8, 9])
-  })
-
-  it('is carried again by itself when its pane gains room, and let go when the room goes', async () => {
-    const { first, w, scope } = await connected()
-    const layout = openTab(EMPTY_LAYOUT, sessionRef(7, BUILD))
-    const held = [layout]
-    const crowded = scope(noRoom)
-    const roomy = scope(hasRoom)
-    const shown = renderHook(({ family }) => useCarriedSessions(held, [BUILD], w.show, family), {
-      initialProps: { family: crowded }
-    })
-    await settle()
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7] })
-
-    shown.rerender({ family: roomy })
-    await settle()
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 8, 9] })
-    expect(first.streamsFor('session:data', 8)).toHaveLength(1)
-
-    shown.rerender({ family: crowded })
-    await settle()
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7] })
-    expect(first.streamsFor('session:data', 8)[0]?.closed).toBe(true)
-  })
-
-  it('is let go of when it is closed out of its parent’s family view, and carried again on its peek’s Open', async () => {
-    const { first, w, records, scope } = await connected()
-    const parent = paneId(sessionRef(7, BUILD))
-    const layout = openTab(EMPTY_LAYOUT, sessionRef(7, BUILD))
-    const family = scope(hasRoom)
-    const shown = renderHook(({ at }) => useCarriedSessions(at, [BUILD], w.show, family), {
-      initialProps: { at: [layout] }
-    })
-    await settle()
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 8, 9] })
-
-    const closed = closeFamilyChild(layout, parent, 8)
-    shown.rerender({ at: [closed] })
-    await settle()
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 9] })
-    expect(first.streamsFor('session:data', 8)[0]?.closed).toBe(true)
-    // It runs on there, listed as not open here, and nothing was asked of the host.
-    expect(notOpenHere(closed, records, BUILD, family).map((record) => record.id)).toEqual([8])
-    expect(first.payloads('session:close')).toEqual([])
-
-    shown.rerender({ at: [showClosedFamilyChild(closed, parent, records.find((record) => record.id === 8)!)] })
-    await settle()
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 8, 9] })
-    expect(first.streamsFor('session:data', 8).at(-1)?.closed).toBe(false)
-  })
-
-  it('goes back to its parent’s family view on Close tab, keep running, though it had been closed out of it', () => {
-    const parent = paneId(sessionRef(7, BUILD))
-    let layout: PaneLayout = openTab(closeFamilyChild(openTab(EMPTY_LAYOUT, sessionRef(7, BUILD)), parent, 8), sessionRef(8, BUILD))
-    closeKeepingRunning(
-      8,
-      BUILD,
-      {
-        release: () => undefined,
-        disposeTerminal: () => undefined,
-        commit: (op) => {
-          layout = op(layout)
-        }
-      },
-      true
-    )
-    expect(sessionTabIds(layout, BUILD)).toEqual(new Set([7]))
-    expect(familyOf(layout, parent).closed).toEqual([])
-  })
-
-  it('goes back to its parent’s family view on Close tab, keep running, keeping its stream and its terminal', async () => {
-    const { first, w, records, scope } = await connected()
-    let layout: PaneLayout = openTab(openTab(EMPTY_LAYOUT, sessionRef(7, BUILD)), sessionRef(8, BUILD))
-    const family = scope(hasRoom)
-    const shown = renderHook(({ at }) => useCarriedSessions(at, [BUILD], w.show, family), {
-      initialProps: { at: [layout] }
-    })
-    await settle()
-    expect(w.shown.at(-1)).toEqual({ host: BUILD, ids: [7, 8, 9] })
-    const stream = first.streamsFor('session:data', 8)[0]!
-
-    const disposed: Array<[number, string]> = []
-    closeKeepingRunning(
-      8,
-      BUILD,
-      {
-        release: (id, host) => w.bridges.hostBridge(host).sessions.release(id),
-        disposeTerminal: (id, host) => disposed.push([id, host]),
-        commit: (op) => {
-          layout = op(layout)
-        }
-      },
-      returnsToFamily(layout, records, 8, BUILD, family)
-    )
-    shown.rerender({ at: [layout] })
-    await settle()
-
-    expect(sessionTabIds(layout, BUILD)).toEqual(new Set([7]))
-    expect(disposed).toEqual([])
-    expect(stream.closed).toBe(false)
-    expect(first.streamsFor('session:data', 8)).toHaveLength(1)
-    expect(notOpenHere(layout, records, BUILD, family)).toEqual([])
-    expect(first.payloads('session:close')).toEqual([])
-  })
-
-  it('lets go of its stream and terminal on Close tab, keep running where its parent’s tab would not show it', async () => {
-    const { first, w, records } = await connected()
-    let layout: PaneLayout = openTab(EMPTY_LAYOUT, sessionRef(8, BUILD))
-    const shown = renderHook(({ at }) => useCarriedSessions(at, [BUILD], w.show, null), {
-      initialProps: { at: [layout] }
-    })
-    await settle()
-    const stream = first.streamsFor('session:data', 8)[0]!
-
-    const disposed: Array<[number, string]> = []
-    closeKeepingRunning(
-      8,
-      BUILD,
-      {
-        release: (id, host) => w.bridges.hostBridge(host).sessions.release(id),
-        disposeTerminal: (id, host) => disposed.push([id, host]),
-        commit: (op) => {
-          layout = op(layout)
-        }
-      },
-      returnsToFamily(layout, records, 8, BUILD, null)
-    )
-    shown.rerender({ at: [layout] })
-    await settle()
-
-    expect(disposed).toEqual([[8, BUILD]])
-    expect(stream.closed).toBe(true)
-    expect(notOpenHere(layout, records, BUILD).map((record) => record.id)).toEqual([7, 8, 9])
   })
 })

@@ -56,12 +56,6 @@ export interface TreeSession {
   backend?: string | undefined
   /** A refused start of this session, drawn as one line under its children. */
   notice?: TreeNotice | undefined
-  /**
-   * Pressing this row opens the child's peek, because it has nowhere on screen
-   * here. Only such a row says it opens a popup; a child with a place on screen
-   * brings that place forward.
-   */
-  peeks?: boolean | undefined
 }
 
 /**
@@ -264,8 +258,6 @@ export interface SessionTreeProps {
   onAddHostMenu?: (() => void) | undefined
   /** What the limit notice under a parent's children does. Absent, a notice's buttons do nothing. */
   noticeActions?: TreeNoticeActions | undefined
-  /** The id of the row whose child's peek is open, which keeps its open fill. */
-  peekingRow?: string | null | undefined
 }
 
 /**
@@ -457,7 +449,6 @@ export function SessionTree({
   localKey = 'local',
   onAddHostMenu,
   noticeActions,
-  peekingRow = null
 }: SessionTreeProps): JSX.Element {
   const [query, setQuery] = useState('')
   const [listMenu, setListMenu] = useState<MenuAnchor | null>(null)
@@ -506,7 +497,6 @@ export function SessionTree({
         onLaunchOn={onLaunchOn}
         launchingPath={launchingPath}
         onOpenSession={onOpenSession}
-        peekingRow={peekingRow}
         query={query}
         reveal={reveal !== null && (reveal.kind === 'session' || (reveal.host ?? localKey) === localKey) ? reveal : null}
         empty={
@@ -598,7 +588,6 @@ export function SessionTree({
                     }
                     launchingPath={host.launchingPath}
                     onOpenSession={(id) => hostActions.onOpenSession(host.id, id)}
-                    peekingRow={peekingRow}
                     query={query}
                     reveal={
                       reveal !== null && (reveal.kind === 'session' || reveal.host === host.id) ? reveal : null
@@ -1037,7 +1026,6 @@ function HostTree({
   onLaunchOn,
   launchingPath,
   onOpenSession,
-  peekingRow,
   query,
   reveal,
   empty
@@ -1055,7 +1043,6 @@ function HostTree({
   onLaunchOn: ((project: Project, backend: string) => void) | undefined
   launchingPath: string | null
   onOpenSession: (id: string) => void
-  peekingRow: string | null
   query: string
   reveal: TreeReveal | null
   /** What it says when it has nothing to list; null while the line above its group says what it waits for. */
@@ -1196,8 +1183,6 @@ function HostTree({
           command={session.command}
           plain={session.plain}
           backend={session.backend}
-          peeks={session.peeks === true}
-          peeking={session.id === peekingRow}
           needs={started.filter((child) => child.state === 'waiting').length}
         />
         {expanded === true &&

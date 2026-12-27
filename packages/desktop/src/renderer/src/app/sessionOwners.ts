@@ -1,0 +1,69 @@
+import { useMemo } from 'react'
+import {
+  hostOf,
+  LOCAL_HOST_KEY,
+  sessionRef,
+  type RestoreOffer,
+  type SavedPaneLayout,
+  type SessionActivityState,
+  type SessionRecord,
+  type SessionRef
+} from '@floti/core/types'
+import { ownerName, type EarlierTabs } from './keptArrangements'
+import type { HostWorkspace } from './useHostWorkspaces'
+
+/** The sessions the window knows, for what each one's arrangement is kept by. */
+export interface OwnersDeps {
+  sessions: readonly SessionRecord[]
+  activity: ReadonlyMap<number, SessionActivityState>
+  byHost: ReadonlyMap<string, Pick<HostWorkspace, 'sessions' | 'activity' | 'listed'>>
+  /** `AppSettings.paneLayout`: the tabs of an earlier build. */
+  saved: SavedPaneLayout | null
+  /** What a crash took, whose tabs are kept too. */
+  lost: RestoreOffer | null
+  /** Whether this PC's sessions, settings and restore offer have all been read. */
+  read: boolean
+}
+
+export interface SessionOwners {
+  ownerOf: (session: SessionRef) => string
+  sessionOf: (host: string, owner: string) => SessionRef | null
+  earlier: EarlierTabs | null
+}
+
+/** Names each session's arrangement by the conversation it is in, and finds the session by that name again. */
+export function useSessionOwners({ sessions, activity, byHost, saved, lost, read }: OwnersDeps): SessionOwners {
+  const names = useMemo(() => {
+    const named = (records: readonly SessionRecord[], states: ReadonlyMap<number, SessionActivityState>): Map<number, string> =>
+      new Map(records.map(({ id, claudeSessionId }) => [id, ownerName(id, states.get(id)?.claudeSessionId ?? claudeSessionId)]))
+    return new Map([
+      [LOCAL_HOST_KEY, named(sessions, activity)],
+      ...[...byHost].map(([host, work]) => [host, named(work.sessions, work.activity)] as const)
+    ])
+  }, [sessions, activity, byHost])
+
+  return useMemo(() => {
+    const ownerOf = (session: SessionRef): string => names.get(hostOf(session))?.get(session.id) ?? ownerName(session.id, null)
+    return {
+      ownerOf,
+      sessionOf: (host, owner) => {
+        const found = [...(names.get(host) ?? [])].find(([, name]) => name === owner)
+        return found === undefined ? null : sessionRef(found[0], host)
+      },
+      earlier: read
+        ? {
+            saved,
+            ownerOf: (session) => {
+              const host = hostOf(session)
+              const name = names.get(host)?.get(session.id)
+              if (name !== undefined) return name
+              // A host that has not been reached may still have it. One lost to a crash comes back from the offer.
+              if (host !== LOCAL_HOST_KEY) return byHost.get(host)?.listed === true ? null : ownerName(session.id, null)
+              const back = lost?.sessions.find(({ id }) => id === session.id)
+              return back === undefined ? null : ownerName(back.id, back.conversationId)
+            }
+          }
+        : null
+    }
+  }, [names, byHost, saved, lost, read])
+}

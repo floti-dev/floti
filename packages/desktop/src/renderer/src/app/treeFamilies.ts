@@ -1,16 +1,11 @@
 import {
   commandState,
-  isChild,
   isCommandChild,
   isReportedState,
-  pressSessionRow,
   reportedWord,
   sessionFamilies,
   type FamilyMember,
-  type FamilyPress,
   type FamilyRow,
-  type FamilyRoomOf,
-  type PaneLayout,
   PLAIN_BACKEND
 } from '@floti/core/types'
 import type { TreeSession } from '@floti/ui'
@@ -122,74 +117,3 @@ export function treeEntries<T extends FamilyMember>(
   return sessionFamilies(sessions, onScreen).map((family) => ({ session: family.session, row: build(family) }))
 }
 
-/** What a press on a session's row in the tree reads and changes of this window. */
-export interface TreePressDeps {
-  /** The panes now. */
-  layout: PaneLayout
-  /** Whether this device shows children in their parent's tab. */
-  enabled: boolean
-  /** How many cards the parent tab `tab` holds, or null when its pane has not been measured. */
-  capacityOf: (tab: string) => number | null
-  /** Whether the pane of parent tab `tab` has room for its family view; every pane has when left out. */
-  roomOf?: FamilyRoomOf
-  /** Whether commands have cards without being opened (Settings > Sessions). */
-  commandCards: boolean
-  /** The one way the panes change; a functional update, composed with any other in the same event. */
-  commit: (op: (layout: PaneLayout) => PaneLayout) => void
-}
-
-function pressScope(deps: Omit<TreePressDeps, 'commit'>): {
-  enabled: boolean
-  capacityOf: (tab: string) => number | null
-  roomOf?: FamilyRoomOf
-  commandCards: boolean
-} {
-  return {
-    enabled: deps.enabled,
-    capacityOf: deps.capacityOf,
-    commandCards: deps.commandCards,
-    ...(deps.roomOf === undefined ? {} : { roomOf: deps.roomOf })
-  }
-}
-
-/**
- * Whether pressing session `id`'s row would open its peek: the same answer
- * `pressTreeSession` gives, read without changing any pane. Only a child that
- * has nowhere on screen here peeks; a session with its own tab, or a child
- * shown in its parent's family view, brings that tab forward instead.
- */
-export function peeksOnPress(
-  host: string,
-  there: readonly FamilyMember[],
-  id: number,
-  deps: Omit<TreePressDeps, 'commit'>
-): boolean {
-  const session = there.find((member) => member.id === id)
-  if (session === undefined || !isChild(session)) return false
-  return pressSessionRow(deps.layout, there, id, host, pressScope(deps)).press.to === 'peek'
-}
-
-/**
- * A press on session `id`'s row in the tree, on `host`, whose sessions are
- * `there`: where it goes (`FamilyPress`), and `id` on it is the session whose
- * tab comes forward or opens, or the one to peek at.
- *
- * A child with no tab whose parent's tab is here is shown in that tab's family
- * view first, the last card shrinking in its place when it was a header, and
- * the parent's tab is what comes forward; no tab is added. Only a child with
- * neither opens a tab, on this press (`pressSessionRow`). A running child with
- * nowhere on screen here is a `peek`, and nothing changes in the panes.
- */
-export function pressTreeSession(
-  host: string,
-  there: readonly FamilyMember[],
-  id: number,
-  deps: TreePressDeps
-): FamilyPress {
-  const scope = pressScope(deps)
-  const { press } = pressSessionRow(deps.layout, there, id, host, scope)
-  if (press.to === 'parent-tab') {
-    deps.commit((current) => pressSessionRow(current, there, id, host, scope).layout)
-  }
-  return press
-}

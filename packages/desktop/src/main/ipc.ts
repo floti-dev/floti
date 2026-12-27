@@ -7,7 +7,16 @@ import type { RemoteHostAdder } from './host/remote-add'
 import { readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
-import { pluginThemeOf, type AppSettings } from '@floti/core'
+import {
+  bringTabsOver,
+  pluginThemeOf,
+  readArrangements,
+  removeArrangement,
+  renameArrangementOwner,
+  tabsWereBroughtOver,
+  writeArrangement,
+  type AppSettings
+} from '@floti/core'
 import { remoteHostsProblem, type SshConfigHosts, type WalkthroughStep, type WslDistroList } from '@floti/core/types'
 import type { BrowserHost } from './browser'
 import type { MenuLayer } from './menuLayer'
@@ -346,6 +355,16 @@ export function registerIpc(ctx: IpcContext): void {
     'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
+    'ownArrangements:read': () => ({
+      kept: readArrangements(services.store),
+      tabsBroughtOver: tabsWereBroughtOver(services.store)
+    }),
+    'ownArrangements:write': (kept) => writeArrangement(services.store, kept),
+    'ownArrangements:remove': ({ host, owner }) => removeArrangement(services.store, host, owner),
+    'ownArrangements:rename': ({ host, from, to }) => {
+      renameArrangementOwner(services.store, host, from, to)
+    },
+    'ownArrangements:bringOver': ({ kept }) => bringTabsOver(services.store, kept),
     'ownData:state': () => ctx.ownData.state(),
     'windowSessions:lostLayout': () => services.lost.layout,
     'windowSessions:hostSessionCount': () => ctx.localHost.sessionCount(),

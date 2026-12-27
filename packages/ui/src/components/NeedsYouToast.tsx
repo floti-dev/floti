@@ -16,9 +16,7 @@ export interface NeedsYouToastProps {
   name: string
   /** What it waits on and who started it, in a sentence. */
   detail: string
-  /** The one thing besides Open as tab: Show swaps a header into the family view, Peek opens the peek. */
-  action: { label: 'Show' | 'Preview'; onPress: () => void }
-  onOpen: () => void
+  onShow: () => void
   onClose: () => void
 }
 
@@ -31,7 +29,7 @@ export interface NeedsYouToastProps {
  * Not an overlay: the window draws the stack of notices where no browser view
  * reaches, so a toast does not stand the page down.
  */
-export function NeedsYouToast({ name, detail, action, onOpen, onClose }: NeedsYouToastProps): JSX.Element {
+export function NeedsYouToast({ name, detail, onShow, onClose }: NeedsYouToastProps): JSX.Element {
   return (
     <div
       role="status"
@@ -47,16 +45,8 @@ export function NeedsYouToast({ name, detail, action, onOpen, onClose }: NeedsYo
       </div>
       <p className="m-0 text-secondary text-fg-muted">{detail}</p>
       <div className="mt-1 flex gap-1.5">
-        <button
-          type="button"
-          data-toast-action={action.label}
-          onClick={action.onPress}
-          className={cn(NOTICE_BUTTON, NOTICE_PLAIN)}
-        >
-          {action.label}
-        </button>
-        <button type="button" data-toast-open onClick={onOpen} className={cn(NOTICE_BUTTON, NOTICE_PRIMARY)}>
-          Open as tab
+        <button type="button" data-toast-show onClick={onShow} className={cn(NOTICE_BUTTON, NOTICE_PRIMARY)}>
+          Show
         </button>
       </div>
     </div>
