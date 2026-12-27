@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BrowserSuggestions } from '@floti/core/types'
-import { subscribeOverlay, overlayOpen, type ConsoleEntry, type MenuLayerPort } from '@floti/ui'
+import type { Box, ConsoleEntry, MenuLayerPort } from '@floti/ui'
 import type {
   BrowserAvailability,
   BrowserLayerClosed,
@@ -10,6 +10,7 @@ import type {
   BrowserState
 } from '../../../shared/ipc'
 import { desktop } from './bridge'
+import { createPageCovers, NO_STILLS, type Stills, type SuppressReason } from './pageCovers'
 import { lookOfDocument } from './theme'
 import {
   activatePage,
@@ -33,37 +34,13 @@ import {
  * and which is in front (`browserStrip.ts`). Main says where a page it made
  * belongs (`browser:opened`); the window arranges it.
  *
- * The one piece of real logic is `sendBounds`, and it is the only place in the
- * app that answers the question "should the native view be on screen right
- * now". Four things can make the answer no and none of them is visible from
- * inside `BrowserPane`:
- *
- *   - the page is not the one in front, or the Browser tab is not (the pane
- *     is not even mounted then)
- *   - a modal overlay is up - `lib/overlay.ts`, subscribed **once**, here
- *   - the workspace column is collapsed behind a maximised session
- *   - a workspace tab is being dragged
- *
- * So the pane reports its rectangle and this decides whether it paints.
- *
- * **A view that stands down for something drawn over it leaves a still of
- * itself behind** (`stills`). The bar's own menus and the address suggestions
- * need none: they are drawn in the menu layer, above the page (`menuLayer`). Without one, the page vanished whenever a menu
- * opened over it - a dialog, a menu from the rail - and an
- * empty hole under a menu is the least browser-like thing the pane did. So the
- * page in front is captured first (`browser:snapshot`), the picture is painted
- * in the hole, and only then does the view go; coming back, the view returns
- * first and the picture lingers under it until the page has painted over it.
+ * Any number of pages can be on screen, each where its own pane says
+ * (`sendBounds`). Whether each one's view paints there, and the still left in
+ * its place while it does not, is `pageCovers.ts`.
  */
 
-/** The longest a view stays up over something newly drawn, waiting for its still. */
-const STILL_WAIT_MS = 250
-/** How long a still stays under a view that has just come back, so nothing flashes between them. */
-const STILL_LINGER_MS = 200
 /** Closed pages Ctrl+Shift+T can bring back, newest last. */
 const CLOSED_PAGES_MAX = 25
-
-const NO_STILLS: ReadonlyMap<number, string> = new Map()
 
 /** The icons with one page's set, or (`null`) dropped. The same map when that changes nothing. */
 function withIcon(icons: ReadonlyMap<number, string>, id: number, icon: string | null): ReadonlyMap<number, string> {
@@ -73,30 +50,6 @@ function withIcon(icons: ReadonlyMap<number, string>, id: number, icon: string |
   else next.set(id, icon)
   return next
 }
-
-/** A picture decoded before it is drawn, so the frame it is first painted in already has it. */
-function decoded(url: string): Promise<void> {
-  const image = new Image()
-  image.src = url
-  return typeof image.decode === 'function' ? image.decode().catch(() => undefined) : Promise.resolve()
-}
-
-/** After `count` frames have been drawn. */
-function frames(count: number): Promise<void> {
-  return new Promise((resolve) => {
-    const step = (left: number): void => {
-      if (left === 0) resolve()
-      else requestAnimationFrame(() => step(left - 1))
-    }
-    step(count)
-  })
-}
-
-/**
- * Why every view is off the screen: a tab being dragged, or a pane divider
- * being dragged.
- */
-export type SuppressReason = 'tab-drag' | 'pane-resize'
 
 /** What the open menu layer does with what the layer reports. */
 interface LayerHandlers {
@@ -125,7 +78,7 @@ export interface BrowserPanesState {
    */
   reopen: () => Promise<BrowserState | null>
   /** A picture of each page whose view is standing down for something drawn over it. */
-  stills: ReadonlyMap<number, string>
+  stills: Stills
   entries: Map<number, ConsoleEntry[]>
   /** Each page's icon as a `data:` URL, for those that have one (`browser:favicon`). */
   icons: ReadonlyMap<number, string>
@@ -152,13 +105,9 @@ export interface BrowserPanesState {
   share: (id: number, session: number | null) => void
   evaluate: (id: number, source: string) => Promise<{ ok: boolean; value: string; error: string | null }>
   /** Report where the placeholder is. `showing` is the caller's half of "visible". */
-  sendBounds: (
-    id: number,
-    rect: { x: number; y: number; width: number; height: number },
-    showing: boolean
-  ) => void
+  sendBounds: (id: number, rect: Box, showing: boolean) => void
   /**
-   * Whether this view's tab is the one in front.
+   * Whether this page is on show.
    *
    * Separate from `sendBounds` because a tab switch does not move anything: the
    * pane that was showing is unmounted, so it will never report a rectangle
@@ -215,7 +164,7 @@ export function useBrowsers(): BrowserPanesState {
   const [strip, setStrip] = useState<PageStrip>(EMPTY_STRIP)
   /** The strip against the pages main holds, so a page is never drawn that is not there. */
   const shown = useMemo(() => pagesOf(strip, new Set(views.keys())), [strip, views])
-  const [stills, setStills] = useState<ReadonlyMap<number, string>>(NO_STILLS)
+  const [stills, setStills] = useState<Stills>(NO_STILLS)
   /**
    * The pages and the strip as of the last render, for `close`: it records
    * where a page was, and a callback that read state would be rebuilt on every
@@ -228,124 +177,15 @@ export function useBrowsers(): BrowserPanesState {
   /** Pages closed by hand, for Ctrl+Shift+T. */
   const closedPages = useRef<Array<{ url: string; project: string | null; at: number }>>([])
 
-  /**
-   * What the panes last reported, so a reason to hide that is not a resize can
-   * still be applied.
-   *
-   * A ref rather than state: nothing renders from it, and a `setState` per
-   * `ResizeObserver` callback would put a React render inside a split drag -
-   * which is the mistake the divider's own comment in `App.tsx` is about.
-   */
-  const rects = useRef(
-    new Map<number, { x: number; y: number; width: number; height: number; showing: boolean }>()
+  /** Made once, like the views it speaks for; nothing renders from it but the stills. */
+  const [covers] = useState(() =>
+    createPageCovers({
+      send: (bounds) => desktop.send('browser:bounds', bounds),
+      capture: (id) => desktop.invoke('browser:snapshot', { id }),
+      onStills: setStills
+    })
   )
-  const suppressed = useRef(new Set<SuppressReason>())
-  /** Whether the views are standing down right now - once their stills are up. */
-  const standingDown = useRef(false)
-  /**
-   * Bumped each time whether anything covers the views changes, so a capture
-   * that comes back after the cover has gone - or after a newer one - knows it
-   * is stale.
-   */
-  const coverTurn = useRef(0)
-  /** What a cover is waiting out, cleared when the hook goes away so nothing fires after it. */
-  const pending = useRef(new Set<ReturnType<typeof setTimeout>>())
-  const later = useCallback((run: () => void, ms: number): void => {
-    const timer = setTimeout(() => {
-      pending.current.delete(timer)
-      run()
-    }, ms)
-    pending.current.add(timer)
-  }, [])
-  useEffect(() => {
-    const timers = pending.current
-    const turns = coverTurn
-    return () => {
-      // A capture still on its way is stale once the browsers are gone.
-      turns.current++
-      for (const timer of timers) clearTimeout(timer)
-      timers.clear()
-    }
-  }, [])
-
-  const push = useCallback((id: number): void => {
-    const rect = rects.current.get(id)
-    if (rect === undefined) return
-    desktop.send('browser:bounds', {
-      id,
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-      // The single boolean, and every reason folded into it: `standingDown` is
-      // every cover - a dialog, a menu, a drag - once its still is up (`cover`).
-      // Read rather than recomputed because this runs on every frame of a drag.
-      visible: rect.showing && !standingDown.current
-    })
-  }, [])
-
-  const pushAll = useCallback((): void => {
-    for (const id of rects.current.keys()) push(id)
-  }, [push])
-
-  /**
-   * Something was drawn over the views, or taken away: stand them down behind
-   * a still of themselves, or bring them back.
-   *
-   * Standing down waits for the pictures - captured, decoded, painted, two
-   * frames - and never longer than `STILL_WAIT_MS`: a page that will not
-   * capture still gets out of the way of the menu over it. Coming back is
-   * immediate, and the still is taken away a moment later, under the view.
-   */
-  const cover = useCallback((): void => {
-    const turn = ++coverTurn.current
-    if (suppressed.current.size === 0 && !overlayOpen()) {
-      standingDown.current = false
-      pushAll()
-      later(() => {
-        if (coverTurn.current === turn) setStills(NO_STILLS)
-      }, STILL_LINGER_MS)
-      return
-    }
-    // Already down for something else: a second cover changes nothing.
-    if (standingDown.current) return
-    const standDown = (): void => {
-      if (coverTurn.current !== turn || standingDown.current) return
-      standingDown.current = true
-      pushAll()
-    }
-    const onScreen = [...rects.current].filter(([, rect]) => rect.showing).map(([id]) => id)
-    if (onScreen.length === 0) {
-      standDown()
-      return
-    }
-    later(standDown, STILL_WAIT_MS)
-    void Promise.all(
-      onScreen.map((id) =>
-        desktop.invoke('browser:snapshot', { id }).then(
-          (url) => [id, url] as const,
-          () => [id, null] as const
-        )
-      )
-    ).then(async (shots) => {
-      const ready = shots.filter((shot): shot is readonly [number, string] => shot[1] !== null)
-      await Promise.all(ready.map(([, url]) => decoded(url)))
-      if (coverTurn.current !== turn) return
-      setStills(new Map(ready))
-      await frames(2)
-      standDown()
-    })
-  }, [pushAll, later])
-
-  /**
-   * The overlay subscription. **Once**, for the whole app.
-   *
-   * The prerequisite milestone made "is a dialog up" one subscribable question
-   * precisely so this could be one line rather than a rule every future dialog
-   * has to remember. Nothing here knows which dialog, or that there are
-   * dialogs at all.
-   */
-  useEffect(() => subscribeOverlay(cover), [cover])
+  useEffect(() => covers.follow(), [covers])
 
   // Decided once in main, at start, so asked once.
   useEffect(() => {
@@ -382,7 +222,7 @@ export function useBrowsers(): BrowserPanesState {
       })
       setStrip((current) => removePage(current, id))
       setIcons((current) => withIcon(current, id, null))
-      rects.current.delete(id)
+      covers.forget(id)
     })
     const offFavicon = desktop.on('browser:favicon', ({ id, icon }) => {
       setIcons((current) => withIcon(current, id, icon))
@@ -404,7 +244,7 @@ export function useBrowsers(): BrowserPanesState {
       offLogged()
       offFavicon()
     }
-  }, [])
+  }, [covers])
 
   /** A page asked for from the window, put at the end of the strip - or at `at` - and in front. */
   const openPage = useCallback(
@@ -508,8 +348,8 @@ export function useBrowsers(): BrowserPanesState {
     })
     setIcons((current) => withIcon(current, id, null))
     setStrip((current) => removePage(current, id))
-    rects.current.delete(id)
-  }, [])
+    covers.forget(id)
+  }, [covers])
 
   const closeAll = useCallback(() => {
     // In strip order, so Ctrl+Shift+T brings the last of them back first.
@@ -610,28 +450,6 @@ export function useBrowsers(): BrowserPanesState {
     []
   )
 
-  const sendBounds = useCallback(
-    (
-      id: number,
-      rect: { x: number; y: number; width: number; height: number },
-      showing: boolean
-    ) => {
-      rects.current.set(id, { ...rect, showing })
-      push(id)
-    },
-    [push]
-  )
-
-  const setShowing = useCallback(
-    (id: number, showing: boolean) => {
-      const rect = rects.current.get(id)
-      if (rect === undefined || rect.showing === showing) return
-      rects.current.set(id, { ...rect, showing })
-      push(id)
-    },
-    [push]
-  )
-
   /**
    * The count of menu layer opens, and what the open one does with what the
    * layer reports: a menu's pick by id, the suggestions' pick and hover by
@@ -700,16 +518,6 @@ export function useBrowsers(): BrowserPanesState {
     }
   }, [])
 
-  const setSuppressed = useCallback(
-    (reason: SuppressReason, next: boolean) => {
-      if (suppressed.current.has(reason) === next) return
-      if (next) suppressed.current.add(reason)
-      else suppressed.current.delete(reason)
-      cover()
-    },
-    [cover]
-  )
-
   return {
     views,
     pages: shown.order,
@@ -736,9 +544,9 @@ export function useBrowsers(): BrowserPanesState {
     shareTargets,
     share,
     evaluate,
-    sendBounds,
-    setShowing,
-    setSuppressed,
+    sendBounds: covers.place,
+    setShowing: covers.show,
+    setSuppressed: covers.suppress,
     suggest,
     forget,
     clearHistory,

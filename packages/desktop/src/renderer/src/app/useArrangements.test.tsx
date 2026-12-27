@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -20,7 +21,7 @@ import { PluginFrame } from './PluginFrame'
 import { pluginTabKey, resetPluginFrames } from './pluginFrames'
 import { SAVE_PANES_MS, useArrangements, useSavedPanes, type ArrangementsState } from './useArrangements'
 import { useBrowserShowing } from './useBrowserShowing'
-import { useHeldPluginFrames } from './useHeldPluginFrames'
+import { useHeldFrames } from './useHeldFrames'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
@@ -124,8 +125,9 @@ describe('an arrangement held and not on show', () => {
       now.state = state
       const front = state.onShow.groups.map(activeRef)
       useCarriedSessions(state.held, [], carried)
-      useHeldPluginFrames(state.held)
-      useBrowserShowing({ views, active: 1, setShowing: showing }, front.some((ref) => ref?.kind === 'browser'))
+      useHeldFrames(state.held)
+      const browserShown = front.some((ref) => ref?.kind === 'browser')
+      useBrowserShowing({ views, setShowing: showing }, useMemo(() => new Set(browserShown ? [1] : []), [browserShown]))
       return (
         <>
           {front.map((ref) =>
@@ -151,7 +153,7 @@ describe('an arrangement held and not on show', () => {
     }
     render(<Window />)
     const frame = (name: string): HTMLIFrameElement | null => document.querySelector(`iframe[src$="/${name}.html"]`)
-    return { carried, showing, now, frame, parked: () => document.querySelector('[data-plugin-parking]') }
+    return { carried, showing, now, frame, parked: () => document.querySelector('[data-frame-parking]') }
   }
 
   it('keeps its terminals’ streams, its plugin’s frame and its web page, and ends them once nothing holds them', () => {

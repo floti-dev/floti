@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Overlay } from '@floti/ui'
+import { floatAt, Overlay } from '@floti/ui'
 import type { BrowserBounds, BrowserState } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
 import { useBrowsers } from './useBrowsers'
@@ -206,6 +206,65 @@ describe('useBrowsers - whether the native view paints', () => {
     expect(bounds()).toEqual([])
     act(() => result.current.setSuppressed('tab-drag', false))
     expect(bounds().map((sent) => sent['visible'])).toEqual([true])
+  })
+})
+
+describe('useBrowsers - something floating over the panes', () => {
+  /** Pages side by side: 3 from x 16 to 916, 4 from 940 to 1840. */
+  const sideBySide = () => {
+    const { result } = renderHook(() => useBrowsers())
+    act(() => {
+      result.current.sendBounds(3, RECT, true)
+      result.current.sendBounds(4, { ...RECT, x: 940 }, true)
+    })
+    bridge.clearRecords()
+    return result
+  }
+  const PANEL = { x: 100, y: 200, width: 300, height: 200 }
+
+  it('stands down only the page it lies over, follows it as it moves, and lets the page back when it goes', async () => {
+    const result = sideBySide()
+    let panel!: ReturnType<typeof floatAt>
+    act(() => {
+      panel = floatAt(PANEL)
+    })
+    await waitFor(() => expect(bounds()).toEqual([{ id: 3, ...RECT, visible: false }]))
+    expect([...result.current.stills]).toEqual([[3, still(3)]])
+
+    bridge.clearRecords()
+    act(() => panel.move({ ...PANEL, x: 1000 }))
+    expect(bounds()).toEqual([{ id: 3, ...RECT, visible: true }])
+    await waitFor(() => expect(bounds().at(-1)).toEqual({ id: 4, ...RECT, x: 940, visible: false }))
+
+    bridge.clearRecords()
+    act(() => panel.remove())
+    expect(bounds()).toEqual([{ id: 4, ...RECT, x: 940, visible: true }])
+    await waitFor(() => expect(result.current.stills.size).toBe(0))
+  })
+
+  it('leaves a page alone that it only touches the edge of', () => {
+    sideBySide()
+    act(() => floatAt({ x: 916, y: 200, width: 24, height: 200 }).remove())
+    expect(bridge.invoked('browser:snapshot')).toEqual([])
+    expect(bounds()).toEqual([])
+  })
+
+  it('never shows a page that comes on show, or is moved, under it', async () => {
+    const result = sideBySide()
+    const panel = floatAt({ ...PANEL, y: 800 })
+    try {
+      act(() => result.current.setShowing(3, false))
+      bridge.clearRecords()
+      act(() => result.current.sendBounds(3, { ...RECT, height: 900 }, true))
+      expect(bounds().map((sent) => sent['visible'])).toEqual([false])
+      await waitFor(() => expect(result.current.stills.get(3)).toBe(still(3)))
+
+      // The other page moves under it while it is on show.
+      act(() => result.current.sendBounds(4, { ...RECT, height: 900 }, true))
+      await waitFor(() => expect(bounds().at(-1)).toEqual({ id: 4, ...RECT, height: 900, visible: false }))
+    } finally {
+      act(() => panel.remove())
+    }
   })
 })
 

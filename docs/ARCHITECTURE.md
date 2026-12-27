@@ -585,6 +585,10 @@ view and have nothing to do with it.
   headers that host sends (`main/artifacts`, `main/host/artifact-pages.ts`), so
   a remote host's artifact opens as this PC's does. The window reads lists,
   versions and pictures over its connection.
+- An artifact's frame lives outside React (`ui/src/lib/artifactFrames.ts`),
+  moved and parked as a plugin's is (`frameParking.ts`), so a page keeps its
+  state behind another tab and in another pane. It ends when another version
+  takes its place, or once no arrangement holds the artifact (`useHeldFrames`).
 - `ArtifactGrid` and `ArtifactView` (`packages/ui`) know nothing of tabs;
   `ArtifactsPane` and `ArtifactPane` feed them. A tab follows the newest
   version until another is picked in it, or an agent publishes the next.
@@ -912,10 +916,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - A view can lose its web contents (a page that called `window.close()`). Reach
   them only through `contentsOf` in `browser.ts`. `registerIpc` wraps every
   send handler, because a throw there is an uncaught main-process exception.
+- Any number of pages can be on screen, each a `BrowserPage` with its own bar.
+  `useBrowserShowing` is told which are on show; today that is the page in
+  front of the Browser tab.
 - A native view paints over all DOM, so it hides while anything is drawn over
-  it, through `overlayOpen()` (`ui/src/lib/overlay.ts`), subscribed once in
-  `useBrowsers`, and leaves a still of the page in its place
-  (`browser:snapshot`). The attention toasts (needs you, While you were away)
+  it and leaves a still of the page in its place (`browser:snapshot`).
+  `pageCovers.ts` decides it for each page: a dialog or a menu
+  (`ui/src/lib/overlay.ts`), a tab drag or a divider drag covers every page;
+  something floating over the panes says its rectangle
+  (`ui/src/lib/floating.ts`) and covers the pages it lies over, while the
+  others run on. The attention toasts (needs you, While you were away)
   are drawn clear of the view while the sidebar shows, and hide it as a dialog
   does while the sidebar is hidden. The view never enters the top 36px, where
   Windows draws the window controls, except in fullscreen, when the page has
@@ -978,12 +988,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `shared/browserKeys.ts`; which pages have it open is held in `App.tsx`, so
   the menu and the key are one path. The artifact viewer's console is its own
   and unchanged.
-- The mouse's back and forward buttons act on the page in front of the Browser
-  tab, never on a page an agent drives in the background. On Windows and Linux
+- The mouse's back and forward buttons act on the page the pointer is over,
+  never on a page an agent drives in the background. On Windows and Linux
   the window gets an `app-command` and main sends it with where the pointer was
-  (`browser:pointerCommand`); the window acts when the pointer is over the
-  Browser tab (its view, strip or bar) and the tab is in front of any visible
-  pane, focused or not (`useBrowserPointerCommands`). On macOS, which has no
+  (`browser:pointerCommand`); the window finds the page on show whose view or
+  bar (in the Browser tab, its strip too) the pointer is over, in the focused
+  pane or not (`useBrowserPointerCommands`). On macOS, which has no
   `app-command`, a DOM `mouseup` with button 3 or 4 on the tab's strip and bar
   does the same, and over a page nothing reads the buttons. A press is handled
   by one of the two paths, never both.

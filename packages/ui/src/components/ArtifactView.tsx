@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { ArtifactVersion } from '@floti/core/types'
+import { artifactFrame, attachArtifactFrame, detachArtifactFrame, disposeArtifactFrames, useArtifactFrameState } from '../lib/artifactFrames'
 import { cn } from '../lib/cn'
 import { COPIED_SHOWN_MS } from '../lib/copyFeedback'
 import { PAGE_BAR } from '../lib/page'
@@ -24,11 +25,13 @@ export interface ArtifactViewProps {
   /** Every version, the newest first; null until they are read. */
   versions: readonly ArtifactVersion[] | null
   page: ArtifactPage
+  /** The key its frame is kept under, so its page stays when it moves (`artifactFrames.ts`). */
+  frame: string
   /** It shares the width with something else, so its bar says less and its versions are a menu. */
   compact: boolean
   onVersion: (version: number) => void
   onRetry: () => void
-  /** The page has loaded in its frame. */
+  /** The page has loaded in its frame, or was there already when this was drawn. */
   onLoaded: (frame: HTMLIFrameElement) => void
   /** Where Ask for changes leads, as a short label. */
   asksWhom: string
@@ -40,8 +43,30 @@ export interface ArtifactViewProps {
   share?: ReactNode | undefined
 }
 
-/** How soon a frame is empty after its window refused it an address. */
-const LEFT_MS = 1000
+/** Where an artifact's page shows. A layout effect: its cleanup is the last moment the frame can be parked. */
+function ArtifactSlot({ frame, url, title, onLoaded }: { frame: string; url: string; title: string } & Pick<ArtifactViewProps, 'onLoaded'>): JSX.Element {
+  const slot = useRef<HTMLDivElement>(null)
+  const attach = useEffectEvent((element: HTMLElement) => attachArtifactFrame(frame, url, title, element))
+  useLayoutEffect(() => {
+    const element = slot.current
+    if (element === null) return
+    attach(element)
+    return () => detachArtifactFrame(frame, element)
+  }, [frame, url])
+  useEffect(() => {
+    artifactFrame(frame)?.setAttribute('title', title)
+  }, [frame, title])
+  const state = useArtifactFrameState(frame)
+  const loads = state?.url === url ? state.loads : 0
+  const loaded = useEffectEvent(() => {
+    const element = artifactFrame(frame)
+    if (element !== null) onLoaded(element)
+  })
+  useEffect(() => {
+    if (loads > 0) loaded()
+  }, [url, loads])
+  return <div ref={slot} className="absolute inset-0" />
+}
 
 /**
  * One artifact: its page, the versions it has had and what to do with it
@@ -51,7 +76,7 @@ const LEFT_MS = 1000
  * origin of its own and gets nothing else.
  */
 export function ArtifactView(props: ArtifactViewProps): JSX.Element {
-  const { title, version, versions, page, compact, onVersion, onRetry, onLoaded, asksWhom, onAsk, onDelete, share } = props
+  const { title, version, versions, page, frame, compact, onVersion, onRetry, onLoaded, asksWhom, onAsk, onDelete, share } = props
   const [listing, setListing] = useState(false)
   const [menuAt, setMenuAt] = useState<{ of: 'versions' | 'more'; at: DOMRect } | null>(null)
   const [asking, setAsking] = useState<DOMRect | null>(null)
@@ -62,21 +87,8 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
     const timer = setTimeout(() => setSent(false), COPIED_SHOWN_MS)
     return () => clearTimeout(timer)
   }, [sent])
-  /**
-   * An address outside, from a link or a script, is refused by the window's
-   * own policy, which leaves the frame empty. The refusal is told on the
-   * window's document, and the empty frame then loads.
-   */
-  const refusedAt = useRef(-LEFT_MS)
-  const [left, setLeft] = useState<string | null>(null)
-  useEffect(() => {
-    const refused = (event: SecurityPolicyViolationEvent): void => {
-      if (event.effectiveDirective === 'frame-src') refusedAt.current = event.timeStamp
-    }
-    document.addEventListener('securitypolicyviolation', refused)
-    return () => document.removeEventListener('securitypolicyviolation', refused)
-  }, [])
-  const gone = page.phase === 'ready' && left === page.url
+  const kept = useArtifactFrameState(frame)
+  const gone = page.phase === 'ready' && kept?.url === page.url && kept.left
   const versionRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const askRef = useRef<HTMLButtonElement>(null)
@@ -154,26 +166,13 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
 
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
-          {page.phase === 'ready' && !gone && (
-            <iframe
-              key={page.url}
-              src={page.url}
-              title={title}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 size-full border-0"
-              onLoad={(event) => {
-                if (event.timeStamp - refusedAt.current < LEFT_MS) setLeft(page.url)
-                else onLoaded(event.currentTarget)
-              }}
-            />
-          )}
+          {page.phase === 'ready' && !gone && <ArtifactSlot frame={frame} url={page.url} title={title} onLoaded={onLoaded} />}
           {gone && (
             <EmptyState
               name="artifact-left"
               icon={<ArtifactIcon width={18} height={18} />}
               title="The page tried to open another address"
-              action={{ label: 'Show page', secondary: true, onClick: () => setLeft(null) }}
+              action={{ label: 'Show page', secondary: true, onClick: () => disposeArtifactFrames((key) => key === frame) }}
             />
           )}
           {page.phase === 'loading' && (

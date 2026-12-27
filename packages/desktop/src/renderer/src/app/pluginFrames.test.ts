@@ -48,7 +48,7 @@ function slot(): HTMLDivElement {
 }
 
 const frameIn = (parent: Element): HTMLIFrameElement | null => parent.querySelector(':scope > iframe')
-const parking = (): HTMLElement | null => document.querySelector('[data-plugin-parking]')
+const parking = (): HTMLElement | null => document.querySelector('[data-frame-parking]')
 
 /** Chromium's state-preserving move, which jsdom does not have: here an ordinary insert, counted. */
 function stubMoveBefore(): ReturnType<typeof vi.fn> {

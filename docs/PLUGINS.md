@@ -51,7 +51,8 @@ folder: run through npx, that folder is a cache.
   (`shared/plugins/client-calls.ts`), the theme. A remote host's pages call
   that host only, over its own connection (`bridgeFor(host)`).
 - Frames live outside React (`app/pluginFrames.ts`) and move between slots
-  with `moveBefore`; `appendChild` would reload them. One relay
+  with `moveBefore` (`ui/src/lib/frameParking.ts`); `appendChild` would reload
+  them. One relay
   (`renderer/src/plugins/relay.ts`) per page owns every frame's port.
 - A panel or a tab whose manifest says `mobile` is one a phone lists; the host
   passes it on in `plugins:list`. A client that keeps pages keeps them for the

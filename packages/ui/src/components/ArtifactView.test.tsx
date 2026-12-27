@@ -1,11 +1,24 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ArtifactVersion } from '@floti/core/types'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { disposeArtifactFrames } from '../lib/artifactFrames'
 import { ArtifactView, type ArtifactViewProps } from './ArtifactView'
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
+  // Chromium's state-preserving move, which jsdom does not have.
+  Object.defineProperty(Element.prototype, 'moveBefore', {
+    value(this: Element, node: Node, child: Node | null) {
+      this.insertBefore(node, child)
+    },
+    configurable: true
+  })
+})
+afterEach(() => {
+  cleanup()
+  disposeArtifactFrames(() => true)
+  delete (Element.prototype as { moveBefore?: unknown }).moveBefore
 })
 
 const version = (number: number): ArtifactVersion => ({
@@ -23,6 +36,7 @@ const setup = (patch: Partial<ArtifactViewProps> = {}) => {
     version: 3,
     versions: [version(3), version(2), version(1)],
     page: { phase: 'ready', url: 'floti-page://ab12/3/index.html' },
+    frame: 'artifact:ab12',
     compact: false,
     onVersion: vi.fn(),
     onRetry: vi.fn(),
@@ -32,8 +46,8 @@ const setup = (patch: Partial<ArtifactViewProps> = {}) => {
     onDelete: vi.fn(() => Promise.resolve<string | null>(null)),
     ...patch
   } satisfies ArtifactViewProps
-  render(<ArtifactView {...props} />)
-  return { props, user: userEvent.setup() }
+  const view = render(<ArtifactView {...props} />)
+  return { props, view, user: userEvent.setup() }
 }
 
 it('shows the page in a frame that may run scripts and nothing more', () => {
@@ -43,6 +57,23 @@ it('shows the page in a frame that may run scripts and nothing more', () => {
   expect(frame.getAttribute('src')).toBe('floti-page://ab12/3/index.html')
   fireEvent.load(frame)
   expect(props.onLoaded).toHaveBeenCalledWith(frame)
+})
+
+it('moves its frame with the state-preserving move, and makes another only for another page', () => {
+  const move = vi.spyOn(Element.prototype as unknown as { moveBefore: () => void }, 'moveBefore')
+  const { props, view } = setup()
+  const frame = screen.getByTitle('Build times')
+  fireEvent.load(frame)
+  view.unmount()
+  render(<ArtifactView {...props} title="Build times by day" />)
+  expect(screen.getByTitle('Build times by day')).toBe(frame)
+  expect(move).toHaveBeenCalledTimes(2)
+  // Told of the page it has, which will not load again.
+  expect(props.onLoaded).toHaveBeenCalledTimes(2)
+  cleanup()
+  render(<ArtifactView {...props} page={{ phase: 'ready', url: 'floti-page://ab12/2/index.html' }} />)
+  expect(document.querySelectorAll('iframe')).toHaveLength(1)
+  expect(screen.getByTitle('Build times').getAttribute('src')).toBe('floti-page://ab12/2/index.html')
 })
 
 it('lists the versions beside the page, and in a menu where there is little room', async () => {
