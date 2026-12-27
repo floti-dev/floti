@@ -256,7 +256,7 @@ export function ProjectPane({
         {launchError !== null && (
           <p
             role="alert"
-            className="mt-3 rounded-field bg-danger/10 px-3 py-2 text-secondary text-danger"
+            className="mt-3 rounded-field bg-notice-danger px-3 py-2 text-secondary text-danger"
           >
             {launchError}
           </p>
@@ -484,7 +484,7 @@ function AlreadyRunning({ sessions }: { sessions: readonly LiveSession[] }): JSX
     <p
       role="note"
       data-already-running={sessions.length}
-      className="mt-3 flex items-start gap-2 rounded-field bg-warn/10 px-3 py-2 text-secondary text-warn"
+      className="mt-3 flex items-start gap-2 rounded-field bg-notice-warn px-3 py-2 text-secondary text-warn"
     >
       <WarnIcon width={14} height={14} className="mt-[2px] shrink-0" />
       <span className="min-w-0">

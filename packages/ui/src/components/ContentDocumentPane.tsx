@@ -190,7 +190,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
         <div
           role="alert"
           data-content-external
-          className="shrink-0 bg-warn/10 px-5 py-2.5"
+          className="shrink-0 bg-notice-warn px-5 py-2.5"
         >
           <p className="flex items-center gap-2 text-label text-warn">
             <WarnIcon width={14} height={14} className="shrink-0" />
@@ -215,7 +215,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
         <p
           role="alert"
           data-content-error
-          className="shrink-0 bg-danger/10 px-5 py-2 text-secondary text-danger"
+          className="shrink-0 bg-notice-danger px-5 py-2 text-secondary text-danger"
         >
           {error}
         </p>
@@ -225,7 +225,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
         <p
           role="alert"
           data-content-render-error
-          className="shrink-0 bg-danger/10 px-5 py-2 text-secondary text-danger"
+          className="shrink-0 bg-notice-danger px-5 py-2 text-secondary text-danger"
         >
           This file could not be shown: {loaded.error}
         </p>

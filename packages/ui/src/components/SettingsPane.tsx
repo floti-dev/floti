@@ -879,7 +879,7 @@ function AgentBlock({
       {untested && (
         <p
           data-settings-version-warning
-          className="mt-3 rounded-field bg-warn/11 px-3 py-2 text-secondary text-warn"
+          className="mt-3 rounded-field bg-notice-warn px-3 py-2 text-secondary text-warn"
         >
           Floti is tested with {agent.name} {agent.testedRange.min} up to {agent.testedRange.max}. Some options may not
           work with this version.
@@ -1322,7 +1322,7 @@ function AppearanceGroup({
       {problems.length > 0 && (
         <ul
           data-settings-theme-problems={problems.length}
-          className="mt-3 space-y-1 rounded-field bg-warn/11 px-3 py-2 text-secondary"
+          className="mt-3 space-y-1 rounded-field bg-notice-warn px-3 py-2 text-secondary"
         >
           {problems.map((problem, index) => (
             <li key={`${problem.file}:${String(index)}`} className="flex gap-2">
@@ -2514,7 +2514,7 @@ function TerminalGroup({
           fontSize: `${String(terminal.terminalFontSize)}px`,
           lineHeight: 'normal'
         }}
-        className="mt-3 overflow-x-auto rounded-field bg-terminal px-3 py-2.5 text-terminal-fg select-text ring-1 ring-border ring-inset"
+        className="mt-3 overflow-x-auto rounded-field bg-terminal px-3 py-2.5 text-terminal-fg select-text"
       >
         {/* On a layer with no ground of its own Chromium smooths text in gray. */}
         <div className={cn(terminal.terminalTextSmoothing === 'gray' && 'will-change-transform')}>

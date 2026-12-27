@@ -171,6 +171,9 @@
   /* A line of a diff. */
   --color-diff-added: color-mix(in srgb, var(--floti-success) 11%, transparent);
   --color-diff-removed: color-mix(in srgb, var(--floti-danger) 11%, transparent);
+  /* The ground of a sentence that warns or says what failed. */
+  --color-notice-warn: color-mix(in srgb, var(--floti-warn) 11%, transparent);
+  --color-notice-danger: color-mix(in srgb, var(--floti-danger) 11%, transparent);
   --color-hover: var(--color-fill-faint);
   --color-active: var(--color-fill);
 
@@ -393,7 +396,8 @@
     box-shadow: inset 0 0 0 1.5px var(--floti-danger);
   }
 
-  &:disabled {
+  &:disabled,
+  &:disabled::placeholder {
     color: color-mix(in srgb, var(--floti-fg) 38%, transparent);
   }
 }

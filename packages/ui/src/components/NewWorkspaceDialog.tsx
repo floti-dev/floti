@@ -161,7 +161,7 @@ export function NewWorkspaceDialog({
           <ul
             role="alert"
             data-workspace-problems
-            className="mt-4 rounded-field bg-danger/11 px-3 py-2 text-secondary text-danger"
+            className="mt-4 rounded-field bg-notice-danger px-3 py-2 text-secondary text-danger"
           >
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>

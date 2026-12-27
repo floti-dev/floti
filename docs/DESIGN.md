@@ -113,6 +113,7 @@ every theme. The shares are written in `theme.css` and nowhere else.
 | `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the card, the sheet or the popup |
 | `bg-surface-sunken` | a field on that ground | 5.5% `fg` on a card, `surface-sunken` on a sheet and a popup |
 | `bg-diff-added`, `bg-diff-removed` | 11% `success`, 11% `danger` | the lines of a diff |
+| `bg-notice-warn`, `bg-notice-danger` | 11% `warn`, 11% `danger` | the ground of a sentence that warns or says what failed |
 
 `bg-hover` and `bg-active` are `fill-faint` and `fill`. The theme's own `hover`,
 `active` and `border-strong` are what a plugin's page is given.
@@ -546,23 +547,16 @@ screen. What agents read is written for them and is not held to this.
   highlighted or under the pointer. The launcher is where a project is found, so
   what can be done with one is there.
 - **Program marks**: a session names the program it runs on by that program's brand
-  mark (`BackendIcon`), never by a word: in its panel's header, on its capsule, on
-  its row in the sidebar, its Details and History, and on every launcher's
-  choice of program. The marks are one colour, filled with `currentColor` like
+  mark (`BackendIcon`), and its panel's header says the name beside it: in that
+  header, on its capsule, on its row in the sidebar, its Details and History, and
+  on every launcher's choice of program. The marks are one colour, filled with `currentColor` like
   every icon, so a theme's text token colours them and their shapes alone tell
   them apart; no brand colour is drawn. A program with no mark gets the generic
   agent icon.
-- **Source pills**: a list that draws rows from more than one place carries the
-  place on the row, as a hairline `border-strong` pill at the head of the second
-  line. This is the one outlined pill allowed at row density, and it earns the
-  exception by not being one of the row's facts: everything else on that line is
-  *about* the thing on the row, and this says which list it came out of. It
-  appears only where the rows have been flattened out of their groups; under a
-  heading that already names the source it would be the heading said twice.
 - **Diff rows**: two line-number gutters, a sign column, then the line. The left
   gutter is where a line was and the right is where it is, so an added line has
   no left number and a removed one has no right. The row carries the tone as an
-  8% tint (`bg-success/[.08]`, `bg-danger/[.08]`) and the sign carries it as
+  tint (`bg-diff-added`, `bg-diff-removed`) and the sign carries it as
   text; context rows have no tint at all and sit at `fg-muted`, so the eye counts
   the tinted ones. Gutters and signs are `select-none` - a copied diff has to
   come out as code. Hunk headers sit on `bg-surface-sunken` with the text
@@ -714,7 +708,7 @@ screen. What agents read is written for them and is not held to this.
 
   **Machine data is mono and the sentences are not.** A process name, a pid, a
   port, a path and an argv are mono (§2). What a session is *called* is a name
-  and is Inter, and so are the sentences about what Floti could not see.
+  and is in the interface's own font, and so are the sentences about what Floti could not see.
 
   **A session's title is its name until a person names it.** Its panel, its
   capsule and its row in the sidebar call it by the name given by hand, else its
@@ -822,7 +816,7 @@ screen. What agents read is written for them and is not held to this.
 - **Section labels**: `text-heading` over a section of a page, `text-label` in
   `fg-muted` over a group in a list or a menu.
 - **Launch disclosure**: a control that starts a process gets a sentence
-  beside it naming what will run, in 11px `fg-subtle` with the machine parts
+  beside it naming what will run, in `text-meta` `fg-subtle` with the machine parts
   in mono - the program, the working directory, and the argv Floti supplies
   that the user did not type. `ProjectPane`'s "Runs Claude Code in this folder."
   is the short case. It says what runs and where, and nothing that follows
@@ -1276,7 +1270,7 @@ screen. What agents read is written for them and is not held to this.
   **Ending a parent asks in the window's one question for ending a
   session**, and lists the children that end with it: a 26px row each on
   `surface-raised`, `rounded-raised`, 12.5px `fg`, with the child's dot or
-  terminal glyph, its name, and at the end in 11px mono `fg-subtle` its agent
+  terminal glyph, its name, and at the end in 12px mono `fg-subtle` its agent
   and branch ("reviewer · main"; "command · pnpm test" for a command, with the
   command line cut by an ellipsis where it is longer than the room and the
   whole line in the row's title). The sentence above the list reads
@@ -1435,7 +1429,7 @@ screen. What agents read is written for them and is not held to this.
 
   **A computer has a line only while there is something to say of it**: it is not
   live, or its floti is not this desktop's. The line is a 9px ring, its name in
-  mono and one 11px word, and under it, while it is not live, one plain line that
+  mono and one `text-meta` word, and under it, while it is not live, one plain line that
   says the same, all of it in 12px `fg-subtle`, centred (the line its link last
   wrote in mono 10.5px). The rows of its sessions stay in the list, dimmed. With
   another computer added the list ends with Add a host; before that it is in the
