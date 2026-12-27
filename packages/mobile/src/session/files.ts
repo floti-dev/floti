@@ -22,6 +22,17 @@ export const isAmong = (changed: readonly string[] | null, path: string): boolea
   return changed === null || changed.some((each) => each.toLowerCase() === name)
 }
 
+/** Where in a file it is opened. */
+export interface Place {
+  readonly line?: number | undefined
+  readonly heading?: string | undefined
+  /** At its last line, and on with what is written after it. */
+  readonly atEnd?: boolean | undefined
+}
+
+/** Whether `place` is one in particular, rather than wherever the file was left. */
+export const namesPlace = ({ line, heading, atEnd }: Place): boolean => line !== undefined || heading !== undefined || atEnd === true
+
 /** The folder `path` stands in. */
 export const parentOf = (path: string): string => path.replace(/[\\/][^\\/]*[\\/]*$/, '') || path
 
