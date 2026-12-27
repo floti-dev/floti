@@ -217,11 +217,11 @@ is Geist.
 
 ## 3. The canvas and its cards
 
-The window paints the canvas. The title bar, the rail, a group's header and the
-status bar stand on it, with no ground and no line of their own.
+The window paints the canvas. The title bar, the rail and the status bar
+stand on it, with no ground and no line of their own.
 
 **The sidebar and each panel is a card**, one panel alone too, and so is a page
-drawn over the panels (Settings, a project, an agent, History). A card is the
+drawn over the panels (Settings, Artifacts, a project, an agent, History). A card is the
 utility `card`: `bg`, one line in `border` and round corners, with the same gap to
 its neighbours and to the window's right edge. The line is thin because the step
 from the canvas already shows the edge.
@@ -566,7 +566,15 @@ screen. What agents read is written for them and is not held to this.
   the mark of what it is, its name in `text-heading`, and under the name one
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
   or "Lost" where there is one, `Public` in `warn` on an artifact anybody can open, whose it is ("from CI cache"), then its facts.
-  At the right are the panel's own actions, then what every panel has: Keep,
+  **Nothing is said twice.** A fact that equals the name or whose it is, or that
+  stands in the line already, is left out, whatever its case (`saidOnce`). A
+  file's line is `Not saved`, its project, its folder there, its host and its
+  changes since the last commit; its view has no line of its own over it.
+
+  At the right are the panel's own actions, then the ways its thing can be shown
+  where there are several (a note's Preview, Source and Edit, a `Segmented`;
+  below 480px a menu, below 190px rows of the panel's menu), then what every
+  panel has: Keep,
   while it stands in the reused spot, Open beside, Float and Zoom while there is
   another panel, a menu with what only its kind does, and the cross.
 
@@ -977,8 +985,8 @@ screen. What agents read is written for them and is not held to this.
   line number in mono, the line with the match in `accent-text` at 500. A row
   opens the file on that line, the words selected in source and marked in a
   rendered note. The last answer stays on screen while the next is asked.
-- **Artifacts** are the pages agents made, in a panel the rail opens and each in
-  a panel of its own. Neither knows what it is drawn in: they are a pane's whole
+- **Artifacts** are the pages agents made: all of them on a page the rail opens,
+  and each in a panel of its own. Neither knows what it is drawn in: they are a pane's whole
   content and read only their own width.
 
   **The grid** is pictures, not rows: what a page looks like is how it is
@@ -987,13 +995,14 @@ screen. What agents read is written for them and is not held to this.
   the session and, where it is not this PC, the computer. One to four columns
   by the pane's width, 20px between them and 28px between rows. Until a
   version has a picture its tile holds words: what it is, its title and its
-  line. Over them are the title and count, one search and the order. The host
+  line. Over them are one search, the count and the order; the title is
+  the page's header's. The host
   has a picture from the first desktop that shows the version; nothing is
   drawn out of sight to make one.
 
   **One artifact** is its page to the pane's edges, under a bar: who made the
   version and when, then `Version N`, which lists the versions in a 242px
-  column at the right, then **Ask for changes**, the main button, and a menu
+  column at the right, then **Ask for changes**, a quiet button, and a menu
   with Delete. In a narrow pane, as beside its session, the bar starts with
   the version, a menu, and leaves out who made it. Ask for changes opens a
   field under the button with where it goes at its foot (`To CI cache`,
@@ -1031,10 +1040,19 @@ screen. What agents read is written for them and is not held to this.
 - **The frame**, left to right: the **rail**, the **sidebar** (256px), then the
   **panels**. The sidebar and each panel is a card; the rail stands on the canvas,
   as do the title strip above it all and the status bar below.
-- **Title bar**: Floti draws its own 36px strip - the accent mark alone, at
-  24px, and the drag region. Nothing else lives in it: the theme
-  toggle went to Appearance, and Settings to the rail. Each OS puts its window
-  controls into it its own way (`main/chrome.ts`):
+- **Title bar**: Floti draws its own 36px strip: the accent mark at 24px, the
+  button that puts the sidebar away and brings it back, and what is on show.
+  Anywhere without a control it drags the window.
+  - A session is its project, a chevron and its name (`TitlePath`).
+  - A group is its icon, its name, which a double click renames, how many
+    sessions it has, its menu and Add panel (`GroupBar`). Sessions side by side
+    in no named group have their path, and at the right Keep as a group.
+  - A zoomed panel adds its name, a small map of the panels with it filled,
+    how many others there are, and **Restore panels** (`ZoomTitle`). The
+    sidebar's button is away, as the sidebar is.
+  - Under a page over the panels it names nothing: the page's header does.
+
+  Each OS puts its window controls into it its own way (`main/chrome.ts`):
   - **Windows**: the native bar is hidden and the Window Controls Overlay
     paints the min/max/close buttons at the right in the canvas's colour and
     `fg-muted`, retinted on every theme change. The strip keeps 144px clear
@@ -1047,9 +1065,8 @@ screen. What agents read is written for them and is not held to this.
   - **Linux**: the native frame stays, and the strip sits under it as on
     Windows.
 - **The mark** (`FlotiMarkIcon`): the longship in one colour, filled with
-  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd), `fg-muted` in
-  the New workspace and profile dialogs' headers (16px), `fg-subtle` at 35%
-  opacity as the welcome pane's 192px watermark. Never under 16px: below it
+  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd) and
+  `fg-muted` in the New workspace and profile dialogs' headers (16px). Never under 16px: below it
   the shields and waves close up. A filled mark in accent is a glyph, not a
   flood: at 24px it lays about 210px² of ink, under the 256 a checked 16px
   checkbox fills solid, so it sits on the near side of §1's line as the
@@ -1080,19 +1097,21 @@ screen. What agents read is written for them and is not held to this.
   Ctrl+N and every other way in still work.
 
   An item is one of two kinds and says "here" differently. A **view** swaps
-  what the sidebar shows - Sessions, Profiles, Roles, Settings - and is current
+  what the sidebar shows - Sessions, Profiles, Roles - and is current
   with the chosen fill; pressed again, it puts the sidebar away. A **page** is
-  drawn over the panels and is current, with `fill-faint`, while it is in
-  front; Artifacts opens a panel.
+  drawn over the panels - Artifacts, Settings, a plugin's - and is current, with
+  `fill-faint`, while it is in front; pressed again, it closes and the panels
+  are back as they were.
 
   **Showing a session leaves the sidebar alone**, on whichever view it is. A
   put-away sidebar stays put away: only a rail icon, the sidebar's own controls
-  or a request for one of its views (a link to Files or Settings, a session's
+  or a request for one of its views (a link to Files, a session's
   `floti desktop open`) opens it, and only the user closes it.
 
-  **Settings is a view with a page.** The sidebar lists its sections as
-  sidebar rows in two groups, each under its label, and the pane shows the
-  one picked: its title in `text-page`, then its groups, each with a
+  **Settings is one page** (`SettingsFrame`), and the sidebar beside it stays as
+  it is. Its sections are a list at its left, sidebar rows in two groups, each
+  under its label, and beside them is the one picked; under 640px it shows one
+  or the other, with **Sections** leading back to the list. A section has its title in `text-page`, then its groups, each with a
   `text-heading` and set apart by an `.island-rule`. A setting is a row with its
   label and hint at the left and its control at the right, with no box and no
   line between rows. One that is on or off is a `Switch`; a list of things to
@@ -1111,7 +1130,7 @@ screen. What agents read is written for them and is not held to this.
   saying that it cannot be reached, with a link to Settings › Hosts - never
   defaults. A section that is one group is that
   group: the title is the page's and its hint is the line under it, with no
-  heading of its own. Opening Settings from anywhere opens both.
+  heading of its own.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
   shows one host at a time uses: History, Files, Roles and Settings' Floti
@@ -1129,7 +1148,7 @@ screen. What agents read is written for them and is not held to this.
   titled buttons, and inside the `aside` every "first project row" selector
   would land on it.
 - **Start-up** (`StartupSteps`): from the window's first frame until its
-  layout arrives, the panels' place holds one island, as the welcome page is,
+  layout arrives, the panels' place holds one island,
   saying what Floti is doing: the label "Starting Floti" over the steps of
   main's connect to this PC's host (`hostLink:step`). Installing the host and
   connecting are always listed; starting it, or updating it to `<version>`,
@@ -1173,7 +1192,7 @@ screen. What agents read is written for them and is not held to this.
   last panel shows the session used before.
 
   **What belongs to no session is a page over the panels**: a project, the
-  sessions pane, settings, a role, a past conversation, the restore offer,
+  sessions pane, Settings, Artifacts, a role, a past conversation, the restore offer,
   opened by the user's own click. Its
   cross, or a press on a session, goes back to the panels.
 
@@ -1183,8 +1202,10 @@ screen. What agents read is written for them and is not held to this.
   for it ("Move to the left"), sliding between edges in 100ms. An edge too
   close to share shows nothing. A web page is a native view over all of this,
   so it is off the screen for the length of the drag, with a still of itself in
-  its place. **Zoom** has one panel fill the window's part; again gives the
-  others their place back.
+  its place. **Zoom** has one panel fill the window beside the rail, the
+  sidebar's part too. Again, Restore panels in the title bar or Escape after the
+  panels' key gives the others their place back, and so does asking the rail for
+  a view.
 
   **A panel can float over the others**: **Float** in its header, or F after the
   panels' key; the same again (**Stop floating**) sets it back where it stood.
@@ -1203,11 +1224,12 @@ screen. What agents read is written for them and is not held to this.
   Settings has another (**Panel key**, General), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** menu, as "Split
-  right" or "Split below"), Z zooms it, F floats it, X closes it and Escape leaves. It works
+  right" or "Split below"), Z zooms it, F floats it, X closes it and Escape restores the panels
+  while one is zoomed, and else only leaves. It works
   whatever has the keyboard. Moving and sizing stay on for the next arrow;
   anything else ends it, and a key that means nothing types nothing. Pressed
-  twice, the key goes to the program. While it is on, the status bar names it at
-  its right, after a keyboard icon; when half a second passes with no next key,
+  twice, the key goes to the program. The status bar names the key at its right,
+  after a keyboard icon, in `fg` while it is on and `fg-muted` otherwise; when half a second passes with no next key,
   the keys are listed (`PanelKeyList`) in the window's bottom right corner, over
   a web page too, with the panel they act on. The list takes neither the
   keyboard nor a press's place.
@@ -1931,7 +1953,8 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   column of numbers, then the sign, then the line, which wraps.
 - **An artifact** is a row with its mark, title and version. It opens at that
   version, and reads Deleted once it is gone.
-- **The message box** is one field with a sheet's corners: `/`, a picture, a file
+- **The message box** is one field with a sheet's corners, which says whom it
+  writes to ("Message CI cache"): `/`, a picture, a file
   on this PC, the text, Stop in danger while the agent works, and Send. The glyphs
   stay on its last line as the text grows. Send has the main fill once there is
   something to send, and `fill` while the agent asks, as the answer is then the one
