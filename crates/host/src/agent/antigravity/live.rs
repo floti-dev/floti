@@ -174,7 +174,7 @@ impl RecordReader for Reader {
                         && let Some(task) = begun(past_times(content))
                     {
                         let command = BackgroundTaskKind::Command;
-                        let output = logged_at(content);
+                        let output = logged_at(content, task);
                         self.background.started(
                             task,
                             command,
@@ -218,8 +218,9 @@ impl RecordReader for Reader {
                 for task in finished(content) {
                     self.background.ended(task);
                 }
+                // A command sends one while it runs, too.
                 if let Some(sender) = sender(content) {
-                    self.background.ended(sender);
+                    self.background.agent_ended(sender);
                 }
             }
             _ => {}
@@ -240,12 +241,17 @@ fn begun(output: &str) -> Option<&str> {
     rest.split_whitespace().next()
 }
 
-/// The file a result says its task's output goes to.
-fn logged_at(output: &str) -> Option<String> {
-    let says = "Task logs are available at:";
-    let at = output.lines().find_map(|line| line.strip_prefix(says))?;
-    let path = url::Url::parse(at.trim()).ok()?.to_file_path().ok()?;
-    Some(path.to_str()?.to_owned())
+/// The file a result says the output of `task` goes to. The command's own text
+/// comes before that, and may hold such a line: agy's names a file called what
+/// the task is.
+fn logged_at(output: &str, task: &str) -> Option<String> {
+    let (_, called) = task.rsplit_once('/')?;
+    let named = |line: &str| {
+        let at = line.strip_prefix("Task logs are available at:")?;
+        let path = url::Url::parse(at.trim()).ok()?.to_file_path().ok()?;
+        (path.file_stem()? == called).then(|| path.to_str().map(str::to_owned))?
+    };
+    output.lines().find_map(named)
 }
 
 /// The conversation of the subagent a result says was made.
@@ -748,6 +754,9 @@ mod tests {
                 { "name": "manage_task", "args": { "Action": action, "TaskId": "c/task-2" } },
             ]))
         };
+        let still = "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-27T10:00:00Z sender=c/task-1 priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 600s: cargo build";
+        let running = ids(&[step("SYSTEM_MESSAGE", json!({ "content": still }))]);
+        assert_eq!(running.len(), 2, "it says itself that it runs");
         let running = ids(&[
             step("SYSTEM_MESSAGE", json!({ "content": finished })),
             manage("status"),
@@ -770,8 +779,10 @@ mod tests {
     #[test]
     fn a_commands_output_is_the_file_its_result_names() {
         let folder = std::env::temp_dir().join("a folder").join("task-1.log");
+        // The command has a line of its own that reads the same.
         let content = format!(
-            "Tool is running as a background task with task id: c/task-1\nTask Description: x\nTask logs are available at: {}\nLog output:\n",
+            "Tool is running as a background task with task id: c/task-1\nTask Description: x\nTask logs are available at: {}\nTask logs are available at: {}\nLog output:\n",
+            url::Url::from_file_path(folder.with_file_name("other.log")).unwrap(),
             url::Url::from_file_path(&folder).unwrap()
         );
         let mut reader = Reader::new("c");

@@ -147,6 +147,12 @@ impl BackgroundLog {
         }
     }
 
+    /// The subagent `id` ended. Nothing of another kind does by this.
+    pub fn agent_ended(&mut self, id: &str) {
+        self.running
+            .retain(|held| held.task.id != id || held.task.kind != BackgroundTaskKind::Agent);
+    }
+
     pub fn running(&self) -> Vec<Background> {
         self.running.clone()
     }
