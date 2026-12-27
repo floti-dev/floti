@@ -52,7 +52,7 @@
 //! - [`shares`]: the web pages sessions serve, shared on the user's tailnet
 //!   or by a public link (`shares:state`, `shares:ask`).
 //! - [`artifacts`]: the pages agents made, kept with their versions
-//!   (`artifacts:*`).
+//!   (`artifacts:*`), shared by [`shares`] too.
 //! - [`panels`]: what is open beside each session and in each group, and the
 //!   groups (`panels:*`, `groups:*`).
 
@@ -120,7 +120,7 @@ pub use artifacts::{
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
-pub(crate) use shares::{LinkWish, ShareLink, Shares};
+pub(crate) use shares::{LinkWish, ShareLink, ShareOf, Shares};
 pub use shares::{TailscaleAt, TailscaleProgram};
 pub(crate) use update::Updates;
 pub(crate) use workspace::WorkspaceContext;
@@ -411,11 +411,11 @@ impl Features {
         let phones = added.phones().clone();
         features.push(Box::new(added));
         features.push(Box::new(push));
-        let shares = Shares::serve(&context, handle.clone(), tailscale, &data)?;
-        features.push(Box::new(shares.clone()));
         let kept = artifacts::Artifacts::new(&context, &data)?;
         let artifacts = Arc::clone(kept.book());
         features.push(Box::new(kept));
+        let shares = Shares::serve(&context, handle.clone(), tailscale, &data, &artifacts)?;
+        features.push(Box::new(shares.clone()));
         features.push(Box::new(panels::Panels::new(&context)?));
         Ok(Self {
             features,

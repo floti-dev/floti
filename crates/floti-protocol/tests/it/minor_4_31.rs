@@ -1,10 +1,13 @@
 //! A client on 4.30 and a host on 4.31 talk as before: protocol 4.31 adds the
-//! panels and groups a host keeps, and names a session for as long as its work
-//! goes on.
+//! panels and groups a host keeps, names a session for as long as its work
+//! goes on, and shares an artifact by a link.
 
 use floti_protocol::channels::panels::{
     GroupAddRequest, KeptPanel, KeptPanels, OwnerPanels, PanelAddRequest, PanelOwner, PanelSession,
     PanelShows,
+};
+use floti_protocol::channels::shares::{
+    ArtifactShare, ArtifactShareLink, ShareAsker, SharePhase, SharesState,
 };
 use floti_protocol::record::{Change, Part, differences, records, records_dir};
 use floti_protocol::version::negotiate;
@@ -32,7 +35,7 @@ fn protocol_4_31_adds_panels_and_groups_and_a_sessions_lasting_id() {
         .filter(|difference| difference.change != Change::Added)
         .map(|difference| difference.name.as_str())
         .collect();
-    assert_eq!(changed, ["KeptArtifact", "SessionRecord"]);
+    assert_eq!(changed, ["KeptArtifact", "SessionRecord", "SharesState"]);
     let mut channels: Vec<&str> = differences
         .iter()
         .filter(|difference| difference.part == Part::Channel)
@@ -42,6 +45,7 @@ fn protocol_4_31_adds_panels_and_groups_and_a_sessions_lasting_id() {
     assert_eq!(
         channels,
         [
+            "artifacts:share",
             "groups:add",
             "groups:list",
             "groups:order",
@@ -53,6 +57,45 @@ fn protocol_4_31_adds_panels_and_groups_and_a_sessions_lasting_id() {
             "panels:order",
             "panels:remove",
         ]
+    );
+}
+
+#[test]
+fn the_artifacts_shared_are_told_apart_from_the_servers_and_left_out_when_there_are_none() {
+    let mut state = SharesState {
+        on: true,
+        ..SharesState::default()
+    };
+    let plain = json!({ "on": true, "problem": null, "shares": [] });
+    assert_eq!(serde_json::to_value(&state).unwrap(), plain);
+    // What a 4.30 host sends.
+    assert_eq!(serde_json::from_value::<SharesState>(plain).unwrap(), state);
+    state.artifacts.push(ArtifactShare {
+        artifact: "3f9a0c21be".into(),
+        tailnet: None,
+        public: Some(ArtifactShareLink {
+            phase: SharePhase::Shared,
+            address: Some("https://computer.example.ts.net/k7mx/".into()),
+            asked_by: ShareAsker::Agent,
+            problem: None,
+            allow_at: None,
+            settling: true,
+        }),
+    });
+    assert_eq!(
+        serde_json::to_value(&state).unwrap()["artifacts"],
+        json!([{
+            "artifact": "3f9a0c21be",
+            "tailnet": null,
+            "public": {
+                "phase": "shared",
+                "address": "https://computer.example.ts.net/k7mx/",
+                "askedBy": "agent",
+                "problem": null,
+                "allowAt": null,
+                "settling": true,
+            },
+        }])
     );
 }
 

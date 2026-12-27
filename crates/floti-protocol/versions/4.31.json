@@ -247,6 +247,16 @@
         "$ref": "#/$defs/ArtifactPictureAnswer"
       }
     },
+    "artifacts:share": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/ArtifactShareRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
     "artifacts:versions": {
       "capability": null,
       "kind": "request",
@@ -3680,6 +3690,95 @@
       "required": [
         "artifact",
         "version"
+      ],
+      "type": "object"
+    },
+    "ArtifactShare": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "public": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactShareLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tailnet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactShareLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "artifact"
+      ],
+      "type": "object"
+    },
+    "ArtifactShareLink": {
+      "properties": {
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allowAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "askedBy": {
+          "$ref": "#/$defs/ShareAsker"
+        },
+        "phase": {
+          "$ref": "#/$defs/SharePhase"
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settling": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "phase",
+        "askedBy",
+        "settling"
+      ],
+      "type": "object"
+    },
+    "ArtifactShareRequest": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "public": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "share": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "artifact",
+        "share"
       ],
       "type": "object"
     },
@@ -14256,6 +14355,12 @@
     },
     "SharesState": {
       "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/ArtifactShare"
+          },
+          "type": "array"
+        },
         "on": {
           "type": "boolean"
         },

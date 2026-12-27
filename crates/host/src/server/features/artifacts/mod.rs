@@ -9,12 +9,16 @@
 //! - [`source`]: what a publish may take from the disk, and the copy of it.
 //! - [`page`]: a page read as text by section, and what it names.
 //! - [`book`]: the artifacts and their versions.
+//! - [`links`]: the links artifacts are shared by.
+//! - [`serve`]: the pages those links open.
 //!
 //! Every version is shown as HTML, whatever it was written as, with the same
 //! [`HEADERS`] wherever it is shown, so no viewer decides what a page may do.
 
 mod book;
+mod links;
 mod page;
+mod serve;
 mod source;
 
 #[cfg(test)]
@@ -32,6 +36,8 @@ use floti_protocol::channels::artifacts::{
 pub use book::{
     ArtifactBook, EditCopy, Found, Maker, Publish, Published, Read, ReadAsk, Reading, SectionLine,
 };
+pub(crate) use links::ArtifactLink;
+pub(crate) use serve::{Door, open_door};
 pub use source::{Problems, Reach};
 
 use super::blocking::{BlockingRoutes, Ordered};

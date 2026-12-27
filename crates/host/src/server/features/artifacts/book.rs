@@ -19,6 +19,7 @@ use floti_protocol::channels::artifacts::{
 };
 use floti_protocol::{BackendId, Bytes};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
+use tokio::sync::watch;
 
 use super::page::{READ_MAX, Section, cut, line};
 use super::source::{self, Problems, Reach, Refuses, Taken, under};
@@ -153,14 +154,16 @@ type Told = Box<dyn Fn(&KeptArtifacts) + Send + Sync>;
 /// The artifacts kept in one data folder.
 pub struct ArtifactBook {
     folder: PathBuf,
-    store: Arc<Mutex<Store>>,
+    pub(super) store: Arc<Mutex<Store>>,
     reach: Reach,
     /// Held over each change and telling it, so changes are told in order.
     changes: Mutex<()>,
     told: Mutex<Option<Told>>,
+    /// Told whenever the links of the artifacts may have changed.
+    pub(super) links_moved: watch::Sender<()>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -168,7 +171,7 @@ fn failed(err: rusqlite::Error) -> Error {
     Error::io("read the artifacts", io::Error::other(err))
 }
 
-fn said(err: impl std::fmt::Display) -> String {
+pub(super) fn said(err: impl std::fmt::Display) -> String {
     format!("Floti could not reach its artifacts: {err}")
 }
 
@@ -197,6 +200,7 @@ impl ArtifactBook {
             reach,
             changes: Mutex::new(()),
             told: Mutex::new(None),
+            links_moved: watch::Sender::new(()),
         };
         let kept = book.numbers()?;
         if let Err(err) = book.sweep(&kept) {
@@ -248,7 +252,7 @@ impl ArtifactBook {
     }
 
     /// The newest version of `id`.
-    fn newest(&self, id: &str) -> Result<u32, String> {
+    pub(super) fn newest(&self, id: &str) -> Result<u32, String> {
         lock(&self.store)
             .connection()
             .query_row("SELECT version FROM artifacts WHERE id = ?1", [id], |row| {
@@ -631,6 +635,7 @@ impl ArtifactBook {
         if deleted == 0 {
             return Err(no_artifact(id));
         }
+        self.links_moved.send_replace(());
         self.tell();
         if let Err(err) = remove_tree(&Native, &self.folder.join(id)) {
             log_line!("floti host: a deleted artifact's files stay until the next start: {err}");

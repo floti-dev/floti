@@ -1690,7 +1690,7 @@ impl Hosted {
     ) -> Result<Arc<dyn AgentBackend>, String> {
         if agent.command_line().is_some() {
             return Err(format!(
-                "The agent {} is a command line, which runs as a plain tab a person starts from the launcher and takes no task.",
+                "The agent {} is a command line, which runs as a plain terminal a person starts from the launcher and takes no task.",
                 agent.name
             ));
         }

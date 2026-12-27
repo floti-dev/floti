@@ -18,10 +18,11 @@ use floti_protocol::channels::shares::{
 use tokio::task::JoinSet;
 
 use super::page::{Answer, Found};
+use super::pages::{Fronts, Pages, TAILNET_PORT, TAILNET_PORTS};
 use super::stopped::Stopped;
 use super::{
-    Ask as Wish, Checked, Held, Later, NotShared, PublicPorts, Reach, Sharer, Shown, Target, Want,
-    lock,
+    ArtifactAsk, Ask as Wish, Checked, Held, Later, NotShared, PublicPorts, Reach, Sharer, Shown,
+    Target, Want, lock,
 };
 use crate::platform::process_table::PortRow;
 use crate::server::features::forwards::loopback_target;
@@ -29,7 +30,7 @@ use crate::server::features::resources::Pass;
 
 /// Looks between two checks of the sharer while it can share (a minute), and
 /// after a share that failed.
-const CHECK_EVERY: u64 = 16;
+pub(super) const CHECK_EVERY: u64 = 16;
 /// Looks between two checks while it cannot, so that what the user puts right
 /// is seen soon.
 const RECHECK_EVERY: u64 = 6;
@@ -52,13 +53,22 @@ const LOWEST: u32 = 10_000;
 
 /// Looks for which a new public link may not open yet: its name takes up to a
 /// minute to be known everywhere.
-const SETTLES: u64 = 15;
+pub(super) const SETTLES: u64 = 15;
 
 const PUBLIC_IS_OFF: &str = "Public links are off in your tailnet.";
 const PUBLIC_IS_FULL: &str = "All public ports are in use.";
 
 /// A session's row id and a port of it.
 pub(super) type Key = (u64, u16);
+
+/// Whose a link is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Owner {
+    /// A session's server.
+    Server(Key),
+    /// Every artifact linked for its reach.
+    Artifacts,
+}
 
 type Ports = Box<dyn Fn() -> Later<Pass> + Send>;
 type Ask = Box<dyn Fn(SocketAddr, String) -> Later<Found> + Send>;
@@ -81,13 +91,15 @@ pub(super) struct Book {
     /// The look from which the sharer is checked again.
     check_at: u64,
     servers: BTreeMap<Key, Server>,
+    /// The artifacts' links.
+    fronts: Fronts,
     /// Ports not to be shared by themselves.
     stopped: Stopped,
     /// The last number a server was given.
     numbers: u64,
     /// The links whose command is being started, or ended for having failed:
     /// one that is no longer wanted too, until it is gone.
-    under_way: Vec<(Key, Reach)>,
+    under_way: Vec<(Owner, Reach)>,
     /// When the public link of a port was last stopped, by an ask's count.
     called_off: BTreeMap<u16, u64>,
     /// What is being found out. Dropped, it is of no use to anybody.
@@ -119,9 +131,9 @@ pub(super) enum Learnt {
 
 pub(super) enum Moved {
     /// A start, by its number, and the port it was at.
-    Started(Key, Reach, u64, u16, Result<Box<dyn Held>, NotShared>),
+    Started(Owner, Reach, u64, u16, Result<Box<dyn Held>, NotShared>),
     /// One that was never listed has ended.
-    Failed(Key, Reach, u16, NotShared),
+    Failed(Owner, Reach, u16, NotShared),
     Ended,
 }
 
@@ -172,11 +184,23 @@ struct Public {
     over: Option<Over>,
 }
 
-struct Over {
-    asked: ShareAsker,
-    phase: SharePhase,
-    problem: Option<String>,
-    allow_at: Option<String>,
+pub(super) struct Over {
+    pub asked: ShareAsker,
+    pub phase: SharePhase,
+    pub problem: Option<String>,
+    pub allow_at: Option<String>,
+}
+
+impl Over {
+    /// An ask by `asked` where the user's account lets no public link be made.
+    fn not_allowed(asked: ShareAsker, page: Option<&String>) -> Self {
+        Self {
+            asked,
+            phase: SharePhase::Failed,
+            problem: Some(PUBLIC_IS_OFF.to_owned()),
+            allow_at: page.cloned(),
+        }
+    }
 }
 
 impl Public {
@@ -226,7 +250,7 @@ impl Public {
 
 /// How far a link is, with the port of its address.
 #[derive(Default)]
-enum Link {
+pub(super) enum Link {
     #[default]
     None,
     /// Its command is being started, by this number, for as long as somebody
@@ -255,7 +279,7 @@ impl Link {
     }
 
     /// Where it opens, once it is up.
-    fn address(&self, name: &str) -> Option<String> {
+    pub fn address(&self, name: &str) -> Option<String> {
         match self {
             Self::Up(443, _) => Some(format!("https://{name}")),
             Self::Up(port, _) => Some(format!("https://{name}:{port}")),
@@ -265,6 +289,28 @@ impl Link {
 
     fn is_none(&self) -> bool {
         matches!(self, Self::None)
+    }
+
+    /// Whether it is up from now on, being `listed` for `reach` at last.
+    fn is_listed_in(&mut self, listed: &[(u16, Reach)], reach: Reach) -> bool {
+        match std::mem::take(self) {
+            Self::Unlisted(port, held, _) if listed.contains(&(port, reach)) => {
+                *self = Self::Up(port, held);
+                true
+            }
+            other => {
+                *self = other;
+                false
+            }
+        }
+    }
+
+    /// Whether its command has ended by itself.
+    fn has_ended(&mut self) -> bool {
+        match self {
+            Self::Unlisted(_, held, _) | Self::Up(_, held) => !held.alive(),
+            _ => false,
+        }
     }
 }
 
@@ -415,6 +461,7 @@ impl Book {
         ports: Ports,
         ask: Ask,
         stopped: Stopped,
+        pages: Arc<dyn Pages>,
         shown: Arc<Shown>,
     ) -> Self {
         Self {
@@ -429,6 +476,7 @@ impl Book {
             looks: 0,
             check_at: 0,
             servers: BTreeMap::new(),
+            fronts: Fronts::new(pages),
             stopped,
             numbers: 0,
             under_way: Vec::new(),
@@ -451,6 +499,11 @@ impl Book {
             self.end(server.link);
             self.end(server.public.link);
         }
+        // What is linked is kept, for when it is on again.
+        let fronts = Fronts::new(Arc::clone(&self.fronts.kept));
+        let fronts = std::mem::replace(&mut self.fronts, fronts);
+        self.end(fronts.tailnet.link);
+        self.end(fronts.public.link);
         while let Some(moved) = self.moving.join_next().await {
             if let Ok(Moved::Started(.., Ok(held))) = moved {
                 self.end(Link::Up(0, held));
@@ -483,15 +536,151 @@ impl Book {
             return taken;
         }
         self.act();
-        let of_it = |((session, port), reach): &(Key, Reach)| {
-            *port == wish.port && wish.sessions.contains(session) && stops(*reach)
-        };
-        while self.ending > 0 || (!self.moving.is_empty() && self.under_way.iter().any(of_it)) {
+        self.ended(|(owner, reach)| match owner {
+            Owner::Server((session, port)) => {
+                *port == wish.port && wish.sessions.contains(session) && stops(*reach)
+            }
+            Owner::Artifacts => false,
+        })
+        .await;
+        self.tell();
+        taken
+    }
+
+    /// Waits until whatever is ending has ended, and every start that `of_it`
+    /// picks is over.
+    async fn ended(&mut self, of_it: impl Fn(&(Owner, Reach)) -> bool) {
+        while self.ending > 0 || (!self.moving.is_empty() && self.under_way.iter().any(&of_it)) {
             let done = self.next().await;
             self.apply(done);
         }
+    }
+
+    /// Takes a wish for an artifact, after a look. A link that is stopped
+    /// opens nothing once this answers.
+    pub async fn ask_artifact(&mut self, wish: &ArtifactAsk) -> Result<(), String> {
+        self.look().await;
+        if !matches!(wish.want, Want::Stop(_)) {
+            self.link_artifact(wish).await?;
+        }
+        self.relink().await;
+        let unwanted = Reach::BOTH.map(|reach| self.fronts.of(reach).port.is_none());
+        self.ended(|(owner, reach)| {
+            *owner == Owner::Artifacts && unwanted[usize::from(*reach == Reach::Public)]
+        })
+        .await;
         self.tell();
-        taken
+        Ok(())
+    }
+
+    /// Stops a link of an artifact, or both, whether anything can be shared
+    /// now or not: what is stopped is so for good.
+    pub async fn call_off(&mut self, wish: &ArtifactAsk) -> Result<(), String> {
+        let Want::Stop(which) = wish.want else {
+            return Ok(());
+        };
+        if which != Some(Reach::Tailnet) {
+            let last = self
+                .fronts
+                .called_off
+                .entry(wish.artifact.clone())
+                .or_default();
+            *last = wish.begun.max(*last);
+            self.fronts.refused.remove(&wish.artifact);
+        }
+        let artifact = wish.artifact.clone();
+        self.kept(move |kept| kept.unlink(&artifact, which)).await
+    }
+
+    /// Keeps the link a wish asks for, or says why there is none.
+    async fn link_artifact(&mut self, wish: &ArtifactAsk) -> Result<(), String> {
+        if let Standing::Cannot(why) = &self.standing {
+            return Err(why.clone());
+        }
+        let artifact = wish.artifact.clone();
+        self.kept(move |kept| kept.has(&artifact)).await?;
+        // The links as they are now, which a stop may just have changed.
+        self.relink().await;
+        let artifact = wish.artifact.clone();
+        let (by, reach, port) = match &wish.want {
+            Want::Stop(_) => return Ok(()),
+            Want::Share(by) => {
+                let port = match self.fronts.tailnet.port {
+                    Some(port) => port,
+                    None => self.tailnet_port().ok_or("No port is free.")?,
+                };
+                (*by, Reach::Tailnet, port)
+            }
+            Want::Publish(by, ports) => {
+                if self.fronts.called_off.get(&artifact) > Some(&wish.begun) {
+                    return Err("It is not public: it was stopped meanwhile.".to_owned());
+                }
+                let linked = self.fronts.has(&artifact, Reach::Public);
+                let port = match (ports, self.fronts.public.port) {
+                    (_, Some(port)) if linked => Ok(port),
+                    (PublicPorts::Unknown(why), _) => return Err(why.clone()),
+                    (PublicPorts::NotAllowed(page), _) => {
+                        Err(Over::not_allowed(*by, page.as_ref()))
+                    }
+                    (PublicPorts::Allowed(_), Some(port)) => Ok(port),
+                    (PublicPorts::Allowed(ports), None) => self
+                        .public_port(ports, &self.ports_not_free())
+                        .ok_or_else(|| Over {
+                            asked: *by,
+                            phase: SharePhase::Failed,
+                            problem: Some(PUBLIC_IS_FULL.to_owned()),
+                            allow_at: None,
+                        }),
+                };
+                match port {
+                    Ok(port) => {
+                        self.fronts.refused.remove(&artifact);
+                        (*by, Reach::Public, port)
+                    }
+                    Err(over) => {
+                        self.fronts.refused.insert(artifact, over);
+                        return Ok(());
+                    }
+                }
+            }
+        };
+        self.kept(move |kept| kept.link(&artifact, reach, port, by))
+            .await?;
+        // Asked for again, it is tried again.
+        let front = self.fronts.of(reach);
+        front.failed = false;
+        front.not_before = 0;
+        Ok(())
+    }
+
+    /// Takes what is linked now, and does what follows from it.
+    pub async fn relink(&mut self) {
+        match self.kept(|kept| kept.links()).await {
+            Ok(links) => self.fronts.follow(links),
+            Err(why) => log_line!("floti host: the shared artifacts are not known: {why}"),
+        }
+        self.act();
+        self.tell();
+    }
+
+    /// Heard whenever what is linked may be other than before.
+    pub fn links_moved(&self) -> tokio::sync::watch::Receiver<()> {
+        self.fronts.kept.moved()
+    }
+
+    /// What `ask` learns from the artifacts, off the runtime's workers. The
+    /// answer borrows nothing: the book cannot be shared between threads.
+    fn kept<T, F>(&self, ask: F) -> impl Future<Output = Result<T, String>> + Send + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn Pages) -> Result<T, String> + Send + 'static,
+    {
+        let kept = Arc::clone(&self.fronts.kept);
+        async move {
+            tokio::task::spawn_blocking(move || ask(kept.as_ref()))
+                .await
+                .unwrap_or_else(|err| Err(err.to_string()))
+        }
     }
 
     /// Takes down what a wish asks for, or why it cannot be.
@@ -545,12 +734,7 @@ impl Book {
                         PublicPorts::Allowed(ports) => public.ports.clone_from(ports),
                         PublicPorts::NotAllowed(page) => {
                             public.asked = None;
-                            public.over = Some(Over {
-                                asked: *by,
-                                phase: SharePhase::Failed,
-                                problem: Some(PUBLIC_IS_OFF.to_owned()),
-                                allow_at: page.clone(),
-                            });
+                            public.over = Some(Over::not_allowed(*by, page.as_ref()));
                         }
                         PublicPorts::Unknown(_) => {}
                     }
@@ -655,17 +839,17 @@ impl Book {
                 self.listing = false;
                 self.listed(&ports.unwrap_or_default());
             }
-            Done::Moved(Moved::Started(key, reach, number, port, started)) => {
-                self.is_over(key, reach);
-                self.started(key, reach, number, port, started);
+            Done::Moved(Moved::Started(owner, reach, number, port, started)) => {
+                self.is_over(owner, reach);
+                self.started(owner, reach, number, port, started);
             }
-            Done::Moved(Moved::Failed(key, reach, port, why)) => {
-                self.is_over(key, reach);
-                if let Some(server) = self.servers.get_mut(&key)
-                    && matches!(server.link_mut(reach), Link::Failing(_))
+            Done::Moved(Moved::Failed(owner, reach, port, why)) => {
+                self.is_over(owner, reach);
+                if let Some(link) = self.link_of(owner, reach)
+                    && matches!(link, Link::Failing(_))
                 {
-                    *server.link_mut(reach) = Link::None;
-                    self.failed(key, reach, port, why);
+                    *link = Link::None;
+                    self.failed(owner, reach, port, why);
                 }
             }
             Done::Moved(Moved::Ended) => self.ending -= 1,
@@ -685,10 +869,21 @@ impl Book {
         self.tell();
     }
 
-    /// A start of `key`'s link, or its end for having failed, is over.
-    fn is_over(&mut self, key: Key, reach: Reach) {
-        if let Some(at) = self.under_way.iter().position(|of| *of == (key, reach)) {
+    /// A start of `owner`'s link, or its end for having failed, is over.
+    fn is_over(&mut self, owner: Owner, reach: Reach) {
+        if let Some(at) = self.under_way.iter().position(|of| *of == (owner, reach)) {
             self.under_way.swap_remove(at);
+        }
+    }
+
+    /// `owner`'s link for `reach`, unless its server is gone.
+    fn link_of(&mut self, owner: Owner, reach: Reach) -> Option<&mut Link> {
+        match owner {
+            Owner::Server(key) => self
+                .servers
+                .get_mut(&key)
+                .map(|server| server.link_mut(reach)),
+            Owner::Artifacts => Some(&mut self.fronts.of(reach).link),
         }
     }
 
@@ -724,8 +919,20 @@ impl Book {
         self.servers
             .values()
             .flat_map(|server| [server.link.port(), server.public.link.port()])
+            .chain([
+                self.fronts.tailnet.link.port(),
+                self.fronts.public.link.port(),
+            ])
             .flatten()
             .collect()
+    }
+
+    /// Those, and the ones the artifacts' addresses name while they are not
+    /// up.
+    fn ports_not_free(&self) -> Vec<u16> {
+        let mut ports = self.ports_of_ours();
+        ports.extend(self.fronts.ports());
+        ports
     }
 
     /// Takes the servers a pass saw, or did not see in time: the ones gone
@@ -804,14 +1011,18 @@ impl Book {
 
     /// Gives up on the commands that go on without their share being listed.
     fn count_unlisted(&mut self) {
-        for (key, server) in &mut self.servers {
-            for reach in Reach::BOTH {
-                let link = server.link_mut(reach);
+        for reach in Reach::BOTH {
+            let servers = self
+                .servers
+                .iter_mut()
+                .map(|(key, server)| (Owner::Server(*key), server.link_mut(reach)));
+            let front = (Owner::Artifacts, &mut self.fronts.of(reach).link);
+            for (owner, link) in servers.chain([front]) {
                 if let Link::Unlisted(_, _, looks) = link {
                     *looks += 1;
                     if *looks > LISTED_WITHIN {
-                        self.under_way.push((*key, reach));
-                        fail(&mut self.moving, *key, reach, link);
+                        self.under_way.push((owner, reach));
+                        fail(&mut self.moving, owner, reach, link);
                     }
                 }
             }
@@ -846,17 +1057,17 @@ impl Book {
     }
 
     fn listed(&mut self, listed: &[(u16, Reach)]) {
+        for reach in Reach::BOTH {
+            let front = self.fronts.of(reach);
+            if front.link.is_listed_in(listed, reach) {
+                front.failed = false;
+                front.up_at = self.looks;
+            }
+        }
         for server in self.servers.values_mut() {
             for reach in Reach::BOTH {
-                let link = server.link_mut(reach);
-                match std::mem::take(link) {
-                    Link::Unlisted(port, held, _) if listed.contains(&(port, reach)) => {
-                        *link = Link::Up(port, held);
-                    }
-                    other => {
-                        *link = other;
-                        continue;
-                    }
+                if !server.link_mut(reach).is_listed_in(listed, reach) {
+                    continue;
                 }
                 match reach {
                     Reach::Tailnet => server.failed = false,
@@ -868,22 +1079,20 @@ impl Book {
 
     fn started(
         &mut self,
-        key: Key,
+        owner: Owner,
         reach: Reach,
         number: u64,
         port: u16,
         started: Result<Box<dyn Held>, NotShared>,
     ) {
         let link = self
-            .servers
-            .get_mut(&key)
-            .map(|server| server.link_mut(reach))
+            .link_of(owner, reach)
             .filter(|link| matches!(link, Link::Starting(_, of, _) if *of == number));
         match (link, started) {
             (Some(link), Ok(held)) => *link = Link::Unlisted(port, held, 0),
             (Some(link), Err(why)) => {
                 *link = Link::None;
-                self.failed(key, reach, port, why);
+                self.failed(owner, reach, port, why);
             }
             // Nobody wants it any more.
             (None, Ok(held)) => self.end(Link::Up(port, held)),
@@ -891,8 +1100,8 @@ impl Book {
         }
     }
 
-    /// The share of `key` at `port` came to nothing.
-    fn failed(&mut self, key: Key, reach: Reach, port: u16, why: NotShared) {
+    /// The share of `owner` at `port` came to nothing.
+    fn failed(&mut self, owner: Owner, reach: Reach, port: u16, why: NotShared) {
         match why {
             NotShared::Nothing(why) => {
                 self.standing = Standing::Cannot(why);
@@ -902,6 +1111,11 @@ impl Book {
             }
             NotShared::Taken => self.taken.push(port),
             NotShared::This(why) => {
+                let Owner::Server(key) = owner else {
+                    self.fronts.of(reach).fail(self.looks);
+                    log_line!("floti host: the artifacts were not shared: {why}");
+                    return;
+                };
                 if let Some(server) = self.servers.get_mut(&key) {
                     match reach {
                         Reach::Tailnet => {
@@ -938,14 +1152,12 @@ impl Book {
                 if !wanted && !matches!(link, Link::Failing(_)) {
                     over.push(std::mem::take(link));
                 }
-                let ended = match link {
-                    Link::Unlisted(_, held, _) | Link::Up(_, held) => !held.alive(),
-                    _ => false,
-                };
+                let ended = link.has_ended();
                 match link {
                     Link::Unlisted(..) if ended => {
-                        self.under_way.push((*key, reach));
-                        fail(&mut self.moving, *key, reach, link);
+                        let owner = Owner::Server(*key);
+                        self.under_way.push((owner, reach));
+                        fail(&mut self.moving, owner, reach, link);
                     }
                     Link::Up(..) if ended => {
                         over.push(std::mem::take(link));
@@ -961,6 +1173,31 @@ impl Book {
                     }
                     _ => {}
                 }
+            }
+        }
+        for reach in Reach::BOTH {
+            let looks = self.looks;
+            let front = self.fronts.of(reach);
+            let link = &mut front.link;
+            let ended = link.has_ended();
+            let moved =
+                front.port.is_none() || link.port().is_some_and(|at| front.port != Some(at));
+            match link {
+                Link::Failing(_) => {}
+                _ if moved => over.push(std::mem::take(link)),
+                Link::Unlisted(..) if ended => {
+                    self.under_way.push((Owner::Artifacts, reach));
+                    fail(&mut self.moving, Owner::Artifacts, reach, link);
+                }
+                Link::Up(..) if ended => {
+                    over.push(std::mem::take(link));
+                    // Not again at once: it could end as soon as it is up.
+                    front.not_before = looks + 1;
+                }
+                _ => {}
+            }
+            if front.port.is_none() {
+                front.door = None;
             }
         }
         for link in over {
@@ -980,13 +1217,15 @@ impl Book {
                     .spawn(async move { Learnt::Said(key, number, found.await) });
             }
         }
+        self.start_fronts(&name);
         self.start();
-        let unlisted = |server: &Server| {
-            [&server.link, &server.public.link]
-                .iter()
-                .any(|link| matches!(link, Link::Unlisted(..)))
-        };
-        if !self.listing && self.servers.values().any(unlisted) {
+        let unlisted = self
+            .servers
+            .values()
+            .flat_map(|server| [&server.link, &server.public.link])
+            .chain([&self.fronts.tailnet.link, &self.fronts.public.link])
+            .any(|link| matches!(link, Link::Unlisted(..)));
+        if !self.listing && unlisted {
             self.listing = true;
             let sharer = Arc::clone(&self.sharer);
             self.asking.spawn(async move {
@@ -995,6 +1234,75 @@ impl Book {
                 Learnt::Listed(listed.ok().flatten())
             });
         }
+    }
+
+    /// Starts the shares of the artifacts that are to be and are not, when
+    /// [`Self::start`] would: their ports are nobody else's.
+    fn start_fronts(&mut self, name: &str) {
+        if self.checking || self.ending > 0 {
+            return;
+        }
+        for reach in Reach::BOTH {
+            let front = self.fronts.of(reach);
+            let (Some(port), true) = (front.port, front.link.is_none()) else {
+                continue;
+            };
+            let in_use = self.is_the_users(port)
+                || self.is_reached_from_elsewhere(port)
+                || self.servers.values().any(|server| {
+                    [&server.link, &server.public.link]
+                        .iter()
+                        .any(|link| link.port() == Some(port))
+                });
+            let looks = self.looks;
+            let front = self.fronts.of(reach);
+            if in_use {
+                front.hold_up();
+                // Seen again soon: a host that was just replaced may still be
+                // listed.
+                self.check_at = self.check_at.min(looks + RECHECK_EVERY);
+                continue;
+            }
+            front.held_up = None;
+            if looks < front.not_before {
+                continue;
+            }
+            if front.door.is_none() {
+                match self.fronts.kept.open(reach, name) {
+                    Ok(door) => self.fronts.of(reach).door = Some(door),
+                    Err(err) => {
+                        log_line!("floti host: the shared artifacts cannot be served: {err}");
+                        self.fronts.of(reach).fail(looks);
+                        continue;
+                    }
+                }
+            }
+            if let Some(door) = &self.fronts.of(reach).door {
+                let target = Target {
+                    at: door.at,
+                    secure: false,
+                };
+                self.begin(Owner::Artifacts, reach, port, target);
+            }
+        }
+    }
+
+    /// Sets going the share of `target` at `port` as `owner`'s link.
+    fn begin(&mut self, owner: Owner, reach: Reach, port: u16, target: Target) {
+        self.numbers += 1;
+        let number = self.numbers;
+        let still = Arc::new(());
+        let wanted = Arc::downgrade(&still);
+        let Some(link) = self.link_of(owner, reach) else {
+            return;
+        };
+        *link = Link::Starting(port, number, still);
+        self.under_way.push((owner, reach));
+        let sharer = Arc::clone(&self.sharer);
+        self.moving.spawn_blocking(move || {
+            let started = sharer.start(port, target, reach, &|| wanted.strong_count() > 0);
+            Moved::Started(owner, reach, number, port, started)
+        });
     }
 
     /// Starts what is to be shared and is not. Not while the sharer is
@@ -1021,7 +1329,7 @@ impl Book {
             }
         }
         for (key, reach) in wanted {
-            let ours = self.ports_of_ours();
+            let ours = self.ports_not_free();
             let server = &self.servers[&key];
             let target = Target {
                 at: server.at.target,
@@ -1031,41 +1339,49 @@ impl Book {
                 Reach::Tailnet => self.address_port(key.1, server.at.beyond, &ours),
                 Reach::Public => self.public_port(&server.public.ports, &ours),
             };
-            let Some(server) = self.servers.get_mut(&key) else {
-                continue;
-            };
             let Some(port) = port else {
-                if reach == Reach::Public {
+                if let (Reach::Public, Some(server)) = (reach, self.servers.get_mut(&key)) {
                     server.public.end(SharePhase::Failed, Some(PUBLIC_IS_FULL));
                 }
                 continue;
             };
-            self.numbers += 1;
-            let number = self.numbers;
-            let still = Arc::new(());
-            let wanted = Arc::downgrade(&still);
-            *server.link_mut(reach) = Link::Starting(port, number, still);
-            self.under_way.push((key, reach));
-            let sharer = Arc::clone(&self.sharer);
-            self.moving.spawn_blocking(move || {
-                let started = sharer.start(port, target, reach, &|| wanted.strong_count() > 0);
-                Moved::Started(key, reach, number, port, started)
-            });
+            self.begin(Owner::Server(key), reach, port, target);
         }
     }
 
     /// The first of `ports` for a public link that nothing has: neither a
     /// share, nor a program that is reached at it from elsewhere now.
     fn public_port(&self, ports: &[u16], ours: &[u16]) -> Option<u16> {
+        ports.iter().copied().find(|port| {
+            !ours.contains(port)
+                && !self.taken.contains(port)
+                && !self.is_reached_from_elsewhere(*port)
+        })
+    }
+
+    /// The port for the artifacts on the tailnet.
+    fn tailnet_port(&self) -> Option<u16> {
+        let ours = self.ports_not_free();
+        (TAILNET_PORT..TAILNET_PORT + TAILNET_PORTS).find(|port| self.is_free(*port, &ours))
+    }
+
+    /// Whether a program is reached at `port` from elsewhere now.
+    fn is_reached_from_elsewhere(&self, port: u16) -> bool {
         let beyond = |row: &PortRow| {
             let address = row.address.as_deref().map(str::parse::<IpAddr>);
             !matches!(address, Some(Ok(address)) if address.is_loopback())
         };
-        ports.iter().copied().find(|port| {
-            !ours.contains(port)
-                && !self.taken.contains(port)
-                && !(self.listening.iter()).any(|row| row.port == *port && beyond(row))
-        })
+        self.listening
+            .iter()
+            .any(|row| row.port == port && beyond(row))
+    }
+
+    /// Whether nothing has `port`: neither one of `ours`, nor the user, nor
+    /// any program.
+    fn is_free(&self, port: u16, ours: &[u16]) -> bool {
+        !ours.contains(&port)
+            && !self.taken.contains(&port)
+            && !self.listening.iter().any(|row| row.port == port)
     }
 
     /// Whether the user serves `port` themselves.
@@ -1081,17 +1397,12 @@ impl Book {
         if !beyond && !ours.contains(&port) {
             return Some(port);
         }
-        let free = |port: &u16| {
-            !ours.contains(port)
-                && !self.taken.contains(port)
-                && !self.listening.iter().any(|row| row.port == *port)
-        };
         let room = u32::from(u16::MAX) + 1 - LOWEST;
         (0..room)
             .filter_map(|step| {
                 u16::try_from(LOWEST + (u32::from(port) + BESIDE - LOWEST + step) % room).ok()
             })
-            .find(free)
+            .find(|port| self.is_free(*port, ours))
     }
 
     /// Ends a share, off the runtime's workers: it waits for a process. One
@@ -1112,6 +1423,9 @@ impl Book {
         for server in self.servers.values_mut() {
             server.public.end(SharePhase::Failed, None);
         }
+        // The next is served by the name there is then.
+        self.fronts.tailnet.door = None;
+        self.fronts.public.door = None;
     }
 
     /// Ends the shares at the ports `which` picks.
@@ -1127,6 +1441,12 @@ impl Book {
                 if reach == Reach::Public {
                     server.public.end(SharePhase::Failed, None);
                 }
+            }
+        }
+        for reach in Reach::BOTH {
+            let link = &mut self.fronts.of(reach).link;
+            if !matches!(link, Link::Failing(_)) && link.port().is_some_and(&which) {
+                over.push(std::mem::take(link));
             }
         }
         for link in over {
@@ -1152,7 +1472,8 @@ impl Book {
                     == Some(SharePhase::Starting)
                     && !self.is_the_users(key.1);
                 on_the_tailnet || (server.public.asked.is_some() && !server.public.is_up())
-            });
+            }) || self.fronts.tailnet.is_starting()
+                || self.fronts.public.is_starting();
             if trying && lock(&self.shown.state).problem.is_some() {
                 return;
             }
@@ -1190,6 +1511,7 @@ impl Book {
                 on: true,
                 problem,
                 shares,
+                artifacts: self.fronts.told(name.as_deref(), self.looks),
             },
             name,
         );
@@ -1198,10 +1520,10 @@ impl Book {
 
 /// Ends the command of a `link` that was not listed, to say why in
 /// [`Moved::Failed`].
-fn fail(moving: &mut JoinSet<Moved>, key: Key, reach: Reach, link: &mut Link) {
+fn fail(moving: &mut JoinSet<Moved>, owner: Owner, reach: Reach, link: &mut Link) {
     let port = link.port().unwrap_or_default();
     if let Link::Unlisted(_, mut held, _) = std::mem::replace(link, Link::Failing(port)) {
-        moving.spawn_blocking(move || Moved::Failed(key, reach, port, held.why()));
+        moving.spawn_blocking(move || Moved::Failed(owner, reach, port, held.why()));
     }
 }
 

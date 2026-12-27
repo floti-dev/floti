@@ -1582,6 +1582,107 @@
       ],
       "type": "object"
     },
+    "ArtifactShare": {
+      "description": "The links one artifact is shared by. Each is null when it has none.",
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "public": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactShareLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For anybody on the internet who has it."
+        },
+        "tailnet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactShareLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For the user's tailnet."
+        }
+      },
+      "required": [
+        "artifact"
+      ],
+      "type": "object"
+    },
+    "ArtifactShareLink": {
+      "description": "A link to an artifact's newest version. It stays until it is stopped, and\nopens nothing while the host cannot share.",
+      "properties": {
+        "address": {
+          "description": "Where it opens, while it is shared; null otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allowAt": {
+          "description": "The page where the user can allow public links, when they are not.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "askedBy": {
+          "$ref": "#/$defs/ShareAsker",
+          "description": "Who asked for it."
+        },
+        "phase": {
+          "$ref": "#/$defs/SharePhase",
+          "description": "`shared`, `starting`, `failed` while it is not up and is tried again, or\n`private` where a public one was asked for and could not be made: that\none is no link, and says why."
+        },
+        "problem": {
+          "description": "Why it is not up, as one sentence, or null when there is no more to\nsay.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "settling": {
+          "description": "Whether it is so new that it may not open yet, as a public one is for\nup to a minute.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "phase",
+        "askedBy",
+        "settling"
+      ],
+      "type": "object"
+    },
+    "ArtifactShareRequest": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "public": {
+          "description": "Whether the link for anybody on the internet is meant, or the one on\nthe tailnet. Absent, a share is on the tailnet and a stop ends both.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "share": {
+          "description": "Whether to share it, or to stop.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "artifact",
+        "share"
+      ],
+      "type": "object"
+    },
     "ArtifactVersion": {
       "properties": {
         "backend": {
@@ -13130,6 +13231,13 @@
     "SharesState": {
       "description": "What a host shares, and whether it can.",
       "properties": {
+        "artifacts": {
+          "description": "Each artifact that is shared, by its id. Empty with the setting off, and\nabsent then and from a host before protocol 4.31.",
+          "items": {
+            "$ref": "#/$defs/ArtifactShare"
+          },
+          "type": "array"
+        },
         "on": {
           "description": "Whether the setting is on.",
           "type": "boolean"
@@ -15369,6 +15477,17 @@
       },
       "response": {
         "$ref": "#/$defs/ArtifactPictureAnswer"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "artifacts:share",
+      "request": {
+        "$ref": "#/$defs/ArtifactShareRequest"
+      },
+      "response": {
+        "type": "null"
       }
     },
     {

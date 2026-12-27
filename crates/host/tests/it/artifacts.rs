@@ -30,7 +30,7 @@ fn config(dirs: &TestDirs, agent: &FakeAgent) -> HostConfig {
 }
 
 /// Two versions of a page with a file of `bytes`, kept as a host keeps them.
-fn kept_before(dirs: &TestDirs, bytes: &[u8]) -> String {
+pub(crate) fn kept_before(dirs: &TestDirs, bytes: &[u8]) -> String {
     let folder = dirs.folder("a project");
     let page = folder.join("page.html");
     std::fs::write(&page, "<title>Page</title><img src='big.bin'>").unwrap();

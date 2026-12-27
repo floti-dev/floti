@@ -12,7 +12,7 @@ const server = (session: number, port: number, phase: ServerShare['phase'] = 'sh
   phase,
   address: null
 })
-const status = (...servers: ServerShare[]): SharesStatus => ({ on: true, problem: null, servers })
+const status = (...servers: ServerShare[]): SharesStatus => ({ on: true, problem: null, servers, artifacts: [] })
 
 it('keeps what each host says until it says nothing, or is not followed any more', () => {
   const tell = new Map<string, (status: SharesStatus | null) => void>()

@@ -24,7 +24,7 @@ struct World {
     unsent: Mutex<Option<Unsent>>,
     /// What each share comes to, and every one asked for.
     becomes: Mutex<ShareLink>,
-    shared: Mutex<Vec<(u64, u16, LinkWish)>>,
+    shared: Mutex<Vec<(u64, ShareOf, LinkWish)>>,
 }
 
 impl World {
@@ -142,8 +142,8 @@ impl SessionsWorld for World {
         Ok(())
     }
 
-    fn share(&self, sender: u64, port: u16, wish: LinkWish) -> ShareFuture<'_> {
-        lock(&self.shared).push((sender, port, wish));
+    fn share(&self, sender: u64, of: ShareOf, wish: LinkWish) -> ShareFuture<'_> {
+        lock(&self.shared).push((sender, of, wish));
         let became = lock(&self.becomes).clone();
         Box::pin(async move { became })
     }
@@ -668,7 +668,7 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
         } else {
             LinkWish::Stop
         };
-        assert_eq!(asked, Some((7, 5173, wish)));
+        assert_eq!(asked, Some((7, ShareOf::Port(5173), wish)));
     }
     // A public link is one the agent has to say is public.
     let public = json!({ "port": 5173, "public": true });
@@ -696,7 +696,10 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
         *lock(&world.becomes) = became;
         let (is_error, text) = ask(&tools, Some(7), SHARE_LINK, public.clone()).await;
         assert!(is_error == failed && text.contains(says), "{text}");
-        assert_eq!(lock(&world.shared).pop(), Some((7, 5173, LinkWish::Public)));
+        assert_eq!(
+            lock(&world.shared).pop(),
+            Some((7, ShareOf::Port(5173), LinkWish::Public))
+        );
     }
     let unclear = json!({ "port": 5173, "public": "yes" });
     let (failed, text) = ask(&tools, Some(7), SHARE_LINK, unclear).await;
@@ -708,6 +711,94 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
     }
     let (failed, text) = ask(&tools, None, SHARE_LINK, json!({ "port": 1 })).await;
     assert!(failed && text == NO_LIVE_SESSION, "{text}");
+    assert!(lock(&world.shared).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_artifact_is_shared_by_its_id_in_place_of_a_port() {
+    let tools = SessionTools::new();
+    let world = Arc::new(World::new(true));
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    let shared = ShareLink::Known(SharePhase::Shared, Some("https://a/k7/".into()));
+    let (tailnet, public) = (
+        json!({ "artifact": "a1" }),
+        json!({ "artifact": "a1", "public": true }),
+    );
+    for (tool, arguments, became, wish, failed, says) in [
+        (
+            SHARE_LINK,
+            &tailnet,
+            shared.clone(),
+            LinkWish::Tailnet,
+            false,
+            "https://a/k7/ opens the newest version of a1 on any device on the user's tailnet",
+        ),
+        (
+            SHARE_LINK,
+            &public,
+            shared.clone(),
+            LinkWish::Public,
+            false,
+            "anyone with the link can open it",
+        ),
+        (
+            SHARE_LINK,
+            &public,
+            ShareLink::CalledOff,
+            LinkWish::Public,
+            true,
+            "nothing is made public later",
+        ),
+        (
+            SHARE_LINK,
+            &tailnet,
+            ShareLink::Off,
+            LinkWish::Tailnet,
+            true,
+            "only the user can turn it on",
+        ),
+        (
+            SHARE_LINK,
+            &tailnet,
+            ShareLink::Known(SharePhase::Failed, None),
+            LinkWish::Tailnet,
+            true,
+            "goes on trying",
+        ),
+        (
+            SHARE_STOP,
+            &tailnet,
+            ShareLink::Unknown,
+            LinkWish::Stop,
+            false,
+            "a1 is not shared",
+        ),
+        (
+            SHARE_STOP,
+            &tailnet,
+            shared,
+            LinkWish::Stop,
+            true,
+            "still shared",
+        ),
+    ] {
+        *lock(&world.becomes) = became;
+        let (is_error, text) = ask(&tools, Some(7), tool, arguments.clone()).await;
+        assert!(is_error == failed && text.contains(says), "{tool}: {text}");
+        let asked = lock(&world.shared).pop();
+        assert_eq!(asked, Some((7, ShareOf::Artifact("a1".to_owned()), wish)));
+    }
+    for unclear in [
+        json!({ "artifact": "a1", "port": 5173 }),
+        json!({ "artifact": " " }),
+        json!({ "artifact": 4 }),
+    ] {
+        let (failed, text) = ask(&tools, Some(7), SHARE_LINK, unclear).await;
+        assert!(
+            failed && text.contains("Give either port, or artifact"),
+            "{text}"
+        );
+    }
     assert!(lock(&world.shared).is_empty());
 }
 

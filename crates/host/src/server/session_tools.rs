@@ -13,9 +13,9 @@
 //! `floti session send`), which waits in that session's queue and is typed
 //! as its next turn under a line naming the sender, by the same delivery and
 //! gates as a parent's message to its child (`hosted/children/peer.rs`).
-//! A third shares a server of the caller's own family on the user's tailnet,
-//! while the user has sharing on, or for anybody when a public link is asked
-//! for (`share_link`, `share_stop`).
+//! A third shares a server of the caller's own family, or an artifact, on the
+//! user's tailnet, while the user has sharing on, or for anybody when a public
+//! link is asked for (`share_link`, `share_stop`).
 //! Nothing here reads another session's screen, starts, stops or
 //! interrupts one, or hands one work through anything but that text.
 //!
@@ -55,7 +55,7 @@ use floti_protocol::channels::shares::SharePhase;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::features::{ActivityHandle, LinkWish, ResourcesHandle, ShareLink, Shares};
+use super::features::{ActivityHandle, LinkWish, ResourcesHandle, ShareLink, ShareOf, Shares};
 use super::hosted::{Hosted, PeerSent, PeerState, SendPeer, WaitCut, session_id};
 use super::records;
 use crate::agent::transcript::parse_instant;
@@ -182,10 +182,10 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// reads the store.
     fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent>;
 
-    /// Shares what listens on `port` in the host's session `sender` or another
-    /// of its family (the session that started it all, and every one under
-    /// it), for whom `wish` says, or stops sharing it.
-    fn share(&self, sender: u64, port: u16, wish: LinkWish) -> ShareFuture<'_>;
+    /// Shares `of`, for whom `wish` says, or stops sharing it: an artifact, or
+    /// what listens on a port in the host's session `sender` or another of its
+    /// family (the session that started it all, and every one under it).
+    fn share(&self, sender: u64, of: ShareOf, wish: LinkWish) -> ShareFuture<'_>;
 
     /// Whether a call by the host's session `sender` may hold, from its
     /// shell (`shell`) or its agent's own tool call: its agent waits in the
@@ -260,7 +260,8 @@ impl ToolFamily for SessionTools {
     /// `sessions_send` types only into a session that can take a turn, under
     /// a line naming the sender, and `notify_user` reaches nobody but the
     /// user, as much as they want to hear. `share_link` shares only a server of
-    /// the caller's own family and only while the user has sharing on, and
+    /// the caller's own family or an artifact, which every session has alike,
+    /// and only while the user has sharing on, and
     /// `share_stop` ends that. So each is allowed at launch, each as a rule of
     /// its own, beside the tools that only look. A user's deny
     /// rule for any of them still wins.
@@ -525,8 +526,9 @@ fn describe_unsent(why: Unsent) -> String {
     }
 }
 
-/// `share_link` and `share_stop`: has the host share the server a session of
-/// the caller's family runs on a port, or stop, and says what became of it.
+/// `share_link` and `share_stop`: has the host share an artifact, or the
+/// server a session of the caller's family runs on a port, or stop, and says
+/// what became of it.
 async fn share(
     world: Arc<dyn SessionsWorld>,
     me: Option<u64>,
@@ -536,13 +538,9 @@ async fn share(
     let Some(me) = me else {
         return problem(NO_LIVE_SESSION);
     };
-    let port = arguments
-        .get("port")
-        .and_then(Value::as_u64)
-        .and_then(|port| u16::try_from(port).ok())
-        .filter(|port| *port != 0);
-    let Some(port) = port else {
-        return problem("Give the port in port: the one your server listens on, 1 to 65535.");
+    let of = match shared_of(arguments) {
+        Ok(of) => of,
+        Err(why) => return problem(why),
     };
     let public = match arguments.get("public") {
         None | Some(Value::Null) => false,
@@ -554,15 +552,74 @@ async fn share(
         (true, false) => LinkWish::Tailnet,
         (true, true) => LinkWish::Public,
     };
-    let became = world.share(me, port, wish).await;
-    let said = match wish {
-        LinkWish::Tailnet => describe_link(became, port),
-        LinkWish::Public => describe_public_link(became, port),
-        LinkWish::Stop => describe_stop(became, port),
+    let became = world.share(me, of.clone(), wish).await;
+    let said = match (&of, wish) {
+        (ShareOf::Artifact(id), LinkWish::Stop) => describe_artifact_stop(became, id),
+        (ShareOf::Artifact(id), _) => describe_artifact(became, id, public),
+        (ShareOf::Port(port), LinkWish::Tailnet) => describe_link(became, *port),
+        (ShareOf::Port(port), LinkWish::Public) => describe_public_link(became, *port),
+        (ShareOf::Port(port), LinkWish::Stop) => describe_stop(became, *port),
     };
     match said {
         Ok(said) => text(said),
         Err(said) => problem(&said),
+    }
+}
+
+/// What `arguments` name to share, a port or an artifact, or what to give.
+fn shared_of(arguments: &JsonObject) -> Result<ShareOf, &'static str> {
+    let given = |name| arguments.get(name).filter(|value| !value.is_null());
+    match (given("port"), given("artifact")) {
+        (None, Some(Value::String(id))) if !id.trim().is_empty() => {
+            Ok(ShareOf::Artifact(id.trim().to_owned()))
+        }
+        (_, Some(_)) => {
+            Err("Give either port, or artifact: the id artifact_publish or artifact_find gave.")
+        }
+        (port, None) => port
+            .and_then(Value::as_u64)
+            .and_then(|port| u16::try_from(port).ok())
+            .filter(|port| *port != 0)
+            .map(ShareOf::Port)
+            .ok_or("Give the port in port: the one your server listens on, 1 to 65535. Or an artifact's id in artifact."),
+    }
+}
+
+/// The link to an artifact an agent asked for, or why there is none and what
+/// it can change.
+fn describe_artifact(became: ShareLink, id: &str, public: bool) -> Result<String, String> {
+    match became {
+        ShareLink::Known(SharePhase::Shared, Some(address)) if public => Ok(format!(
+            "{address} opens the newest version of {id} for anyone on the internet who has the link, until share_stop. Say in your answer that anyone with the link can open it, and that it can take up to a minute to open the first time."
+        )),
+        ShareLink::Known(SharePhase::Shared, Some(address)) => Ok(format!(
+            "{address} opens the newest version of {id} on any device on the user's tailnet, until share_stop. The first visit can take half a minute."
+        )),
+        ShareLink::Known(..) => Err(format!(
+            "The link to {id} is not up yet. Floti goes on trying; ask again in a minute."
+        )),
+        ShareLink::CalledOff => Err(format!(
+            "{id} is not public. Making its link took too long, so it was called off: nothing is made public later. Ask again to try once more."
+        )),
+        ShareLink::Unknown => Err(format!(
+            "{id} is not shared: it was stopped or deleted meanwhile."
+        )),
+        ShareLink::Refused(why) => Err(why),
+        ShareLink::Off => Err(SHARING_OFF.to_owned()),
+        ShareLink::Problem(why) => Err(format!("Floti cannot share anything now. {why}")),
+    }
+}
+
+/// What a stop of an artifact's links came to.
+fn describe_artifact_stop(became: ShareLink, id: &str) -> Result<String, String> {
+    match became {
+        ShareLink::Refused(why) => Err(why),
+        ShareLink::Known(SharePhase::Shared | SharePhase::Starting, _) => {
+            Err(format!("{id} is still shared. Try again."))
+        }
+        _ => Ok(format!(
+            "{id} is not shared. Its old links never open again."
+        )),
     }
 }
 
@@ -801,13 +858,13 @@ impl SessionsWorld for HostWorld {
         self.activity.push().write(sender, text, asked)
     }
 
-    fn share(&self, sender: u64, port: u16, wish: LinkWish) -> ShareFuture<'_> {
+    fn share(&self, sender: u64, of: ShareOf, wish: LinkWish) -> ShareFuture<'_> {
         let family = self
             .hosted
             .upgrade()
             .map(|hosted| hosted.family_of(sender))
             .unwrap_or_default();
-        Box::pin(async move { self.shares.link(family, port, wish).await })
+        Box::pin(async move { self.shares.link(family, of, wish).await })
     }
 
     fn holds(&self, sender: u64, shell: bool) -> bool {

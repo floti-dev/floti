@@ -13,7 +13,16 @@ const share = (source: object, over: Partial<P.Share> = {}): P.Share => ({
   ...over
 })
 
-it('tells what a host shares of its sessions’ servers, asks for one, and says nothing once the host stops saying', async () => {
+const link: P.ArtifactShareLink = {
+  phase: 'shared',
+  address: 'https://computer.example.ts.net/k7mx/',
+  askedBy: 'agent',
+  problem: null,
+  allowAt: null,
+  settling: false
+}
+
+it('tells what a host shares of its sessions’ servers and its artifacts, asks for one, and says nothing once the host stops saying', async () => {
   const asked: unknown[] = []
   const connection = new FakeConnection().answer('shares:ask', (request) => {
     asked.push(request)
@@ -33,18 +42,20 @@ it('tells what a host shares of its sessions’ servers, asks for one, and says 
       share({ kind: 'sessionPort', session: 3, port: 5173 }),
       share({ kind: 'sessionPort', session: 3, port: 5174 }, { public: null }),
       share({ kind: 'storedPage', page: 1 })
-    ]
+    ],
+    artifacts: [{ artifact: 'ab12', tailnet: null, public: link }]
   })
   expect(told).toEqual([
     null,
-    { on: false, problem: null, servers: [] },
+    { on: false, problem: null, servers: [], artifacts: [] },
     {
       on: true,
       problem: null,
       servers: [
         { session: 3, port: 5173, phase: 'shared', address: 'https://computer.example.ts.net:5173' },
         { session: 3, port: 5174, phase: 'shared', address: 'https://computer.example.ts.net:5173', public: null }
-      ]
+      ],
+      artifacts: [{ artifact: 'ab12', tailnet: null, public: link }]
     }
   ])
 

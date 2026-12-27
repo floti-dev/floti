@@ -346,6 +346,28 @@ the Tailscale on that computer (`crates/host/src/server/features/shares`).
   alone, not all of `.ts.net`. A value the user has set is kept.
 - The names of the computer and the tailnet are never logged.
 
+An artifact is shared by the same switch and the same commands, and by these
+rules of its own:
+
+- **Only when it is asked for**, by the user or by an agent of any session,
+  since every session has the artifacts alike: on the tailnet, publicly or both.
+  What keeps the user safe is that they see it: a public link is marked Public
+  wherever the artifact shows, whoever asked for it, with Stop sharing beside it.
+- **A link lasts until it is stopped** or the artifact is deleted. The host makes
+  it again after a restart, a public one too, at the same address. The address
+  has 128 random bits, so knowing the computer's name does not lead to it, and it
+  is never logged. One that was stopped answers 404 for good: shared again, the
+  artifact gets another.
+- **Nothing else is reached by it.** A share leads to a listener of the host's on
+  `127.0.0.1`, one for each reach, open only while something is shared there. It
+  answers `GET` and `HEAD` for the files of the newest version of what is linked
+  for that reach now, asked under this computer's name, and 404 to anything else:
+  what is shared on the other reach only, older versions, the Markdown a page was
+  made from. It reads no request body, and serves 256 connections at once at most.
+- **The page can do what it can in the app** and no more: it is served with the
+  same policy (`HEADERS`), on an opaque origin with no network, form or frame.
+  Everything in the newest version's folder can be read by whoever has the link.
+
 ## Artifacts
 
 A page an agent publishes (`server/features/artifacts`) is untrusted: an agent

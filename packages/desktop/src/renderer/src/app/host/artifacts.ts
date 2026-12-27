@@ -40,6 +40,9 @@ export function createArtifactsAdapter(link: HostReach, log: (line: string) => v
       'artifacts:picture': async (ask) => (await (await link.connection()).request('artifacts:picture', ask)).picture,
       'artifacts:delete': async (ask) => {
         await (await forAction(link)()).request('artifacts:delete', ask)
+      },
+      'artifacts:share': async (ask) => {
+        await (await forAction(link)()).request('artifacts:share', ask)
       }
     },
     events: {
