@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type JSX } from 'react'
+import { useEffect, useMemo, useState, type DragEvent, type JSX, type ReactNode, type Ref } from 'react'
 import { gapOver, namedOnce, pending, type Outgoing, type Row } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
@@ -15,8 +15,14 @@ import { sectionsOf } from './side/sections'
 import { useWide } from './side/useWide'
 import { isNews, useReading } from './useReading'
 
-/** Everything said stands in one column, whatever the panel's width. Words in it are set narrower (`READS`). */
+/**
+ * Everything said stands in one column, whatever the panel's width. Beside a
+ * side, words in it are set narrower (`READS`). Without one the column is the
+ * words', and what gains from room reaches out of it on both sides (chat.css).
+ */
 const COLUMN = 'mx-auto w-full max-w-[1028px]'
+/** The message box's without a side: as far as anything reaches. */
+const BOX = 'mx-auto w-full max-w-[1136px]'
 /** How many rows each side of the reader are drawn at once as a chat comes back. */
 const AROUND = 30
 
@@ -82,21 +88,21 @@ export function Chat(props: ChatProps): JSX.Element {
       >
         <div className="relative flex min-w-0 flex-1 flex-col">
           {phase === 'ready' ? (
-            <Talk conversation={conversation} going={going} sends={outbox.sends} live={live && ended === null} status={status} />
+            <Talk plain={!beside} conversation={conversation} going={going} sends={outbox.sends} live={live && ended === null} status={status} />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
               <div className="min-h-0 flex-1">
                 <Nothing phase={phase} ended={ended !== null} status={status} onTerminal={actions.onTerminal} />
               </div>
               {going.length > 0 && (
-                <div className={cn(COLUMN, 'px-1.5 pb-6')}>
+                <Column plain={!beside} className="pb-6">
                   <Going items={going} live={live && ended === null} />
-                </div>
+                </Column>
               )}
             </div>
           )}
           <div className={cn('shrink-0 px-4 pb-4', side !== undefined && !beside && hasSide && 'bg-canvas pt-2')}>
-            <div className={cn(COLUMN, 'flex flex-col gap-2')}>
+            <div className={cn(beside ? COLUMN : BOX, 'flex flex-col gap-2')}>
               {side !== undefined && !beside && (
                 <>
                   {sections.length > 0 && <SideLine sections={sections} holds={side.holds} acts={side.acts} />}
@@ -133,7 +139,22 @@ export function Chat(props: ChatProps): JSX.Element {
   )
 }
 
+/** What stands in the column. It is the same elements in either form, so nothing said is drawn anew as a side comes or goes. */
+function Column({ plain, className, ref, children }: { plain: boolean; className: string; ref?: Ref<HTMLDivElement>; children: ReactNode }): JSX.Element {
+  return (
+    <div data-chat-plain={plain || undefined} className={cn('mx-auto w-full px-1.5', plain ? 'max-w-[1148px]' : 'max-w-[1028px]')}>
+      <div className="chat-room">
+        <div ref={ref} className={cn('chat-words', className)}>
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 interface TalkProps {
+  /** Nothing is beside it. */
+  plain: boolean
   conversation: ChatProps['conversation']
   going: readonly Outgoing[]
   sends: number
@@ -142,7 +163,7 @@ interface TalkProps {
 }
 
 /** What was said, from its end or from where the user was. */
-function Talk({ conversation: { rows, earlier }, going, sends, live, status }: TalkProps): JSX.Element {
+function Talk({ plain, conversation: { rows, earlier }, going, sends, live, status }: TalkProps): JSX.Element {
   const { place, actions } = useChatWorld()
   const { scroller, content, onScroll, watch, holds, leftAt, toEnd } = useReading({
     rows,
@@ -164,12 +185,12 @@ function Talk({ conversation: { rows, earlier }, going, sends, live, status }: T
           // The reading keeps its own place: the browser's anchor would move the list a second time.
           className="h-full overflow-y-auto px-4 outline-none [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]"
         >
-          <div ref={content} className={cn(COLUMN, 'px-1.5 pt-[22px] pb-6')}>
+          <Column plain={plain} ref={content} className="pt-[22px] pb-6">
             <Earlier earlier={earlier} onAgain={actions.onEarlier} />
             <Rows rows={rows} at={place.at?.key ?? null} watch={watch} />
             <Going items={going} live={live} />
             {status !== null && <StatusLine status={status} />}
-          </div>
+          </Column>
         </div>
         {leftAt !== null && <ToLatest rows={rows} leftAt={leftAt} onPress={toEnd} />}
       </div>

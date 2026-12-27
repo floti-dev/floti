@@ -16,6 +16,12 @@
 //! notes to link to and no versions, and nothing round it is walked. The
 //! scopes offered are the same folders but the sessions': a session's folder
 //! is reachable, not advertised.
+//!
+//! A file's text never waits for what is round it: walking a scope takes as
+//! long as the scope is large. [`document`](ContentService::document) answers
+//! with the links it can resolve and the code it can colour from memory, and
+//! [`render`](ContentService::render) of the same text, which waits, answers
+//! the rest.
 
 pub mod artifact;
 pub mod guard;
@@ -28,7 +34,7 @@ mod testing;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use floti_protocol::channels::workspace::{
@@ -37,18 +43,18 @@ use floti_protocol::channels::workspace::{
     WriteConfigRequest, WriteConfigResult,
 };
 
-use self::artifact::{ArtifactPiece, ArtifactResponse, Artifacts, artifact_wikilinks};
+use self::artifact::{ArtifactPiece, ArtifactResponse, Artifacts, artifact_wikilinks, linked_from};
 use self::guard::{ContentGuard, rebuilt_below};
 use self::search::{ContentCorpus, MAX_HITS, build_corpus, corpus_is_current, search_corpus};
-use self::tree::{ContentTree, content_scope, describe_unlisted, read_content_tree};
+use self::tree::{ContentTree, content_scope, describe_opened, read_content_tree};
 use crate::agent_config::{
     AgentConfigFolders, SnapshotWriter, normalize, read_opened, snapshot_key, snapshots,
 };
 use crate::store::Store;
 use crate::workspace::files::view::FILE_VIEW_MAX_BYTES;
 use crate::workspace::reading::Readable;
-use crate::workspace::render::render_markdown;
 use crate::workspace::render::wikilinks::{IndexedFile, WikiIndex, parse_wikilink};
+use crate::workspace::render::{render_at_once, render_markdown};
 use crate::workspace::roots::{self, KnownRoot, KnownRoots, RootKind};
 
 /// How long a scope's tree is trusted before a fresh request walks it again.
@@ -58,17 +64,46 @@ const TREE_TTL: Duration = Duration::from_secs(30);
 /// has asked for one: a scope is opened far more often than it is searched.
 struct ScopeCache {
     tree: ContentTree,
-    index: WikiIndex,
+    index: Arc<WikiIndex>,
     corpus: Mutex<Option<Arc<ContentCorpus>>>,
     built_at: Instant,
 }
 
-/// A file to read, and what is round it.
+impl ScopeCache {
+    fn is_fresh(&self) -> bool {
+        self.built_at.elapsed() < TREE_TTL
+    }
+}
+
+/// What is known of one scope since the last save in it.
+#[derive(Default)]
+struct ScopeSlot {
+    /// Held while the scope is walked, so whoever asks meanwhile waits for
+    /// that walk rather than starting another.
+    walking: Mutex<()>,
+    walked: Mutex<Option<Arc<ScopeCache>>>,
+    /// The index from before the save: old, and better than none.
+    before: Arc<WikiIndex>,
+}
+
+impl ScopeSlot {
+    fn walked(&self) -> Option<Arc<ScopeCache>> {
+        lock(&self.walked).clone()
+    }
+
+    /// The newest index there is without waiting, and whether it is fresh.
+    fn at_hand(&self) -> (Arc<WikiIndex>, bool) {
+        match self.walked() {
+            Some(walked) => (Arc::clone(&walked.index), walked.is_fresh()),
+            None => (Arc::clone(&self.before), false),
+        }
+    }
+}
+
+/// A file to read, and the known scope it is in, or `None` for one in none.
 struct Placed {
-    /// The known scope it is in, or `None` for a file in none.
     scope: Option<ContentScope>,
     path: PathBuf,
-    entry: Arc<ScopeCache>,
 }
 
 /// The content of every known scope, and of one file anywhere.
@@ -77,8 +112,12 @@ pub struct ContentService {
     reading: Arc<Readable>,
     roots: Arc<KnownRoots>,
     guard: ContentGuard,
-    cache: Mutex<HashMap<String, Arc<ScopeCache>>>,
+    slots: Mutex<HashMap<String, Arc<ScopeSlot>>>,
     artifacts: Artifacts,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn scope_of(root: &KnownRoot) -> ContentScope {
@@ -101,7 +140,7 @@ impl ContentService {
             store,
             roots: Arc::clone(reading.roots()),
             guard: ContentGuard::new(agent_config),
-            cache: Mutex::new(HashMap::new()),
+            slots: Mutex::new(HashMap::new()),
             artifacts: Artifacts::new(Arc::clone(&reading)),
             reading,
         }
@@ -139,45 +178,35 @@ impl ContentService {
             None => self.roots.spelled(&path)?,
         };
         let Some(root) = known else {
-            let own = content_scope(
-                path.parent().unwrap_or(&path),
-                ConfigScopeKind::Project,
-                None,
-            );
-            return Ok(Placed {
-                scope: None,
-                path,
-                entry: Arc::new(ScopeCache {
-                    tree: ContentTree {
-                        scope: own,
-                        roots: Vec::new(),
-                        files: Vec::new(),
-                        errors: Vec::new(),
-                    },
-                    index: WikiIndex::default(),
-                    corpus: Mutex::new(None),
-                    built_at: Instant::now(),
-                }),
-            });
+            return Ok(Placed { scope: None, path });
         };
         let scope = scope_of(&root);
         Ok(Placed {
             path: rebuilt_below(Path::new(&scope.path), &path).unwrap_or(path),
-            entry: self.cached(&scope),
             scope: Some(scope),
         })
     }
 
+    fn slot(&self, id: &str) -> Arc<ScopeSlot> {
+        Arc::clone(lock(&self.slots).entry(id.to_owned()).or_default())
+    }
+
+    /// The fresh index of `scope`, walking it when there is none; an empty
+    /// one for a file in no scope.
+    fn index(&self, scope: Option<&ContentScope>) -> Arc<WikiIndex> {
+        scope.map_or_else(Arc::default, |scope| Arc::clone(&self.cached(scope).index))
+    }
+
     fn cached(&self, scope: &ContentScope) -> Arc<ScopeCache> {
         let id = roots::key(Path::new(&scope.path));
-        let existing = {
-            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-            cache.get(&id).cloned()
-        };
-        if let Some(existing) = &existing
-            && existing.built_at.elapsed() < TREE_TTL
-        {
-            return Arc::clone(existing);
+        let slot = self.slot(&id);
+        if let Some(walked) = slot.walked().filter(|walked| walked.is_fresh()) {
+            return walked;
+        }
+        let _walking = lock(&slot.walking);
+        let existing = slot.walked();
+        if let Some(walked) = existing.as_ref().filter(|walked| walked.is_fresh()) {
+            return Arc::clone(walked);
         }
 
         let tree = read_content_tree(scope);
@@ -188,41 +217,44 @@ impl ContentService {
         }));
         // A corpus still current for the new walk is kept.
         let corpus = existing.and_then(|old| {
-            old.corpus
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+            lock(&old.corpus)
                 .clone()
                 .filter(|corpus| corpus_is_current(corpus, &id, &tree.files))
         });
         let entry = Arc::new(ScopeCache {
             tree,
-            index,
+            index: Arc::new(index),
             corpus: Mutex::new(corpus),
             built_at: Instant::now(),
         });
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, Arc::clone(&entry));
+        *lock(&slot.walked) = Some(Arc::clone(&entry));
         entry
     }
 
-    /// Drops every cached scope `path` lies in: a save changes the tree's
-    /// mtimes, the corpus and perhaps what a wikilink resolves to.
+    /// Drops what is cached of every scope `path` lies in but its index: a
+    /// save changes the tree's mtimes, the corpus and perhaps what a wikilink
+    /// resolves to. A walk under way answers those who wait for it and nobody
+    /// after.
     fn invalidate(&self, path: &Path) {
         let touched = roots::key(&normalize(path));
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|id, _| !touched.starts_with(id.as_str()));
+        for (id, slot) in lock(&self.slots).iter_mut() {
+            if touched.starts_with(id.as_str()) {
+                *slot = Arc::new(ScopeSlot {
+                    before: slot.at_hand().0,
+                    ..ScopeSlot::default()
+                });
+            }
+        }
     }
 
-    /// A file, its bytes, and for markdown what it renders to.
+    /// A file, its bytes, and for markdown what it renders to at once: a
+    /// `[[link]]` nothing at hand answers is unresolved and not called
+    /// broken while the scope's walk is old or never done, and code in a
+    /// language not used yet is plain. [`render`](Self::render) answers both.
     pub fn document(&self, scope_path: &str, path: &str) -> Result<ContentDocument, String> {
         let Placed {
             scope,
             path: absolute,
-            entry,
         } = self.placed(scope_path, path)?;
         if let Ok(meta) = std::fs::metadata(&absolute) {
             // Opening a pipe can wait for ever.
@@ -234,30 +266,13 @@ impl ContentService {
             }
         }
         let content = read_opened(&absolute, self.reading.open(&absolute)?);
-        let wanted = absolute.display().to_string().to_lowercase();
-        // Looked up once, and not walked again on a miss: a file the Files
-        // view opens is usually one the walk never listed.
-        let file = entry
-            .tree
-            .files
-            .iter()
-            .find(|candidate| candidate.path.to_lowercase() == wanted)
-            .cloned()
-            .unwrap_or_else(|| {
-                let file = describe_unlisted(
-                    Path::new(&entry.tree.scope.path),
-                    &absolute,
-                    content.size,
-                    content.mtime_ms,
-                );
-                match scope {
-                    Some(_) => file,
-                    None => ContentFile {
-                        rel_path: absolute.display().to_string(),
-                        ..file
-                    },
-                }
-            });
+        let file = match &scope {
+            Some(scope) => describe_opened(Path::new(&scope.path), &absolute, &content),
+            None => ContentFile {
+                rel_path: absolute.display().to_string(),
+                ..describe_opened(absolute.parent().unwrap_or(&absolute), &absolute, &content)
+            },
+        };
         let missing = (!content.exists).then(|| "That file is not there any more.".to_owned());
         if file.kind != ContentFileKind::Markdown || content.binary || !content.exists {
             return Ok(ContentDocument {
@@ -267,7 +282,11 @@ impl ContentService {
                 error: missing,
             });
         }
-        let rendered = render_markdown(&content.content, Some(&entry.index), Some(&file.path));
+        // In no scope there is nothing to walk, so nothing is left to resolve.
+        let (index, is_settled) = scope.as_ref().map_or((Arc::default(), true), |scope| {
+            self.slot(&roots::key(Path::new(&scope.path))).at_hand()
+        });
+        let rendered = render_at_once(&content.content, &index, is_settled, Some(&file.path));
         Ok(ContentDocument {
             file,
             content,
@@ -276,7 +295,8 @@ impl ContentService {
         })
     }
 
-    /// Renders a draft that is not on disk yet, against the scope's notes.
+    /// Renders `source` as the text of `path`, a draft that is not on disk yet
+    /// included, against the scope's notes: walked first when they have to be.
     pub fn render(
         &self,
         scope_path: &str,
@@ -287,7 +307,7 @@ impl ContentService {
         let shown = placed.path.display().to_string();
         Ok(render_markdown(
             source,
-            Some(&placed.entry.index),
+            Some(&self.index(placed.scope.as_ref())),
             Some(&shown),
         ))
     }
@@ -296,7 +316,7 @@ impl ContentService {
         let scope = self.scope(scope_path)?;
         let entry = self.cached(&scope);
         let (corpus, cold) = {
-            let mut held = entry.corpus.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut held = lock(&entry.corpus);
             match &*held {
                 Some(corpus) => (Arc::clone(corpus), false),
                 None => {
@@ -342,7 +362,6 @@ impl ContentService {
         let Placed {
             scope: Some(scope),
             path: absolute,
-            ..
         } = self.placed(scope_path, path)?
         else {
             return Ok(Vec::new());
@@ -387,12 +406,12 @@ impl ContentService {
     }
 
     /// Mints the address a sandboxed frame loads `path` from, pinned to its
-    /// folder, with the wikilinks it carries resolved against the scope.
+    /// folder, with the wikilinks it carries resolved against the scope. One
+    /// that carries none does not wait for the scope.
     pub fn artifact(&self, scope_path: &str, path: &str) -> Result<ArtifactLink, String> {
         let Placed {
+            scope,
             path: absolute,
-            entry,
-            ..
         } = self.placed(scope_path, path)?;
         if !absolute.is_file() {
             return Err(format!(
@@ -401,8 +420,13 @@ impl ContentService {
             ));
         }
         let links = match self.reading.open(&absolute)? {
-            Ok(file) => artifact_wikilinks(&entry.index, &absolute, file),
+            Ok(file) => linked_from(file),
             Err(_) => Vec::new(),
+        };
+        let links = if links.is_empty() {
+            Vec::new()
+        } else {
+            artifact_wikilinks(&self.index(scope.as_ref()), &absolute, links)
         };
         Ok(self.artifacts.mint(&absolute, links))
     }
@@ -432,9 +456,8 @@ impl ContentService {
     ) -> Result<Option<String>, String> {
         let placed = self.placed(scope_path, from)?;
         let from = placed.path.display().to_string();
-        Ok(placed
-            .entry
-            .index
+        Ok(self
+            .index(placed.scope.as_ref())
             .resolve(&parse_wikilink(target, false), Some(&from)))
     }
 }

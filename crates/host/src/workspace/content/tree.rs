@@ -17,7 +17,7 @@ use std::io::Read;
 use std::path::Path;
 
 use floti_protocol::channels::workspace::{
-    ContentFile, ContentFileKind, ContentRootKind, ContentScope, Millis,
+    ConfigFileContent, ContentFile, ContentFileKind, ContentRootKind, ContentScope, Millis,
 };
 
 use super::kinds::{content_extension, content_file_kind, counts_as_content};
@@ -33,7 +33,7 @@ const MAX_DEPTH: usize = 6;
 const MAX_FILES: usize = 5000;
 
 /// Far enough into a file to pass its frontmatter and first heading.
-const HEAD_BYTES: u64 = 8192;
+const HEAD_BYTES: usize = 8192;
 
 /// Folders the walk does not enter.
 pub const CURATED_SKIPPED_DIRS: &[&str] = &[
@@ -119,8 +119,8 @@ pub(crate) fn name_order(a: &str, b: &str) -> Ordering {
 /// The first bytes of a file, decoded leniently.
 fn read_head(path: &Path) -> String {
     let mut bytes = Vec::new();
-    let read =
-        std::fs::File::open(path).and_then(|file| file.take(HEAD_BYTES).read_to_end(&mut bytes));
+    let read = std::fs::File::open(path)
+        .and_then(|file| file.take(HEAD_BYTES as u64).read_to_end(&mut bytes));
     match read {
         Ok(_) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(_) => String::new(),
@@ -167,6 +167,54 @@ pub fn describe_file(
     root: &ContentRoot,
     meta: &Metadata,
 ) -> ContentFile {
+    let root = (root.rel_path.as_str(), root.kind);
+    let stat = (meta.len(), mtime_ms(meta));
+    describe(path, rel_path, root, stat, || read_head(path))
+}
+
+/// The row of a file by itself, from what was read of it: no folder is
+/// walked, so a file in one the walk does not enter has a row too.
+pub fn describe_opened(scope: &Path, path: &Path, content: &ConfigFileContent) -> ContentFile {
+    let rel = slashed_below(scope, path);
+    let named = NAMED_ROOTS.iter().find(|(root, _, _)| {
+        rel.strip_prefix(root)
+            .is_some_and(|rest| rest.starts_with('/'))
+    });
+    let root = match named {
+        Some((root, kind, _)) => (*root, *kind),
+        None => match rel.split_once('/') {
+            Some((folder, _)) => (folder, ContentRootKind::Found),
+            None => ("", ContentRootKind::Root),
+        },
+    };
+    let text = &content.content;
+    let mut head = HEAD_BYTES.min(text.len());
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let stat = (content.size, content.mtime_ms);
+    describe(path, &rel, root, stat, || text[..head].to_owned())
+}
+
+/// `path` relative to `base`, forward-slashed; empty when it is not under it.
+fn slashed_below(base: &Path, path: &Path) -> String {
+    path.strip_prefix(base)
+        .map(|rel| {
+            rel.components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default()
+}
+
+fn describe(
+    path: &Path,
+    rel_path: &str,
+    (root, root_kind): (&str, ContentRootKind),
+    (size, mtime_ms): (u64, Millis),
+    head: impl Fn() -> String,
+) -> ContentFile {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -190,7 +238,7 @@ pub fn describe_file(
     let mut tags = Vec::new();
     match kind {
         ContentFileKind::Markdown => {
-            let front = parse_note_frontmatter(&read_head(path));
+            let front = parse_note_frontmatter(&head());
             let data = front.data.as_ref();
             note_type = frontmatter_string(data, "type");
             date = frontmatter_string(data, "date");
@@ -209,7 +257,7 @@ pub fn describe_file(
             }
         }
         ContentFileKind::Html => {
-            if let Some(found) = html_title(&read_head(path)) {
+            if let Some(found) = html_title(&head()) {
                 title = found;
             }
         }
@@ -219,14 +267,14 @@ pub fn describe_file(
     ContentFile {
         path: path.display().to_string(),
         rel_path: rel_path.to_owned(),
-        root: root.rel_path.clone(),
-        root_kind: root.kind,
+        root: root.to_owned(),
+        root_kind,
         kind,
         slug,
         ext,
         title,
-        size: meta.len(),
-        mtime_ms: mtime_ms(meta),
+        size,
+        mtime_ms,
         note_type,
         date,
         tags,
@@ -241,17 +289,6 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn rel(&self, path: &Path) -> String {
-        path.strip_prefix(self.scope)
-            .map(|rel| {
-                rel.components()
-                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join("/")
-            })
-            .unwrap_or_default()
-    }
-
     fn walk(&mut self, dir: &Path, root: &mut ContentRoot, depth: usize) {
         if depth > MAX_DEPTH || self.files.len() >= MAX_FILES {
             return;
@@ -288,7 +325,7 @@ impl Walk<'_> {
             let Ok(meta) = std::fs::metadata(&path) else {
                 continue;
             };
-            let rel = self.rel(&path);
+            let rel = slashed_below(self.scope, &path);
             self.files.push(describe_file(&path, &rel, root, &meta));
             root.files += 1;
         }
@@ -435,47 +472,10 @@ pub fn read_content_tree(scope: &ContentScope) -> ContentTree {
     }
 }
 
-/// A row for a file the tree does not list: one a wikilink reached in a
-/// folder the walk did not enter, or one opened from the Files view.
-pub fn describe_unlisted(scope: &Path, path: &Path, size: u64, mtime: Millis) -> ContentFile {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
-    let rel = path
-        .strip_prefix(scope)
-        .map(|rel| {
-            rel.components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("/")
-        })
-        .unwrap_or_else(|_| path.display().to_string().replace('\\', "/"));
-    let slug = match name.rfind('.') {
-        Some(dot) if dot + 1 < name.len() => name[..dot].to_owned(),
-        _ => name.clone(),
-    };
-    let ext = content_extension(&name);
-    ContentFile {
-        path: path.display().to_string(),
-        rel_path: rel,
-        root: String::new(),
-        root_kind: ContentRootKind::Found,
-        kind: content_file_kind(&name),
-        slug,
-        ext: ext.strip_prefix('.').unwrap_or(&ext).to_owned(),
-        title: name,
-        size,
-        mtime_ms: mtime,
-        note_type: None,
-        date: None,
-        tags: Vec::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_config::read_opened;
     use crate::testkit::TestDirs;
     use crate::workspace::content::testing::{fixture, put, tree_of};
 
@@ -490,6 +490,26 @@ mod tests {
             html_title("<html><head><TITLE>\n A  lesson </title>").as_deref(),
             Some("A lesson")
         );
+    }
+
+    #[test]
+    fn a_file_opened_by_itself_has_the_row_the_walk_gives_it() {
+        let dirs = TestDirs::new();
+        let root = dirs.folder("my workspace");
+        fixture(&root);
+        let page = root.join("docs").join("page.html");
+        put(&page, "<title>A page</title>");
+        // A heading, then more than a head's worth, cut inside a character.
+        let long = format!("# Long\n{}", "\u{e9}".repeat(HEAD_BYTES));
+        put(&root.join("long.md"), &long);
+        let tree = tree_of(&root);
+        for listed in &tree.files {
+            let path = Path::new(&listed.path);
+            let content = read_opened(path, std::fs::File::open(path));
+            assert_eq!(&describe_opened(&root, path, &content), listed);
+        }
+        assert!(tree.files.iter().any(|file| file.title == "A page"));
+        assert!(tree.files.iter().any(|file| file.title == "Long"));
     }
 
     #[test]

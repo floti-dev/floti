@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
 
 use floti_protocol::channels::workspace::{
     ConfigScopeKind, ConfigWriteReason, ContentFileKind, FileChangeState, Project, ProjectKind,
@@ -21,12 +21,12 @@ use crate::platform::folders::UserEnv;
 use crate::server::backends;
 use crate::store::Store;
 use crate::store::projects::{EMPTY_INVENTORY, cache_projects};
-use crate::testkit::{TestDirs, link_file, link_folder};
+use crate::testkit::{PATIENCE, TestDirs, link_file, link_folder};
 use crate::workspace::content::testing::{fixture, put};
 use crate::workspace::files::FilesService;
 use crate::workspace::files::view::FILE_VIEW_MAX_BYTES;
 use crate::workspace::reading::Readable;
-use crate::workspace::roots::KnownRoots;
+use crate::workspace::roots::{self, KnownRoots};
 
 // ---------------------------------------------------------------------------
 // The world: a store, the folders it knows, and the service over them.
@@ -262,6 +262,11 @@ fn a_document_reads_renders_and_resolves_its_wikilinks_against_its_scope() {
     let scope = world.scanned("my workspace", ProjectKind::Workspace);
     fixture(&scope);
     let alpha = scope.join("notes").join("alpha.md");
+    // The scope is walked, so the document has it at hand.
+    world
+        .content
+        .render(&shown(&scope), &shown(&alpha), "")
+        .unwrap();
 
     let document = world
         .content
@@ -329,6 +334,90 @@ fn a_document_reads_renders_and_resolves_its_wikilinks_against_its_scope() {
             .wikilink(&shown(&scope), "nowhere", &shown(&alpha)),
         Ok(None)
     );
+}
+
+#[test]
+fn a_notes_text_is_answered_while_its_folder_is_still_being_read() {
+    let world = World::new();
+    let scope = world.scanned("my workspace", ProjectKind::Workspace);
+    fixture(&scope);
+    let alpha = scope.join("notes").join("alpha.md");
+    let slot = world.content.slot(&roots::key(&scope));
+
+    // A walk of the folder is under way, and ends only when this says so.
+    let walking = slot.walking.lock().unwrap();
+    std::thread::scope(|threads| {
+        let (answer, answered) = mpsc::channel();
+        let content = &world.content;
+        let (scope, alpha) = (shown(&scope), shown(&alpha));
+        threads.spawn(move || {
+            let both = (
+                content.document(&scope, &alpha),
+                content.snapshots(&scope, &alpha),
+            );
+            answer.send(both).unwrap();
+        });
+        let answered = answered.recv_timeout(PATIENCE);
+        // Let go first: a wait for the walk ends then, and the test with it.
+        drop(walking);
+        let (document, versions) = answered.expect("the text does not wait for the walk");
+        assert_eq!(versions, Ok(Vec::new()));
+        let document = document.unwrap();
+        assert_eq!(document.file.title, "Alpha");
+        let rendered = document.rendered.unwrap();
+        assert!(rendered.html.contains("Links to"), "{}", rendered.html);
+        // Neither link is called broken: nobody has looked yet.
+        assert_eq!(rendered.counts.wikilinks, 2);
+        assert_eq!(rendered.counts.broken_wikilinks, 0);
+        assert!(!rendered.html.contains("broken"), "{}", rendered.html);
+        assert!(rendered.links.iter().all(|link| link.resolved.is_none()));
+    });
+
+    // The same text rendered waits for the folder, and has both answers.
+    let rendered = world
+        .content
+        .render(&shown(&scope), &shown(&alpha), &text(&alpha))
+        .unwrap();
+    assert_eq!(rendered.counts.broken_wikilinks, 1);
+    assert!(rendered.html.contains("data-wikilink-path"));
+}
+
+#[test]
+fn a_note_keeps_its_links_after_a_save_and_calls_none_broken_until_the_folder_is_read_again() {
+    let world = World::new();
+    let scope = world.scanned("my workspace", ProjectKind::Workspace);
+    fixture(&scope);
+    let alpha = scope.join("notes").join("alpha.md");
+    let draft = "[[beta]] and [[nowhere]] and [[#Here]]\n";
+    world
+        .content
+        .render(&shown(&scope), &shown(&alpha), draft)
+        .unwrap();
+    let before = hash_content(&text(&alpha));
+    world.write(&scope, &alpha, draft, Some(before)).unwrap();
+
+    let read = || {
+        world
+            .content
+            .document(&shown(&scope), &shown(&alpha))
+            .unwrap()
+            .rendered
+            .unwrap()
+    };
+    let saved = read();
+    let resolved: Vec<bool> = saved
+        .links
+        .iter()
+        .map(|link| link.resolved.is_some())
+        .collect();
+    assert_eq!(resolved, [true, false, true]);
+    assert_eq!(saved.counts.broken_wikilinks, 0);
+
+    world
+        .content
+        .render(&shown(&scope), &shown(&alpha), draft)
+        .unwrap();
+    assert_eq!(read().counts.broken_wikilinks, 1);
 }
 
 #[test]
@@ -1055,5 +1144,54 @@ fn a_note_in_no_known_folder_reads_with_nothing_round_it_and_has_no_edit() {
             .unwrap_err(),
     ] {
         assert!(refused.contains("holds a sign-in or a key"), "{refused}");
+    }
+}
+
+mod speed {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// A host that has just started, and a folder at the walk's ceiling. In a
+    /// process of its own, as nextest runs a test, no grammar is loaded yet.
+    #[test]
+    #[ignore = "a speed budget: runs only on request, through `pnpm test:speed`"]
+    fn a_small_note_in_a_large_folder_is_answered_at_once_the_first_time() {
+        let world = World::new();
+        let scope = world.scanned("my workspace", ProjectKind::Workspace);
+        fixture(&scope);
+        for n in 0..5000 {
+            put(
+                &scope
+                    .join("notes")
+                    .join(format!("folder {}", n % 100))
+                    .join(format!("note {n}.md")),
+                &format!("---\ntype: journal\ntags: [a, b]\n---\n\n# Note {n}\n\n[[beta]]\n"),
+            );
+        }
+        let note = scope.join("notes").join("small.md");
+        put(
+            &note,
+            "# Small\n\nSee [[beta]].\n\n```tsx\nconst a = <p />\n```\n",
+        );
+
+        let asked = Instant::now();
+        let document = world
+            .content
+            .document(&shown(&scope), &shown(&note))
+            .unwrap();
+        let text_took = asked.elapsed();
+        let rendered = world
+            .content
+            .render(&shown(&scope), &shown(&note), &document.content.content)
+            .unwrap();
+        let all_took = asked.elapsed();
+        println!("the text took {text_took:?}, its links and colours {all_took:?}");
+        assert!(rendered.html.contains("data-wikilink-path"));
+        assert_eq!(rendered.counts.highlighted_blocks, 1);
+        assert!(
+            text_took < Duration::from_millis(100),
+            "the text took {text_took:?}"
+        );
     }
 }

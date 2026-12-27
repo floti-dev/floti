@@ -76,10 +76,12 @@ export function MarkdownBody({
   const markup = useMemo(() => ({ __html: rendered?.html ?? '' }), [rendered?.html])
 
   // Scroll back to the top when a different document arrives. Without this a
-  // note opened from halfway down another one starts halfway down itself.
+  // note opened from halfway down another one starts halfway down itself. The
+  // same one rendered again - its links resolved, its file changed - stays
+  // where the reader is.
   useLayoutEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
-  }, [rendered?.html])
+  }, [path])
 
   /**
    * Marks the term the document was opened from, and scrolls to it.
@@ -87,7 +89,10 @@ export function MarkdownBody({
    * Done over text nodes rather than by rewriting the HTML: the string has
    * already been rendered, and a search-and-replace on markup would match
    * inside attributes and tag names. A TreeWalker sees only text.
+   *
+   * A document rendered again is marked again and scrolled to no second time.
    */
+  const scrolledTo = useRef<string | null>(null)
   useLayoutEffect(() => {
     const root = bodyRef.current
     if (!root || highlight === null) return
@@ -121,8 +126,11 @@ export function MarkdownBody({
       if (at < value.length) fragment.append(value.slice(at))
       node.replaceWith(fragment)
     }
-    first?.scrollIntoView({ block: 'center' })
-  }, [rendered?.html, highlight])
+    const opened = `${path}\u0000${needle}`
+    if (first === null || scrolledTo.current === opened) return
+    scrolledTo.current = opened
+    first.scrollIntoView({ block: 'center' })
+  }, [path, rendered?.html, highlight])
 
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement | null

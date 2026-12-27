@@ -53,7 +53,7 @@ export function SessionPanel(props: SessionPanelProps): JSX.Element {
           <div className="relative min-h-0 flex-1">
             <TerminalPane session={session} host={host} active={focused} {...terminal} />
           </div>
-          <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused} onOpen={onOpenChild} />
+          <SessionCapsules key={session.id} session={session.id} {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused} onOpen={onOpenChild} />
         </>
       )}
     </div>

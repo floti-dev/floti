@@ -195,3 +195,27 @@ it('draws only the rows near what is on show, and the others hold their place', 
   expect(screen.queryByText('Row 299')).toBeNull()
   expect(drawn()).toBeLessThan(20)
 })
+
+it('keeps the line being read where it is as the words take another width, however far into its row that is', () => {
+  let width = 756
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+  const plain = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()
+  // A row of one paragraph, which is as high as the row.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const row = this.closest<HTMLElement>('[data-row]')
+    return row === null ? (plain?.call(this) ?? new DOMRect()) : new DOMRect(0, topOf(row), 0, heightOf(row))
+  })
+  heights.set('b5', 1000)
+  render(<Chat {...chatProps({ conversation: talk(many(0, 20)) })} />)
+  scrollTo(900)
+  expect(topIs('b5')).toBe(-400)
+  const takes = (to: number, height: number) => {
+    width = to
+    heights.set('b5', height)
+    act(() => resized.forEach((tell) => tell()))
+  }
+  takes(700, 1200)
+  expect(topIs('b5')).toBe(-480)
+  takes(756, 1000)
+  expect(topIs('b5')).toBe(-400)
+})

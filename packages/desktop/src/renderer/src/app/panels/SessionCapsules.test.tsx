@@ -16,6 +16,7 @@ const PROMPT = { id: 'p1', action: 'run', tool: 'Bash', text: 'pnpm test', answe
 
 const drawn = (now: Partial<SessionNow>, onOpen = vi.fn()) => (
   <SessionCapsules
+    session={1}
     host="local"
     family={sessionFamilies([record(1), child], new Set())[0]!}
     pages={[]}
@@ -32,11 +33,18 @@ const drawn = (now: Partial<SessionNow>, onOpen = vi.fn()) => (
 
 beforeEach(() => bridge.reset())
 
-it('opens a child as a panel', async () => {
+it('starts folded, stays as the user left it, and opens a child as a panel', async () => {
   const onOpen = vi.fn()
+  const { unmount } = render(drawn({ state: 'busy' }, onOpen))
+  expect(screen.queryByRole('button', { name: /worker-2/ })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: '1 child session' }))
+  // It is as the user left it when they come back to the terminal, until they fold it.
+  unmount()
   render(drawn({ state: 'busy' }, onOpen))
   await userEvent.click(screen.getByRole('button', { name: /worker-2/ }))
   expect(onOpen).toHaveBeenCalledWith(2)
+  await userEvent.click(screen.getByRole('button', { name: '1 child session' }))
+  expect(screen.queryByRole('button', { name: /worker-2/ })).toBeNull()
 })
 
 it('offers Allow and Deny only while the child waits on the question', () => {
@@ -65,7 +73,7 @@ it('leads back to a panel that is set aside', async () => {
   const panel = { panel: 'file:notes', name: 'notes.md', icon: { kind: 'file' }, what: 'app' } as const
   render(
     <SessionCapsules
-      {...{ host: 'local', family: undefined, pages: [], panels: [panel], main: false, now: 0 }}
+      {...{ session: 7, host: 'local', family: undefined, pages: [], panels: [panel], main: false, now: 0 }}
       nowOf={() => ({ state: 'idle', since: null, message: null })}
       isOpen={() => false}
       onOpen={vi.fn()}
@@ -73,7 +81,7 @@ it('leads back to a panel that is set aside', async () => {
       onOpenPanel={onOpenPanel}
     />
   )
-  expect(screen.getByRole('button', { name: '1 panel' })).toBeDefined()
+  await userEvent.click(screen.getByRole('button', { name: '1 panel' }))
   await userEvent.click(screen.getByRole('button', { name: 'notes.md, app' }))
   expect(onOpenPanel).toHaveBeenCalledWith('file:notes')
 })

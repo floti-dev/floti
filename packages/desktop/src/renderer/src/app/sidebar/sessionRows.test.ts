@@ -2,7 +2,8 @@ import { expect, it } from 'vitest'
 import { arrangementOf, EMPTY_ARRANGEMENT, placePanel, sessionFamilies, type PanelRef, type LiveSession, type SessionPrompt, type SessionRecord } from '@floti/core/types'
 import type { CapsuleRequest } from '@floti/ui'
 import type { SessionNow } from '../panels/sessionSubject'
-import { overRequests, sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
+import type { PanelFacts } from '../panels/panelSubject'
+import { besidePanels, overRequests, sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
 
 const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
   ({
@@ -37,6 +38,7 @@ const facts = (states: Record<number, Partial<SessionNow>> = {}): SidebarFacts =
   projectOf: (_, path) => path.split('\\').at(-1)!,
   subjectOf: () => null,
   shownOf: () => null,
+  besideOf: () => [],
   terminalsAsking: () => [],
   requestOf: () => REQUEST,
   noticeOf: () => undefined,
@@ -67,6 +69,24 @@ it('says that an artifact of a session, or of a child of it, is public', () => {
     ['s3', undefined, 'C:\\work\\cove-web'],
     ['s1', true, 'C:\\work\\cove-web\nPublic: Costs']
   ])
+})
+
+it('names what is open beside a session as its panels do, a page with no title without what its address may keep secret', () => {
+  const known = {
+    projectOf: () => 'cove-web',
+    projectAt: () => undefined,
+    isUnsaved: () => false,
+    loosePathOf: () => null,
+    changesOf: () => null,
+    pageOf: (page: number) => ({ title: page === 1 ? 'Trail guide' : '', url: 'https://me:pw@example.com/a?token=t', icon: null, sharedWith: null })
+  } as unknown as PanelFacts
+  const panels: PanelRef[] = [
+    { kind: 'file', root: 'C:\\work', path: 'C:\\work\\src\\notes.md' },
+    { kind: 'browser', page: 1 },
+    { kind: 'browser', page: 2 },
+    { kind: 'project', path: 'C:\\gone' }
+  ]
+  expect(besidePanels(panels, known).map(({ name }) => name)).toEqual(['notes.md', 'Trail guide', 'https://example.com/a'])
 })
 
 it('offers no answer where the host does not say what is asked', () => {

@@ -21,4 +21,4 @@ pub mod markdown;
 pub mod wikilinks;
 
 pub use highlight::{HIGHLIGHT_MAX_BYTES, editor_highlight};
-pub use markdown::{render_markdown, render_page};
+pub use markdown::{render_at_once, render_markdown, render_page};

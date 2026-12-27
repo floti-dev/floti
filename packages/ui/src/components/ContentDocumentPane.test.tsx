@@ -144,6 +144,27 @@ describe('ContentDocumentPane: a note', () => {
     expect(marks()).toBeGreaterThan(0)
   })
 
+  it('leaves the reader where they are when its links arrive, and still marks the words', async () => {
+    const note = await documentOf('notes/alpha.md')
+    const props = paneProps(note, { highlight: 'alpha' })
+    const toTop = vi.spyOn(Element.prototype, 'scrollTo')
+    const toMark = vi.spyOn(Element.prototype, 'scrollIntoView')
+    try {
+      const { container, rerender } = render(<ContentDocumentPane {...props} />)
+      expect(toTop).toHaveBeenCalledTimes(1)
+      expect(toMark).toHaveBeenCalledTimes(1)
+      const linked = { ...note, rendered: { ...note.rendered!, html: `${note.rendered!.html}<p>alpha, linked</p>` } }
+      rerender(<ContentDocumentPane {...props} document={linked} />)
+      expect(container.textContent).toContain('alpha, linked')
+      expect(container.querySelectorAll('mark.md-hit').length).toBeGreaterThan(1)
+      expect(toTop).toHaveBeenCalledTimes(1)
+      expect(toMark).toHaveBeenCalledTimes(1)
+    } finally {
+      toTop.mockRestore()
+      toMark.mockRestore()
+    }
+  })
+
   it('says its versions could not be read where their count would be', async () => {
     const props = paneProps(await documentOf('notes/alpha.md'), {
       snapshotsError: 'The local host is not running.'

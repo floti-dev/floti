@@ -217,7 +217,14 @@ async fn a_known_scope_reads_renders_searches_writes_and_restores_through_the_ro
         .ask::<ReadContentDocument>(&file(&scope, &first))
         .unwrap();
     assert_eq!(document.file.kind, ContentFileKind::Markdown);
-    let rendered = document.rendered.unwrap();
+    assert!(document.rendered.is_some());
+    let rendered = world
+        .ask::<RenderContent>(&ContentRenderRequest {
+            scope_path: scope.clone(),
+            path: first.display().to_string(),
+            source: document.content.content.clone(),
+        })
+        .unwrap();
     assert_eq!(rendered.links.len(), 1);
     assert_eq!(
         rendered.links[0].resolved.as_deref().map(str::to_lowercase),

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ContentDocument } from '@floti/core'
+import type { ContentDocument, RenderedMarkdown } from '@floti/core'
 import { bridge } from './bridge.testkit'
 import { noteDocument, rendered } from './document.testkit'
 import { useDocument, type DocumentOptions } from './useDocument'
@@ -75,6 +75,42 @@ describe('useDocument', () => {
       await drained()
     })
     expect(result.current.document?.content.hash).toBe('h3')
+  })
+
+  it('shows a note at once, and its links and colours when the host has them', async () => {
+    const pending = (html: string): ContentDocument => {
+      const note = noteDocument(PATH, 'notes/a.md', '[[b]]', 'h1', html)
+      note.rendered!.links = [{ target: 'b', label: 'b', heading: null, resolved: null }]
+      return note
+    }
+    const renders: Array<(rendered: RenderedMarkdown) => void> = []
+    bridge.answer('content:render', () => new Promise<RenderedMarkdown>((resolve) => renders.push(resolve)))
+    onDisk = pending('<p>b</p>')
+    const { result } = renderHook(() => useDocument(options()))
+    await waitFor(() => expect(result.current.document?.rendered?.html).toBe('<p>b</p>'))
+    expect(bridge.invoked('content:render')).toEqual([{ scopePath: ROOT, path: PATH, source: '[[b]]' }])
+
+    // The file changed before the first render came: that one is of the old text.
+    onDisk = { ...pending('<p>b, newer</p>'), content: { ...onDisk.content, hash: 'h2' } }
+    act(() => bridge.emit('files:changed', { root: ROOT, paths: ['notes/a.md'] }))
+    await waitFor(() => expect(renders).toHaveLength(2))
+    await act(async () => {
+      settle(renders, 0, rendered('<p>old, linked</p>'))
+      await drained()
+    })
+    expect(result.current.document?.rendered?.html).toBe('<p>b, newer</p>')
+    act(() => settle(renders, 1, rendered('<p>newer, linked</p>')))
+    await waitFor(() => expect(result.current.document?.rendered?.html).toBe('<p>newer, linked</p>'))
+    expect(result.current.document?.content.hash).toBe('h2')
+  })
+
+  it('asks for no second render of a note with nothing to wait for', async () => {
+    const coloured = rendered('<pre></pre>')
+    coloured.counts = { ...coloured.counts, codeBlocks: 1, highlightedBlocks: 1 }
+    onDisk = { ...onDisk, rendered: coloured }
+    const { result } = renderHook(() => useDocument(options()))
+    await waitFor(() => expect(result.current.document?.rendered).toBe(coloured))
+    expect(bridge.invoked('content:render')).toEqual([])
   })
 
   it('says the save history could not be read rather than showing no versions', async () => {

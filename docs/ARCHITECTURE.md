@@ -1965,6 +1965,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `node_modules`, build output and the rest of its list. `files:read` says
   why in `readOnly` where a save would be refused, and Edit is not offered
   there. Everything else in the view is read-only.
+- A note's text does not wait for the folder it is in. `content:document` answers
+  with the `[[links]]` and code colours the host has at hand, and the view asks
+  `content:render` for the rest, which first walks the folder when it has to.
 - One file is read wherever it is on the host's computer
   (`workspace/reading.rs`), but for one that holds an agent's or GitHub's
   credential or a key of Floti's. It is read as part of the deepest folder the
