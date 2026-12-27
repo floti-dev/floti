@@ -95,6 +95,21 @@ describe('opening a panel', () => {
     expect(at(three, TERMINAL)).toEqual([50, 67, 50, 33])
   })
 
+  it('leaves a stack as it was when one opened in it closes', () => {
+    const two = openPanel(openPanel(arrangementOf(CHAT), A, quiet()), CHILD, quiet())
+    const sized = resizePanels(two, [1], [0.3, 0.7])
+    let after = sized
+    for (let turn = 0; turn < 5; turn += 1) after = closePanel(openPanel(after, TERMINAL, quiet()), paneId(TERMINAL))
+    expect(at(after, A)).toEqual(at(sized, A))
+    expect(at(after, CHILD)).toEqual(at(sized, CHILD))
+
+    // The first of three gives its room to both, and what a person placed gets none.
+    const three = openPanel(two, TERMINAL, quiet())
+    expect(at(closePanel(three, paneId(A)), CHILD)).toEqual([50, 0, 50, 50])
+    const placed = placePanel(three, B, paneId(TERMINAL), 'bottom')
+    expect(at(closePanel(placed, paneId(CHILD)), B)).toEqual(at(placed, B))
+  })
+
   it('focuses what is on show already, a terminal by its host and start', () => {
     const open = openPanel(openPanel(arrangementOf(CHAT), TERMINAL, quiet()), A, quiet())
     const again = openPanel(open, { ...TERMINAL, id: 77 } as PanelRef, { maker: CHAT })

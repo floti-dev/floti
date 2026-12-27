@@ -1128,7 +1128,8 @@ screen. What agents read is written for them and is not held to this.
   session's one reused spot, in place of what was there, until it is kept or
   moved. A session, a command and a terminal have a panel each. The first panel
   takes half of the session's side, and the next ones stack below it, taking no
-  room from a panel a person placed. What an agent opens never takes the
+  room from a panel a person placed. One that closes gives its room back to its
+  stack, each in proportion. What an agent opens never takes the
   keyboard, nor the panel the user is in.
 
   **Closing a panel ends nothing.** A session runs on and keeps its row in the

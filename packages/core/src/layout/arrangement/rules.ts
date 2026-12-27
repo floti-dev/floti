@@ -19,6 +19,7 @@ import {
   type PaneLayout,
   type PaneNode,
   type PaneRect,
+  type PaneSplit,
   type SessionRef
 } from '../panes'
 import { LOCAL_HOST_KEY } from '../../hosts'
@@ -134,17 +135,23 @@ function tileNextTo(arrangement: Arrangement, ref: PanelRef, maker: SessionRef |
   if (tiled.groups.every((group) => group.tabs.length === 0)) return openTab(tiled, ref)
 
   const home = (maker === null ? undefined : findTab(tiled, paneId(maker))?.group) ?? tiled.focused
-  const stack = new Set(
-    tiled.groups.flatMap((group) => {
-      const marks = marksOf(arrangement, group.activeId!)
-      return group.id !== home && maker !== null && !marks.placed && isSameSession(marks.maker, maker) ? [group.id] : []
-    })
-  )
+  const stack = stackOf(arrangement, maker, home)
   const last = [...stack].at(-1)
   if (last !== undefined) return shareStack(tileAt(tiled, ref, last, 'bottom'), stack)
 
   const fullWidth = neighbourAt(tiled, home, 'left') === null && neighbourAt(tiled, home, 'right') === null
   return tileAt(tiled, ref, home, fullWidth ? 'right' : 'bottom')
+}
+
+/** The groups `maker` opened that nobody moved, but for `home`, where it stands itself. */
+function stackOf({ tiled, marks }: Arrangement, maker: SessionRef | null, home: number | undefined): ReadonlySet<number> {
+  if (maker === null) return new Set()
+  return new Set(
+    tiled.groups.flatMap(({ id, activeId }) => {
+      const mark = activeId === null ? undefined : marks[activeId]
+      return id !== home && mark !== undefined && !mark.placed && isSameSession(mark.maker, maker) ? [id] : []
+    })
+  )
 }
 
 /** `ref` tiled on `edge` of group `target`, sharing its room, the focus where it was. */
@@ -158,37 +165,77 @@ function tileAt(tiled: PaneLayout, ref: PanelRef, target: number, edge: PaneEdge
  * those right above it change: past another panel, a change would move that.
  */
 function shareStack(tiled: PaneLayout, stack: ReadonlySet<number>): PaneLayout {
-  const created = tiled.nextId - 1
-  const isCreated = (node: PaneNode): boolean => !isSplit(node) && node.group === created
-  const walk = (node: PaneNode, path: readonly number[]): PaneLayout | null => {
-    if (!isSplit(node)) return null
-    const at = node.children.findIndex(isCreated)
-    if (at < 0) {
-      for (const [index, child] of node.children.entries()) {
-        const found = walk(child, [...path, index])
-        if (found !== null) return found
-      }
-      return null
-    }
-    let first = at
-    while (first > 0) {
-      const above = node.children[first - 1]!
-      if (isSplit(above) || !stack.has(above.group)) break
-      first -= 1
-    }
-    // The one right above gave half of its room, so its size before is both.
-    const before = node.sizes.map((size, index) => (index === at - 1 ? size + node.sizes[at]! : size))
-    const room = before.slice(first, at).reduce((sum, size) => sum + size, 0)
-    const share = room / (at - first + 1)
-    return resizeSplit(
-      tiled,
-      path,
-      before.map((size, index) =>
-        index === at ? share : index >= first && index < at ? (size * (room - share)) / room : size
-      )
-    )
+  const parent = parentOf(tiled.root, tiled.nextId - 1)
+  if (parent === null) return tiled
+  const { split, path, at } = parent
+  let first = at
+  while (first > 0) {
+    const above = split.children[first - 1]!
+    if (isSplit(above) || !stack.has(above.group)) break
+    first -= 1
   }
-  return walk(tiled.root, []) ?? tiled
+  // The one right above gave half of its room, so its size before is both.
+  const before = split.sizes.map((size, index) => (index === at - 1 ? size + split.sizes[at]! : size))
+  const room = before.slice(first, at).reduce((sum, size) => sum + size, 0)
+  const share = room / (at - first + 1)
+  return resizeSplit(
+    tiled,
+    path,
+    before.map((size, index) =>
+      index === at ? share : index >= first && index < at ? (size * (room - share)) / room : size
+    )
+  )
+}
+
+/**
+ * The tiled panels without panel `id`. One that stood in a stack gives its room
+ * back to the panels it stood with, in proportion, as `shareStack` took it: the
+ * one beside it would otherwise grow, and the others shrink, with every panel
+ * opened and closed.
+ */
+function untile(arrangement: Arrangement, id: string): PaneLayout {
+  const { tiled } = arrangement
+  const without = closeTab(tiled, id)
+  const group = findTab(tiled, id)?.group
+  if (group === undefined) return without
+  const { maker } = marksOf(arrangement, id)
+  const stack = stackOf(arrangement, maker, maker === null ? undefined : findTab(tiled, paneId(maker))?.group)
+  const parent = stack.has(group) ? parentOf(tiled.root, group) : null
+  // Of two panels, the one left takes it all.
+  if (parent === null || parent.split.children.length < 3) return without
+
+  const { split, path, at } = parent
+  const isStacked = (node: PaneNode | undefined): boolean => node !== undefined && !isSplit(node) && stack.has(node.group)
+  let first = at
+  while (isStacked(split.children[first - 1])) first -= 1
+  let last = at
+  while (isStacked(split.children[last + 1])) last += 1
+  if (first === last) return without
+
+  const room = split.sizes.slice(first, last + 1).reduce((sum, size) => sum + size, 0)
+  const grown = room / (room - split.sizes[at]!)
+  const sizes = split.sizes.map((size, index) => (index >= first && index <= last ? size * grown : size))
+  return resizeSplit(
+    without,
+    path,
+    sizes.filter((_, index) => index !== at)
+  )
+}
+
+/** The split group `id` stands in, with the way to it and its place there; null when it stands alone. */
+function parentOf(
+  node: PaneNode,
+  id: number,
+  path: readonly number[] = []
+): { split: PaneSplit; path: readonly number[]; at: number } | null {
+  if (!isSplit(node)) return null
+  const at = node.children.findIndex((child) => !isSplit(child) && child.group === id)
+  if (at >= 0) return { split: node, path, at }
+  for (const [index, child] of node.children.entries()) {
+    const found = parentOf(child, id, [...path, index])
+    if (found !== null) return found
+  }
+  return null
 }
 
 /** Takes a panel out of its maker's reused spot, so nothing takes its place. */
@@ -252,7 +299,7 @@ export function placePanel(
   const panel = there === null ? ref : panelsOf(arrangement).find((each) => paneId(each) === there)!
   const id = paneId(panel)
   // Out of its old place first, so what it lands beside shares the room that frees.
-  const rest = closeTab(arrangement.tiled, id)
+  const rest = untile(arrangement, id)
   const group = target === null ? null : findTab(rest, target)!.group
   let tiled: PaneLayout
   if (group !== null) tiled = tileAt(rest, panel, group, edge)
@@ -299,7 +346,7 @@ export function closePanel(arrangement: Arrangement, id: string): Arrangement {
   if (!hasPanel(arrangement, id)) return arrangement
   return settled({
     ...arrangement,
-    tiled: closeTab(arrangement.tiled, id),
+    tiled: untile(arrangement, id),
     floating: arrangement.floating.filter((panel) => paneId(panel.ref) !== id)
   })
 }
@@ -348,7 +395,7 @@ export function floatPanel(arrangement: Arrangement, id: string, at?: PaneRect):
     withMarks(
       {
         ...arrangement,
-        tiled: closeTab(tiled, id),
+        tiled: untile(arrangement, id),
         floating: [...arrangement.floating, { id: found.group, ref, at: inside(at ?? FLOATING_AT), home }],
         floatFocused: id,
         zoomed: null
