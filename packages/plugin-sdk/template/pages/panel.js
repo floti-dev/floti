@@ -4,11 +4,11 @@
 /* global floti, document */
 
 const opened = document.getElementById('opened')
-// Tells the background module, which counts the tabs on the rail icon.
+// Tells the background module, which counts those pages on the rail icon.
 const tabs = new BroadcastChannel('tabs')
 let count = 0
 
-/** Opens a tab of its own for each press: the parameters are part of a tab's identity. */
+/** Opens a panel of its own for each press: the parameters are part of a page's identity. */
 function openTab() {
   count += 1
   const title = `Page ${count}`
@@ -28,7 +28,7 @@ function openTab() {
 document.getElementById('open').addEventListener('click', openTab)
 
 // The + in the sidebar header, and the command in the command palette
-// (Ctrl+Shift+P, or Cmd+Shift+P on macOS) without a tab.
+// (Ctrl+Shift+P, or Cmd+Shift+P on macOS) without a `tab`.
 floti.on('action', ({ id }) => {
   if (id === 'open') openTab()
 })

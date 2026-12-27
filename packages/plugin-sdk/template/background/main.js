@@ -7,7 +7,7 @@
 
 let opened = 0
 
-// The panel says here each time it opens a tab, wherever it is drawn.
+// The panel says here each time it opens a page, wherever it is drawn.
 const tabs = new BroadcastChannel('tabs')
 tabs.addEventListener('message', (event) => {
   if (event.data?.opened !== true) return

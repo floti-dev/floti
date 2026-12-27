@@ -3,7 +3,7 @@
   "id": "my-plugin",
   "name": "My plugin",
   "version": "0.1.0",
-  "description": "A rail icon, a sidebar panel, a tab and a background module.",
+  "description": "A rail icon, a sidebar panel, a page and a background module.",
   "icon": "icon.svg",
   "rail": { "title": "My plugin", "panel": "main" },
   "panels": {
@@ -11,12 +11,12 @@
       "title": "My plugin",
       "entry": "pages/panel.html",
       "mobile": true,
-      "actions": [{ "id": "open", "title": "Open a tab", "icon": "plus" }]
+      "actions": [{ "id": "open", "title": "Open a page", "icon": "plus" }]
     }
   },
   "tabs": {
     "page": { "title": "Page", "entry": "pages/tab.html", "mobile": true }
   },
   "background": "background/main.js",
-  "commands": [{ "id": "open", "title": "Open a tab", "tab": "page" }]
+  "commands": [{ "id": "open", "title": "Open a page", "tab": "page" }]
 }

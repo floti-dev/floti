@@ -54,7 +54,7 @@ const SESSION_PROMPT_MAX: usize = 2000;
 const SESSION_NAME_MAX: usize = 60;
 
 /// The sentence a page that may not ask for a session is refused with.
-const SESSION_FROM_A_CLICK: &str = "only a panel or a tab can ask for a session, from a click";
+const SESSION_FROM_A_CLICK: &str = "only a plugin's page can ask for a session, from a click";
 
 /// The calls and asks the pages of every client have open.
 pub(crate) struct Pages {

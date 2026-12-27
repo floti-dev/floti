@@ -1697,7 +1697,7 @@ control is written; a component gets them through `makeStyles`.
   corners of 22 and a shadow, 60 high, 10 apart, 16 from the edges of the screen
   and 4 over the space the phone keeps for its own bar, 16 where it keeps none.
   The + is 60 wide and the bar takes the rest, no further than a page's content.
-  Its three tabs are equal, 48 high and 6 inside it. The current one has the
+  Its four tabs are equal, 48 high and 6 inside it. The current one has the
   chosen fill under its glyph and name; a warn disc on Sessions says that one
   needs the user. A list runs on behind and fades into `bg` over 32, from 16 above
   the bar, and its last row scrolls clear of the fade. The keyboard goes over it.

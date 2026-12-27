@@ -1,4 +1,4 @@
-// A tab. Its parameters arrive with it, in `floti.context`. `floti` is the
+// A page of `tabs`. Its parameters arrive with it, in `floti.context`. `floti` is the
 // global bridge, as in panel.js.
 /* global floti, document */
 
@@ -7,7 +7,7 @@ const title = typeof params.n === 'number' ? `Page ${params.n}` : 'Page'
 
 document.getElementById('title').textContent = title
 document.getElementById('params').textContent = JSON.stringify(params)
-// The title in the tab strip. Null would put back the manifest's.
+// The title of its panel. Null would put back the manifest's.
 floti.surface.setTitle(title)
 
 const visible = document.getElementById('visible')

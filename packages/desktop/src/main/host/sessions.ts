@@ -486,7 +486,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         const agreed = await deps.confirm({
           kind: 'close-session',
           message: `“${sessionLabel(entry)}” is still running.`,
-          detail: `Closing the tab ends the ${entry.backend === undefined ? 'program' : backendName(entry.backend)} session in ${entry.cwd}.`,
+          detail: `Ending it stops the ${entry.backend === undefined ? 'program' : backendName(entry.backend)} session in ${entry.cwd}.`,
           folder: entry.cwd,
           confirmLabel: 'End session',
           sessions: [entry]

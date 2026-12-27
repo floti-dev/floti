@@ -49,7 +49,7 @@ describe('validateManifest - plugins that ship', () => {
     const manifest = accepted(result)
     expect(manifest.apiVersion).toBe(2)
     expect(manifest.background).toBe('background/main.js')
-    expect(manifest.commands).toEqual([{ id: 'open', title: 'Open a tab', tab: 'page' }])
+    expect(manifest.commands).toEqual([{ id: 'open', title: 'Open a page', tab: 'page' }])
   })
 })
 

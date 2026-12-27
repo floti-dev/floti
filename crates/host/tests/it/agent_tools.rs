@@ -1182,7 +1182,7 @@ async fn s14_s16_s19_s22_s23_sessions_see_every_live_session_and_nothing_of_anot
         assert!(block.contains("\n    status       "), "{block}");
         assert!(
             block.contains(&format!(
-                "hosted       yes, in Floti tab {}",
+                "hosted       yes, session number {}",
                 session.record.id
             )),
             "{block}"
@@ -1400,7 +1400,7 @@ async fn s17_another_hosted_session_is_detailed_as_itself_with_its_children_and_
     );
     assert!(!detail.contains(&alpha.record.cwd), "{detail}");
     assert!(
-        detail.contains(&format!("Floti tab     {}", beta_record.id)),
+        detail.contains(&format!("session number {}", beta_record.id)),
         "{detail}"
     );
     assert!(

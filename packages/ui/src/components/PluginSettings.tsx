@@ -843,7 +843,7 @@ function RemovePluginDialog({
       <DialogHeader icon={<TrashIcon width={13} height={13} />} title={`Remove ${name}?`} onClose={onCancel} />
       <div className="px-[22px] pt-2 pb-1">
         <p className="text-secondary text-fg-muted">
-          Its tabs close. The folder stays on disk.
+          Its panels close. The folder stays on disk.
         </p>
         {ownSecrets.length > 0 && (
           <fieldset className="mt-4">

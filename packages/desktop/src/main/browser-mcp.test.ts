@@ -415,7 +415,7 @@ describe('the browser tools', () => {
     it('lets a session close its own tab; when it ends, its tabs stay and its token is refused', async () => {
       const first = await open(alpha, 'http://127.0.0.1:5173/one')
       const closed = await alpha.call('browser_close', { tab: first })
-      expect(closed).toMatchObject({ isError: false, text: `Closed tab #${String(first)}.` })
+      expect(closed).toMatchObject({ isError: false, text: `Closed web page #${String(first)}.` })
       expect(browsers.tabs.has(first)).toBe(false)
 
       const second = await open(alpha, 'http://127.0.0.1:5173/two')
@@ -533,9 +533,9 @@ describe('the browser tools', () => {
     it('presses one key with the modifiers it knows, and drops the ones it does not', async () => {
       const tab = await open(alpha, 'http://127.0.0.1:5173/')
       const backspace = await alpha.call('browser_press', { key: 'Backspace' })
-      expect(backspace.text).toBe(`Pressed Backspace in tab #${String(tab)}.`)
+      expect(backspace.text).toBe(`Pressed Backspace in web page #${String(tab)}.`)
       const chord = await alpha.call('browser_press', { key: 'a', modifiers: ['control', 'hyper'] })
-      expect(chord.text).toBe(`Pressed control+a in tab #${String(tab)}.`)
+      expect(chord.text).toBe(`Pressed control+a in web page #${String(tab)}.`)
       expect(browsers.calls.filter((call) => call.method === 'press').map((call) => call.detail)).toEqual([
         { key: 'Backspace', modifiers: [] },
         { key: 'a', modifiers: ['control'] }
@@ -574,7 +574,7 @@ describe('the browser tools', () => {
       const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7])
       browsers.captureAs({ width: 1280, height: 800, png })
       const shot = await alpha.call('browser_screenshot', {})
-      expect(shot.text).toBe(`Tab #${String(tab)}, 1280x800.`)
+      expect(shot.text).toBe(`Web page #${String(tab)}, 1280x800.`)
       expect(shot.images).toEqual([{ mimeType: 'image/png', data: png.toString('base64') }])
 
       browsers.captureAs({ width: 1, height: 1, png })
@@ -673,7 +673,7 @@ describe('the browser tools', () => {
       expect(to.text).toBe(`tab: ${String(tab)}\nurl: http://localhost:5173/\ntitle: Page at 127.0.0.1:5173`)
 
       const nowhere = await alpha.call('browser_navigate', { go: 'back' })
-      expect(nowhere).toMatchObject({ isError: true, text: `Tab #${String(tab)} has nothing to go back to.` })
+      expect(nowhere).toMatchObject({ isError: true, text: `Web page #${String(tab)} has nothing to go back to.` })
       browsers.tabs.get(tab)!.state = { ...browsers.tabs.get(tab)!.state, canGoBack: true }
       expect((await alpha.call('browser_navigate', { go: 'back' })).isError).toBe(false)
       expect((await alpha.call('browser_navigate', { go: 'reload' })).isError).toBe(false)
@@ -795,7 +795,7 @@ describe('the browser tools', () => {
       browsers.evaluateWith(() => ({ ok: true, value: 'no', error: null }))
       expect(await alpha.call('browser_wait_for', { textGone: 'Saving', timeout: 0.2 })).toMatchObject({
         isError: true,
-        text: `Waited 0.2s, and "Saving" was still there in tab #${String(tab)}.`
+        text: `Waited 0.2s, and "Saving" was still there in web page #${String(tab)}.`
       })
 
       browsers.evaluateWith(() => ({ ok: true, value: 'bad:not a valid selector', error: null }))

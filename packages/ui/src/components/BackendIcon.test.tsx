@@ -50,7 +50,7 @@ describe('BackendIcon', () => {
   it('names Codex and Claude Code by their names, and any other backend as the host does', () => {
     expect(agentCliName('codex')).toBe('Codex')
     expect(agentCliName('claude-code')).toBe('Claude Code')
-    expect(agentCliName('shell')).toBe('Plain tab')
+    expect(agentCliName('shell')).toBe('Terminal')
     expect(agentCliName('other-agent')).toBe('other-agent')
   })
 
@@ -67,6 +67,6 @@ describe('BackendIcon', () => {
     render(<BackendIcon backend="claude-code" labelled />)
     render(<BackendIcon backend="shell" labelled />)
     expect(screen.getByRole('img', { name: 'Claude Code' })).toBeTruthy()
-    expect(screen.getByRole('img', { name: 'Plain tab' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Terminal' })).toBeTruthy()
   })
 })

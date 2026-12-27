@@ -111,7 +111,7 @@ export const BACKEND_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
  * plain session for the plain backend, else the host's id for it.
  */
 export function backendName(id: string): string {
-  if (id === PLAIN_BACKEND) return PLAIN_TAB_NAME
+  if (id === PLAIN_BACKEND) return PLAIN_NAME
   // Own keys only: an id the host sends is never looked up on the prototype.
   if (Object.hasOwn(AGENT_FIXES, id)) return AGENT_FIXES[id]!.name
   return Object.hasOwn(OTHER_AGENT_NAMES, id) ? OTHER_AGENT_NAMES[id]! : id
@@ -121,7 +121,7 @@ export function backendName(id: string): string {
 const OTHER_AGENT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex' }
 
 /** What a row calls the plain backend. */
-const PLAIN_TAB_NAME = 'Plain tab'
+const PLAIN_NAME = 'Terminal'
 
 /**
  * Whether `shown`, a backend as `backendName` names it, is the host's id for
@@ -129,7 +129,7 @@ const PLAIN_TAB_NAME = 'Plain tab'
  */
 export function isBackendId(shown: string): boolean {
   return (
-    shown !== PLAIN_TAB_NAME &&
+    shown !== PLAIN_NAME &&
     !Object.values(AGENT_FIXES).some((fix) => fix.name === shown) &&
     !Object.values(OTHER_AGENT_NAMES).includes(shown)
   )

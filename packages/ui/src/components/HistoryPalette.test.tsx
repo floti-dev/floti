@@ -135,14 +135,14 @@ describe('History with nothing typed', () => {
     const mark = (row: number): Element | null | undefined => options()[row]?.querySelector('[data-history-backend]')
     // A plain terminal has no brand: the generic agent icon, announced by its name.
     expect(mark(0)?.getAttribute('data-backend-mark')).toBe('generic')
-    expect(mark(0)?.getAttribute('aria-label')).toBe('Plain tab')
+    expect(mark(0)?.getAttribute('aria-label')).toBe('Terminal')
     expect(mark(1)?.getAttribute('data-backend-mark')).toBe('claude-code')
     expect(mark(1)?.getAttribute('aria-label')).toBe('Claude Code')
     expect(mark(2)?.getAttribute('data-backend-mark')).toBe('codex')
     // No backend name is spelled out on a row, and a host that did not say draws none.
     expect(options()[1]?.textContent).not.toContain('Claude Code')
     expect(mark(3)).toBeNull()
-    expect(preview()).toContain('Plain tab')
+    expect(preview()).toContain('Terminal')
   })
 
   it('shows a session running now, Enter shows it, and Ctrl+Enter does nothing for it', () => {
