@@ -968,7 +968,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`ui/src/lib/overlay.ts`), a panel being dragged or a divider drag covers every page;
   something floating over the panels says its rectangle
   (`ui/src/lib/floating.ts`) and covers the pages it lies over, while the
-  others run on. The attention toasts (needs you, While you were away)
+  others run on. A floating panel says its level and the page it shows as well,
+  so that page stands down only for what is above it. `PaneGrid` draws a
+  floating panel in the same kind of slot as a tiled one and under the same
+  number, so lifting it mounts nothing anew. The attention toasts (needs you, While you were away)
   are drawn clear of the view while the sidebar shows, and hide it as a dialog
   does while the sidebar is hidden. The view never enters the top 36px, where
   Windows draws the window controls, except in fullscreen, when the page has
@@ -1024,6 +1027,17 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `before-input-event` for a key pressed in a page, the window for a key in
   Floti's chrome, and both run the window's one dispatch. A key an agent sends
   (`agentInput`) is always the page's.
+- The panels' key and the keys after it are taken in main too
+  (`main/panelKeys.ts`), in the `before-input-event` of the window and of every
+  page, before the browser's keys and by the key's `code`, so they work in a
+  terminal, a web page, a plugin's page and an artifact, and the keyboard never
+  leaves what has it. Main keeps whether they are on and which key it is; the
+  table is `shared/panelKeys.ts`; the window hears `panelKeys:state` and does what
+  was asked (`usePanelKeys`). A key taken reaches no page, its repeats included,
+  and the second press of the panels' key is let through as it is. A key an
+  agent sends is never one of them. The list of keys is drawn in the window
+  and, over a web page, in the menu layer, which hands the keyboard back for it
+  as it does for the suggestions.
 - The console is closed until it is asked for: nothing is drawn under the page,
   no row and no count. The More menu's Console item and Ctrl+Shift+J
   (Cmd+Option+J on macOS) open and close it, as the `console` command in

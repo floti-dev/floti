@@ -323,6 +323,10 @@ pub(super) fn order_groups(conn: &mut Connection, wanted: &[String]) -> Result<(
     run().map_err(sql("order the groups"))
 }
 
+/// How many characters a file's path or a page's address has at most: a list
+/// carries every panel, and a client takes one message of so many bytes.
+pub(super) const SHOWN_MAX: usize = 4_096;
+
 const GONE: &str = "That panel is gone.";
 const NO_GROUP: &str = "There is no such group on this host.";
 
@@ -340,6 +344,7 @@ impl Shown {
     fn checked(shows: &PanelShows, terminals: &BTreeSet<TerminalName>) -> Result<Self> {
         let (kind, named) = match shows {
             PanelShows::File { path } => {
+                short_enough("path", path)?;
                 if !Path::new(path).is_absolute() {
                     return Err(refused(format!("“{path}” is not a whole path.")));
                 }
@@ -368,7 +373,17 @@ fn page_address(address: &str) -> Result<String> {
     }
     url.set_username("").map_err(|()| not_a_page())?;
     url.set_password(None).map_err(|()| not_a_page())?;
+    short_enough("address", url.as_str())?;
     Ok(url.into())
+}
+
+fn short_enough(what: &str, said: &str) -> Result<()> {
+    if said.chars().count() > SHOWN_MAX {
+        return Err(refused(format!(
+            "That {what} is too long: a panel's has at most {SHOWN_MAX} characters."
+        )));
+    }
+    Ok(())
 }
 
 fn terminal_named(named: &str) -> Option<TerminalName> {

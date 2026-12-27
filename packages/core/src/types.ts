@@ -13,6 +13,7 @@
 // Imported as well as re-exported: `AppSettings.browserReach` names it, and
 // a re-export alone does not bring a name into this file's scope.
 import type { SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { DEFAULT_PANEL_KEY } from './panelKey'
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
 import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
@@ -137,6 +138,7 @@ export * from './sshConfig'
  * only once it is first asked, never at load.
  */
 export * from './settingsTable'
+export * from './panelKey'
 
 /**
  * What the editors do when you press a key.
@@ -1960,6 +1962,9 @@ export interface AppSettings {
    */
   filesWrap: boolean
 
+  /** The key Floti takes for its panels, as `panelKey.ts` writes it. */
+  panelKey: string
+
   /**
    * Destinations taken off the rail, by a right-click on it.
    *
@@ -2439,6 +2444,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   projectShellHeightPct: PROJECT_SHELL_HEIGHT_PCT.default,
   // Off, following the config editor rather than the prose one - see the field.
   filesWrap: false,
+  panelKey: DEFAULT_PANEL_KEY,
   railHidden: [],
   transcriptArchiveMaxBytes: TRANSCRIPT_ARCHIVE_BYTES.default,
   updateCheck: true,

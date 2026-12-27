@@ -63,6 +63,8 @@ export function fakeMenuLayer(): FakeMenuLayer {
       return suggestionsOpened
     },
 
+    openKeys: () => ({ close: () => undefined }),
+
     open(menu, rect, on) {
       const record = { menu, rect, updates: 0, open: true }
       menus.push(record)

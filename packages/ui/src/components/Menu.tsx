@@ -157,7 +157,8 @@ function PopupMenu({
 }
 
 /**
- * Focus goes back to whatever had it when the menu opened, once it closes.
+ * Focus goes back to whatever had it when the menu opened, once it closes,
+ * but not out of a dialog that a row of the menu opened.
  * `unlessMoved`: only if nothing else in the window has taken it since - a
  * menu in the layer leaves the window's focus where it was, and a dialog that
  * opened over it keeps the focus it took.
@@ -168,6 +169,8 @@ function useFocusReturns(unlessMoved = false): void {
     return () => {
       if (!(before instanceof HTMLElement) || !before.isConnected) return
       const now = document.activeElement
+      const modal = now?.closest('[aria-modal="true"]')
+      if (modal != null && !modal.contains(before)) return
       if (unlessMoved && now !== null && now !== document.body && now !== before) return
       before.focus({ preventScroll: true })
     }

@@ -163,6 +163,40 @@ fn a_session_brought_back_with_no_conversation_has_the_lasting_id_of_its_row() {
 }
 
 #[test]
+fn rows_an_older_host_wrote_are_given_the_lasting_id_of_the_work_they_went_on_with() {
+    let world = World::new();
+    let (before, thread) = world.goes_on(Some("a"), None);
+    world.clear(before, "b");
+    world.end(before);
+    let (alone, _) = world.goes_on(Some("z"), None);
+    let (resumed, _) = world.goes_on(Some("b"), None);
+    let (beside, _) = world.goes_on(Some("b"), None);
+    let forget = |ids: &[SessionId]| {
+        let store = world.store.lock().unwrap();
+        for id in ids {
+            store
+                .connection()
+                .execute("UPDATE sessions SET thread = NULL WHERE id = ?1", [id.0])
+                .unwrap();
+        }
+    };
+    forget(&[alone, resumed, beside]);
+    let give = || crate::server::records::give_threads(&world.store.lock().unwrap()).unwrap();
+
+    give();
+    assert_eq!(world.thread(before), thread);
+    assert_eq!(world.thread(resumed), thread);
+    let given = [alone, beside].map(|id| world.thread(id));
+    assert!(given.iter().all(Option::is_some));
+    assert!(!given.contains(&thread), "two that run never share one");
+    assert_ne!(given[0], given[1]);
+
+    // Nothing is left to give at the next start.
+    give();
+    assert_eq!([alone, beside].map(|id| world.thread(id)), given);
+}
+
+#[test]
 fn a_command_has_no_lasting_id() {
     let world = World::new();
     let (parent, _) = world.goes_on(Some("a"), None);

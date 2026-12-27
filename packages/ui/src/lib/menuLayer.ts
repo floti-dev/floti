@@ -63,6 +63,15 @@ export interface MenuLayerPort {
     rect: LayerRect,
     on: { pick: (index: number) => void; hover: (index: number) => void; closed: (why: 'blur') => void }
   ) => SuggestionsLayerHandle
+  /** The list of the panels' keys. The keyboard stays where it is, and only the window closes it. */
+  openKeys: (content: LayerKeys, rect: LayerRect) => { close: () => void }
+}
+
+/** The list of the panels' keys, as data the layer draws: `PanelKeyList`'s props. */
+export interface LayerKeys {
+  kind: 'keys'
+  panelKey: string
+  panel: string
 }
 
 /**

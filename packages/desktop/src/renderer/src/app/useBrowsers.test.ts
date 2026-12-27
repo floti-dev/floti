@@ -243,6 +243,23 @@ describe('useBrowsers - something floating over the panes', () => {
     await waitFor(() => expect(result.current.stills.size).toBe(0))
   })
 
+  it('takes the still of a page under it again, once, when that page has got another size', async () => {
+    const result = sideBySide()
+    const panel = floatAt(PANEL)
+    try {
+      await waitFor(() => expect(result.current.stills.get(3)).toBe(still(3)))
+      bridge.clearRecords()
+      bridge.answer('browser:snapshot', () => 'data:image/png;base64,new')
+      act(() => result.current.sendBounds(3, { ...RECT, height: 700 }, true))
+      act(() => result.current.sendBounds(3, { ...RECT, height: 800 }, true))
+      await waitFor(() => expect(result.current.stills.get(3)).toBe('data:image/png;base64,new'))
+      expect(bridge.invoked('browser:snapshot')).toHaveLength(1)
+      expect(bounds().map((sent) => sent['visible'])).toEqual([false, false])
+    } finally {
+      act(() => panel.remove())
+    }
+  })
+
   it('leaves a page alone that it only touches the edge of', () => {
     sideBySide()
     act(() => floatAt({ x: 916, y: 200, width: 24, height: 200 }).remove())

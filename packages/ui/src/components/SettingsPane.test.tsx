@@ -121,6 +121,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onRevealTemplates: vi.fn(),
     filesWrap: false,
     onFilesWrapChange: vi.fn(),
+    panelKey: { value: 'Ctrl+Space', onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: 'web',
     browserSearch: 'google',
     onBrowserSearchChange: vi.fn(),
@@ -194,7 +195,7 @@ describe('SettingsPane', () => {
     // for a section of one group, and none for a first group the title
     // already introduces (Browser's pane, Agents' overview).
     const sections: Array<[SettingsSectionId, string, string[], string[]]> = [
-      ['general', 'General', ['Walkthrough'], []],
+      ['general', 'General', ['Keyboard', 'Walkthrough'], ['Keyboard', 'Walkthrough']],
       ['appearance', 'Appearance', ['Appearance'], []],
       ['terminal', 'Terminal', ['Terminal'], []],
       ['sessions', 'Sessions', ['Sessions'], []],
@@ -222,6 +223,7 @@ describe('SettingsPane', () => {
         ['button', 'Clear override'],
         ['button', 'Check again']
       ],
+      Keyboard: [['button', 'Ctrl+Space']],
       Walkthrough: [['button', 'Show the walkthrough']],
       Folders: [
         ['button', 'Stop scanning C:\\work\\my repos'],

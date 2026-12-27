@@ -6,7 +6,7 @@ import {
 } from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { commandTone } from "../lib/sessionstate";
-import { CommandChildIcon } from "./icons";
+import { CommandChildIcon, KeyboardIcon } from "./icons";
 import { StateMark } from "./StateMark";
 
 /** Something on the bar that is pressed: only its words, and a fill under the pointer. */
@@ -56,6 +56,8 @@ export interface StatusBarProps {
    * first. Pressing one opens the setting that decides.
    */
   hosts?: readonly StatusHostItem[] | undefined;
+  /** The panels' key as it reads, while the next key is the panels'. */
+  keysOn?: string | null | undefined;
 }
 
 export interface StatusHostItem {
@@ -134,6 +136,7 @@ export function StatusBar({
   onOpenUpdate,
   plugins = [],
   hosts = [],
+  keysOn = null,
 }: StatusBarProps): JSX.Element {
   const running = sessions.running ?? 0;
   const pending = sessions.pending ?? 0;
@@ -356,6 +359,13 @@ export function StatusBar({
           {item.text}
         </button>
       ))}
+
+      {keysOn !== null && (
+        <span data-status-panel-keys className="flex shrink-0 items-center gap-1.5 text-fg">
+          <KeyboardIcon />
+          {keysOn}
+        </span>
+      )}
     </footer>
   );
 }

@@ -133,6 +133,7 @@ describe('settings over IPC', () => {
       forwards: {} as never,
       browsers: {} as never,
       menuLayer: {} as never,
+      panelKeys: {} as never,
       browserMcp: null,
       workspace: {
         acceptRoots: (paths: string[]) => {

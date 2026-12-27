@@ -64,6 +64,7 @@ import {
 import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
 import { createLastUse, followInput } from './lastUse'
 import { createMenuLayer } from './menuLayer'
+import { createPanelKeys } from './panelKeys'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
 import { followHostUpdate } from './update'
@@ -661,6 +662,13 @@ function startApp(options: AppOptions = {}): void {
     onEvent: (event) => emit(win, 'browser:layer-event', event)
   })
 
+  /** The panels' key and the ones after it, taken before what has the keyboard sees them. */
+  const panelKeys = createPanelKeys({
+    panelKey: () => services.settings.panelKey,
+    window: () => (win === null || win.isDestroyed() ? null : win.webContents),
+    tell: (state) => emit(win, 'panelKeys:state', state)
+  })
+
   /** Whether somebody is at this window, which it tells every host it reaches. */
   const lastUse = createLastUse({
     now: () => Date.now(),
@@ -684,9 +692,11 @@ function startApp(options: AppOptions = {}): void {
     onViewRaised: () => menuLayer.raise(),
     onPagePress: (id) => {
       menuLayer.pagePressed()
+      panelKeys.leave()
       emit(win, 'browser:pressed', { id })
     },
     onPageInput: (type) => lastUse.input(type),
+    onPageKey: (contents, event, input) => panelKeys.press(contents, event, input),
     settings: () => services.settings,
     writeSettings: (patch) => {
       const next = updateSettings(services, patch)
@@ -730,6 +740,7 @@ function startApp(options: AppOptions = {}): void {
     pageLinks,
     browsers,
     menuLayer,
+    panelKeys,
     browserMcp,
     // The folders the window's picker chose go to the host's scan roots.
     workspace: desktopHost.workspace,
@@ -834,6 +845,11 @@ function startApp(options: AppOptions = {}): void {
     shellWindow.on('focus', () => lastUse.front())
     followInput(shellWindow.webContents, (type) => lastUse.input(type))
     followPresses(shellWindow.webContents)
+    shellWindow.webContents.on('before-input-event', (event, input) => panelKeys.press(shellWindow.webContents, event, input))
+    shellWindow.webContents.on('before-mouse-event', (_event, mouse) => {
+      if (mouse.type === 'mouseDown') panelKeys.leave()
+    })
+    shellWindow.on('blur', () => panelKeys.leave())
 
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)

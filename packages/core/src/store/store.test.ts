@@ -280,6 +280,7 @@ describe('settings', () => {
       terminalShell: join(dir, 'pwsh.exe'),
       projectShellHeightPct: 42,
       filesWrap: true,
+      panelKey: 'Ctrl+KeyB',
       railHidden: ['files', 'browser'],
       transcriptArchiveMaxBytes: 256 * 1024 * 1024,
       updateCheck: false,
@@ -1023,6 +1024,11 @@ describe('settings validation', () => {
       bad: ['true', 'false', 1, 0, null, {}, []]
     },
     {
+      key: 'panelKey',
+      good: ['Ctrl+Space', 'F9'],
+      bad: ['', 'Space', 'space+ctrl', 1, null]
+    },
+    {
       // `settings` is the one destination that may never be hidden, so it is
       // refused here rather than trusted to the rail's menu.
       key: 'railHidden',
@@ -1390,6 +1396,7 @@ describe('settings validation', () => {
       terminalShell: join(dir, 'cmd.exe'),
       projectShellHeightPct: 45,
       filesWrap: true,
+      panelKey: 'Ctrl+KeyB',
       railHidden: ['browser'],
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       updateCheck: true,
@@ -1456,6 +1463,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   terminalShell: join(dir, 'cmd.exe'),
   projectShellHeightPct: 45,
   filesWrap: true,
+  panelKey: 'Ctrl+KeyB',
   railHidden: ['browser'],
   transcriptArchiveMaxBytes: 512 * 1024 * 1024,
   updateCheck: true,

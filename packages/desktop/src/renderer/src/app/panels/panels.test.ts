@@ -10,10 +10,10 @@ import {
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
-import { movedToward, panelAfter } from './PanelArea'
+import { movedToward, panelAfter } from './panelMoves'
 import { pageHead, type PageFacts } from './pageHead'
 import { panelSubject, type PanelFacts } from './panelSubject'
-import { askedFor, childCapsule, sessionSubject, type SessionNow } from './sessionSubject'
+import { askedFor, childCapsule, lostSubject, sessionSubject, type SessionNow } from './sessionSubject'
 
 const record = (more: Partial<SessionRecord> = {}): SessionRecord =>
   ({ id: 1, name: 'editor', status: 'running', backend: 'codex', branch: 'main', cwd: '/work', ...more }) as SessionRecord
@@ -35,6 +35,10 @@ describe('a session’s header', () => {
     const child = record({ parentId: 9, parentName: 'lead' })
     expect(sessionSubject(child, now({ message: 'No network' }), place)).toMatchObject({ owner: 'lead', facts: ['No network', 'Child session', 'floti'] })
     expect(sessionSubject({ ...child, command: 'pnpm test' }, now(), place)).toMatchObject({ icon: { kind: 'command' }, owner: 'lead', facts: ['Command', 'floti'] })
+  })
+
+  it('says a session the restore offer has by its name and project', () => {
+    expect(lostSubject({ name: 'cove-web' }, 'floti')).toMatchObject({ name: 'cove-web', state: 'lost', facts: ['floti'] })
   })
 
   it('says a session its host lost is lost', () => {

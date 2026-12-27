@@ -1206,7 +1206,8 @@ pub struct RecordJoin {
     /// The pid of the program the pty runs, which is not always the agent's
     /// own: through a batch-file shim it is the shell's.
     pub pty_pid: Option<u32>,
-    /// The process its records came from last time, authoritative once set.
+    /// The process its records came from last time, authoritative once set
+    /// but over a record of the pty's own program.
     pub pinned: Option<RecordPin>,
     /// When the host started it, epoch ms. Before the pin is learned, a
     /// record that started before the session did cannot be its process:
@@ -1235,11 +1236,36 @@ pub struct RecordPin {
 /// The record belonging to one of the host's sessions, or `None`. First match
 /// wins: the pinned process, then the conversation id, then the pty's pid.
 /// Neither of the last two takes a record that started before the session.
+///
+/// A pin to another process gives way to a record of the program the pty
+/// itself runs. That record is the session's own, and the pin was learned
+/// before it was written, from what a crashed run left of the same
+/// conversation moments before the session started.
 pub fn join_record<'a>(records: &'a [LiveRecord], join: &RecordJoin) -> Option<&'a LiveRecord> {
     // A process the agent shares between sessions is no session's own: its
     // record is never a hosted session's, whatever it names.
     let own = |record: &&LiveRecord| !record.shared_process;
+    let since_launch = |record: &&LiveRecord| match (join.started_at_ms, record.started_at_ms) {
+        (Some(launched), Some(started)) => {
+            started >= launched.saturating_sub(LAUNCH_CLOCK_SLACK_MS)
+        }
+        _ => true,
+    };
+    let of_the_pty = || {
+        join.pty_pid.and_then(|pid| {
+            records
+                .iter()
+                .filter(own)
+                .filter(since_launch)
+                .find(|record| record.pid == pid)
+        })
+    };
     if let Some(pin) = &join.pinned {
+        if join.pty_pid != Some(pin.pid)
+            && let Some(found) = of_the_pty()
+        {
+            return Some(found);
+        }
         // A missing start time on either side is the absence of the guard,
         // not a mismatch.
         return records.iter().filter(own).find(|record| {
@@ -1250,12 +1276,6 @@ pub fn join_record<'a>(records: &'a [LiveRecord], join: &RecordJoin) -> Option<&
                 }
         });
     }
-    let since_launch = |record: &&LiveRecord| match (join.started_at_ms, record.started_at_ms) {
-        (Some(launched), Some(started)) => {
-            started >= launched.saturating_sub(LAUNCH_CLOCK_SLACK_MS)
-        }
-        _ => true,
-    };
     if let Some(id) = &join.conversation_id
         && let Some(found) = records
             .iter()
@@ -1265,13 +1285,7 @@ pub fn join_record<'a>(records: &'a [LiveRecord], join: &RecordJoin) -> Option<&
     {
         return Some(found);
     }
-    join.pty_pid.and_then(|pid| {
-        records
-            .iter()
-            .filter(own)
-            .filter(since_launch)
-            .find(|record| record.pid == pid)
-    })
+    of_the_pty()
 }
 
 /// One conversation in an agent's history.

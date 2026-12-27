@@ -58,6 +58,8 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
         good: ['https://push.example', 'https://push.example/floti/'],
         bad: [...common, '', 'push.example', 'http://push.example', 'https://me:pw@push.example', 'https://push.example/?a=1', null, 4]
       }
+    case 'key':
+      return { good: ['Ctrl+Space', 'Ctrl+Shift+KeyB', 'F9'], bad: [...common, '', 'KeyB', 'Shift+KeyB', 'Ctrl+Escape', null, 4] }
     case 'folders': {
       const twice = [ABSOLUTE, ABSOLUTE.toUpperCase()]
       return {
