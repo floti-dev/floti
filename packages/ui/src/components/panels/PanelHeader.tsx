@@ -3,7 +3,7 @@ import type { PaneEdge } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
-import { CaretIcon, CloseIcon, ExternalIcon, GripIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
+import { BackIcon, CaretIcon, CloseIcon, ExternalIcon, ForwardIcon, GripIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
 import { Menu, type MenuEntry } from '../Menu'
 import { Segmented } from '../Segmented'
 import { StateMark } from '../StateMark'
@@ -36,6 +36,12 @@ export interface PanelModes {
   title?: string | undefined
 }
 
+/** What a panel's Back and Forward do, each absent where there is nowhere to go. */
+export interface PanelTrail {
+  onBack?: (() => void) | undefined
+  onForward?: (() => void) | undefined
+}
+
 export interface PanelHeaderProps {
   subject: PanelSubject
   /** Its keyboard is here. */
@@ -45,6 +51,8 @@ export interface PanelHeaderProps {
   /** The panel's own actions, before the ones every panel has. */
   actions?: readonly PanelAction[] | undefined
   modes?: PanelModes | undefined
+  /** The arrows before its icon. Absent for a panel whose contents nothing replaces. */
+  trail?: PanelTrail | undefined
   /** What only this kind of panel does, behind its three dots, before what every panel does. */
   menu?: { entries: readonly MenuEntry[]; onSelect: (id: string) => void } | undefined
   /** Gives what it shows another name, or its own back for null. Absent, it cannot be renamed. */
@@ -69,7 +77,7 @@ export interface PanelHeaderProps {
 }
 
 /** The header of a panel in a window of its own, which is that window's title bar. */
-export interface PanelWindowHeaderProps extends Pick<PanelHeaderProps, 'subject' | 'actions' | 'modes' | 'menu' | 'onRename' | 'pages'> {
+export interface PanelWindowHeaderProps extends Pick<PanelHeaderProps, 'subject' | 'actions' | 'modes' | 'menu' | 'onRename' | 'pages' | 'trail'> {
   /** Puts it back where it was. */
   onReturn: () => void
 }
@@ -90,6 +98,8 @@ type OpenMenu = 'own' | 'more' | 'all' | 'modes' | 'pages'
 const RENAME = 'panel:rename'
 const ACTION = 'panel:does:'
 const MODE = 'panel:shows:'
+const BACK = 'panel:back'
+const FORWARD = 'panel:forward'
 
 const ARROWS: Partial<Record<string, PaneEdge>> = {
   ArrowLeft: 'left',
@@ -108,7 +118,7 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  */
 function Header(props: HeaderProps): JSX.Element {
   const { subject, focused = false, alone = false, actions = [], onKeep, onBeside, onZoom, zoomed = false, onFloat, onReturn } = props
-  const { modes, pages, menu: own, onRename, onClose, onMove, drag, ghost } = props
+  const { modes, trail, pages, menu: own, onRename, onClose, onMove, drag, ghost } = props
   const inWindow = onReturn !== undefined
   const { name, icon, state, owner, facts, isPublic = false } = subject
   const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
@@ -151,7 +161,16 @@ function Header(props: HeaderProps): JSX.Element {
     label: each.name,
     checked: each.id === modes?.chosen
   }))
+  const trailRows: MenuEntry[] =
+    trail === undefined
+      ? []
+      : [
+          { kind: 'item', id: BACK, label: 'Back', disabled: trail.onBack === undefined },
+          { kind: 'item', id: FORWARD, label: 'Forward', disabled: trail.onForward === undefined },
+          { kind: 'separator', id: 'trail' }
+        ]
   const all: MenuEntry[] = [
+    ...trailRows,
     ...modeRows,
     ...(modeRows.length > 0 && actions.length > 0 ? [{ kind: 'separator', id: 'modes' } as const] : []),
     ...actions.map(({ id, label, icon }) => ({ kind: 'item', id: ACTION + id, label, icon }) as const),
@@ -160,7 +179,7 @@ function Header(props: HeaderProps): JSX.Element {
   ]
 
   /** What is in the narrowest panel's one menu and in no wider one's. */
-  const hasOwn = actions.length > 0 || modes !== undefined
+  const hasOwn = actions.length > 0 || modes !== undefined || trail !== undefined
 
   const act = (action: PanelAction, anchorRef: PanelPopup['anchorRef']): void => {
     if ('onPress' in action) action.onPress()
@@ -173,6 +192,8 @@ function Header(props: HeaderProps): JSX.Element {
     const action = actions.find((each) => ACTION + each.id === id)
     if (action !== undefined) act(action, allRef)
     else if (id.startsWith(MODE)) modes?.onChoose(id.slice(MODE.length))
+    else if (id === BACK) trail?.onBack?.()
+    else if (id === FORWARD) trail?.onForward?.()
     else if (id === RENAME) setIsRenaming(true)
     else if (id === 'keep' || id === 'beside' || id === 'zoom' || id === 'float') does[id].run?.()
     else own?.onSelect(id)
@@ -214,6 +235,16 @@ function Header(props: HeaderProps): JSX.Element {
           >
             <GripIcon width={14} height={14} />
           </button>)}
+          {trail !== undefined && (
+            <span className="hidden shrink-0 items-center @[190px]:flex">
+              <IconButton label="Back" size="sm" disabled={trail.onBack === undefined} onClick={trail.onBack}>
+                <BackIcon width={14} height={14} />
+              </IconButton>
+              <IconButton label="Forward" size="sm" disabled={trail.onForward === undefined} onClick={trail.onForward}>
+                <ForwardIcon width={14} height={14} />
+              </IconButton>
+            </span>
+          )}
           <span className={cn('mr-2.5 ml-1.5 hidden shrink-0 @[190px]:block', focused && 'text-fg')}>
             <PanelIconView icon={icon} />
           </span>

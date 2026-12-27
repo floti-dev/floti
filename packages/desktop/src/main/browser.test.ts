@@ -163,6 +163,40 @@ const partition = (): FakeSession => {
   return found
 }
 
+describe('a page opened again where one was closed', () => {
+  const again = (h: Workspace, was: number, more: { url?: string; forAgent?: boolean } = {}): FakeWebContents => {
+    h.host.open({ url: 'https://example.com/a', was, ...more })
+    return FakeWebContentsView.created.at(-1)!.webContents!
+  }
+  const closedAt = (h: Workspace, form = false): number => {
+    const { id, wc } = openTab(h, 'https://example.com/a')
+    if (form) partition().requestSent!({ method: 'POST', webContentsId: wc.id, url: 'https://example.com/a' })
+    wc.commit('https://example.com/a')
+    h.host.close(id)
+    return id
+  }
+
+  it('takes up its place, at the same address and for the user only', () => {
+    const h = workspace()
+    const was = closedAt(h)
+    expect(again(h, was)).toMatchObject({ restored: ['state of https://example.com/a'], loads: [] })
+    expect(again(h, was, { url: 'https://example.com/b' })).toMatchObject({ restored: [], loads: ['https://example.com/b'] })
+    expect(again(h, was, { forAgent: true })).toMatchObject({ restored: [], loads: ['https://example.com/a'] })
+  })
+
+  it('is loaded afresh where a form was sent to get there, so that none is sent again', () => {
+    const h = workspace()
+    expect(again(h, closedAt(h, true))).toMatchObject({ restored: [], loads: ['https://example.com/a'] })
+  })
+
+  it('stays within what the browser may reach now', () => {
+    const h = workspace()
+    const was = closedAt(h)
+    h.patch({ browserReach: 'local' })
+    expect(again(h, was)).toMatchObject({ restored: [], loads: [] })
+  })
+})
+
 describe('browser host - navigation and the address bar', () => {
   it('records a page in the history only once it has arrived there, counting visits, newest first', () => {
     const h = workspace()

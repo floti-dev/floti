@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { frontPluginPage, pluginPageId, type PluginPagesRef } from '@floti/core/types'
+import { frontPluginPage, pluginPageId, pluginPreview, type PluginPagesRef } from '@floti/core/types'
 import type { MenuEntry } from '@floti/ui'
 import type { PluginInfo } from '../../../../shared/ipc'
 import { PluginFrame } from '../PluginFrame'
@@ -12,8 +12,6 @@ const declared = (ref: PluginPagesRef, plugin: PluginInfo): PluginPagesRef => ({
 })
 
 export interface PluginPagesActs {
-  /** The page the next one takes the place of, or null. */
-  preview: string | null
   onShow: (page: string) => void
   onKeep: (page: string) => void
   onClose: (page: string) => void
@@ -23,7 +21,8 @@ const KEEP = 'keep'
 const CLOSE = 'close'
 
 /** The menu on the panel's name: its pages, and what is done with the one in front. None where there is only the one. */
-export function pluginPagesMenu(ref: PluginPagesRef, plugin: PluginInfo, { preview, onShow, onKeep, onClose }: PluginPagesActs): PanelView['pages'] {
+export function pluginPagesMenu(ref: PluginPagesRef, plugin: PluginInfo, { onShow, onKeep, onClose }: PluginPagesActs): PanelView['pages'] {
+  const preview = pluginPreview(ref)
   const there = declared(ref, plugin)
   const front = frontPluginPage(there)
   if (front === null) return undefined

@@ -27,7 +27,8 @@ import { isSplit, type PaneAxis, type PaneNode } from './tree'
  */
 export type PaneRef =
   | LastingRef
-  | { kind: 'browser'; page?: number }
+  /** `address` is where the page is, as the window last knew it: what brings it back once it is closed (`Trail`). */
+  | { kind: 'browser'; page?: number; address?: string }
   | SessionRef
   | TerminalRef
   | AgentDraftRef
@@ -153,6 +154,10 @@ export type KeptPane = Exclude<SavedPane, StoredArtifact | StoredFiles> | Artifa
 export const storedPane = (ref: KeptPane): SavedPane => {
   if (ref.kind === 'artifacts') return { kind: 'content', shows: 'artifacts' }
   if (ref.kind === 'files') return { kind: 'content', files: ref.root, ...(ref.host === undefined ? {} : { on: ref.host }) }
+  if (ref.kind === 'plugin-pages') {
+    const { preview: _preview, ...lasting } = ref
+    return lasting
+  }
   if (ref.kind !== 'artifact') return ref
   const { artifact, host } = ref
   return { kind: 'content', shows: 'artifact', artifact, ...(host === undefined ? {} : { on: host }) }

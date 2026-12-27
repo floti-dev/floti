@@ -8,6 +8,9 @@ import {
   floatPanel,
   focusedPanel,
   focusStays,
+  goBack,
+  goForward,
+  hasTrail,
   hostOf,
   holdsPanel,
   isFloating,
@@ -15,6 +18,7 @@ import {
   isTiled,
   keepPanel,
   LOCAL_HOST_KEY,
+  nextOnTrail,
   openPanel,
   paneId,
   panelIdOf,
@@ -76,6 +80,8 @@ export interface Here {
   /** What the last run left of a session's arrangement. */
   leftOf: (session: SessionRef) => Arrangement | undefined
   hasArtifact: (id: string) => boolean
+  /** Whether a web page is open, by its number. */
+  hasPage: (page: number) => boolean
   /** The panel in whose own window somebody is, by its `paneId`, or null. */
   inFront: string | null
   /** Why no web page can be opened, or null. */
@@ -426,6 +432,25 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
         change(key, (now) => keepPanel(now, id))
         said.push(`Kept ${titleOf(ref)}`)
         return
+      case 'back':
+      case 'forward': {
+        notInFront(ref)
+        if (!hasTrail(ref)) return refuse(`${step.panel!} has no way back or forward`)
+        if (key === window.shown && focusedId(at(key)) === id) refuse('the user is in that panel')
+        const next = nextOnTrail(at(key), id, step.do)
+        if (next === null) return refuse(`${step.panel!} has nothing to go ${step.do} to`)
+        let as: PanelRef | undefined
+        if (next.kind === 'browser' && !(next.page !== undefined && here.hasPage(next.page))) {
+          pages.push({ step: index, url: pageOnTrail(next.address, here) })
+          as = { ...next, page: made.pages.get(index) ?? -1 - index }
+        }
+        const go = step.do === 'back' ? goBack : goForward
+        said.push(`Went ${step.do} from ${titleOf(ref)}`)
+        change(key, (now) => quietly(now, (current) => go(current, id, as)))
+        const now = paneId(as ?? next)
+        for (const [name, known] of refs) if ('panel' in known && known.key === key && known.panel === id) refs.set(name, { panel: now, key })
+        return
+      }
       case 'close':
         notInFront(ref)
         change(key, (now) => quietly(now, (current) => closePanel(current, id)))
@@ -445,6 +470,16 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
     }
   }
   return { window, groups: groups ?? [], keys, held, pages, shows, raise, said }
+}
+
+/** The address of a web page that was in a panel, held to the same rules. It is the user's, so a refusal does not say it. */
+function pageOnTrail(address: string | undefined, here: Here): string {
+  try {
+    return pageAddress(address ?? '', here)
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error
+    return refuse(here.noPages?.replace(/\.$/, '') ?? 'a web page was there that your session may not open')
+  }
 }
 
 /** The address of a web page a session may open, by the rules of the browser. */

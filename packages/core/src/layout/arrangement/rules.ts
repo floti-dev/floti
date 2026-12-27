@@ -1,27 +1,33 @@
 import { hostOf, isSessionOn, paneId, sessionRef, type SessionRef } from '../panes'
 import { isSplit, neighbourAt, type PaneEdge, type PaneNode, type PaneSplit } from '../tree'
 import { LOCAL_HOST_KEY } from '../../hosts'
+import { pluginPageId } from '../../plugins/tabs'
+import { frontPluginPage, placePluginPage, type PluginPagesRef } from '../pluginPages'
 import {
   focusedPanel,
   hasPanel,
+  hasTrail,
   holdsPanel,
   isAside,
   isFloating,
   isSameSession,
   isTiled,
   marksOf,
+  NO_TRAIL,
   panelIdOf,
   panelsOf,
   PLAIN_MARKS,
   settled,
   standingPanels,
   tiledPanels,
+  TRAIL_MAX,
   withMarks,
   type Arrangement,
   type FloatingPanel,
   type FloatingWindow,
   type PanelMarks,
-  type PanelRef
+  type PanelRef,
+  type Trail
 } from './model'
 import { changePlaces, tiledPlace, resizeTiled, tileAt, whole, withoutPlace, type Tiled } from './tiles'
 
@@ -83,7 +89,7 @@ export function openPanel(
     if (old !== null) {
       const focused = focusedPanel(arrangement)
       if (focus || focused === null || paneId(focused) !== old) {
-        const replaced = replacePanel(arrangement, old, ref, { ...PLAIN_MARKS, maker, spot })
+        const replaced = replacePanel(arrangement, old, ref, { maker, spot })
         return focus ? focusPanel(replaced, id) : replaced
       }
       base = keepPanel(arrangement, old)
@@ -102,8 +108,8 @@ export function spotOf(arrangement: Arrangement, maker: SessionRef | null): stri
   return found === undefined ? null : paneId(found)
 }
 
-/** `ref` where panel `id` stands. */
-function replacePanel(arrangement: Arrangement, id: string, ref: PanelRef, marks: PanelMarks): Arrangement {
+/** `ref` where panel `id` stands, `marks` its own. */
+function putInPlace(arrangement: Arrangement, id: string, ref: PanelRef, marks: PanelMarks): Arrangement {
   const next = paneId(ref)
   const renamed = (panel: string | null): string | null => (panel === id ? next : panel)
   return settled({
@@ -114,6 +120,106 @@ function replacePanel(arrangement: Arrangement, id: string, ref: PanelRef, marks
     marks: { ...arrangement.marks, [next]: marks }
   })
 }
+
+// ---------------------------------------------------------------------------
+// Back and forward
+// ---------------------------------------------------------------------------
+
+export type TrailWay = 'back' | 'forward'
+
+/** What a trail keeps of something that leaves, or null: of a plugin's strip the page in front, and no web page that says no address. */
+function trailed(ref: PanelRef): PanelRef | null {
+  if (!hasTrail(ref) || (ref.kind === 'browser' && ref.address === undefined)) return null
+  if (ref.kind !== 'plugin-pages') return ref
+  const page = frontPluginPage(ref)
+  return page === null ? null : { kind: 'plugin-pages', plugin: ref.plugin, pages: [page], active: pluginPageId(ref.plugin, page) }
+}
+
+/** The trail of what takes the place of `left`: nothing is ahead of it any more. */
+function trailPast(trail: Trail, left: PanelRef): Trail {
+  const entry = trailed(left)
+  return { behind: (entry === null ? [...trail.behind] : [entry, ...trail.behind]).slice(0, TRAIL_MAX), ahead: [] }
+}
+
+const panelAt = (arrangement: Arrangement, id: string): PanelRef | undefined => panelsOf(arrangement).find((ref) => paneId(ref) === id)
+
+/** `ref` where panel `id` stands, which is behind it from now on. */
+function replacePanel(arrangement: Arrangement, id: string, ref: PanelRef, marks: Pick<PanelMarks, 'maker' | 'spot'>): Arrangement {
+  const trail = trailPast(marksOf(arrangement, id).trail, panelAt(arrangement, id)!)
+  return putInPlace(arrangement, id, ref, { ...PLAIN_MARKS, ...marks, trail })
+}
+
+/** A plugin's strip with another page of it in front, given as `opened` leaves it: the one that was is behind it. */
+export function replacePluginPage(
+  arrangement: Arrangement,
+  id: string,
+  opened: (strip: PluginPagesRef) => PluginPagesRef
+): Arrangement {
+  const strip = panelAt(arrangement, id)
+  if (strip?.kind !== 'plugin-pages') return arrangement
+  const next = opened(strip)
+  const [was, now] = [frontPluginPage(strip), frontPluginPage(next)]
+  const { trail } = marksOf(arrangement, id)
+  const isOther = was !== null && now !== null && pluginPageId(strip.plugin, was) !== pluginPageId(strip.plugin, now)
+  return withMarks(
+    refreshPanels(arrangement, (ref) => (ref === strip ? next : ref)),
+    id,
+    { trail: isOther ? trailPast(trail, strip) : trail }
+  )
+}
+
+/** Whether something in the trail of panel `id` is on show already, there or in a panel of its own. A trail goes past it. */
+function isHere(arrangement: Arrangement, id: string, entry: PanelRef): boolean {
+  if (entry.kind === 'browser' && entry.page === undefined) return false
+  if (entry.kind !== 'plugin-pages') return holdsPanel(arrangement, paneId(entry))
+  const strip = panelAt(arrangement, id)
+  const front = strip?.kind === 'plugin-pages' ? frontPluginPage(strip) : null
+  return front !== null && pluginPageId(entry.plugin, front) === entry.active
+}
+
+/** How many things panel `id` can go back and forward to. */
+export function trailLengths(arrangement: Arrangement, id: string): Record<TrailWay, number> {
+  const { behind, ahead } = marksOf(arrangement, id).trail
+  const count = (entries: readonly PanelRef[]): number => entries.filter((entry) => !isHere(arrangement, id, entry)).length
+  return { back: count(behind), forward: count(ahead) }
+}
+
+/** What panel `id` goes to on this way, or null when there is nothing. */
+export function nextOnTrail(arrangement: Arrangement, id: string, way: TrailWay): PanelRef | null {
+  const { behind, ahead } = marksOf(arrangement, id).trail
+  return (way === 'back' ? behind : ahead).find((entry) => !isHere(arrangement, id, entry)) ?? null
+}
+
+/**
+ * Panel `id` one step along its trail: what was there before stands in its
+ * place again, and what stood there is on the other side. `as` is that thing
+ * as it was opened again, for a web page, whose number is another each time.
+ * It stays kept, placed and in the reused spot as it was.
+ */
+function stepped(arrangement: Arrangement, id: string, way: TrailWay, as?: PanelRef): Arrangement {
+  const here = panelAt(arrangement, id)
+  const entry = nextOnTrail(arrangement, id, way)
+  if (here === undefined || entry === null) return arrangement
+  const marks = marksOf(arrangement, id)
+  const [from, to] = way === 'back' ? [marks.trail.behind, marks.trail.ahead] : [marks.trail.ahead, marks.trail.behind]
+  const at = from.indexOf(entry)
+  const left = trailed(here)
+  const passed = [...from.slice(0, at).reverse(), ...(left === null ? [] : [left]), ...to]
+  const [near, far] = [from.slice(at + 1), passed.slice(0, TRAIL_MAX - (from.length - at - 1))]
+  const trail: Trail = way === 'back' ? { behind: near, ahead: far } : { behind: far, ahead: near }
+
+  if (here.kind === 'plugin-pages' && entry.kind === 'plugin-pages') {
+    const strip = placePluginPage(here, entry.pages[0]!, false)
+    return withMarks(refreshPanels(arrangement, (ref) => (ref === here ? strip : ref)), id, { trail })
+  }
+  const ref = as ?? entry
+  const next = putInPlace(arrangement, id, ref, { ...marks, listed: false, trail })
+  const focused = focusedPanel(arrangement)
+  return focused !== null && paneId(focused) === id ? focusPanel(next, paneId(ref)) : next
+}
+
+export const goBack = (arrangement: Arrangement, id: string, as?: PanelRef): Arrangement => stepped(arrangement, id, 'back', as)
+export const goForward = (arrangement: Arrangement, id: string, as?: PanelRef): Arrangement => stepped(arrangement, id, 'forward', as)
 
 /** The tiled panels with `ref` among them, next to its maker, the focus where it was. */
 function tileNextTo(arrangement: Arrangement, ref: PanelRef, maker: SessionRef | null): Tiled {
@@ -231,7 +337,7 @@ export function setAside(arrangement: Arrangement, id: string, instead: string |
   const without =
     next === undefined || instead === null
       ? { ...arrangement, tiled: untile(arrangement, id) }
-      : replacePanel({ ...arrangement, tiled: untile(arrangement, instead) }, id, next, marksOf(arrangement, instead))
+      : putInPlace({ ...arrangement, tiled: untile(arrangement, instead) }, id, next, marksOf(arrangement, instead))
   const aside = settled({
     ...without,
     aside: [ref, ...without.aside],
@@ -422,11 +528,16 @@ export function dockPanel(arrangement: Arrangement, id: string): Arrangement {
 // As the things on show change
 // ---------------------------------------------------------------------------
 
-/** The arrangement without the panels whose thing is gone, as `exists` says. */
+/** The arrangement without the panels whose thing is gone, as `exists` says, on show or in a trail. A web page in a trail can be opened again. */
 export function dropGone(arrangement: Arrangement, exists: (ref: PanelRef) => boolean): Arrangement {
-  return panelsOf(arrangement)
+  const left = panelsOf(arrangement)
     .filter((ref) => !exists(ref))
-    .reduce((left, ref) => closePanel(left, paneId(ref)), arrangement)
+    .reduce((rest, ref) => closePanel(rest, paneId(ref)), arrangement)
+  const stays = (ref: PanelRef): boolean => ref.kind === 'browser' || exists(ref)
+  return Object.entries(left.marks).reduce((rest, [id, { trail }]) => {
+    if (trail === NO_TRAIL || (trail.behind.every(stays) && trail.ahead.every(stays))) return rest
+    return withMarks(rest, id, { trail: { behind: trail.behind.filter(stays), ahead: trail.ahead.filter(stays) } })
+  }, left)
 }
 
 /**

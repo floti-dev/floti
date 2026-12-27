@@ -780,6 +780,23 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   in that agent's session's arrangement, on show or not, and never takes the
   keyboard (`openFor`). A session already on show is focused and never drawn
   twice.
+- What a panel showed before is its **trail** (`Trail`), which Back and Forward
+  go along: the refs behind and ahead, 30 at most, kept by what stands in the
+  place now, as its other marks are. So it goes with a panel that is moved, and
+  things sharing a place would each have their own. Replacing, back and forward are
+  one function each (`replacePanel`, `goBack`, `goForward`). A plugin's strip has
+  a step for each page that came in front. A step is a ref and nothing more: what
+  leaves a panel is let go as if it were closed, and is opened again by going
+  back. The trail is in `desktop.db` with the arrangement, a web page in it by its
+  address.
+  - A web page's own history comes first (`app/panels/trails.ts`). One that was
+    closed opens at its address, by the same rules as any, and main restores its
+    scroll from the history entry it had (`closed` in `main/browser.ts`), unless a
+    form was sent to get there.
+  - Where the rest was scrolled to is in the window's memory
+    (`app/panels/panelScroll.ts`) and used by Back and Forward alone. A plugin's
+    or an artifact's page tells it by itself, by a script main runs in the frame
+    (`main/artifacts/scroll.ts`).
 - A project, settings, the artifacts, an agent, a past
   conversation and the restore offer belong to no session: each is a page over the arrangement
   (`PageKind`), and the arrangement is held under it as it was.
@@ -1108,13 +1125,14 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `shared/browserKeys.ts`; which pages have it open is held in `App.tsx`, so
   the menu and the key are one path. The artifact viewer's console is its own
   and unchanged.
-- The mouse's back and forward buttons act on the page the pointer is over,
-  never on a page an agent drives in the background. On Windows and Linux
+- The mouse's back and forward buttons act on the panel the pointer is over, as
+  the arrows in its header do. On Windows and Linux
   the window gets an `app-command` and main sends it with where the pointer was
-  (`browser:pointerCommand`); the window finds the page on show whose view or
-  bar the pointer is over, in the panel in focus or not (`useBrowserPointerCommands`). On macOS, which has no
-  `app-command`, a DOM `mouseup` with button 3 or 4 on the page's bar
-  does the same, and over a page nothing reads the buttons. A press is handled
+  (`browser:pointerCommand`); the window finds the panel the pointer
+  is over, in focus or not (`usePointerTrail`). On macOS, which has no
+  `app-command`, a DOM `mouseup` with button 3 or 4 does the same, and over a web
+  page nothing reads the buttons. An artifact's page keeps its keys from the
+  window, so main reads Alt+Left and Alt+Right there and sends them the same way. A press is handled
   by one of the two paths, never both.
 - The address bar shows `pendingUrl` while a load is under way, and `url`
   otherwise. `url` is the committed address (`getURL()`), and agent tools read

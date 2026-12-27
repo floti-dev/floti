@@ -132,7 +132,7 @@ async function start() {
       groups,
       lists,
       closing: { letGo },
-      browsers: { open: openPage, close: closePage, availability: { available: true } },
+      browsers: { open: openPage, close: closePage, availability: { available: true }, views: new Map() },
       windows: { floatQuietly, inFrontNow: () => null, raise: goTo },
       facts: {
         sessionOf: (ref: { id: number }) => ({ name: `s${String(ref.id)}` }),
@@ -348,6 +348,19 @@ it('changes what is on show with show alone, once the user stops typing', async 
   expect(textOf(refused)).toContain('kept typing')
   expect(app.window().shown).toBe('session:3')
   expect(app.host.has().map(([name]) => name)).toEqual(['Release'])
+})
+
+it('says how far a panel goes back and forward, goes there, and takes it back with one Undo', async () => {
+  const app = await start()
+  act(() => ['/work/one.md', '/work/two.md'].forEach((path) => app.result.current.arrangements.commit((now) => openPanel(now, file(path), { maker: sessionRef(1), focus: false }))))
+  const panel = (id: string) => async () => saidIn(await app.call('desktop_panels', {})).arrangements[0]!.panels.find((each) => each.id === id)
+  const [one, two] = ['/work/one.md', '/work/two.md'].map((path) => paneId(file(path))) as [string, string]
+  expect(await panel(two)()).toMatchObject({ back: 1 })
+  await app.arrange({ do: 'back', panel: two })
+  expect(await panel(one)()).toMatchObject({ forward: 1 })
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toBe('Went back from two.md'))
+  await undo(app)
+  expect(await panel(two)()).toMatchObject({ back: 1 })
 })
 
 it('answers where panels stand, and nothing of a conversation, a transcript or a page', async () => {

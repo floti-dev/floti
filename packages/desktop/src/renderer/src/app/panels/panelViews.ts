@@ -29,18 +29,20 @@ export interface PanelViewsFrom {
   commit: DrawnAt['commit']
   commitAt: (key: string, op: (arrangement: Arrangement) => Arrangement) => void
   viewOf: ViewOf
+  trailOf: (ref: PanelRef, at: DrawnAt) => PanelView['trail']
 }
 
 /**
  * What every panel shows that is drawn somewhere, by its `paneId`. One that is
  * out in a window is drawn there, whatever the arrangement on show has.
  */
-export function panelViews({ onShow, out, inFront, arrangementAt, commit, commitAt, viewOf }: PanelViewsFrom): ReadonlyMap<string, PanelView> {
+export function panelViews({ onShow, out, inFront, arrangementAt, commit, commitAt, viewOf, trailOf }: PanelViewsFrom): ReadonlyMap<string, PanelView> {
   const views = new Map<string, PanelView>()
   const add = (ref: PanelRef, at: Omit<DrawnAt, 'maker'>): void => {
     const id = paneId(ref)
-    const view = viewOf(ref, { ...at, maker: marksOf(at.arrangement, id).maker })
-    if (view !== null) views.set(id, view)
+    const drawn = { ...at, maker: marksOf(at.arrangement, id).maker }
+    const view = viewOf(ref, drawn)
+    if (view !== null) views.set(id, { ...view, trail: trailOf(ref, drawn) })
   }
   for (const { id, ref, key } of out) {
     add(ref, { arrangement: arrangementAt(key), commit: (op) => commitAt(key, op), focused: id === inFront, alone: true, isOut: true })

@@ -40,6 +40,18 @@ it('offers only what the panel can do', () => {
   expect(screen.getAllByRole('button').map((each) => each.getAttribute('aria-label'))).toEqual(['Move Waveform', 'Close Waveform'])
 })
 
+it('goes back and forward before the name, dim where there is nowhere to go, and by its menu', async () => {
+  const onBack = vi.fn()
+  show({ trail: { onBack } })
+  const [back, forward] = ['Back', 'Forward'].map((name) => screen.getByRole<HTMLButtonElement>('button', { name })) as [HTMLButtonElement, HTMLButtonElement]
+  expect(back.compareDocumentPosition(screen.getByRole('heading')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(forward.disabled).toBe(true)
+  await userEvent.click(back)
+  await userEvent.click(screen.getAllByRole('button', { name: 'Panel menu' })[0]!)
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Back' }))
+  expect(onBack).toHaveBeenCalledTimes(2)
+})
+
 it('does what its buttons say', async () => {
   const [onKeep, onZoom, onFloat, view] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()]
   const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, actions: [{ id: 'view', label: 'Terminal', icon: null, onPress: view }] })

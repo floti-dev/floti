@@ -65,7 +65,8 @@ function move(element: HTMLElement, to: HTMLElement): void {
   if (focused !== null && element.ownerDocument.activeElement !== focused) focused.focus({ preventScroll: true })
 }
 
-export function createPanelBodies(): PanelBodies {
+/** `made` hears of each element as it is made. */
+export function createPanelBodies(made: (id: string, element: HTMLElement) => void = () => undefined): PanelBodies {
   const bodies = new Map<string, Body>()
   const listeners = new Set<() => void>()
   let parking: HTMLElement | null = null
@@ -86,6 +87,7 @@ export function createPanelBodies(): PanelBodies {
     element.className = 'absolute inset-0'
     const body: Body = { element, home: null, away: null }
     bodies.set(id, body)
+    made(id, element)
     return body
   }
 

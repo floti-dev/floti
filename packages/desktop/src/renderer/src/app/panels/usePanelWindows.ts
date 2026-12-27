@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 import { desktop } from '../bridge'
 import { onWindowInFront, panelWindowName, windowInFront } from './flotiWindows'
 import { createPanelBodies, type PanelBodies } from './panelBody'
+import { createPanelScroll, type PanelScroll } from './panelScroll'
 import { createPanelWindowKeeper, type PanelOut, type PanelWindowActs, type PanelWindowKeeper } from './panelWindowKeeper'
 import type { PanelWindow } from './panelWindows'
 
@@ -10,6 +11,7 @@ export type InFront = { panel: string | null } | null
 
 export interface PanelWindows extends Pick<PanelWindowKeeper, 'float' | 'floatQuietly' | 'giveBack'> {
   bodies: PanelBodies
+  scroll: PanelScroll
   keeper: PanelWindowKeeper
   /** The windows that are open, by their panel's `paneId`. */
   open: ReadonlyMap<string, PanelWindow>
@@ -24,9 +26,10 @@ export interface PanelWindows extends Pick<PanelWindowKeeper, 'float' | 'floatQu
 
 /** Where what the panels show is drawn, and the windows of those that are out in one. */
 export function usePanelWindows(): PanelWindows {
-  const [{ bodies, keeper }] = useState(() => {
-    const bodies = createPanelBodies()
-    return { bodies, keeper: createPanelWindowKeeper(bodies) }
+  const [{ bodies, keeper, scroll }] = useState(() => {
+    const scroll = createPanelScroll()
+    const bodies = createPanelBodies(scroll.follow)
+    return { bodies, scroll, keeper: createPanelWindowKeeper(bodies) }
   })
   const open = useSyncExternalStore(keeper.subscribe, keeper.all)
   const [asked, setAsked] = useState<{ id: string } | null>(null)
@@ -37,6 +40,7 @@ export function usePanelWindows(): PanelWindows {
   const said = useSyncExternalStore(onWindowInFront, () => JSON.stringify(inFrontNow()))
   return {
     bodies,
+    scroll,
     keeper,
     open,
     inFront: JSON.parse(said) as InFront,

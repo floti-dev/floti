@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { ARRANGEMENT_FORMAT, GROUP_OWNER_PREFIX, LOOSE_OWNER, OPEN_BEFORE_OWNER, type SavedArrangement } from '../layout/arrangement'
+import { ARRANGEMENT_FORMAT, GROUP_OWNER_PREFIX, LOOSE_OWNER, OPEN_BEFORE_OWNER, TRAIL_ADDRESS_MAX, TRAIL_MAX, type SavedArrangement } from '../layout/arrangement'
 import { savedGroups, type SavedPaneLayout } from '../layout/panes'
 import type { Store } from './db'
 import { appSettings, arrangements } from './schema'
@@ -40,6 +40,22 @@ const isWindow = (value: unknown): boolean =>
   (value.height as number) > 0 &&
   ['normal', 'maximized', 'fullscreen'].includes(value.state as string)
 
+/** Why `trail` is not what a panel can go back and forward to, or null when it is. */
+function trailProblem(trail: unknown): string | null {
+  if (!isRecord(trail) || !Array.isArray(trail.behind) || !Array.isArray(trail.ahead)) return "expected a panel's trail"
+  const entries = [...(trail.behind as unknown[]), ...(trail.ahead as unknown[])]
+  if (entries.length > TRAIL_MAX) return `expected at most ${String(TRAIL_MAX)} things in a trail`
+  for (const entry of entries) {
+    if (isRecord(entry) && entry.kind === 'page') {
+      if (typeof entry.address !== 'string' || entry.address === '' || entry.address.length > TRAIL_ADDRESS_MAX) return "expected a web page's address"
+      continue
+    }
+    const problem = paneProblem(entry)
+    if (problem !== null) return problem
+  }
+  return null
+}
+
 /** Why `value` is not an arrangement of this build's form, or null when it is. */
 function arrangementProblem(value: unknown): string | null {
   if (!isRecord(value)) return 'expected an arrangement'
@@ -73,6 +89,8 @@ function arrangementProblem(value: unknown): string | null {
   for (const mark of Object.values(marks)) {
     if (!isRecord(mark)) return "expected a panel's marks"
     if ([mark.spot, mark.placed, mark.listed].some((set) => set !== undefined && set !== true)) return 'expected a mark or none'
+    const trail = mark.trail === undefined ? null : trailProblem(mark.trail)
+    if (trail !== null) return trail
     if (mark.maker === undefined) continue
     if (!isRecord(mark.maker) || mark.maker.kind !== 'session') return "expected a panel's session"
     const made = paneProblem(mark.maker)

@@ -6,6 +6,7 @@ import {
   WebContentsView,
   type BrowserWindow,
   type Input,
+  type NavigationEntry,
   type Session,
   type WebContents,
   type WebPreferences,
@@ -259,6 +260,8 @@ interface View {
    */
   webContentsId: number
   project: string | null
+  /** The addresses it reached by sending a form. Such a page is never restored, as that could send the form again. */
+  sent: Set<string>
   console: BrowserConsoleEntry[]
   /** What the pane should say is wrong, or null. */
   problem: string | null
@@ -356,7 +359,7 @@ interface View {
 export interface BrowserHost {
   /** Whether the pane runs here (`browser-sandbox.ts`). While it does not, nothing opens a view. */
   readonly availability: BrowserAvailability
-  open(request: { url?: string; project?: string | null; forAgent?: boolean }): {
+  open(request: { url?: string; project?: string | null; forAgent?: boolean; was?: number }): {
     state: BrowserState | null
     problem: string | null
   }
@@ -657,6 +660,8 @@ interface InternalHost {
   noteDownload(url: string): void
   /** Whether these are a page's view: a view's contents, not a popup's. */
   isPage(webContentsId: number): boolean
+  /** A page sent a form to an address. */
+  noteSent(webContentsId: number, url: string): void
 }
 
 // ---------------------------------------------------------------------------
@@ -746,6 +751,12 @@ export function browserSession(): Session {
    */
   partition.setCertificateVerifyProc((request, callback) => {
     callback(isLoopbackHostname(request.hostname) ? 0 : -3)
+  })
+
+  // Only looked at, and only the page's own request: which addresses a form was sent to (`View.sent`).
+  partition.webRequest.onSendHeaders({ urls: ['<all_urls>'], types: ['mainFrame'] }, ({ method, webContentsId, url }) => {
+    if (method === 'GET' || webContentsId === undefined) return
+    for (const host of hosts) host.noteSent(webContentsId, url)
   })
 
   configured = partition
@@ -929,8 +940,16 @@ function contentsOf(entry: View): WebContents | null {
 export const BROWSER_OFF_PROBLEM =
   "Floti is running without Chromium's sandbox, so it opens no web page. The browser says how to turn the sandbox on."
 
+/** An address without the part of the page it names. */
+const withoutPart = (url: string): string => url.split('#', 1)[0]!
+
+/** How many closed pages' places are remembered: more than the trails on show reach back. */
+const CLOSED_MAX = 30
+
 export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   const views = new Map<number, View>()
+  /** Where each page the window closed last was, with its scroll place, for one that is opened at the same address again. */
+  const closed = new Map<number, NavigationEntry>()
   let nextId = 1
 
   const settings = (): AppSettings => options.settings()
@@ -1124,7 +1143,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
    * page navigating itself and a server's redirect, which never come through
    * here at all.
    */
-  const load = (entry: View, url: string, byHand = false): BrowserState => {
+  const load = (entry: View, url: string, byHand = false, before: NavigationEntry | null = null): BrowserState => {
     const decision = browserReachAllows(url, ...(byHand ? [reach()] : restrictionsFor(entry)))
     if (!decision.allowed) {
       stopRetry(entry)
@@ -1151,7 +1170,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     // `did-start-navigation` that raises is checked against this.
     entry.pending = url
     entry.byHand = byHand
-    void wc.loadURL(url).catch(() => undefined)
+    void (before === null ? wc.loadURL(url) : wc.navigationHistory.restore({ entries: [before] })).catch(() => undefined)
     return announce(entry)
   }
 
@@ -1330,6 +1349,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       view,
       webContentsId: view.webContents.id,
       project,
+      sent: new Set(),
       console: [],
       problem: null,
       refused: null,
@@ -1942,6 +1962,10 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       return openerFor(webContentsId) !== null
     },
 
+    noteSent(webContentsId, url) {
+      for (const entry of views.values()) if (entry.webContentsId === webContentsId) entry.sent.add(withoutPart(url))
+    },
+
     isPage(webContentsId) {
       for (const entry of views.values()) {
         if (entry.webContentsId === webContentsId) return contentsOf(entry) !== null
@@ -2101,7 +2125,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     availability,
 
-    open({ url, project, forAgent }) {
+    open({ url, project, forAgent, was }) {
       if (!availability.available) return { state: null, problem: BROWSER_OFF_PROBLEM }
       if (views.size >= BROWSER_TABS_MAX) {
         return {
@@ -2125,7 +2149,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
         entry.refused = refusedAddress(wanted)
         return { state: announce(entry), problem: resolved.problem }
       }
-      const next = load(entry, resolved.url)
+      const before = was === undefined || forAgent === true ? undefined : closed.get(was)
+      const next = load(entry, resolved.url, false, before?.url === resolved.url ? before : null)
       return { state: next, problem: next.problem }
     },
 
@@ -2203,7 +2228,14 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     close(id) {
       const entry = viewFor(id)
-      if (entry !== null) destroy(entry, false)
+      if (entry === null) return
+      const history = contentsOf(entry)?.navigationHistory
+      const at = history?.getEntryAtIndex(history.getActiveIndex())
+      if (at !== undefined && at !== null && !entry.sent.has(withoutPart(at.url))) {
+        closed.set(id, at)
+        if (closed.size > CLOSED_MAX) closed.delete(closed.keys().next().value!)
+      }
+      destroy(entry, false)
     },
 
     states(id) {

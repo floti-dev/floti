@@ -36,38 +36,37 @@ function appended(ref: PluginPagesRef, page: PluginPage): PluginPage[] {
   return pages.filter((_, index) => index !== oldest)
 }
 
+/** The page standing as the strip's preview, or null. */
+export const pluginPreview = (strip: PluginPagesRef): string | null =>
+  strip.preview !== undefined && holds(strip, strip.preview) ? strip.preview : null
+
 /**
  * The strip with `page` in front.
  *
  * With `keep` false it stands as the strip's preview, and the next one opened
  * that way takes its place rather than adding a page. A page opened to keep
  * goes at the end, and opening the preview itself to keep ends its being one.
- * `preview` is the page standing as the preview now, or null; what comes back
- * is the strip and the preview after.
  */
-export function placePluginPage(
-  strip: PluginPagesRef,
-  page: PluginPage,
-  preview: string | null,
-  keep: boolean
-): { strip: PluginPagesRef; preview: string | null } {
+export function placePluginPage(strip: PluginPagesRef, page: PluginPage, keep: boolean): PluginPagesRef {
   const { plugin } = strip
   const id = pluginPageId(plugin, page)
-  const still = holds(strip, preview) ? preview : null
+  const still = pluginPreview(strip)
   if (holds(strip, id)) {
     const pages = strip.pages.map((each) =>
       page.title !== null && pluginPageId(plugin, each) === id ? { ...each, title: page.title } : each
     )
-    return { strip: { ...strip, pages, active: id }, preview: keep && still === id ? null : still }
+    return { ...strip, pages, active: id, preview: keep && still === id ? null : still }
   }
   if (!keep && still !== null) {
     const pages = strip.pages.map((each) => (pluginPageId(plugin, each) === still ? page : each))
-    return { strip: { ...strip, pages, active: id }, preview: id }
+    return { ...strip, pages, active: id, preview: id }
   }
-  const next = { ...strip, pages: appended(strip, page), active: id }
-  // Making room may have let the preview go.
-  return { strip: next, preview: keep ? (holds(next, still) ? still : null) : id }
+  return { ...strip, pages: appended(strip, page), active: id, preview: keep ? still : id }
 }
+
+/** The strip with this page kept: the next one opened takes a place of its own. */
+export const keepPluginPage = (strip: PluginPagesRef, id: string): PluginPagesRef =>
+  pluginPreview(strip) === id ? { ...strip, preview: null } : strip
 
 /** The strip with this page in front, or as it was when it has no such page. */
 export const showPluginPage = (strip: PluginPagesRef, id: string): PluginPagesRef =>

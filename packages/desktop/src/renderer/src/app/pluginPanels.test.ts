@@ -8,11 +8,10 @@ const window = openPanel(openPanel(EMPTY_ARRANGEMENT, strip, { maker: null }), s
 const tabsIn = (from: typeof window): string[] => pagesPanel(from, 'notes')!.pages.map(({ tab }) => tab)
 
 it('opens a page in the strip a plugin has here, in place of the last one opened unless that is kept', () => {
-  const first = openInStrip(window, strip, page('one'), null, false)
-  expect(tabsIn(first.arrangement)).toEqual(['home', 'one'])
-  expect(focusedPanel(first.arrangement)?.kind).toBe('plugin-pages')
-  const next = openInStrip(first.arrangement, pagesPanel(first.arrangement, 'notes')!, page('two'), first.preview, false)
-  expect(tabsIn(next.arrangement)).toEqual(['home', 'two'])
+  const first = openInStrip(window, 'notes', page('one'), false)
+  expect(tabsIn(first)).toEqual(['home', 'one'])
+  expect(focusedPanel(first)?.kind).toBe('plugin-pages')
+  expect(tabsIn(openInStrip(first, 'notes', page('two'), false))).toEqual(['home', 'two'])
 })
 
 it('closes the panel with the last page of its strip', () => {

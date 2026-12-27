@@ -7,6 +7,7 @@ import {
   panelsOf,
   placeRects,
   standsBeside,
+  trailLengths,
   tiledPlace,
   type Arrangement,
   type PaneEdge,
@@ -47,6 +48,9 @@ export interface PanelSaid {
   width?: number
   height?: number
   kept: boolean
+  /** How many things it can go back and forward to. Which they are is not said. */
+  back?: number
+  forward?: number
   focused?: true
   zoomed?: true
   /** In a window of its own. */
@@ -107,6 +111,7 @@ function panelSaid(arrangement: Arrangement, ref: PanelRef, here: Here, names: P
   const beside = stands === null ? undefined : panelsOf(arrangement).find((each) => paneId(each) === stands.beside)
   const address = ref.kind === 'browser' && ref.page !== undefined ? names.addressOf(ref.page) : undefined
   const title = names.titleOf(ref)
+  const { back, forward } = trailLengths(arrangement, id)
   return {
     id: panelName(ref, here),
     kind: ref.kind === 'browser' ? 'web page' : ref.kind,
@@ -119,6 +124,8 @@ function panelSaid(arrangement: Arrangement, ref: PanelRef, here: Here, names: P
     ...(stands === null || beside === undefined ? {} : { beside: panelName(beside, here), side: stands.edge }),
     ...(rect === undefined ? {} : { width: rounded(rect.width), height: rounded(rect.height) }),
     kept: !marksOf(arrangement, id).spot,
+    ...(back > 0 && { back }),
+    ...(forward > 0 && { forward }),
     ...(place !== undefined && place.id === arrangement.tiled.focused && { focused: true as const }),
     ...(arrangement.zoomed === id && { zoomed: true as const }),
     ...(isFloating(arrangement, id) && { window: true as const }),
@@ -194,6 +201,8 @@ function panelWords(panel: PanelSaid): string {
     ...(panel.beside === undefined ? [] : [`${panel.side!} of ${panel.beside}`]),
     ...(panel.width === undefined ? [] : [`${String(panel.width)} wide, ${String(panel.height)} high`]),
     ...(panel.kept ? [] : ['not kept']),
+    ...(panel.back === undefined ? [] : [`${String(panel.back)} back`]),
+    ...(panel.forward === undefined ? [] : [`${String(panel.forward)} forward`]),
     ...(panel.focused ? ['in focus'] : []),
     ...(panel.zoomed ? ['zoomed'] : []),
     ...(panel.window ? ['in its own window'] : []),

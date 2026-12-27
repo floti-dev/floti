@@ -82,6 +82,13 @@ export class FakeSession extends EventEmitter {
   setPermissionCheckHandler(handler: NonNullable<FakeSession['permissionCheck']>): void {
     this.permissionCheck = handler
   }
+  /** Hears of each page's own request as it is sent: a test calls it. */
+  requestSent: ((details: { method: string; webContentsId: number; url: string }) => void) | null = null
+  readonly webRequest = {
+    onSendHeaders: (_filter: unknown, listener: NonNullable<FakeSession['requestSent']>): void => {
+      this.requestSent = listener
+    }
+  }
   setDevicePermissionHandler(handler: NonNullable<FakeSession['devicePermission']>): void {
     this.devicePermission = handler
   }
@@ -244,8 +251,20 @@ export class FakeWebContents extends EventEmitter {
     canGoBack: (): boolean => this.index > 0,
     canGoForward: (): boolean => this.index < this.history.length - 1,
     goBack: (): void => this.travel(-1),
-    goForward: (): void => this.travel(1)
+    goForward: (): void => this.travel(1),
+    getActiveIndex: (): number => this.index,
+    getEntryAtIndex: (index: number): { url: string; title: string; pageState: string } | null => {
+      const url = this.history[index]
+      return url === undefined ? null : { url, title: this.title, pageState: `state of ${url}` }
+    },
+    restore: ({ entries }: { entries: Array<{ url: string; pageState?: string }> }): Promise<void> => {
+      this.restored.push(...entries.map(({ pageState }) => pageState ?? ''))
+      this.startNavigation(entries[0]!.url)
+      return Promise.resolve()
+    }
   }
+  /** The state of each page the desktop had this one take up, in order. */
+  readonly restored: string[] = []
 
   getURL(): string {
     return this.url

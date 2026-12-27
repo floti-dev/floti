@@ -21,8 +21,6 @@ const STATE: BrowserPaneState = {
   refusedUrl: null,
   title: 'Dev server',
   host: 'localhost:3000',
-  canGoBack: true,
-  canGoForward: false,
   loading: false,
   problem: null,
   retryingUntil: null,
@@ -101,8 +99,6 @@ function renderPane(overrides: Partial<BrowserPaneProps> = {}): BrowserPaneProps
     entries: [],
     onBounds: vi.fn(),
     onNavigate: vi.fn(),
-    onBack: vi.fn(),
-    onForward: vi.fn(),
     onReload: vi.fn(),
     onStop: vi.fn(),
     onDevTools: vi.fn(),
@@ -583,7 +579,6 @@ describe('BrowserPane - the address bar', () => {
         refusedUrl: 'https://example.com/docs',
         title: 'example.com',
         host: 'example.com',
-        canGoBack: false,
         problem
       }
     })
@@ -653,14 +648,6 @@ describe('BrowserPane - the address bar', () => {
 })
 
 describe('BrowserPane - the controls', () => {
-  it('goes back, and cannot go forward with nowhere to go', async () => {
-    const user = userEvent.setup()
-    const props = renderPane()
-    await user.click(screen.getByRole('button', { name: 'Back' }))
-    expect(props.onBack).toHaveBeenCalledTimes(1)
-    expect((screen.getByRole('button', { name: 'Forward' }) as HTMLButtonElement).disabled).toBe(true)
-  })
-
   it('reloads, and ignores the cache with Shift held', async () => {
     const user = userEvent.setup()
     const props = renderPane()
@@ -691,8 +678,6 @@ describe('BrowserPane - the controls', () => {
     renderPane()
     const bar = document.querySelector<HTMLElement>('[data-browser-bar]')!
     expect(within(bar).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Back',
-      'Forward',
       'Reload (hold Shift to ignore the cache)',
       'Share with a session',
       'Find in page',
@@ -710,12 +695,12 @@ describe('BrowserPane - the controls', () => {
       vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
     }
 
-    it('keeps the address and More, and gives up Share and the icons first, then Forward and Reload', () => {
+    it('keeps the address and More, and gives up Share and the icons first, then Reload', () => {
       for (const [width, left] of [
-        [480, ['Back', 'Forward', 'Reload (hold Shift to ignore the cache)', 'Share with a session', 'Find in page', 'Open in default browser', 'More']],
-        [479, ['Back', 'Forward', 'Reload (hold Shift to ignore the cache)', 'More']],
-        [244, ['Back', 'More']],
-        [220, ['Back', 'More']]
+        [480, ['Reload (hold Shift to ignore the cache)', 'Share with a session', 'Find in page', 'Open in default browser', 'More']],
+        [479, ['Reload (hold Shift to ignore the cache)', 'More']],
+        [244, ['More']],
+        [220, ['More']]
       ] as const) {
         cleanup()
         wide(width)
@@ -728,14 +713,13 @@ describe('BrowserPane - the controls', () => {
     it('has in More what the bar gave up', async () => {
       wide(220)
       const user = userEvent.setup()
-      const props = renderPane({ state: { ...STATE, canGoForward: true } })
+      const props = renderPane()
       const pick = async (name: RegExp): Promise<void> => {
         await user.click(within(await openMenu(user)).getByRole('menuitem', { name }))
       }
-      await pick(/^Forward/)
       await pick(/^Reload/)
       await pick(/^Open in default browser/)
-      expect([props.onForward, props.onReload, props.onOpenExternal].map((call) => vi.mocked(call).mock.calls)).toEqual([[[]], [[false]], [[STATE.url]]])
+      expect([props.onReload, props.onOpenExternal].map((call) => vi.mocked(call).mock.calls)).toEqual([[[false]], [[STATE.url]]])
       await pick(/^Find in page/)
       expect(document.activeElement).toBe(document.querySelector('[data-browser-find-input]'))
       await pick(/^Share/)

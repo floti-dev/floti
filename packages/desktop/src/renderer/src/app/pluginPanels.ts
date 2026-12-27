@@ -4,6 +4,7 @@ import {
   paneId,
   panelsOf,
   placePluginPage,
+  replacePluginPage,
   pluginPagesId,
   refreshPanels,
   retitlePluginSurface,
@@ -30,17 +31,10 @@ export function changePages(
   return next === null ? closePanel(arrangement, paneId(ref)) : refreshPanels(arrangement, (each) => (each === ref ? next : each))
 }
 
-/** Opens a page in a panel that is here, in place of its `preview` unless it is to `keep`. */
-export function openInStrip(
-  arrangement: Arrangement,
-  strip: PluginPagesRef,
-  page: PluginPage,
-  preview: string | null,
-  keep: boolean
-): { arrangement: Arrangement; preview: string | null } {
-  const placed = placePluginPage(strip, page, preview, keep)
-  const changed = changePages(arrangement, strip.plugin, () => placed.strip)
-  return { arrangement: focusPanel(changed, paneId(strip)), preview: placed.preview }
+/** Opens a page in the panel a plugin has here, in place of its preview unless it is to `keep`. The page that was in front is behind it. */
+export function openInStrip(arrangement: Arrangement, plugin: string, page: PluginPage, keep: boolean): Arrangement {
+  const id = pluginPagesId(plugin)
+  return focusPanel(replacePluginPage(arrangement, id, (strip) => placePluginPage(strip, page, keep)), id)
 }
 
 /** A plugin's page or panel renamed itself. */
