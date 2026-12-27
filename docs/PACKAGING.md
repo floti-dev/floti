@@ -68,8 +68,8 @@ Floti never runs a web page that way. The menu entry carries no `--no-sandbox`
 (`executableArgs: []` under `appImage`; electron-builder's default adds it,
 and `verify-linux-artifact.mjs` refuses an entry with it), and when main sees
 the switch on Linux the browser pane stays off for that run: no view is
-opened, no session is given the browser tools, and the Browser tab shows
-the fix where a page would be (`main/browser-sandbox.ts`). Everything else
+opened, no session is given the browser tools, and a web page's panel shows
+the fix where the page would be (`main/browser-sandbox.ts`). Everything else
 works as usual. The fix on Ubuntu is a profile letting the AppImage make user
 namespaces, the way Ubuntu's own profiles let browsers make them. It covers
 every `Floti-*.AppImage` in the AppImage's folder, so the next version keeps
@@ -81,13 +81,13 @@ it:
       userns,
     }
 
-The Browser tab writes the command that installs it with this AppImage's own
+The panel writes the command that installs it with this AppImage's own
 folder filled in, as one `sudo`; with the AppImage in `~/Apps` it is
 
     printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile floti-appimage "/home/<you>/Apps/Floti-*.AppImage" flags=(unconfined) {' '  userns,' '}' | sudo sh -c 'cat > /etc/apparmor.d/floti-appimage && apparmor_parser -r /etc/apparmor.d/floti-appimage'
 
 Then start Floti again. Where the namespaces are refused some other way (for
-example `kernel.unprivileged_userns_clone=0` on an older Debian), the tab says
+example `kernel.unprivileged_userns_clone=0` on an older Debian), the panel says
 the sandbox is off without a command, since the fix is the system's
 setting.
 
@@ -1540,10 +1540,10 @@ it is never started by ssh or as a service:
   ended before it opens anything.
 
 The new host takes the keeper back when it speaks the keeper's link version,
-and every session keeps its tab. One that does not ends the keeper with what
-it holds, and those sessions come back through the restore offer in their
-tabs, as after any keeper that was lost. A client sees the connection end
-without a stop, keeps each tab's screen dimmed, and reconnects.
+and every session keeps its panels. One that does not ends the keeper with what
+it holds, and those sessions come back through the restore offer in
+their panels, as after any keeper that was lost. A client sees the connection end
+without a stop, keeps each terminal's screen dimmed, and reconnects.
 
 ## floti uninstall
 

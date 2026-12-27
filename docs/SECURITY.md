@@ -79,7 +79,7 @@ together. The agent tools listener's token and origin rules are in
   agent's restrictions are composed by `agentReach`. `file:` and custom schemes
   are refused there.
 - A page's icon is fetched by main (`main/favicons.ts`) with `net.request` on
-  the partition, only from an address the tab's reach allows (an agent's tab
+  the partition, only from an address the page's reach allows (an agent's page
   composes `agentReach`). Redirects are manual: each hop is checked in the
   request's `redirect` event and followed only if allowed, so a hop out of
   reach is never asked for, and at most three are followed. Only an `image/*`
@@ -88,7 +88,7 @@ together. The agent tools listener's token and origin rules are in
 - Self-signed certificates are accepted for loopback only, and there is no
   `certificate-error` handler. Downloads are refused and handed to the system
   browser. Every permission is denied but clipboard writing and fullscreen,
-  and those only to a page in the Browser tab that has the keyboard. Only the
+  and those only to a web page that has the keyboard. Only the
   address bar searches, on Enter, with the engine in `browserSearch` (`off`
   refuses); nothing is sent while typing. Its suggestions are ranked in main
   from the history in `desktop.db` (`browser_history`), which records only the
@@ -96,7 +96,7 @@ together. The agent tools listener's token and origin rules are in
 - No web page runs without Chromium's OS sandbox. A Linux Floti started with
   `--no-sandbox` (an AppImage's AppRun adds it where user namespaces are
   refused) opens no browser view and gives no session the browser tools, and
-  the Browser tab shows the AppArmor profile that turns the sandbox on
+  a web page's panel shows the AppArmor profile that turns the sandbox on
   (`main/browser-sandbox.ts`, PACKAGING.md "The browser pane needs the
   sandbox"). The AppImage's menu entry carries no `--no-sandbox`.
 
@@ -305,10 +305,10 @@ the Tailscale on that computer (`crates/host/src/server/features/shares`).
 - **What is shared by itself** is a port of a running session's own process tree
   that answers `GET /` with an HTML page. Any other server of a session, such as
   an API or a database's admin port, is shared only when the user asks for it on
-  that port, or an agent of the session's own family does (`share_link`).
+  that port, or an agent in the same session tree does (`share_link`).
 - **A public link opens a server for anyone on the internet who has it**, with
   no sign-in of Tailscale's or Floti's. It is made only when the user, or an
-  agent of the session's own family with `public` on `share_link`, asks for that
+  agent in the same session tree with `public` on `share_link`, asks for that
   port, and never by itself. It lasts for that one ask: whatever ends it, it is
   not made again until somebody asks. It stands beside the link on the tailnet,
   is marked Public wherever the server shows, whoever asked for it, and has its
