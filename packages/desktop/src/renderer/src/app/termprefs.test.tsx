@@ -61,7 +61,7 @@ async function openBoth(): Promise<{ sessionBox: HTMLDivElement; sessionView: Re
     container: sessionBox
   })
   render(
-    <ProjectShellPane path={PROJECT} windowsBuild={null} visible shells={[]} heightPct={30} />,
+    <ProjectShellPane focused path={PROJECT} windowsBuild={null} visible shells={[]} heightPct={30} />,
     { container: shellBox }
   )
   await waitFor(() => expect(getShell(PROJECT)).toBeDefined())

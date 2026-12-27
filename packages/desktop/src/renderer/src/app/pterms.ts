@@ -137,6 +137,8 @@ export interface MountShellOptions {
    * tab's (`terminalShellKey`). Absent means the path, and the project shell.
    */
   key?: string
+  /** Whether a terminal made by this call takes the keyboard: false for a panel that is not in focus. */
+  focus?: boolean
   /** A terminal that is open on the host already, as it lists it, to join rather than open another. */
   join?: { id: number; startedAtMs: number | null }
   /** The host the folder is on; this PC's when absent. */
@@ -268,6 +270,7 @@ async function openShell(
       cols: opts.cols,
       rows: opts.rows,
       fit: true,
+      focus: opts.focus ?? true,
       programClipboard: true,
       ...(opts.windowsBuild !== null ? { windowsBuild: opts.windowsBuild } : {})
     },

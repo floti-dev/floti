@@ -1704,13 +1704,26 @@ export function App(): JSX.Element {
     setHistoryError(null);
     setHistoryOpen(true);
   }, [setHistoryError]);
-  /** History closed: on Escape or a press outside the keyboard goes back where it was. */
+  /**
+   * Gives the keyboard to the panel in focus, once it is drawn: what was
+   * pressed to show it is a button elsewhere, which would keep it.
+   */
+  const keyboardToPanel = useCallback(() => {
+    requestAnimationFrame(() => {
+      const panel = document.querySelector<HTMLElement>("[data-panel-focused]");
+      const terminal = panel?.querySelector<HTMLElement>(".xterm textarea");
+      (terminal ?? panel)?.focus({ preventScroll: true });
+    });
+  }, []);
+  /** History closed: on Escape or a press outside the keyboard goes back where it was, or to the panel in focus when that is gone. */
   const closeHistory = useCallback((giveBack: boolean) => {
     setHistoryOpen(false);
     const back = historyReturn.current;
     historyReturn.current = null;
-    if (giveBack && back !== null) requestAnimationFrame(() => back.focus());
-  }, []);
+    if (!giveBack) return;
+    if (back?.isConnected === true) requestAnimationFrame(() => back.focus());
+    else keyboardToPanel();
+  }, [keyboardToPanel]);
   /**
    * Settings is a page like any other rather than a modal: it is a place, and a dialog over the window would be one
    * more thing to dismiss before looking at what a setting changed. Its
@@ -1904,17 +1917,6 @@ export function App(): JSX.Element {
     [arrangements.shown, openPanelHere, showSessionHere],
   );
 
-  /**
-   * Gives the keyboard to the panel in focus, once it is drawn: what was
-   * pressed to show it is a button elsewhere, which would keep it.
-   */
-  const keyboardToPanel = useCallback(() => {
-    requestAnimationFrame(() => {
-      const panel = document.querySelector<HTMLElement>("[data-panel-focused]");
-      const terminal = panel?.querySelector<HTMLElement>(".xterm textarea");
-      (terminal ?? panel)?.focus({ preventScroll: true });
-    });
-  }, []);
   /** Shows a session, or the child of one beside it (`showChildOf`). */
   const openSessionOn = useCallback(
     (host: string, id: number) => {
@@ -4882,12 +4884,13 @@ export function App(): JSX.Element {
       (workspace) => workspace.path.toLowerCase() === path.toLowerCase(),
     ) ?? null;
 
-  const renderProject = (project: Project): JSX.Element => {
+  const renderProject = (project: Project, focused: boolean): JSX.Element => {
     const workspace = workspaceAt(project.path);
     const here = liveSessionsIn(machineSessions.sessions, project.path);
     return (
       <ProjectColumn
         path={project.path}
+        focused={focused}
         windowsBuild={info?.windowsBuild ?? null}
         shells={shells}
         heightPct={savedShellHeight}
@@ -5403,8 +5406,8 @@ export function App(): JSX.Element {
     );
   };
 
-  /** What a page shows, or a panel that is no terminal and no file: `compact` when it shares the room. */
-  const renderPage = (ref: PaneRef, compact: boolean): ReactNode => {
+  /** What a page shows, or a panel that is no terminal and no file: `compact` when it shares the room, `focused` when it has the keyboard. */
+  const renderPage = (ref: PaneRef, compact: boolean, focused: boolean): ReactNode => {
     switch (ref.kind) {
       case "project": {
         if (hostOf(ref) !== LOCAL_HOST_KEY) {
@@ -5415,6 +5418,7 @@ export function App(): JSX.Element {
               path={project.path}
               host={host}
               hostName={hostName(host)}
+              focused={focused}
               windowsBuild={null}
               heightPct={savedShellHeight}
               onHeightChange={setShellHeight}
@@ -5435,7 +5439,7 @@ export function App(): JSX.Element {
           ) : null;
         }
         const project = projectsByPath.get(ref.path);
-        return project ? renderProject(project) : null;
+        return project ? renderProject(project, focused) : null;
       }
       case "artifacts":
         return (
@@ -5883,7 +5887,7 @@ change(closePage)
       default:
         return {
           subject,
-          body: <div className="absolute inset-0">{renderPage(ref, !alone)}</div>,
+          body: <div className="absolute inset-0">{renderPage(ref, !alone, focused)}</div>,
         };
     }
   };
@@ -5919,7 +5923,7 @@ change(closePage)
       >
         <PageHeader {...pageHeader} onClose={closing.leavePage} />
         <div className="relative min-h-0 flex-1 overflow-clip">
-          <div className="absolute inset-0">{renderPage(page, false)}</div>
+          <div className="absolute inset-0">{renderPage(page, false, true)}</div>
         </div>
       </section>
     ) : arrangements.group !== null && panelsOf(onShow).length === 0 ? (
