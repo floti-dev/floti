@@ -24,7 +24,7 @@ use floti_protocol::channels::workspace::{
 };
 
 use super::frontmatter::parse_note_frontmatter;
-use super::highlight::highlight_code;
+use super::highlight::{highlight_at_once, highlight_code, plain_code};
 use super::html::{self, Element, Node, text_of};
 use super::wikilinks::{WikiIndex, find_wikilinks, heading_slug, parse_wikilink};
 
@@ -48,19 +48,48 @@ pub fn render_markdown(
     index: Option<&WikiIndex>,
     path: Option<&str>,
 ) -> RenderedMarkdown {
-    render(source, index, path, false)
+    render(source, index, path, Waits::ForAll, false)
+}
+
+/// `source` rendered from what is in memory: code is highlighted in the
+/// languages used before ([`highlight_at_once`]) and is plain in the others,
+/// and unless `is_settled`, a link `index` does not answer is unresolved
+/// without being called broken.
+pub fn render_at_once(
+    source: &str,
+    index: &WikiIndex,
+    is_settled: bool,
+    path: Option<&str>,
+) -> RenderedMarkdown {
+    render(
+        source,
+        Some(index),
+        path,
+        Waits::ForNothing { is_settled },
+        false,
+    )
 }
 
 /// `source` rendered as an artifact's page: as [`render_markdown`] does, with
 /// its charts kept.
 pub fn render_page(source: &str) -> RenderedMarkdown {
-    render(source, None, None, true)
+    render(source, None, None, Waits::ForAll, true)
+}
+
+/// What a render waits for before it answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Waits {
+    /// For each grammar to load. The index is all there is.
+    ForAll,
+    /// `is_settled` when the index is all there is here too.
+    ForNothing { is_settled: bool },
 }
 
 fn render(
     source: &str,
     index: Option<&WikiIndex>,
     path: Option<&str>,
+    waits: Waits,
     charts: bool,
 ) -> RenderedMarkdown {
     let started = Instant::now();
@@ -89,16 +118,17 @@ fn render(
     let linker = Linker {
         index,
         path,
+        is_settled: waits != Waits::ForNothing { is_settled: false },
+        broken: &mut counts.broken_wikilinks,
         links: &mut links,
     };
     linker.apply(&mut tree);
     apply_tags(&mut tree, &mut tags);
     count_structures(&tree, &mut counts);
     wrap_tables(&mut tree);
-    apply_highlighting(&mut tree, &mut counts, &mut unknown);
+    apply_highlighting(&mut tree, waits, &mut counts, &mut unknown);
 
     counts.wikilinks = len_u32(links.len());
-    counts.broken_wikilinks = len_u32(links.iter().filter(|link| link.resolved.is_none()).count());
     counts.headings = len_u32(headings.len());
     counts.tags = len_u32(tags.len());
 
@@ -316,6 +346,9 @@ fn apply_headings(
 struct Linker<'a, 'b> {
     index: Option<&'a WikiIndex>,
     path: Option<&'a str>,
+    /// Whether a link `index` does not answer is broken.
+    is_settled: bool,
+    broken: &'b mut u32,
     links: &'b mut Vec<ContentWikilink>,
 }
 
@@ -363,7 +396,8 @@ impl Linker<'_, '_> {
     }
 
     /// A link that resolves carries the path it resolved to; one that does
-    /// not is marked broken. Nothing is dropped.
+    /// not is marked broken, or carries neither while that is not known.
+    /// Nothing is dropped.
     fn anchor(&mut self, raw: &str, embed: bool) -> Node {
         let link = parse_wikilink(raw, embed);
         let resolved = self.index.and_then(|index| index.resolve(&link, self.path));
@@ -373,10 +407,12 @@ impl Linker<'_, '_> {
             heading: link.heading.clone(),
             resolved: resolved.clone(),
         });
+        let is_broken = resolved.is_none() && self.is_settled;
+        *self.broken += u32::from(is_broken);
         let mut attrs = vec![
             (
                 "class",
-                if resolved.is_none() {
+                if is_broken {
                     "wikilink wikilink-broken"
                 } else {
                     "wikilink"
@@ -387,7 +423,8 @@ impl Linker<'_, '_> {
             ("data-wikilink", link.target.clone()),
         ];
         match &resolved {
-            None => attrs.push(("data-wikilink-broken", "true".to_owned())),
+            None if is_broken => attrs.push(("data-wikilink-broken", "true".to_owned())),
+            None => {}
             Some(path) => attrs.push(("data-wikilink-path", path.clone())),
         }
         if let Some(heading) = &link.heading {
@@ -396,7 +433,10 @@ impl Linker<'_, '_> {
         attrs.push((
             "title",
             match &resolved {
-                None => format!("No note called \u{201c}{}\u{201d} yet", link.target),
+                None if is_broken => {
+                    format!("No note called \u{201c}{}\u{201d} yet", link.target)
+                }
+                None => link.target.clone(),
                 Some(path) => path.clone(),
             },
         ));
@@ -573,6 +613,7 @@ fn wrap_tables(nodes: &mut [Node]) {
 /// language; a fence whose language has no grammar is named in `unknown`.
 fn apply_highlighting(
     nodes: &mut [Node],
+    waits: Waits,
     counts: &mut ContentCounts,
     unknown: &mut BTreeSet<String>,
 ) {
@@ -581,7 +622,7 @@ fn apply_highlighting(
             continue;
         };
         if element.tag != "pre" {
-            apply_highlighting(&mut element.children, counts, unknown);
+            apply_highlighting(&mut element.children, waits, counts, unknown);
             continue;
         }
         let Some(code) = element
@@ -603,8 +644,13 @@ fn apply_highlighting(
         let text = code.text();
         let text = text.strip_suffix('\n').unwrap_or(&text);
         counts.code_blocks += 1;
-        let result = highlight_code(text, &language);
-        if !language.is_empty() && !result.highlighted {
+        let at_once = match waits {
+            Waits::ForAll => Some(highlight_code(text, &language)),
+            Waits::ForNothing { .. } => highlight_at_once(text, &language),
+        };
+        let is_known = at_once.is_some();
+        let result = at_once.unwrap_or_else(|| plain_code(text));
+        if is_known && !language.is_empty() && !result.highlighted {
             unknown.insert(language);
         }
         if result.html.is_empty() {
