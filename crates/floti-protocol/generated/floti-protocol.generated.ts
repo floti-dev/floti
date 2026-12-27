@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 30 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 31 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2183,6 +2183,21 @@ dirty: number, ahead: number, behind: number,
  */
 error: string | null, };
 
+export type GroupAddRequest = { name: string, 
+/**
+ * The sessions in it from the start, by their `thread`, in their order.
+ */
+sessions: Array<string>, };
+
+export type GroupOrderRequest = { groups: Array<string>, };
+
+export type GroupRenameRequest = { group: string, name: string, };
+
+/**
+ * One group, by its id.
+ */
+export type GroupRequest = { group: string, };
+
 /**
  * The client's first message. Frozen across majors.
  */
@@ -2695,6 +2710,12 @@ version: number,
  */
 session: number | null, 
 /**
+ * The lasting id of that session (`SessionRecord.thread`), so the one that
+ * goes on with its work has the artifact too. Absent when no session made
+ * it, when its record is gone, and from a host before protocol 4.31.
+ */
+thread?: string, 
+/**
  * What that session was called when it did, or null.
  */
 sessionTitle: string | null, 
@@ -2725,6 +2746,57 @@ export type KeptArtifacts = {
  * The one changed last first.
  */
 artifacts: Array<KeptArtifact>, };
+
+export type KeptGroup = { 
+/**
+ * Its own for as long as it exists, and never another's.
+ */
+id: string, name: string, 
+/**
+ * In ISO 8601.
+ */
+createdAt: string, };
+
+export type KeptGroups = { 
+/**
+ * In the person's order.
+ */
+groups: Array<KeptGroup>, };
+
+/**
+ * One panel. An owner has one of each thing at most.
+ */
+export type KeptPanel = { 
+/**
+ * Never used again for another panel.
+ */
+id: number, shows: PanelShows, 
+/**
+ * The session it was opened by or for, by its `thread`, or null for none.
+ */
+maker: string | null, 
+/**
+ * Whether it was kept, on any device. One that was not gives its place to
+ * the next its maker opens.
+ */
+kept: boolean, 
+/**
+ * When it was added, in ISO 8601.
+ */
+openedAt: string, 
+/**
+ * The session a panel of kind `session` shows, as its newest row says,
+ * for a client that does not list it because it ended. Null for every
+ * other kind, and when the host has no row of it.
+ */
+session: PanelSession | null, };
+
+export type KeptPanels = { 
+/**
+ * One for each group and each session that runs, those with no panels
+ * too.
+ */
+owners: Array<OwnerPanels>, };
 
 /**
  * A value Floti either has or could not get.
@@ -3018,6 +3090,66 @@ export type NotifyLevel = "every" | "needsMe" | "off";
  * lands in.
  */
 export type OpenBackgroundRequest = { backend: BackendId, jobId: string, cols: number, rows: number, };
+
+/**
+ * The panels of one session or group.
+ */
+export type OwnerPanels = { owner: PanelOwner, 
+/**
+ * In their order.
+ */
+panels: Array<KeptPanel>, };
+
+export type PanelAddRequest = { owner: PanelOwner, shows: PanelShows, 
+/**
+ * The session it is opened by or for, by its `thread`.
+ */
+maker?: string, 
+/**
+ * Whether it is kept from the start.
+ */
+kept: boolean, 
+/**
+ * The panel whose place it takes, by its id: that one goes in the same
+ * change. One that was kept meanwhile, or is not this owner's, stays, and
+ * this one is added last.
+ */
+replaces?: number, };
+
+export type PanelOrderRequest = { owner: PanelOwner, panels: number[], };
+
+/**
+ * The session or group a panel belongs to.
+ */
+export type PanelOwner = { "kind": "session", session: string, } | { "kind": "group", group: string, };
+
+/**
+ * One panel, by its id.
+ */
+export type PanelRequest = { panel: number, };
+
+/**
+ * A session a panel shows, to draw and to resume.
+ */
+export type PanelSession = { 
+/**
+ * Its newest row's id: the session itself while it runs.
+ */
+id: number, 
+/**
+ * What it was called on screen when this list was made: its label, else
+ * its name.
+ */
+name: string, 
+/**
+ * The conversation it was in last, which a resume reopens.
+ */
+conversationId: string | null, backend: BackendId, };
+
+/**
+ * What a panel shows.
+ */
+export type PanelShows = { "kind": "file", path: string, } | { "kind": "page", address: string, } | { "kind": "terminal", id: number, startedAtMs: number, } | { "kind": "session", session: string, };
 
 /**
  * How a session asks before it acts. The values are the ones the launcher
@@ -4799,7 +4931,15 @@ launchedAs?: LaunchedAs,
  * child, which is told of to nobody, and from a host before protocol
  * 4.21.
  */
-notify?: SessionNotifyLevel, };
+notify?: SessionNotifyLevel, 
+/**
+ * The session's lasting id: a word of its own, the same for every row its
+ * work goes on in, through a crash, a resume and a cleared conversation.
+ * No two sessions that run have the same. What belongs to a session is
+ * kept under it (`panels:*`, `groups:*`). Absent for a command child and
+ * from a host before protocol 4.31.
+ */
+thread?: string, };
 
 export type SessionResizeRequest = { id: number, cols: number, rows: number, };
 
@@ -5953,6 +6093,10 @@ export interface RequestChannels {
   "files:status": { request: FilesRoot; response: FilesStatus; capability: "files" };
   "files:watch": { request: FilesWatchRequest; response: null; capability: "files" };
   "git:refresh": { request: null; response: { [key in string]?: GitState | null }; capability: null };
+  "groups:add": { request: GroupAddRequest; response: KeptGroup; capability: null };
+  "groups:order": { request: GroupOrderRequest; response: null; capability: null };
+  "groups:remove": { request: GroupRequest; response: null; capability: null };
+  "groups:rename": { request: GroupRenameRequest; response: null; capability: null };
   "history:projects": { request: null; response: Array<HistoryProject>; capability: null };
   "history:prompts": { request: HistorySessionRef; response: Array<HistoryPrompt>; capability: null };
   "history:refresh": { request: null; response: HistorySummary; capability: null };
@@ -5966,6 +6110,10 @@ export interface RequestChannels {
   "host:stop": { request: HostStopRequest; response: null; capability: null };
   "notices:allowMore": { request: AllowMoreStartsRequest; response: AllowMoreStartsResult; capability: null };
   "notices:dismiss": { request: DismissNoticeRequest; response: null; capability: null };
+  "panels:add": { request: PanelAddRequest; response: KeptPanel; capability: null };
+  "panels:keep": { request: PanelRequest; response: null; capability: null };
+  "panels:order": { request: PanelOrderRequest; response: null; capability: null };
+  "panels:remove": { request: PanelRequest; response: null; capability: null };
   "phones:code": { request: null; response: ShownCode; capability: null };
   "phones:codeEnd": { request: null; response: null; capability: null };
   "phones:remove": { request: RemovePhone; response: null; capability: null };
@@ -6076,8 +6224,10 @@ export interface EventChannels {
   "discovery:updated": { event: DiscoveryResult; snapshot: DiscoveryResult | null; capability: null };
   "files:changed": { event: FilesChange; snapshot: null; capability: "files" };
   "git:updated": { event: { [key in string]?: GitState | null }; snapshot: { [key in string]?: GitState | null }; capability: null };
+  "groups:list": { event: KeptGroups; snapshot: KeptGroups; capability: null };
   "history:changed": { event: HistorySummary; snapshot: HistorySummary; capability: null };
   "notices:changed": { event: Array<StandingNotice>; snapshot: Array<StandingNotice>; capability: null };
+  "panels:list": { event: KeptPanels; snapshot: KeptPanels; capability: null };
   "phones:state": { event: Array<AddedPhone>; snapshot: Array<AddedPhone>; capability: null };
   "plugins:changed": { event: Array<PluginInfo>; snapshot: Array<PluginInfo>; capability: null };
   "plugins:deliver": { event: PluginDelivery; snapshot: null; capability: "pluginPages" };
@@ -6175,6 +6325,11 @@ export const CHANNELS = [
   { name: "files:watch", kind: "request", capability: "files" },
   { name: "git:refresh", kind: "request", capability: null },
   { name: "git:updated", kind: "event", capability: null },
+  { name: "groups:add", kind: "request", capability: null },
+  { name: "groups:list", kind: "event", capability: null },
+  { name: "groups:order", kind: "request", capability: null },
+  { name: "groups:remove", kind: "request", capability: null },
+  { name: "groups:rename", kind: "request", capability: null },
   { name: "history:changed", kind: "event", capability: null },
   { name: "history:projects", kind: "request", capability: null },
   { name: "history:prompts", kind: "request", capability: null },
@@ -6190,6 +6345,11 @@ export const CHANNELS = [
   { name: "notices:allowMore", kind: "request", capability: null },
   { name: "notices:changed", kind: "event", capability: null },
   { name: "notices:dismiss", kind: "request", capability: null },
+  { name: "panels:add", kind: "request", capability: null },
+  { name: "panels:keep", kind: "request", capability: null },
+  { name: "panels:list", kind: "event", capability: null },
+  { name: "panels:order", kind: "request", capability: null },
+  { name: "panels:remove", kind: "request", capability: null },
   { name: "phones:code", kind: "request", capability: null },
   { name: "phones:codeEnd", kind: "request", capability: null },
   { name: "phones:remove", kind: "request", capability: null },

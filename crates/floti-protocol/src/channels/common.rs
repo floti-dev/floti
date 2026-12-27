@@ -160,6 +160,14 @@ pub struct SessionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notify: Option<SessionNotifyLevel>,
+    /// The session's lasting id: a word of its own, the same for every row its
+    /// work goes on in, through a crash, a resume and a cleared conversation.
+    /// No two sessions that run have the same. What belongs to a session is
+    /// kept under it (`panels:*`, `groups:*`). Absent for a command child and
+    /// from a host before protocol 4.31.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thread: Option<String>,
 }
 
 /// How much of a session the user's phones are told. Added in 4.21.

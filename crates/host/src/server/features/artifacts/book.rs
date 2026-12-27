@@ -792,6 +792,7 @@ fn rows(conn: &Connection) -> rusqlite::Result<Vec<KeptArtifact>> {
                 kind: kind(&row.get::<_, String>(3)?),
                 version: row.get(4)?,
                 session: session(row, 5)?,
+                thread: None,
                 session_title: row.get(6)?,
                 backend: BackendId::new(row.get::<_, String>(7)?),
                 created_at: row.get(8)?,
