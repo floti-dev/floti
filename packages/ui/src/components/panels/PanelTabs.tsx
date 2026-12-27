@@ -97,18 +97,20 @@ export function PanelTabs({ tabs, front, onShow, onClose, onDragging, onFloat }:
 
   return (
     <div className="relative flex h-[37px] min-w-0 px-2.5">
-      <div ref={row} role="tablist" aria-label="Tabs" onKeyDown={onKeyDown} className="flex min-w-0 flex-1 gap-[3px]">
-        {inRow.map(({ tab, index }) => (
-          <Tab
-            key={tab.id}
-            tab={tab}
-            isFront={isFront(index)}
-            onShow={() => onShow(tab.id, false)}
-            onClose={() => onClose(tab.id)}
-            onDragging={onDragging && ((dragging) => onDragging(dragging ? tab.id : null))}
-            onFloat={onFloat && ((where) => onFloat(tab.id, where))}
-          />
-        ))}
+      <div ref={row} className="flex min-w-0 flex-1 gap-[3px]">
+        <div role="tablist" aria-label="Tabs" onKeyDown={onKeyDown} className="flex min-w-0 gap-[3px]">
+          {inRow.map(({ tab, index }) => (
+            <Tab
+              key={tab.id}
+              tab={tab}
+              isFront={isFront(index)}
+              onShow={() => onShow(tab.id, false)}
+              onClose={() => onClose(tab.id)}
+              onDragging={onDragging && ((dragging) => onDragging(dragging ? tab.id : null))}
+              onFloat={onFloat && ((where) => onFloat(tab.id, where))}
+            />
+          ))}
+        </div>
         {hidden > 0 && (
           <button
             ref={moreRef}
@@ -186,6 +188,7 @@ function Tab({ tab, isFront, onShow, onClose, onDragging, onFloat }: TabProps): 
         role="tab"
         data-panel-tab={tab.id}
         aria-selected={isFront}
+        aria-keyshortcuts="Delete"
         tabIndex={isFront ? 0 : -1}
         title={replacedNext ? `${subject.name}\nReplaced next` : subject.name}
         onClick={onShow}

@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { closePanel, focusedPanel, openPanel, paneId, panelsOf, sessionRef, type PanelRef, type PaneRef, type SessionRecord } from '@floti/core/types'
+import { closePanel, focusedPanel, focusPanel, openPanel, paneId, panelsOf, sessionRef, type PanelRef, type PaneRef, type SessionRecord } from '@floti/core/types'
 import desktopTable from '../../../../../../../crates/host/src/server/desktop_tools.json'
 import type { KeptPanel } from '../../../../shared/host/protocol'
 import type { BrowserState } from '../../../../shared/ipc'
@@ -321,6 +321,16 @@ it('keeps what the user did while the call ran, and what they did after it', asy
   expect(app.window().all.get('session:1')!.arrangement.floating).toEqual([])
   expect(panelsAt(app, 'session:3')).toEqual(['session:3'])
   expect(app.host.has()).toEqual([['Mine', ['t2']]])
+})
+
+it('takes a change back though the user has brought another tab in front since', async () => {
+  const app = await start()
+  const [a, b] = [file('/work/a.ts'), file('/work/b.ts')]
+  await app.arrange({ do: 'open', file: '/work/b.ts', root: '/work', into: paneId(a), ref: 'b' })
+  act(() => app.result.current.arrangements.commit((now) => focusPanel(focusPanel(now, paneId(b)), paneId(a))))
+  await undo(app)
+  await waitFor(() => expect(app.result.current.toast.toast).toBeNull())
+  expect(panelsAt(app, 'session:1')).toEqual(['session:1', paneId(a)])
 })
 
 it('says that something changed since, and leaves it, where the user did', async () => {

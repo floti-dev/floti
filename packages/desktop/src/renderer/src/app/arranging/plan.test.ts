@@ -19,6 +19,7 @@ import {
   placeTab,
   resizePanels,
   sessionRef,
+  tabsOf,
   zoomPanel,
   type Arrangement,
   type PanelRef,
@@ -158,6 +159,11 @@ describe('a step on panels', () => {
     expect(planned([{ do: 'open', panel: 'session:3', into: main }], HERE)).toContain('never tabs')
     expect(planned([{ do: 'move', panel: main, into: 'session:1' }], HERE)).toContain('never tabs')
     expect(planned([{ do: 'move', panel: main, into: notes }], withOne(TABS))).toContain('a tab there already')
+  })
+
+  it('opens a tab in a panel that the call opened in a group', () => {
+    const now = planned([{ do: 'open', file: '/work/new.ts', root: '/work', group: 'g', ref: 'new' }, { do: 'open', file: '/work/more.ts', root: '/work', into: 'new' }], HERE) as Planned
+    expect(typeof now === 'string' ? now : tabsOf(at(now, groupKey('local', 'g')), paneId(file('/work/more.ts')))).toHaveLength(2)
   })
 
   it('shows a tab that is behind another', () => {

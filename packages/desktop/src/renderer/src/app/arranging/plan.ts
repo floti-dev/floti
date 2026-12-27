@@ -218,7 +218,7 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
   const keyIn = (step: Step): string => {
     if (step.group !== undefined) return keyOfGroup(groupNamed(step.group))
     if (step.session !== undefined) return keyOfSession(sessionAt(step.session).line, true)
-    for (const name of [step.panel, step.beside]) {
+    for (const name of [step.panel, step.beside, step.into]) {
       const known = name === undefined ? undefined : refs.get(name)
       if (known !== undefined && 'panel' in known) return known.key
     }
