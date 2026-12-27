@@ -7,6 +7,8 @@ import {
   floatPanel,
   focusedPanel,
   focusPanel,
+  goBack,
+  goForward,
   keepPanel,
   openPanel,
   paneId,
@@ -26,6 +28,8 @@ import { stepsOf, type Step } from './steps'
 const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
 const [NOTES, MAIN] = [file('/work/notes.md'), file('/work/main.ts')]
 const [notes, main] = [paneId(NOTES), paneId(MAIN)]
+/** Session 1 with a file read after another in its reused spot. */
+const READ = [MAIN, NOTES].reduce((now, ref) => openPanel(now, ref, { maker: sessionRef(1), focus: false }), arrangementOf(sessionRef(1)))
 /** Session 1 with a file it opened in its reused spot and one that is kept, the keyboard in the session. */
 const ONE = openPanel(openPanel(arrangementOf(sessionRef(1)), MAIN, { maker: sessionRef(1), focus: false, keep: true }), NOTES, {
   maker: sessionRef(1),
@@ -49,6 +53,7 @@ const HERE: Here = {
     id > 5 ? undefined : { name: `s${String(id)}`, thread: `t${String(id)}`, line: id === 5 ? [sessionRef(5), sessionRef(4)] : [sessionRef(id)] },
   leftOf: () => undefined,
   hasArtifact: (id) => id === 'plan',
+  hasPage: () => false,
   inFront: null,
   noPages: null,
   reach: { browserReach: 'web', browserMcpLocalOnly: false },
@@ -93,6 +98,8 @@ describe('a step on panels', () => {
     ['gives one a window', { do: 'float', panel: main }, (now) => floatPanel(now, main)],
     ['docks one', { do: 'dock', panel: main }, (now) => dockPanel(now, main), floatPanel(ONE, main)],
     ['keeps one', { do: 'keep', panel: notes }, (now) => keepPanel(now, notes)],
+    ['goes back in one', { do: 'back', panel: notes }, (now) => goBack(now, notes), READ],
+    ['goes forward in one', { do: 'forward', panel: main }, (now) => goForward(now, main), goBack(READ, notes)],
     ['closes one', { do: 'close', panel: main }, (now) => closePanel(now, main)]
   ])('%s as the user does, with the keyboard where it was', (_, step, users, from = ONE) => {
     const now = at(done([step], withOne(from)))
@@ -115,6 +122,23 @@ describe('a step on panels', () => {
     expect(open('https://example.com', { reach })).toContain('Localhost only')
     expect(open('http://localhost:3000', { reach })).toMatchObject({ pages: [{ url: 'http://localhost:3000/' }] })
     expect(open('http://localhost:3000', { noPages: 'The browser is off.' })).toContain('The browser is off')
+  })
+
+  it('opens a web page again to go back to it, by the same rules, and says no address in a refusal', () => {
+    const page: PanelRef = { kind: 'browser', page: 3, address: 'https://example.com/secret' }
+    const read = [page, NOTES].reduce((now, ref) => openPanel(now, ref, { maker: sessionRef(1), focus: false }), arrangementOf(sessionRef(1)))
+    const back = (more: Partial<Here> = {}): Planned | string => planned([{ do: 'back', panel: notes }], withOne(read, more))
+    expect(back()).toMatchObject({ pages: [{ step: 0, url: 'https://example.com/secret' }] })
+    expect(back({ hasPage: () => true })).toMatchObject({ pages: [] })
+    const refusal = back({ reach: { browserReach: 'web', browserMcpLocalOnly: true } })
+    expect(refusal).toContain('a web page was there')
+    expect(refusal).not.toContain('secret')
+  })
+
+  it('goes nowhere in a session, at the end of a trail, or in the panel the user is in', () => {
+    expect(planned([{ do: 'back', panel: 'session:1' }], HERE)).toContain('no way back or forward')
+    expect(planned([{ do: 'forward', panel: notes }], withOne(READ))).toContain('nothing to go forward to')
+    expect(planned([{ do: 'back', panel: notes }], withOne(focusPanel(READ, notes)))).toContain('the user is in that panel')
   })
 
   it('is about another session or a group when it names one, which stays off show', () => {

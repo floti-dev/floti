@@ -13,7 +13,8 @@ import {
   WebContentsView,
   type WebPreferences
 } from 'electron'
-import { appCommandBrowserCommand } from '../shared/browserKeys'
+import { artifactOriginOf } from '../shared/artifacts/origin'
+import { appCommandBrowserCommand, browserKeyCommand } from '../shared/browserKeys'
 import {
   addPluginFolder,
   openBrowserHistory,
@@ -734,7 +735,16 @@ function startApp(options: AppOptions = {}): void {
   /** The panels' key in a window of Floti's, and what ends it there. */
   const followPanelKeys = (window: BrowserWindow): void => {
     const { webContents } = window
-    webContents.on('before-input-event', (event, input) => panelKeys.press(webContents, event, input))
+    webContents.on('before-input-event', (event, input) => {
+      if (panelKeys.press(webContents, event, input) || input.type !== 'keyDown') return
+      // An artifact's page gives no key it leaves back to the window it is in.
+      if (artifactOriginOf(webContents.focusedFrame?.url) === null) return
+      const command = browserKeyCommand(input, process.platform)
+      if (command !== 'back' && command !== 'forward') return
+      event.preventDefault()
+      const name = panelWindows.nameOf(webContents)
+      emit(win, 'browser:pointerCommand', { command, at: null, ...(name === null ? {} : { window: name }) })
+    })
     webContents.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type === 'mouseDown') panelKeys.pressed()
     })

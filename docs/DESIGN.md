@@ -571,7 +571,8 @@ screen. What agents read is written for them and is not held to this.
   per file turns reading a diff into operating one.
 - **A panel's header** (`PanelHeader`): two lines over the panel, 12px taller
   than a strip, with a line under it. From the left: the grip it is dragged by,
-  the mark of what it is, its name in `text-heading`, and under the name one
+  Back and Forward where its contents are replaced (dim with nowhere to go, and
+  not in a session, a command or a terminal), the mark of what it is, its name in `text-heading`, and under the name one
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
   or "Lost" where there is one, `Public` in `warn` on an artifact anybody can open, whose it is ("from CI cache"), then its facts.
   **Nothing is said twice.** A fact that equals the name or whose it is, or that
@@ -597,7 +598,7 @@ screen. What agents read is written for them and is not held to this.
   It measures itself and not the window. Below 480px an action's label goes,
   and below 380px everything but its own actions and the cross goes into one
   menu. Below 190px, which only a window taken in leads to, those go into the
-  menu too, first, and the grip and the icon go: the name, the menu and the
+  menu too, first, and the grip, the arrows and the icon go: the name, the menu and the
   cross are left. What an action opens hangs from the menu's button then. A double click
   on a session's name renames it in place, and so does Rename in its menu.
 - **A page's header** (`PageHeader`) is as tall: the page's icon, its name, a

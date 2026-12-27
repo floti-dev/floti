@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { paneId, sessionRef, type SessionRef } from '../panes'
 import { placeRects } from '../tree'
+import { pluginPageId, type PluginPage } from '../../plugins/tabs'
+import { placePluginPage, type PluginPagesRef } from '../pluginPages'
 import {
   arrangementOf,
   closePanel,
@@ -11,6 +13,7 @@ import {
   floatPanel,
   focusedPanel,
   focusPanel,
+  forgetWebPages,
   keepPanel,
   marksOf,
   openPanel,
@@ -30,6 +33,12 @@ import {
   withOwnPanel,
   toSavedArrangement,
   fromSavedArrangement,
+  goBack,
+  goForward,
+  nextOnTrail,
+  replacePluginPage,
+  trailLengths,
+  TRAIL_MAX,
   zoomPanel,
   type Arrangement,
   type ListedPanel,
@@ -203,7 +212,7 @@ describe('by hand', () => {
   it('takes a moved panel out of the spot, and keeps its maker', () => {
     const moved = placePanel(openPanel(arrangementOf(CHAT), A, quiet()), A, paneId(CHAT), 'left')
     expect(at(moved, A)).toEqual([0, 0, 50, 100])
-    expect(marksOf(moved, paneId(A))).toEqual({ maker: CHAT, spot: false, placed: true, listed: false })
+    expect(marksOf(moved, paneId(A))).toMatchObject({ maker: CHAT, spot: false, placed: true, listed: false })
   })
 
   it('leaves a panel dropped on itself, or on nothing here', () => {
@@ -371,5 +380,108 @@ describe("the host's list", () => {
   it('keeps here what was kept elsewhere', () => {
     const open = settleListed(settleListed(base, [listed(A)]), [listed(A, true)])
     expect(marksOf(open, paneId(A)).spot).toBe(false)
+  })
+})
+
+describe('back and forward in a panel', () => {
+  const PAGE: PanelRef = { kind: 'browser', page: 4, address: 'https://example.com/a' }
+  const read = (...refs: PanelRef[]): Arrangement => refs.reduce((now, ref) => openPanel(now, ref, quiet()), arrangementOf(CHAT))
+  const shown = (arrangement: Arrangement): string => ids(arrangement).find((id) => id !== paneId(CHAT))!
+  const step = (arrangement: Arrangement, way: typeof goBack, as?: PanelRef): Arrangement => way(arrangement, shown(arrangement), as)
+  const counts = (arrangement: Arrangement) => trailLengths(arrangement, shown(arrangement))
+
+  it('goes through what stood in the place, and something new drops what was ahead', () => {
+    const back = step(step(read(A, B, C), goBack), goBack)
+    expect([shown(back), counts(back)]).toEqual([paneId(A), { back: 0, forward: 2 }])
+    expect(step(back, goBack)).toBe(back)
+    const forward = step(back, goForward)
+    expect([shown(forward), counts(forward)]).toEqual([paneId(B), { back: 1, forward: 1 }])
+    const other = openPanel(forward, file('d.ts'), quiet())
+    expect(counts(other)).toEqual({ back: 2, forward: 0 })
+  })
+
+  it('leaves the panel where it stands, reused or kept, with the focus it had', () => {
+    const kept = focusPanel(keepPanel(read(A, B), paneId(B)), paneId(B))
+    const back = goBack(kept, paneId(B))
+    expect([focus(back), at(back, A)]).toEqual([paneId(A), at(kept, B)])
+    expect(marksOf(back, paneId(A))).toMatchObject({ maker: CHAT, spot: false, listed: false })
+    expect(focus(step(read(A, B), goBack))).toBe(paneId(CHAT))
+    const out = floatPanel(read(A, B), paneId(B))
+    expect(goBack(out, paneId(B)).floating.map(({ ref }) => ref)).toEqual([A])
+  })
+
+  it('has none in a session, a terminal, or a panel that stands by itself', () => {
+    const both = openPanel(read(A), TERMINAL, quiet())
+    for (const ref of [CHAT, TERMINAL, A]) expect(trailLengths(both, paneId(ref))).toEqual({ back: 0, forward: 0 })
+  })
+
+  it('goes past what is on show in a panel of its own', () => {
+    const both = openPanel(read(A, B, C), B, { ...quiet(), keep: true })
+    expect(trailLengths(both, paneId(C))).toEqual({ back: 1, forward: 0 })
+    expect(ids(goBack(both, paneId(C)))).toEqual(expect.arrayContaining([A, B].map(paneId)))
+  })
+
+  it('holds the nearest things only, however long somebody reads on', () => {
+    let now = read(...Array.from({ length: TRAIL_MAX + 5 }, (_, index) => file(`${String(index)}.ts`)))
+    expect(counts(now).back).toBe(TRAIL_MAX)
+    for (let index = 0; index < 3; index += 1) now = step(now, goBack)
+    expect(counts(now)).toEqual({ back: TRAIL_MAX - 3, forward: 3 })
+  })
+
+  it('brings a web page back as the one opened at its address, and keeps none that has no address', () => {
+    const left = read(PAGE, A)
+    expect(nextOnTrail(left, paneId(A), 'back')).toEqual(PAGE)
+    const back = step(left, goBack, { ...PAGE, page: 9 })
+    expect([shown(back), counts(back)]).toEqual(['browser:9', { back: 0, forward: 1 }])
+    expect(counts(read({ kind: 'browser', page: 5 }, A)).back).toBe(0)
+  })
+
+  it('forgets what is gone, but not a web page, which can be opened again', () => {
+    const now = dropGone(read(A, PAGE, B, C), (ref) => ref.kind !== 'browser' && paneId(ref) !== paneId(B))
+    expect(counts(now)).toEqual({ back: 2, forward: 0 })
+    expect(nextOnTrail(now, paneId(C), 'back')).toEqual(PAGE)
+  })
+
+  it('is written down without the web pages in it, and is read without them', () => {
+    const saved = toSavedArrangement(step(read(A, PAGE, B, C), goBack))
+    const [mark] = Object.values(saved.marks).filter(({ trail }) => trail !== undefined)
+    expect(mark!.trail).toEqual({ behind: [A], ahead: [C] })
+    mark!.trail!.behind.push({ kind: 'page', address: 'https://example.com/a' })
+    expect(counts(fromSavedArrangement(saved))).toEqual({ back: 1, forward: 1 })
+    delete mark!.trail
+    expect(counts(fromSavedArrangement(saved))).toEqual({ back: 0, forward: 0 })
+  })
+
+  it('forgets its web pages, and nothing else, when the browsing history is cleared', () => {
+    const cleared = forgetWebPages(step(read(A, PAGE, B, PAGE, C), goBack))
+    expect(shown(cleared)).toBe(paneId(PAGE))
+    expect([nextOnTrail(cleared, paneId(PAGE), 'back'), nextOnTrail(cleared, paneId(PAGE), 'forward')]).toEqual([B, C])
+    expect(counts(cleared)).toEqual({ back: 2, forward: 1 })
+    const without = read(A, B)
+    expect(forgetWebPages(without)).toBe(without)
+  })
+
+  describe('of a plugin that shows its pages in one', () => {
+    const page = (tab: string): PluginPage => ({ tab, params: {}, title: null })
+    const strip: PluginPagesRef = { kind: 'plugin-pages', plugin: 'notes', pages: [page('board')], active: pluginPageId('notes', page('board')) }
+    const id = paneId(strip)
+    const open = (now: Arrangement, tab: string, keep = false): Arrangement => replacePluginPage(now, id, (there) => placePluginPage(there, page(tab), keep))
+    const tabs = (now: Arrangement): string[] =>
+      panelsOf(now).flatMap((ref) => (ref.kind === 'plugin-pages' ? ref.pages.map((each) => (pluginPageId('notes', each) === ref.active ? `*${each.tab}` : each.tab)) : []))
+
+    it('goes back through the pages that were in front, bringing one back in the place of the last', () => {
+      const two = open(open(openPanel(arrangementOf(CHAT), strip, quiet()), 'one'), 'two')
+      expect(tabs(two)).toEqual(['board', '*two'])
+      const one = goBack(two, id)
+      expect(tabs(one)).toEqual(['board', '*one'])
+      const board = goBack(one, id)
+      expect([tabs(board), trailLengths(board, id)]).toEqual([['*board', 'one'], { back: 0, forward: 2 }])
+      expect(tabs(goForward(goForward(board, id), id))).toEqual(['board', '*two'])
+    })
+
+    it('leaves no step for the page that is in front already', () => {
+      const now = open(openPanel(arrangementOf(CHAT), strip, quiet()), 'board', true)
+      expect(trailLengths(now, id)).toEqual({ back: 0, forward: 0 })
+    })
   })
 })

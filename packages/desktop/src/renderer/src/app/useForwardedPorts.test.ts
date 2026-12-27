@@ -30,6 +30,7 @@ const page = (url: string): BrowserState => ({
   openedBy: null,
   openerSession: null,
   openerRunning: false,
+  held: false,
   sharedWith: null
 })
 

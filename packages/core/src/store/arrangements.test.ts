@@ -103,6 +103,21 @@ describe('arrangements kept', () => {
     expect(JSON.stringify(toSavedArrangement(fromSavedArrangement(readArrangement(store, 'local', 'a')!)))).toBe(row)
   })
 
+  it('come back with what a panel can go back to but its web pages, and are refused with a trail that is none', () => {
+    const NOTE: PaneRef = { kind: 'file', root: '/work', path: '/work/note.md' }
+    const saved = toSavedArrangement(openPanel(openPanel(arrangementOf(CHAT), NOTE, { maker: CHAT }), FILE, { maker: CHAT }))
+    saved.marks[paneId(FILE)]!.trail!.behind.unshift({ kind: 'page', address: 'https://example.com/a' })
+    writeArrangement(store, kept('a', saved))
+    expect(fromSavedArrangement(readArrangement(store, 'local', 'a')!).marks[paneId(FILE)]!.trail).toEqual({
+      behind: [NOTE],
+      ahead: []
+    })
+    const withTrail = (trail: unknown) => kept('a', { ...one, marks: { x: { trail } } } as never)
+    for (const trail of [[], { behind: [FILE] }, { behind: Array(31).fill(FILE), ahead: [] }, { behind: [{ kind: 'page', address: '' }], ahead: [] }, { behind: [{ kind: 'odd' }], ahead: [] }]) {
+      expect(() => writeArrangement(store, withTrail(trail))).toThrow(/rejected/)
+    }
+  })
+
   it('leave out the Browser and what named it', () => {
     const browser: PaneRef = { kind: 'browser' }
     const saved = toSavedArrangement(zoomPanel(openPanel(arrangementOf(CHAT), browser), 'browser'))

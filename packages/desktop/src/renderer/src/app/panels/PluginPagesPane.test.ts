@@ -10,7 +10,7 @@ const [board, item, gone] = [{ tab: 'board', params: {} }, { tab: 'item', params
 const idOf = (page: PluginPagesRef['pages'][number]): string => pluginPageId('trackr', page)
 const menu = (pages: PluginPagesRef['pages'], preview: string | null = null) => {
   const did = { onShow: vi.fn(), onKeep: vi.fn(), onClose: vi.fn() }
-  return { ...did, menu: pluginPagesMenu({ kind: 'plugin-pages', plugin: 'trackr', pages, active: idOf(item) }, plugin, { preview, ...did }) }
+  return { ...did, menu: pluginPagesMenu({ kind: 'plugin-pages', plugin: 'trackr', pages, active: idOf(item), preview }, plugin, did) }
 }
 const rows = (from: ReturnType<typeof menu>): unknown[] => (from.menu?.entries ?? []).flatMap((entry) => (entry.kind === 'item' ? [[entry.label, entry.checked]] : []))
 

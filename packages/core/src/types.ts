@@ -1646,9 +1646,11 @@ export type LastingRef =
   /**
    * The one panel of a plugin that declares `pageStrip`: its tabs, opened as
    * pages of it, in order, and the one in front by its `pluginPageId`. Kept
-   * across a restart as a plugin's other panels are.
+   * across a restart as a plugin's other panels are. `preview` is the page the
+   * next one opened takes the place of, and is not written down: a restart
+   * brings it back kept.
    */
-  | { kind: 'plugin-pages'; plugin: string; pages: PluginPage[]; active: string | null; host?: string }
+  | { kind: 'plugin-pages'; plugin: string; pages: PluginPage[]; active: string | null; preview?: string | null; host?: string }
   /**
    * One of a host's agents, opened as a page from the Agents view, by its
    * name in that host's agents folder. Kept across a restart; an agent that

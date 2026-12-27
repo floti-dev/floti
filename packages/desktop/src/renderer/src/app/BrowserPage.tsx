@@ -17,6 +17,7 @@ export interface BrowserPageProps {
   consoleOpen: boolean
   onToggleConsole: (page: number) => void
   onOpenExternal: (url: string) => void
+  onClearHistory: () => void
 }
 
 /**
@@ -44,12 +45,9 @@ export function BrowserPage({ page, browsers, onToggleConsole, ...rest }: Browse
       onBounds={onBounds}
       onSuggest={browsers.suggest}
       onForget={browsers.forget}
-      onClearHistory={browsers.clearHistory}
       onShareTargets={browsers.shareTargets}
       onShare={(session) => browsers.share(id, session)}
       onNavigate={(input) => browsers.navigate(id, input)}
-      onBack={() => browsers.back(id)}
-      onForward={() => browsers.forward(id)}
       onReload={(hard) => browsers.reload(id, hard)}
       onStop={() => browsers.stop(id)}
       onDevTools={() => browsers.devtools(id)}

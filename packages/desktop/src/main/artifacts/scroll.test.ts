@@ -30,3 +30,12 @@ it('runs nothing in a page that is no artifact, and says so of one that is gone'
   await expect(scrollFrame([window], { url: URL_OF })).resolves.toBeNull()
   expect(executeJavaScript).not.toHaveBeenCalled()
 })
+
+it('has a plugin’s page say it by itself, in every frame at that address, and never reads one', async () => {
+  const url = 'floti-plugin://notes/view.html'
+  const [one, two] = [windowWith(url, undefined), windowWith(url, undefined)]
+  await expect(scrollFrame([one.window, two.window], { url, follow: true })).resolves.toEqual([])
+  for (const { executeJavaScript } of [one, two]) expect(executeJavaScript).toHaveBeenCalledOnce()
+  await expect(scrollFrame([one.window], { url })).resolves.toBeNull()
+  await expect(scrollFrame([one.window], { url: 'https://example.com/', follow: true })).resolves.toBeNull()
+})

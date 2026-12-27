@@ -49,6 +49,7 @@ import {
   type RemoteHost,
   type PluginParams,
   type PluginPagesRef,
+  type TrailWay,
   type EditorHighlight,
   type FileRef,
   type ArtifactRef,
@@ -81,12 +82,14 @@ import {
   focusedPanel,
   drawnPanels,
   focusPanel,
+  forgetWebPages,
   hasPanel,
   isTiled,
   isPage,
   keepPanel,
   marksOf,
   refreshPanels,
+  keepPluginPage,
   resizePanels,
   sessionFamilies,
   sessionInFocus,
@@ -233,7 +236,6 @@ import type {
 } from "../../../shared/ipc";
 import {
   browserKeyCommand,
-  mouseButtonBrowserCommand,
   COMMANDS_FOR_THE_PAGE_ONLY,
   COMMANDS_THAT_REPEAT,
   type BrowserCommand,
@@ -391,10 +393,6 @@ import { HostProfiles } from "./HostProfiles";
 import { useTemplates } from "./useTemplates";
 import { useThemes } from "./useThemes";
 import { useBrowsers } from "./useBrowsers";
-import {
-  BROWSER_PAGE_ATTRIBUTE,
-  useBrowserPointerCommands,
-} from "./useBrowserPointerCommands";
 import { useShells } from "./useShells";
 import { findChoices, type PickerTarget } from "./picker/choices";
 import { useRecentPanels } from "./picker/useRecentPanels";
@@ -428,6 +426,8 @@ import {
 import { followDrag } from "./panels/followDrag";
 import { usePanelWindows, useWindowsFollow } from "./panels/usePanelWindows";
 import { useStandIns } from "./panels/useStandIns";
+import { useLearnAddresses, useTrails, type TrailAt } from "./panels/trails";
+import { usePointerTrail } from "./panels/usePointerTrail";
 import { comeHome, keysTaken, useWindowKeys } from "./panels/useWindowKeys";
 import { usePanelKeys } from "./panels/usePanelKeys";
 import { useKeyboardReturn } from "./panels/useKeyboardReturn";
@@ -642,30 +642,6 @@ const sendTurn = (
   text: string,
 ): Promise<string | null> => giveTurn(bridgeFor(host), session, text);
 
-/** The strip previews with `plugin`'s set to `page`, or taken away (null). */
-function withPreview(
-  previews: ReadonlyMap<string, string>,
-  plugin: string,
-  page: string | null,
-): ReadonlyMap<string, string> {
-  if ((previews.get(plugin) ?? null) === page) return previews;
-  const next = new Map(previews);
-  if (page === null) next.delete(plugin);
-  else next.set(plugin, page);
-  return next;
-}
-
-/** The strip previews with `page` no longer `plugin`'s preview, if it was. */
-function withoutPreview(
-  previews: ReadonlyMap<string, string>,
-  plugin: string,
-  page: string,
-): ReadonlyMap<string, string> {
-  return previews.get(plugin) === page
-    ? withPreview(previews, plugin, null)
-    : previews;
-}
-
 /** The session id inside a `session:12` panel id. */
 const sessionIdOf = (id: string): number => Number(id.slice("session:".length));
 
@@ -719,14 +695,6 @@ export function App(): JSX.Element {
   /** The session whose Details are open, by its row in the sidebar. */
   const [details, setDetails] = useState<{ host: string; id: string } | null>(
     null,
-  );
-  /**
-   * The page standing as the preview in each plugin's panel, by plugin
-   * (`placePluginPage`). A panel's preview is its own, apart from its
-   * session's reused spot. Not written down: a restart brings it back kept.
-   */
-  const [pagePreviews, setPagePreviews] = useState<ReadonlyMap<string, string>>(
-    new Map(),
   );
   /** Ctrl+P, open on this project, or null. */
   const [quickOpen, setQuickOpen] = useState<Required<FilesRoot> | null>(null);
@@ -1595,8 +1563,10 @@ export function App(): JSX.Element {
       keep: (spec) => {
         if (spec.surface !== "tab") return;
         if (isPluginPageId(spec.key))
-          setPagePreviews((current) =>
-            withoutPreview(current, spec.plugin, spec.key),
+          commitHeld((current) =>
+            changePages(current, spec.plugin, (strip) =>
+              keepPluginPage(strip, spec.key),
+            ),
           );
         else commitHeld((current) => keepPanel(current, spec.key));
       },
@@ -1632,31 +1602,25 @@ export function App(): JSX.Element {
         const strip = pagesPanel(at, plugin);
         if (strip === undefined) {
           openPanelHere(
-            { kind: "plugin-pages", plugin, pages: [opened], active: id },
+            {
+              kind: "plugin-pages",
+              plugin,
+              pages: [opened],
+              active: id,
+              preview: asPreview ? id : null,
+            },
             { host },
-          );
-          setPagePreviews((current) =>
-            withPreview(current, plugin, asPreview ? id : null),
           );
           return;
         }
-        const was = pagePreviews.get(plugin) ?? null;
-        const placed = openInStrip(at, strip, opened, was, !asPreview);
-        const place = (now: Arrangement): Arrangement => {
-          const there = pagesPanel(now, plugin);
-          return there === undefined
-            ? now
-            : openInStrip(now, there, opened, was, !asPreview).arrangement;
-        };
+        const place = (now: Arrangement): Arrangement =>
+          openInStrip(now, plugin, opened, !asPreview);
         if (away === undefined)
           change((current) => changeOnShow(closePage(current), place));
         else {
           commitAt(away.key, place);
           raiseWindow(away.id);
         }
-        setPagePreviews((current) =>
-          withPreview(current, plugin, placed.preview),
-        );
         return;
       }
       const ref: PanelRef =
@@ -1669,7 +1633,6 @@ export function App(): JSX.Element {
     },
     [
       plugins,
-      pagePreviews,
       onShow,
       out,
       arrangementAt,
@@ -2974,9 +2937,14 @@ export function App(): JSX.Element {
     },
     [sessionOfRef],
   );
-  /** What an agent closed whose Undo still stands, and whether one is opening pages that have no panel yet. */
+  /** What an agent closed whose Undo still stands, and how many are opening pages that have no panel yet: agents, and Back or Forward. */
   const [closedByAgent, setClosedByAgent] = useState<readonly PanelRef[]>([]);
-  const [isAgentOpening, setAgentOpening] = useState(false);
+  const [pagesOpening, setPagesOpening] = useState(0);
+  const setOpening = useCallback(
+    (isOpening: boolean) =>
+      setPagesOpening((count) => count + (isOpening ? 1 : -1)),
+    [],
+  );
   const heldForPages = useMemo(
     () => (closedByAgent.length === 0 ? held : [...held, ...closedByAgent]),
     [held, closedByAgent],
@@ -2985,7 +2953,7 @@ export function App(): JSX.Element {
     views: browserViews,
     openings: browsers.openings,
     held: heldForPages,
-    settled: arrangements.settled && !isAgentOpening,
+    settled: arrangements.settled && pagesOpening === 0,
     place: (page, opening) => {
       const ref = { kind: "browser", page: page.id } as const;
       const from =
@@ -3205,6 +3173,26 @@ export function App(): JSX.Element {
   // The keyboard
   // ---------------------------------------------------------------------------
 
+  /** What the header's arrows do, for the keys and the mouse (`goInPanel`). */
+  const goInPanelRef = useRef<(id: string | null, way: TrailWay) => boolean>(
+    () => false,
+  );
+  const trails = useTrails({
+    browsers,
+    scroll: panelWindows.scroll,
+    setOpening,
+    keyboardToPanel,
+    // It comes back where it was read, and not where it was first opened at.
+    onBack: useCallback((ref: PanelRef) => {
+      if (ref.kind !== "file") return;
+      setFileReveals((current) => {
+        const next = new Map(current);
+        return next.delete(fileKey(ref.path, hostOf(ref))) ? next : current;
+      });
+    }, []),
+  });
+  useLearnAddresses(held, browserViews, commitHeld);
+
   /**
    * What a browser key does, from wherever it was pressed: here with the caret
    * in a page's bar, or in a page, where main reads it and sends
@@ -3241,10 +3229,13 @@ export function App(): JSX.Element {
           browsers.stop(page.id);
           return;
         case "back":
-          browsers.back(page.id);
+          goInPanelRef.current(paneId({ kind: "browser", page: page.id }), "back");
           return;
         case "forward":
-          browsers.forward(page.id);
+          goInPanelRef.current(
+            paneId({ kind: "browser", page: page.id }),
+            "forward",
+          );
           return;
         case "zoom-in":
           browsers.zoom(
@@ -3311,7 +3302,72 @@ export function App(): JSX.Element {
     runBrowserCommand(frontPage, command);
   });
 
-  useBrowserPointerCommands(pagesOnShow, runBrowserCommand);
+  /** Where a panel that is drawn stands, its own window before this one. */
+  const trailAt = (id: string): { ref: PanelRef; at: TrailAt } | null => {
+    const away = out.find((panel) => panel.id === id);
+    if (away !== undefined)
+      return {
+        ref: away.ref,
+        at: {
+          arrangement: arrangementAt(away.key),
+          commit: (op) => commitAt(away.key, op),
+          isOut: true,
+        },
+      };
+    const ref = drawnPanels(onShow).find((each) => paneId(each) === id);
+    return ref === undefined || page !== null
+      ? null
+      : { ref, at: { arrangement: onShow, commit, isOut: false } };
+  };
+  /** One step along a panel's trail. False for a panel that has none. */
+  const goInPanel = (id: string | null, way: TrailWay): boolean => {
+    const there = id === null ? null : trailAt(id);
+    const trail = there && trails.of(there.ref, there.at);
+    if (trail == null) return false;
+    (way === "back" ? trail.onBack : trail.onForward)?.();
+    return true;
+  };
+  useEffect(() => {
+    goInPanelRef.current = goInPanel;
+  });
+  usePointerTrail((at, way) => {
+    goInPanel(
+      at === null
+        ? frontId
+        : "under" in at
+          ? at.under
+          : ([...windowsOpen].find(([, { view }]) => view === at.window)?.[0] ??
+            null),
+      way,
+    );
+  });
+  // A web page's keys are the browser's, above.
+  useWindowKeys((event, view) => {
+    if (front === null || (front.kind === "browser" && front.page !== undefined))
+      return;
+    const way = browserKeyCommand(
+      {
+        key: event.key,
+        code: event.code,
+        control: event.ctrlKey,
+        shift: event.shiftKey,
+        alt: event.altKey,
+        meta: event.metaKey,
+      },
+      hostOs(),
+    );
+    if ((way !== "back" && way !== "forward") || keysTaken(view)) return;
+    // Text that is not saved has the keys while they are in it.
+    if (
+      front.kind === "file" &&
+      docDirty.has(fileKey(front.path, hostOf(front))) &&
+      view.document.activeElement?.tagName === "TEXTAREA"
+    )
+      return;
+    if (!goInPanel(frontId, way)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
 
   /**
    * Ctrl+W and Ctrl+F4 close the page in front of a plugin's strip, as they
@@ -4683,7 +4739,7 @@ export function App(): JSX.Element {
     settings: settings ?? DEFAULT_SETTINGS,
     keyboardToPanel,
     raiseToast: raiseAgentToast,
-    setOpening: setAgentOpening,
+    setOpening,
     setClosed: setClosedByAgent,
   });
   const isChildSession = (ref: SessionRef): boolean => {
@@ -5697,22 +5753,7 @@ export function App(): JSX.Element {
           ref.page === undefined ? undefined : browserViews.get(ref.page);
         if (view === undefined) return null;
         return (
-          <div
-            {...{ [BROWSER_PAGE_ATTRIBUTE]: view.id }}
-            className="h-full min-h-0"
-            // macOS only: Windows and Linux get the buttons as `app-command`,
-            // and reading them here too would handle one press twice.
-            onMouseUp={
-              isMac()
-                ? (event) => {
-                    const command = mouseButtonBrowserCommand(event.button);
-                    if (command === null) return;
-                    event.preventDefault();
-                    runBrowserCommand(view.id, command);
-                  }
-                : undefined
-            }
-          >
+          <div className="h-full min-h-0">
             <BrowserPage
               key={view.id}
               page={view}
@@ -5728,6 +5769,10 @@ export function App(): JSX.Element {
               consoleOpen={consolePages.has(view.id)}
               onToggleConsole={toggleConsole}
               onOpenExternal={(url) => void desktopOpenExternal(url)}
+              onClearHistory={() => {
+                browsers.clearHistory();
+                commitHeld(forgetWebPages);
+              }}
             />
           </div>
         );
@@ -6290,13 +6335,10 @@ change(closePage)
           pages:
             plugin &&
             pluginPagesMenu(ref, plugin, {
-              preview: pagePreviews.get(ref.plugin) ?? null,
               onShow: (id) =>
                 onPages((strip) => showPluginPage(strip, id)),
               onKeep: (id) =>
-                setPagePreviews((current) =>
-                  withoutPreview(current, ref.plugin, id),
-                ),
+                onPages((strip) => keepPluginPage(strip, id)),
               onClose: (id) =>
                 onPages((strip) => closePluginPage(strip, id)),
             }),
@@ -6332,6 +6374,7 @@ change(closePage)
     commit,
     commitAt,
     viewOf,
+    trailOf: trails.of,
   });
   const views = useStandIns(known, out, (ref) =>
     hostOf(ref) === LOCAL_HOST_KEY ||

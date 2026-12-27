@@ -265,7 +265,7 @@ export {
 } from './lib/copyFeedback'
 // Whether a dialog is up, for anything that has to get out of its way - the
 // browser pane's `WebContentsView` first. `Overlay` is the only writer.
-export { InWindow, isHTMLElement, useOwnWindow, windowOf, type OwnWindow } from './lib/ownWindow'
+export { InWindow, isElement, isHTMLElement, useOwnWindow, windowOf, type OwnWindow } from './lib/ownWindow'
 export { overlayMounted, overlayOpen, subscribeOverlay, useOverlayOpen } from './lib/overlay'
 export { parkFrame, placeFrame } from './lib/frameParking'
 export { artifactFrameUrl, disposeArtifactFrames } from './lib/artifactFrames'

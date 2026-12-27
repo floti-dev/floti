@@ -20,7 +20,7 @@ export interface ArrangingDeps {
   groups: Pick<Groups, 'inside' | 'isSynced'>
   lists: GroupLists
   closing: Pick<Closing, 'letGo'>
-  browsers: Pick<BrowserPanesState, 'open' | 'close' | 'availability'>
+  browsers: Pick<BrowserPanesState, 'open' | 'close' | 'availability' | 'views'>
   windows: Pick<PanelWindows, 'floatQuietly' | 'inFrontNow' | 'raise'>
   facts: PanelFacts
   sessionOf: (ref: { id: number; host: string }) => SessionRecord | undefined
@@ -78,6 +78,7 @@ function createAgentArranging(): AgentArranging {
       },
       leftOf: arrangements.leftOf,
       hasArtifact: (artifact) => hasArtifact({ kind: 'artifact', artifact, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
+      hasPage: (page) => browsers.views.has(page),
       inFront: windows.inFrontNow()?.panel ?? null,
       noPages: browsers.availability.available ? null : 'Floti opens no web pages here: the browser is off',
       reach: settings,
@@ -104,7 +105,7 @@ function createAgentArranging(): AgentArranging {
       }),
     isSynced: (host, group) => deps().groups.isSynced(host, group),
     keysRest: () => desktop.invoke('window:keysRest'),
-    openPage: async (url) => (await deps().browsers.open({ url, project: null, forAgent: true }))?.id ?? `Floti could not open ${url}.`,
+    openPage: async (url) => (await deps().browsers.open({ url, project: null, forAgent: true }))?.id ?? 'Floti could not open the web page.',
     closePage: (page) => deps().browsers.close(page),
     opening: (isOpening) => deps().setOpening(isOpening),
     float: (ids, commit) => deps().windows.floatQuietly(ids, commit),

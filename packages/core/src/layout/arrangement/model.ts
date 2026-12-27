@@ -66,9 +66,31 @@ export interface PanelMarks {
   readonly placed: boolean
   /** Whether the host has listed it, so its going from the list means it was closed (`settleListed`). */
   readonly listed: boolean
+  /** What stood in its place before it, and what Back took out of it. */
+  readonly trail: Trail
 }
 
-export const PLAIN_MARKS: PanelMarks = { maker: null, spot: false, placed: false, listed: false }
+/**
+ * What a place showed before what it shows now, and what is ahead again after
+ * Back, the nearest first in each. It belongs to what stands there now, so it
+ * goes with that wherever it is put, and several things in one place would each
+ * have their own. Nothing in it is kept open. A page of a plugin's strip is in
+ * it as a strip with that page alone.
+ */
+export interface Trail {
+  readonly behind: readonly PanelRef[]
+  readonly ahead: readonly PanelRef[]
+}
+
+export const NO_TRAIL: Trail = { behind: [], ahead: [] }
+
+/** The most a trail holds, both ways together. */
+export const TRAIL_MAX = 30
+
+export const PLAIN_MARKS: PanelMarks = { maker: null, spot: false, placed: false, listed: false, trail: NO_TRAIL }
+
+/** Whether a panel's contents are replaced as somebody reads on, so that it has a way back. A session and a terminal run something. */
+export const hasTrail = (ref: PanelRef): boolean => ref.kind !== 'session' && ref.kind !== 'terminal'
 
 export interface FloatingPanel {
   readonly ref: PanelRef

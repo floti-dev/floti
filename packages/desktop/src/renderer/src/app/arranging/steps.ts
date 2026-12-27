@@ -40,6 +40,8 @@ const STEPS = {
   float: { needs: ['panel'], takes: ['group', 'session'] },
   dock: { needs: ['panel'], takes: ['group', 'session'] },
   keep: { needs: ['panel'], takes: ['group', 'session'] },
+  back: { needs: ['panel'], takes: ['group', 'session'] },
+  forward: { needs: ['panel'], takes: ['group', 'session'] },
   close: { needs: ['panel'], takes: ['group', 'session'] },
   show: { needs: [], takes: ['panel', 'group', 'session'] }
 } as const satisfies Record<string, { needs: ReadonlyArray<keyof Step>; takes: ReadonlyArray<keyof Step> }>

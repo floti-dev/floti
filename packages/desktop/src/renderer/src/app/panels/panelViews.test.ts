@@ -22,7 +22,8 @@ function drawn(onShow: Arrangement | null, inFront: string | null = null) {
     viewOf: (ref, each) => {
       at.set(paneId(ref), each)
       return null
-    }
+    },
+    trailOf: () => undefined
   })
   return { at, commit, commitAt }
 }

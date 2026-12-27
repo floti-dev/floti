@@ -1,6 +1,19 @@
 import { isPersistable, paneId, reopenedPanes, storedPane, type PaneRef, type SavedPane, type SavedPaneLayout, type SessionRef } from '../panes'
 import type { PaneRect } from '../tree'
-import { focusedPanel, isPanel, marksOf, PLAIN_MARKS, settled, type Arrangement, type FloatingPanel, type FloatingWindow, type PanelMarks } from './model'
+import {
+  focusedPanel,
+  isPanel,
+  marksOf,
+  NO_TRAIL,
+  PLAIN_MARKS,
+  settled,
+  type Arrangement,
+  type FloatingPanel,
+  type FloatingWindow,
+  type PanelMarks,
+  type PanelRef,
+  type Trail
+} from './model'
 import { dockPanel, focusPanel } from './rules'
 import { fromSavedTiled, toSavedTiled } from './tiles'
 
@@ -42,14 +55,39 @@ export interface SavedMarks {
   spot?: true
   placed?: true
   listed?: true
+  /** What it can go back and forward to. Absent for nothing, and from a build that kept none. */
+  trail?: SavedTrail
 }
 
-function savedMarks({ maker, spot, placed, listed }: PanelMarks): SavedMarks {
+export interface SavedTrail {
+  behind: SavedTrailEntry[]
+  ahead: SavedTrailEntry[]
+}
+
+/** No web page is written down. A row that has one (`page`) reads as without it. */
+export type SavedTrailEntry = SavedPane | { kind: 'page'; address: string }
+
+/** The longest address of a web page that a trail has. */
+export const TRAIL_ADDRESS_MAX = 8192
+
+const savedEntry = (ref: PanelRef): SavedTrailEntry[] => (isPersistable(ref) ? [storedPane(ref)] : [])
+
+const keptEntry = (entry: SavedTrailEntry): PanelRef[] =>
+  entry.kind === 'page' ? [] : (reopenedPanes(entry) as PaneRef[]).filter(isPanel)
+
+const savedTrail = ({ behind, ahead }: Trail): SavedTrail => ({ behind: behind.flatMap(savedEntry), ahead: ahead.flatMap(savedEntry) })
+
+const keptTrail = (trail: SavedTrail | undefined): Trail =>
+  trail === undefined ? NO_TRAIL : { behind: trail.behind.flatMap(keptEntry), ahead: trail.ahead.flatMap(keptEntry) }
+
+function savedMarks({ maker, spot, placed, listed, trail }: PanelMarks): SavedMarks {
+  const saved = savedTrail(trail)
   return {
     ...(maker === null ? {} : { maker }),
     ...(spot ? { spot } : {}),
     ...(placed ? { placed } : {}),
-    ...(listed ? { listed } : {})
+    ...(listed ? { listed } : {}),
+    ...(saved.behind.length + saved.ahead.length === 0 ? {} : { trail: saved })
   }
 }
 
@@ -103,7 +141,7 @@ export function fromSavedArrangement(saved: SavedArrangement): Arrangement {
     aside: aside.filter(isPanel),
     used: [],
     zoomed: saved.zoomed,
-    marks: Object.fromEntries(Object.entries(saved.marks).map(([id, marks]) => [id, { ...PLAIN_MARKS, ...marks }]))
+    marks: Object.fromEntries(Object.entries(saved.marks).map(([id, marks]) => [id, { ...PLAIN_MARKS, ...marks, trail: keptTrail(marks.trail) }]))
   })
   if (inside.size === 0) return read
   const docked = [...inside].reduce(dockPanel, read)

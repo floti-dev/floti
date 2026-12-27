@@ -30,7 +30,7 @@ import { PanelSlot, type PanelBodies } from './panelBody'
 import { movedToward } from './panelMoves'
 
 /** What the window draws of one panel. */
-export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'pages' | 'menu' | 'onRename'> {
+export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'pages' | 'menu' | 'onRename' | 'trail'> {
   subject: PanelSubject
   body: ReactNode
 }
