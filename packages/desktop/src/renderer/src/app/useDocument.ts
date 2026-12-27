@@ -24,6 +24,11 @@ import { relativeTo } from './files/paths'
  * rather than a watch of its own: a document nobody is editing follows it, the
  * way a file read beside a session does; one with unsaved changes is told,
  * and saving is blocked until somebody decides.
+ *
+ * **The text never waits for what is round it.** `content:document` answers at
+ * once, with the wikilinks and code colours the host has at hand; the same
+ * text's `content:render`, which may first walk the whole scope, brings the
+ * rest and takes its place.
  */
 
 export interface ParkedDraft {
@@ -79,6 +84,9 @@ const PREVIEW_DEBOUNCE_MS = 160
 /** An artifact's console is a tail, not a log. */
 const CONSOLE_MAX = 50
 
+/** Whether a note answered at once may still gain links or colours: a language with no grammar is asked about each time. */
+const mayGain = ({ links, counts }: RenderedMarkdown): boolean => links.length > 0 || counts.codeBlocks > counts.highlightedBlocks
+
 const sameFile = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 const inside = (root: string, path: string): boolean =>
   path.toLowerCase().startsWith(`${root.replace(/[\\/]+$/, '').toLowerCase()}\\`) ||
@@ -123,6 +131,23 @@ export function useDocument({
   // takes a ticket, and only the latest ask's answer is kept: the host answers
   // reads side by side, so an older one can land last.
   const documentSeq = useRef(0)
+  /** Puts what read `read` answered on screen, then the rest of its render once the host has it. */
+  const show = useCallback(
+    (next: ContentDocument, read: number) => {
+      setDocument(next)
+      if (next.rendered === null || !mayGain(next.rendered)) return
+      const atOnce = next.rendered.html
+      void desktop
+        .invoke('content:render', { scopePath, path, source: next.content.content })
+        .then((rendered) => {
+          if (read !== documentSeq.current || rendered.html === atOnce) return
+          setDocument({ ...next, rendered })
+        })
+        // The text is on screen; it stays as it is.
+        .catch(() => undefined)
+    },
+    [desktop, scopePath, path]
+  )
   useEffect(() => {
     const ticket = ++seq.current
     const read = ++documentSeq.current
@@ -130,7 +155,7 @@ export function useDocument({
       .invoke('content:document', { scopePath, path })
       .then((next) => {
         if (read !== documentSeq.current) return
-        setDocument(next)
+        show(next, read)
         // A draft typed against a version of the file that is no longer the one
         // on disk: kept, and the conflict said, exactly as if the file had
         // moved while the editor was open.
@@ -152,7 +177,7 @@ export function useDocument({
       .catch((err: unknown) => {
         if (ticket === seq.current) setSnapshotsError(readable(err))
       })
-  }, [desktop, scopePath, path, version])
+  }, [desktop, scopePath, path, version, show])
 
   // An artifact gets a URL its sandboxed frame may load - minted per read, so a
   // changed file is a fresh frame and an old token cannot outlive its page.
@@ -202,12 +227,12 @@ export function useDocument({
               setExternal({ hash: next.content.hash, content: next.content.content, exists: next.content.exists })
               return
             }
-            setDocument(next)
+            show(next, read)
             if (kind === 'html') setVersion((n) => n + 1)
           })
           .catch(() => undefined)
       }),
-    [desktop, scopePath, path, kind]
+    [desktop, scopePath, path, kind, show]
   )
 
   // -------------------------------------------------------------------------
