@@ -287,6 +287,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 
 ## Agent tools
 
+- What a user can do in Floti an agent can too: a feature with controls ships
+  with its agent tools, which act through what the user's own click calls.
 - The host serves them (`crates/host/src/agent_tools`) on `127.0.0.1` only.
   A request without `Authorization: Bearer` gets 401 before its body is read,
   one announcing a non-loopback `Origin` gets 403, and there is no

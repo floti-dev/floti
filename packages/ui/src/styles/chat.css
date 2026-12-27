@@ -1,0 +1,50 @@
+/*
+ * How wide a chat's parts are (DESIGN.md 5e, "One column").
+ *
+ * Beside a side the column is one width and words in it are set narrower.
+ * Without one (`data-chat-plain`) the column is as wide as words are, in the
+ * middle, and what gains from room (`chat-reach`) stands further out on both
+ * sides evenly, from however deep it is in the column.
+ */
+.chat-words {
+  --chat-reads: 700px;
+}
+
+[data-chat-plain] .chat-room {
+  container-type: inline-size;
+}
+
+/* Widths by the room there is, resolved where they are used. */
+[data-chat-plain] .chat-words {
+  --chat-reads: none;
+  --chat-measure: min(756px, 100cqw);
+  --chat-most: min(1136px, 100cqw);
+  width: var(--chat-measure);
+  margin-inline: auto;
+}
+
+/* How far in from the words' edge something under a line stands. */
+.chat-under {
+  --chat-in: 20px;
+}
+.chat-calls .chat-under {
+  --chat-in: 40px;
+}
+
+[data-chat-plain] .chat-reach {
+  display: flex;
+  justify-content: center;
+  width: var(--chat-most);
+  margin-left: calc((var(--chat-measure) - var(--chat-most)) / 2 - var(--chat-in, 0px));
+}
+[data-chat-plain] .chat-reach > * {
+  flex: none;
+  min-width: var(--chat-measure);
+  max-width: 100%;
+}
+[data-chat-plain] .chat-reach[data-whole] > * {
+  width: 100%;
+}
+[data-chat-plain] .chat-reach > .chat-output {
+  padding-left: var(--chat-in);
+}

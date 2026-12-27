@@ -7,26 +7,27 @@ import { CheckIcon, CopyIcon } from '../icons'
 import { StateMark } from '../StateMark'
 import { useChatWorld } from './context'
 import { More, useWhole } from './More'
+import { Reach } from './Reach'
 
-/** How wide words are set: a line longer than this is hard to read. Code, tables and changes take the whole column. */
-export const READS = 'max-w-[700px]'
+/** How wide words are set beside a side: a line longer than this is hard to read. Code, tables and changes take the whole column. */
+export const READS = 'max-w-(--chat-reads)'
 
 /**
  * An answer's Markdown, from its blocks: no HTML of a conversation is ever
  * drawn, unlike a note's, whose page `MarkdownBody` shows as main rendered it.
  */
-export function Markdown({ id, blocks }: { id: string; blocks: readonly Block[] }): JSX.Element {
+export function Markdown({ id, blocks, nested = false }: { id: string; blocks: readonly Block[]; nested?: boolean }): JSX.Element {
   return (
     <div className="flex flex-col gap-2.5">
       {blocks.map((block, index) => (
         // A block keeps its place: an answer only grows at its end.
-        <BlockView key={index} id={`${id} ${String(index)}`} block={block} />
+        <BlockView key={index} id={`${id} ${String(index)}`} block={block} nested={nested} />
       ))}
     </div>
   )
 }
 
-const BlockView = memo(function BlockView({ id, block }: { id: string; block: Block }): JSX.Element {
+const BlockView = memo(function BlockView({ id, block, nested }: { id: string; block: Block; nested: boolean }): JSX.Element {
   switch (block.kind) {
     case 'paragraph':
       return (
@@ -41,7 +42,7 @@ const BlockView = memo(function BlockView({ id, block }: { id: string; block: Bl
         </p>
       )
     case 'code':
-      return <Code id={id} language={block.language} text={block.text} />
+      return reaching(<Code id={id} language={block.language} text={block.text} />, nested, true)
     case 'list': {
       const List = block.start === null ? 'ul' : 'ol'
       return (
@@ -58,7 +59,7 @@ const BlockView = memo(function BlockView({ id, block }: { id: string; block: Bl
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                <Markdown id={`${id} ${String(index)}`} blocks={item.blocks} />
+                <Markdown id={`${id} ${String(index)}`} blocks={item.blocks} nested />
               </div>
             </li>
           ))}
@@ -68,15 +69,18 @@ const BlockView = memo(function BlockView({ id, block }: { id: string; block: Bl
     case 'quote':
       return (
         <blockquote className="m-0 border-l-2 border-fill-strong pl-3 text-fg-muted">
-          <Markdown id={id} blocks={block.blocks} />
+          <Markdown id={id} blocks={block.blocks} nested />
         </blockquote>
       )
     case 'table':
-      return <Table rows={block.rows} />
+      return reaching(<Table rows={block.rows} />, nested)
     case 'rule':
       return <hr className="my-1.5 w-full border-0 border-t border-border" />
   }
 })
+
+/** What gains from room reaches out of the words, but in a list or a quote, whose own place it keeps. */
+const reaching = (wide: JSX.Element, nested: boolean, whole = false): JSX.Element => (nested ? wide : <Reach whole={whole}>{wide}</Reach>)
 
 /** Where a to-do stands: a tick, an open ring under way, and a thin closed one. */
 export function TodoMark({ done, now = false }: { done: boolean; now?: boolean | undefined }): JSX.Element {

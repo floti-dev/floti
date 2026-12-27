@@ -1892,6 +1892,8 @@ export interface IpcRequests {
   'groups:rename': { request: P.GroupRenameRequest; response: void }
   /** Removes a group with its panels. It ends no session and no terminal. */
   'groups:remove': { request: P.GroupRequest; response: void }
+  /** Puts the groups in an order. Those it does not name follow in the order they had. */
+  'groups:order': { request: P.GroupOrderRequest; response: void }
   /**
    * Dismisses a limit or error notice standing on the host, for every window.
    * A needs-you notice goes by itself when its child stops waiting, and one
@@ -1946,7 +1948,8 @@ export interface IpcRequests {
    * remembered per-project URL is keyed on.
    */
   'browser:open': {
-    request: { url?: string; project?: string | null }
+    /** `forAgent` for one an agent asked for: it is the user's page, held to an agent's reach too until the user sends it somewhere. */
+    request: { url?: string; project?: string | null; forAgent?: boolean }
     response: { state: BrowserState | null; problem: string | null }
   }
   /**
@@ -2046,6 +2049,11 @@ export interface IpcRequests {
   'panelWindow:open': { request: PanelWindowPlace; response: string | null }
   /** Whether the drag that just ended was cancelled with Escape, outside the window (`main/panelDrag.ts`). */
   'panelWindow:dragCancelled': { request: void; response: boolean }
+  /**
+   * Answers once no key was pressed in any of Floti's windows for three seconds, or false when that has not come
+   * after thirty (`main/lastUse.ts`): what an agent shows the user waits for it.
+   */
+  'window:keysRest': { request: void; response: boolean }
 
   /**
    * Plugins (`main/plugins/host.ts`). The list is all the window draws plugins
@@ -2819,6 +2827,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'groups:add': true,
   'groups:rename': true,
   'groups:remove': true,
+  'groups:order': true,
   'notices:dismiss': true,
   'notices:allowMore': true,
   'files:editor': true,
@@ -2847,6 +2856,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'panelKeys:record': true,
   'panelWindow:open': true,
   'panelWindow:dragCancelled': true,
+  'window:keysRest': true,
   'plugins:list': true,
   'plugins:add': true,
   'plugins:remove': true,

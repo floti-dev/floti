@@ -37,7 +37,7 @@ export function Line({ id, label, title, children, under }: LineProps): JSX.Elem
         {children}
       </div>
       {open && (
-        <div id={body} className="pb-2 pl-5">
+        <div id={body} className="chat-under pb-2 pl-5">
           {under()}
         </div>
       )}

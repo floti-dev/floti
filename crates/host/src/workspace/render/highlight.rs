@@ -20,7 +20,8 @@
 //! `highlighted` is false, and the markdown renderer names the language.
 //! The colours are syntect's themes, not shiki's; the structure is today's.
 
-use std::sync::OnceLock;
+use std::collections::HashSet;
+use std::sync::{LazyLock, OnceLock, PoisonError, RwLock};
 use std::time::Instant;
 
 use floti_protocol::channels::workspace::{EditorHighlight, Millis};
@@ -113,20 +114,48 @@ struct Grammars {
     syntaxes: SyntaxSet,
     /// Floti's own, looked in first.
     own: SyntaxSet,
+}
+
+struct Themes {
     light: Theme,
     dark: Theme,
 }
 
-fn grammars() -> &'static Grammars {
-    static GRAMMARS: OnceLock<Grammars> = OnceLock::new();
-    GRAMMARS.get_or_init(|| {
+/// The languages highlighted since the host started. The first use of one
+/// loads its grammar, which can take longer than all the rest of a note.
+static USED: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(RwLock::default);
+
+fn is_used(language: &str) -> bool {
+    USED.read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(language)
+}
+
+fn mark_used(language: &str) {
+    if !is_used(language) {
+        USED.write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(language.to_owned());
+    }
+}
+
+/// Apart from the grammars: plain text needs only these.
+fn themes() -> &'static Themes {
+    static THEMES: OnceLock<Themes> = OnceLock::new();
+    THEMES.get_or_init(|| {
         let mut themes = ThemeSet::load_defaults().themes;
-        Grammars {
-            syntaxes: two_face::syntax::extra_newlines(),
-            own: own_grammars(),
+        Themes {
             light: themes.remove(LIGHT_THEME).unwrap_or_default(),
             dark: themes.remove(DARK_THEME).unwrap_or_default(),
         }
+    })
+}
+
+fn grammars() -> &'static Grammars {
+    static GRAMMARS: OnceLock<Grammars> = OnceLock::new();
+    GRAMMARS.get_or_init(|| Grammars {
+        syntaxes: two_face::syntax::extra_newlines(),
+        own: own_grammars(),
     })
 }
 
@@ -229,9 +258,9 @@ fn source_lines(code: &str) -> Vec<&str> {
 
 /// Every line's tokens, or `None` when the grammar fails on the source.
 fn tokenise<'a>(lines: &[&'a str], grammar: Grammar) -> Option<Vec<Vec<Token<'a>>>> {
-    let grammars = grammars();
-    let light = Highlighter::new(&grammars.light);
-    let dark = Highlighter::new(&grammars.dark);
+    let themes = themes();
+    let light = Highlighter::new(&themes.light);
+    let dark = Highlighter::new(&themes.dark);
     let mut state = ParseState::new(grammar.syntax);
     let mut stack = ScopeStack::new();
     let mut out = Vec::with_capacity(lines.len());
@@ -346,9 +375,9 @@ fn plain_line(line: &str) -> String {
     if line.is_empty() {
         return String::new();
     }
-    let grammars = grammars();
-    let light = Highlighter::new(&grammars.light).get_default();
-    let dark = Highlighter::new(&grammars.dark).get_default();
+    let themes = themes();
+    let light = Highlighter::new(&themes.light).get_default();
+    let dark = Highlighter::new(&themes.dark).get_default();
     tokens_html(&[Token {
         text: line,
         light,
@@ -375,10 +404,34 @@ pub fn highlight_code(code: &str, language: &str) -> HighlightedCode {
     let rendered: Option<Vec<String>> = syntax.and_then(|syntax| {
         tokenise(&lines, syntax).map(|tokens| tokens.iter().map(|line| tokens_html(line)).collect())
     });
+    if rendered.is_some() {
+        mark_used(&name);
+    }
+    block(&lines, name, rendered)
+}
+
+/// `code` highlighted, or `None` when that would load a language nobody has
+/// used yet, or one there is no grammar for.
+pub fn highlight_at_once(code: &str, language: &str) -> Option<HighlightedCode> {
+    let name = normalise_language(language);
+    if PLAIN.contains(&name.as_str()) {
+        Some(plain_code(code))
+    } else {
+        is_used(&name).then(|| highlight_code(code, language))
+    }
+}
+
+/// `code` as a block in no language.
+pub fn plain_code(code: &str) -> HighlightedCode {
+    block(&source_lines(code), String::new(), None)
+}
+
+/// The block `lines` make, in the language `name` when they are `rendered`.
+fn block(lines: &[&str], name: String, rendered: Option<Vec<String>>) -> HighlightedCode {
     let highlighted = rendered.is_some();
     let inner = rendered.unwrap_or_else(|| lines.iter().map(|line| plain_line(line)).collect());
 
-    let (light, dark) = (&grammars().light.settings, &grammars().dark.settings);
+    let (light, dark) = (&themes().light.settings, &themes().dark.settings);
     let mut html = format!(
         "<pre class=\"{THEME_CLASSES}\" style=\"--shiki-light:{};--shiki-dark:{};--shiki-light-bg:{};--shiki-dark-bg:{}\" tabindex=\"0\"><code>",
         hex(light.foreground.unwrap_or(Color::BLACK)),
@@ -422,11 +475,14 @@ pub fn highlight_lines(code: &str, language: &str) -> HighlightedLines {
         return plain();
     };
     match tokenise(&lines, syntax) {
-        Some(tokens) => HighlightedLines {
-            lines: tokens.iter().map(|line| tokens_html(line)).collect(),
-            language: name,
-            highlighted: true,
-        },
+        Some(tokens) => {
+            mark_used(&name);
+            HighlightedLines {
+                lines: tokens.iter().map(|line| tokens_html(line)).collect(),
+                language: name,
+                highlighted: true,
+            }
+        }
         None => plain(),
     }
 }
@@ -470,6 +526,18 @@ mod tests {
         grammar_for(raw)
             .1
             .map(|grammar| grammar.syntax.name.as_str())
+    }
+
+    /// Of a language no other test highlights: what was used is the process's.
+    #[test]
+    fn a_language_nobody_used_yet_is_not_waited_for() {
+        let code = "main() -> ok.";
+        assert_eq!(highlight_at_once(code, "erlang"), None);
+        let highlighted = highlight_code(code, "erlang");
+        assert!(highlighted.highlighted);
+        assert_eq!(highlight_at_once(code, "erl"), None);
+        assert_eq!(highlight_at_once(code, "erlang"), Some(highlighted));
+        assert_eq!(highlight_at_once(code, "text"), Some(plain_code(code)));
     }
 
     #[test]

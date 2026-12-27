@@ -18,8 +18,16 @@ export interface LastUse {
   input(type: string): void
   /** The window came to the front. */
   front(): void
+  /** True once no key was pressed for `KEYS_REST_MS`, or false when `KEYS_WAIT_MS` pass without that. */
+  keysRest(): Promise<boolean>
 }
 
+/** How long nobody has pressed a key when they have stopped typing. */
+export const KEYS_REST_MS = 3_000
+/** How long that is waited for. */
+export const KEYS_WAIT_MS = 30_000
+
+const KEYS: ReadonlySet<string> = new Set(['keyDown', 'rawKeyDown'])
 const COUNTS: ReadonlySet<string> = new Set(['keyDown', 'rawKeyDown', 'mouseDown', 'mouseWheel'])
 
 /**
@@ -43,8 +51,32 @@ export function createLastUse(deps: {
   used: () => void
 }): LastUse {
   let said: number | null = null
+  let keyAt: number | null = null
+  /** Each starts its pause again. */
+  const waiting = new Set<() => void>()
   return {
+    keysRest: () =>
+      new Promise((resolve) => {
+        let pause: ReturnType<typeof setTimeout> | undefined
+        const end = (rested: boolean): void => {
+          clearTimeout(pause)
+          clearTimeout(bound)
+          waiting.delete(again)
+          resolve(rested)
+        }
+        const again = (): void => {
+          clearTimeout(pause)
+          pause = setTimeout(end, keyAt === null ? 0 : Math.max(0, keyAt + KEYS_REST_MS - deps.now()), true)
+        }
+        const bound = setTimeout(end, KEYS_WAIT_MS, false)
+        waiting.add(again)
+        again()
+      }),
     input(type) {
+      if (KEYS.has(type)) {
+        keyAt = deps.now()
+        for (const again of [...waiting]) again()
+      }
       if (!COUNTS.has(type) || !deps.inFront()) return
       const at = deps.now()
       if (said !== null && Math.abs(at - said) < USED_EVERY_MS) return

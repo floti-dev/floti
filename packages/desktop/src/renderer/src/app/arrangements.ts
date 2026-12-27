@@ -4,6 +4,7 @@ import {
   dropGone,
   EMPTY_ARRANGEMENT,
   focusPanel,
+  focusStays,
   hasPanel,
   holdsPanel,
   focusedPanel,
@@ -201,6 +202,28 @@ export function showHolding(window: Arrangements, id: string): Arrangements {
   return show(window, key, () => window.all.get(key)!, (now) => focusPanel(now, id))
 }
 
+/** Shows an arrangement that is held, with the keyboard in panel `id` where one is given. */
+export function showHeld(window: Arrangements, key: string, id?: string): Arrangements {
+  const held = window.all.get(key)
+  return held === undefined ? window : show(window, key, () => held, (now) => (id === undefined ? now : focusPanel(now, id)))
+}
+
+/**
+ * An arrangement put back as `held` has it, with the keyboard where it is. A
+ * panel its host was told is closed counts as a new one, or it would close again.
+ */
+export function putBack(window: Arrangements, key: string, held: HeldArrangement): Arrangements {
+  const now = window.all.get(key)?.arrangement
+  const marks = Object.fromEntries(
+    Object.entries(held.arrangement.marks).map(([id, mark]) => [id, { ...mark, listed: now?.marks[id]?.listed ?? false }])
+  )
+  const before = { ...held.arrangement, marks }
+  if (now === undefined) return hold(window, key, { ...held, arrangement: before })
+  const back = focusStays(now, numbering(before, freeId(window.all)))
+  const arrangement = back.zoomed === focusedId(back) ? back : { ...back, zoomed: null }
+  return { ...window, all: new Map(window.all).set(key, { ...held, arrangement }) }
+}
+
 /** Shows what is open on `host` with no session, as `kept` has it, with the keyboard in panel `id` where one is given. */
 export const showLoose = (window: Arrangements, host: string, kept: Arrangement, id?: string): Arrangements =>
   id !== undefined && isSeenApart(window, id, window.all.get(looseKey(host))?.arrangement ?? kept)
@@ -220,9 +243,11 @@ export function closeLoose(window: Arrangements, host: string, kept: Arrangement
   return changeAt(held, key, (now) => closePanel(now, id))
 }
 
-/** Lets go of what was open on `host` with no session. It ends nothing, and the one used last before it comes on show. */
-export function withoutLoose(window: Arrangements, host: string): Arrangements {
-  const key = looseKey(host)
+/** Lets go of what was open on `host` with no session. */
+export const withoutLoose = (window: Arrangements, host: string): Arrangements => without(window, looseKey(host))
+
+/** Lets go of an arrangement. It ends nothing, and the one used last before it comes on show. */
+export function without(window: Arrangements, key: string): Arrangements {
   const all = new Map(window.all)
   if (!all.delete(key)) return window
   const recent = window.recent.filter((each) => each !== key)
@@ -322,7 +347,7 @@ export function openHere(window: Arrangements, ref: PanelRef, { host, loose, fro
  * The key of the arrangement a session is in, on show or not: its own or that
  * of the nearest it was started by. `line` is the session and those, nearest first.
  */
-const keyFor = (window: Arrangements, line: readonly SessionRef[]): string | undefined =>
+export const keyFor = (window: Arrangements, line: readonly SessionRef[]): string | undefined =>
   line
     .map(paneId)
     .flatMap((id) => window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id)) ?? [])[0]

@@ -447,7 +447,18 @@ async fn a_client_reads_and_renders_a_note_over_the_wire_sanitised_with_its_chip
     assert_eq!(document.content.hash, hash_content(WIRE_NOTE));
     assert_eq!(document.error, None);
 
-    let rendered = document.rendered.expect("a note is rendered");
+    // The document answers at once, and its text's render has the rest.
+    let at_once = document.rendered.expect("a note is rendered");
+    assert_no_script_survives(&at_once.html);
+    let rendered = wire
+        .client
+        .request::<RenderContent>(&ContentRenderRequest {
+            scope_path: scope.clone(),
+            path: shown(&alpha),
+            source: document.content.content,
+        })
+        .await
+        .expect("the note's text is rendered");
     assert_no_script_survives(&rendered.html);
     assert!(
         !rendered.html.contains("type: journal"),
