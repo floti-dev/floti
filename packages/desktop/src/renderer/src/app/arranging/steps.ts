@@ -16,6 +16,10 @@ export interface Step {
   panel?: string | undefined
   beside?: string
   side?: PaneEdge
+  /** The panel it is to be a tab in. */
+  into?: string
+  /** Only that tab, of a panel that has others. */
+  alone?: boolean
   file?: string
   root?: string
   address?: string
@@ -32,14 +36,16 @@ const STEPS = {
   group_order: { needs: ['groups'], takes: [] },
   group_add: { needs: ['group', 'sessions'], takes: [] },
   group_take_out: { needs: ['group', 'sessions'], takes: [] },
-  open: { needs: [], takes: ['file', 'root', 'address', 'artifact', 'panel', 'beside', 'side', 'ref', 'group', 'session'] },
-  move: { needs: ['panel', 'side'], takes: ['beside', 'group', 'session'] },
+  open: { needs: [], takes: ['file', 'root', 'address', 'artifact', 'panel', 'beside', 'side', 'into', 'ref', 'group', 'session'] },
+  move: { needs: ['panel'], takes: ['side', 'beside', 'into', 'alone', 'group', 'session'] },
   size: { needs: ['panel'], takes: ['width', 'height', 'group', 'session'] },
   zoom: { needs: ['panel'], takes: ['group', 'session'] },
   unzoom: { needs: [], takes: ['group', 'session'] },
-  float: { needs: ['panel'], takes: ['group', 'session'] },
+  float: { needs: ['panel'], takes: ['alone', 'group', 'session'] },
   dock: { needs: ['panel'], takes: ['group', 'session'] },
   keep: { needs: ['panel'], takes: ['group', 'session'] },
+  back: { needs: ['panel'], takes: ['group', 'session'] },
+  forward: { needs: ['panel'], takes: ['group', 'session'] },
   close: { needs: ['panel'], takes: ['group', 'session'] },
   show: { needs: [], takes: ['panel', 'group', 'session'] }
 } as const satisfies Record<string, { needs: ReadonlyArray<keyof Step>; takes: ReadonlyArray<keyof Step> }>
@@ -69,6 +75,8 @@ const FIELDS: Record<Exclude<keyof Step, 'do'>, { is: (value: unknown) => boolea
   panel: { is: isText, words: 'a panel’s id, or the ref of one opened here' },
   beside: { is: isText, words: 'a panel’s id, or the ref of one opened here' },
   side: { is: (value) => ['left', 'right', 'top', 'bottom'].includes(value as string), words: 'left, right, top or bottom' },
+  into: { is: isText, words: 'a panel’s id, or the ref of one opened here' },
+  alone: { is: (value) => typeof value === 'boolean', words: 'true or false' },
   file: TEXT,
   root: TEXT,
   address: TEXT,
@@ -98,6 +106,8 @@ function problemOf(raw: unknown): string | null {
     if (step['file'] !== undefined && step['root'] === undefined) return 'Floti could not read which file it is'
     if (step['beside'] !== undefined && step['side'] === undefined) return 'it needs the side of the panel it is beside'
   }
+  if (step['into'] !== undefined && step['side'] !== undefined) return 'it takes a side or into, not both'
+  if (name === 'move' && step['into'] === undefined && step['side'] === undefined) return 'it needs a side, or into'
   if (name === 'size' && step['width'] === undefined && step['height'] === undefined) return 'it needs a width or a height'
   if (name === 'show' && ['panel', 'group', 'session'].every((field) => step[field] === undefined)) return 'it needs a session, a group or a panel'
   return null

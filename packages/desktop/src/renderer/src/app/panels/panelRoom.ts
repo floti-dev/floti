@@ -4,6 +4,7 @@ import {
   marksOf,
   paneId,
   setAside,
+  tabsOf,
   tiledPanels,
   type Arrangement,
   type PaneNode,
@@ -46,8 +47,11 @@ function shared(node: PaneNode, width: number, height: number, gap: number): Pan
 export function fitted(arrangement: Arrangement, was: Arrangement, { width, height, gap }: PanelRoom, own: SessionRef | null): Arrangement {
   const isTight = ({ tiled: { root } }: Arrangement): boolean =>
     root !== null && (minExtent(root, 'row', gap) > width || minExtent(root, 'column', gap) > height)
-  const before = new Set(tiledPanels(was).map(paneId))
-  const opened = tiledPanels(arrangement).map(paneId).filter((id) => !before.has(id))
+  const before = new Set(tiledPanels(was).flatMap((ref) => tabsOf(was, paneId(ref))).map(paneId))
+  // One with another of its tabs in front is no new panel.
+  const opened = tiledPanels(arrangement)
+    .map(paneId)
+    .filter((id) => !tabsOf(arrangement, id).some((ref) => before.has(paneId(ref))))
   const focused = focusedPanel(arrangement)
   const stays = new Set([...opened, ...[focused, own].flatMap((ref) => (ref === null ? [] : [paneId(ref)]))])
   const [only] = opened.length === 1 && !marksOf(arrangement, opened[0]!).placed ? opened : []

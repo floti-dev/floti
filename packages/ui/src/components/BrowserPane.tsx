@@ -16,10 +16,8 @@ import { Search } from './Field'
 import { IconButton } from './IconButton'
 import {
   AgentIcon,
-  BackIcon,
   CloseIcon,
   ExternalIcon,
-  ForwardIcon,
   GlobeIcon,
   MoreIcon,
   RefreshIcon,
@@ -40,8 +38,6 @@ export interface BrowserPaneState {
   refusedUrl: string | null
   title: string
   host: string
-  canGoBack: boolean
-  canGoForward: boolean
   loading: boolean
   problem: string | null
   retryingUntil: number | null
@@ -79,7 +75,7 @@ export const BROWSER_ZOOM = { step: 0.5, min: -3, max: 3 } as const
 
 /** What the bar has room for beside the address, which keeps a width it can be read in. The rest is in More. */
 export const browserBarFits = (width: number): { moves: boolean; actions: boolean } => ({
-  /** Forward and Reload. */
+  /** Reload. */
   moves: width >= 300,
   /** Share, Find and Open in default browser. */
   actions: width >= 480
@@ -115,8 +111,6 @@ export interface BrowserPaneProps {
    * loaded, is in `state` - so no frame shows the old address in between.
    */
   onNavigate: (input: string) => void | Promise<void>
-  onBack: () => void
-  onForward: () => void
   onReload: (hard: boolean) => void
   /** Stop the page's load. */
   onStop: () => void
@@ -221,8 +215,6 @@ export function BrowserPane({
   entries,
   onBounds,
   onNavigate,
-  onBack,
-  onForward,
   onReload,
   onStop,
   onDevTools,
@@ -514,7 +506,6 @@ export function BrowserPane({
     ...(fits.moves
       ? []
       : [
-          { kind: 'item' as const, id: 'forward', label: 'Forward', disabled: !state.canGoForward },
           { kind: 'item' as const, id: 'reload', label: state.loading ? 'Stop loading' : 'Reload' }
         ]),
     ...(fits.actions
@@ -639,8 +630,7 @@ export function BrowserPane({
   }
 
   const choose = (id: string): void => {
-    if (id === 'forward') onForward()
-    else if (id === 'reload') {
+    if (id === 'reload') {
       if (state.loading) onStop()
       else onReload(false)
     } else if (id === 'share') openShare()
@@ -668,14 +658,6 @@ export function BrowserPane({
         className={cn(PAGE_BAR, 'gap-2 px-2 py-1')}
       >
         <div className="flex shrink-0 items-center gap-0.5">
-          <IconButton size="sm" label="Back" disabled={!state.canGoBack} onClick={onBack} data-browser="back">
-            <BackIcon width={16} height={16} />
-          </IconButton>
-          {fits.moves && (
-            <IconButton size="sm" label="Forward" disabled={!state.canGoForward} onClick={onForward} data-browser="forward">
-              <ForwardIcon width={16} height={16} />
-            </IconButton>
-          )}
           {/* Stop while the page loads, reload once it has, in one place, as
               every browser has it. Shift-click is the hard reload, which is the
               binding every browser already has - and the title says so, because

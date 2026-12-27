@@ -1,26 +1,36 @@
 import {
   agentReach,
   arrangementOf,
+  bringTab,
   browserReachAllows,
   closePanel,
   dockPanel,
   EMPTY_ARRANGEMENT,
   floatPanel,
+  floatTab,
   focusedPanel,
   focusStays,
+  frontOf,
+  goBack,
+  goForward,
+  isRead,
   hostOf,
   holdsPanel,
   isFloating,
   isLoopbackUrl,
   isTiled,
+  joinPanel,
   keepPanel,
   LOCAL_HOST_KEY,
+  nextOnTrail,
   openPanel,
   paneId,
   panelIdOf,
   panelsOf,
   placePanel,
+  placeTab,
   sessionInFocus,
+  tabsOf,
   sessionRef,
   unzoomed,
   zoomPanel,
@@ -34,6 +44,7 @@ import {
   groupKey,
   hold,
   keyFor,
+  panelIsOut,
   panelsOut,
   showChild,
   showHeld,
@@ -76,6 +87,8 @@ export interface Here {
   /** What the last run left of a session's arrangement. */
   leftOf: (session: SessionRef) => Arrangement | undefined
   hasArtifact: (id: string) => boolean
+  /** Whether a web page is open, by its number. */
+  hasPage: (page: number) => boolean
   /** The panel in whose own window somebody is, by its `paneId`, or null. */
   inFront: string | null
   /** Why no web page can be opened, or null. */
@@ -205,7 +218,7 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
   const keyIn = (step: Step): string => {
     if (step.group !== undefined) return keyOfGroup(groupNamed(step.group))
     if (step.session !== undefined) return keyOfSession(sessionAt(step.session).line, true)
-    for (const name of [step.panel, step.beside]) {
+    for (const name of [step.panel, step.beside, step.into]) {
       const known = name === undefined ? undefined : refs.get(name)
       if (known !== undefined && 'panel' in known) return known.key
     }
@@ -229,12 +242,20 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
       refuse('the user is in the panel that has the keyboard, and it would lose it. Only show moves the keyboard')
     }
   }
-  const tiled = (key: string, name: string): PanelRef => {
-    const ref = panelIn(key, name)
-    if (isTiled(at(key), paneId(ref))) return ref
-    return refuse(isFloating(at(key), paneId(ref)) ? `${name} is in a window of its own: dock it first` : `${name} is set aside, as there is no room for it`)
+  /** The panel it is a tab of, or is itself, by the tab in front, among those that have a place. */
+  const tiled = (key: string, name: string): string => {
+    const front = frontOf(at(key), paneId(panelIn(key, name)))!
+    if (isTiled(at(key), front)) return front
+    return refuse(isFloating(at(key), front) ? `${name} is in a window of its own: dock it first` : `${name} is set aside, as there is no room for it`)
   }
   /** A panel in a window that somebody is in stays there. */
+  /** The panel a step makes a tab in, by the tab in front. */
+  const tabbed = (key: string, name: string, ref: PanelRef): string => {
+    const front = frontOf(at(key), paneId(panelIn(key, name)))!
+    if (![ref, ...tabsOf(at(key), front)].every(isRead)) refuse('sessions, commands and terminals are never tabs')
+    if (front === here.inFront) refuse('the user is in that panel’s window')
+    return front
+  }
   const notInFront = (ref: PanelRef): void => {
     if (paneId(ref) === here.inFront) refuse('the user is in that panel’s window')
   }
@@ -259,15 +280,16 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
       ref = sessionRef(Number(id), here.host)
     }
     const there = panelIdOf(at(key), ref)
-    if (there === null && panelsOut(window).some((panel) => panel.id === paneId(ref))) refuse('it is in a window of its own already')
-    const beside = step.beside === undefined ? null : paneId(tiled(key, step.beside))
+    if (there === null && panelIsOut(window, paneId(ref))) refuse('it is in a window of its own already')
+    const beside = step.beside === undefined ? null : tiled(key, step.beside)
+    const into = step.into === undefined ? null : tabbed(key, step.into, ref)
     const inGroup = window.all.get(key)?.group !== undefined
     change(key, (now) => {
       // In a group a session stands for itself.
       const maker = inGroup && ref.kind === 'session' ? null : holdsPanel(now, paneId(here.line[0]!)) ? here.line[0]! : sessionInFocus(now)
       return quietly(now, (current) =>
         step.side === undefined
-          ? openPanel(current, ref, { maker, focus: false, keep: true })
+          ? openPanel(current, ref, { maker, focus: false, keep: true, into })
           : placePanel(current, ref, beside, step.side, maker)
       )
     })
@@ -300,8 +322,10 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
     if (step.panel !== undefined) {
       const key = keyIn(step)
       id = paneId(panelIn(key, step.panel))
+      const tab = id
       // One in a window of its own is seen there, whatever is on show here.
-      if (!isFloating(at(key), id)) window = showHeld(window, key, id)
+      if (isFloating(at(key), frontOf(at(key), tab)!)) window = changeAt(window, key, (now) => bringTab(now, tab))
+      else window = showHeld(window, key, tab)
     } else if (step.group !== undefined) {
       const key = keyOfGroup(groupNamed(step.group))
       window = showHeld(window, key)
@@ -388,44 +412,74 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
     switch (step.do) {
       case 'move': {
         notInFront(ref)
-        const beside = step.beside === undefined ? null : paneId(tiled(key, step.beside))
-        if (beside === id) refuse('a panel cannot stand beside itself')
-        change(key, (now) => quietly(now, (current) => placePanel(current, ref, beside, step.side!)))
+        if (step.into !== undefined) {
+          const into = tabbed(key, step.into, ref)
+          if (into === frontOf(at(key), id)) refuse(`${step.panel!} is a tab there already`)
+          change(key, (now) => quietly(now, (current) => joinPanel(current, id, into, { alone: step.alone === true })))
+        } else {
+          const beside = step.beside === undefined ? null : tiled(key, step.beside)
+          if (beside === id && step.alone !== true) refuse('a panel cannot stand beside itself')
+          const place = step.alone === true ? placeTab : placePanel
+          change(key, (now) => quietly(now, (current) => place(current, ref, beside, step.side!)))
+        }
         said.push(`Moved ${titleOf(ref)}`)
         return
       }
-      case 'size':
-        tiled(key, step.panel!)
+      case 'size': {
+        const front = tiled(key, step.panel!)
         for (const [axis, share] of [['row', step.width], ['column', step.height]] as const) {
           if (share === undefined) continue
-          const sized = sizedTo(at(key), id, axis, share)
+          const sized = sizedTo(at(key), front, axis, share)
           if (typeof sized === 'string') return refuse(sized.replace(/\.$/, ''))
           change(key, () => sized)
         }
         said.push(`Sized ${titleOf(ref)}`)
         return
-      case 'zoom':
-        tiled(key, step.panel!)
-        change(key, (now) => (now.zoomed === id ? now : zoomPanel(now, id)))
+      }
+      case 'zoom': {
+        const front = tiled(key, step.panel!)
+        change(key, (now) => (now.zoomed === front ? now : zoomPanel(now, front)))
         said.push(`Zoomed ${titleOf(ref)}`)
         return
+      }
       case 'float':
         if (isFloating(at(key), id)) return
         tiled(key, step.panel!)
         if (panelsOut(window).some((panel) => panel.id === id)) refuse(`${step.panel!} is in a window of its own already, from another session or group`)
-        change(key, (now) => quietly(now, (current) => floatPanel(current, id)))
+        change(key, (now) => quietly(now, (current) => (step.alone === true ? floatTab : floatPanel)(current, id)))
         said.push(`Gave ${titleOf(ref)} a window`)
         return
-      case 'dock':
-        if (!isFloating(at(key), id)) return refuse(`${step.panel!} is in no window of its own`)
-        notInFront(ref)
-        change(key, (now) => quietly(now, (current) => dockPanel(current, id)))
+      case 'dock': {
+        const front = frontOf(at(key), id)!
+        if (!isFloating(at(key), front)) return refuse(`${step.panel!} is in no window of its own`)
+        if (front === here.inFront) refuse('the user is in that panel’s window')
+        change(key, (now) => quietly(now, (current) => dockPanel(current, front)))
         said.push(`Docked ${titleOf(ref)}`)
         return
+      }
       case 'keep':
         change(key, (now) => keepPanel(now, id))
         said.push(`Kept ${titleOf(ref)}`)
         return
+      case 'back':
+      case 'forward': {
+        notInFront(ref)
+        if (!isRead(ref)) return refuse(`${step.panel!} has no way back or forward`)
+        if (key === window.shown && focusedId(at(key)) === id) refuse('the user is in that panel')
+        const next = nextOnTrail(at(key), id, step.do)
+        if (next === null) return refuse(`${step.panel!} has nothing to go ${step.do} to`)
+        let as: PanelRef | undefined
+        if (next.kind === 'browser' && !(next.page !== undefined && here.hasPage(next.page))) {
+          pages.push({ step: index, url: pageOnTrail(next.address, here) })
+          as = { ...next, page: made.pages.get(index) ?? -1 - index }
+        }
+        const go = step.do === 'back' ? goBack : goForward
+        said.push(`Went ${step.do} from ${titleOf(ref)}`)
+        change(key, (now) => quietly(now, (current) => go(current, id, as)))
+        const now = paneId(as ?? next)
+        for (const [name, known] of refs) if ('panel' in known && known.key === key && known.panel === id) refs.set(name, { panel: now, key })
+        return
+      }
       case 'close':
         notInFront(ref)
         change(key, (now) => quietly(now, (current) => closePanel(current, id)))
@@ -445,6 +499,16 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
     }
   }
   return { window, groups: groups ?? [], keys, held, pages, shows, raise, said }
+}
+
+/** The address of a web page that was in a panel, held to the same rules. It is the user's, so a refusal does not say it. */
+function pageOnTrail(address: string | undefined, here: Here): string {
+  try {
+    return pageAddress(address ?? '', here)
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error
+    return refuse(here.noPages?.replace(/\.$/, '') ?? 'a web page was there that your session may not open')
+  }
 }
 
 /** The address of a web page a session may open, by the rules of the browser. */

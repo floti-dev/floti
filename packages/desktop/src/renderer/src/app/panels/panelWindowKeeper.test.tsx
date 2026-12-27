@@ -167,6 +167,13 @@ it('keeps the window for the session that goes on from the one in it', async () 
   expect(bridge.sent('panelWindow:close')).toEqual([])
 })
 
+it('keeps the window as another tab comes in front in it, though it never said where it is', async () => {
+  await settle(out('a', { window: null }))
+  await settle(out('b', { window: null }))
+  expect(children).toHaveLength(1)
+  expect([...keeper.all().keys()]).toEqual(['b'])
+})
+
 it('says where a window came to rest', async () => {
   await settle(out('a'))
   const { state, ...bounds } = AT

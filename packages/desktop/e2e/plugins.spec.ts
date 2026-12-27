@@ -522,7 +522,7 @@ const pagesTest = test.extend({
   }
 })
 
-pagesTest('a plugin with `pageStrip` opens its pages in one panel, listed in the menu on its name, which Ctrl+W closes page by page', async ({
+pagesTest('a plugin with `pageStrip` keeps its pages in one panel, each a tab, which Ctrl+W closes one by one', async ({
   desktop,
   sample,
   relaunch
@@ -531,13 +531,11 @@ pagesTest('a plugin with `pageStrip` opens its pages in one panel, listed in the
   await storeToken(ui, sample.server.url)
   const panel = await openPanel(ui)
   await expect(panel.locator('[data-sample-item]')).toHaveCount(3)
-  /** The pages the menu on the panel's name lists, the one in front ticked. */
+  /** The tabs the plugin's panel has. */
   const expectPages = async (page: Page, front: string, names: string[]): Promise<void> => {
     await expectPanels(page, [front])
-    await panelNamed(page, front).getByRole('button', { name: front, exact: true }).click()
-    await expect(page.getByRole('menuitemcheckbox')).toHaveText(names)
-    await expect(page.getByRole('menuitemcheckbox', { name: front })).toBeChecked()
-    await page.keyboard.press('Escape')
+    await expect(panelNamed(page, front).getByRole('tab')).toHaveText(names)
+    await expect(panelNamed(page, front).getByRole('tab', { selected: true })).toHaveText(front)
   }
 
   // The first page opens the plugin's one panel, named for the page in front. Double
@@ -567,7 +565,7 @@ pagesTest('a plugin with `pageStrip` opens its pages in one panel, listed in the
 
   // Written down with the arrangement, and back after a restart.
   const saved = async (): Promise<string> => JSON.stringify(await keptArrangements(ui))
-  await expect.poll(saved).toMatch(/"kind":"plugin-pages".*"params":\{"id":"2"\}.*"params":\{"id":"1"\}/)
+  await expect.poll(saved).toMatch(/"params":\{"id":"[12]"\}.*"params":\{"id":"[12]"\}/)
   ui = (await relaunch()).window
   await expectPages(ui, 'Second item', ['Second item', 'Welcome'])
 

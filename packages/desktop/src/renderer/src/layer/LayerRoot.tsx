@@ -49,7 +49,7 @@ export function LayerRoot({ bridge }: { bridge: Pick<DesktopBridge, 'on' | 'send
     // Hidden from assistive technology, as the window keeps the same list under the page.
     return (
       <div aria-hidden="true">
-        <PanelKeyList panelKey={content.panelKey} panel={content.panel} inWindow={content.inWindow} className="shadow-none" />
+        <PanelKeyList panelKey={content.panelKey} panel={content.panel} inWindow={content.inWindow} tabs={content.tabs} className="shadow-none" />
       </div>
     )
   }

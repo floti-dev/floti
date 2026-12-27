@@ -71,7 +71,7 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
       })),
       pages: pages.map((page) => ({ ...page, open: shown.pages.has(page.page) })),
       panels: panels.filter(({ panel }) => !madePanels.has(panel)),
-      runs: runsOf({ session, commands, tasks, resources, clock }),
+      runs: runsOf({ session, commands, tasks, resources, clock, isOpen: (path) => shown.files.has(spelled(path)) }),
       children: capsules.filter(({ backend }) => backend !== null),
       asks: capsules.filter(({ state }) => state === 'waiting')
     },

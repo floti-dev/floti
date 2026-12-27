@@ -1,7 +1,6 @@
 import {
   hostOf,
   LOCAL_HOST_KEY,
-  frontPluginPage,
   type ArtifactRef,
   type ProjectKind,
   type PanelRef,
@@ -112,13 +111,6 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
       const tab = plugin?.tabs[ref.tab]
       if (plugin === undefined || tab === undefined) return undefined
       return { name: ref.title ?? tab.title, apart: `${plugin.name} page`, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name, ...there] }
-    }
-    case 'plugin-pages': {
-      const plugin = facts.pluginOf(LOCAL_HOST_KEY, ref.plugin)
-      if (plugin === undefined) return undefined
-      const page = frontPluginPage(ref)
-      const title = page === null ? undefined : (page.title ?? plugin.tabs[page.tab]?.title)
-      return { name: title ?? plugin.name, apart: `${plugin.name} page`, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name] }
     }
   }
 }

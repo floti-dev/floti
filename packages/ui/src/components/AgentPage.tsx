@@ -141,7 +141,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
 
   // The instructions as their markdown source, in the Files view's editor (the design's A7).
   const instructions = (
-    <div data-agent-instructions className="flex h-[300px] min-h-0 flex-col overflow-hidden rounded-field border border-border">
+    <div data-agent-instructions className="flex h-[300px] min-h-0 flex-col overflow-hidden rounded-field bg-surface-sunken">
       <CodeEditor
         surface="content"
         path={file}
@@ -204,7 +204,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
       </header>
 
       {external !== null && (
-        <div data-agent-external className="flex shrink-0 flex-col mx-3 mt-1 gap-1.5 rounded-field bg-warn/11 px-3 py-2.5">
+        <div data-agent-external className="flex shrink-0 flex-col mx-3 mt-1 gap-1.5 rounded-field bg-notice-warn px-3 py-2.5">
           <span className="text-control text-warn">
             {savedName}.md {external.text === null ? 'was removed from disk after you opened it' : 'changed on disk after you opened it'}
           </span>
@@ -237,7 +237,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
           // Source's editor fills the page: its height is the column's, so the column is the page's.
           <div className={cn('flex flex-col gap-3 px-6 py-4', view === 'form' ? 'mx-auto w-full max-w-[760px]' : 'h-full')}>
             {(props.bad || refused || props.refusal !== null) && (
-              <div data-agent-problems role="alert" className="rounded-field bg-danger/11 px-3 py-2 text-secondary text-fg-muted">
+              <div data-agent-problems role="alert" className="rounded-field bg-notice-danger px-3 py-2 text-secondary text-fg-muted">
                 <span className="block text-control text-danger">
                   {props.bad ? `Floti cannot load ${savedName ?? name}.md` : 'Not saved'}
                 </span>

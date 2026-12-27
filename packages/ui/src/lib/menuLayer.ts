@@ -73,6 +73,7 @@ export interface LayerKeys {
   panelKey: string
   panel: string
   inWindow?: boolean
+  tabs?: boolean
 }
 
 /**

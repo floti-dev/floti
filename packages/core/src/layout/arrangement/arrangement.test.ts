@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { paneId, sessionRef, type SessionRef } from '../panes'
 import { placeRects } from '../tree'
+import { pluginPageId } from '../../plugins/tabs'
 import {
   arrangementOf,
+  bringTab,
   closePanel,
   dockPanel,
   drawnPanels,
@@ -11,6 +13,10 @@ import {
   floatPanel,
   focusedPanel,
   focusPanel,
+  focusStays,
+  forgetWebPages,
+  frontOf,
+  joinPanel,
   keepPanel,
   marksOf,
   openPanel,
@@ -18,6 +24,7 @@ import {
   panelToward,
   tiledPlace,
   placePanel,
+  placeTab,
   refreshPanels,
   renameOwner,
   renumbered,
@@ -25,15 +32,23 @@ import {
   resizePanels,
   setAside,
   standingPanels,
+  tabsOf,
+  TABS_MAX,
   sessionInFocus,
   settleListed,
   withOwnPanel,
   toSavedArrangement,
   fromSavedArrangement,
+  goBack,
+  goForward,
+  nextOnTrail,
+  trailLengths,
+  TRAIL_MAX,
   zoomPanel,
   type Arrangement,
   type ListedPanel,
-  type PanelRef
+  type PanelRef,
+  type SavedArrangement
 } from '.'
 
 const CHAT = sessionRef(1)
@@ -122,8 +137,8 @@ describe('opening a panel', () => {
     expect(at(two, B)).toEqual([50, 0, 50, 100])
 
     const three = openPanel(keepPanel(two, paneId(B)), C, quiet())
-    expect(at(three, B)).toEqual([50, 0, 50, 50])
-    expect(at(three, C)).toEqual([50, 50, 50, 50])
+    expect(ids(three)).toEqual([CHAT, B, C].map(paneId))
+    expect(at(three, C)).toEqual([50, 0, 50, 100])
   })
 
   it('opens a web page where the last thing opened was', () => {
@@ -203,7 +218,7 @@ describe('by hand', () => {
   it('takes a moved panel out of the spot, and keeps its maker', () => {
     const moved = placePanel(openPanel(arrangementOf(CHAT), A, quiet()), A, paneId(CHAT), 'left')
     expect(at(moved, A)).toEqual([0, 0, 50, 100])
-    expect(marksOf(moved, paneId(A))).toEqual({ maker: CHAT, spot: false, placed: true, listed: false })
+    expect(marksOf(moved, paneId(A))).toMatchObject({ maker: CHAT, spot: false, placed: true, listed: false })
   })
 
   it('leaves a panel dropped on itself, or on nothing here', () => {
@@ -371,5 +386,260 @@ describe("the host's list", () => {
   it('keeps here what was kept elsewhere', () => {
     const open = settleListed(settleListed(base, [listed(A)]), [listed(A, true)])
     expect(marksOf(open, paneId(A)).spot).toBe(false)
+  })
+})
+
+describe('back and forward in a panel', () => {
+  const PAGE: PanelRef = { kind: 'browser', page: 4, address: 'https://example.com/a' }
+  const read = (...refs: PanelRef[]): Arrangement => refs.reduce((now, ref) => openPanel(now, ref, quiet()), arrangementOf(CHAT))
+  const shown = (arrangement: Arrangement): string => ids(arrangement).find((id) => id !== paneId(CHAT))!
+  const step = (arrangement: Arrangement, way: typeof goBack, as?: PanelRef): Arrangement => way(arrangement, shown(arrangement), as)
+  const counts = (arrangement: Arrangement) => trailLengths(arrangement, shown(arrangement))
+
+  it('goes through what stood in the place, and something new drops what was ahead', () => {
+    const back = step(step(read(A, B, C), goBack), goBack)
+    expect([shown(back), counts(back)]).toEqual([paneId(A), { back: 0, forward: 2 }])
+    expect(step(back, goBack)).toBe(back)
+    const forward = step(back, goForward)
+    expect([shown(forward), counts(forward)]).toEqual([paneId(B), { back: 1, forward: 1 }])
+    const other = openPanel(forward, file('d.ts'), quiet())
+    expect(counts(other)).toEqual({ back: 2, forward: 0 })
+  })
+
+  it('leaves the panel where it stands, reused or kept, with the focus it had', () => {
+    const kept = focusPanel(keepPanel(read(A, B), paneId(B)), paneId(B))
+    const back = goBack(kept, paneId(B))
+    expect([focus(back), at(back, A)]).toEqual([paneId(A), at(kept, B)])
+    expect(marksOf(back, paneId(A))).toMatchObject({ maker: CHAT, spot: false, listed: false })
+    expect(focus(step(read(A, B), goBack))).toBe(paneId(CHAT))
+    const out = floatPanel(read(A, B), paneId(B))
+    expect(goBack(out, paneId(B)).floating.map(({ ref }) => ref)).toEqual([A])
+  })
+
+  it('has none in a session, a terminal, or a panel that stands by itself', () => {
+    const both = openPanel(read(A), TERMINAL, quiet())
+    for (const ref of [CHAT, TERMINAL, A]) expect(trailLengths(both, paneId(ref))).toEqual({ back: 0, forward: 0 })
+  })
+
+  it('goes past what is on show in a panel of its own', () => {
+    const both = openPanel(read(A, B, C), B, { ...quiet(), keep: true })
+    expect(trailLengths(both, paneId(C))).toEqual({ back: 1, forward: 0 })
+    expect(ids(goBack(both, paneId(C)))).toEqual(expect.arrayContaining([A, B].map(paneId)))
+  })
+
+  it('holds the nearest things only, however long somebody reads on', () => {
+    let now = read(...Array.from({ length: TRAIL_MAX + 5 }, (_, index) => file(`${String(index)}.ts`)))
+    expect(counts(now).back).toBe(TRAIL_MAX)
+    for (let index = 0; index < 3; index += 1) now = step(now, goBack)
+    expect(counts(now)).toEqual({ back: TRAIL_MAX - 3, forward: 3 })
+  })
+
+  it('brings a web page back as the one opened at its address, and keeps none that has no address', () => {
+    const left = read(PAGE, A)
+    expect(nextOnTrail(left, paneId(A), 'back')).toEqual(PAGE)
+    const back = step(left, goBack, { ...PAGE, page: 9 })
+    expect([shown(back), counts(back)]).toEqual(['browser:9', { back: 0, forward: 1 }])
+    expect(counts(read({ kind: 'browser', page: 5 }, A)).back).toBe(0)
+  })
+
+  it('forgets what is gone, but not a web page, which can be opened again', () => {
+    const now = dropGone(read(A, PAGE, B, C), (ref) => ref.kind !== 'browser' && paneId(ref) !== paneId(B))
+    expect(counts(now)).toEqual({ back: 2, forward: 0 })
+    expect(nextOnTrail(now, paneId(C), 'back')).toEqual(PAGE)
+  })
+
+  it('is written down without the web pages in it, and is read without them', () => {
+    const saved = toSavedArrangement(step(read(A, PAGE, B, C), goBack))
+    const [mark] = Object.values(saved.marks).filter(({ trail }) => trail !== undefined)
+    expect(mark!.trail).toEqual({ behind: [A], ahead: [C] })
+    mark!.trail!.behind.push({ kind: 'page', address: 'https://example.com/a' })
+    expect(counts(fromSavedArrangement(saved))).toEqual({ back: 1, forward: 1 })
+    delete mark!.trail
+    expect(counts(fromSavedArrangement(saved))).toEqual({ back: 0, forward: 0 })
+  })
+
+  it('forgets its web pages, and nothing else, when the browsing history is cleared', () => {
+    const cleared = forgetWebPages(step(read(A, PAGE, B, PAGE, C), goBack))
+    expect(shown(cleared)).toBe(paneId(PAGE))
+    expect([nextOnTrail(cleared, paneId(PAGE), 'back'), nextOnTrail(cleared, paneId(PAGE), 'forward')]).toEqual([B, C])
+    expect(counts(cleared)).toEqual({ back: 2, forward: 1 })
+    const without = read(A, B)
+    expect(forgetWebPages(without)).toBe(without)
+  })
+})
+
+describe('tabs', () => {
+  const D = file('d.ts')
+  /** Each opened to stay: tabs of one panel beside the chat, the last in front. */
+  const kept = (...refs: PanelRef[]): Arrangement => refs.reduce((now, ref) => openPanel(now, ref, { ...quiet(), keep: true }), arrangementOf(CHAT))
+  /** The tabs of the panel that holds `ref`, by the letter of its file, the front one with a star. */
+  const row = (arrangement: Arrangement, ref: PanelRef): string =>
+    tabsOf(arrangement, paneId(ref))
+      .map((each) => `${frontOf(arrangement, paneId(each)) === paneId(each) ? '*' : ''}${each.kind === 'file' ? each.path.at(-4)! : each.kind}`)
+      .join(' ')
+  const three = kept(A, B, C)
+
+  it('are what is kept, in one panel, and the next thing opened is one more until it is replaced', () => {
+    expect([row(three, A), standingPanels(three)]).toEqual(['a b *c', [CHAT, C]])
+    const reading = openPanel(three, D, quiet())
+    expect(row(reading, A)).toBe('a b c *d')
+    const next = openPanel(reading, file('e.ts'), quiet())
+    expect(row(next, A)).toBe('a b c *e')
+    expect(ids(openPanel(next, D, { ...quiet(), keep: true }))).toHaveLength(6)
+  })
+
+  it('come in front when opened again, and the one in the reused spot is replaced wherever it is in the row', () => {
+    const reading = openPanel(openPanel(kept(A), B, quiet()), C, { ...quiet(), keep: true })
+    expect(row(focusPanel(reading, paneId(A)), A)).toBe('*a b c')
+    expect(focus(focusPanel(reading, paneId(A)))).toBe(paneId(A))
+    expect(row(openPanel(reading, D, quiet()), A)).toBe('a *d c')
+  })
+
+  it('open behind what a person is in, when they take no keyboard', () => {
+    const inA = focusPanel(kept(A), paneId(A))
+    const more = openPanel(inA, B, quiet())
+    expect([row(more, A), focus(more), marksOf(more, paneId(B)).spot]).toEqual(['*a b', paneId(A), true])
+    expect(row(openPanel(more, B, quiet()), A)).toBe('*a b')
+    expect(row(openPanel(more, C, quiet()), A)).toBe('*a c')
+    expect(row(openPanel(more, B, { maker: CHAT }), A)).toBe('a *b')
+  })
+
+  it("open in the panel used last of their maker's, and in none a person moved or of another session", () => {
+    const moved = placePanel(kept(A), A, paneId(CHAT), 'left')
+    expect(row(openPanel(moved, B, quiet()), B)).toBe('*b')
+    expect(row(openPanel(three, D, quiet(OTHER)), D)).toBe('*d')
+    const terminal = openPanel(three, TERMINAL, quiet())
+    expect(row(terminal, TERMINAL)).toBe('*terminal')
+  })
+
+  it("never cover a folder's tree, and are none when a panel was asked for", () => {
+    const tree: PanelRef = { kind: 'files', root: 'C:\\my work' }
+    const beside = openPanel(kept(A), tree, { maker: CHAT, keep: true })
+    expect(ids(beside)).toHaveLength(3)
+    expect([row(beside, A), row(openPanel(beside, B, { maker: CHAT }), A)]).toEqual(['*a', 'a *b'])
+    const covered = joinPanel(openPanel(beside, B, quiet()), paneId(tree), paneId(A))
+    const next = openPanel(covered, C, { maker: CHAT })
+    expect([row(next, A), row(next, C), marksOf(next, paneId(B)).spot]).toEqual(['a b *files', '*c', false])
+    expect(row(openPanel(three, D, { maker: CHAT, keep: true, apart: true }), D)).toBe('*d')
+  })
+
+  it('open in the panel that was asked for, unless that runs something', () => {
+    const terminal = openPanel(three, TERMINAL, quiet())
+    expect(row(openPanel(terminal, D, { ...quiet(), into: paneId(A) }), A)).toBe('a b c *d')
+    expect(marksOf(openPanel(three, D, { ...quiet(), into: paneId(A) }), paneId(D)).spot).toBe(false)
+    expect(row(openPanel(terminal, D, { ...quiet(), into: paneId(TERMINAL) }), TERMINAL)).toBe('*terminal')
+  })
+
+  it('close to the one after, or before for the last, and the last tab closes the panel', () => {
+    const inB = zoomPanel(focusPanel(three, paneId(B)), paneId(B))
+    const closed = closePanel(inB, paneId(B))
+    expect([row(closed, A), focus(closed), closed.zoomed]).toEqual(['a *c', paneId(C), paneId(C)])
+    expect(row(closePanel(closed, paneId(C)), A)).toBe('*a')
+    expect(row(closePanel(closed, paneId(A)), C)).toBe('*c')
+    expect(ids([A, C].map(paneId).reduce(closePanel, closed))).toEqual([paneId(CHAT)])
+  })
+
+  it('come with their panel when it is moved, floated or set aside, and back', () => {
+    expect(row(placePanel(three, C, paneId(CHAT), 'left'), A)).toBe('a b *c')
+    const out = floatPanel(three, paneId(C))
+    expect([row(out, A), out.floating.length]).toEqual(['a b *c', 1])
+    expect(row(focusPanel(out, paneId(A)), A)).toBe('*a b c')
+    expect(at(dockPanel(focusPanel(out, paneId(A)), paneId(A)), A)).toEqual([50, 0, 50, 100])
+    const aside = setAside(three, paneId(C))
+    expect([standingPanels(aside), row(aside, A)]).toEqual([[CHAT], 'a b *c'])
+    expect(standingPanels(focusPanel(aside, paneId(B)))).toEqual([CHAT, B])
+    const instead = setAside(openPanel(three, TERMINAL, quiet()), paneId(C), paneId(TERMINAL))
+    expect([row(instead, TERMINAL), row(instead, A)]).toEqual(['*terminal', 'a b *c'])
+  })
+
+  it('are a panel of their own when they are taken out, beside the panel they were in or another', () => {
+    const below = placeTab(three, C, paneId(C), 'bottom')
+    expect([row(below, A), row(below, C), at(below, C)]).toEqual(['a *b', '*c', [50, 50, 50, 50]])
+    expect(row(placePanel(three, A, paneId(CHAT), 'left'), B)).toBe('b *c')
+    expect(marksOf(below, paneId(C))).toMatchObject({ maker: CHAT, placed: true })
+    expect(marksOf(below, paneId(B)).placed).toBe(false)
+    const out = floatPanel(three, paneId(A))
+    expect([out.floating.map(({ ref }) => ref), row(out, B)]).toEqual([[A], 'b *c'])
+  })
+
+  it('are what a panel dropped on another becomes, with its own, but never a session or a terminal', () => {
+    const apart = placeTab(placeTab(three, A, null, 'left'), B, null, 'left')
+    const joined = joinPanel(apart, paneId(B), paneId(C))
+    expect([row(joined, C), focus(joined), row(joined, A)]).toEqual(['c *b', paneId(B), '*a'])
+    expect(row(joinPanel(joined, paneId(B), paneId(A)), A)).toBe('a c *b')
+    expect(row(joinPanel(joined, paneId(B), paneId(A), { alone: true }), A)).toBe('a *b')
+    expect(joinPanel(apart, paneId(CHAT), paneId(C))).toBe(apart)
+    expect(joinPanel(apart, paneId(C), paneId(CHAT))).toBe(apart)
+  })
+
+  it('each have their own trail', () => {
+    const read = openPanel(openPanel(kept(A), B, quiet()), C, quiet())
+    expect([trailLengths(read, paneId(C)).back, trailLengths(read, paneId(A)).back]).toEqual([1, 0])
+    const back = goBack(focusPanel(read, paneId(A)), paneId(C))
+    expect(row(back, A)).toBe('*a b')
+  })
+
+  it('leave the one with the keyboard in front after a change somebody else made', () => {
+    const inC = focusPanel(three, paneId(C))
+    const after = focusStays(inC, focusPanel(inC, paneId(A)))
+    expect([row(after, A), focus(after)]).toEqual(['a b *c', paneId(C)])
+    expect(row(bringTab(three, paneId(A)), A)).toBe('*a b c')
+  })
+
+  it('are as many as one panel holds, and the oldest makes room', () => {
+    const many = kept(...Array.from({ length: TABS_MAX + 2 }, (_, index) => file(`${String(index)}.ts`)))
+    expect(tabsOf(many, paneId(file('9.ts')))).toHaveLength(TABS_MAX)
+    expect(ids(many)).not.toContain(paneId(file('1.ts')))
+  })
+
+  it('are written down with their trails, but for a web page', () => {
+    const page: PanelRef = { kind: 'browser', page: 4, address: 'https://example.com/a' }
+    const open = openPanel(openPanel(openPanel(kept(A), B, quiet()), C, quiet()), page, { ...quiet(), keep: true })
+    expect(row(open, A)).toBe('a c *browser')
+    const back = fromSavedArrangement(toSavedArrangement(open))
+    expect([row(back, A), trailLengths(back, paneId(C)).back, marksOf(back, paneId(C)).spot]).toEqual(['a *c', 1, true])
+    expect(toSavedArrangement(kept(A)).tabs).toBeUndefined()
+  })
+
+  describe('of a plugin that keeps its pages in one panel', () => {
+    const page = (tab: string): PanelRef => ({ kind: 'plugin', plugin: 'notes', tab, params: {}, title: null })
+    const open = (now: Arrangement, tab: string, how: { keep?: boolean; maker?: SessionRef } = {}): Arrangement =>
+      openPanel(now, page(tab), { maker: CHAT, strip: true, ...how })
+    const names = (now: Arrangement): string[] =>
+      tabsOf(now, ids(now).find((id) => id.startsWith('plugin:'))!).flatMap((ref) =>
+        ref.kind === 'plugin' ? [`${frontOf(now, paneId(ref)) === paneId(ref) ? '*' : ''}${ref.tab}`] : []
+      )
+
+    it('are its pages, apart from what its session reads and whoever opens the next', () => {
+      const both = open(open(openPanel(arrangementOf(CHAT), A, quiet()), 'board'), 'one')
+      expect([row(both, A), names(both)]).toEqual(['*a', ['*one']])
+      const kept = open(open(both, 'one', { keep: true }), 'two', { maker: OTHER })
+      expect(names(kept)).toEqual(['one', '*two'])
+      expect(row(openPanel(kept, B, quiet()), B)).toBe('*b')
+    })
+
+    it('open there wherever the panel has been put, and a page taken out is a panel as any other', () => {
+      const out = floatPanel(open(open(arrangementOf(CHAT), 'board', { keep: true }), 'one'), paneId(page('one')))
+      expect(names(open(out, 'two'))).toEqual(['board', '*two'])
+      const apart = placeTab(open(open(arrangementOf(CHAT), 'board', { keep: true }), 'one'), page('one'), null, 'left')
+      expect(names(open(apart, 'two', { keep: true }))).toEqual(['*one'])
+      expect(tabsOf(open(apart, 'two', { keep: true }), paneId(page('two')))).toEqual([page('board'), page('two')])
+    })
+
+    it('are read from a build that kept them in a panel of a kind of its own', () => {
+      const pages = ['board', 'one', 'two'].map((tab) => ({ tab, params: {}, title: null }))
+      const strip = { kind: 'plugin-pages' as const, plugin: 'notes', pages, active: pluginPageId('notes', pages[1]!) }
+      const rest = toSavedArrangement(arrangementOf(CHAT))
+      const saved: SavedArrangement = {
+        ...rest,
+        tiled: { root: { axis: 'row', sizes: [0.5, 0.5], children: [{ panes: [CHAT], activeId: null }, { panes: [strip], activeId: 'plugin-pages:notes' }] }, focused: 1 },
+        zoomed: 'plugin-pages:notes',
+        marks: { 'plugin-pages:notes': { maker: CHAT, trail: { behind: [{ ...strip, pages: [{ ...pages[0]!, tab: 'old' }], active: null }], ahead: [] } } }
+      }
+      const back = fromSavedArrangement(saved)
+      expect([names(back), back.zoomed, focus(back)]).toEqual([['board', '*one', 'two'], paneId(page('one')), paneId(page('one'))])
+      expect(nextOnTrail(back, paneId(page('one')), 'back')).toEqual(page('old'))
+      expect(names(open(back, 'four'))).toEqual(['board', 'one', 'two', '*four'])
+    })
   })
 })

@@ -16,6 +16,12 @@ export function folderHolding(folders: readonly string[], path: string): string 
 export const pathIn = (folder: string, path: string): string =>
   path.replaceAll('\\', '/').slice(alike(folder).length).replace(/^\/+/, '')
 
+/** Whether a change of `changed`, said from the folder `path` stands in, is one of it. Null is a change of anything. */
+export const isAmong = (changed: readonly string[] | null, path: string): boolean => {
+  const name = pathIn(parentOf(path), path).toLowerCase()
+  return changed === null || changed.some((each) => each.toLowerCase() === name)
+}
+
 /** The folder `path` stands in. */
 export const parentOf = (path: string): string => path.replace(/[\\/][^\\/]*[\\/]*$/, '') || path
 

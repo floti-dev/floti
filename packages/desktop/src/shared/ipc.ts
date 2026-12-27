@@ -596,6 +596,8 @@ export interface BrowserState {
    * session can drive anything, so only then does the page say it can.
    */
   openerRunning: boolean
+  /** Whether it is held to an agent's reach as well, as one that an agent opened is. */
+  held: boolean
   /**
    * The session the user has let read and drive this page, or null.
    *
@@ -670,12 +672,13 @@ export interface BrowserCommandEvent {
 /**
  * A mouse's back or forward button, pressed anywhere in the window on Windows
  * or Linux, where the window gets it as an `app-command`. Main knows only where
- * the pointer was, in the window's content coordinates; whether that is over
- * the browser, and which page is in front, is the window's to say.
+ * the pointer was, in the window's content coordinates; which panel is under
+ * it is the window's to say. `at` is null for the keys, pressed in an artifact's
+ * page, which the window does not hear: they are for the panel with the keyboard.
  */
 export interface BrowserPointerCommandEvent {
   command: BrowserCommand
-  at: { x: number; y: number }
+  at: { x: number; y: number } | null
   /** The panel window it is in, by its name. Absent for Floti's. */
   window?: string
 }
@@ -742,6 +745,7 @@ export interface BrowserLayerKeys {
   panelKey: string
   panel: string
   inWindow?: boolean
+  tabs?: boolean
 }
 
 export type BrowserLayerContent = BrowserLayerMenu | BrowserLayerSuggestions | BrowserLayerKeys
@@ -1727,8 +1731,11 @@ export interface IpcRequests {
   }
   /** How many ms ago somebody pressed a button in the window, its frames included; null when nobody has. */
   'artifactView:pressedAgo': { request: void; response: number | null }
-  /** Where the page of an artifact's frame is scrolled to, which its window cannot read, or puts it at `to`. Null when there is no such frame. */
-  'artifactView:scroll': { request: { url: string; to?: ScrolledPart[] }; response: ScrolledPart[] | null }
+  /**
+   * Where the page of an artifact's frame is scrolled to, which its window cannot read, or puts it at `to`. Null when there is no such frame.
+   * With `follow` that page, or a plugin's, tells its window by itself from now on (`shared/frameScroll.ts`).
+   */
+  'artifactView:scroll': { request: { url: string; to?: ScrolledPart[]; follow?: boolean }; response: ScrolledPart[] | null }
 
   /**
    * A draft, tokenised for an editor's underlay.
@@ -1948,8 +1955,11 @@ export interface IpcRequests {
    * remembered per-project URL is keyed on.
    */
   'browser:open': {
-    /** `forAgent` for one an agent asked for: it is the user's page, held to an agent's reach too until the user sends it somewhere. */
-    request: { url?: string; project?: string | null; forAgent?: boolean }
+    /**
+     * `forAgent` for one an agent asked for, or that was held so before it was closed: it is the user’s page, held to an agent's reach too until the user sends it somewhere.
+     * `was` is the number of the page that was closed at this address, whose scroll place this one takes up.
+     */
+    request: { url?: string; project?: string | null; forAgent?: boolean; was?: number }
     response: { state: BrowserState | null; problem: string | null }
   }
   /**

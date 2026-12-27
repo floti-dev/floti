@@ -1,4 +1,4 @@
-import { closePanel, EMPTY_ARRANGEMENT, holdsPanel, isFloating, isTiled, paneId, panelsOf, sessionRef, type Arrangement, type PaneNode, type PanelRef } from '@floti/core/types'
+import { closePanel, EMPTY_ARRANGEMENT, holdsPanel, isFloating, isTiled, paneId, panelsOf, sessionRef, tabsOf, type Arrangement, type PaneNode, type PanelRef } from '@floti/core/types'
 import {
   arrangementOnShow,
   changeAt,
@@ -71,15 +71,16 @@ export function panelsForAgent(call: DesktopCall, window: ArrangeWindow): Promis
   return Promise.resolve(typeof one === 'string' ? refused(one) : answerOf(saidOf(here, one === null ? [] : [one], window)))
 }
 
-/** Where each panel stands, without which has the keyboard: what Undo compares, and what a change is told by. */
+/** Where each panel stands, without which has the keyboard or which of its tabs is in front: what Undo compares, and what a change is told by. */
 function layoutOf(held: HeldArrangement | undefined): string | null {
   if (held === undefined) return null
   const { tiled, floating, aside, zoomed, marks } = held.arrangement
-  const names = new Map(tiled.places.map(({ id, ref }) => [id, paneId(ref)]))
+  const placed = (ref: PanelRef): string[] => tabsOf(held.arrangement, paneId(ref)).map(paneId)
+  const names = new Map(tiled.places.map(({ id, ref }) => [id, placed(ref)]))
   const node = (at: PaneNode | null): unknown =>
     at === null ? null : 'place' in at ? names.get(at.place) : [at.axis, at.sizes.map((size) => size.toFixed(4)), at.children.map(node)]
   const spots = Object.entries(marks).flatMap(([id, { spot }]) => (spot ? [id] : []))
-  return JSON.stringify([node(tiled.root), floating.map(({ ref }) => paneId(ref)), aside.map(paneId), zoomed, spots.sort()])
+  return JSON.stringify([node(tiled.root), floating.map(({ ref }) => placed(ref)), aside.map(placed), zoomed && tabsOf(held.arrangement, zoomed).map(paneId), spots.sort()])
 }
 
 const isPanelHeld = ({ all }: Arrangements, ref: PanelRef): boolean =>

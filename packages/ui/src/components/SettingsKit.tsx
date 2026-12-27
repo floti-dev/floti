@@ -40,7 +40,7 @@ export function SettingsPage({
   return (
     <div data-settings-pane {...rest} className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-[720px] px-7 py-7">
-        <div className="flex items-start gap-3">
+        <div data-settings-head className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-page text-fg">{title}</h1>
             {onHost}
@@ -97,7 +97,7 @@ export function Group({
   name: string
   title: string
   hint?: string | undefined
-  /** Drawn under its rule with no heading, its title naming the region only: the page's first group, which the title already introduces. */
+  /** Drawn with no heading, its title naming the region only: the page's first group, which the title already introduces. */
   untitled?: boolean | undefined
   children: ReactNode
 }): JSX.Element {
@@ -116,7 +116,6 @@ export function Group({
   if (untitled) {
     return (
       <section data-settings-group={name} aria-label={title} className="mt-6">
-        <div aria-hidden className="island-rule mb-5" />
         <div>{children}</div>
       </section>
     )
@@ -127,7 +126,8 @@ export function Group({
       aria-labelledby={headingId}
       className="mt-6"
     >
-      <div aria-hidden className="island-rule mb-5" />
+      {/* Between two groups, never under the page's own title. */}
+      <div aria-hidden className="island-rule mb-5 [[data-settings-head]+section>&]:hidden" />
       <header className="pb-2.5">
         <h2
           id={headingId}
@@ -304,12 +304,8 @@ export function Verdict({
     >
       <span
         className={cn(
-          'grid size-4 shrink-0 place-items-center rounded-full',
-          tone === 'ok'
-            ? 'bg-success/15 text-success'
-            : tone === 'warn'
-              ? 'bg-warn/15 text-warn'
-              : 'bg-fill text-fg-muted'
+          'grid size-4 shrink-0 place-items-center rounded-full bg-fill',
+          tone === 'ok' ? 'text-success' : tone === 'warn' ? 'text-warn' : 'text-fg-muted'
         )}
       >
         {tone === 'ok' ? (

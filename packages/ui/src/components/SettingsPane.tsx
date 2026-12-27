@@ -14,6 +14,7 @@ import {
   deriveAccent,
   deriveMessage,
   GREY_MESSAGES,
+  terminalLook,
   type MessageColor,
   PANE_GAP,
   settingEntry,
@@ -879,7 +880,7 @@ function AgentBlock({
       {untested && (
         <p
           data-settings-version-warning
-          className="mt-3 rounded-field bg-warn/11 px-3 py-2 text-secondary text-warn"
+          className="mt-3 rounded-field bg-notice-warn px-3 py-2 text-secondary text-warn"
         >
           Floti is tested with {agent.name} {agent.testedRange.min} up to {agent.testedRange.max}. Some options may not
           work with this version.
@@ -1322,7 +1323,7 @@ function AppearanceGroup({
       {problems.length > 0 && (
         <ul
           data-settings-theme-problems={problems.length}
-          className="mt-3 space-y-1 rounded-field bg-warn/11 px-3 py-2 text-secondary"
+          className="mt-3 space-y-1 rounded-field bg-notice-warn px-3 py-2 text-secondary"
         >
           {problems.map((problem, index) => (
             <li key={`${problem.file}:${String(index)}`} className="flex gap-2">
@@ -1530,7 +1531,7 @@ function ThemeCard({
         showing ? 'bg-chosen hover:bg-chosen-hover' : 'hover:bg-fill-faint active:bg-fill'
       )}
     >
-      <ThemeSwatch tokens={theme.tokens} />
+      <ThemeSwatch tokens={theme.tokens} kind={theme.kind} />
       <span className="flex min-w-0 items-center gap-1.5 px-1 pt-2 pb-0.5">
         <span className="truncate text-control text-fg">{theme.name}</span>
         <span className="shrink-0 text-meta text-fg-subtle">
@@ -1553,11 +1554,12 @@ function ThemeCard({
 
 /**
  * The window, small: canvas, rail, the sidebar's card and two session panes whose
- * bodies are the terminal's fixed ground - because that is what every theme
- * actually looks like with sessions open. Inline colours, from the theme's own
- * parsed tokens; the terminal is the one token the stylesheet owns.
+ * bodies are the terminal's ground under that theme, whichever is on screen.
+ * Inline colours, from the theme's own parsed tokens; the ground of a terminal
+ * that follows no theme is the stylesheet's.
  */
-function ThemeSwatch({ tokens }: { tokens: ThemeTokens }): JSX.Element {
+function ThemeSwatch({ tokens, kind }: { tokens: ThemeTokens; kind: ThemeKind }): JSX.Element {
+  const terminal = terminalLook(tokens, kind)?.ground
   const card = { backgroundColor: tokens.bg, borderColor: tokens.border }
   const bar = (width: string, color: string): JSX.Element => (
     <span className="h-[3px] rounded-full" style={{ width, backgroundColor: color }} />
@@ -1594,7 +1596,7 @@ function ThemeSwatch({ tokens }: { tokens: ThemeTokens }): JSX.Element {
           >
             <span className="h-[4px] w-[18px] rounded-xs" style={{ backgroundColor: tokens.active }} />
           </span>
-          <span className="flex-1 bg-terminal" />
+          <span data-swatch-terminal className="flex-1 bg-terminal-fixed" style={{ backgroundColor: terminal }} />
         </span>
       ))}
     </span>
@@ -2514,7 +2516,7 @@ function TerminalGroup({
           fontSize: `${String(terminal.terminalFontSize)}px`,
           lineHeight: 'normal'
         }}
-        className="mt-3 overflow-x-auto rounded-field bg-terminal px-3 py-2.5 text-terminal-fg select-text ring-1 ring-border ring-inset"
+        className="mt-3 overflow-x-auto rounded-field bg-terminal px-3 py-2.5 text-terminal-fg select-text"
       >
         {/* On a layer with no ground of its own Chromium smooths text in gray. */}
         <div className={cn(terminal.terminalTextSmoothing === 'gray' && 'will-change-transform')}>

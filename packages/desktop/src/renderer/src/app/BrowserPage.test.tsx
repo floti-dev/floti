@@ -28,6 +28,7 @@ const page = (id: number, patch: Partial<BrowserState> = {}): BrowserState => ({
   openedBy: null,
   openerSession: null,
   openerRunning: false,
+  held: false,
   sharedWith: null,
   ...patch
 })
@@ -47,6 +48,7 @@ function SideBySide() {
         consoleOpen={false}
         onToggleConsole={vi.fn()}
         onOpenExternal={vi.fn()}
+        onClearHistory={vi.fn()}
       />
     </section>
   ))
@@ -63,7 +65,7 @@ beforeEach(() => {
   bridge.reset()
   bridge.answer('browser:console', () => [])
   bridge.answer('browser:suggest', ({ text }) => ({ text, items: [], completion: null, search: null }) as never)
-  bridge.answer('browser:back', ({ id }) => page(id))
+  bridge.answer('browser:reload', ({ id }) => page(id))
   bridge.answer('browser:navigate', ({ id }) => page(id))
 })
 afterEach(() => {
@@ -77,8 +79,8 @@ it('puts two pages on screen at once, each with a bar that works its own page', 
   const second = within(await screen.findByRole('region', { name: 'Place 2' }))
   expect(new Set(bridge.sent('browser:bounds').map(({ id, visible }) => `${String(id)} ${String(visible)}`))).toEqual(new Set(['1 true', '2 true']))
   const user = userEvent.setup()
-  await user.click(second.getByRole('button', { name: 'Back' }))
-  expect(bridge.invoked('browser:back')).toEqual([{ id: 2 }])
+  await user.click(second.getByRole('button', { name: /^Reload/ }))
+  expect(bridge.invoked('browser:reload')).toEqual([{ id: 2, hard: false }])
   const address = document.querySelector<HTMLInputElement>('[aria-label="Place 2"] [data-browser-address]')!
   await user.clear(address)
   await user.type(address, 'localhost:4000{Enter}')

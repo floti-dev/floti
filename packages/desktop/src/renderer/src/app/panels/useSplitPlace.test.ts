@@ -1,6 +1,7 @@
-import { renderHook } from '@testing-library/react'
+import { fireEvent, renderHook } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { arrangementOf, sessionRef, type PanelRef } from '@floti/core/types'
+import { useTabPress } from './tabPress'
 import { useSplitPlace } from './useSplitPlace'
 
 const FILE: PanelRef = { kind: 'file', root: '/work', path: '/work/a.ts' }
@@ -23,8 +24,22 @@ it('puts the next panel that takes the keyboard where it was asked for, once', (
   rerender({ session: 2 })
   result.current.open(FILE, HERE)
   expect(open).toHaveBeenLastCalledWith(FILE, HERE)
+  result.current.next('apart')
+  result.current.open(FILE, HERE)
+  expect(open).toHaveBeenLastCalledWith(FILE, { ...HERE, apart: true })
   result.current.next('right')
   result.current.next(null)
   result.current.open(FILE, HERE)
   expect(open).toHaveBeenLastCalledWith(FILE, HERE)
+})
+
+it('keeps what one press asked a tab for, and not what opens after it', () => {
+  const open = vi.fn()
+  const { result } = renderHook(() => {
+    useTabPress()
+    return useSplitPlace(arrangementOf(sessionRef(1)), open)
+  })
+  fireEvent.pointerDown(document.body, { button: 0, ctrlKey: true })
+  for (let press = 0; press < 2; press += 1) result.current.open(FILE, { ...HERE, keep: false })
+  expect(open.mock.calls).toEqual([true, false].map((keep) => [FILE, { ...HERE, keep }]))
 })

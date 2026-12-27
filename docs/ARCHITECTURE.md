@@ -44,9 +44,9 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   connection asked for before them, so a start asked just before a quit
   ends with it rather than outliving it. No blocking work waits on a
   person, so neither can. Reads answer side by side, so
-  two reads of one file can land out of order: the file panels
-  (`useFiles`) and a document's reload (`useDocument`) keep only the latest
-  ask's answer. The window sends `git:refresh` each time it gets the focus
+  two reads of one file can land out of order: a document's reload
+  (`useDocument`) keeps only the latest ask's answer, and the file panels
+  (`useFiles`) drop one that lands after a newer. The window sends `git:refresh` each time it gets the focus
   back; one refresh runs at a time, and those asked for while it runs share
   one more (`workspace/discovery/sweeps.rs`).
 - What a window answers for a host, it answers on its own connection to that
@@ -775,11 +775,34 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   the restore offer keeps its place until the offer is answered, and one that
   comes back in another row stands where it stood, and the row it ended in goes
   (`wentOnAs`, by `thread`).
-- What is read one after another opens in its session's one reused spot; a
-  session, a command and a terminal have a panel each. What an agent opens goes
+- What is read one after another opens in its session's one reused spot, and
+  what is kept stays beside it: they are **tabs** of one panel. A session, a
+  command, a terminal and a kept Files tree have a panel each, and nothing is
+  opened over them. A tab is a panel's ref with its own marks, which the
+  arrangement holds before or after the one in front (`Arrangement.tabs`); only
+  the one in front has a place and a body that is drawn. A plugin with
+  `pageStrip` has a panel for its own pages, by the mark `strip`. A web page is
+  not saved, as a tab or alone. What an agent opens goes
   in that agent's session's arrangement, on show or not, and never takes the
   keyboard (`openFor`). A session already on show is focused and never drawn
   twice.
+- What a panel showed before is its **trail** (`Trail`), which Back and Forward
+  go along: the refs behind and ahead, 30 at most, kept by what stands in the
+  place now, as its other marks are. So it goes with a panel that is moved, and
+  each tab has its own. Replacing, back and forward are one function each
+  (`replacePanel`, `goBack`, `goForward`). A step is a ref and nothing more: what
+  leaves a panel is let go as if it were closed, and is opened again by going
+  back. The trail is in `desktop.db` with the arrangement, without the web pages in
+  it: those are in the window's memory alone, and Clear browsing history takes
+  them out of it.
+  - A web page's own history comes first (`app/panels/trails.ts`). One that was
+    closed opens at its address, held to an agent's reach if it was, and main restores its
+    scroll from the history entry it had (`closed` in `main/browser.ts`), unless a
+    form was sent to get there.
+  - Where the rest was scrolled to is in the window's memory
+    (`app/panels/panelScroll.ts`) and used by Back and Forward alone. A plugin's
+    or an artifact's page tells it by itself, by a script main runs in the frame
+    (`main/artifacts/scroll.ts`).
 - A project, settings, the artifacts, an agent, a past
   conversation and the restore offer belong to no session: each is a page over the arrangement
   (`PageKind`), and the arrangement is held under it as it was.
@@ -882,10 +905,12 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   at only while a client follows it, by the followed conversation's own reading
   where there is one (`server/features/background.rs`). A start from before the
   session's program started was left by one that is gone and is not listed, so a
-  resume lists only what still runs. Claude Code records every start and end.
-  Antigravity does for its commands, not its subagents. Codex records a
-  background command only once it has completed, so its answer is null, could
-  not tell, which is never told as an empty list. Nothing of it is logged.
+  resume lists only what still runs. Claude Code records every start and end,
+  and Antigravity does for its commands and its subagents. Codex does for a
+  script that goes on past its first answer, until a wait for it ends; a program
+  a script leaves running is recorded only once it has ended, and its subagents
+  are not told. An agent with no reader for it answers null, could not tell,
+  which is never told as an empty list. Nothing of it is logged.
 - A client gives a session a turn without its terminal on `session:enqueue`:
   the text waits in the same queue as what agents send, in the order sent and
   under the same gates, but for keys typed in the terminal before it was sent,
@@ -1108,13 +1133,14 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `shared/browserKeys.ts`; which pages have it open is held in `App.tsx`, so
   the menu and the key are one path. The artifact viewer's console is its own
   and unchanged.
-- The mouse's back and forward buttons act on the page the pointer is over,
-  never on a page an agent drives in the background. On Windows and Linux
+- The mouse's back and forward buttons act on the panel the pointer is over, as
+  the arrows in its header do. On Windows and Linux
   the window gets an `app-command` and main sends it with where the pointer was
-  (`browser:pointerCommand`); the window finds the page on show whose view or
-  bar the pointer is over, in the panel in focus or not (`useBrowserPointerCommands`). On macOS, which has no
-  `app-command`, a DOM `mouseup` with button 3 or 4 on the page's bar
-  does the same, and over a page nothing reads the buttons. A press is handled
+  (`browser:pointerCommand`); the window finds the panel the pointer
+  is over, in focus or not (`usePointerTrail`). On macOS, which has no
+  `app-command`, a DOM `mouseup` with button 3 or 4 does the same, and over a web
+  page nothing reads the buttons. An artifact's page keeps its keys from the
+  window, so main reads Alt+Left and Alt+Right there and sends them the same way. A press is handled
   by one of the two paths, never both.
 - The address bar shows `pendingUrl` while a load is under way, and `url`
   otherwise. `url` is the committed address (`getURL()`), and agent tools read
@@ -1971,6 +1997,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
   the whole set (`files:watch`).
+- Windows tells of a file's writes only once its writer closes it, so the host
+  also looks each second at the files a client has read in a folder it watches,
+  and tells of one that changed (`workspace/files/watch.rs`). That is how the
+  output of a command an agent runs in the background grows on show: its file
+  is the one the agent's record names (`BackgroundTask.output`), opened as any
+  file is.
 
 ## Agent worktrees
 

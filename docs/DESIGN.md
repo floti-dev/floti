@@ -108,11 +108,12 @@ every theme. The shares are written in `theme.css` and nowhere else.
 | `bg-fill` | 8.5% `fg` | an ordinary button; a press on what has no fill; the row the keys are on |
 | `bg-fill-strong` | 15% `fg` | an ordinary button under the pointer; the track of a switch that is off |
 | `bg-fill-pressed` | 22% `fg` | a press on an ordinary button |
-| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, page of a strip or segment, and it under the pointer |
+| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, tab or segment, and it under the pointer |
 | `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
 | `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the card, the sheet or the popup |
 | `bg-surface-sunken` | a field on that ground | 5.5% `fg` on a card, `surface-sunken` on a sheet and a popup |
 | `bg-diff-added`, `bg-diff-removed` | 11% `success`, 11% `danger` | the lines of a diff |
+| `bg-notice-warn`, `bg-notice-danger` | 11% `warn`, 11% `danger` | the ground of a sentence that warns or says what failed |
 
 `bg-hover` and `bg-active` are `fill-faint` and `fill`. The theme's own `hover`,
 `active` and `border-strong` are what a plugin's page is given.
@@ -442,7 +443,7 @@ the same look.
   over a web page's native view - which is fine for a select inside a pane,
   whose list opens in that pane.
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
-  pointer - a panel's More, the rail's right-click, a plugin's pages. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
+  pointer - a panel's More, the rail's right-click, the tabs a row has no room for. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
   pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,
   type-ahead, Enter, Escape; focus moves in once it is placed and goes back to
   the control that opened it. **It is an overlay while open** (`lib/overlay.ts`),
@@ -546,23 +547,16 @@ screen. What agents read is written for them and is not held to this.
   highlighted or under the pointer. The launcher is where a project is found, so
   what can be done with one is there.
 - **Program marks**: a session names the program it runs on by that program's brand
-  mark (`BackendIcon`), never by a word: in its panel's header, on its capsule, on
-  its row in the sidebar, its Details and History, and on every launcher's
-  choice of program. The marks are one colour, filled with `currentColor` like
+  mark (`BackendIcon`), and its panel's header says the name beside it: in that
+  header, on its capsule, on its row in the sidebar, its Details and History, and
+  on every launcher's choice of program. The marks are one colour, filled with `currentColor` like
   every icon, so a theme's text token colours them and their shapes alone tell
   them apart; no brand colour is drawn. A program with no mark gets the generic
   agent icon.
-- **Source pills**: a list that draws rows from more than one place carries the
-  place on the row, as a hairline `border-strong` pill at the head of the second
-  line. This is the one outlined pill allowed at row density, and it earns the
-  exception by not being one of the row's facts: everything else on that line is
-  *about* the thing on the row, and this says which list it came out of. It
-  appears only where the rows have been flattened out of their groups; under a
-  heading that already names the source it would be the heading said twice.
 - **Diff rows**: two line-number gutters, a sign column, then the line. The left
   gutter is where a line was and the right is where it is, so an added line has
   no left number and a removed one has no right. The row carries the tone as an
-  8% tint (`bg-success/[.08]`, `bg-danger/[.08]`) and the sign carries it as
+  tint (`bg-diff-added`, `bg-diff-removed`) and the sign carries it as
   text; context rows have no tint at all and sit at `fg-muted`, so the eye counts
   the tinted ones. Gutters and signs are `select-none` - a copied diff has to
   come out as code. Hunk headers sit on `bg-surface-sunken` with the text
@@ -571,7 +565,8 @@ screen. What agents read is written for them and is not held to this.
   per file turns reading a diff into operating one.
 - **A panel's header** (`PanelHeader`): two lines over the panel, 12px taller
   than a strip, with a line under it. From the left: the grip it is dragged by,
-  the mark of what it is, its name in `text-heading`, and under the name one
+  Back and Forward where its contents are replaced (dim with nowhere to go, and
+  not in a session, a command or a terminal), the mark of what it is, its name in `text-heading`, and under the name one
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
   or "Lost" where there is one, `Public` in `warn` on an artifact anybody can open, whose it is ("from CI cache"), then its facts.
   **Nothing is said twice.** A fact that equals the name or whose it is, or that
@@ -597,9 +592,19 @@ screen. What agents read is written for them and is not held to this.
   It measures itself and not the window. Below 480px an action's label goes,
   and below 380px everything but its own actions and the cross goes into one
   menu. Below 190px, which only a window taken in leads to, those go into the
-  menu too, first, and the grip and the icon go: the name, the menu and the
+  menu too, first, and the grip, the arrows and the icon go: the name, the menu and the
   cross are left. What an action opens hangs from the menu's button then. A double click
   on a session's name renames it in place, and so does Rename in its menu.
+- **A panel's tabs** (`PanelTabs`): a 37px row in the header, under its two
+  lines, there from two things on. The header above is of the tab in front. A tab
+  is 30px at `rounded-raised` with its icon and its name in `text-body`: `bg-chosen`
+  in front, `fg-muted` behind, `fill` under the pointer. The one the next thing
+  opened replaces has its name in italics. A tab shows its cross under the
+  pointer. Those that do not fit are in a menu at the row's end, "+3", which
+  lists every tab and says which is replaced next and which are kept; the one in
+  front is always in the row. A tab dragged out is a panel, and a panel let go on
+  another's header, where it says "Add as a tab", is a tab there. Sessions,
+  commands and terminals are never tabs.
 - **A page's header** (`PageHeader`) is as tall: the page's icon, its name, a
   line of facts and a cross that goes back to the panels.
 - **The session's state.** A session carries a mark (`StateMark`), and it says two different kinds of thing: what Floti knows about
@@ -703,7 +708,7 @@ screen. What agents read is written for them and is not held to this.
 
   **Machine data is mono and the sentences are not.** A process name, a pid, a
   port, a path and an argv are mono (§2). What a session is *called* is a name
-  and is Inter, and so are the sentences about what Floti could not see.
+  and is in the interface's own font, and so are the sentences about what Floti could not see.
 
   **A session's title is its name until a person names it.** Its panel, its
   capsule and its row in the sidebar call it by the name given by hand, else its
@@ -811,7 +816,7 @@ screen. What agents read is written for them and is not held to this.
 - **Section labels**: `text-heading` over a section of a page, `text-label` in
   `fg-muted` over a group in a list or a menu.
 - **Launch disclosure**: a control that starts a process gets a sentence
-  beside it naming what will run, in 11px `fg-subtle` with the machine parts
+  beside it naming what will run, in `text-meta` `fg-subtle` with the machine parts
   in mono - the program, the working directory, and the argv Floti supplies
   that the user did not type. `ProjectPane`'s "Runs Claude Code in this folder."
   is the short case. It says what runs and where, and nothing that follows
@@ -1265,7 +1270,7 @@ screen. What agents read is written for them and is not held to this.
   **Ending a parent asks in the window's one question for ending a
   session**, and lists the children that end with it: a 26px row each on
   `surface-raised`, `rounded-raised`, 12.5px `fg`, with the child's dot or
-  terminal glyph, its name, and at the end in 11px mono `fg-subtle` its agent
+  terminal glyph, its name, and at the end in 12px mono `fg-subtle` its agent
   and branch ("reviewer · main"; "command · pnpm test" for a command, with the
   command line cut by an ellipsis where it is longer than the room and the
   whole line in the row's title). The sentence above the list reads
@@ -1424,7 +1429,7 @@ screen. What agents read is written for them and is not held to this.
 
   **A computer has a line only while there is something to say of it**: it is not
   live, or its floti is not this desktop's. The line is a 9px ring, its name in
-  mono and one 11px word, and under it, while it is not live, one plain line that
+  mono and one `text-meta` word, and under it, while it is not live, one plain line that
   says the same, all of it in 12px `fg-subtle`, centred (the line its link last
   wrote in mono 10.5px). The rows of its sessions stay in the list, dimmed. With
   another computer added the list ends with Add a host; before that it is in the
@@ -1489,9 +1494,7 @@ a website inside it.
   other one.
 - **A plugin's page** is a panel like any other: the plugin's icon and the title
   the page sets in its header, and the page under it edge to edge. The pages of a
-  plugin with `pageStrip` share one panel, named for the page in front. Its name
-  is then a menu: the pages, the one in front ticked, Keep page while the next
-  would take its place, and Close page. One kept page has no menu.
+  plugin with `pageStrip` are tabs of one panel of their own.
 - **A status bar item** is one plugin's single line of caption, in one of five
   tones (`neutral` in `fg-subtle`, `accent` in `accent-text`, `success`,
   `warn`, `danger`), at most 220px and truncated past it, before Floti's own
@@ -1929,7 +1932,9 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
      does not say what came before the part that is here, there is none.
   4. **Artifacts and pages**, a line each, and the panels set aside.
   5. **Running**: commands and dev servers, for how long, and a server's address,
-     which opens it.
+     which opens it. Pressing a command opens its terminal, or the file its
+     output goes to, at its end and followed while the end is in view. A row with
+     neither is plain text.
   6. **Child sessions**, a line each, with the finished ones in one row.
 
   A line in `border` stands between the sections, and one folds at its heading.

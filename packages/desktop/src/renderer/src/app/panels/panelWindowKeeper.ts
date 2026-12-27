@@ -158,12 +158,16 @@ export function createPanelWindowKeeper(bodies: PanelBodies): PanelWindowKeeper 
 
     settle(out) {
       wanted = new Set(out.map(({ id }) => id))
+      const fresh = out.filter(({ id }) => !open.has(id) && !opening.has(id))
+      const gone = [...open.keys()].filter((id) => !wanted.has(id))
       for (const [id, made] of open) {
         if (wanted.has(id)) continue
         const at = places.get(id) ?? null
         places.delete(id)
-        // A session that was resumed, in the window of the one it goes on from.
-        const heir = at === null ? undefined : out.find((each) => each.window === at && !open.has(each.id) && !opening.has(each.id))
+        // Another tab in front, or a session that was resumed, in the window of the one before it.
+        // One that never said where it is has no more to be known by than that it alone went and one came.
+        const isOnly = gone.length === 1 && fresh.length === 1
+        const heir = fresh.find((each) => each.window === at && !open.has(each.id) && (at !== null || isOnly))
         bodies.bringBack(id)
         if (heir === undefined) made.close()
         else {

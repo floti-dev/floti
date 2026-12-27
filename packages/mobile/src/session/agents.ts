@@ -12,6 +12,8 @@ export interface Task {
   readonly isCommandLine: boolean
   /** When it was started, epoch ms by the phone's clock. */
   readonly since: number
+  /** The file on its host that it writes to, or null where that is not known. */
+  readonly output: string | null
   /** The session's agent, whose mark a subagent has. */
   readonly backend: string
 }
@@ -23,12 +25,13 @@ export function tasksOf(
   ahead: number
 ): readonly Task[] {
   if (!session || !tasks) return []
-  return tasks.map(({ id, kind, name, nameIsCommandLine, startedAtMs }) => ({
+  return tasks.map(({ id, kind, name, nameIsCommandLine, startedAtMs, output }) => ({
     id,
     kind,
     name,
     isCommandLine: nameIsCommandLine,
     since: startedAtMs + ahead,
+    output: output ?? null,
     backend: session.backend
   }))
 }

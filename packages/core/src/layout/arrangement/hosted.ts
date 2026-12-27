@@ -1,6 +1,6 @@
 import { paneId, type SessionRef } from '../panes'
-import { marksOf, panelIdOf, panelsOf, withMarks, type Arrangement, type PanelRef } from './model'
-import { closePanel, keepPanel, openPanel, opensInSpot, spotOf } from './rules'
+import { isRead, marksOf, panelIdOf, panelsOf, withMarks, type Arrangement, type PanelRef } from './model'
+import { closePanel, keepPanel, openPanel, spotOf } from './rules'
 
 /** A panel as its host lists it for an owner, in this device's words. */
 export interface ListedPanel {
@@ -39,7 +39,7 @@ export function settleListed(arrangement: Arrangement, listed: readonly ListedPa
     let id = panelIdOf(next, ref)
     if (id === null) {
       // Two in one spot, from devices that opened at once: both are listed, so both stand.
-      const spot = kept || !opensInSpot(ref) ? null : spotOf(next, maker)
+      const spot = kept || !isRead(ref) ? null : spotOf(next, maker)
       next = openPanel(next, ref, { maker, focus: false, keep: kept || (spot !== null && here.has(spot)) })
       id = paneId(ref)
       here.add(id)

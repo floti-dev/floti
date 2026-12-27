@@ -6,11 +6,15 @@ import {
   fromSavedArrangement,
   marksOf,
   OPEN_BEFORE_OWNER,
+  openPanel,
   panelsOf,
   standingPanels,
+  tabsOf,
   toSavedArrangement,
+  type PanelRef,
   type TabsBroughtOver
 } from '.'
+import { pluginPageId } from '../../plugins/tabs'
 
 const file = (name: string, host?: string): SavedPane & PaneRef => ({
   kind: 'file',
@@ -63,6 +67,19 @@ describe('tabs brought over', () => {
 
     const both = arrangementsFromTabs(row(pane([sessionRef(1), far]), pane([sessionRef(2, 'h-build')])), facts)
     expect(held(both)).toEqual({ c1: [paneId(sessionRef(1))], c2: [sessionRef(2, 'h-build'), far].map(paneId) })
+  })
+
+  it('keeps the pages a plugin had in one tab as the tabs of one panel, where its next page opens', () => {
+    const page = (id: number): PanelRef => ({ kind: 'plugin', plugin: 'trackr', tab: 'item', params: { id }, title: null })
+    const pages = [1, 2, 3, 4, 5].map((id) => ({ tab: 'item', params: { id }, title: null }))
+    const strip: SavedPane = { kind: 'plugin-pages', plugin: 'trackr', pages, active: pluginPageId('trackr', pages[1]!) }
+    const saved = row(pane([sessionRef(1), file('a')], sessionRef(1)), { panes: [strip], activeId: 'plugin-pages:trackr' })
+    const { arrangement } = arrangementsFromTabs({ ...saved, focused: 1 }, facts).arrangements[0]!
+    expect(standingPanels(arrangement)).toEqual([sessionRef(1), file('a'), page(2)])
+    expect([tabsOf(arrangement, paneId(page(2))), focusedPanel(arrangement)]).toEqual([[1, 2, 3, 4, 5].map(page), page(2)])
+    const next = openPanel(arrangement, page(6), { maker: sessionRef(1), strip: true })
+    expect(tabsOf(next, paneId(page(6)))).toEqual([1, 2, 3, 4, 5, 6].map(page))
+    expect(tabsOf(fromSavedArrangement(toSavedArrangement(arrangement)), paneId(page(2)))).toHaveLength(5)
   })
 
   it('makes a group for each host when there is no session', () => {

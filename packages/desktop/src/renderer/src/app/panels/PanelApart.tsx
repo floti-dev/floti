@@ -50,7 +50,7 @@ function Apart({ name, view, panelKey, layer, onReturn }: Omit<PanelApartProps, 
   return (
     <>
       <PanelWindowHeader {...header} onReturn={onReturn} />
-      {on && <PanelKeysHelp panelKey={panelKey} panel={view.subject.name} layer={layer} inWindow />}
+      {on && <PanelKeysHelp panelKey={panelKey} panel={view.subject.name} layer={layer} inWindow tabs={view.tabs !== undefined} />}
     </>
   )
 }

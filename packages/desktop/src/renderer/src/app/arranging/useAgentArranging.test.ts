@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { closePanel, focusedPanel, openPanel, paneId, panelsOf, sessionRef, type PanelRef, type PaneRef, type SessionRecord } from '@floti/core/types'
+import { closePanel, focusedPanel, focusPanel, openPanel, paneId, panelsOf, sessionRef, type PanelRef, type PaneRef, type SessionRecord } from '@floti/core/types'
 import desktopTable from '../../../../../../../crates/host/src/server/desktop_tools.json'
 import type { KeptPanel } from '../../../../shared/host/protocol'
 import type { BrowserState } from '../../../../shared/ipc'
@@ -143,7 +143,7 @@ async function start() {
       groups,
       lists,
       closing: { letGo },
-      browsers: { open: openPage, close: closePage, availability: { available: true } },
+      browsers: { open: openPage, close: closePage, availability: { available: true }, views: new Map() },
       windows: { floatQuietly, inFrontNow: () => null, raise: goTo },
       facts: {
         sessionOf: (ref: { id: number }) => ({ name: `s${String(ref.id)}` }),
@@ -305,7 +305,7 @@ it('undoes a rename whose list is drawn after the host answered', async () => {
 it('keeps what the user did while the call ran, and what they did after it', async () => {
   const app = await start()
   const b = paneId(file('/work/b.ts'))
-  act(() => app.result.current.arrangements.commit((now) => openPanel(now, file('/work/b.ts'), { focus: false, keep: true })))
+  act(() => app.result.current.arrangements.commit((now) => openPanel(now, file('/work/b.ts'), { focus: false, keep: true, apart: true })))
   floatQuietly.mockImplementationOnce(async (_ids, commit) => {
     app.result.current.arrangements.commit((now) => closePanel(now, b))
     commit()
@@ -321,6 +321,16 @@ it('keeps what the user did while the call ran, and what they did after it', asy
   expect(app.window().all.get('session:1')!.arrangement.floating).toEqual([])
   expect(panelsAt(app, 'session:3')).toEqual(['session:3'])
   expect(app.host.has()).toEqual([['Mine', ['t2']]])
+})
+
+it('takes a change back though the user has brought another tab in front since', async () => {
+  const app = await start()
+  const [a, b] = [file('/work/a.ts'), file('/work/b.ts')]
+  await app.arrange({ do: 'open', file: '/work/b.ts', root: '/work', into: paneId(a), ref: 'b' })
+  act(() => app.result.current.arrangements.commit((now) => focusPanel(focusPanel(now, paneId(b)), paneId(a))))
+  await undo(app)
+  await waitFor(() => expect(app.result.current.toast.toast).toBeNull())
+  expect(panelsAt(app, 'session:1')).toEqual(['session:1', paneId(a)])
 })
 
 it('says that something changed since, and leaves it, where the user did', async () => {
@@ -380,6 +390,19 @@ it('changes what is on show with show alone, once the user stops typing', async 
   expect(textOf(refused)).toContain('kept typing')
   expect(app.window().shown).toBe('session:3')
   expect(app.host.has().map(([name]) => name)).toEqual(['Release'])
+})
+
+it('says how far a panel goes back and forward, goes there, and takes it back with one Undo', async () => {
+  const app = await start()
+  act(() => ['/work/one.md', '/work/two.md'].forEach((path) => app.result.current.arrangements.commit((now) => openPanel(now, file(path), { maker: sessionRef(1), focus: false }))))
+  const panel = (id: string) => async () => saidIn(await app.call('desktop_panels', {})).arrangements[0]!.panels.find((each) => each.id === id)
+  const [one, two] = ['/work/one.md', '/work/two.md'].map((path) => paneId(file(path))) as [string, string]
+  expect(await panel(two)()).toMatchObject({ back: 1 })
+  await app.arrange({ do: 'back', panel: two })
+  expect(await panel(one)()).toMatchObject({ forward: 1 })
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toBe('Went back from two.md'))
+  await undo(app)
+  expect(await panel(two)()).toMatchObject({ back: 1 })
 })
 
 it('answers where panels stand, and nothing of a conversation, a transcript or a page', async () => {

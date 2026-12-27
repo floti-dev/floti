@@ -35,6 +35,7 @@ function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null,
         onShow,
         shown: 'here',
         out,
+        at: (key) => out.filter((panel) => panel.key === key).reduce((now, { ref }) => openPanel(now, ref), EMPTY_ARRANGEMENT),
         page,
         closeAt: (key, id) => {
           closedAt.push(key)

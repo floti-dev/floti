@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
   focusedPanel,
+  frontOf,
+  isRead,
+  joinPanel,
   marksOf,
   paneId,
   panelsOf,
   tiledPlace,
   placePanel,
+  placeTab,
   tiledPanels,
   type Arrangement,
   type PaneEdge,
@@ -30,7 +34,7 @@ import { PanelSlot, type PanelBodies } from './panelBody'
 import { movedToward } from './panelMoves'
 
 /** What the window draws of one panel. */
-export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'pages' | 'menu' | 'onRename'> {
+export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'tabs' | 'menu' | 'onRename' | 'trail'> {
   subject: PanelSubject
   body: ReactNode
 }
@@ -56,6 +60,8 @@ export interface PanelAreaProps {
   onZoom: (id: string) => void
   /** Gives a panel a window of its own, where it was let go if it was dragged out. */
   onFloat: (id: string, at?: ScreenPoint) => void
+  /** The same for one of a panel's tabs. */
+  onFloatTab?: ((id: string, at: ScreenPoint) => void) | undefined
   onClose: (id: string) => void
   onResize: (path: readonly number[], sizes: readonly number[]) => void
   onResizing: (resizing: boolean) => void
@@ -69,9 +75,9 @@ export interface PanelAreaProps {
 
 /** The panels of an arrangement, each under its header, on a card each. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
-  const { arrangement, views, bodies, out, onShowWindow, onReturn, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
+  const { arrangement, views, bodies, out, onShowWindow, onReturn, onBeside, change, onFocus, onKeep, onZoom, onFloat, onFloatTab, onClose } = props
   const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
-  const [dragged, setDragged] = useState<string | null>(null)
+  const [dragged, setDragged] = useState<{ ref: PanelRef; isTab: boolean } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const { tiled, zoomed } = arrangement
   const focused = focusedPanel(arrangement)
@@ -88,12 +94,20 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     if (active === document.body || area.current?.contains(active) === true) panel.focus({ preventScroll: true })
   }, [focusedId])
 
+  const drag = (id: string | null, isTab: boolean): void => {
+    const ref = id === null ? undefined : panelsOf(arrangement).find((each) => paneId(each) === id)
+    setDragged(ref === undefined ? null : { ref, isTab })
+    onDragging(ref !== undefined)
+  }
+
   const draw = (ref: PanelRef, view: PanelView | undefined): JSX.Element | null => {
     const id = paneId(ref)
     const isFocused = id === focusedId
     const isOut = out.has(id)
     if (view === undefined) return null
     const { subject, body: _body, ...own } = view
+    /** What is dragged is of this panel: only a tab has anywhere to go in it, to stand beside the others. */
+    const isOfIt = dragged !== null && frontOf(arrangement, paneId(dragged.ref)) === id
     return (
       <section
         // One that takes another's place is drawn anew: nothing of the old one, its terminal least of all, keeps the keyboard.
@@ -129,24 +143,28 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
             )
           }}
           carries={id}
-          onDragging={(dragging) => {
-            setDragged(dragging ? id : null)
-            onDragging(dragging)
-          }}
+          onDragging={(dragging) => drag(dragging ? id : null, false)}
+          onDraggingTab={(tab) => drag(tab, true)}
+          onFloatTab={onFloatTab}
         />
         <div ref={(element) => bodyRef(id, element)} className={cn('pane-body relative min-h-0 flex-1 overflow-clip', FOCUS_RING_ROOM)}>
           {isOut ? <InOwnWindow subject={subject} onShow={() => onShowWindow(id)} onReturn={() => onReturn(id)} /> : <PanelSlot id={id} bodies={bodies} />}
         </div>
         <DropTarget
-          active={dragged === null ? onDropIn !== undefined : dragged !== id}
+          active={dragged === null ? onDropIn !== undefined : !isOfIt || dragged.isTab}
+          joins={dragged !== null && !isOfIt && isRead(ref) && isRead(dragged.ref)}
           does={dragged === null ? 'open' : 'move'}
           onDrop={(carried, at) => {
+            if (at === 'whole') return
             if (dragged === null) {
-              if (at !== 'whole') onDropIn?.(carried, id, at)
+              if (at !== 'tab') onDropIn?.(carried, id, at)
               return
             }
-            const moved = panelsOf(arrangement).find((each) => paneId(each) === carried)
-            if (moved !== undefined && at !== 'whole') change((current) => placePanel(current, moved, id, at))
+            const { ref: moved, isTab } = dragged
+            change((current) => {
+              if (at === 'tab') return joinPanel(current, paneId(moved), id, { alone: isTab })
+              return isTab ? placeTab(current, moved, id, at) : placePanel(current, moved, id, at)
+            })
           }}
         />
       </section>

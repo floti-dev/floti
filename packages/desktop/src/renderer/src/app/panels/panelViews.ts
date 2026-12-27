@@ -1,4 +1,5 @@
-import { drawnPanels, focusedPanel, marksOf, paneId, type Arrangement, type PanelRef, type SessionRef } from '@floti/core/types'
+import { drawnPanels, focusedPanel, marksOf, paneId, tabsOf, type Arrangement, type PanelRef, type SessionRef } from '@floti/core/types'
+import type { PanelSubject, PanelTabRow } from '@floti/ui'
 import type { OutPanel } from '../arrangements'
 import type { PanelView } from './PanelArea'
 
@@ -29,18 +30,39 @@ export interface PanelViewsFrom {
   commit: DrawnAt['commit']
   commitAt: (key: string, op: (arrangement: Arrangement) => Arrangement) => void
   viewOf: ViewOf
+  trailOf: (ref: PanelRef, at: DrawnAt) => PanelView['trail']
+  /** What a tab is called, or undefined while the window cannot say. */
+  subjectOf: (ref: PanelRef, maker: SessionRef | null) => PanelSubject | undefined
+  /** Brings a tab in front. The keyboard follows it, unless it `stays` among the tabs. */
+  onShowTab: (ref: PanelRef, at: DrawnAt, stays: boolean) => void
+  onCloseTab: (id: string, at: DrawnAt) => void
 }
 
 /**
  * What every panel shows that is drawn somewhere, by its `paneId`. One that is
  * out in a window is drawn there, whatever the arrangement on show has.
  */
-export function panelViews({ onShow, out, inFront, arrangementAt, commit, commitAt, viewOf }: PanelViewsFrom): ReadonlyMap<string, PanelView> {
+export function panelViews({ onShow, out, inFront, arrangementAt, commit, commitAt, viewOf, trailOf, subjectOf, onShowTab, onCloseTab }: PanelViewsFrom): ReadonlyMap<string, PanelView> {
   const views = new Map<string, PanelView>()
+  const tabsIn = (front: string, at: DrawnAt): PanelView['tabs'] => {
+    const refs = tabsOf(at.arrangement, front)
+    if (refs.length < 2) return undefined
+    const tabs = refs.flatMap((ref) => {
+      const id = paneId(ref)
+      const { maker, spot } = marksOf(at.arrangement, id)
+      const subject = subjectOf(ref, maker)
+      return subject === undefined ? [] : [{ id, subject, replacedNext: spot }]
+    })
+    return { tabs, front, onShow: (id, stays) => {
+        const ref = refs.find((each) => paneId(each) === id)
+        if (ref !== undefined) onShowTab(ref, at, stays)
+      }, onClose: (id) => onCloseTab(id, at) }
+  }
   const add = (ref: PanelRef, at: Omit<DrawnAt, 'maker'>): void => {
     const id = paneId(ref)
-    const view = viewOf(ref, { ...at, maker: marksOf(at.arrangement, id).maker })
-    if (view !== null) views.set(id, view)
+    const drawn = { ...at, maker: marksOf(at.arrangement, id).maker }
+    const view = viewOf(ref, drawn)
+    if (view !== null) views.set(id, { ...view, trail: trailOf(ref, drawn), tabs: tabsIn(id, drawn) })
   }
   for (const { id, ref, key } of out) {
     add(ref, { arrangement: arrangementAt(key), commit: (op) => commitAt(key, op), focused: id === inFront, alone: true, isOut: true })
@@ -55,6 +77,10 @@ export function panelViews({ onShow, out, inFront, arrangementAt, commit, commit
   }
   return views
 }
+
+/** The tab `step` on from the one in front, round past either end. */
+export const tabToward = ({ tabs, front }: Pick<PanelTabRow, 'tabs' | 'front'>, step: 1 | -1): string =>
+  tabs[(tabs.findIndex(({ id }) => id === front) + step + tabs.length) % tabs.length]!.id
 
 /** The panels of an arrangement that is on show and has none to draw: each is in a window of its own. */
 export const allOut = (arrangement: Arrangement): readonly PanelRef[] =>

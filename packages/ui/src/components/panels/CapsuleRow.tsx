@@ -30,7 +30,7 @@ interface QuietRowProps {
 /** One with no state: a web page or a panel. */
 export function QuietRow({ name, icon, what, said, isPublic = false, open = false, onOpen }: QuietRowProps): JSX.Element {
   return (
-    <button type="button" aria-label={[name, ...said, open && 'open'].filter(Boolean).join(', ')} title={what} onClick={onOpen} className={cn(ROW, rowFill())}>
+    <button type="button" aria-label={[name, ...said, open && 'open'].filter(Boolean).join(', ')} title={what} data-opens-panel="" onClick={onOpen} className={cn(ROW, rowFill())}>
       <span className="grid size-4 shrink-0 place-items-center text-fg-muted">
         <PanelIconView icon={icon} />
       </span>
@@ -77,7 +77,9 @@ export function CapsuleRow({ capsule, main, onOpen, onAnswer }: CapsuleRowProps)
               className={cn(
                 // Where there is no room for words, the mark says it, and a command's glyph does.
                 'min-w-0 items-center gap-1.5 text-secondary',
-                isCommand ? 'hidden @[300px]:flex' : 'flex shrink-0 @[300px]:shrink',
+                isCommand ? 'hidden @[300px]:flex' : 'flex shrink-0',
+                // What it does gives way to the name; a word for its state is whole.
+                doing !== null && spoken === null && '@[300px]:shrink',
                 spoken !== null ? 'font-medium' : 'text-fg-muted @[300px]:rounded-sheet @[300px]:bg-fill-faint @[300px]:px-2.5 @[300px]:py-0.5'
               )}
             >

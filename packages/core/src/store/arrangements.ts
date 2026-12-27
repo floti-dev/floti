@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
-import { ARRANGEMENT_FORMAT, GROUP_OWNER_PREFIX, LOOSE_OWNER, OPEN_BEFORE_OWNER, type SavedArrangement } from '../layout/arrangement'
-import { savedGroups, type SavedPaneLayout } from '../layout/panes'
+import { ARRANGEMENT_FORMAT, GROUP_OWNER_PREFIX, LOOSE_OWNER, OPEN_BEFORE_OWNER, TABS_MAX, TRAIL_ADDRESS_MAX, TRAIL_MAX, type SavedArrangement } from '../layout/arrangement'
+import { isSavedSplit, type SavedPaneLayout, type SavedPaneNode } from '../layout/panes'
 import type { Store } from './db'
 import { appSettings, arrangements } from './schema'
 import { SettingsValidationError, validateSetting } from './settings'
@@ -40,15 +40,35 @@ const isWindow = (value: unknown): boolean =>
   (value.height as number) > 0 &&
   ['normal', 'maximized', 'fullscreen'].includes(value.state as string)
 
+/** Why `trail` is not what a panel can go back and forward to, or null when it is. */
+function trailProblem(trail: unknown): string | null {
+  if (!isRecord(trail) || !Array.isArray(trail.behind) || !Array.isArray(trail.ahead)) return "expected a panel's trail"
+  const entries = [...(trail.behind as unknown[]), ...(trail.ahead as unknown[])]
+  if (entries.length > TRAIL_MAX) return `expected at most ${String(TRAIL_MAX)} things in a trail`
+  for (const entry of entries) {
+    if (isRecord(entry) && entry.kind === 'page') {
+      if (typeof entry.address !== 'string' || entry.address === '' || entry.address.length > TRAIL_ADDRESS_MAX) return "expected a web page's address"
+      continue
+    }
+    const problem = paneProblem(entry)
+    if (problem !== null) return problem
+  }
+  return null
+}
+
+/** Whether a place has more than its one panel, whose tabs are written down apart (`SavedArrangement.tabs`). */
+const hasCrowdedGroup = (node: SavedPaneNode): boolean =>
+  isSavedSplit(node) ? node.children.some(hasCrowdedGroup) : node.panes.length > 1
+
 /** Why `value` is not an arrangement of this build's form, or null when it is. */
 function arrangementProblem(value: unknown): string | null {
   if (!isRecord(value)) return 'expected an arrangement'
   if (value.format !== ARRANGEMENT_FORMAT) return `expected form ${String(ARRANGEMENT_FORMAT)}`
-  const { tiled, floating, floatFocused, aside = [], zoomed, marks } = value
+  const { tiled, floating, floatFocused, aside = [], tabs = {}, zoomed, marks } = value
   if (tiled === null) return 'expected the tiled panels'
   const problem = validateSetting('paneLayout', tiled)
   if (problem !== null) return problem
-  if (savedGroups(tiled as SavedPaneLayout).some((group) => group.panes.length > 1)) return 'expected one panel to a group'
+  if (hasCrowdedGroup((tiled as SavedPaneLayout).root)) return 'expected one panel to a group'
   if (!isName(floatFocused) || !isName(zoomed)) return 'expected a panel or null'
   if (!Array.isArray(floating)) return 'expected the floating panels'
   for (const panel of floating as unknown[]) {
@@ -69,10 +89,22 @@ function arrangementProblem(value: unknown): string | null {
     const isAside = paneProblem(pane)
     if (isAside !== null) return isAside
   }
+  if (!isRecord(tabs)) return 'expected the tabs behind each panel'
+  for (const behind of Object.values(tabs)) {
+    if (!isRecord(behind) || !Array.isArray(behind.before) || !Array.isArray(behind.after)) return "expected a panel's tabs"
+    const all = [...(behind.before as unknown[]), ...(behind.after as unknown[])]
+    if (all.length >= TABS_MAX) return `expected at most ${String(TABS_MAX)} tabs in a panel`
+    for (const pane of all) {
+      const isTab = paneProblem(pane)
+      if (isTab !== null) return isTab
+    }
+  }
   if (!isRecord(marks)) return "expected the panels' marks"
   for (const mark of Object.values(marks)) {
     if (!isRecord(mark)) return "expected a panel's marks"
-    if ([mark.spot, mark.placed, mark.listed].some((set) => set !== undefined && set !== true)) return 'expected a mark or none'
+    if ([mark.spot, mark.strip, mark.placed, mark.listed].some((set) => set !== undefined && set !== true)) return 'expected a mark or none'
+    const trail = mark.trail === undefined ? null : trailProblem(mark.trail)
+    if (trail !== null) return trail
     if (mark.maker === undefined) continue
     if (!isRecord(mark.maker) || mark.maker.kind !== 'session') return "expected a panel's session"
     const made = paneProblem(mark.maker)

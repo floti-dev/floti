@@ -17,7 +17,7 @@ import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
 import { DEFAULT_THEME_ID, type MessageColor, type ThemePreference } from './theme/themes'
 // A plugin's panel is a `LastingRef`, and its rail id may be in `railHidden`.
-import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
+import type { PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
 import { LOCAL_HOST_KEY, type RemoteHost } from './hosts'
 
@@ -86,7 +86,6 @@ export * from './theme/themes'
  */
 export * from './layout/panes'
 export * from './layout/tree'
-export * from './layout/pluginPages'
 export * from './layout/family'
 export * from './layout/closeParent'
 export * from './layout/grid'
@@ -1643,12 +1642,6 @@ export type LastingRef =
    * or null for the manifest's.
    */
   | { kind: 'plugin'; plugin: string; tab: string; params: PluginParams; title: string | null; host?: string }
-  /**
-   * The one panel of a plugin that declares `pageStrip`: its tabs, opened as
-   * pages of it, in order, and the one in front by its `pluginPageId`. Kept
-   * across a restart as a plugin's other panels are.
-   */
-  | { kind: 'plugin-pages'; plugin: string; pages: PluginPage[]; active: string | null; host?: string }
   /**
    * One of a host's agents, opened as a page from the Agents view, by its
    * name in that host's agents folder. Kept across a restart; an agent that

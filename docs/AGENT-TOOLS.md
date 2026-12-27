@@ -225,8 +225,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `hideSecrets` in main).
 - `desktop_panels` says what is on show, every group with its sessions, and
   the panels of what is on show or of the session or group asked for: what each
-  shows, which panel it is beside, its share of the room, and whether it is
-  kept, zoomed, in focus or in a window of its own. It answers for the caller's
+  shows, which panel it is beside, its share of the room, whether it is
+  kept, zoomed, in focus, a tab behind another or in a window of its own, and how many things it can go
+  back and forward to, but not which. It answers for the caller's
   host alone; of something on show from another computer it says only that. It
   holds nothing of what is in a panel (`app/arranging/describe.ts` has no field
   for it): an address goes without its sign-in, query and fragment, in a web
@@ -245,7 +246,11 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   changed on their host, and then the arrangements change at once
   (`app/arranging/arrange.ts`). Where anything fails on the way, what the call
   had the host do is taken back, and the answer says so when the host refuses
-  that. `close` and `group_remove` end no session and no terminal.
+  that. `close` and `group_remove` end no session and no terminal. A step with
+  `into` makes a tab in that panel, and `move` with `alone` takes one tab and not
+  its panel. `back` and
+  `forward` go along a panel's trail; in a web page, its own history is
+  `browser_navigate`'s.
 - Only `show` changes what is on show or where the keyboard is. It waits until
   no key was pressed in Floti's windows for 3 seconds (main's `lastUse`, over
   the client-only `window:keysRest`) and fails after 30. Any other step that

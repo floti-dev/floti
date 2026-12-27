@@ -1,12 +1,12 @@
 import { useCallback } from 'react'
-import { hostOf, paneId, panelsOf, type PanelRef, type SessionRef, type TerminalRef } from '@floti/core/types'
+import { hostOf, paneId, panelsOf, type Arrangement, type PanelRef, type SessionRef, type TerminalRef } from '@floti/core/types'
 import { closeEverywhere, closePage } from './arrangements'
 import { bridgeFor } from './bridge'
 import { disposeShell, holdsShell, shellRuns, terminalShellKey } from './pterms'
 import type { ArrangementsState } from './useArrangements'
 
 export interface ClosingDeps {
-  arrangements: Pick<ArrangementsState, 'onShow' | 'shown' | 'out' | 'page' | 'change' | 'closeAt'>
+  arrangements: Pick<ArrangementsState, 'onShow' | 'shown' | 'out' | 'page' | 'change' | 'closeAt' | 'at'>
   /** Whether a session has ended, and so is only here to be read. */
   hasEnded: (session: SessionRef) => boolean
   /** Forgets a session that has ended. */
@@ -36,7 +36,7 @@ export interface Closing {
  * screen, a web page - goes once no arrangement holds it.
  */
 export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage }: ClosingDeps): Closing {
-  const { onShow, shown, out, page, change, closeAt } = arrangements
+  const { onShow, shown, out, page, change, closeAt, at } = arrangements
 
   const letGo = useCallback(
     (ref: PanelRef) => {
@@ -52,13 +52,14 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
 
   const close = useCallback(
     (id: string) => {
-      const here = panelsOf(onShow).find((each) => paneId(each) === id)
-      const away = here === undefined ? out.find((panel) => panel.id === id) : undefined
-      const [ref, key] = [here ?? away?.ref, away?.key ?? shown]
+      const panelIn = (arrangement: Arrangement): PanelRef | undefined => panelsOf(arrangement).find((each) => paneId(each) === id)
+      const here = panelIn(onShow)
+      const away = here === undefined ? out.find(({ key }) => panelIn(at(key)) !== undefined) : undefined
+      const [ref, key] = away === undefined ? [here, shown] : [panelIn(at(away.key)), away.key]
       if (ref === undefined || key === null || !closeAt(key, id)) return
       letGo(ref)
     },
-    [onShow, shown, out, closeAt, letGo]
+    [onShow, shown, out, at, closeAt, letGo]
   )
 
   const endTerminal = useCallback(

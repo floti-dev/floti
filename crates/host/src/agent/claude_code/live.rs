@@ -32,7 +32,9 @@
 //! **What runs in the background** is told by the result of the call that
 //! started it: a shell's `backgroundTaskId`, also of one moved there later, a
 //! `Monitor`'s `taskId`, or a subagent launched `async_launched` with its
-//! `agentId`. It ended once a notice names it with a `<status>`, whichever it
+//! `agentId`. A shell's result names the file it writes to
+//! (`backgroundOutputPath`; before 2.1.337 it names none), and the others'
+//! name none. It ended once a notice names it with a `<status>`, whichever it
 //! is, or `TaskStop` stopped it. A notice is recorded as it is queued
 //! (`queue-operation`), before the agent takes it as a turn. One with no
 //! status is something a monitor saw. A monitor's timeout tells no status
@@ -158,13 +160,15 @@ impl Reader {
         let says = |key: &str| result.get(key).and_then(Value::as_str);
         let command = BackgroundTaskKind::Command;
         if let Some(id) = says("backgroundTaskId") {
-            self.background.started(id, command, &call.called, at, None);
+            let output = says("backgroundOutputPath");
+            self.background
+                .started(id, command, &call.called, at, None, output);
         } else if says("status") == Some("async_launched") {
             if let Some(id) = says("agentId") {
                 let named = says("description").map(Called::named);
                 let called = named.as_ref().unwrap_or(&call.called);
                 self.background
-                    .started(id, BackgroundTaskKind::Agent, called, at, None);
+                    .started(id, BackgroundTaskKind::Agent, called, at, None, None);
             }
         } else if call.tool == "Monitor" {
             if let Some(id) = says("taskId") {
@@ -174,7 +178,7 @@ impl Reader {
                     .filter(|_| !marked(result, "persistent"));
                 let ends_by = lasts.map(|lasts| at.saturating_add(lasts));
                 self.background
-                    .started(id, command, &call.called, at, ends_by);
+                    .started(id, command, &call.called, at, ends_by, None);
             }
         } else if call.tool == "TaskStop"
             && let Some(id) = says("task_id")
@@ -1541,7 +1545,7 @@ mod tests {
                 id,
                 "Bash",
                 input,
-                json!({ "stdout": "", "backgroundTaskId": id }),
+                json!({ "stdout": "", "backgroundTaskId": id, "backgroundOutputPath": format!("/tmp/{id}.output") }),
             )
         };
         let mut rows = Vec::new();
@@ -1594,6 +1598,20 @@ mod tests {
         assert_eq!(
             ends.iter().map(|each| each.ends_by_ms).collect::<Vec<_>>(),
             [None, None, None, Some(at + 60_000), None]
+        );
+        let outputs: Vec<_> = ends
+            .iter()
+            .map(|each| each.task.output.as_deref())
+            .collect();
+        assert_eq!(
+            outputs,
+            [
+                Some("/tmp/b1.output"),
+                Some("/tmp/b2.output"),
+                None,
+                None,
+                None
+            ]
         );
         let ids = |reader: &Reader| -> Vec<String> {
             running(reader).into_iter().map(|(id, ..)| id).collect()

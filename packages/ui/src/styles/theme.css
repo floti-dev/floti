@@ -99,7 +99,8 @@
 :root {
   /* What a terminal stands on and writes in where the theme has no dark ground
    * for it. `applyTheme` paints both from core's `terminalLook` otherwise. */
-  --floti-terminal: #11121a;
+  --floti-terminal-fixed: #11121a;
+  --floti-terminal: var(--floti-terminal-fixed);
   --floti-terminal-fg: #c9d1d9;
   /* What Floti draws on that ground itself: quiet words, a field, a line. */
   --floti-terminal-muted: color-mix(in srgb, var(--floti-terminal-fg) 66%, var(--floti-terminal));
@@ -171,6 +172,9 @@
   /* A line of a diff. */
   --color-diff-added: color-mix(in srgb, var(--floti-success) 11%, transparent);
   --color-diff-removed: color-mix(in srgb, var(--floti-danger) 11%, transparent);
+  /* The ground of a sentence that warns or says what failed. */
+  --color-notice-warn: color-mix(in srgb, var(--floti-warn) 11%, transparent);
+  --color-notice-danger: color-mix(in srgb, var(--floti-danger) 11%, transparent);
   --color-hover: var(--color-fill-faint);
   --color-active: var(--color-fill);
 
@@ -198,6 +202,7 @@
   --color-warn: var(--floti-warn);
   --color-danger: var(--floti-danger);
   --color-terminal: var(--floti-terminal);
+  --color-terminal-fixed: var(--floti-terminal-fixed);
   --color-terminal-fg: var(--floti-terminal-fg);
   --color-terminal-muted: var(--floti-terminal-muted);
   --color-terminal-field: var(--floti-terminal-field);
@@ -393,7 +398,8 @@
     box-shadow: inset 0 0 0 1.5px var(--floti-danger);
   }
 
-  &:disabled {
+  &:disabled,
+  &:disabled::placeholder {
     color: color-mix(in srgb, var(--floti-fg) 38%, transparent);
   }
 }

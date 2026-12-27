@@ -12,10 +12,12 @@ export interface PanelKeysHelpProps {
   layer: MenuLayerPort | null
   /** It is for a panel in a window of its own. */
   inWindow?: boolean | undefined
+  /** It has several tabs. */
+  tabs?: boolean | undefined
 }
 
 /** The list of the panels' keys, for who waits after the first one. Mounted while the next key is the panels'. */
-export function PanelKeysHelp({ panelKey, panel, layer, inWindow }: PanelKeysHelpProps): JSX.Element | null {
+export function PanelKeysHelp({ panelKey, panel, layer, inWindow, tabs }: PanelKeysHelpProps): JSX.Element | null {
   const [isDue, setIsDue] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -25,13 +27,13 @@ export function PanelKeysHelp({ panelKey, panel, layer, inWindow }: PanelKeysHel
   useLayoutEffect(() => {
     if (!isDue || layer === null || list.current === null) return undefined
     const { x, y, width, height } = list.current.getBoundingClientRect()
-    const drawn = layer.openKeys({ kind: 'keys', panelKey, panel, ...(inWindow && { inWindow }) }, { x, y, width, height })
+    const drawn = layer.openKeys({ kind: 'keys', panelKey, panel, ...(inWindow && { inWindow }), ...(tabs && { tabs }) }, { x, y, width, height })
     return () => drawn.close()
-  }, [isDue, layer, panelKey, panel, inWindow])
+  }, [isDue, layer, panelKey, panel, inWindow, tabs])
   if (!isDue) return null
   return (
     <div className="pointer-events-none absolute right-3 bottom-2 z-40">
-      <PanelKeyList listRef={list} panelKey={panelKey} panel={panel} inWindow={inWindow} />
+      <PanelKeyList listRef={list} panelKey={panelKey} panel={panel} inWindow={inWindow} tabs={tabs} />
     </div>
   )
 }

@@ -7,8 +7,9 @@ import { Chip, type ChipTone } from './Chip'
 import { dialogInput, dialogLabel } from './DialogParts'
 import { IconButton } from './IconButton'
 import {
-  AgentIcon,
+  AgentCardIcon,
   ArtifactIcon,
+  BackendIcon,
   CopyIcon,
   FlotiMarkIcon,
   FolderIcon,
@@ -71,7 +72,7 @@ function StepFrame({
             <i
               key={index}
               data-walkthrough-progress={index < step ? 'done' : 'todo'}
-              className={cn('h-[2px] w-[22px] rounded-[1px]', index < step ? 'bg-fg' : 'bg-fill-strong')}
+              className={cn('h-[2px] w-[22px] rounded-full', index < step ? 'bg-fg' : 'bg-fill-strong')}
             />
           ))}
         </span>
@@ -219,7 +220,7 @@ function Problems({ problems }: { problems: readonly string[] }): JSX.Element | 
     <ul
       role="alert"
       data-walkthrough-problems
-      className="rounded-field bg-danger/11 px-3 py-2 text-secondary text-danger"
+      className="rounded-field bg-notice-danger px-3 py-2 text-secondary text-danger"
     >
       {problems.map((problem) => (
         <li key={problem}>{problem}</li>
@@ -403,7 +404,7 @@ export function AgentsStep({
               <Row
                 key={agent.id}
                 data-walkthrough-agent={agent.id}
-                icon={<TerminalIcon width={14} height={14} />}
+                icon={<BackendIcon backend={agent.id} />}
                 name={agent.name}
                 detail={agent.version}
                 end={agentChips(agent).map((chip) => (
@@ -722,7 +723,7 @@ export interface TourStepProps {
 const TOUR: readonly { key: string; icon: ReactNode; name: string; what: string; keys?: string }[] = [
   { key: 'sessions', icon: <TerminalIcon width={15} height={15} />, name: 'Sessions', what: 'Groups and running sessions' },
   { key: 'profiles', icon: <LayersIcon width={15} height={15} />, name: 'Profiles', what: 'Saved launches' },
-  { key: 'agents', icon: <AgentIcon width={15} height={15} />, name: 'Roles', what: 'Saved instructions for a session' },
+  { key: 'agents', icon: <AgentCardIcon width={15} height={15} />, name: 'Roles', what: 'Saved instructions for a session' },
   { key: 'artifacts', icon: <ArtifactIcon width={15} height={15} />, name: 'Artifacts', what: 'Pages your sessions make' },
   { key: 'new', icon: <PlusIcon width={15} height={15} />, name: 'New session', what: 'Projects, files and the browser', keys: 'Ctrl+N' },
   { key: 'plugins', icon: <PlugIcon width={15} height={15} />, name: 'Plugins', what: 'Panels and tools you add' },
