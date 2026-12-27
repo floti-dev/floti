@@ -10,11 +10,11 @@ import type { DrawnPicture } from './types'
 const BOX = 'grid shrink-0 place-items-center overflow-hidden rounded-field bg-fill-faint'
 const nameOf = (index: number, of: number): string => `Picture ${String(index + 1)} of ${String(of)}`
 
-/** The pictures of something in the chat, in a row under it. One that is pressed opens large. */
-export function Thumbs({ pictures, atEnd }: { pictures: readonly PictureOf[]; atEnd: boolean }): JSX.Element {
+/** The pictures of something in the chat, in a row. One that is pressed opens large. */
+export function Thumbs({ pictures }: { pictures: readonly PictureOf[] }): JSX.Element {
   const [open, setOpen] = useState<number | null>(null)
   return (
-    <div className={cn('flex gap-2 overflow-x-auto', atEnd && 'justify-end-safe')}>
+    <div className="flex gap-2 overflow-x-auto">
       {pictures.map((picture, index) => (
         <button
           key={`${picture.blockId} ${String(picture.index)}`}

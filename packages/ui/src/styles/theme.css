@@ -244,8 +244,7 @@
 
   /* `gap-gutter`, `px-gutter`, `w-gutter`: the canvas round the cards.
    * `py-row`: a list row's vertical padding. `h-line`: one line of the
-   * sidebar tree. `h-strip`: a pane's header, with its tabs
-   * in it. */
+   * sidebar tree. `h-strip`: a panel's head. */
   --spacing-gutter: var(--floti-gap);
   --spacing-row: var(--floti-row-y);
   --spacing-line: var(--floti-line);
@@ -507,8 +506,10 @@ select:focus-visible {
  * inside it is what turns Chromium's focus-visible on, and the ring round the
  * whole popup that followed marked nothing the row did not. Set here rather
  * than with the utility on the menu, because this sheet's `:focus-visible`
- * is unlayered and outranks every Tailwind utility. */
+ * is unlayered and outranks every Tailwind utility. A panel holds it only for
+ * the keyboard, and the mark in its header says which one is in focus. */
 [data-menu]:focus-visible,
+[data-panel]:focus-visible,
 [data-details-body]:focus-visible,
 [data-artifact-sharing]:focus-visible {
   outline: none;
@@ -541,7 +542,7 @@ select:focus-visible {
  * select already draws its own caret beside it, so the built-in one goes.
  *
  * The list is DOM in the top layer now, not a window of its own, so it no
- * longer paints over a browser tab's native view. Each select here opens
+ * longer paints over a web page's native view. Each select here opens
  * inside the pane it sits in, which is the only place the list then goes. */
 select,
 ::picker(select) {

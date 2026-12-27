@@ -44,7 +44,7 @@ export interface Tiled {
 export const NOTHING_TILED: Tiled = { root: null, places: [], focused: null, nextId: 1 }
 
 /** The place panel `id` stands in, by its `paneId`. */
-export const placeOf = ({ places }: Tiled, id: string): Place | undefined => places.find(({ ref }) => paneId(ref) === id)
+export const tiledPlace = ({ places }: Tiled, id: string): Place | undefined => places.find(({ ref }) => paneId(ref) === id)
 
 /** The one shape every rule returns: see `Tiled`. A panel that is in two places keeps the first. */
 export function whole({ root, places, focused, nextId }: Tiled): Tiled {

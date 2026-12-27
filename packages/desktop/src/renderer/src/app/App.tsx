@@ -23,10 +23,10 @@ import {
   paneId,
   sessionLabel,
   sessionRef,
+  showPluginPage,
   withProjectPinned,
   isPluginRailId,
   pluginRailId,
-  activatePluginPage,
   closePluginPage,
   frontPluginPage,
   isPluginPageId,
@@ -147,7 +147,6 @@ import {
   hasPrimaryModifier,
   hostOs,
   isMac,
-  overlayMounted,
   PlusIcon,
   ProfileEditor,
   ProfileList,
@@ -209,7 +208,7 @@ import {
 } from "@floti/ui";
 import type { SidebarView } from "./sidebarView";
 import { viewRailItems } from "./railViews";
-import { AgentTab } from "./agents/AgentTab";
+import { AgentPane } from "./agents/AgentPane";
 import { forgetAgentDraft } from "./agents/useAgentDraft";
 import { useAgentToast } from "./agents/useAgentToast";
 import { agentOutcomeIn, agentRefOn } from "./agents/agentOutcome";
@@ -244,7 +243,7 @@ import {
   eachHostBridge,
   desktop,
   desktopTools,
-  hostSessionTabs,
+  hostSessionPanels,
   hostState,
   seenHostVersion,
   localHostConnection,
@@ -269,9 +268,9 @@ import {
 import type { PlainTerminal } from "../../../shared/host/protocol";
 import {
   hasTerminal,
-  tabOfRow,
+  panelOfRow,
   terminalOfRow,
-  terminalOfTab,
+  terminalOfPanel,
   terminalRows,
   TERMINAL_MENU,
   terminalAsks,
@@ -286,7 +285,7 @@ import {
 import { disposeTerminal, estimateGrid } from "./terminals";
 import { readable } from "./errors";
 import type { HostLost } from "./TerminalPane";
-import { TerminalTabPane } from "./TerminalTabPane";
+import { PlainTerminalPane } from "./PlainTerminalPane";
 import {
   findInFocusedTerminal,
   repaintTerminals,
@@ -303,17 +302,17 @@ import {
   notifyChoice,
   serverChoice,
   SESSION_DETAILS,
-  sessionTabMenu,
-} from "./sessionTabMenu";
+  sessionMenu,
+} from "./sessionMenu";
 import {
-  DocumentTab,
+  DocumentPane,
   documentModes,
   documentKind,
   type DocumentMode,
-} from "./DocumentTab";
+} from "./DocumentPane";
 import { FilesPane } from "./files/FilesPane";
 import { openFolder } from "./files/openFolders";
-import { fileKey, joinRoot } from "./files/paths";
+import { fileKey, isWhole, joinRoot } from "./files/paths";
 import { useFiles, type FilesRoot } from "./files/useFiles";
 import { openForAgent, type DesktopOpenWindow } from "./desktopOpen";
 import {
@@ -357,7 +356,7 @@ import { useNewSession } from "./useNewSession";
 import {
   restoredPairs,
   restoredToShow,
-  restoreTabKept,
+  restoreKept,
   useOpenOnFailedRead,
   useRestore,
 } from "./useRestore";
@@ -463,13 +462,13 @@ import { NO_RESOURCES, useResourceWatch } from "./useResourceWatch";
 import { drivenPages, NO_PAGES, usePagePanels } from "./usePagePanels";
 import { useAgentViews } from "./useAgentViews";
 import {
-  keepRemoteTab,
+  keepRemotePanel,
   confirmChildren,
   confirmRows,
   hostQuestionMessage,
   useSessionConfirm,
   useCarriedSessions,
-} from "./hostTabs";
+} from "./hostPanels";
 import { useUpdate } from "./useUpdate";
 import { useOwnDataCopy } from "./useOwnDataCopy";
 import { useHostPlugins, usePlugins } from "./usePlugins";
@@ -661,7 +660,7 @@ function withoutPreview(
     : previews;
 }
 
-/** The session id inside a `session:12` tab id. */
+/** The session id inside a `session:12` panel id. */
 const sessionIdOf = (id: string): number => Number(id.slice("session:".length));
 
 /** Every host's bridge, for the question a host asks before a running session's panel closes. */
@@ -711,14 +710,13 @@ export function App(): JSX.Element {
 
   /** What the picker is open for, by its label, or null. */
   const [picking, setPicking] = useState<string | null>(null);
-  /** The session the launcher starts goes beside what is on show: it was asked for in the picker. */
   /** The session whose Details are open, by its row in the sidebar. */
   const [details, setDetails] = useState<{ host: string; id: string } | null>(
     null,
   );
   /**
-   * The page standing as the preview in each plugin's strip, by plugin
-   * (`placePluginPage`). A strip's preview is its own, apart from its
+   * The page standing as the preview in each plugin's panel, by plugin
+   * (`placePluginPage`). A panel's preview is its own, apart from its
    * session's reused spot. Not written down: a restart brings it back kept.
    */
   const [pagePreviews, setPagePreviews] = useState<ReadonlyMap<string, string>>(
@@ -738,7 +736,7 @@ export function App(): JSX.Element {
   /** Notes with a draft that is not on disk - its panel's dot. */
   const [docDirty, setDocDirty] = useState<ReadonlySet<string>>(new Set());
   /** Agent pages whose file the host cannot load (Not loaded): the page's warn glyph. */
-  const [badAgentTabs, setBadAgentTabs] = useState<ReadonlySet<string>>(
+  const [badAgentPages, setBadAgentPages] = useState<ReadonlySet<string>>(
     new Set(),
   );
   /** The one change to an agent made without asking, with its Undo, until it is closed or the next replaces it. */
@@ -772,7 +770,7 @@ export function App(): JSX.Element {
   const fileCarets = useRef(new Map<string, number>());
   const [sidebarView, setSidebarView] = useState<SidebarView>("sessions");
   const pluginState = usePlugins();
-  /** The plugins that are on, by id: only these have tabs, panels and rail icons. */
+  /** The plugins that are on, by id: only these have pages, panels and rail icons. */
   const plugins = pluginState.live;
   /** Plugins' secret requests, answered one dialog at a time, in order, each on the host whose plugin asked. */
   const [secretAsks, setSecretAsks] = useState<
@@ -933,8 +931,8 @@ export function App(): JSX.Element {
     restore: restoreLost,
     dismiss: dismissRestore,
   } = restoreState;
-  /** Whether the restore offer stays: it has something to show, or waits for the host (`restoreTabKept`). */
-  const restoreTabShown = restoreTabKept({
+  /** Whether the restore offer stays: it has something to show, or waits for the host (`restoreKept`). */
+  const restoreShown = restoreKept({
     offer: restoreOffer,
     unread: restoreUnread,
     answered: restoreAnswered,
@@ -1017,8 +1015,8 @@ export function App(): JSX.Element {
   const themes = useThemes();
   /*
    * Every live session on the machine, and what the desktop's own are holding. Held
-   * here rather than inside the sessions pane because the tree and the launch
-   * warning need it whether or not that panel has ever been opened.
+   * here because the tree, a session's Details and the launch warning all need
+   * it.
    */
   const machineSessions = useLiveSessions();
   /**
@@ -1259,8 +1257,8 @@ export function App(): JSX.Element {
   const exists = useCallback(
     (ref: PaneRef): boolean => {
       // Another host's folder, session or plugin panel: kept while that host is
-      // away, until its own word says its thing is gone (`hostTabs.ts`).
-      const remote = keepRemoteTab(ref, {
+      // away, until its own word says its thing is gone (`hostPanels.ts`).
+      const remote = keepRemotePanel(ref, {
         settingsLoaded,
         listed: listedHostIds,
         byHost: hostWork.byHost,
@@ -1302,7 +1300,7 @@ export function App(): JSX.Element {
         return !sessionsListed || sessionsById.has(ref.id);
       // Answered, it has nothing left to show; a read that failed says so,
       // and one that waits for the host says that.
-      if (ref.kind === "restore") return restoreTabShown;
+      if (ref.kind === "restore") return restoreShown;
       // Kept while the list is still being read, so a restored panel is not
       // dropped before its plugin has had a chance to load.
       if (ref.kind === "plugin") {
@@ -1330,7 +1328,7 @@ export function App(): JSX.Element {
       browserAvailable,
       sessionsById,
       sessionsListed,
-      restoreTabShown,
+      restoreShown,
       plugins,
       pluginState.list,
       settingsLoaded,
@@ -1460,7 +1458,7 @@ export function App(): JSX.Element {
       }),
     [held, sessions, hostWork.byHost],
   );
-  useCarriedSessions(live, heldEnded, connectedHostIds, hostSessionTabs.show);
+  useCarriedSessions(live, heldEnded, connectedHostIds, hostSessionPanels.show);
 
   /** One panel, or a page, has the room of them all. */
   const zoomed = page === null && onShow.zoomed !== null;
@@ -1558,8 +1556,8 @@ export function App(): JSX.Element {
   /**
    * What the window does with what a plugin page says to it: a key the page
    * did not take is pressed again here, on its frame, so the desktop's shortcuts work
-   * from inside a plugin as from anywhere else; a tab's title goes on its tab,
-   * or on its page in a plugin's strip. Set once - the relay outlives renders,
+   * from inside a plugin as from anywhere else; a page's title goes on
+   * its panel, or on its place among a plugin's pages. Set once - the relay outlives renders,
    * and `commitHeld` is stable.
    */
   useEffect(() => {
@@ -1595,7 +1593,7 @@ export function App(): JSX.Element {
    * plugin's own panel when it declares `pageStrip`, and as a panel of its own
    * when it does not. Either way, the title it was asked for this time is the
    * one it shows, and `asPreview` leaves it where the next one takes its
-   * place: in the strip, or in the session's reused spot.
+   * place: among its pages, or in the session's reused spot.
    */
   const openPluginTab = useCallback(
     (
@@ -2444,7 +2442,7 @@ export function App(): JSX.Element {
 
   /** A child's conversation, from its parent's, as a page of its own on the parent's host. */
   const readChild = useCallback(
-    (tab: ConversationRef, child: HistorySession) => {
+    (page: ConversationRef, child: HistorySession) => {
       openPane({
         kind: "conversation",
         sessionId: child.sessionId,
@@ -2452,16 +2450,16 @@ export function App(): JSX.Element {
         project: child.project,
         ...(child.agent === undefined ? {} : { agent: child.agent }),
         ...(child.backend === undefined ? {} : { backend: child.backend }),
-        ...(tab.host === undefined ? {} : { host: tab.host }),
+        ...(page.host === undefined ? {} : { host: page.host }),
       });
     },
     [openPane],
   );
 
-  /** The session running a conversation now on the host of `tab`, by its sessions' records, or undefined. */
+  /** The session running a conversation now on the host of `page`, by its sessions' records, or undefined. */
   const conversationRecord = useCallback(
-    (tab: ConversationRef, conversationId: string) => {
-      const host = hostOf(tab);
+    (page: ConversationRef, conversationId: string) => {
+      const host = hostOf(page);
       const work = host === LOCAL_HOST_KEY ? undefined : hostWork.byHost.get(host);
       const records =
         host === LOCAL_HOST_KEY ? sessionState.sessions : (work?.sessions ?? []);
@@ -2478,31 +2476,31 @@ export function App(): JSX.Element {
     [hostWork.byHost, sessionState.sessions, sessionState.activity],
   );
   const conversationRuns = useCallback(
-    (tab: ConversationRef, conversationId: string) =>
-      conversationRecord(tab, conversationId) !== undefined,
+    (page: ConversationRef, conversationId: string) =>
+      conversationRecord(page, conversationId) !== undefined,
     [conversationRecord],
   );
   /** A conversation page's Show: the session running its conversation, where it is, or in its own arrangement. */
   const showConversation = useCallback(
-    (tab: ConversationRef) => {
-      const id = conversationRecord(tab, tab.sessionId);
+    (page: ConversationRef) => {
+      const id = conversationRecord(page, page.sessionId);
       if (id === undefined) return;
-      openSessionOn(hostOf(tab), id);
+      openSessionOn(hostOf(page), id);
     },
     [conversationRecord, openSessionOn],
   );
 
   /** A conversation page's Rename: named on its host, and the page takes the name. Resolves to the sentence a refusal gave, or null. */
   const renameConversation = useCallback(
-    (tab: ConversationRef, name: string | null): Promise<string | null> =>
-      bridgeFor(hostOf(tab))
-        .invoke("history:rename", { sessionId: tab.sessionId, name })
+    (page: ConversationRef, name: string | null): Promise<string | null> =>
+      bridgeFor(hostOf(page))
+        .invoke("history:rename", { sessionId: page.sessionId, name })
         .then(
           (updated) => {
             if (updated !== null) {
               change((current) =>
                 current.page?.kind === "conversation" &&
-                paneId(current.page) === paneId(tab)
+                paneId(current.page) === paneId(page)
                   ? openPage(current, {
                       ...current.page,
                       title: historyTitle(updated),
@@ -2695,11 +2693,11 @@ export function App(): JSX.Element {
    * offer nobody could read. Once per failure: a Try again that fails again
    * leaves the page where it is, or closed if it was set aside.
    */
-  const openRestoreTab = useCallback(
+  const openRestore = useCallback(
     () => openPane({ kind: "restore" }),
     [openPane],
   );
-  useOpenOnFailedRead(restoreUnread, settingsLoaded, openRestoreTab);
+  useOpenOnFailedRead(restoreUnread, settingsLoaded, openRestore);
 
   const blankProfile = useCallback(
     (root: string, name: string): ProfileDraft => ({
@@ -2844,11 +2842,11 @@ export function App(): JSX.Element {
     ReadonlyMap<string, number>
   >(new Map());
   const pickVersion = useCallback(
-    (tab: string, version: number | null) =>
+    (panel: string, version: number | null) =>
       setPickedVersions((current) => {
         const next = new Map(current);
-        if (version === null) next.delete(tab);
-        else next.set(tab, version);
+        if (version === null) next.delete(panel);
+        else next.set(panel, version);
         return next;
       }),
     [],
@@ -2884,15 +2882,15 @@ export function App(): JSX.Element {
    */
   const resumeEnded = useCallback(
     (host: string, ended: SessionRecord, conversation: EndedConversation) => {
-      const tab = paneId(sessionRef(ended.id, host));
-      return resumeOnce(tab, () =>
+      const panel = paneId(sessionRef(ended.id, host));
+      return resumeOnce(panel, () =>
         resumeConversation(host, conversation.id, conversation.agent, {
           ended: ended.id,
           warn: (warnings) => setResumeWarning(warnings.join(" ")),
           grid: () =>
             estimateGrid(
-              panelBodies.current.get(tab) ??
-                windowsOpen.get(tab)?.slot ??
+              panelBodies.current.get(panel) ??
+                windowsOpen.get(panel)?.slot ??
                 launchBox.current,
             ),
           adopt: (_, record) => {
@@ -2902,7 +2900,7 @@ export function App(): JSX.Element {
                 local
                   ? sessionState.adopt(resumed)
                   : adoptThere(host, resumed),
-              isHeld: isHeld(held, tab),
+              isHeld: isHeld(held, panel),
               replace: (pairs, on) => {
                 wentOn(pairs, on);
                 arrangements.replace(pairs, on);
@@ -3000,7 +2998,7 @@ export function App(): JSX.Element {
     };
   }, [commit]);
   const markAgentBad = useCallback((key: string, bad: boolean) => {
-    setBadAgentTabs((current) => {
+    setBadAgentPages((current) => {
       if (current.has(key) === bad) return current;
       const next = new Set(current);
       if (bad) next.add(key);
@@ -3019,10 +3017,10 @@ export function App(): JSX.Element {
   }, []);
 
   const forgetAgentPage = useCallback(
-    (tab: string) => {
-      forgetAgentDraft(tab);
-      markAgentBad(tab, false);
-      markDocDirty(tab, false);
+    (page: string) => {
+      forgetAgentDraft(page);
+      markAgentBad(page, false);
+      markDocDirty(page, false);
     },
     [markAgentBad, markDocDirty],
   );
@@ -3155,7 +3153,7 @@ export function App(): JSX.Element {
   // A native view paints over where it would land and over what follows the
   // pointer, so it stands down for the length of the gesture.
   const onPanelDragging = useCallback(
-    (dragging: boolean) => suppressBrowsers("tab-drag", dragging),
+    (dragging: boolean) => suppressBrowsers("panel-drag", dragging),
     [suppressBrowsers],
   );
 
@@ -3321,7 +3319,7 @@ export function App(): JSX.Element {
     if (event.repeat) return;
     const close = (current: Arrangement): Arrangement =>
       changePages(current, frontPagesPlugin, (strip) =>
-        closePluginPage(strip, frontPagesPlugin, frontStripPageId),
+        closePluginPage(strip, frontStripPageId),
       );
     if (apart === undefined) commit(close);
     else commitAt(apart.key, close);
@@ -4076,14 +4074,14 @@ export function App(): JSX.Element {
   })();
 
   // Each host asks on its own bridge, and is answered on it: one on another
-  // computer names itself in what it asks (`hostTabs.ts`).
+  // computer names itself in what it asks (`hostPanels.ts`).
   const { ask: confirmAsk, answer: answerConfirm } =
     useSessionConfirm(HOST_BRIDGES);
 
   /**
    * The needs-you toasts and While you were away, in one stack at the window's
    * left edge over the rail and the sidebar, where no browser view reaches. With
-   * the sidebar hidden the stack is over the panels, so it stands the page down.
+   * the sidebar hidden the stack is over the panels, so the pages under it stand down.
    * It is not drawn while a question is up: that is what the person is looking
    * at, and a notice about another child waits behind it.
    */
@@ -4112,9 +4110,11 @@ export function App(): JSX.Element {
       agentToast !== null ||
       historyOffer !== null) &&
     confirmAsk === null;
+  // With the sidebar hidden the stack is over the panes, where a page would paint over it.
+  const noticeOverPanes = attentionShowing && !sidebarShown;
   useEffect(
-    () => (attentionShowing && !sidebarShown ? overlayMounted() : undefined),
-    [attentionShowing, sidebarShown],
+    () => suppressBrowsers("notice", noticeOverPanes),
+    [suppressBrowsers, noticeOverPanes],
   );
   const stackMaxWidth = useStackWidth(sidebarShown, attentionShowing);
   const attentionStack = attentionShowing ? (
@@ -4171,7 +4171,7 @@ export function App(): JSX.Element {
   /** A plain terminal's row, pressed: its panel comes forward, or one opens for it. False for any other row. */
   const openTreeTerminal = useCallback(
     (host: string, id: string): boolean => {
-      if (tabOfRow(id, terminalPanels(held)) !== undefined) {
+      if (panelOfRow(id, terminalPanels(held)) !== undefined) {
         reveal(id);
         return true;
       }
@@ -4443,7 +4443,7 @@ export function App(): JSX.Element {
     const on = hostOf(ref);
     const id = paneId(ref);
     return (
-      <AgentTab
+      <AgentPane
         key={id}
         host={on}
         hostName={hostName(on)}
@@ -4528,7 +4528,7 @@ export function App(): JSX.Element {
       host === LOCAL_HOST_KEY
         ? projectsByPath.get(path)
         : remoteProjectOf(host, path),
-    terminalOf: (ref) => terminalOfTab(ref, plainTerminals),
+    terminalOf: (ref) => terminalOfPanel(ref, plainTerminals),
     artifactOf,
     isPublic: (ref) => isPublic(shares.get(hostOf(ref)), ref.artifact),
     pluginOf: (host, id) => pluginsOn(host).get(id),
@@ -4537,8 +4537,12 @@ export function App(): JSX.Element {
       return view && { ...view, icon: browsers.icons.get(page) ?? null };
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
+    loosePathOf: (ref) => {
+      const shown = files.open.get(fileKey(ref.path, hostOf(ref)))?.view?.relPath;
+      return shown !== undefined && isWhole(shown) ? shown : null;
+    },
     changesOf: (ref) => {
-      const changes = files.tabs.get(fileKey(ref.path, hostOf(ref)))?.view?.changes;
+      const changes = files.open.get(fileKey(ref.path, hostOf(ref)))?.view?.changes;
       if (changes === undefined) return null;
       const said = describeFileChanges(changes);
       return said.marked || changes.kind === "unknown" ? said.short : null;
@@ -4609,7 +4613,7 @@ export function App(): JSX.Element {
     host: string,
     id: string,
   ): PanelRef | { undrawn: PlainTerminal } | undefined => {
-    const open = tabOfRow(id, terminalPanelsOn(host)) ?? looseOfRow(host, id);
+    const open = panelOfRow(id, terminalPanelsOn(host)) ?? looseOfRow(host, id);
     if (open !== undefined) return open;
     const pterm = terminalOfRow(id);
     if (pterm === null)
@@ -4858,7 +4862,7 @@ export function App(): JSX.Element {
       : documentModes({
           kind,
           mode: docModes.get(key) ?? "preview",
-          readOnly: files.tabs.get(key)?.view?.readOnly,
+          readOnly: files.open.get(key)?.view?.readOnly,
           onChange: (mode) => setDocMode(ref, mode),
         });
   };
@@ -5466,7 +5470,10 @@ export function App(): JSX.Element {
         panelKey={{
           value: settings?.panelKey ?? null,
           onChange: (next) => writeSettings({ panelKey: next }),
-          record: () => desktop.invoke("panelKeys:record"),
+          record: (onHeard) => {
+            const off = desktop.on("panelKeys:heard", onHeard);
+            return desktop.invoke("panelKeys:record").finally(off);
+          },
           onGiveUp: () => desktop.send("panelKeys:leave"),
         }}
         onTranscriptArchiveMaxBytesChange={(transcriptArchiveMaxBytes) =>
@@ -5555,10 +5562,10 @@ export function App(): JSX.Element {
         return (
           <ConversationPane
             key={paneId(ref)}
-            tab={ref}
-            onResume={(tab, agent) =>
-              resumeOnce(tab.sessionId, () =>
-                resumeConversation(hostOf(tab), tab.sessionId, agent),
+            panel={ref}
+            onResume={(page, agent) =>
+              resumeOnce(page.sessionId, () =>
+                resumeConversation(hostOf(page), page.sessionId, agent),
               )
             }
             onShow={showConversation}
@@ -5736,7 +5743,7 @@ change(closePage)
   const renderFile = (ref: FileRef): JSX.Element => {
     const on = hostOf(ref);
     const key = fileKey(ref.path, on);
-    const state = files.tabs.get(key);
+    const state = files.open.get(key);
     const reveal = fileReveals.get(key) ?? null;
     const code = (
       <FileView
@@ -5760,7 +5767,7 @@ change(closePage)
     const kind = documentKind(ref.path);
     if (kind === null) return code;
     return (
-      <DocumentTab
+      <DocumentPane
         key={paneId(ref)}
         host={on}
         scopePath={scopeOf(ref)}
@@ -6035,7 +6042,7 @@ change(closePage)
               ]
             : [],
           menu: {
-            entries: sessionTabMenu(
+            entries: sessionMenu(
               sessionOfRef(of),
               serversUnder(host, ref.id),
             ),
@@ -6048,7 +6055,7 @@ change(closePage)
         return {
           subject,
           body: (
-            <TerminalTabPane
+            <PlainTerminalPane
               key={paneId(ref)}
               id={ref.id}
               path={ref.path}
@@ -6168,13 +6175,13 @@ change(closePage)
             pluginPagesMenu(ref, plugin, {
               preview: pagePreviews.get(ref.plugin) ?? null,
               onShow: (id) =>
-                onPages((strip) => activatePluginPage(strip, ref.plugin, id)),
+                onPages((strip) => showPluginPage(strip, id)),
               onKeep: (id) =>
                 setPagePreviews((current) =>
                   withoutPreview(current, ref.plugin, id),
                 ),
               onClose: (id) =>
-                onPages((strip) => closePluginPage(strip, ref.plugin, id)),
+                onPages((strip) => closePluginPage(strip, id)),
             }),
         };
       }
@@ -6428,7 +6435,7 @@ change(closePage)
       : pageHead(page, {
           hostName,
           projectOf: panelFacts.projectAt,
-          isBad: (id) => badAgentTabs.has(id),
+          isBad: (id) => badAgentPages.has(id),
           isUnsaved: (id) => docDirty.has(id),
         });
   /** The panels on show, where each of them is in a window of its own. */

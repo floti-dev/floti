@@ -29,6 +29,8 @@ export interface PanelFacts {
   pageOf: (page: number) => { title: string; url: string; icon: string | null; sharedWith: { name: string } | null } | undefined
   /** Whether a file has changes that are not saved. */
   isUnsaved: (ref: Extract<PanelRef, { kind: 'file' }>) => boolean
+  /** The whole path of a file in no folder its host knows, or null for any other. */
+  loosePathOf: (ref: Extract<PanelRef, { kind: 'file' }>) => string | null
   /** How a file stands against the last commit, in a few words, or null where there is nothing to say. */
   changesOf: (ref: Extract<PanelRef, { kind: 'file' }>) => string | null
 }
@@ -66,14 +68,14 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
     case 'file': {
       const folder = folderIn(ref.root, ref.path)
       const changes = facts.changesOf(ref)
+      const loose = facts.loosePathOf(ref)
       return {
         name: nameOf(ref.path),
         icon: { kind: 'file' },
         owner,
         facts: [
           ...(facts.isUnsaved(ref) ? ['Not saved'] : []),
-          facts.projectOf(host, ref.root),
-          ...(folder === '' ? [] : [folder]),
+          ...(loose === null ? [facts.projectOf(host, ref.root), ...(folder === '' ? [] : [folder])] : [loose]),
           ...there,
           ...(changes === null ? [] : [changes])
         ]

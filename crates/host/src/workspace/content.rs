@@ -1,5 +1,4 @@
-//! Notes and documents in a known scope, and the note write: what
-//! `content:*` serves.
+//! Notes and documents, and the note write: what `content:*` serves.
 //!
 //! - [`kinds`]: how a file opens, decided by its name.
 //! - [`tree`]: the readable files of a scope, which wikilinks resolve against
@@ -9,12 +8,14 @@
 //! - [`artifact`]: the addresses a sandboxed frame loads an HTML artifact
 //!   from.
 //!
-//! Every request names a scope, and a scope is a folder the host knows
-//! ([`KnownRoots`]): a workspace, a project, a profile's root or overlay, or a
-//! hosted session's working directory. Anything else is refused with the
-//! sentence the Files view uses, and every path a request names must lie
-//! inside its scope. The scopes offered are the same folders but the
-//! sessions': a session's folder is reachable, not advertised.
+//! Every request names a scope, a folder the host knows ([`KnownRoots`]): a
+//! workspace, a project, a profile's root or overlay, or a hosted session's
+//! working directory. What is searched, saved or put back must lie inside
+//! one, and any other is refused with the sentence the Files view uses. One
+//! file is read wherever it is ([`Readable`]): in no known folder it has no
+//! notes to link to and no versions, and nothing round it is walked. The
+//! scopes offered are the same folders but the sessions': a session's folder
+//! is reachable, not advertised.
 
 pub mod artifact;
 pub mod guard;
@@ -32,8 +33,8 @@ use std::time::{Duration, Instant};
 
 use floti_protocol::channels::workspace::{
     ARTIFACT_PIECE_LEN, ArtifactLink, ConfigScopeKind, ConfigSnapshotMeta, ContentDocument,
-    ContentFileKind, ContentScope, ContentSearchResult, RenderedMarkdown, WriteConfigRequest,
-    WriteConfigResult,
+    ContentFile, ContentFileKind, ContentScope, ContentSearchResult, RenderedMarkdown,
+    WriteConfigRequest, WriteConfigResult,
 };
 
 use self::artifact::{ArtifactPiece, ArtifactResponse, Artifacts, artifact_wikilinks};
@@ -41,9 +42,11 @@ use self::guard::{ContentGuard, rebuilt_below};
 use self::search::{ContentCorpus, MAX_HITS, build_corpus, corpus_is_current, search_corpus};
 use self::tree::{ContentTree, content_scope, describe_unlisted, read_content_tree};
 use crate::agent_config::{
-    AgentConfigFolders, SnapshotWriter, normalize, read_file, snapshot_key, snapshots,
+    AgentConfigFolders, SnapshotWriter, normalize, read_opened, snapshot_key, snapshots,
 };
 use crate::store::Store;
+use crate::workspace::files::view::FILE_VIEW_MAX_BYTES;
+use crate::workspace::reading::Readable;
 use crate::workspace::render::render_markdown;
 use crate::workspace::render::wikilinks::{IndexedFile, WikiIndex, parse_wikilink};
 use crate::workspace::roots::{self, KnownRoot, KnownRoots, RootKind};
@@ -60,9 +63,18 @@ struct ScopeCache {
     built_at: Instant,
 }
 
-/// The content of every known scope.
+/// A file to read, and what is round it.
+struct Placed {
+    /// The known scope it is in, or `None` for a file in none.
+    scope: Option<ContentScope>,
+    path: PathBuf,
+    entry: Arc<ScopeCache>,
+}
+
+/// The content of every known scope, and of one file anywhere.
 pub struct ContentService {
     store: Arc<Mutex<Store>>,
+    reading: Arc<Readable>,
     roots: Arc<KnownRoots>,
     guard: ContentGuard,
     cache: Mutex<HashMap<String, Arc<ScopeCache>>>,
@@ -77,38 +89,21 @@ fn scope_of(root: &KnownRoot) -> ContentScope {
     content_scope(&root.path, kind, root.name.as_deref())
 }
 
-/// `path` inside `scope`, spelled from the scope's own spelling, or the
-/// sentence refusing it.
-fn inside(scope: &ContentScope, path: &str) -> Result<PathBuf, String> {
-    let given = Path::new(path);
-    if !given.is_absolute() {
-        return Err(format!(
-            "{path} is not an absolute path, so Floti will not read it."
-        ));
-    }
-    rebuilt_below(Path::new(&scope.path), given).ok_or_else(|| {
-        format!(
-            "{} is not inside {}, so Floti will not read it.",
-            normalize(given).display(),
-            scope.path
-        )
-    })
-}
-
 impl ContentService {
-    /// The content of `roots`, its versions in `store`. Nothing at or under
+    /// The content `reading` lets be opened, its versions in `store`. Nothing at or under
     /// `agent_config` is written.
     pub fn new(
         store: Arc<Mutex<Store>>,
-        roots: Arc<KnownRoots>,
+        reading: Arc<Readable>,
         agent_config: Arc<AgentConfigFolders>,
     ) -> Self {
         Self {
             store,
-            roots,
+            roots: Arc::clone(reading.roots()),
             guard: ContentGuard::new(agent_config),
             cache: Mutex::new(HashMap::new()),
-            artifacts: Artifacts::default(),
+            artifacts: Artifacts::new(Arc::clone(&reading)),
+            reading,
         }
     }
 
@@ -127,6 +122,50 @@ impl ContentService {
     /// The known scope `scope_path` names, or the refusal.
     fn scope(&self, scope_path: &str) -> Result<ContentScope, String> {
         self.roots.known(scope_path).map(|root| scope_of(&root))
+    }
+
+    /// `path` as part of `scope_path` where that is a known scope with it
+    /// inside, or else of the deepest known folder it is spelled under, or of
+    /// none.
+    fn placed(&self, scope_path: &str, path: &str) -> Result<Placed, String> {
+        let path = self.reading.allowed(Path::new(path))?;
+        let asked = self
+            .roots
+            .known(scope_path)
+            .ok()
+            .filter(|root| rebuilt_below(&root.path, &path).is_some());
+        let known = match asked {
+            Some(root) => Some(root),
+            None => self.roots.spelled(&path)?,
+        };
+        let Some(root) = known else {
+            let own = content_scope(
+                path.parent().unwrap_or(&path),
+                ConfigScopeKind::Project,
+                None,
+            );
+            return Ok(Placed {
+                scope: None,
+                path,
+                entry: Arc::new(ScopeCache {
+                    tree: ContentTree {
+                        scope: own,
+                        roots: Vec::new(),
+                        files: Vec::new(),
+                        errors: Vec::new(),
+                    },
+                    index: WikiIndex::default(),
+                    corpus: Mutex::new(None),
+                    built_at: Instant::now(),
+                }),
+            });
+        };
+        let scope = scope_of(&root);
+        Ok(Placed {
+            path: rebuilt_below(Path::new(&scope.path), &path).unwrap_or(path),
+            entry: self.cached(&scope),
+            scope: Some(scope),
+        })
     }
 
     fn cached(&self, scope: &ContentScope) -> Arc<ScopeCache> {
@@ -180,10 +219,21 @@ impl ContentService {
 
     /// A file, its bytes, and for markdown what it renders to.
     pub fn document(&self, scope_path: &str, path: &str) -> Result<ContentDocument, String> {
-        let scope = self.scope(scope_path)?;
-        let absolute = inside(&scope, path)?;
-        let entry = self.cached(&scope);
-        let content = read_file(&absolute);
+        let Placed {
+            scope,
+            path: absolute,
+            entry,
+        } = self.placed(scope_path, path)?;
+        if let Ok(meta) = std::fs::metadata(&absolute) {
+            // Opening a pipe can wait for ever.
+            if !meta.is_file() {
+                return Err(format!("{} is not a file.", absolute.display()));
+            }
+            if meta.len() > FILE_VIEW_MAX_BYTES {
+                return Err(format!("{} is over 5 MB.", absolute.display()));
+            }
+        }
+        let content = read_opened(&absolute, self.reading.open(&absolute)?);
         let wanted = absolute.display().to_string().to_lowercase();
         // Looked up once, and not walked again on a miss: a file the Files
         // view opens is usually one the walk never listed.
@@ -194,12 +244,19 @@ impl ContentService {
             .find(|candidate| candidate.path.to_lowercase() == wanted)
             .cloned()
             .unwrap_or_else(|| {
-                describe_unlisted(
-                    Path::new(&scope.path),
+                let file = describe_unlisted(
+                    Path::new(&entry.tree.scope.path),
                     &absolute,
                     content.size,
                     content.mtime_ms,
-                )
+                );
+                match scope {
+                    Some(_) => file,
+                    None => ContentFile {
+                        rel_path: absolute.display().to_string(),
+                        ..file
+                    },
+                }
             });
         let missing = (!content.exists).then(|| "That file is not there any more.".to_owned());
         if file.kind != ContentFileKind::Markdown || content.binary || !content.exists {
@@ -226,11 +283,13 @@ impl ContentService {
         path: &str,
         source: &str,
     ) -> Result<RenderedMarkdown, String> {
-        let scope = self.scope(scope_path)?;
-        let absolute = inside(&scope, path)?;
-        let entry = self.cached(&scope);
-        let shown = absolute.display().to_string();
-        Ok(render_markdown(source, Some(&entry.index), Some(&shown)))
+        let placed = self.placed(scope_path, path)?;
+        let shown = placed.path.display().to_string();
+        Ok(render_markdown(
+            source,
+            Some(&placed.entry.index),
+            Some(&shown),
+        ))
     }
 
     pub fn search(&self, scope_path: &str, query: &str) -> Result<ContentSearchResult, String> {
@@ -280,8 +339,14 @@ impl ContentService {
         scope_path: &str,
         path: &str,
     ) -> Result<Vec<ConfigSnapshotMeta>, String> {
-        let scope = self.scope(scope_path)?;
-        let absolute = inside(&scope, path)?;
+        let Placed {
+            scope: Some(scope),
+            path: absolute,
+            ..
+        } = self.placed(scope_path, path)?
+        else {
+            return Ok(Vec::new());
+        };
         let base = Path::new(&scope.path);
         let store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         snapshots::list(
@@ -324,16 +389,21 @@ impl ContentService {
     /// Mints the address a sandboxed frame loads `path` from, pinned to its
     /// folder, with the wikilinks it carries resolved against the scope.
     pub fn artifact(&self, scope_path: &str, path: &str) -> Result<ArtifactLink, String> {
-        let scope = self.scope(scope_path)?;
-        let absolute = inside(&scope, path)?;
+        let Placed {
+            path: absolute,
+            entry,
+            ..
+        } = self.placed(scope_path, path)?;
         if !absolute.is_file() {
             return Err(format!(
                 "{} is not a file Floti can open.",
                 absolute.display()
             ));
         }
-        let entry = self.cached(&scope);
-        let links = artifact_wikilinks(&entry.index, &absolute);
+        let links = match self.reading.open(&absolute)? {
+            Ok(file) => artifact_wikilinks(&entry.index, &absolute, file),
+            Err(_) => Vec::new(),
+        };
         Ok(self.artifacts.mint(&absolute, links))
     }
 
@@ -360,11 +430,10 @@ impl ContentService {
         target: &str,
         from: &str,
     ) -> Result<Option<String>, String> {
-        let scope = self.scope(scope_path)?;
-        let from = inside(&scope, from)?;
-        let entry = self.cached(&scope);
-        let from = from.display().to_string();
-        Ok(entry
+        let placed = self.placed(scope_path, from)?;
+        let from = placed.path.display().to_string();
+        Ok(placed
+            .entry
             .index
             .resolve(&parse_wikilink(target, false), Some(&from)))
     }

@@ -4229,7 +4229,7 @@
       "description": "What `desktop_open` asks the window to show, with every path already\nresolved, made absolute and checked by the host.",
       "oneOf": [
         {
-          "description": "A file beside the caller, scrolled to `line` when one is\ngiven. `root` is the known folder holding it.",
+          "description": "A file beside the caller, scrolled to `line` when one is\ngiven. `root` is the known folder holding it,\nor else its own.",
           "properties": {
             "line": {
               "format": "uint32",
@@ -5366,17 +5366,18 @@
           "type": "string"
         },
         "readOnly": {
-          "description": "Set, saying why, when the file is not Floti's to write: it is in an\nagent's own config, which the agent's own commands edit. Absent for\nevery other file.",
+          "description": "Set, saying why, when a save of the file would be refused, as in an\nagent's own config, which the agent's own commands edit.",
           "type": [
             "string",
             "null"
           ]
         },
         "relPath": {
-          "description": "Relative to `root`, forward-slashed.",
+          "description": "Relative to `root`, forward-slashed, or the full path of a file in no\nknown folder.",
           "type": "string"
         },
         "root": {
+          "description": "The folder it was read as part of, which may not be the one asked for:\nthe known folder it is in, or else the folder it stands in.",
           "type": "string"
         },
         "size": {

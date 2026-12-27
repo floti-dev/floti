@@ -15,7 +15,8 @@
 //! (`user_path`), putting an update in place (`installs`), floti
 //! installed on its own (`standalone`), a file something holds for a
 //! moment (`held_files`), how paths are spelled (`path_style`), which
-//! processes hold a file (`file_holders`), the login shell's environment
+//! processes hold a file (`file_holders`), which file is which
+//! (`file_identity`), the login shell's environment
 //! (`login_env`) and the computer's name (`computer_name`). A
 //! compile-time OS conditional (`cfg`, `cfg!` or `cfg_attr` naming `windows`, `unix`, `target_os`,
 //! `target_family`, `target_vendor` or `target_env`) may appear only in
@@ -49,6 +50,7 @@ const CONCERNS: &[&str] = &[
     "held_files",
     "path_style",
     "file_holders",
+    "file_identity",
     "login_env",
     "computer_name",
 ];

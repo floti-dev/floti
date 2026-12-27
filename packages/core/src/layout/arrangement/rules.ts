@@ -23,7 +23,7 @@ import {
   type PanelMarks,
   type PanelRef
 } from './model'
-import { changePlaces, placeOf, resizeTiled, tileAt, whole, withoutPlace, type Tiled } from './tiles'
+import { changePlaces, tiledPlace, resizeTiled, tileAt, whole, withoutPlace, type Tiled } from './tiles'
 
 // ---------------------------------------------------------------------------
 // Opening
@@ -118,7 +118,7 @@ function replacePanel(arrangement: Arrangement, id: string, ref: PanelRef, marks
 /** The tiled panels with `ref` among them, next to its maker, the focus where it was. */
 function tileNextTo(arrangement: Arrangement, ref: PanelRef, maker: SessionRef | null): Tiled {
   const { tiled } = arrangement
-  const home = (maker === null ? undefined : placeOf(tiled, paneId(maker))?.id) ?? tiled.focused
+  const home = (maker === null ? undefined : tiledPlace(tiled, paneId(maker))?.id) ?? tiled.focused
   if (home === null) return tileAt(tiled, ref, null, 'right')
   const stack = stackOf(arrangement, maker, home)
   const last = [...stack].at(-1)
@@ -175,11 +175,11 @@ function shareStack(tiled: Tiled, stack: ReadonlySet<number>): Tiled {
  */
 function untile(arrangement: Arrangement, id: string): Tiled {
   const { tiled } = arrangement
-  const place = placeOf(tiled, id)?.id
+  const place = tiledPlace(tiled, id)?.id
   if (place === undefined) return tiled
   const without = withoutPlace(tiled, place)
   const { maker } = marksOf(arrangement, id)
-  const stack = stackOf(arrangement, maker, maker === null ? undefined : placeOf(tiled, paneId(maker))?.id)
+  const stack = stackOf(arrangement, maker, maker === null ? undefined : tiledPlace(tiled, paneId(maker))?.id)
   const parent = stack.has(place) ? parentOf(tiled.root, place) : null
   // Of two panels, the one left takes it all.
   if (parent === null || parent.split.children.length < 3) return without
@@ -283,7 +283,7 @@ export function placePanel(
   const id = paneId(panel)
   // Out of its old place first, so what it lands beside shares the room that frees.
   const rest = untile(arrangement, id)
-  const tiled = tileAt(rest, panel, target === null ? null : placeOf(rest, target)!.id, edge)
+  const tiled = tileAt(rest, panel, target === null ? null : tiledPlace(rest, target)!.id, edge)
   const marks = there === null ? { ...PLAIN_MARKS, maker } : marksOf(arrangement, id)
   const placed = withMarks(
     { ...arrangement, tiled, floating: arrangement.floating.filter((each) => paneId(each.ref) !== id), zoomed: null },
@@ -315,7 +315,7 @@ function withFocus(arrangement: Arrangement, id: string): Arrangement {
   }
   if (!isTiled(arrangement, id)) return arrangement
   const zoomed = arrangement.zoomed === id ? id : null
-  const focused = placeOf(arrangement.tiled, id)!.id
+  const focused = tiledPlace(arrangement.tiled, id)!.id
   return focused === arrangement.tiled.focused && zoomed === arrangement.zoomed
     ? arrangement
     : { ...arrangement, tiled: { ...arrangement.tiled, focused }, zoomed }
@@ -323,7 +323,7 @@ function withFocus(arrangement: Arrangement, id: string): Arrangement {
 
 /** The panel an arrow goes to from panel `id`: the tiled one beside it on that side, or null for nowhere. */
 export function panelToward({ tiled }: Arrangement, id: string, edge: PaneEdge): string | null {
-  const place = placeOf(tiled, id)?.id
+  const place = tiledPlace(tiled, id)?.id
   const beside = place === undefined ? null : neighbourAt(tiled.root, place, edge)
   const there = tiled.places.find((each) => each.id === beside)
   return there === undefined ? null : paneId(there.ref)
@@ -359,7 +359,7 @@ export function floatPanel(arrangement: Arrangement, id: string, window: Floatin
     const floating = arrangement.floating.map((panel) => (paneId(panel.ref) === id ? { ...panel, window } : panel))
     return { ...arrangement, floating }
   }
-  const ref = placeOf(arrangement.tiled, id)?.ref
+  const ref = tiledPlace(arrangement.tiled, id)?.ref
   if (ref === undefined) return arrangement
 
   let home: FloatingPanel['home'] = null
@@ -388,7 +388,7 @@ export function dockPanel(arrangement: Arrangement, id: string): Arrangement {
   const panel = arrangement.floating.find((each) => paneId(each.ref) === id)
   if (panel === undefined) return arrangement
   const { home, ref } = panel
-  const beside = home === null ? undefined : placeOf(arrangement.tiled, home.beside)
+  const beside = home === null ? undefined : tiledPlace(arrangement.tiled, home.beside)
   const tiled =
     home !== null && beside !== undefined
       ? tileAt(arrangement.tiled, ref, beside.id, home.edge)

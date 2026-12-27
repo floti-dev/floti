@@ -4,7 +4,7 @@ import {
   marksOf,
   paneId,
   panelsOf,
-  placeOf,
+  tiledPlace,
   placePanel,
   tiledPanels,
   type Arrangement,
@@ -153,7 +153,7 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     )
   }
 
-  const filling = zoomed === null ? undefined : placeOf(tiled, zoomed)
+  const filling = zoomed === null ? undefined : tiledPlace(tiled, zoomed)
   const drawn = (filling === undefined ? tiled.places : [filling]).map(({ id, ref }) => ({ id, ref, view: views.get(paneId(ref)) }))
 
   return (

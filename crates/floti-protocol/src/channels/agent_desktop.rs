@@ -110,7 +110,8 @@ impl AgentDesktopOutcome {
 #[serde(tag = "view", rename_all = "camelCase")]
 pub enum DesktopOpen {
     /// A file beside the caller, scrolled to `line` when one is
-    /// given. `root` is the known folder holding it.
+    /// given. `root` is the known folder holding it,
+    /// or else its own.
     #[serde(rename_all = "camelCase")]
     File {
         root: String,

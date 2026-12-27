@@ -1,6 +1,6 @@
 import { paneId, type PaneRef, type SessionRef } from '../panes'
 import { isSplit, type PaneEdge, type PaneNode } from '../tree'
-import { NOTHING_TILED, placeOf, tileAt, type Tiled } from './tiles'
+import { NOTHING_TILED, tiledPlace, tileAt, type Tiled } from './tiles'
 
 /**
  * An arrangement: the panels of one session or group, and where each stands.
@@ -160,7 +160,7 @@ export const isAside = (arrangement: Arrangement, id: string): boolean => arrang
 /** Whether the panel belongs here, with a place or set aside. */
 export const holdsPanel = (arrangement: Arrangement, id: string): boolean => hasPanel(arrangement, id) || isAside(arrangement, id)
 
-export const isTiled = ({ tiled }: Arrangement, id: string): boolean => placeOf(tiled, id) !== undefined
+export const isTiled = ({ tiled }: Arrangement, id: string): boolean => tiledPlace(tiled, id) !== undefined
 
 export const isFloating = (arrangement: Arrangement, id: string): boolean =>
   arrangement.floating.some((panel) => paneId(panel.ref) === id)
@@ -214,7 +214,7 @@ export function settled(arrangement: Arrangement): Arrangement {
     floating,
     aside,
     used: arrangement.used.filter((id) => seen.has(id)),
-    zoomed: zoomed !== null && placeOf(tiled, zoomed) !== undefined ? zoomed : null,
+    zoomed: zoomed !== null && tiledPlace(tiled, zoomed) !== undefined ? zoomed : null,
     marks: Object.fromEntries([...seen].map((id) => [id, marksOf(arrangement, id)]))
   }
 }

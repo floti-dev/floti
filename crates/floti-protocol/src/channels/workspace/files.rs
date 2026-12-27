@@ -1,8 +1,8 @@
 //! The Files view: `files:*` and `files:changed`. Each needs the `files`
 //! capability.
 //!
-//! Read-only, all of it. Every request names a `root`, which the host checks
-//! is a folder it knows before listing or reading anything under it. Changed
+//! Read-only, all of it. Every request names a `root`: the host lists only
+//! under a folder it knows, and reads one file wherever it is. Changed
 //! lines are the working tree against `HEAD`, never attributed to a session.
 
 use std::collections::BTreeMap;
@@ -19,14 +19,19 @@ request_channel!(
 request_channel!(
     ReadFilesStatus = "files:status", FilesRoot => FilesStatus, needs Files
 );
-request_channel!(ReadFile = "files:read", FilesPathRequest => FileView, needs Files);
+request_channel!(
+    /// One file, as part of `root` where it is inside it. Wherever it is, it is
+    /// read, but for a credential.
+    ReadFile = "files:read", FilesPathRequest => FileView, needs Files
+);
 request_channel!(
     /// Every file in a project, for a quick-open list.
     ListFiles = "files:list", FilesRoot => FileListing, needs Files
 );
 request_channel!(
     /// The roots this client has on screen, all of them, each time the set
-    /// changes. The host lets go of any other this client was watching.
+    /// changes. The host lets go of any other this client was watching. A
+    /// folder it does not know is watched for the files in it and not below.
     WatchFiles = "files:watch", FilesWatchRequest => (), needs Files
 );
 event_channel!(
@@ -149,9 +154,12 @@ pub enum LineEnding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct FileView {
+    /// The folder it was read as part of, which may not be the one asked for:
+    /// the known folder it is in, or else the folder it stands in.
     pub root: String,
     pub path: String,
-    /// Relative to `root`, forward-slashed.
+    /// Relative to `root`, forward-slashed, or the full path of a file in no
+    /// known folder.
     pub rel_path: String,
     pub exists: bool,
     #[ts(type = "number")]
@@ -166,9 +174,8 @@ pub struct FileView {
     pub changes: FileChangeState,
     /// Set when the file could not be shown at all.
     pub error: Option<String>,
-    /// Set, saying why, when the file is not Floti's to write: it is in an
-    /// agent's own config, which the agent's own commands edit. Absent for
-    /// every other file.
+    /// Set, saying why, when a save of the file would be refused, as in an
+    /// agent's own config, which the agent's own commands edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub read_only: Option<String>,

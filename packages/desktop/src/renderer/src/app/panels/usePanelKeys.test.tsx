@@ -1,8 +1,9 @@
 import { act, renderHook } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, focusedPanel, focusPanel, openPanel, paneId, placeRects, panelsOf, sessionRef, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOf, EMPTY_ARRANGEMENT, focusedPanel, focusPanel, openPanel, paneId, placeRects, panelsOf, sessionRef, type Arrangement, type PanelRef } from '@floti/core/types'
 import type { PanelCommand } from '../../../../shared/panelKeys'
+import { overlayMounted } from '@floti/ui'
 import { bridge } from '../bridge.testkit'
 import { usePanelKeys } from './usePanelKeys'
 
@@ -91,12 +92,32 @@ it('is on until main says it is not, and main hears that there is nothing to act
   expect(keys().on).toBe(true)
   press(null)
   expect(keys().on).toBe(false)
-  expect(bridge.sent('panelKeys:usable')).toEqual([{ isUsable: true }])
+  expect(bridge.sent('panelKeys:usable')[0]).toEqual({ isUsable: true })
   bridge.clearRecords()
   const covered = show(two, true)
   covered.press(null, true)
   expect(covered.keys().on).toBe(false)
   covered.press({ do: 'close' })
   expect(covered.close).not.toHaveBeenCalled()
-  expect(bridge.sent('panelKeys:usable')).toEqual([{ isUsable: false }])
+  expect(bridge.sent('panelKeys:usable')).toEqual([{ isUsable: false, why: 'page' }])
+})
+
+it('tells main again when main gives up the key with nothing done', () => {
+  const { press } = show(two)
+  press(null)
+  expect(bridge.sent('panelKeys:usable')).toEqual([{ isUsable: true }, { isUsable: true }])
+})
+
+it('tells main what keeps the keys from a panel', () => {
+  show(two)
+  let close = (): void => undefined
+  act(() => (close = overlayMounted()))
+  act(() => close())
+  show(EMPTY_ARRANGEMENT)
+  expect(bridge.sent('panelKeys:usable')).toEqual([
+    { isUsable: true },
+    { isUsable: false, why: 'overlay' },
+    { isUsable: true },
+    { isUsable: false, why: 'no-panel' }
+  ])
 })

@@ -107,12 +107,13 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   typed in) or `settings` (Settings on a section, beside the caller). The
   family's instructions say in a sentence what each view is for.
 - Paths are the host's to judge. A relative path is resolved against the
-  caller's folder, folded, and must sit under a folder the host knows
-  (`KnownRoots::holding` in `workspace/roots.rs`, judged before and after
-  links as the files service judges a path), as a file where a file is asked
-  for, as a folder where a folder is, and as either for a project. Anything else is refused with the
-  sentence saying why, and no window is asked: nothing opens. The window is
-  told the known folder holding the path and the path (`DesktopOpen`).
+  caller's folder and folded. A file may be anywhere on the computer, but
+  for one that holds a credential or a key (`workspace/reading.rs`). A folder or a
+  project must sit under a folder the host knows (`KnownRoots::holding` in
+  `workspace/roots.rs`, judged before and after links). Anything else is
+  refused with the sentence saying why, and no window is asked: nothing opens.
+  The window is told the known folder holding the path, or else the file's
+  own, and the path (`DesktopOpen`).
 - The host has no window, so each call goes over `agentDesktop:call` to one
   attached client that declared `desktop` and listens there, naming the
   caller's session, and that client's answer is the tool's

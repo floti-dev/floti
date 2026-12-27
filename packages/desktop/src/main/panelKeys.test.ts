@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Input, WebContents } from 'electron'
-import type { PanelKeysState } from '../shared/panelKeys'
+import type { PanelKeyHeard, PanelKeysState } from '../shared/panelKeys'
 import { createPanelKeys } from './panelKeys'
 
 function world() {
-  const state = { key: 'Ctrl+Space', focused: 0 }
+  const state = { key: 'Ctrl+Space', focused: 0, now: 0 }
   const told: PanelKeysState[] = []
+  const heard: PanelKeyHeard[] = []
+  const logged: string[] = []
   const window = { focus: () => (state.focused += 1) } as unknown as WebContents
   const page = {} as WebContents
   const apart = {} as WebContents
@@ -16,7 +18,10 @@ function world() {
     panelWindow: (contents) => (contents === apart ? 'apart' : null),
     zoom: (name) => did.push(`zoom ${name}`),
     goHome: () => did.push('home'),
-    tell: (each) => told.push(each)
+    tell: (each) => told.push(each),
+    hear: (each) => heard.push(each),
+    log: (line) => logged.push(line),
+    now: () => state.now
   })
   keys.usable({ isUsable: true })
   /** Presses a key, and says whether the program under it got it. */
@@ -28,7 +33,7 @@ function world() {
     return reached
   }
   const prefix = (more: Partial<Input> = {}, at = window): boolean => press('Space', { control: true, ...more }, at)
-  return { state, told, did, keys, press, prefix, page, apart }
+  return { state, told, heard, logged, did, keys, press, prefix, page, apart }
 }
 
 const go = { do: 'go', edge: 'left' }
@@ -50,12 +55,13 @@ describe('the panels’ key', () => {
 
   it('goes to the program each time while the window has no panel to act on, and ends when it no longer has', () => {
     const { told, keys, press, prefix } = world()
-    keys.usable({ isUsable: false })
+    keys.usable({ isUsable: false, why: 'overlay' })
     expect([prefix(), prefix()]).toEqual([true, true])
-    expect(told).toEqual([])
+    // Each asks the window again.
+    expect(told).toEqual([{ on: false, command: null }, { on: false, command: null }])
     keys.usable({ isUsable: true })
     expect(prefix()).toBe(false)
-    keys.usable({ isUsable: false })
+    keys.usable({ isUsable: false, why: 'overlay' })
     expect(told.at(-1)).toEqual({ on: false, command: null })
     expect(press('ArrowLeft')).toBe(true)
   })
@@ -64,6 +70,87 @@ describe('the panels’ key', () => {
     const { press } = world()
     expect(press('Space', { key: 'Process', control: true })).toBe(false)
     expect(press('KeyZ', { key: 'Process' })).toBe(false)
+  })
+
+  it('is known, as the keys after it are, when a program passes them on without their place', () => {
+    const { told, press } = world()
+    const sent = { code: '', control: true }
+    expect(press('', { ...sent, key: 'Control' })).toBe(true)
+    expect(press('', { ...sent, key: ' ' })).toBe(false)
+    expect(press('', { ...sent, key: ' ', isAutoRepeat: true })).toBe(false)
+    // What some send to hide a modifier is no key.
+    expect(press('', { ...sent, key: 'Unidentified' })).toBe(true)
+    expect(press('', { ...sent, key: 'Control', isAutoRepeat: true })).toBe(true)
+    expect(press('', { ...sent, key: 'v' })).toBe(false)
+    expect(told).toEqual([{ on: true, command: null }, { on: false, command: { do: 'split', edge: 'right' } }])
+  })
+
+  it('says in the log why it was given up, and not which key it was', () => {
+    const { logged, keys, press, prefix } = world()
+    prefix()
+    press('KeyV')
+    prefix()
+    press('Escape')
+    prefix()
+    prefix()
+    expect(logged).toEqual([])
+    prefix()
+    keys.pressed()
+    prefix()
+    keys.leave('the window lost the keyboard')
+    prefix()
+    press('KeyQ')
+    for (const why of ['page', 'overlay', 'no-panel'] as const) {
+      keys.usable({ isUsable: false, why })
+      prefix()
+      press('KeyQ')
+    }
+    expect(logged).toEqual(
+      [
+        'the mouse was pressed',
+        'the window lost the keyboard',
+        'the next key is none of the panels’',
+        'a page is over the panels',
+        'a dialog or a menu is open',
+        'no panel is in focus'
+      ].map((why) => `panels' key: given up, as ${why}`)
+    )
+  })
+
+  it('is a new press, though Windows calls it a repeat, when its last release was lost', () => {
+    const { state, told, press, prefix } = world()
+    expect([prefix(), prefix()]).toEqual([false, true])
+    // Held on, it stays the program's.
+    expect(prefix({ isAutoRepeat: true })).toBe(true)
+    state.now = 5000
+    expect(prefix({ isAutoRepeat: true })).toBe(false)
+    press('Space', { type: 'keyUp' })
+    expect(prefix({ isAutoRepeat: true })).toBe(true)
+    expect(told.map(({ on }) => on)).toEqual([true, false, true, false])
+  })
+
+  it('says in the log that it was let go and never pressed, as when another program takes the press', () => {
+    const { logged, told, keys, press, prefix } = world()
+    const up = { type: 'keyUp' as const }
+    press('ControlLeft', { control: true })
+    prefix(up)
+    expect(logged).toEqual(["panels' key: let go, but its press never reached Floti; another program may have taken it"])
+    expect(told).toEqual([])
+    // Pressed here, with the next key before it is let go.
+    prefix()
+    press('KeyV', { control: true })
+    prefix(up)
+    // Pressed in the window the user came from.
+    keys.leave('the window lost the keyboard')
+    prefix(up)
+    expect(logged).toHaveLength(1)
+  })
+
+  it('says in the log that another modifier was down with it', () => {
+    const { logged, prefix } = world()
+    expect(prefix({ meta: true })).toBe(true)
+    expect(prefix({ shift: true })).toBe(true)
+    expect(logged).toEqual(["panels' key: given up, as Alt or the Windows key is down too"])
   })
 
   it('keeps on through moving and sizing, until Escape', () => {
@@ -129,6 +216,44 @@ describe('the panels’ key', () => {
     expect(told).toEqual([])
   })
 
+  it('is waited for past a key that cannot be it, saying which and what is down', async () => {
+    const { heard, keys, press } = world()
+    const key = keys.record()
+    press('ControlLeft', { control: true })
+    expect(press('KeyV', { control: true })).toBe(false)
+    press('ControlLeft', { type: 'keyUp' })
+    // Sent by a program to hide a modifier.
+    press('', { key: 'Unidentified', alt: true })
+    expect(heard).toEqual([
+      { held: 'Ctrl+', refused: null },
+      { held: 'Ctrl+', refused: null },
+      { held: 'Ctrl+', refused: 'Ctrl+KeyV' },
+      { held: '', refused: null },
+      { held: 'Alt+', refused: null }
+    ])
+    press('KeyB', { control: true })
+    await expect(key).resolves.toBe('Ctrl+KeyB')
+    press('ControlLeft', { control: true })
+    expect(heard).toHaveLength(6)
+  })
+
+  it('has its own presses and those with no code in the log while a new one is asked for, and no other', () => {
+    const { logged, keys, press, prefix } = world()
+    void keys.record()
+    press('KeyQ', { key: 'q' })
+    press('ControlLeft', { control: true })
+    press('', { key: 'q' })
+    press('', { key: 'Unidentified', control: true, alt: true })
+    press('', { key: 'Unidentified', control: true, alt: true })
+    prefix({ key: ' ' })
+    prefix({ key: ' ', type: 'keyUp' })
+    expect(logged.filter((line) => line.includes('for a new one')).map((line) => line.replace(/.*: /, ''))).toEqual([
+      'keyDown, another place, no code, one character, no modifiers',
+      'keyDown, another place, no code, no character, Ctrl+Alt+',
+      "keyDown, the panels' key's place, a code, one character, Ctrl+"
+    ])
+  })
+
   it('is not recorded when that is given up, which a press of the mouse alone does not do', async () => {
     const { keys, press, prefix } = world()
     const escaped = keys.record()
@@ -141,7 +266,7 @@ describe('the panels’ key', () => {
     const left = keys.record()
     const again = keys.record()
     await expect(left).resolves.toBeNull()
-    keys.leave()
+    keys.leave('it was')
     await expect(again).resolves.toBeNull()
   })
 })

@@ -573,7 +573,7 @@ export function registerIpc(ctx: IpcContext): void {
       ctx.browsers.stop(id)
     },
     'browser:focus': ({ id }) => ctx.browsers.focus(id),
-    'panelKeys:leave': () => ctx.panelKeys.leave(),
+    'panelKeys:leave': () => ctx.panelKeys.leave('Settings asked'),
     'panelKeys:usable': (usable) => ctx.panelKeys.usable(usable),
     'panelWindow:show': ({ name, quiet }) => ctx.panelWindows.show(name, quiet === true),
     'panelWindow:close': ({ name }) => ctx.panelWindows.close(name),

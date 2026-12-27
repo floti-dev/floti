@@ -95,7 +95,7 @@ describe('Files and a note on build-box', () => {
       })
     )
     await waitFor(() => expect(result.current.scopes.get(BUILD_BOX)).toEqual([INFRA]))
-    await waitFor(() => expect(result.current.tabs.get(fileKey(NOTE, BUILD_BOX))?.view).toBe(view))
+    await waitFor(() => expect(result.current.open.get(fileKey(NOTE, BUILD_BOX))?.view).toBe(view))
     expect(buildBox.invoked('files:read')).toEqual([{ root: INFRA.path, path: NOTE }])
     expect(buildBox.invoked('files:watch').at(-1)).toEqual({ roots: [INFRA.path] })
     // This PC is only told it watches nothing, and asked what its editor is.

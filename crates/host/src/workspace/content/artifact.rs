@@ -6,7 +6,8 @@
 //! `floti-artifact://<token>/<name>`. Two gates, both necessary. The token
 //! decides which folder is addressable at all, and the containment check then
 //! decides which files inside it are, so `..%2f..%2fsecret` resolves, fails
-//! the check and is refused rather than read.
+//! the check and is refused rather than read. A credential or a key in the
+//! folder ([`Readable`]) is refused the same way.
 //!
 //! The policy names no `http:` anywhere: remote content is not blocked by a
 //! rule, it has nowhere to be requested from. Inline script and style are
@@ -19,14 +20,16 @@
 //! is the same 400, 403 or 404 either way.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use floti_protocol::channels::workspace::ArtifactLink;
 
 use super::guard::segments_below;
 use crate::agent_config::normalize;
+use crate::workspace::reading::Readable;
 use crate::workspace::render::wikilinks::{WikiIndex, find_wikilinks, parse_wikilink};
 
 /// The scheme an artifact address uses.
@@ -115,12 +118,19 @@ impl ArtifactResponse {
 }
 
 /// The folders artifacts may be served from, keyed by an unguessable token.
-#[derive(Default)]
 pub struct Artifacts {
     open: Mutex<(HashMap<String, Pinned>, VecDeque<String>)>,
+    reading: Arc<Readable>,
 }
 
 impl Artifacts {
+    pub fn new(reading: Arc<Readable>) -> Self {
+        Self {
+            open: Mutex::default(),
+            reading,
+        }
+    }
+
     /// Mints an address for `file`, pinned to its folder. Minted per open
     /// rather than remembered, so a token never outlives the document it was
     /// issued for.
@@ -155,7 +165,7 @@ impl Artifacts {
 
     /// The bytes `url` addresses, under the artifact policy, or the refusal:
     /// 400 for an address that is not one, 404 for a token or file that is
-    /// not there, 403 for a path out of the pinned folder.
+    /// not there, 403 for a path out of the pinned folder or a secret in it.
     pub fn serve(&self, url: &str) -> ArtifactResponse {
         match self.resolve(url) {
             Ok(found) => match found.whole() {
@@ -226,12 +236,17 @@ impl Artifacts {
                     .fold(entry.dir.clone(), |path, part| path.join(part)),
             )
         };
-        if segments_below(&entry.dir, &target).is_none() {
+        if segments_below(&entry.dir, &target).is_none() || self.reading.is_secret(&target) {
             return Err(ArtifactResponse::plain(403, "Forbidden"));
         }
         if !std::fs::metadata(&target).is_ok_and(|meta| meta.is_file()) {
             return Err(ArtifactResponse::plain(404, "Not found"));
         }
+        let file = self
+            .reading
+            .open(&target)
+            .map_err(|_| ArtifactResponse::plain(403, "Forbidden"))?
+            .map_err(|_| ArtifactResponse::plain(404, "Not found"))?;
 
         // The entry document, and only that one, gets the wikilink
         // bootstrap; a stylesheet or a script beside it is served verbatim.
@@ -241,7 +256,7 @@ impl Artifacts {
         let bootstrap = (is_entry && (ext == ".html" || ext == ".htm")).then_some(entry.links);
         let content_type = content_type_of(&target);
         Ok(Resolved {
-            target,
+            file,
             bootstrap,
             content_type,
         })
@@ -273,7 +288,7 @@ impl ArtifactPiece {
 
 /// A file an address resolved to, inside its pinned folder.
 struct Resolved {
-    target: PathBuf,
+    file: File,
     /// The wikilinks to bootstrap, for the entry document only.
     bootstrap: Option<Vec<ArtifactWikilink>>,
     content_type: &'static str,
@@ -282,8 +297,10 @@ struct Resolved {
 impl Resolved {
     /// The whole body: the file, and for the entry document its bootstrap.
     fn whole(&self) -> Result<Vec<u8>, ArtifactResponse> {
-        let bytes =
-            std::fs::read(&self.target).map_err(|_| ArtifactResponse::plain(404, "Not found"))?;
+        let mut bytes = Vec::new();
+        (&self.file)
+            .read_to_end(&mut bytes)
+            .map_err(|_| ArtifactResponse::plain(404, "Not found"))?;
         Ok(match &self.bootstrap {
             Some(links) => with_wikilinks(&String::from_utf8_lossy(&bytes), links).into_bytes(),
             None => bytes,
@@ -294,7 +311,7 @@ impl Resolved {
     /// and the file's length.
     fn piece(&self, offset: u64, max_len: u64) -> Result<(Vec<u8>, u64), ArtifactResponse> {
         let not_found = |_| ArtifactResponse::plain(404, "Not found");
-        let mut file = std::fs::File::open(&self.target).map_err(not_found)?;
+        let mut file = &self.file;
         let total = file.metadata().map_err(not_found)?.len();
         if offset >= total {
             return Ok((Vec::new(), total));
@@ -337,12 +354,13 @@ fn extension(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The `[[wikilinks]]` an HTML file carries and whether `index` answers
+/// The `[[wikilinks]]` the HTML `file` at `path` carries and whether `index` answers
 /// them, scanned from its own bytes, each target once.
-pub fn artifact_wikilinks(index: &WikiIndex, path: &Path) -> Vec<ArtifactWikilink> {
-    let Ok(raw) = std::fs::read(path) else {
+pub fn artifact_wikilinks(index: &WikiIndex, path: &Path, mut file: File) -> Vec<ArtifactWikilink> {
+    let mut raw = Vec::new();
+    if file.read_to_end(&mut raw).is_err() {
         return Vec::new();
-    };
+    }
     let source = String::from_utf8_lossy(&raw);
     let self_path = path.display().to_string();
     let mut seen = std::collections::HashSet::new();

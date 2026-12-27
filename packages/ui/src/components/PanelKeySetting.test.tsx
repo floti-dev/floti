@@ -1,13 +1,17 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { PanelKeySetting } from './PanelKeySetting'
+import { PanelKeySetting, type PressHeard } from './PanelKeySetting'
 
 function show(value: string | null = null) {
   let answer: (key: string | null) => void = () => undefined
   const did = { onChange: vi.fn(), onGiveUp: vi.fn(() => answer(null)) }
-  const record = vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve)))
-  return { ...did, record, press: (key: string | null) => answer(key), ...render(<PanelKeySetting value={value} record={record} {...did} />) }
+  let hear: (heard: PressHeard) => void = () => undefined
+  const record = vi.fn((onHeard: (heard: PressHeard) => void) => {
+    hear = onHeard
+    return new Promise<string | null>((resolve) => (answer = resolve))
+  })
+  return { ...did, record, hear: (held: string, refused: string | null = null) => act(() => hear({ held, refused })), press: (key: string | null) => answer(key), ...render(<PanelKeySetting value={value} record={record} {...did} />) }
 }
 
 it('takes the next key pressed', async () => {
@@ -38,13 +42,19 @@ it('is given up by a press elsewhere', async () => {
   await screen.findByRole('button', { name: 'Ctrl+Space' })
 })
 
-it('says which key it refuses, until the next try', async () => {
-  const { onChange, press } = show()
+it('shows the modifiers that are down, and says which key it refuses while it waits on', async () => {
+  const { onChange, hear, press } = show()
   await userEvent.click(screen.getByRole('button', { name: 'Ctrl+Space' }))
-  press('Ctrl+KeyC')
-  await screen.findByText('Ctrl+C can’t be used')
+  hear('Ctrl+')
+  screen.getByRole('button', { name: 'Ctrl+…' })
+  hear('Ctrl+', 'Ctrl+KeyC')
+  hear('')
+  screen.getByText('Ctrl+C can’t be used')
+  screen.getByRole('button', { name: 'Press a key…' })
   expect(onChange).not.toHaveBeenCalled()
-  await userEvent.click(screen.getByRole('button', { name: 'Ctrl+Space' }))
+  press('Ctrl+KeyB')
+  await screen.findByRole('button', { name: 'Ctrl+Space' })
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('Ctrl+KeyB')
   expect(screen.queryByText('Ctrl+C can’t be used')).toBeNull()
 })
 

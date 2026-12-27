@@ -2129,9 +2129,15 @@ truncated: boolean, error: string | null, };
 /**
  * One file, read for the Files view.
  */
-export type FileView = { root: string, path: string, 
+export type FileView = { 
 /**
- * Relative to `root`, forward-slashed.
+ * The folder it was read as part of, which may not be the one asked for:
+ * the known folder it is in, or else the folder it stands in.
+ */
+root: string, path: string, 
+/**
+ * Relative to `root`, forward-slashed, or the full path of a file in no
+ * known folder.
  */
 relPath: string, exists: boolean, size: number, mtimeMs: Millis, binary: boolean, 
 /**
@@ -2147,9 +2153,8 @@ content: string, eol: LineEnding | null, changes: FileChangeState,
  */
 error: string | null, 
 /**
- * Set, saying why, when the file is not Floti's to write: it is in an
- * agent's own config, which the agent's own commands edit. Absent for
- * every other file.
+ * Set, saying why, when a save of the file would be refused, as in an
+ * agent's own config, which the agent's own commands edit.
  */
 readOnly?: string, };
 

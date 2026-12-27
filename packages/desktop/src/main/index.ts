@@ -27,7 +27,6 @@ import {
   writeSetting,
   type AppliedTheme,
   type AppSettings,
-  type Profile,
   canvasOf
 } from '@floti/core'
 import { delimiter, isAbsolute, join } from 'node:path'
@@ -41,7 +40,7 @@ import { hostLogsFolder } from './host/launcher'
 import { createThemeService } from './themes'
 import { activePty, killPty, spawnPty, windowsBuildNumber } from './pty'
 import { adoptExistingProfile, createServices, updateSettings, type Services } from './services'
-import { createFilesService, filesRoots } from './files'
+import { createFilesService } from './files'
 import { attachArtifactConsole, CONTENT_SCHEME, registerContentProtocol, serveArtifactsFrom } from './content'
 import { ARTIFACT_PAGE_SCHEME, PLUGIN_SCHEME } from '../shared/ipc'
 import { registerArtifactPages } from './artifacts/protocol'
@@ -678,23 +677,9 @@ function startApp(options: AppOptions = {}): void {
   quitFromMenu = () => quitGate.requestQuit()
 
   /** The saved profiles, which live in the host; every reader of them in main reads this one. */
-  const profileList = (): Profile[] => desktopHost.profiles.current()
 
-  /**
-   * The Files view's hand-off to an editor; the host reads the files. Its
-   * roots are every project, workspace and profile folder, and the folder each
-   * hosted session is working in, because "the files of the session in front
-   * of me" is the question it answers and a profile's session can run
-   * somewhere no scan reached. The scan, the profiles and the sessions are all
-   * the host's.
-   */
+  /** The Files view's hand-off to an editor; the host reads the files. */
   const files = createFilesService({
-    roots: () =>
-      filesRoots({
-        scan: desktopHost.workspace.lastScan(),
-        profiles: profileList(),
-        sessions: sessions.list()
-      }),
     protocolHandler: (url) => app.getApplicationNameForProtocol(url),
     openExternal: (url) => shell.openExternal(url)
   })
@@ -722,7 +707,9 @@ function startApp(options: AppOptions = {}): void {
     panelWindow: (contents) => panelWindows.nameOf(contents),
     zoom: (name) => panelWindows.zoom(name),
     goHome: () => panelWindows.show(null),
-    tell: (state) => emit(win, 'panelKeys:state', state)
+    tell: (state) => emit(win, 'panelKeys:state', state),
+    hear: (heard) => emit(win, 'panelKeys:heard', heard),
+    log: (line) => console.log(line)
   })
   /**
    * The mouse's back and forward buttons arrive as an `app-command` on Windows
@@ -747,7 +734,7 @@ function startApp(options: AppOptions = {}): void {
     webContents.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type === 'mouseDown') panelKeys.pressed()
     })
-    window.on('blur', () => panelKeys.leave())
+    window.on('blur', () => panelKeys.leave('the window lost the keyboard'))
   }
 
   /** Whether somebody is at one of these windows, which Floti's tells every host it reaches. */
@@ -774,7 +761,7 @@ function startApp(options: AppOptions = {}): void {
     onViewRaised: (window) => menuLayer.raise(window),
     onPagePress: (id) => {
       menuLayer.pagePressed()
-      panelKeys.leave()
+      panelKeys.leave('a web page was pressed')
       emit(win, 'browser:pressed', { id })
     },
     onPageInput: (type) => lastUse.input(type),

@@ -9,8 +9,8 @@ import { More, useWhole } from './More'
 export function Counts({ added, removed }: LineCounts): JSX.Element {
   return (
     <span role="img" aria-label={countsSpoken({ added, removed })} className="flex shrink-0 gap-1 text-meta tabular-nums">
-      <span className="text-success">+{added}</span>
-      <span className="text-danger">−{removed}</span>
+      {added > 0 && <span className="text-success">+{added}</span>}
+      {removed > 0 && <span className="text-danger">−{removed}</span>}
     </span>
   )
 }

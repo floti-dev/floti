@@ -10,7 +10,7 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
  * to show the user, beside that session, the keyboard left where it was.
  *
  * The host has already resolved and checked every path: it sends a
- * `DesktopOpen` naming the known folder holding a path and the path. So the
+ * `DesktopOpen` naming the folder a path is read as part of and the path. So the
  * window only places what it is told. A file, a folder's tree, an artifact, a
  * project and Settings open beside the caller in its reused spot, where the
  * next one the agent opens takes their place until the user keeps them. History

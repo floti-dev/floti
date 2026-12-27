@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { focusedPanel, paneId, tiledPanels, zoomPanel, type Arrangement } from '@floti/core/types'
 import { overlayOpen, useOverlayOpen } from '@floti/ui'
@@ -70,12 +70,16 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
 
   // Told beforehand: while there is nothing to act on, main leaves the key to whatever has the keyboard.
   const isOverlaid = useOverlayOpen()
-  const isUsable = !deps.covered && !isOverlaid && focusedPanel(deps.onShow) !== null
-  useEffect(() => desktop.send('panelKeys:usable', { isUsable }), [isUsable])
+  const why = deps.covered ? 'page' : isOverlaid ? 'overlay' : focusedPanel(deps.onShow) === null ? 'no-panel' : undefined
+  const isUsable = why === undefined
+  const say = useCallback(() => desktop.send('panelKeys:usable', why === undefined ? { isUsable: true } : { isUsable: false, why }), [why])
+  useEffect(say, [say])
 
   const hear = useRef<(command: PanelCommand | null, isOn: boolean) => void>(() => undefined)
   useLayoutEffect(() => {
     hear.current = (command, isOn) => {
+      // Off with nothing asked: main may have it wrong whether there is anything to act on.
+      if (!isOn && command === null) say()
       const canAct = isUsable && !overlayOpen()
       // Drawn, and the keyboard given, before this returns: the next key finds the panel that is marked.
       flushSync(() => {

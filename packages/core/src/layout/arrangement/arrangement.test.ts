@@ -16,7 +16,7 @@ import {
   openPanel,
   panelsOf,
   panelToward,
-  placeOf,
+  tiledPlace,
   placePanel,
   refreshPanels,
   renameOwner,
@@ -53,7 +53,7 @@ const focus = (arrangement: Arrangement): string | null => {
 }
 /** Where a tiled panel stands, in hundredths: x, y, width, height. */
 const at = (arrangement: Arrangement, ref: PanelRef): number[] | null => {
-  const place = placeOf(arrangement.tiled, paneId(ref))
+  const place = tiledPlace(arrangement.tiled, paneId(ref))
   if (place === undefined) return null
   const { x, y, width, height } = placeRects(arrangement.tiled.root).get(place.id)!
   return [x, y, width, height].map((part) => Math.round(part * 100))

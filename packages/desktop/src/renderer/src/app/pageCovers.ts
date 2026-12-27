@@ -8,7 +8,7 @@ import { overlayOpen, subscribeOverlay, type PageHole } from '@floti/ui'
  * A page's pane says where its hole is (`place`) and the window says whether
  * the page is on show (`show`). A view paints over all of the window's DOM, so
  * a page on show stands down while a dialog or a menu is up in its window
- * (`overlay.ts`) or something is dragged (`suppress`).
+ * (`overlay.ts`), something is dragged or a notice stands there (`suppress`).
  *
  * **A view that stands down leaves a still of itself behind.** The page is
  * captured, the picture is painted in the hole, and only then does the view
@@ -28,10 +28,11 @@ export type Stills = ReadonlyMap<number, string>
 export const NO_STILLS: Stills = new Map()
 
 /**
- * Why every view is off the screen: a panel being dragged, or a pane divider
- * being dragged.
+ * Why every view is off the screen: a panel being dragged, a pane divider
+ * being dragged, or a notice standing over the panes, which is no overlay: it
+ * waits, and the window's keys go on.
  */
-export type SuppressReason = 'tab-drag' | 'pane-resize'
+export type SuppressReason = 'panel-drag' | 'pane-resize' | 'notice'
 
 export interface PageCoversDeps {
   send: (bounds: PageHole & { id: number; visible: boolean; window?: string }) => void
@@ -119,7 +120,7 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     })
   }
 
-  /** A drag is of Floti's own window. */
+  /** A drag or a notice is of Floti's own window. */
   const covered = (page: Page): boolean =>
     (suppressed.size > 0 && panelWindowName(page.within) === undefined) || overlayOpen(page.within)
 

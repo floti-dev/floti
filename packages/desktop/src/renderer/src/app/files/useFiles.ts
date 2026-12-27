@@ -14,7 +14,7 @@ import { fileKey, keyOf, relativeTo } from './paths'
  */
 
 /** A file panel's file, as last read. */
-export interface FileTabState {
+export interface OpenFile {
   view: FileView | null
   /** The read itself failed; `view` keeps whatever was read before. */
   error: string | null
@@ -55,7 +55,7 @@ export interface FilesState {
   /** The project Ctrl+P is on, or null while there is none. */
   searched: Required<FilesRoot> | null
   /** Each file panel's file, keyed by `fileKey`. */
-  tabs: ReadonlyMap<string, FileTabState>
+  open: ReadonlyMap<string, OpenFile>
   /** Every file in a project as it was last listed, or null before it was. */
   listingOf: (at: FilesRoot) => FileListing | null
   /** Lists a project's files. The last list stays until this one is there. */
@@ -76,7 +76,7 @@ const rootKey = (at: FilesRoot): string => fileKey(at.root, hostOfRoot(at))
 
 export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions): FilesState {
   const [scopes, setScopes] = useState<ReadonlyMap<string, readonly ContentScope[]>>(new Map())
-  const [tabs, setTabs] = useState<ReadonlyMap<string, FileTabState>>(new Map())
+  const [open, setOpen] = useState<ReadonlyMap<string, OpenFile>>(new Map())
   const [listings, setListings] = useState<ReadonlyMap<string, FileListing>>(new Map())
   const [recent, setRecent] = useState<ReadonlyMap<string, readonly string[]>>(new Map())
   const [editor, setEditor] = useState<string | null>(null)
@@ -135,11 +135,11 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
     void bridgeFor(fileHost)
       .invoke('files:read', { root: fileRoot, path })
       .then((view) => {
-        if (latest()) setTabs((current) => new Map(current).set(key, { view, error: null }))
+        if (latest()) setOpen((current) => new Map(current).set(key, { view, error: null }))
       })
       .catch((err: unknown) => {
         if (!latest()) return
-        setTabs((current) => {
+        setOpen((current) => {
           const before = current.get(key)
           return new Map(current).set(key, { view: before?.view ?? null, error: readable(err) })
         })
@@ -160,6 +160,16 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
     for (const file of shownRef.current) readFile(hostOfRoot(file), file.root, file.path)
   }, [shownKey, readFile])
 
+  /** Each file on show with the folder its host reads it as part of, which is not the panel's where the host knows another. */
+  const placed = useMemo(
+    () => shown.map((file) => ({ ...file, root: open.get(fileKey(file.path, hostOfRoot(file)))?.view?.root ?? file.root })),
+    [shown, open]
+  )
+  const placedRef = useRef(placed)
+  useEffect(() => {
+    placedRef.current = placed
+  }, [placed])
+
   // -------------------------------------------------------------------------
   // Watching
   // -------------------------------------------------------------------------
@@ -167,7 +177,7 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
   /** What each host is to watch: the project of each file and tree on show there. */
   const watchedKey = useMemo(() => {
     const byHost = new Map<string, Map<string, string>>()
-    for (const at of [...shown, ...trees]) {
+    for (const at of [...placed, ...trees]) {
       const set = byHost.get(hostOfRoot(at)) ?? new Map<string, string>()
       byHost.set(hostOfRoot(at), set.set(keyOf(at.root), at.root))
     }
@@ -176,7 +186,7 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
         .map(([on, set]): [string, string[]] => [on, [...set.values()].sort()])
         .sort(([a], [b]) => a.localeCompare(b))
     )
-  }, [shown, trees])
+  }, [placed, trees])
 
   /** The hosts told to watch something, each told to stop once it has nothing left. */
   const watchingOn = useRef(new Set<string>())
@@ -209,7 +219,7 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
         const named = paths === null ? null : new Set(paths.map((path) => path.toLowerCase()))
         // The files on screen on this host: re-read one that changed, and
         // every one when the repository itself moved - a commit clears the marks.
-        for (const file of shownRef.current) {
+        for (const file of placedRef.current) {
           if (hostOfRoot(file) !== on || keyOf(file.root) !== keyOf(changed)) continue
           const rel = relativeTo(file.root, file.path).toLowerCase()
           if (named === null || named.has(rel) || named.has('.git')) readFile(on, file.root, file.path)
@@ -245,5 +255,5 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
     })
   }, [])
 
-  return { scopes, searched, tabs, listingOf, loadListing, recentIn, noteOpened, editor }
+  return { scopes, searched, open, listingOf, loadListing, recentIn, noteOpened, editor }
 }

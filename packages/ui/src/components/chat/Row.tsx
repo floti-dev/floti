@@ -23,7 +23,7 @@ import {
   type Row,
   type ToolBlock
 } from '@floti/core/chat'
-import type { FileEdit } from '@floti/core/chat'
+import type { FileEdit, PictureOf } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { formatMoment } from '../../lib/time'
 import { ArtifactIcon, BackendIcon, CaretIcon, CheckIcon, CloseIcon, WorkflowIcon } from '../icons'
@@ -66,16 +66,15 @@ export const RowSlot = memo(function RowSlot({ row, gap, named, first, watch }: 
 function RowView({ row, named }: Pick<RowProps, 'row' | 'named'>): JSX.Element {
   const { enters } = useChatWorld()
   const [entering] = useState(() => enters(row.key))
-  const pictures = picturesOf(row)
-  const said = row.kind === 'text' && row.block.kind === 'user'
-  const alone = row.kind === 'text' && row.block.text.trim() === ''
+  // What the user says has its own in its bubble.
+  const pictures = row.kind === 'text' && row.block.kind === 'user' ? [] : picturesOf(row)
   return (
     <div className={entering ? 'animate-rise motion-reduce:animate-none' : undefined}>
       {named && row.kind === 'text' && <Named at={row.block.at} />}
       {contentOf(row)}
       {pictures.length > 0 && (
-        <div className={alone ? undefined : 'pt-2'}>
-          <Thumbs pictures={pictures} atEnd={said} />
+        <div className="pt-2">
+          <Thumbs pictures={pictures} />
         </div>
       )}
     </div>
@@ -108,8 +107,7 @@ function contentOf(row: Row): JSX.Element | null {
     case 'text':
       switch (row.block.kind) {
         case 'user':
-          // A message can be pictures alone.
-          return row.block.text.trim() === '' ? null : <Said id={row.key} text={row.block.text} />
+          return <Said id={row.key} text={row.block.text} pictures={picturesOf(row)} />
         case 'assistant':
           return <Answer id={row.key} text={row.block.text} />
         case 'thinking':
@@ -135,18 +133,27 @@ function contentOf(row: Row): JSX.Element | null {
   }
 }
 
-/** Around what the user says, at the right. */
-export function Bubble({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="ml-auto w-fit max-w-[min(85%,700px)] rounded-sheet bg-message px-[15px] py-2.5 break-words whitespace-pre-wrap select-text">{children}</div>
+/** Around what the user says, at the right: the pictures of it, and under them its words. Either can be alone. */
+export function Bubble({ pictures, children }: { pictures?: ReactNode; children?: ReactNode }): JSX.Element {
+  return (
+    <div data-said className="ml-auto flex w-fit max-w-[min(85%,700px)] flex-col gap-2 rounded-sheet bg-message px-[15px] py-2.5 select-text">
+      {pictures}
+      {children !== undefined && <div className="min-w-0 break-words whitespace-pre-wrap">{children}</div>}
+    </div>
+  )
 }
 
-function Said({ id, text }: { id: string; text: string }): JSX.Element {
+function Said({ id, text, pictures }: { id: string; text: string; pictures: readonly PictureOf[] }): JSX.Element {
   const start = clip(text, SAID)
   const { whole, more } = useWhole(`said ${id}`, start.more)
   return (
-    <Bubble>
-      {whole ? text : start.text}
-      {more !== null && <More {...more} className="mt-1 -ml-2 flex text-soft" />}
+    <Bubble pictures={pictures.length > 0 && <Thumbs pictures={pictures} />}>
+      {text.trim() === '' ? undefined : (
+        <>
+          {whole ? text : start.text}
+          {more !== null && <More {...more} className="mt-1 -ml-2 flex text-soft" />}
+        </>
+      )}
     </Bubble>
   )
 }

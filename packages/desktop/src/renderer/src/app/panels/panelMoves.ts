@@ -3,7 +3,7 @@ import {
   focusPanel,
   paneId,
   panelToward,
-  placeOf,
+  tiledPlace,
   placePanel,
   resizePanels,
   tiledPanels,
@@ -35,7 +35,7 @@ export function sizedToward(arrangement: Arrangement, id: string, edge: PaneEdge
   const room = roomOnScreen()
   if (room === null || arrangement.zoomed !== null) return arrangement
   const { tiled } = arrangement
-  const place = placeOf(tiled, id)
+  const place = tiledPlace(tiled, id)
   if (place === undefined || tiled.root === null) return arrangement
   const sized = nudged(tiled.root, place.id, edge, STEP, { ...room, gap: Math.max(1, gap) })
   return sized === null ? arrangement : resizePanels(arrangement, sized.path, sized.sizes)
