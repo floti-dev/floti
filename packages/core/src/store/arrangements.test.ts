@@ -116,6 +116,15 @@ describe('arrangements kept', () => {
     }
   })
 
+  it('come back with the tabs of a panel, and are refused with tabs that are none', () => {
+    const tabs = openPanel(openPanel(arrangementOf(CHAT), FILE, { maker: CHAT, keep: true }), ARTIFACT, { maker: CHAT })
+    writeArrangement(store, kept('a', toSavedArrangement(tabs)))
+    expect(fromSavedArrangement(readArrangement(store, 'local', 'a')!)).toEqual({ ...tabs, tiled: expect.anything(), used: [] })
+    for (const behind of [[], { before: [FILE] }, { before: Array(50).fill(FILE), after: [] }, { before: [], after: [{ kind: 'odd' }] }]) {
+      expect(() => writeArrangement(store, kept('a', { ...one, tabs: { x: behind } } as never))).toThrow(/rejected/)
+    }
+  })
+
   it('leave out the Browser and what named it', () => {
     const browser: PaneRef = { kind: 'browser' }
     const saved = toSavedArrangement(zoomPanel(openPanel(arrangementOf(CHAT), browser), 'browser'))

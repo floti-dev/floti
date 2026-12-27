@@ -1,6 +1,6 @@
 import { LOCAL_HOST_KEY } from '../hosts'
 import type { LastingRef } from '../types'
-import { pluginPagesId, pluginTabId } from '../plugins/tabs'
+import { pluginPageId, pluginPagesId, pluginTabId, type PluginPage } from '../plugins/tabs'
 import { isSplit, type PaneAxis, type PaneNode } from './tree'
 
 /**
@@ -96,6 +96,18 @@ export interface StoredFiles {
 }
 
 /**
+ * The one panel an earlier build kept a plugin's pages in, with the one in
+ * front by its `pluginPageId`. Each opens as a panel of the plugin's.
+ */
+export interface StoredPluginPages {
+  kind: 'plugin-pages'
+  plugin: string
+  pages: PluginPage[]
+  active: string | null
+  host?: string
+}
+
+/**
  * A new agent's page, not written yet: blank, or a copy of `copyOf`, on the
  * host by its id, absent for this PC's. `id` is the window's own name for it.
  * Never written down: nothing is in the folder until it is saved.
@@ -145,26 +157,32 @@ export interface SessionRef {
  * with that id. The browser is not written down at all, because nothing could
  * put the pages it was showing back.
  */
-export type SavedPane = LastingRef | SessionRef | TerminalRef | StoredArtifact | StoredFiles
+export type SavedPane = LastingRef | SessionRef | TerminalRef | StoredArtifact | StoredFiles | StoredPluginPages
 
 /** What is written down, as the window holds it. */
-export type KeptPane = Exclude<SavedPane, StoredArtifact | StoredFiles> | ArtifactsRef | ArtifactRef | FilesRef
+export type KeptPane = Exclude<SavedPane, StoredArtifact | StoredFiles | StoredPluginPages> | ArtifactsRef | ArtifactRef | FilesRef
 
 /** A panel or a page as it is written down. */
 export const storedPane = (ref: KeptPane): SavedPane => {
   if (ref.kind === 'artifacts') return { kind: 'content', shows: 'artifacts' }
   if (ref.kind === 'files') return { kind: 'content', files: ref.root, ...(ref.host === undefined ? {} : { on: ref.host }) }
-  if (ref.kind === 'plugin-pages') {
-    const { preview: _preview, ...lasting } = ref
-    return lasting
-  }
   if (ref.kind !== 'artifact') return ref
   const { artifact, host } = ref
   return { kind: 'content', shows: 'artifact', artifact, ...(host === undefined ? {} : { on: host }) }
 }
 
+/** Where the page in front is among a plugin's: the last one when that is gone. */
+export const frontPageAt = ({ plugin, pages, active }: StoredPluginPages): number => {
+  const at = pages.findIndex((page) => pluginPageId(plugin, page) === active)
+  return at < 0 ? pages.length - 1 : at
+}
+
 /** What a stored one opens, or nothing for a kind that opens nothing now. */
 export const reopenedPanes = (pane: SavedPane): KeptPane[] => {
+  if (pane.kind === 'plugin-pages') {
+    const host = pane.host === undefined ? {} : { host: pane.host }
+    return pane.pages.map((page) => ({ kind: 'plugin', plugin: pane.plugin, ...page, ...host }))
+  }
   if (pane.kind !== 'content') return RETIRED_PANE_KINDS.has(pane.kind) ? [] : [pane]
   const host = 'on' in pane && typeof pane.on === 'string' ? { host: pane.on } : {}
   if ('files' in pane) return [{ kind: 'files', root: pane.files, ...host }]
@@ -236,9 +254,6 @@ function hostlessPaneId(ref: PaneRef): string {
       return `files:${ref.root}`
     case 'plugin':
       return pluginTabId(ref.plugin, ref.tab, ref.params)
-    case 'plugin-pages':
-      // One per plugin, whichever pages it holds.
-      return pluginPagesId(ref.plugin)
     case 'browser':
       return ref.page === undefined ? 'browser' : `browser:${String(ref.page)}`
     default:
@@ -302,8 +317,12 @@ export interface KeptPaneGroup {
 /** A saved layout's places, in reading order. */
 export function savedGroups(saved: SavedPaneLayout | null): KeptPaneGroup[] {
   if (saved === null) return []
-  const walk = (node: SavedPaneNode): KeptPaneGroup[] =>
-    isSavedSplit(node) ? node.children.flatMap(walk) : [{ panes: node.panes.flatMap(reopenedPanes), activeId: node.activeId }]
+  const walk = (node: SavedPaneNode): KeptPaneGroup[] => {
+    if (isSavedSplit(node)) return node.children.flatMap(walk)
+    const strip = node.panes.find((pane) => pane.kind === 'plugin-pages' && pluginPagesId(pane.plugin) === node.activeId)
+    const front = strip?.kind === 'plugin-pages' ? reopenedPanes(strip)[frontPageAt(strip)] : undefined
+    return [{ panes: node.panes.flatMap(reopenedPanes), activeId: front === undefined ? node.activeId : paneId(front) }]
+  }
   return walk(saved.root)
 }
 
