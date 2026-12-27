@@ -62,6 +62,23 @@ pub fn inside(path: &Path, folder: &Path) -> bool {
         .is_some_and(|rest| rest.starts_with('\\') && rest.len() > 1)
 }
 
+/// Whether `path` is on a share (`\\server\…`) and has the last two names of
+/// `file` in it, one after the other. A share need not say which file of this
+/// computer it leads to, as WSL's does not.
+pub fn like_on_a_share(path: &Path, file: &Path) -> bool {
+    let path = comparable(&path.to_string_lossy());
+    let below = match path.strip_prefix(r"\\?\") {
+        Some(rest) => rest.strip_prefix(r"unc\"),
+        None => path.strip_prefix(r"\\"),
+    };
+    let file = comparable(&file.to_string_lossy());
+    let mut names = file.rsplit('\\');
+    let (Some(below), Some(name), Some(folder)) = (below, names.next(), names.next()) else {
+        return false;
+    };
+    format!(r"{below}\").contains(&format!(r"\{folder}\{name}\"))
+}
+
 /// A path's folder and last part, split on its last `\` or `/`. A drive's
 /// root keeps its separator (`C:\`), as [`comparable`] keeps it.
 pub fn split(path: &str) -> (Option<&str>, String) {
@@ -125,6 +142,25 @@ mod tests {
         assert!(!inside(
             Path::new(r"C:\Users\Some One\AppData\Local\Programs\Floti\desktop Old\floti.exe"),
             desktop
+        ));
+    }
+
+    #[test]
+    fn a_share_is_told_by_the_last_two_names_of_a_file() {
+        let secret = Path::new(r"C:\Users\me\.claude\.credentials.json");
+        let like = |path: &str| like_on_a_share(Path::new(path), secret);
+        assert!(like(
+            r"\\wsl.localhost\Ubuntu\mnt\c\Users\me\.claude\.CREDENTIALS.json"
+        ));
+        assert!(like(r"\\?\UNC\nas\home\.claude\.credentials.json"));
+        assert!(!like(r"\\nas\home\.claude\CLAUDE.md"));
+        assert!(!like(r"\\nas\home\old.claude\.credentials.json"));
+        assert!(!like(r"\\?\D:\copy\.claude\.credentials.json"));
+        assert!(!like(r"D:\copy\.claude\.credentials.json"));
+        let kept = Path::new(r"C:\Users\me\.codex\.sandbox-secrets");
+        assert!(like_on_a_share(
+            Path::new(r"\\nas\c\.codex\.sandbox-secrets\key"),
+            kept
         ));
     }
 

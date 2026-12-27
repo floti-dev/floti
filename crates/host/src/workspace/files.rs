@@ -101,7 +101,7 @@ impl FilesService {
         let place = self.reading.place(root, Path::new(path))?;
         Ok(FileView {
             read_only: self.read_only(&place.path)?,
-            ..view::read_file_view(&place)
+            ..view::read_file_view(&self.reading, &place)?
         })
     }
 

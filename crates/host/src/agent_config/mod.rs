@@ -34,7 +34,9 @@ use crate::store::Store;
 
 pub use agents::{ConfigAgent, ConfigAgents};
 pub use effective::{EffectiveInput, effective_view};
-pub use files::{PathGuard, hash_content, mtime_ms, normalize, read_file, snapshot_key};
+pub use files::{
+    PathGuard, hash_content, mtime_ms, normalize, read_file, read_opened, snapshot_key,
+};
 pub use folders::AgentConfigFolders;
 
 pub use crate::sha256::hex_digest as sha256_hex;

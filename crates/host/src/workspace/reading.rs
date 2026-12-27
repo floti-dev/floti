@@ -8,8 +8,12 @@
 //!
 //! Some files are never opened: every agent's and GitHub's credentials, and
 //! the keys Floti keeps. They are told by name, as a path is spelled and
-//! where it leads, before anything is opened.
+//! where it leads, and by which file it is, whatever it is called
+//! ([`FileIdentities`]). What is read is read from the file that was checked
+//! ([`Readable::open`]), so nothing takes its place in between.
 
+use std::fs::File;
+use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
@@ -19,7 +23,9 @@ use super::roots::KnownRoots;
 use crate::agent::AgentBackend;
 use crate::agent_config::normalize;
 use crate::client::{DEVICE_KEY_FILE, PINNED_HOST_FILE};
+use crate::platform::file_identity::{self, FileIdentities, FileIdentity};
 use crate::platform::folders::UserEnv;
+use crate::platform::windows_path::like_on_a_share;
 use crate::push::PUSH_PHONES_FILE;
 use crate::route::ROUTE_KEY_FILE;
 use crate::server::HOST_KEY_FILE;
@@ -92,15 +98,34 @@ impl Readable {
             return Err(format!("{} is not a file.", path.display()));
         }
         if self.is_secret(&path) {
-            return Err(format!(
-                "{} holds a sign-in or a key, so Floti does not open it.",
-                path.display()
-            ));
+            return Err(refused(&path));
         }
         Ok(path)
     }
 
-    /// Whether `path`, as spelled or where it leads, is at or under a secret.
+    /// `path`, open to be read, or the sentence saying why Floti does not
+    /// open it. The file that is open is the one checked. A secret found
+    /// that way is closed with nothing of it read.
+    pub fn open(&self, path: &Path) -> Result<io::Result<File>, String> {
+        let path = self.allowed(path)?;
+        let file = File::open(&path);
+        if let Ok(file) = &file
+            && file_identity::Native
+                .of(file)
+                .is_ok_and(|it| self.is_kept(it))
+        {
+            return Err(refused(&path));
+        }
+        Ok(file)
+    }
+
+    /// Whether `it` is a secret, or in a folder that is one.
+    fn is_kept(&self, it: FileIdentity) -> bool {
+        (self.secrets)().iter().any(|secret| holds(secret, it))
+    }
+
+    /// Whether `path` is at or under a secret, as spelled or where it leads,
+    /// or another name of one.
     pub fn is_secret(&self, path: &Path) -> bool {
         let real = real_path(path);
         let spellings = [
@@ -113,9 +138,14 @@ impl Readable {
             || (self.secrets)().iter().any(|secret| {
                 let led = real_path(secret);
                 spellings.iter().any(|path| {
-                    segments_below(secret, path).is_some() || segments_below(&led, path).is_some()
+                    segments_below(secret, path).is_some()
+                        || segments_below(&led, path).is_some()
+                        || like_on_a_share(path, secret)
                 })
             })
+            || file_identity::Native
+                .at(path)
+                .is_ok_and(|it| self.is_kept(it))
     }
 
     /// `path`, read as part of `root` where that is a known folder with it
@@ -153,6 +183,23 @@ impl Readable {
             is_known,
         })
     }
+}
+
+fn refused(path: &Path) -> String {
+    format!(
+        "{} holds a sign-in or a key, so Floti does not open it.",
+        path.display()
+    )
+}
+
+/// Whether `it` is the file at `secret`, or one in the folder there.
+fn holds(secret: &Path, it: FileIdentity) -> bool {
+    file_identity::Native.at(secret).is_ok_and(|own| own == it)
+        || std::fs::read_dir(secret).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| !entry.path().is_symlink() && holds(&entry.path(), it))
+        })
 }
 
 /// Whether Windows gives `path` to a device or a pipe.
@@ -263,6 +310,7 @@ mod tests {
 
         let credentials = home.join(".claude").join(".credentials.json");
         put(&credentials);
+        let spelled = credentials.display().to_string();
         let elsewhere = dirs.folder("elsewhere");
         link_folder(&home.join(".claude"), &elsewhere.join("link"));
         for path in [
@@ -274,9 +322,30 @@ mod tests {
             ),
             credentials.with_file_name(".CREDENTIALS.json"),
             credentials.with_file_name(".credentials.json::$DATA"),
+            // On Windows, through the share of the disk it is on.
+            PathBuf::from(format!(r"\\localhost\{}$\{}", &spelled[..1], &spelled[3..])),
         ] {
             assert!(reading.allowed(&path).is_err(), "{}", path.display());
         }
+        // By another name of the same file, known before it is open and after.
+        let other_name = elsewhere.join("notes.txt");
+        std::fs::hard_link(&credentials, &other_name).unwrap();
+        assert!(reading.allowed(&other_name).is_err());
+        assert!(reading.open(&other_name).is_err());
+        let own = file_identity::Native
+            .of(&File::open(&other_name).unwrap())
+            .unwrap();
+        assert!(reading.is_kept(own));
+        // One in a folder that is kept whole too.
+        let folder = dirs.folder("kept whole");
+        let key = folder.join("a folder").join("key");
+        put(&key);
+        let in_folder = elsewhere.join("key.txt");
+        std::fs::hard_link(&key, &in_folder).unwrap();
+        assert!(reading.allowed(&in_folder).is_ok());
+        let whole = Readable::new(Arc::clone(reading.roots()), move || vec![folder.clone()]);
+        assert!(whole.allowed(&in_folder).is_err());
+
         // What stands beside one is a file like any other.
         assert!(
             reading

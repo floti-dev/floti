@@ -2,6 +2,8 @@
 //! bytes and their hash, the guard a surface writes behind, and the key a
 //! file's snapshots are kept under.
 
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -67,27 +69,29 @@ pub fn hash_content(content: &str) -> String {
 /// are binary: their content is not sent, and no write replaces them.
 pub fn read_file(path: &Path) -> ConfigFileContent {
     let path = normalize(path);
+    read_opened(&path, File::open(&path))
+}
+
+/// [`read_file`] of what opening `path` gave.
+pub fn read_opened(path: &Path, file: io::Result<File>) -> ConfigFileContent {
     let shown = path.display().to_string();
-    let Ok(meta) = std::fs::metadata(&path) else {
-        return ConfigFileContent {
-            path: shown,
-            exists: false,
-            content: String::new(),
-            hash: String::new(),
-            size: 0,
-            mtime_ms: Millis(0.0),
-            binary: false,
-        };
+    let mut bytes = Vec::new();
+    let meta = match file {
+        Ok(mut file) => file
+            .metadata()
+            .and_then(|meta| file.read_to_end(&mut bytes).map(|_| meta)),
+        Err(err) => Err(err),
     };
-    let Ok(bytes) = std::fs::read(&path) else {
+    let Ok(meta) = meta else {
+        let meta = std::fs::metadata(path).ok();
         return ConfigFileContent {
             path: shown,
-            exists: true,
+            exists: meta.is_some(),
             content: String::new(),
             hash: String::new(),
-            size: meta.len(),
-            mtime_ms: mtime_ms(&meta),
-            binary: true,
+            size: meta.as_ref().map_or(0, std::fs::Metadata::len),
+            mtime_ms: meta.as_ref().map_or(Millis(0.0), mtime_ms),
+            binary: meta.is_some(),
         };
     };
     let hash = sha256::hex_digest(&bytes);

@@ -42,9 +42,10 @@ use self::guard::{ContentGuard, rebuilt_below};
 use self::search::{ContentCorpus, MAX_HITS, build_corpus, corpus_is_current, search_corpus};
 use self::tree::{ContentTree, content_scope, describe_unlisted, read_content_tree};
 use crate::agent_config::{
-    AgentConfigFolders, SnapshotWriter, normalize, read_file, snapshot_key, snapshots,
+    AgentConfigFolders, SnapshotWriter, normalize, read_opened, snapshot_key, snapshots,
 };
 use crate::store::Store;
+use crate::workspace::files::view::FILE_VIEW_MAX_BYTES;
 use crate::workspace::reading::Readable;
 use crate::workspace::render::render_markdown;
 use crate::workspace::render::wikilinks::{IndexedFile, WikiIndex, parse_wikilink};
@@ -223,7 +224,16 @@ impl ContentService {
             path: absolute,
             entry,
         } = self.placed(scope_path, path)?;
-        let content = read_file(&absolute);
+        if let Ok(meta) = std::fs::metadata(&absolute) {
+            // Opening a pipe can wait for ever.
+            if !meta.is_file() {
+                return Err(format!("{} is not a file.", absolute.display()));
+            }
+            if meta.len() > FILE_VIEW_MAX_BYTES {
+                return Err(format!("{} is over 5 MB.", absolute.display()));
+            }
+        }
+        let content = read_opened(&absolute, self.reading.open(&absolute)?);
         let wanted = absolute.display().to_string().to_lowercase();
         // Looked up once, and not walked again on a miss: a file the Files
         // view opens is usually one the walk never listed.
@@ -390,7 +400,10 @@ impl ContentService {
                 absolute.display()
             ));
         }
-        let links = artifact_wikilinks(&entry.index, &absolute);
+        let links = match self.reading.open(&absolute)? {
+            Ok(file) => artifact_wikilinks(&entry.index, &absolute, file),
+            Err(_) => Vec::new(),
+        };
         Ok(self.artifacts.mint(&absolute, links))
     }
 

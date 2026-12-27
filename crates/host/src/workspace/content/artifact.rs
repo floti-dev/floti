@@ -20,6 +20,7 @@
 //! is the same 400, 403 or 404 either way.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -241,6 +242,11 @@ impl Artifacts {
         if !std::fs::metadata(&target).is_ok_and(|meta| meta.is_file()) {
             return Err(ArtifactResponse::plain(404, "Not found"));
         }
+        let file = self
+            .reading
+            .open(&target)
+            .map_err(|_| ArtifactResponse::plain(403, "Forbidden"))?
+            .map_err(|_| ArtifactResponse::plain(404, "Not found"))?;
 
         // The entry document, and only that one, gets the wikilink
         // bootstrap; a stylesheet or a script beside it is served verbatim.
@@ -250,7 +256,7 @@ impl Artifacts {
         let bootstrap = (is_entry && (ext == ".html" || ext == ".htm")).then_some(entry.links);
         let content_type = content_type_of(&target);
         Ok(Resolved {
-            target,
+            file,
             bootstrap,
             content_type,
         })
@@ -282,7 +288,7 @@ impl ArtifactPiece {
 
 /// A file an address resolved to, inside its pinned folder.
 struct Resolved {
-    target: PathBuf,
+    file: File,
     /// The wikilinks to bootstrap, for the entry document only.
     bootstrap: Option<Vec<ArtifactWikilink>>,
     content_type: &'static str,
@@ -291,8 +297,10 @@ struct Resolved {
 impl Resolved {
     /// The whole body: the file, and for the entry document its bootstrap.
     fn whole(&self) -> Result<Vec<u8>, ArtifactResponse> {
-        let bytes =
-            std::fs::read(&self.target).map_err(|_| ArtifactResponse::plain(404, "Not found"))?;
+        let mut bytes = Vec::new();
+        (&self.file)
+            .read_to_end(&mut bytes)
+            .map_err(|_| ArtifactResponse::plain(404, "Not found"))?;
         Ok(match &self.bootstrap {
             Some(links) => with_wikilinks(&String::from_utf8_lossy(&bytes), links).into_bytes(),
             None => bytes,
@@ -303,7 +311,7 @@ impl Resolved {
     /// and the file's length.
     fn piece(&self, offset: u64, max_len: u64) -> Result<(Vec<u8>, u64), ArtifactResponse> {
         let not_found = |_| ArtifactResponse::plain(404, "Not found");
-        let mut file = std::fs::File::open(&self.target).map_err(not_found)?;
+        let mut file = &self.file;
         let total = file.metadata().map_err(not_found)?.len();
         if offset >= total {
             return Ok((Vec::new(), total));
@@ -346,12 +354,13 @@ fn extension(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The `[[wikilinks]]` an HTML file carries and whether `index` answers
+/// The `[[wikilinks]]` the HTML `file` at `path` carries and whether `index` answers
 /// them, scanned from its own bytes, each target once.
-pub fn artifact_wikilinks(index: &WikiIndex, path: &Path) -> Vec<ArtifactWikilink> {
-    let Ok(raw) = std::fs::read(path) else {
+pub fn artifact_wikilinks(index: &WikiIndex, path: &Path, mut file: File) -> Vec<ArtifactWikilink> {
+    let mut raw = Vec::new();
+    if file.read_to_end(&mut raw).is_err() {
         return Vec::new();
-    };
+    }
     let source = String::from_utf8_lossy(&raw);
     let self_path = path.display().to_string();
     let mut seen = std::collections::HashSet::new();

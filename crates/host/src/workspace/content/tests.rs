@@ -24,6 +24,7 @@ use crate::store::projects::{EMPTY_INVENTORY, cache_projects};
 use crate::testkit::{TestDirs, link_file, link_folder};
 use crate::workspace::content::testing::{fixture, put};
 use crate::workspace::files::FilesService;
+use crate::workspace::files::view::FILE_VIEW_MAX_BYTES;
 use crate::workspace::reading::Readable;
 use crate::workspace::roots::KnownRoots;
 
@@ -438,8 +439,17 @@ fn an_artifact_refuses_a_path_out_of_its_folder_encoded_or_not_and_leaks_no_byte
         .content
         .artifact(&shown(&config), &shown(&config.join("page.html")))
         .unwrap();
+    // Under another name of the same file too.
+    std::fs::hard_link(config.join(".credentials.json"), config.join("data.txt")).unwrap();
     let base = &link.url[..link.url.rfind('/').unwrap()];
     assert_eq!(world.content.serve_artifact(&link.url).status, 200);
+    assert_eq!(
+        world
+            .content
+            .serve_artifact(&format!("{base}/data.txt"))
+            .status,
+        403
+    );
     assert_eq!(
         world
             .content
@@ -977,6 +987,22 @@ fn a_save_to_a_scope_that_is_neither_a_content_scope_nor_a_known_root_is_refused
             .is_empty()
     );
     assert!(world.content.search(&shown(&stranger), "mine").is_err());
+}
+
+#[test]
+fn a_document_that_is_a_folder_or_over_the_size_is_refused_unread() {
+    let world = World::new();
+    let folder = normalize(&world.dirs.folder("stranger"));
+    std::fs::create_dir(folder.join("folder.md")).unwrap();
+    let large = std::fs::File::create(folder.join("large.md")).unwrap();
+    large.set_len(FILE_VIEW_MAX_BYTES + 1).unwrap();
+    for (name, why) in [("folder.md", "is not a file"), ("large.md", "is over 5 MB")] {
+        let refused = world
+            .content
+            .document(&shown(&folder), &shown(&folder.join(name)))
+            .unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+    }
 }
 
 #[test]

@@ -11,8 +11,8 @@ use floti_protocol::channels::workspace::{FileChangeState, FileView, LineEnding,
 
 use super::changes::read_file_changes;
 use super::paths::relative_slashed;
-use crate::agent_config::{mtime_ms, read_file};
-use crate::workspace::reading::Place;
+use crate::agent_config::{mtime_ms, read_opened};
+use crate::workspace::reading::{Place, Readable};
 
 /// Past this a file is not read at all: the view says how large it is
 /// instead of freezing on a 40 MB log.
@@ -42,7 +42,8 @@ fn changes_of(place: &Place) -> FileChangeState {
 
 /// The file at `place`, read for the view. One in no known folder is told by
 /// its full path.
-pub fn read_file_view(place: &Place) -> FileView {
+/// Refused where the file that opens is one [`Readable`] keeps.
+pub fn read_file_view(reading: &Readable, place: &Place) -> Result<FileView, String> {
     let absolute: &Path = &place.path;
     let empty = FileView {
         root: place.root.display().to_string(),
@@ -70,40 +71,40 @@ pub fn read_file_view(place: &Place) -> FileView {
         // Gone: deleted by the session, or renamed under the tab. Said, not
         // refused, because the tab outlives the file and has to show
         // something.
-        return FileView {
+        return Ok(FileView {
             changes: changes_of(place),
             ..empty
-        };
+        });
     };
     if meta.is_dir() {
-        return FileView {
+        return Ok(FileView {
             exists: true,
             error: Some("That is a folder, not a file.".to_owned()),
             ..empty
-        };
+        });
     }
     // Opening a pipe can wait for ever.
     if !meta.is_file() {
-        return FileView {
+        return Ok(FileView {
             exists: true,
             error: Some("That is not a file.".to_owned()),
             ..empty
-        };
+        });
     }
 
     let changes = changes_of(place);
     if meta.len() > FILE_VIEW_MAX_BYTES {
-        return FileView {
+        return Ok(FileView {
             exists: true,
             size: meta.len(),
             mtime_ms: mtime_ms(&meta),
             too_large: true,
             changes,
             ..empty
-        };
+        });
     }
 
-    let read = read_file(absolute);
+    let read = read_opened(absolute, reading.open(absolute)?);
     // Line feeds only: a text area turns CRLF into LF in its value, so text
     // handed over with carriage returns would put every offset the editor
     // works out one character further out per line above it. What the file
@@ -116,7 +117,7 @@ pub fn read_file_view(place: &Place) -> FileView {
             line_endings(&read.content),
         )
     };
-    FileView {
+    Ok(FileView {
         exists: read.exists,
         size: read.size,
         mtime_ms: read.mtime_ms,
@@ -125,5 +126,5 @@ pub fn read_file_view(place: &Place) -> FileView {
         eol,
         changes,
         ..empty
-    }
+    })
 }
