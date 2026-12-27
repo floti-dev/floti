@@ -23,12 +23,12 @@ const AROUND = 30
  * is told: it knows nothing of hosts, panels or how an agent is reached.
  */
 export function Chat(props: ChatProps): JSX.Element {
-  const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, takesPictures, actions } = props
+  const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, childSessions, takesPictures, actions } = props
   const { phase, rows } = conversation
   const { backend, name } = agent
   const world = useMemo<ChatWorld>(
-    () => ({ agent: { backend, name }, folder, artifacts, enters, place, revealing, pictures, actions }),
-    [backend, name, folder, artifacts, enters, place, revealing, pictures, actions]
+    () => ({ agent: { backend, name }, folder, artifacts, childSessions, enters, place, revealing, pictures, actions }),
+    [backend, name, folder, artifacts, childSessions, enters, place, revealing, pictures, actions]
   )
   const going = pending(outbox.items, rows)
   // While something asks for the user, its answer is the one main button.

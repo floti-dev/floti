@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { pluginPages } from '../../modules/plugin-page/src'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
 import { Icon } from '../components/Icon'
+import { IconButton } from '../components/IconButton'
 import { Loading } from '../components/Loading'
-import { Foot } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
 import { useHostDetails, useHostState, useStore } from '../hosts'
 import { whyFailed } from '../launch/reasons'
-import { type PageProps, useAppNavigation } from '../navigation/types'
+import { type PageProps, type RootParams, useAppNavigation } from '../navigation/types'
 import { type Host, type HostState, RequestFailed } from '../runtime/types'
 import { Away } from '../session/Away'
-import { makeStyles } from '../theme'
+import { Pinned } from '../session/Pager'
+import { control, makeStyles, space } from '../theme'
 import { useArtifactList, useArtifactShares, useHostArtifacts } from '.'
 import { ArtifactView, type ViewState } from './ArtifactView'
 import type { HostArtifacts } from './artifacts'
@@ -22,7 +24,7 @@ import { PageLoad } from './load'
 import { isPublic } from './sharing'
 import { useAskForChanges } from './useAskForChanges'
 
-/** One artifact, whole, under Floti's header. */
+/** One artifact whose session has no pages now. */
 export function ArtifactScreen({ route }: PageProps<'Artifact'>) {
   const { hostId, artifact, version } = route.params
   const of = useHostArtifacts(hostId)
@@ -50,34 +52,85 @@ interface OnHostProps {
 
 function OnHost({ of, host, state, artifact, version }: OnHostProps) {
   const styles = useStyles()
+  const { bottom } = useSafeAreaInsets()
   const { artifacts, current } = useArtifactList(of)
   const kept = artifacts?.find(({ id }) => id === artifact) ?? null
-  const open = isPublic(useArtifactShares(of), artifact)
-  const navigation = useAppNavigation()
   const askForChanges = useAskForChanges(of.host)
-  const [whole, setWhole] = useState(false)
-  const shown = version ?? kept?.version ?? null
-  const online = state.state === 'online'
   return (
     <View style={styles.page}>
-      <PageHeader
+      <ArtifactPageParts
+        of={of}
+        host={host}
+        state={state}
+        artifact={artifact}
         title={kept?.title ?? 'Artifact'}
-        detail={
-          shown !== null &&
-          !(current && !kept) && (
-            <View style={styles.detail}>
-              <Version hostId={host.id} artifact={artifact} shown={shown} />
-              {open && <Public />}
-            </View>
-          )
-        }
-      >
-        {kept && (
-          <View>
-            <Button small kind="quiet" icon="share" label="Share" onPress={() => navigation.navigate('ArtifactShare', { hostId: host.id, artifact })} />
+        detail={kept && [kept.sessionTitle, 'Artifact'].filter(Boolean).join(' · ')}
+        shown={version ?? kept?.version ?? null}
+        gone={current && !kept}
+        onVersions={(shown) => ({ hostId: host.id, artifact, shown })}
+        onAskForChanges={kept && (() => askForChanges(kept))}
+      />
+      <View style={{ height: bottom }} />
+    </View>
+  )
+}
+
+interface ArtifactPagePartsProps {
+  of: HostArtifacts
+  host: Host
+  state: HostState
+  artifact: string
+  title: string
+  /** Whose it is, under its title. */
+  detail: string | null
+  /** The version on show, or null while none is known. */
+  shown: number | null
+  /** It was deleted. */
+  gone: boolean
+  /** Where its versions are chosen from. */
+  onVersions: (shown: number) => RootParams['ArtifactVersions']
+  /** Null where there is nobody to ask. */
+  onAskForChanges: (() => void) | null
+}
+
+/** An artifact's page, by itself and among those of a session: its header, its version with what can be done with it, and the page itself. */
+export function ArtifactPageParts({ of, host, state, artifact, title, detail, shown, gone, onVersions, onAskForChanges }: ArtifactPagePartsProps) {
+  const styles = useStyles()
+  const navigation = useAppNavigation()
+  const open = isPublic(useArtifactShares(of), artifact)
+  const [whole, setWhole] = useState(false)
+  const online = state.state === 'online'
+  return (
+    <>
+      <Pinned style={styles.head}>
+        <PageHeader title={title} detail={detail} />
+        {shown !== null && !gone && (
+          <View style={styles.bar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Version ${shown}, choose another`}
+              onPress={() => navigation.navigate('ArtifactVersions', onVersions(shown))}
+              style={styles.version}
+            >
+              {({ pressed }) => (
+                <>
+                  <Icon name="history" size={16} tone={pressed ? 'fg' : 'fgMuted'} />
+                  <Text size="secondary" tone={pressed ? 'fg' : 'soft'}>{`Version ${shown}`}</Text>
+                  <Icon name="collapse" size={14} tone={pressed ? 'fg' : 'fgMuted'} />
+                </>
+              )}
+            </Pressable>
+            {open && (
+              <Text size="meta" tone="warn">
+                Public
+              </Text>
+            )}
+            <View style={styles.room} />
+            <IconButton icon="share" label="Share" onPress={() => navigation.navigate('ArtifactShare', { hostId: host.id, artifact })} />
+            {onAskForChanges && <Button small kind="quiet" icon="pencil" label="Ask for changes" onPress={onAskForChanges} />}
           </View>
         )}
-      </PageHeader>
+      </Pinned>
       {!online && (
         <Away
           host={host}
@@ -87,48 +140,16 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
           onRetry={() => of.host.retry()}
         />
       )}
-      {current && !kept ? (
-        <Empty title="This artifact was deleted" />
-      ) : shown === null ? (
-        online ? <Loading /> : <View style={styles.page} />
-      ) : (
-        <ArtifactBody key={shown} of={of} host={host} state={state} artifact={artifact} version={shown} onWhole={setWhole} />
-      )}
-      {kept && (
-        <Foot>
-          <Button kind="primary" label="Ask for changes" onPress={() => askForChanges(kept)} />
-        </Foot>
-      )}
-    </View>
-  )
-}
-
-/** That anybody who has its link can open an artifact. */
-export const Public = () => (
-  <Text size="meta" tone="warn">
-    Public
-  </Text>
-)
-
-/** Which version is shown, which opens the others. */
-function Version({ hostId, artifact, shown }: { hostId: string; artifact: string; shown: number }) {
-  const styles = useStyles()
-  const navigation = useAppNavigation()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Version ${shown}, choose another`}
-      onPress={() => navigation.navigate('ArtifactVersions', { hostId, artifact, shown })}
-      hitSlop={{ top: 4, bottom: 14, left: 8, right: 8 }}
-      style={styles.version}
-    >
-      {({ pressed }) => (
-        <>
-          <Text size="meta" tone={pressed ? 'fg' : 'fgMuted'}>{`Version ${shown}`}</Text>
-          <Icon name="collapse" size={14} tone={pressed ? 'fg' : 'fgMuted'} />
-        </>
-      )}
-    </Pressable>
+      <View style={styles.page}>
+        {gone ? (
+          <Empty title="This artifact was deleted" />
+        ) : shown === null ? (
+          online && <Loading />
+        ) : (
+          <ArtifactBody key={shown} of={of} host={host} state={state} artifact={artifact} version={shown} onWhole={setWhole} />
+        )}
+      </View>
+    </>
   )
 }
 
@@ -143,7 +164,7 @@ interface ArtifactBodyProps {
 }
 
 /** One version's page, once what it is made of is known. */
-export function ArtifactBody({ of, host, state, artifact, version, onWhole }: ArtifactBodyProps) {
+function ArtifactBody({ of, host, state, artifact, version, onWhole }: ArtifactBodyProps) {
   const styles = useStyles()
   const begin = () => new PageLoad(of.host, of.pages, artifact, version)
   const [{ turn, load }, setTurn] = useState(() => ({ turn: 0, load: begin() }))
@@ -212,6 +233,9 @@ export function ArtifactBody({ of, host, state, artifact, version, onWhole }: Ar
 
 const useStyles = makeStyles(({ colors }) => ({
   page: { flex: 1, backgroundColor: colors.bg },
-  detail: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  version: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6 }
+  // The line between two pages ends under it.
+  head: { backgroundColor: colors.bg },
+  bar: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.xl, paddingRight: space.xs },
+  room: { flex: 1 },
+  version: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: space.sm }
 }))

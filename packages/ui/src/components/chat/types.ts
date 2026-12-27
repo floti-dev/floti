@@ -17,6 +17,13 @@ export interface ChatPictures {
 /** What the session is doing, under what was said. */
 export type ChatStatus = { readonly state: 'working'; readonly since: number | null } | { readonly state: 'error'; readonly says: string | null }
 
+/** A child session the user can go to. */
+export interface ChatChild {
+  readonly id: number
+  /** What it is called now. */
+  readonly label: string
+}
+
 export interface ChatActions {
   /** Draws further back. */
   onEarlier: () => void
@@ -40,6 +47,7 @@ export interface ChatActions {
   onTerminal: () => void
   onOpenLink: (url: string) => void
   onOpenArtifact: (artifact: Published) => void
+  onOpenChild: (child: number) => void
   /** Opens a file by its path, which may be said from the session's folder on, at a line where one is known. */
   onOpenFile: (path: string, line: number | null) => void
   /** Puts text on the clipboard; false when it was refused. */
@@ -79,6 +87,11 @@ export interface ChatProps {
   pictures: ChatPictures
   /** The titles of the artifacts there are, by id, or null while that is not known. */
   artifacts: ReadonlyMap<string, string> | null
+  /**
+   * The child sessions there are, by the name each was started with. The same
+   * object while they are the same: every row is drawn with it.
+   */
+  childSessions: ReadonlyMap<string, ChatChild>
   /** What stands over the message box: the session's capsules. */
   above?: React.ReactNode
   /** The message box, for whoever gives it the keyboard. */

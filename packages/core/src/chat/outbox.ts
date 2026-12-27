@@ -559,6 +559,7 @@ export function lastOf(rows: readonly Row[]): string | null {
     case 'text':
       return row.block.id
     case 'tools':
+    case 'started':
       return row.tools.at(-1)?.id ?? null
     case 'edit':
       return row.tool.id

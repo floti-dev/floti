@@ -58,6 +58,7 @@ export const actions = () =>
     onTerminal: vi.fn(),
     onOpenLink: vi.fn(),
     onOpenArtifact: vi.fn(),
+    onOpenChild: vi.fn(),
     onOpenFile: vi.fn(),
     onCopy: vi.fn(() => Promise.resolve(true))
   }) satisfies ChatActions
@@ -85,6 +86,7 @@ export const chatProps = (more: Partial<ChatProps> = {}): ChatProps => ({
   main: true,
   pictures: { shown: () => new Cell({ state: 'shown', picture: PICTURE }), want: () => () => {} },
   artifacts: null,
+  childSessions: new Map(),
   actions: actions(),
   ...more
 })

@@ -20,12 +20,15 @@ export interface SessionChatOf {
   /** Since when it has done what it does, epoch ms. */
   since: number | null
   artifacts: ChatProps['artifacts']
+  childSessions: ChatProps['childSessions']
   /** Whether the window's one main button may be in this chat. */
   main: boolean
   /** Goes on with a session that has ended, or null where that cannot be. */
   onResume: (() => void) | null
   onTerminal: () => void
   onOpenArtifact: (artifact: Published) => void
+  /** The same function each time, as every row is drawn with it. */
+  onOpenChild: ChatActions['onOpenChild']
   onOpenFile: ChatActions['onOpenFile']
   above?: ChatProps['above']
   boxRef?: ChatProps['boxRef']
@@ -34,7 +37,7 @@ export interface SessionChatOf {
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
 /** What `Chat` draws one session's conversation from. */
-export function useSessionChat({ host, session, agent, activity, since, artifacts, main, onResume, onTerminal, onOpenArtifact, onOpenFile, above, boxRef }: SessionChatOf): ChatProps {
+export function useSessionChat({ host, session, agent, activity, since, artifacts, childSessions, main, onResume, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, above, boxRef }: SessionChatOf): ChatProps {
   const { id, cwd: folder, backend } = session
   const running = session.status === 'running'
   const chat = sessionChats.of(host, id)
@@ -91,10 +94,11 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
       onTerminal,
       onOpenLink: (url) => void desktop.invoke('shell:openExternal', { url }),
       onOpenArtifact,
+      onOpenChild,
       onOpenFile,
       onCopy: async (text) => (await desktop.invoke('clipboard:write', text)).outcome !== 'refused'
     }),
-    [chat, host, commands, onTerminal, onOpenArtifact, onOpenFile]
+    [chat, host, commands, onTerminal, onOpenArtifact, onOpenChild, onOpenFile]
   )
 
   return {
@@ -117,6 +121,7 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
     main,
     pictures: chat.pictures,
     artifacts,
+    childSessions,
     above,
     boxRef,
     actions

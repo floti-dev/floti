@@ -103,6 +103,25 @@ it('shows a published artifact by its title and opens it at its version, until i
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Deleted, version 2' }).disabled).toBe(true)
 })
 
+it('goes to the child session the agent started, or lists them when there are several', async () => {
+  const start = (name: string) => tool(name, 'agents_start', '')
+  const { calls } = show({
+    conversation: talk([
+      { kind: 'started', key: 's1', tools: [start('docs')], children: ['docs'] },
+      { kind: 'started', key: 's2', tools: [start('wave'), start('gone')], children: ['wave', 'gone'] }
+    ]),
+    childSessions: new Map([['docs', { id: 4, label: 'Docs' }], ['wave', { id: 5, label: 'Waveform' }]])
+  })
+  await press('Started child session Docs')
+  expect(screen.queryByText('Waveform')).toBeNull()
+  await press('Started 2 child sessions')
+  await press('Waveform')
+  expect(calls.onOpenChild.mock.calls).toEqual([[4], [5]])
+  // There is none of that name any more.
+  screen.getByText('gone')
+  expect(screen.queryByRole('button', { name: 'gone' })).toBeNull()
+})
+
 it('opens a picture large, and goes through a message’s with the arrows', async () => {
   show({ conversation: talk([said('u1', 'Look', { pictures: [{ type: 'image/png', width: 4, height: 3 }, { type: 'image/png', width: 4, height: 3 }] })]) })
   await press('Picture 1 of 2')

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { sessionFamilies, type SessionActivityState, type SessionPrompt, type SessionRecord } from '@floti/core/types'
@@ -45,11 +45,14 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
   ...more
 })
 
+let connection: FakeConnection
+
 beforeEach(async () => {
   bridge.reset()
   bridge.whenUnanswered('pending')
   sessionChats.close('local', 1)
-  const reach = reconnectingReach(new FakeConnection(undefined, { major: 4, minor: 25 }))
+  connection = new FakeConnection(undefined, { major: 4, minor: 25 })
+  const reach = reconnectingReach(connection)
   hosts.set('local', createChatsAdapter(reach))
   await reach.connection()
   window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia
@@ -79,6 +82,24 @@ it('has its one main button in the session\u2019s own question before a child\u2
   rerender(<SessionPanel {...props({ nowOf, activity: waiting(1) })} />)
   expect(isMain(/^Allow once: worker-2/)).toBe(false)
   expect(isMain(/^Allow once$/)).toBe(true)
+})
+
+it('goes to a child session from the line that says it was started, by the call it was last given', async () => {
+  const text = 'Started worker-2.\nname: worker-2\nbackend: codex\nfolder: C:/work\nbranch: main'
+  const { rerender } = render(<SessionPanel {...props()} />)
+  await act(async () => {
+    await Promise.resolve()
+    connection.snapshot('session:conversation', {
+      state: 'ready',
+      conversationId: 'c',
+      hasEarlier: false,
+      blocks: [{ kind: 'tool', id: 't', at: 1, name: 'mcp__floti_agents__agents_start', summary: 'Draw it', state: 'done', output: { text, truncated: false } }]
+    })
+  })
+  const onOpenChild = vi.fn()
+  rerender(<SessionPanel {...props({ onOpenChild })} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Started child session worker-2' }))
+  expect(onOpenChild).toHaveBeenCalledWith(2)
 })
 
 it('resumes an ended session from its chat, and says why it could not', async () => {

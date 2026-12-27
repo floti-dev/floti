@@ -15,6 +15,7 @@ export function picturesOf(row: Row): readonly PictureOf[] {
     case 'text':
       return inBlock(row.block)
     case 'tools':
+    case 'started':
       return row.tools.flatMap(inBlock)
     case 'edit':
     case 'artifact':

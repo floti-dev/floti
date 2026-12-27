@@ -20,8 +20,9 @@ import { FolderContext } from './folder'
 import { MarkdownView } from './MarkdownView'
 import { parse, take } from '../../../../core/src/chat/markdown'
 import { More } from './More'
-import type { Answered, Row, ToolBlock } from '../../../../core/src/chat/rows'
+import { type Answered, type Row, startedSays, type ToolBlock } from '../../../../core/src/chat/rows'
 import { glyphOf, isPath } from '../../../../core/src/chat/summary'
+import { StartedChild, StartedChildren } from './StartedChildren'
 import { TodoCard } from './TodoCard'
 
 const RISE = FadeInDown.duration(motion.quick)
@@ -93,6 +94,8 @@ function contentOf(row: Row, conversation: Conversation) {
       return <EditRow tool={row.tool} />
     case 'artifact':
       return <ArtifactCard {...row.artifact} />
+    case 'started':
+      return <StartedRow id={row.key} names={row.children} />
     case 'todos':
       return <TodoCard todos={row.calls.at(-1)?.todos ?? []} />
     case 'answered':
@@ -282,6 +285,27 @@ function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
           <Files edits={edits} />
         </View>
       )}
+    </Expandable>
+  )
+}
+
+/** The child sessions the agent started: the one there is to go to, or a line that opens onto them. */
+function StartedRow({ id, names }: { id: string; names: readonly string[] }) {
+  const says = startedSays(names.length)
+  const [only] = names
+  if (names.length === 1 && only !== undefined) return <StartedChild name={only} says={says} />
+  return (
+    <Expandable
+      id={`started ${id}`}
+      label={says}
+      glyph="children"
+      head={
+        <Text size="secondary" tone="fgMuted">
+          {says}
+        </Text>
+      }
+    >
+      {() => <StartedChildren names={names} />}
     </Expandable>
   )
 }
