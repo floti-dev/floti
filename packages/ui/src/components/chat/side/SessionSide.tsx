@@ -135,7 +135,9 @@ function Section({ kind, holds, acts, first }: SectionProps): JSX.Element {
 const sumOf = (files: SideHolds['files']): { added: number; removed: number } =>
   files.reduce((sum, { added, removed }) => ({ added: sum.added + added, removed: sum.removed + removed }), { added: 0, removed: 0 })
 
-const LIST = '@container m-0 flex list-none flex-col gap-px p-0'
+const LIST = '@container flex list-none flex-col gap-px p-0'
+/** The same for a capsule's rows, which stand further in: their marks are under each other in every section. */
+const CAPSULES = cn(LIST, '-mx-1.5')
 
 /** Everything of one section, a line each. */
 export function SideList({ kind, holds, acts }: SideProps & { kind: SideKind }): JSX.Element {
@@ -150,7 +152,7 @@ export function SideList({ kind, holds, acts }: SideProps & { kind: SideKind }):
       return <FileRows files={holds.files} />
     case 'pages':
       return (
-        <ul className={LIST}>
+        <ul className={CAPSULES}>
           {holds.artifacts.map(({ id, title, version, isPublic, open }) => (
             <li key={`artifact:${id}`}>
               <QuietRow
@@ -307,7 +309,7 @@ function ChildRows({ holds, acts }: SideProps): JSX.Element {
     <CapsuleRow key={child.id} capsule={child} main={false} onOpen={actions.onOpenChild} onAnswer={acts.onAnswer} />
   )
   return (
-    <ul className={LIST}>
+    <ul className={CAPSULES}>
       {rows.map(draw)}
       {finished.length > 0 && (
         <li>

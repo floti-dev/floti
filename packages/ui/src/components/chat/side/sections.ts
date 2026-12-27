@@ -99,8 +99,11 @@ export function itemWords(kind: SideKind, holds: SideHolds): string {
       ]
         .filter(Boolean)
         .join(', ')
-    case 'runs':
-      return runs.length === 1 && runs[0]?.port != null ? 'Dev server' : `${String(runs.filter(isRunning).length)} running`
+    case 'runs': {
+      const running = runs.filter(isRunning).length
+      if (running === 0) return `${String(runs.length)} ${runs.some(({ state }) => state === 'failed') ? 'failed' : 'ended'}`
+      return runs.length === 1 && runs[0]?.port != null ? 'Dev server' : `${String(running)} running`
+    }
     case 'children':
       return counted(children.length, 'child session')
   }
