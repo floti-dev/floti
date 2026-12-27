@@ -685,9 +685,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   has Only when it needs me in place of Every response. A lower level takes away
   what it leaves out.
 - Each activity pass goes through `rules.rs`: a session that starts to wait
-  needs its user, and one whose turn ends has finished, also with work of its
-  own still running in the background. That work's end tells nothing more, and a
-  turn it wakes the agent for ends as any other. One that crashes needs its user
+  needs its user, and one whose turn ends has finished once nothing it started
+  runs any more: no task in the background, and no session or command under it.
+  A turn that the end of one wakes the agent for ends as any other. One that crashes needs its user
   too, until its conversation runs again, but for a child, whose parent hears
   of it. What was already so when the host
   started is not told.
@@ -901,8 +901,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - What a session's agent runs in the background by its own means (a shell, a
   monitor, a subagent) is told on `session:tasks` (protocol 4.26), keyed by
   session: each one's name, kind and start, all of them on every change. It
-  comes from the agent's record too (`RecordReader::background`), and is looked
-  at only while a client follows it, by the followed conversation's own reading
+  comes from the agent's record too (`RecordReader::background`), and is told
+  only while a client follows it, by the followed conversation's own reading
   where there is one (`server/features/background.rs`). A start from before the
   session's program started was left by one that is gone and is not listed, so a
   resume lists only what still runs. Claude Code records every start and end,
@@ -911,6 +911,13 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   a script leaves running is recorded only once it has ended, and its subagents
   are not told. An agent with no reader for it answers null, could not tell,
   which is never told as an empty list. Nothing of it is logged.
+- The same look says which idle session waits (`server/features/behind.rs`), by
+  one rule for every agent: one that says it is idle while its records say
+  something runs is `shell` on `session:activity` and `sessions:overview`, as
+  Claude Code says itself, since its turn ended. After the last one ends it stays
+  so for 3 s, as an agent may take a turn on that, and is then idle since that
+  end. Everything in the host reads that state. The records are read only while
+  the agent says it is idle, and not in the pass a host starts with.
 - A client gives a session a turn without its terminal on `session:enqueue`:
   the text waits in the same queue as what agents send, in the order sent and
   under the same gates, but for keys typed in the terminal before it was sent,

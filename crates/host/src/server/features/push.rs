@@ -6,6 +6,7 @@
 //! which, how much of it is told and who is looking at it, and turns an
 //! activity pass into what its rules read.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -182,10 +183,12 @@ impl Sessions for HostSessions {
     }
 }
 
-/// Each session of an activity pass as the rules read it.
+/// Each session of an activity pass as the rules read it. An idle one in `over`
+/// has something it started still running.
 pub(super) fn sessions_now(
     states: &[SessionActivityState],
     overview: &SessionsOverview,
+    over: &HashSet<u64>,
 ) -> Vec<Now> {
     let now = |state: &SessionActivityState| Now {
         id: state.id,
@@ -193,6 +196,7 @@ pub(super) fn sessions_now(
             SessionActivity::Busy => Doing::Working,
             SessionActivity::Shell => Doing::Behind,
             SessionActivity::Waiting => Doing::Waiting,
+            SessionActivity::Idle if over.contains(&state.id) => Doing::Behind,
             SessionActivity::Idle => Doing::Idle,
             SessionActivity::Error => Doing::Failing,
         }),

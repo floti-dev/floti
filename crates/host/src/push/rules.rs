@@ -8,8 +8,9 @@
 //! - *Needs you*, when it starts to wait. It waits
 //!   [`PROMPT_WAIT_MS`] for the prompt it waits on, then goes without; a
 //!   prompt that comes after that is told as more of the same.
-//! - *Finished*, when it goes from working to idle, unless its agent wrote to
-//!   the user in that turn: one event is one notification. It waits [`TEXT_WAIT_MS`] for the turn's last text to be
+//! - *Finished*, when its turn is over and nothing it started runs any more,
+//!   unless its agent wrote to the user in that turn: one event is one
+//!   notification. It waits [`TEXT_WAIT_MS`] for the turn's last text to be
 //!   in its agent's record, then goes without.
 //! - *Message*, what its agent writes to the user itself ([`Rules::write`]).
 //!   It stands beside the others and none of them ends it. A runaway loop is
@@ -46,8 +47,8 @@ pub type Phones = BTreeSet<PublicKey>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doing {
     Working,
-    /// At its prompt with work of its own still running. Its turn has ended,
-    /// and it works again only in a new one.
+    /// At its prompt with something it started still running. Its turn has
+    /// ended, and it works again only in a new one.
     Behind,
     Waiting,
     Idle,
@@ -194,6 +195,8 @@ struct Mark {
     turn: u64,
     /// What is held back, and until when.
     held: Option<(PushKind, u64)>,
+    /// Its turn is over, which is told once nothing it started runs.
+    owes: bool,
     told: Option<Told>,
 }
 
@@ -267,6 +270,14 @@ impl Rules {
             };
             if goes_on(&mark.now, &now) {
                 mark.go_on(now, look, &mut orders);
+                if doing == Doing::Behind && matches!(mark.held, Some((PushKind::Finished, _))) {
+                    mark.held = None;
+                    mark.owes = true;
+                }
+                if doing == Doing::Idle && std::mem::take(&mut mark.owes) {
+                    mark.stamp(at);
+                    mark.news(PushKind::Finished, at, look, &mut orders);
+                }
                 continue;
             }
             let was = mark.now.doing;
@@ -293,7 +304,8 @@ impl Rules {
             let news = news.filter(|kind| {
                 *kind != PushKind::Finished || wrote.is_none_or(|wrote| *wrote < mark.began)
             });
-            match news {
+            mark.owes = doing == Doing::Behind && news.is_some();
+            match news.filter(|_| !mark.owes) {
                 Some(kind) => mark.news(kind, at, look, &mut orders),
                 None => mark.over(&mut orders),
             }
@@ -381,11 +393,12 @@ impl Rules {
         }
         let mut orders = Vec::new();
         // The end of its turn is this one now.
-        if let Some(mark) = self.marks.get_mut(&session)
-            && matches!(mark.held, Some((PushKind::Finished, _)))
-        {
-            mark.held = None;
-            mark.over(&mut orders);
+        if let Some(mark) = self.marks.get_mut(&session) {
+            mark.owes = false;
+            if matches!(mark.held, Some((PushKind::Finished, _))) {
+                mark.held = None;
+                mark.over(&mut orders);
+            }
         }
         let message = Say {
             session,
@@ -441,6 +454,7 @@ impl Mark {
             at,
             turn: 0,
             held: None,
+            owes: false,
             told: None,
             now,
         }
@@ -571,7 +585,7 @@ impl Mark {
 }
 
 /// Whether `now` is the same turn, wait or rest as `before`, and not another
-/// of its kind. The end of what ran on behind a turn is more of the same rest.
+/// of its kind. What runs on behind a turn, and its end, are of the same rest.
 fn goes_on(before: &Now, now: &Now) -> bool {
     let same_time = match (before.since, now.since) {
         (Some(before), Some(now)) => before == now,
@@ -1000,21 +1014,26 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_ends_though_work_of_its_own_runs_on_and_the_end_of_that_is_no_news() {
+    fn a_session_has_finished_once_nothing_it_started_runs() {
         let mut world = World::new(Some(Doing::Working));
         let finished = |text| told(&[1, 2], PushKind::Finished, Some(text));
-        assert_eq!(world.sees(does(Doing::Behind, 2)).len(), 1, "a read");
-        // The work may end while the turn's last text is still looked for.
-        assert!(world.sees(does(Doing::Idle, 3)).is_empty());
+        assert!(world.sees(does(Doing::Behind, 2)).is_empty());
+        assert_eq!(world.rules.due(), None, "nothing is held for a moment");
+        let read = world.sees(does(Doing::Idle, 3));
+        assert_eq!(read, [Said::Read { turn: 1, from: 1 }]);
+        // Something is found to run while the turn's last text is looked for.
+        assert!(world.sees(does(Doing::Behind, 3)).is_empty());
+        assert!(world.text(1, "It runs.").is_empty());
+        assert_eq!(world.sees(does(Doing::Idle, 4)).len(), 1, "a read");
         assert_eq!(world.text(1, "It runs."), finished("It runs."));
+        // Told once.
         assert!(world.sees(does(Doing::Behind, 4)).is_empty());
         assert!(world.sees(does(Doing::Idle, 5)).is_empty());
 
         // Work that wakes the agent begins a turn, which ends as any does.
-        world.sees(does(Doing::Working, 6));
-        world.sees(does(Doing::Behind, 7));
-        assert_eq!(world.text(3, "Watching."), finished("Watching."));
-        assert_eq!(world.sees(does(Doing::Working, 8)), gone());
+        assert_eq!(world.sees(does(Doing::Working, 6)), gone());
+        assert!(world.sees(does(Doing::Behind, 7)).is_empty());
+        assert!(world.sees(does(Doing::Working, 8)).is_empty());
         let read = world.sees(does(Doing::Idle, 9));
         assert_eq!(read, [Said::Read { turn: 5, from: 8 }]);
         assert_eq!(world.text(5, "It passed."), finished("It passed."));

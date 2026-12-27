@@ -649,8 +649,8 @@ screen. What agents read is written for them and is not held to this.
   where it has a conversation. Resume brings that back in the same panel. A refusal takes the place of how long it ran, in
   `danger`. "Sized for another device" goes when the session ends.
 
-  **`pending` is a session that goes on by itself.** Its agent says a background
-  task runs (`shell`), or a session or command it started, at any depth, runs,
+  **`pending` is a session that goes on by itself.** Its agent or its
+  agent's records say a background task runs (`shell`), or a session or command it started, at any depth, runs,
   works, is pending itself or needs you. An idle child keeps nobody waiting.
   Working, needing you and an error win over it. The rule is `pendingSessions`
   in core, by who started whom in the host's list, whatever is open here, and

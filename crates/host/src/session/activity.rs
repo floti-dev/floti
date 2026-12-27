@@ -50,6 +50,10 @@ use crate::agent::{LiveRecord, RecordJoin, RecordPin, join_record};
 pub struct HostedView {
     /// Its row id.
     pub id: u64,
+    /// The session that started it.
+    pub parent: Option<u64>,
+    /// A command a session runs, not an agent.
+    pub is_command: bool,
     pub backend: BackendId,
     /// The pid of the program its pty runs.
     pub pty_pid: u32,
@@ -555,6 +559,8 @@ mod tests {
     fn hosted(id: u64, pty_pid: u32, conversation: &str) -> HostedView {
         HostedView {
             id,
+            parent: None,
+            is_command: false,
             backend: claude(),
             pty_pid,
             conversation_id: Some(conversation.into()),
