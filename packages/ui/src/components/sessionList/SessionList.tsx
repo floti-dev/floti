@@ -28,9 +28,6 @@ export interface SessionListProps {
 
 /** The sessions of the sidebar, each on one line, with what it asks under it. */
 export function SessionList({ sessions, onOpen, onAnswer, onHistory, noticeActions }: SessionListProps): JSX.Element {
-  // The one on show has the main button in its panel.
-  const isAskedInPanel = sessions.some(({ asks, shown }) => shown !== null && asks.length > 0)
-  const first = isAskedInPanel ? undefined : sessions.flatMap(({ asks }) => asks).find(isAnswerable)
   return (
     <section aria-label="Sessions" data-sidebar-sessions>
       <SectionLabel
@@ -48,7 +45,7 @@ export function SessionList({ sessions, onOpen, onAnswer, onHistory, noticeActio
           <li key={`${session.host} ${session.id}`}>
             <Row session={session} onOpen={onOpen} />
             {session.asks.map((ask) => (
-              <Ask key={ask.id} ask={ask} of={session.name} main={ask === first} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
+              <Ask key={ask.id} ask={ask} of={session.name} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
             ))}
             {session.notice !== undefined && (
               <LimitNotice
@@ -70,8 +67,6 @@ export function SessionList({ sessions, onOpen, onAnswer, onHistory, noticeActio
 
 /** Where a row's name starts, which what stands under it lines up with. */
 const INDENT = 49
-
-const isAnswerable = ({ request }: SidebarAsk): boolean => request !== null && request.answers.length > 0
 
 function Row({ session, onOpen }: { session: SidebarSession; onOpen: (host: string, id: string) => void }): JSX.Element {
   const { host, id, name, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown } = session
@@ -124,13 +119,11 @@ interface AskProps {
   ask: SidebarAsk
   /** The name of the row's session. */
   of: string
-  /** Its answer is the window's main button. */
-  main: boolean
   onOpen: (id: string) => void
   onAnswer: (id: string, answer: CapsuleAnswer) => void
 }
 
-function Ask({ ask, of, main, onOpen, onAnswer }: AskProps): JSX.Element | null {
+function Ask({ ask, of, onOpen, onAnswer }: AskProps): JSX.Element | null {
   const { id, child, request } = ask
   if (child === null && request === null) return null
   const name = child ?? of
@@ -153,7 +146,7 @@ function Ask({ ask, of, main, onOpen, onAnswer }: AskProps): JSX.Element | null 
           {request.answers.length > 0 && (
             <span className="flex items-center gap-1">
               {request.answers.includes('allowOnce') && (
-                <Button size="sm" kind={main ? 'main' : 'plain'} disabled={request.answered} aria-label={`Allow once: ${name}`} onClick={() => onAnswer(id, 'allowOnce')}>
+                <Button size="sm" kind="plain" disabled={request.answered} aria-label={`Allow once: ${name}`} onClick={() => onAnswer(id, 'allowOnce')}>
                   Allow once
                 </Button>
               )}
