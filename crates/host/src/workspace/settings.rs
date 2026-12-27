@@ -24,9 +24,9 @@ use floti_protocol::BackendId;
 use floti_protocol::channels::common::NotifyLevel;
 use floti_protocol::channels::workspace::{
     DEFAULT_AGENT_CHILDREN_PER_PARENT, DEFAULT_AGENT_COMMANDS_PER_PARENT, DEFAULT_AGENT_DEPTH,
-    DEFAULT_AGENT_SESSIONS_PER_HOST, DEFAULT_AGENT_STARTS_PER_PARENT, DEFAULT_DESKTOP_MCP,
-    DEFAULT_PUSH_RELAY, DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS, DEFAULT_UPDATE_CHECK,
-    HostSettings, HostSettingsPatch,
+    DEFAULT_AGENT_SESSIONS_PER_HOST, DEFAULT_AGENT_STARTS_PER_PARENT, DEFAULT_ARTIFACTS,
+    DEFAULT_DESKTOP_MCP, DEFAULT_PUSH_RELAY, DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS,
+    DEFAULT_UPDATE_CHECK, HostSettings, HostSettingsPatch,
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -52,6 +52,7 @@ const BROWSER_MCP: &str = "browserMcp";
 const BROWSER_MCP_LOCAL_ONLY: &str = "browserMcpLocalOnly";
 const SESSION_MCP: &str = "sessionMcp";
 const DESKTOP_MCP: &str = "desktopMcp";
+const ARTIFACTS: &str = "artifacts";
 const RESTORE_WITHOUT_ASKING: &str = "restoreWithoutAsking";
 const SESSION_AGENTS: &str = "sessionAgents";
 const AGENT_CHILDREN_PER_PARENT: &str = "agentChildrenPerParent";
@@ -93,6 +94,7 @@ pub fn defaults() -> HostSettings {
         browser_mcp_local_only: false,
         session_mcp: true,
         desktop_mcp: DEFAULT_DESKTOP_MCP,
+        artifacts: DEFAULT_ARTIFACTS,
         restore_without_asking: false,
         session_agents: DEFAULT_SESSION_AGENTS,
         agent_children_per_parent: DEFAULT_AGENT_CHILDREN_PER_PARENT,
@@ -148,6 +150,7 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
     take(DESKTOP_MCP, &mut |text| {
         set(text, &mut settings.desktop_mcp)
     });
+    take(ARTIFACTS, &mut |text| set(text, &mut settings.artifacts));
     take(RESTORE_WITHOUT_ASKING, &mut |text| {
         set(text, &mut settings.restore_without_asking)
     });
@@ -572,6 +575,9 @@ pub fn write(
     }
     if let Some(value) = &patch.desktop_mcp {
         put(DESKTOP_MCP, value);
+    }
+    if let Some(value) = &patch.artifacts {
+        put(ARTIFACTS, value);
     }
     if let Some(value) = &patch.restore_without_asking {
         put(RESTORE_WITHOUT_ASKING, value);

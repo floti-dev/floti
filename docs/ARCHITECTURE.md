@@ -563,7 +563,9 @@ view and have nothing to do with it.
 - A publish takes an `.html` or `.md` file and the files it loads, followed through
   its style sheets, or a folder with an `index.html` without its dotfiles and
   `node_modules`: at most 2,000 files and 64 MB. It refuses a path under no folder the
-  host knows, an agent's config and credentials, a link out of the page's folder
+  host knows, an agent's config and credentials, GitHub's sign-in, Floti's own data
+  and config folders, what the session's rules deny reading, a link out of the page's
+  folder
   and a folder with a `.git`. What the page names and does not have, loads from
   outside or is not given is answered with the version, which is kept all the same.
 - Markdown is made into a page when it is published, with its source beside it, so
@@ -813,9 +815,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   no pasted path, as `@<path>` lines before the text in one paste. One submit
   key follows. After the first paste the gates are looked at again before each:
   once a person types or a prompt opens, nothing more is typed, and the message
-  is told as one that may not have been sent (`unsure`). So is one a host ended
-  in: its row says that its typing began, and the next host never types it
-  again.
+  is told as one that may not have been sent (`unsure`). So is one a host or
+  the computer went down in, with pictures or without: its row says that its
+  typing began, and the next host never types it again.
   `session:interrupt` stops the session's turn with the agent's own stop key,
   pressed only while the agent's signals have it in a turn with no prompt
   open.
@@ -1149,8 +1151,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   no host is there, tells the next host its own. An older keeper tells none, so
   a turn that began or ended while no host was there shows at the next report.
   Stale records are filtered by liveness at read time (a hook's record by the
-  agent's pid it names), and anything that cannot be interpreted degrades to
-  the plain tab.
+  agent's pid it names; Claude Code's also by when the process with its pid
+  started, since after a crash another program may have the pid; Linux keeps no
+  start that setting the clock does not move, so there the pid alone counts), and
+  anything that cannot be interpreted degrades to the plain tab.
 - A command child and a plain terminal show only what their program reports
   over OSC 7501. A command's report travels as any session's activity does
   (`session:activity`, with `progress` from protocol 4.25), and once it exits
@@ -1279,8 +1283,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   the rules, the launch folder's deny included, and gives no answer to what
   they do not name, in every mode as in Auto; the mode table decides the
   rest only for an agent with no modes of its own. It writes
-  `status.json` (state, blocked kind, conversation id, agent pid, time)
-  through a temporary file and a rename. Rules it cannot read, events it
+  `status.json` (state, blocked kind, conversation id, agent pid, the mode
+  the agent says it runs in, time) through a temporary file and a rename. Rules it cannot read, events it
   does not understand and a panic of its own are answered ask, or deny in
   Don't ask (the rules' mode, or the mode the agent's event names when the
   rules cannot be read), never allow.

@@ -3,7 +3,8 @@
 //! The CLI keeps one file per running session at
 //! `<config>/sessions/<pid>.json` saying what it is doing: `busy`, `shell`,
 //! `idle` or `waiting`. A clean exit removes the file and a hard kill leaves
-//! it, so a record is believed only while its process is provably running.
+//! it, so a record is believed only while its process is provably running,
+//! and is not a later one that was given the same id ([`is_live`]).
 //! The first record of a session has no status yet; a record with none, or
 //! one this reader does not recognise, is Unknown and the tab stays plain.
 //!
@@ -28,6 +29,33 @@ use serde_json::Value;
 
 use crate::agent::{LiveRecord, SessionRef};
 use crate::platform::process_tree::ProcessTree;
+
+/// How much later than its record's last word a process may read as started
+/// and still have written it. The two are read off one clock, which may be set
+/// between them; an id handed on after a crash is minutes apart.
+const CLOCK_SLACK_MS: u64 = 60_000;
+
+/// Whether the process that wrote `record` is still running: its pid is, and
+/// what has the pid started when the record says its process did. Where the two
+/// cannot be compared, it did not start after the record was last written. A
+/// start that is not known or that moves with the clock, and a record with no
+/// time in it, say nothing against it.
+fn is_live(record: &LiveRecord, tree: &dyn ProcessTree) -> bool {
+    if tree.is_alive(record.pid) != Knowable::Known(true) {
+        return false;
+    }
+    let Some(start) = tree.fixed_start(record.pid) else {
+        return true;
+    };
+    let said = record.proc_start.as_deref().map(str::parse::<u64>);
+    if let (Some(exact), Some(Ok(said))) = (start.exact, said) {
+        return exact == said;
+    }
+    record
+        .started_at_ms
+        .max(record.status_since_ms)
+        .is_none_or(|written| start.at_ms <= written.saturating_add(CLOCK_SLACK_MS))
+}
 
 /// Whether `path` is one of the credential files beside the records.
 pub(super) fn is_session_key(path: &Path) -> bool {
@@ -68,7 +96,7 @@ pub(super) fn registry(dir: &Path, tree: &dyn ProcessTree) -> Knowable<Vec<LiveR
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(_, record)| record)
-        .filter(|record| tree.is_alive(record.pid) == Knowable::Known(true))
+        .filter(|record| is_live(record, tree))
         .collect();
     Knowable::Known(live)
 }
@@ -88,7 +116,7 @@ pub(super) fn status(
     let mut unreadable_own = false;
     for (file, record) in all {
         match record {
-            Some(record) if tree.is_alive(record.pid) == Knowable::Known(true) => {
+            Some(record) if is_live(&record, tree) => {
                 live.push(record);
             }
             Some(_) => {}

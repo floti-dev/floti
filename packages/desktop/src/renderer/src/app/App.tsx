@@ -415,6 +415,7 @@ import { useLiveSessions } from "./useLiveSessions";
 import { useNewSession } from "./useNewSession";
 import {
   restoredPairs,
+  restoredToTabs,
   restoreTabKept,
   useOpenOnFailedRead,
   useRestore,
@@ -2741,18 +2742,20 @@ export function App(): JSX.Element {
       for (const { session } of result.running ?? [])
         sessionState.adopt(session);
       const pairs = restoredPairs(result);
+      const toTabs = restoredToTabs(result, sessions);
       // Those left behind stay at the top of History until each is back.
       const left = restoreOffer.sessions.filter(
         (session) => !pairs.has(session.id),
       );
       keepStopped(left, restoreOffer.lostAt ?? null);
       setRestoreChosen(null);
-      commitHeld(restoredInPlace(layout, pairs));
+      commitHeld(restoredInPlace(layout, pairs, toTabs));
     },
     [
       restoreOffer,
       restoreLost,
       sessionState,
+      sessions,
       commitHeld,
       onShow,
       keepStopped,
@@ -6065,6 +6068,8 @@ export function App(): JSX.Element {
         }
         desktopMcp={kept.desktopMcp}
         onDesktopMcpChange={(desktopMcp) => writeHostSettings({ desktopMcp })}
+        artifacts={kept.artifacts}
+        onArtifactsChange={(artifacts) => writeHostSettings({ artifacts })}
         agentLimits={{
           agentChildrenPerParent: kept.agentChildrenPerParent,
           agentCommandsPerParent: kept.agentCommandsPerParent,

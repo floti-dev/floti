@@ -2,8 +2,8 @@
 
 The host serves its sessions' agent tools as MCP over HTTP
 (`crates/host/src/agent_tools`): `floti-browser` at `/mcp`, `floti-desktop` at
-`/mcp/desktop`, `floti-sessions` at `/mcp/sessions`, `floti-agents` at
-`/mcp/agents` and each plugin's tools at `/mcp/plugin/<id>`, on one port. It is the one inbound listener the host has
+`/mcp/desktop`, `floti-sessions` at `/mcp/sessions`, `floti-artifacts` at
+`/mcp/artifacts`, `floti-agents` at `/mcp/agents` and each plugin's tools at `/mcp/plugin/<id>`, on one port. It is the one inbound listener the host has
 besides its local socket and the relay socket beside it. Main binds no
 listener for them, mints no token and writes no `--mcp-config`, and never
 serves `floti-agents`: only the host does.
@@ -23,13 +23,13 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - A tool family switched off has no route (404), no entry in `--mcp-config` and
   no tool. With no session holding a token and nothing a launch could be
   given, the host holds no port.
-- `floti-browser`, `floti-desktop`, `floti-sessions` and `floti-agents` take
-  name, route, instructions and tools from
+- `floti-browser`, `floti-desktop`, `floti-sessions`, `floti-artifacts` and
+  `floti-agents` take name, route, instructions and tools from
   `crates/host/src/server/browser_tools.json`, `desktop_tools.json`,
-  `session_tools.json` and `floti_agents.json`. Main reads the browser table
+  `session_tools.json`, `artifact_tools.json` and `floti_agents.json`. Main reads the browser table
   too, for the tools it answers.
 - `browserMcp`, `desktopMcp` ("Let sessions open views and change settings"),
-  `sessionMcp`, `sessionAgents` ("Let sessions start other agents"), the four agent
+  `artifacts` ("Let sessions make artifacts"), `sessionMcp`, `sessionAgents` ("Let sessions start other agents"), the four agent
   limits (`agentChildrenPerParent`, `agentSessionsPerHost`, `agentDepth`,
   `agentStartsPerParent`) and the command-children limit
   (`agentCommandsPerParent`, counted apart from the agent limits) are each
@@ -334,6 +334,34 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`mcp__floti-sessions__share_link`, `Bash(floti session share:*)`, and the
   same for the stop).
   [ARCHITECTURE.md](ARCHITECTURE.md#sharing-web-pages) says how it is done.
+
+## floti-artifacts
+
+- Four tools (`crates/host/src/server/artifact_tools.rs`) over the pages the
+  host keeps ([ARCHITECTURE.md](ARCHITECTURE.md#artifacts)), which every
+  session on the host shares: one changes what another made. How to make a
+  page is in the skill a session with the family is given.
+- Each answer is plain text with only what the next call needs.
+  `artifact_find` gives a line an artifact, at most 20; `artifact_read` a
+  short page whole, and a long one its outline and then the section asked for,
+  or its source in parts; `artifact_publish` the id, the version and what is
+  wrong with the page; `artifact_edit` the path and version of a copy.
+- A publish with `from` is refused when there is a newer version, naming it.
+- A publish is refused, naming the file, when a rule of the session's denies
+  reading the page or a file it takes, by its path or by where a link leads.
+- `artifact_edit` copies into `.floti/artifacts/<id>` of the session's folder.
+  It, and a publish from under `.floti/`, add `.floti/` to the repository's
+  `info/exclude`, as making a worktree does.
+  It is refused where the session's rules or mode deny a write there. The mode
+  is the one the agent's last hook event named (`status.json`), for an agent
+  that says, and else the launch's.
+- A published artifact is opened beside its session by the host's own
+  `desktop_open` call through the relay, in the window that call would go to,
+  while `desktopMcp` is on. The agent neither waits for it nor hears of it.
+- The call's block in the conversation names the artifact and version, read
+  from the first line of the tool's answer in the agent's record.
+- All four are allowed at launch, each named on its own; `artifact_find` and
+  `artifact_read` are marked `readOnlyHint`.
 
 ## floti-agents
 
@@ -653,7 +681,7 @@ The queue below also carries the peer messages of `sessions_send`
   parent's, unless the start names one) has checked out, under the
   repository's main working tree even when the parent is itself in an agent
   worktree; the name is made unique among those folders and `agent/*` branches
-  (`name-2`), so no two children share a checkout. `/.floti/` is added to the
+  (`name-2`), so no two children share a checkout. `.floti/` is added to the
   repository's `info/exclude` once, keeping its other lines. A start is
   refused when its folder is not in a git repository, or is inside an agent
   worktree that a running session other than the caller works in (naming it).
@@ -680,6 +708,29 @@ The queue below also carries the peer messages of `sessions_send`
   limit as a start is, and is one more start and one more running child (a
   resume adds a row under the same name; the newest row of a name is the
   child).
+
+### Children after a crash
+
+- A child that was lost with the computer or its host is in the restore offer
+  beside its parent, and comes back as the child it was: under the session its
+  parent runs as by then, with its name, agent, permission mode, worktree,
+  `outlive`, `can_start` and any starts it had been allowed. A parent is
+  reopened before its children whatever order they were asked for in, and a
+  child's parent is found by the row its link names, or by the conversation
+  that session was in last or started it in (`Hosted::link_again`). A restore
+  uses up none of the parent's starts and is held to no limit.
+- A child restored while its parent is not running is a session of its own: it
+  opens in a tab, runs on, and keeps its link and its news for its parent.
+  When the parent's conversation is reopened, from the offer or from History,
+  the child is its again and ends with it or outlives it as it was started to.
+- A command child is not brought back. Its parent hears that it was lost, as
+  ended news with the state `lost`.
+- What waited in a lost session's queue goes to the session that reopens its
+  conversation, for every session. A message half typed when the host went is
+  broken off, and one sent with pictures is dropped, as they went with the
+  session's launch folder.
+- A conversation resumed from History by itself, and not as a child's ended
+  session, is a session with no parent.
 
 ### From a session's shell
 

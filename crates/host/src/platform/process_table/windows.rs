@@ -40,7 +40,7 @@ use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-use super::{PortRow, ProcessRow, ProcessTable};
+use super::{FixedStart, PortRow, ProcessRow, ProcessTable};
 use crate::{Error, Result};
 
 /// The Windows implementation.
@@ -91,8 +91,15 @@ impl ProcessTable for Native {
     }
 
     fn started_at_ms(&self, pid: u32) -> Option<u64> {
-        let since_1601 = started_at(&Opened::query(pid)?)? / TICKS_PER_MS;
-        since_1601.checked_sub(EPOCH_SINCE_1601_MS)
+        self.fixed_start(pid).map(|start| start.at_ms)
+    }
+
+    fn fixed_start(&self, pid: u32) -> Option<FixedStart> {
+        let ticks = started_at(&Opened::query(pid)?)?;
+        Some(FixedStart {
+            at_ms: (ticks / TICKS_PER_MS).checked_sub(EPOCH_SINCE_1601_MS)?,
+            exact: Some(ticks),
+        })
     }
 }
 

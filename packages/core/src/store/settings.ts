@@ -686,6 +686,9 @@ export const SETTING_VALIDATORS: SettingValidators = {
   /** Whether sessions can open Floti's views: it decides whether the host serves the family. */
   desktopMcp: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
 
+  /** Whether sessions can keep artifacts: it decides whether the host serves the family. */
+  artifacts: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+
   /**
    * Whether sessions can start agents of their own, checked as strictly: it
    * decides whether the host serves the family at all, and `'false'` is truthy.

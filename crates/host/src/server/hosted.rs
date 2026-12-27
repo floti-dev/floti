@@ -63,7 +63,7 @@ use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::env::unless_set;
 use crate::session::{
     ClientId, HostedView, LAUNCH_DIR_ENV, ReportedStatus, SESSION_ENV, Session, SessionHost,
-    SessionId, SessionOrigin, StartSession, TermSize, Terminals,
+    SessionId, SessionOrigin, StartSession, TermSize, Terminals, allow_starts,
 };
 use crate::store::Store;
 use crate::workspace::discovery::git::read_git_branch;
@@ -273,6 +273,7 @@ impl Hosted {
             None => TakenBack::default(),
         };
         let lost = records::reconcile_running(&ledger.store(), &held)?;
+        children.commands_lost(&ledger.store(), &lost);
         // A refusal or an error is kept for a parent that still runs, not for
         // one that ended while no host was there to say so.
         children.clear_unowned_notices(&ledger.store());
@@ -1349,8 +1350,7 @@ impl Hosted {
             .iter()
             .any(|server| server.name == SESSIONS_FAMILY);
         // A session given the artifacts family is given the skill for it.
-        composition.artifacts_skill =
-            shipped_skills::artifacts_on(&composition.agent_tools, &self.data);
+        composition.artifacts_skill = shipped_skills::artifacts_on(&composition.agent_tools);
         // What it was launched with, for the sessions pane's Launched as: every
         // launch but a plain command line's, which runs no agent.
         origin.launched = (!is_plain_command(backend.as_ref())).then(|| {
@@ -1439,10 +1439,8 @@ impl Hosted {
         };
         match (started, grant) {
             (Ok((mut launched, id)), grant) => {
-                // A conversation reopened is the parent of the children its
-                // earlier session left running.
                 if let Some(conversation_id) = &reopened {
-                    self.readopt_children(id, conversation_id);
+                    self.goes_on(id, conversation_id);
                 }
                 if let Some((tools, grant)) = grant {
                     // Kept with the row for a host after this one, should the
@@ -1964,7 +1962,8 @@ impl Hosted {
 
     /// Reopens the sessions asked for, each through its backend's resume in
     /// the folder its row recorded, and answers the offer: it is not offered
-    /// again, whether some, none or all were asked for. One whose
+    /// again, whether some, none or all were asked for. A parent is reopened
+    /// before the children it started, so each comes back under it. One whose
     /// conversation a running session already holds is not started a second
     /// time; the answer names that session (`running`) instead.
     pub fn restore(
@@ -1979,6 +1978,7 @@ impl Hosted {
             failed: Vec::new(),
             running: Vec::new(),
         };
+        let mut asked = Vec::new();
         for wanted in request.sessions {
             let row = answered.as_ref().and_then(|lost| {
                 lost.iter()
@@ -1995,6 +1995,9 @@ impl Hosted {
                 });
                 continue;
             };
+            asked.push((wanted, row));
+        }
+        for (wanted, row) in records::parents_first(asked, |(_, row)| row) {
             let running = row
                 .conversation_id
                 .as_deref()
@@ -2048,6 +2051,10 @@ impl Hosted {
     /// having back. A profile that cannot be read refuses it, unless the
     /// person chose to restore it without (`without_profile`), which the
     /// offer leaves to them when it names that problem; `otherwise` says how.
+    ///
+    /// A child comes back as the child it was ([`Hosted::link_again`]), with
+    /// the limits it had. Under a parent that runs, no device started it, so
+    /// none ends it by quitting, as when its parent started it.
     fn reopen(
         &self,
         row: &LostRow,
@@ -2058,6 +2065,11 @@ impl Hosted {
         let size = TermSize::new(wanted.cols, wanted.rows);
         let without_agent = wanted.without_agent;
         let backend = self.reopener(row)?;
+        let link = row
+            .parent
+            .as_ref()
+            .map(|link| self.link_again(row.id, link))
+            .transpose()?;
         let profile_id = row.profile_id.filter(|_| !wanted.without_profile);
         let profile = match profile_id.and_then(|id| u64::try_from(id).ok()) {
             None => None,
@@ -2085,7 +2097,7 @@ impl Hosted {
             if let Some(reopened) = reopened {
                 composition = reopened.composition;
                 // A child had the agents family as a child, and keeps it.
-                if !row.child {
+                if link.is_none() {
                     families_off = reopened.families_off;
                 }
                 agent = Some(reopened.agent);
@@ -2095,7 +2107,15 @@ impl Hosted {
         }
         // An agent's child is launched as one again: with only the servers
         // its launch gives it.
-        composition.unattended = row.child && row.agent.is_some();
+        composition.unattended = link.is_some();
+        composition.child = link.as_ref().map(|link| {
+            self.child_instructions(link.session, row.agent.as_deref(), backend.as_ref())
+        });
+        let tells_its_start = backend.status_origin().tells_its_start();
+        let under_its_parent = link
+            .as_ref()
+            .is_some_and(|link| self.parent_runs(link.session));
+        let client = (!under_its_parent).then_some(client);
         let mut launched = self.run(
             Plan {
                 backend,
@@ -2117,12 +2137,26 @@ impl Hosted {
                     // The line it ran Remote Control under, so a child of a
                     // Remote Control parent comes back on it as well.
                     remote_control_name: row.remote_control_name.clone(),
+                    parent: link.clone(),
                     ..SessionOrigin::default()
                 },
             },
             size,
-            Some(client),
+            client,
         )?;
+        if row.extra_starts > 0
+            && let Some(id) = session_id(launched.session.id)
+            && let Err(err) = allow_starts(&self.ledger.store(), id, row.extra_starts)
+        {
+            log_line!("floti host: {err}");
+        }
+        if let Some(link) = &link {
+            self.child_reopened(link, launched.session.id, tells_its_start)
+                .map_err(|_| {
+                    "The session that started it ended while it was reopened, so it ended with it."
+                        .to_owned()
+                })?;
+        }
         if profile_id.is_some() && profile.is_none() {
             launched.warnings.insert(
                 0,

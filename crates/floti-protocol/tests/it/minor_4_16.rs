@@ -169,6 +169,7 @@ fn a_block_carries_its_kind_beside_its_id() {
                 }),
                 edits: Vec::new(),
                 todos: Vec::new(),
+                artifact: None,
             },
             pictures: Vec::new(),
         },

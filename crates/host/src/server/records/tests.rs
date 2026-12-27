@@ -809,3 +809,28 @@ fn a_childs_crash_is_the_users_only_once_it_had_outlived_its_parent() {
     assert_eq!(told(outlived), Some(1));
     assert_eq!(listed(), [u64::try_from(outlived.0).unwrap()]);
 }
+
+#[test]
+fn every_lost_parent_comes_before_the_sessions_it_started_and_the_rest_keep_their_order() {
+    let world = World::new();
+    let lead = world.start("lead", None);
+    let builder = world.start("builder", Some(link(lead, "builder")));
+    let helper = ParentLink {
+        conversation_id: Some("conversation-of-builder".to_owned()),
+        ..link(builder, "helper")
+    };
+    let helper = world.start("helper", Some(helper));
+    let other = world.start("other", None);
+    // Its link names a row that is not among them, and the lead's conversation.
+    let gone = world.start("gone", None);
+    let second = world.start("second", Some(link(gone, "second")));
+    world.store.finished(gone, &exit(0)).unwrap();
+
+    let mut lost = reconcile_running(&world.store.lock().unwrap(), &[]).unwrap();
+    lost.reverse();
+    let order: Vec<SessionId> = parents_first(lost.iter().collect(), |row| *row)
+        .iter()
+        .map(|row| row.id)
+        .collect();
+    assert_eq!(order, [other, lead, second, builder, helper]);
+}

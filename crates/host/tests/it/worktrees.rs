@@ -864,7 +864,7 @@ async fn s2_floti_is_added_to_the_exclude_file_once_with_its_other_lines_kept() 
     // A file whose last line has no newline: it must still be kept apart.
     std::fs::write(&exclude, "# mine\n*.scratch").unwrap();
     let parent = world.session(CLAUDE, &repo.root, "parent").await;
-    assert!(!repo.exclude().contains(&"/.floti/".to_owned()));
+    assert!(!repo.exclude().contains(&".floti/".to_owned()));
 
     parent
         .start(json!({ "task": "one", "name": "one", "worktree": "one" }))
@@ -876,7 +876,7 @@ async fn s2_floti_is_added_to_the_exclude_file_once_with_its_other_lines_kept() 
         .await
         .done();
 
-    assert_eq!(after_one, ["# mine", "*.scratch", "/.floti/"]);
+    assert_eq!(after_one, ["# mine", "*.scratch", ".floti/"]);
     assert_eq!(repo.exclude(), after_one, "no second line");
     // Nothing under .floti shows, and nothing else does either.
     assert_eq!(repo.repo.git(&["status", "--porcelain"]).trim(), "");
@@ -897,7 +897,7 @@ async fn s2_a_repository_without_an_exclude_file_gets_one() {
         .await
         .done();
 
-    assert_eq!(repo.exclude(), ["/.floti/"]);
+    assert_eq!(repo.exclude(), [".floti/"]);
     assert_eq!(repo.repo.git(&["status", "--porcelain"]).trim(), "");
     host.stop(HostStopReason::Stop).await;
 }

@@ -2145,6 +2145,16 @@ export interface AppSettings {
   desktopMcp: boolean
 
   /**
+   * Whether the sessions a host starts can keep artifacts: the host's
+   * floti-artifacts tools, which publish a page an agent made and find, read
+   * and change the ones the host keeps, and the skill that goes with them.
+   * Told to the host like the other families' switches; off, a session started
+   * from then on has no route, entry, tool or skill, and a running one is
+   * answered 404. What is kept stays.
+   */
+  artifacts: boolean
+
+  /**
    * Whether the sessions a host starts can start, list and stop children of
    * their own: the host's agent tools and `floti agent`. A profile can turn it
    * off for its own sessions (`Profile.sessionAgents`); this is the setting
@@ -2364,6 +2374,7 @@ export const HOST_SETTING_KEYS = [
   'browserMcp',
   'sessionMcp',
   'desktopMcp',
+  'artifacts',
   'sessionAgents',
   'agentChildrenPerParent',
   'agentSessionsPerHost',
@@ -2476,6 +2487,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sessionMcp: true,
   // On: it only shows the user something, beside the session that asked.
   desktopMcp: true,
+  // On: a page is published from a folder Floti knows, and every version stays.
+  artifacts: true,
   // On, with the limits that bound it: a family is a parent, up to four children
   // at once, at most eight agent-started sessions on the host, two levels deep,
   // and sixteen starts in a parent's life. Sessions a person starts count

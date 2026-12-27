@@ -4,7 +4,7 @@ import type { RestoreOffer, SessionRecord } from '@floti/core'
 import type { LaunchedSession, RestoreSessionsResult } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
 import { EMPTY_LAYOUT, openTab, reconcile, type PaneLayout, type PaneRef } from '@floti/core/types'
-import { restoredPairs, restoreReport, restoreTabKept, useOpenOnFailedRead, useRestore } from './useRestore'
+import { restoredPairs, restoredToTabs, restoreReport, restoreTabKept, useOpenOnFailedRead, useRestore } from './useRestore'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
@@ -226,6 +226,26 @@ describe('restoreReport', () => {
       [1, 5],
       [2, 9]
     ])
+  })
+
+  it('opens no tab for a child that came back under a parent that runs, and one for any other session', () => {
+    const session = (id: number, parentId: number | null = null, status = 'running'): SessionRecord =>
+      ({ id, name: `s${String(id)}`, status, parentId }) as SessionRecord
+    const back = (from: number, record: SessionRecord): RestoreSessionsResult['restored'][number] => ({
+      from,
+      launched: { ...launched(record.id), session: record }
+    })
+    expect(
+      restoredToTabs(
+        {
+          // The lead with its child, one whose parent was running already, and one whose parent is still lost.
+          restored: [back(1, session(11)), back(2, session(12, 11)), back(3, session(13, 7)), back(4, session(14, 8))],
+          failed: [],
+          running: [{ from: 5, session: session(15) }]
+        },
+        [session(7), session(8, null, 'lost')]
+      )
+    ).toEqual([11, 14, 15])
   })
 
 })

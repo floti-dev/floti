@@ -46,26 +46,10 @@ const ARTIFACTS_FILES: [(&str, &str); 2] = [
     ("starter.html", include_str!("floti-artifacts/starter.html")),
 ];
 
-/// A file in a test host's data folder that turns the artifacts skill on for
-/// every session, whatever its tool families. Only a test build looks for it.
-#[cfg(any(test, feature = "testkit"))]
-pub const TEST_ARTIFACTS_MARKER: &str = "floti-test-artifacts-skill";
-
-/// Whether a session given the tool families `servers`, on the host over the
-/// data folder `data`, is given the artifacts skill: it has the artifacts
-/// family.
-pub fn artifacts_on(servers: &[AgentToolServer], data: &Path) -> bool {
-    servers.iter().any(|server| server.name == ARTIFACTS) || asked_by_a_test(data)
-}
-
-#[cfg(any(test, feature = "testkit"))]
-fn asked_by_a_test(data: &Path) -> bool {
-    data.join(TEST_ARTIFACTS_MARKER).is_file()
-}
-
-#[cfg(not(any(test, feature = "testkit")))]
-fn asked_by_a_test(_data: &Path) -> bool {
-    false
+/// Whether a session given the tool families `servers` is given the artifacts
+/// skill: it has the artifacts family.
+pub fn artifacts_on(servers: &[AgentToolServer]) -> bool {
+    servers.iter().any(|server| server.name == ARTIFACTS)
 }
 
 /// The shipped skills one launch was given.
@@ -153,10 +137,9 @@ mod tests {
 
     #[test]
     fn the_artifacts_skill_goes_with_its_tool_family_alone() {
-        let dirs = TestDirs::new();
         let on = |names: &[&str]| {
             let servers: Vec<_> = names.iter().map(|name| server(name)).collect();
-            artifacts_on(&servers, &dirs.data)
+            artifacts_on(&servers)
         };
         assert!(on(&["floti-sessions", "floti-artifacts"]));
         assert!(!on(&["floti-sessions", "floti-plugin-floti-artifacts"]));
