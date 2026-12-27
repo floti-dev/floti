@@ -52,9 +52,18 @@ export function parse(text: string): readonly Block[] {
 /**
  * A note's Markdown as blocks. Its links lead to files ([`Span.link`]), a
  * `[[link]]` among them, and a path its text only mentions does not: it may be
- * from any folder on.
+ * from any folder on. The frontmatter at its top is no part of them.
  */
-export const parseNote = (text: string): readonly Block[] => read(text, true)
+export const parseNote = (text: string): readonly Block[] => read(bodyOf(text), true)
+
+/** A note after its frontmatter, which begins and ends where the host's `parse_note_frontmatter` says. */
+function bodyOf(source: string): string {
+  const text = source.replace(/^\uFEFF/, '')
+  const lines = text.split('\n')
+  if (lines[0]?.trim() !== '---') return text
+  const end = lines.findIndex((line, at) => at > 0 && /^(---|\.\.\.)$/.test(line.trim()))
+  return end === -1 ? text : lines.slice(end + 1).join('\n')
+}
 
 function read(text: string, isNote: boolean): readonly Block[] {
   const plain: Block[] = [{ kind: 'paragraph', spans: [{ text }] }]
