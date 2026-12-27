@@ -124,6 +124,11 @@ impl Artifacts {
             changes: Ordered::default(),
         })
     }
+
+    /// The book, for the tools agents reach it with.
+    pub fn book(&self) -> &Arc<ArtifactBook> {
+        &self.book
+    }
 }
 
 impl Feature for Artifacts {

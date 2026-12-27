@@ -1,6 +1,6 @@
 ---
 name: floti-artifacts
-description: Make, find, change or share an artifact - a page (report, plan, chart, mockup) Floti keeps and opens on any device.
+description: Make, find or change an artifact - a page (report, plan, chart, mockup) Floti keeps and opens on any device.
 ---
 
 Make an artifact of what the user will look at, keep or share. When a few lines answer them, reply in the chat instead.
@@ -48,12 +48,8 @@ Compile,2.1,1.5
 
 ## Change
 
-`artifact_edit` {id} puts the newest source in your folder and gives its path and version. Edit only what changes, then `artifact_publish` {path, id, from: that version}. If a newer version refuses it, start again from `artifact_edit`. A change is a new version, never a new artifact.
+`artifact_edit` {id} puts the newest source in your folder and gives its path and version. Edit only what changes, then `artifact_publish` {path, id, from: that version}. If it is refused for a newer version, move your copy away, call `artifact_edit` again and make your change there. A change is a new version, never a new artifact.
 
 ## Find and read
 
-`artifact_find` {text}, then `artifact_read` {id}. A long page answers its outline: ask for the `section` you need. Ask for `source` only when the text is not enough, and don't read back what you just published.
-
-## Share
-
-Only when the user asks: `share_link` {artifact: id}, for their own devices, or public for anyone. `share_stop` {artifact: id} ends it. The link always shows the newest version.
+`artifact_find` {text}, then `artifact_read` {id}. A long page answers its outline: ask for the `section` you need. Ask for its `source`, from 0, only when the text is not enough, and don't read back what you just published.

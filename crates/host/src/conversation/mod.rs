@@ -68,7 +68,8 @@ const SEARCH_EVERY: Duration = Duration::from_secs(30);
 /// names of its fields.
 const BLOCK_OVERHEAD: usize = 256;
 
-/// What an edit, a hunk of one, a to-do or a picture takes besides its texts.
+/// What an edit, a hunk of one, a to-do, an artifact or a picture takes
+/// besides its texts.
 const PART_OVERHEAD: usize = 96;
 
 /// What a line of a hunk takes besides its text.
@@ -87,8 +88,12 @@ fn weight(block: &ConversationBlock) -> usize {
             output,
             edits,
             todos,
+            artifact,
         } => {
             name.len()
+                + artifact
+                    .as_ref()
+                    .map_or(0, |artifact| PART_OVERHEAD + artifact.id.len())
                 + summary.len()
                 + output.as_ref().map_or(0, |output| output.text.len())
                 + edits.iter().map(edit_weight).sum::<usize>()

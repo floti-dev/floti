@@ -12,7 +12,8 @@ use std::path::PathBuf;
 
 use floti_protocol::channels::sessions::{
     BackgroundTask, BackgroundTaskKind, BlockBody, ConversationBlock, EDIT_LINES_BYTES, FileEdit,
-    TOOL_OUTPUT_BYTES, TOOL_SUMMARY_CHARS, TodoItem, TodoState, ToolOutput, ToolState,
+    PublishedArtifact, TOOL_OUTPUT_BYTES, TOOL_SUMMARY_CHARS, TodoItem, TodoState, ToolOutput,
+    ToolState,
 };
 use serde_json::Value;
 
@@ -230,21 +231,29 @@ pub fn tool_call(id: String, at: u64, name: &str, summary: &str) -> Conversation
             output: None,
             edits: Vec::new(),
             todos: Vec::new(),
+            artifact: None,
         },
         pictures: Vec::new(),
     }
 }
 
 /// `call` with the result it came to: `output` as the tool wrote it, cut to
-/// what a block carries, and nothing where there is nothing to read.
+/// what a block carries, and nothing where there is nothing to read. One
+/// that published an artifact says which.
 pub fn tool_result(mut call: ConversationBlock, failed: bool, output: &str) -> ConversationBlock {
     if let BlockBody::Tool {
+        name,
+        summary,
         state,
         output: answered,
+        artifact,
         ..
     } = &mut call.body
     {
         *state = ToolState::Done;
+        if !failed && publishes(name, summary) {
+            *artifact = published_of(output);
+        }
         *answered = (!output.trim().is_empty()).then(|| {
             let (text, truncated) = cut_to(output, TOOL_OUTPUT_BYTES);
             ToolOutput { text, truncated }
@@ -311,6 +320,37 @@ pub fn todo_list(entries: &Value, text_key: &str) -> Option<Vec<TodoItem>> {
             Some(todo(field(text_key)?, todo_state(field("status")?)?))
         })
         .collect()
+}
+
+/// The floti-artifacts tool that publishes one.
+pub const ARTIFACT_PUBLISH: &str = "artifact_publish";
+
+/// What a publish answers first. [`published_of`] reads it back from the
+/// agent's record of the call.
+pub fn published(id: &str, version: u32) -> String {
+    format!("Published {id}, version {version}.")
+}
+
+/// Whether a call named `name`, on `summary`, is one of [`ARTIFACT_PUBLISH`]:
+/// every agent puts the server before the tool in a name, in its own way, but
+/// for Codex's `exec`, which runs a script that calls it.
+fn publishes(name: &str, summary: &str) -> bool {
+    name.ends_with(ARTIFACT_PUBLISH)
+        || name == "exec" && summary.contains(&format!("{ARTIFACT_PUBLISH}("))
+}
+
+/// The version a publish answered with, wherever in `output` its agent put
+/// what the tool said.
+fn published_of(output: &str) -> Option<PublishedArtifact> {
+    output.split("Published ").skip(1).find_map(|rest| {
+        let (id, rest) = rest.split_once(", version ")?;
+        let (version, _) = rest.split_once('.')?;
+        let named = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        Some(PublishedArtifact {
+            id: named.then(|| id.to_owned())?,
+            version: version.parse().ok()?,
+        })
+    })
 }
 
 /// What stands between a sender's number and its words in the line another
@@ -546,6 +586,7 @@ mod tests {
             }),
             edits: Vec::new(),
             todos: Vec::new(),
+            artifact: None,
         };
         let typed = peer_message("docs (session 2) …", SessionId(12), "Merged.\n\nRead it.");
         assert_eq!(
@@ -563,6 +604,43 @@ mod tests {
         ] {
             assert_eq!(told(said), BlockBody::User { text: said.into() });
         }
+    }
+
+    #[test]
+    fn a_publish_names_its_artifact_however_its_agent_records_it() {
+        let made = |name: &str, summary: &str, failed: bool, output: &str| {
+            let call = tool_call("a".into(), 1, name, summary);
+            match tool_result(call, failed, output).body {
+                BlockBody::Tool { artifact, .. } => artifact.map(|made| (made.id, made.version)),
+                other => panic!("{other:?} is no tool call"),
+            }
+        };
+        let answer = format!("{}\nMissing: a.png", published("3f9a0c21be", 12));
+        let told = Some(("3f9a0c21be".to_owned(), 12));
+        for name in [
+            "mcp__floti-artifacts__artifact_publish",
+            "mcp__floti_artifacts__artifact_publish",
+            "floti-artifacts/artifact_publish",
+        ] {
+            assert_eq!(made(name, "index.md", false, &answer), told, "{name}");
+        }
+        let wrapped = serde_json::json!([{ "type": "text", "text": answer }]).to_string();
+        let output = format!("Wall time: 0.1 seconds\nOutput:\n{wrapped}");
+        let script = "text(await tools.mcp__floti_artifacts__artifact_publish({ path: \"a.md\" }))";
+        assert_eq!(made("exec", script, false, &output), told);
+
+        // Refused, another call that shows the same words, or no publish.
+        let publish = "mcp__floti-artifacts__artifact_publish";
+        assert_eq!(made(publish, "", true, &answer), None);
+        assert_eq!(made("Bash", "cat log", false, &answer), None);
+        assert_eq!(
+            made("exec", "cat artifact_publish.log", false, &answer),
+            None
+        );
+        assert_eq!(
+            made(publish, "", false, "Published a page, version 2."),
+            None
+        );
     }
 
     #[test]

@@ -569,6 +569,15 @@ impl Session {
         call(&url, &token, tool, arguments).await
     }
 
+    /// One call of the artifacts family's `tool`, with this session's token:
+    /// its text, or why it was refused.
+    pub async fn artifacts(&self, tool: &str, arguments: Value) -> Result<String, String> {
+        let (url, token) = self.route("floti-artifacts");
+        let called = call(&url, &token, tool, arguments).await;
+        let said = called.blocks.concat();
+        if called.failed { Err(said) } else { Ok(said) }
+    }
+
     /// One call of the sessions family's `tool`, with this session's token.
     pub async fn sessions(&self, tool: &str, arguments: Value) -> Called {
         let (url, token) = self.route("floti-sessions");

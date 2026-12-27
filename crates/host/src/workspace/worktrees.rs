@@ -6,8 +6,9 @@
 //! working tree, found through git itself, so a parent that is already in an
 //! agent worktree still makes the next one under the main repository. `/.floti/`
 //! is added to the repository's `info/exclude` once, so `git status` shows
-//! nothing under it. A worktree is never removed here when its child ends: its
-//! branch holds the work.
+//! nothing under it; the artifacts sessions keep in `.floti/artifacts` add it
+//! too ([`hide_floti_folder`]). A worktree is never removed here when its
+//! child ends: its branch holds the work.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -23,7 +24,7 @@ use super::roots::key;
 use crate::agent_config::normalize;
 
 /// Floti's folder in a repository.
-const FLOTI_FOLDER: &str = ".floti";
+pub(crate) const FLOTI_FOLDER: &str = ".floti";
 
 /// The folder in it that holds the worktrees.
 const WORKTREES_FOLDER: &str = "worktrees";
@@ -247,6 +248,19 @@ impl Made {
             GIT_TIMEOUT,
         )
         .map(|_| ())
+    }
+}
+
+/// Keeps `.floti/` out of `git status` in the repository `folder` is in, and
+/// does nothing where it is in none. Blocking: it runs git.
+///
+/// # Errors
+///
+/// A sentence when git could not be run or the exclude file not written.
+pub(crate) fn hide_floti_folder(folder: &Path) -> Result<(), String> {
+    match Repository::find(folder)? {
+        Some(repository) => repository.exclude_floti_folder(),
+        None => Ok(()),
     }
 }
 

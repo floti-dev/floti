@@ -46,6 +46,7 @@
 //! serve it, and is answered with an error naming it.
 
 mod agent_tools;
+mod artifact_tools;
 mod attached;
 mod browser_tools;
 mod connection;
@@ -107,6 +108,7 @@ use crate::update;
 use crate::{Error, Result};
 
 use agent_tools::HostAgentTools;
+use artifact_tools::HostArtifactWorld;
 use connection::{Admission, AtDoor, Came, ConnectionContext};
 use desktop_tools::HostDesktopWorld;
 use features::Features;
@@ -896,13 +898,19 @@ fn start_agent_tools(
         shares: features.shares().clone(),
     }));
     let listening = Arc::downgrade(&tools);
-    tools.open_through(Arc::new(HostDesktopWorld {
+    let desktop = Arc::new(HostDesktopWorld {
         hosted: Arc::downgrade(hosted),
         roots: Arc::downgrade(features.roots()),
         settings: Arc::downgrade(features.settings()),
         plugins: features.plugins().downgrade(),
         folders,
         tool_families: Box::new(move || listening.upgrade().map(|tools| tools.tool_families())),
+    });
+    tools.open_through(Arc::clone(&desktop) as Arc<_>);
+    tools.keep_through(Arc::new(HostArtifactWorld {
+        hosted: Arc::downgrade(hosted),
+        book: Arc::downgrade(features.artifacts()),
+        desktop,
     }));
     tokio::spawn(agent_tools::revoke_at_exit(
         hosted.ledger().exits(),

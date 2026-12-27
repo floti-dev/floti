@@ -361,6 +361,7 @@ pub fn handle(
             state,
             conversation_id: event.conversation_id,
             agent_pid: event.agent_pid,
+            mode: format.mode_named(input),
             at_ms: now_ms,
         }),
         problem: None,
