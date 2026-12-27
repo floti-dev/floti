@@ -1,10 +1,9 @@
 import {
   focusedPanel,
   focusPanel,
-  groupById,
-  neighbourAt,
   paneId,
   panelToward,
+  tiledPlace,
   placePanel,
   resizePanels,
   tiledPanels,
@@ -28,20 +27,17 @@ function roomOnScreen(): { width: number; height: number } | null {
  * all when there is none.
  */
 export function movedToward(arrangement: Arrangement, ref: PanelRef, edge: PaneEdge): Arrangement {
-  const id = paneId(ref)
-  const { tiled } = arrangement
-  const group = tiled.groups.find((each) => each.activeId === id)
-  const beside = group === undefined ? null : neighbourAt(tiled, group.id, edge)
-  return placePanel(arrangement, ref, beside === null ? null : groupById(tiled, beside)!.activeId, edge)
+  return placePanel(arrangement, ref, panelToward(arrangement, paneId(ref), edge), edge)
 }
 
 /** Moves the divider after a panel that way. */
 export function sizedToward(arrangement: Arrangement, id: string, edge: PaneEdge, gap: number): Arrangement {
   const room = roomOnScreen()
   if (room === null || arrangement.zoomed !== null) return arrangement
-  const group = arrangement.tiled.groups.find((each) => each.activeId === id)
-  if (group === undefined) return arrangement
-  const sized = nudged(arrangement.tiled.root, group.id, edge, STEP, { ...room, gap: Math.max(1, gap) })
+  const { tiled } = arrangement
+  const place = tiledPlace(tiled, id)
+  if (place === undefined || tiled.root === null) return arrangement
+  const sized = nudged(tiled.root, place.id, edge, STEP, { ...room, gap: Math.max(1, gap) })
   return sized === null ? arrangement : resizePanels(arrangement, sized.path, sized.sizes)
 }
 

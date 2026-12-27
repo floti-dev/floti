@@ -10,7 +10,7 @@ export interface BrowserPagesView {
 
 /**
  * Which pages are on screen (`onShow`), told to every view. A page reports its
- * own rectangle while it is mounted; one that goes behind another page or tab,
+ * own rectangle while it is mounted; one that goes behind another page,
  * into a pane the maximized one hides or into an arrangement that is not on
  * show, has to be stood down by something that is still rendering. It is
  * hidden, never closed.

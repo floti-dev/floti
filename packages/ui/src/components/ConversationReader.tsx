@@ -23,7 +23,7 @@ import { agentCliName, FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './
  * records on `session:conversation`, which this page does not follow. Where the
  * archive has none, what the user typed is shown instead.
  */
-export interface ConversationTabProps {
+export interface ConversationReaderProps {
   title: string
   agent?: string | undefined
   /** The backend that recorded it, by the host's id; absent where the host did not say. */
@@ -118,7 +118,7 @@ function matchesQuery(text: string, words: readonly string[]): boolean {
   return words.length > 0 && words.every((word) => lower.includes(word))
 }
 
-export function ConversationTab(props: ConversationTabProps): JSX.Element {
+export function ConversationReader(props: ConversationReaderProps): JSX.Element {
   const { conversation, at } = props
   const [find, setFind] = useState(props.find ?? '')
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -165,7 +165,7 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
   )
 
   return (
-    <div data-conversation-tab className="flex h-full min-h-0 flex-col">
+    <div data-conversation className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-strip shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border py-1 pr-2.5 pl-4">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {renaming === null ? (
@@ -391,7 +391,7 @@ function Body({
   turns,
   words,
   current
-}: ConversationTabProps & { turns: Turn[]; words: readonly string[]; current: string | undefined }): JSX.Element {
+}: ConversationReaderProps & { turns: Turn[]; words: readonly string[]; current: string | undefined }): JSX.Element {
   if (error !== null && error !== undefined) {
     return (
       <p role="alert" className="text-secondary text-danger">

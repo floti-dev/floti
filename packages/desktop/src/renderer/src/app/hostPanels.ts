@@ -26,7 +26,7 @@ import type { HostWorkspace } from './useHostWorkspaces'
  */
 
 /** What the window knows of the hosts on other computers, for deciding whether one of their panels stays. */
-export interface RemoteTabsView {
+export interface RemotePanelsView {
   /** Whether this device's settings have been read: until then, no host is known to be gone. */
   settingsLoaded: boolean
   /** The hosts on other computers this device has added. */
@@ -53,7 +53,7 @@ export interface RemoteTabsView {
  * agent's page, or a new agent's, stays while its host is listed: the page
  * itself closes once that host no longer has the agent.
  */
-export function keepRemoteTab(ref: PaneRef, view: RemoteTabsView): boolean | undefined {
+export function keepRemotePanel(ref: PaneRef, view: RemotePanelsView): boolean | undefined {
   const host = hostOf(ref)
   if (host === LOCAL_HOST_KEY) return undefined
   if (

@@ -4,8 +4,7 @@ import { LOCAL_HOST_KEY } from '@floti/core/types'
 import { bridgeFor } from './bridge'
 
 /**
- * The shells a host has, for the two pickers that offer them: the default in
- * the settings pane, and the per-pane override in a project shell's header.
+ * The shells a host has, for the picker in Settings that sets its default.
  *
  * Asked once per host per window and shared, because the answer is a property
  * of that machine's installation - the host probes its shells a single time

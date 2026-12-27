@@ -32,7 +32,7 @@ export const NO_STILLS: Stills = new Map()
  * being dragged, or a notice standing over the panes, which is no overlay: it
  * waits, and the window's keys go on.
  */
-export type SuppressReason = 'tab-drag' | 'pane-resize' | 'notice'
+export type SuppressReason = 'panel-drag' | 'pane-resize' | 'notice'
 
 export interface PageCoversDeps {
   send: (bounds: PageHole & { id: number; visible: boolean; window?: string }) => void

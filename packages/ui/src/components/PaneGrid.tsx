@@ -1,6 +1,6 @@
 import type { JSX, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { isSplit, type PaneNode } from '@floti/core/types'
+import { placesIn, type PaneNode } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { useOwnWindow } from '../lib/ownWindow'
 import {
@@ -17,15 +17,15 @@ import {
 } from '../lib/paneGeometry'
 
 export interface PaneGridProps {
-  /** The arrangement (`PaneLayout.root`). */
+  /** The arrangement (`Tiled.root`). */
   root: PaneNode
-  /** The group given the whole area, or null for the arrangement. */
+  /** The place given the whole area, or null for the arrangement. */
   maximized: number | null
   /** The gutter between panes in pixels - the `paneGap` setting. */
   gap: number
-  /** Each pane on screen, drawn by the caller, by its group's id. */
+  /** Each pane on screen, drawn by the caller, by its place's id. */
   panes: ReadonlyMap<number, ReactNode>
-  /** What each pane is called, by its group's id: a divider is named by the panes it parts. */
+  /** What each pane is called, by its place's id: a divider is named by the panes it parts. */
   names?: ReadonlyMap<number, string>
   /** A divider was let go, or double-clicked: the split at `path` now shares its room as `sizes`. */
   onResize: (path: readonly number[], sizes: readonly number[]) => void
@@ -48,14 +48,11 @@ interface Drag {
   moved: number[] | null
 }
 
-/** The panes in a part of the tree, in reading order. */
-const groupsIn = (node: PaneNode): number[] => (isSplit(node) ? node.children.flatMap(groupsIn) : [node.group])
-
 /** A divider by what stands on each side of it, or undefined while nothing there has a name. */
 function dividerName(root: PaneNode, { path, index }: SashRef, names: ReadonlyMap<number, string> = new Map()): string | undefined {
   const sides = [index, index + 1].map((side) => {
     const child = splitAt(root, path)?.children[side]
-    return child === undefined ? '' : groupsIn(child).flatMap((id) => names.get(id) ?? []).join(', ')
+    return child === undefined ? '' : placesIn(child).flatMap((id) => names.get(id) ?? []).join(', ')
   })
   return sides.includes('') ? undefined : `Between ${sides.join(' and ')}`
 }
@@ -83,7 +80,7 @@ function apply(element: HTMLElement | undefined, box: Box): void {
  * new parent element, and React can only do that by unmounting it - every
  * page in it losing its state, every terminal in it re-attached, a web page
  * re-measured from nothing. Here every pane is a child of the same box for its
- * whole life, keyed by its group's id and listed in id order (ids only grow, so
+ * whole life, keyed by its place's id and listed in id order (ids only grow, so
  * a new pane is appended and none is ever moved in the DOM); the tree decides
  * only where each one is drawn.
  *
@@ -131,12 +128,12 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
    * identity, every one of those would re-place every pane and drop a divider
    * out from under the pointer.
    */
-  const shape = JSON.stringify(maximized === null ? root : { group: maximized })
+  const shape = JSON.stringify(maximized === null ? root : { place: maximized })
   const shown = useMemo(() => JSON.parse(shape) as PaneNode, [shape])
   /** The tree as drawn: `shown`, except mid-drag, when the dragged split's shares are the pointer's. */
   const drawn = useRef(shown)
 
-  const ids = useMemo(() => groupsIn(shown).sort((a, b) => a - b), [shown])
+  const ids = useMemo(() => placesIn(shown).sort((a, b) => a - b), [shown])
   const sashes = useMemo(() => sashesOf(shown), [shown])
 
   const place = useCallback(() => {

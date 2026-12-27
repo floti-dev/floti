@@ -2087,7 +2087,7 @@ async fn a_servers_host_as_its_unit_runs_it_serves_the_desktop_through_ssh_and_i
     bridge.welcomed().await;
     assert_eq!(bridge.listed(1).await, [theirs.id, mine.id, kept.id]);
 
-    // S10: closing one session's tab, once the window has asked, ends that
+    // S10: closing one session, once the window has asked, ends that
     // session alone.
     let closed = work_in_a_session(
         &mut bridge,

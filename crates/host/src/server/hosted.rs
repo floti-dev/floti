@@ -764,7 +764,7 @@ impl Hosted {
         (sessions, link)
     }
 
-    /// What each running session's tab says, except `except`'s: the names a
+    /// What each running session is called, except `except`'s: the names a
     /// new name or a rename is made unique against.
     fn taken_labels(&self, except: Option<SessionId>) -> Vec<String> {
         self.sessions
@@ -881,7 +881,7 @@ impl Hosted {
             .map(|name| self.person_agent(&name, starting))
             .transpose()?;
         let chose = request.chosen.is_some();
-        // An agent file with a command line runs as a plain tab: its command
+        // An agent file with a command line runs as a plain session: its command
         // through the user's shell, with nothing composed it cannot take.
         let command = agent.as_ref().and_then(AgentDefinition::command_line);
         // Nor a profile: its file cannot name one (it is refused when read),
@@ -1236,7 +1236,7 @@ impl Hosted {
 
     /// The checks a conversation to reopen has to pass, made here rather
     /// than trusted from the client: an agent asked to resume a conversation
-    /// it cannot find fails in a fresh tab, and a sentence is better.
+    /// it cannot find fails in a fresh terminal, and a sentence is better.
     fn resumable(&self, conversation_id: &str) -> std::result::Result<HistorySession, String> {
         let history = records::read_history_session(&self.ledger.store(), conversation_id)
             .map_err(|err| err.to_string())?
@@ -1352,7 +1352,7 @@ impl Hosted {
             .any(|server| server.name == SESSIONS_FAMILY);
         // A session given the artifacts family is given the skill for it.
         composition.artifacts_skill = shipped_skills::artifacts_on(&composition.agent_tools);
-        // What it was launched with, for the sessions pane's Launched as: every
+        // What it was launched with, for the session's Details: every
         // launch but a plain command line's, which runs no agent.
         origin.launched = (!is_plain_command(backend.as_ref())).then(|| {
             let preset = origin.launched.take().unwrap_or_default();
@@ -1601,7 +1601,7 @@ impl Hosted {
             .map(Some)
     }
 
-    /// Gives session `id`'s tab `label`, made unique against the other
+    /// Gives session `id` the name `label`, made unique against the other
     /// running sessions, or clears it with none. The row is renamed whether
     /// or not the session still runs: the row is the record.
     pub fn rename(
@@ -1702,7 +1702,7 @@ impl Hosted {
             .ok_or_else(|| format!("Session {id} is not running on this host."))
     }
 
-    /// Ends session `id` as closing its tab does: its tree is asked
+    /// Ends session `id` as a person's Stop does: its tree is asked
     /// politely, then ended. A session that has ended is closed already.
     pub fn end(&self, request: &CloseSessionRequest) {
         if let Ok(session) = self.running(request.id) {
@@ -2455,7 +2455,7 @@ fn non_empty(text: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-/// What a session's tab says: its label, or its name when it has none.
+/// What a session is called: its label, or its name when it has none.
 pub(crate) fn label_of(record: &SessionRecord) -> String {
     record
         .label
@@ -2464,8 +2464,8 @@ pub(crate) fn label_of(record: &SessionRecord) -> String {
         .unwrap_or_else(|| record.name.clone())
 }
 
-/// What a reopened conversation's tab is called: the name history gives it,
-/// as the history pane does, never its raw opening prompt.
+/// What a reopened conversation's session is called: the name history gives it,
+/// as History does, never its raw opening prompt.
 fn history_name(history: &HistorySession) -> String {
     let title = history.label.as_deref().unwrap_or(&history.title);
     let name = sanitize_session_name(title);

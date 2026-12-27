@@ -170,7 +170,7 @@ describe('useAgentDraft', () => {
     expect(bridge.invoked('agents:write')).toEqual([])
   })
 
-  it('keeps a page’s edit when it leaves the front and comes back, until its tab is closed', async () => {
+  it('keeps a page’s edit when it leaves the front and comes back, until its panel is closed', async () => {
     bridge.answer('agents:read', ({ name }) => file(name, TEXT, 'h1'))
     const first = renderHook(() => useAgentDraft(LOCAL_HOST_KEY, 'kept-tab', { name: 'lead' }, () => undefined))
     await waitFor(() => expect(first.result.current.state.loaded).toBe(true))
@@ -320,7 +320,7 @@ describe('useAgentDraft', () => {
     expect(result.current.state.draft).toBe(TEXT)
   })
 
-  it('keeps nothing for a closed tab when an Undo or an answer arrives after it closed', async () => {
+  it('keeps nothing for a closed panel when an Undo or an answer arrives after it closed', async () => {
     bridge.answer('agents:read', ({ name }) => file(name, TEXT, 'h1'))
     const outcomes: AgentOutcome[] = []
     const page = renderHook(() => useAgentDraft(LOCAL_HOST_KEY, 'closed-tab', { name: 'lead' }, (o) => outcomes.push(o)))
@@ -331,7 +331,7 @@ describe('useAgentDraft', () => {
     await waitFor(() => expect(page.result.current.state.external).not.toBeNull())
     act(() => void page.result.current.reloadFromDisk())
 
-    // The tab closes; its reload toast's Undo is pressed after.
+    // The panel closes; its reload toast's Undo is pressed after.
     page.unmount()
     forgetAgentDraft('closed-tab')
     const reloaded = outcomes.find((o) => o.kind === 'reloaded')

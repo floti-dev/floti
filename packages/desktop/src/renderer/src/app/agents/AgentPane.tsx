@@ -5,7 +5,7 @@ import { bridgeFor } from '../bridge'
 import { useAgentDraft, type AgentDraftTarget, type AgentOutcome } from './useAgentDraft'
 import { useAgentList } from './useAgentList'
 
-export interface AgentTabProps {
+export interface AgentPaneProps {
   host: string
   /** The host as the window names it, and whether it is on another computer. */
   hostName: string
@@ -27,7 +27,7 @@ export interface AgentTabProps {
 }
 
 /** One agent page: its draft on its host, drawn by `AgentPage`. */
-export function AgentTab(props: AgentTabProps): JSX.Element {
+export function AgentPane(props: AgentPaneProps): JSX.Element {
   const { host, onDirtyChange, onBadChange } = props
   // The host's agents as listed now: the names a new name must not take, its
   // backends and its folder, for this page's own host whichever the view shows.

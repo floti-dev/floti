@@ -94,7 +94,7 @@ pub struct DeviceSession {
     /// The session's row id.
     #[ts(type = "number")]
     pub id: u64,
-    /// What its tab says: its label, or its name when it has none.
+    /// What it is called: its label, or its name when it has none.
     pub name: String,
 }
 

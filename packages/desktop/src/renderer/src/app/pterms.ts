@@ -11,14 +11,14 @@ import { bridgeFor, eachTerminalGrid } from './bridge'
 import { onTerminalPrefs, terminalPrefs } from './termprefs'
 
 /**
- * Project shells, owned outside React for the same reason session terminals
- * are (terminals.ts): a terminal is the state, not a rendering of it, and a
- * pane that hides while a session split is open must not take the scrollback
- * with it.
+ * Plain terminals' shells, owned outside React for the same reason session
+ * terminals are (terminals.ts): a terminal is the state, not a rendering of it,
+ * and a panel that is not on show must not take the scrollback with it.
  *
- * Keyed by project path: one shell per project, created the first time its
- * pane mounts. A terminal panel's shell is keyed by the panel instead (`terminalShellKey`) and opened `separate`, so
- * two of them on one folder are two shells.
+ * Keyed by folder, one shell each, created the first time its panel mounts,
+ * unless it is given a key: a terminal panel's shell is keyed by the panel
+ * (`terminalShellKey`) and opened `separate`, so two of them on one folder are
+ * two shells.
  *
  * Each shell runs on a host: this PC's by default, or a host on another
  * computer for its folders there, opened, typed into and closed through that
@@ -128,12 +128,12 @@ export interface MountShellOptions {
   /**
    * Open this pane under a specific executable rather than the default shell.
    * Absent means "whatever the host's `terminalShell` says", which is what
-   * every pane does until someone picks otherwise in its header.
+   * every pane does until someone picks otherwise.
    */
   shell?: string | null
   /**
-   * The registry key, for a shell that is not the project's own: a terminal
-   * panel's (`terminalShellKey`). Absent means the path, and the project shell.
+   * The registry key, for a shell that is not its folder's one: a terminal
+   * panel's (`terminalShellKey`). Absent means the path.
    */
   key?: string
   /** Whether a terminal made by this call takes the keyboard: false for a panel that is not in focus. */
@@ -337,7 +337,7 @@ async function openShell(
   return described(pane)
 }
 
-/** A project shell by its path, or a terminal panel's by `terminalShellKey`, on `host` (this PC's by default). */
+/** A shell by its folder, or a terminal panel's by `terminalShellKey`, on `host` (this PC's by default). */
 export function getShell(key: string, host: string = LOCAL_HOST_KEY): TerminalHost | undefined {
   return panes.get(registryKey(key, host))?.host
 }

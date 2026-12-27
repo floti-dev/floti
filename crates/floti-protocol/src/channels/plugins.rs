@@ -674,7 +674,7 @@ pub struct PluginInfo {
     pub rail: Option<PluginRail>,
     pub panels: BTreeMap<String, PluginPanelInfo>,
     pub tabs: BTreeMap<String, PluginTabInfo>,
-    /// Its tabs open as pages in one tab of its own, not a tab each.
+    /// Its tabs open as pages of one panel, not a panel each.
     pub page_strip: bool,
     pub background: Option<PluginBackgroundInfo>,
     pub commands: Vec<PluginCommandInfo>,

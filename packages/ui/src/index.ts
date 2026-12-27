@@ -218,7 +218,7 @@ export {
 export { ArtifactGrid, type ArtifactGridProps, type GridArtifact } from './components/ArtifactGrid'
 export { ArtifactSharing, type ArtifactSharingProps } from './components/ArtifactSharing'
 export { ArtifactView, type ArtifactPage, type ArtifactViewProps } from './components/ArtifactView'
-export { ConversationTab, type ConversationFamily, type ConversationTabProps } from './components/ConversationTab'
+export { ConversationReader, type ConversationFamily, type ConversationReaderProps } from './components/ConversationReader'
 export { KeyButton } from './components/KeyButton'
 export { agentGone, historySpan, type HistoryRunning } from './lib/historyPalette'
 export { AgentTag, type AgentTagProps } from './components/AgentTag'

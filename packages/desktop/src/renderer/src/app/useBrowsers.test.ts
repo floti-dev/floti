@@ -115,7 +115,7 @@ describe('useBrowsers - whether the native view paints', () => {
       const { result } = renderHook(() => useBrowsers())
       act(() => result.current.sendBounds(3, RECT, true))
       bridge.clearRecords()
-      act(() => result.current.setSuppressed('tab-drag', true))
+      act(() => result.current.setSuppressed('panel-drag', true))
       expect(bounds()).toEqual([])
       await act(() => vi.advanceTimersByTimeAsync(250))
       expect(bounds()).toEqual([{ id: 3, ...RECT, visible: false }])
@@ -132,8 +132,8 @@ describe('useBrowsers - whether the native view paints', () => {
       const { result, unmount } = renderHook(() => useBrowsers())
       act(() => result.current.sendBounds(3, RECT, true))
       // Covered and uncovered: one timer to stand down, one to take the still away.
-      act(() => result.current.setSuppressed('tab-drag', true))
-      act(() => result.current.setSuppressed('tab-drag', false))
+      act(() => result.current.setSuppressed('panel-drag', true))
+      act(() => result.current.setSuppressed('panel-drag', false))
       expect(vi.getTimerCount()).toBeGreaterThan(0)
       unmount()
       expect(vi.getTimerCount()).toBe(0)
@@ -190,14 +190,14 @@ describe('useBrowsers - whether the native view paints', () => {
     })
     bridge.clearRecords()
 
-    act(() => result.current.setSuppressed('tab-drag', true))
+    act(() => result.current.setSuppressed('panel-drag', true))
     await waitFor(() => expect(bounds().map((sent) => sent['visible'])).toEqual([false, false]))
     // A resize mid-drag still reports the view hidden.
     act(() => result.current.sendBounds(3, { ...RECT, width: 800 }, true))
     expect(bounds().at(-1)).toEqual({ id: 3, ...RECT, width: 800, visible: false })
 
     bridge.clearRecords()
-    act(() => result.current.setSuppressed('tab-drag', false))
+    act(() => result.current.setSuppressed('panel-drag', false))
     expect(bounds()).toEqual([
       { id: 3, ...RECT, width: 800, visible: true },
       { id: 4, ...RECT, visible: true }
@@ -207,7 +207,7 @@ describe('useBrowsers - whether the native view paints', () => {
   it('holds each reason on its own, so a divider drag ending does not end a tab drag', async () => {
     const { result } = renderHook(() => useBrowsers())
     act(() => result.current.sendBounds(3, RECT, true))
-    act(() => result.current.setSuppressed('tab-drag', true))
+    act(() => result.current.setSuppressed('panel-drag', true))
     await waitFor(() => expect(bounds().at(-1)?.visible).toBe(false))
     act(() => result.current.setSuppressed('pane-resize', true))
     bridge.clearRecords()
@@ -215,7 +215,7 @@ describe('useBrowsers - whether the native view paints', () => {
     // The divider let go: the tab drag still holds the view down.
     act(() => result.current.setSuppressed('pane-resize', false))
     expect(bounds()).toEqual([])
-    act(() => result.current.setSuppressed('tab-drag', false))
+    act(() => result.current.setSuppressed('panel-drag', false))
     expect(bounds().map((sent) => sent['visible'])).toEqual([true])
   })
 })
@@ -339,7 +339,7 @@ describe('useBrowsers - a page in a panel’s window', () => {
     act(() => result.current.sendBounds(3, RECT, true, apart))
     expect(bounds()).toEqual([{ id: 3, ...RECT, visible: true, window: 'panel' }])
     bridge.clearRecords()
-    act(() => result.current.setSuppressed('tab-drag', true))
+    act(() => result.current.setSuppressed('panel-drag', true))
     const over = [overlayMounted()]
     expect(bridge.invoked('browser:snapshot')).toEqual([])
     expect(bounds()).toEqual([])

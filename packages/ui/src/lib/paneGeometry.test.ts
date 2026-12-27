@@ -17,7 +17,7 @@ import {
 //   | 3
 const GRID: PaneNode = {
   axis: 'row',
-  children: [{ group: 1 }, { axis: 'column', children: [{ group: 2 }, { group: 3 }], sizes: [0.3, 0.7] }],
+  children: [{ place: 1 }, { axis: 'column', children: [{ place: 2 }, { place: 3 }], sizes: [0.3, 0.7] }],
   sizes: [0.5, 0.5]
 }
 
@@ -27,7 +27,7 @@ describe('sashesOf', () => {
       [':0', 'row'],
       ['1:0', 'column']
     ])
-    expect(sashesOf({ group: 1 })).toEqual([])
+    expect(sashesOf({ place: 1 })).toEqual([])
   })
 })
 
@@ -46,7 +46,7 @@ describe('gridGeometry', () => {
   it('lands every edge on a whole pixel, with no gap or overlap, whatever the shares', () => {
     const row: PaneNode = {
       axis: 'row',
-      children: [{ group: 1 }, { group: 2 }, { group: 3 }],
+      children: [{ place: 1 }, { place: 2 }, { place: 3 }],
       sizes: [0.333, 0.3337, 0.3333]
     }
     const { panes, sashes } = gridGeometry(row, 1283, 700, 5)
@@ -63,7 +63,7 @@ describe('gridGeometry', () => {
 
 describe('minExtent', () => {
   it('adds up along a split’s own axis and takes the largest across it', () => {
-    expect(minExtent({ group: 1 }, 'row', 6)).toBe(PANE_MIN_WIDTH)
+    expect(minExtent({ place: 1 }, 'row', 6)).toBe(PANE_MIN_WIDTH)
     expect(minExtent(GRID, 'row', 6)).toBe(2 * PANE_MIN_WIDTH + 6)
     expect(minExtent(GRID, 'column', 6)).toBe(2 * PANE_MIN_HEIGHT + 6)
   })
@@ -101,7 +101,7 @@ describe('nudged', () => {
   it('stops at the least a panel needs, and does nothing without a divider that way', () => {
     expect(nudged(GRID, 1, 'left', 900, box)?.sizes).toEqual([0.2, 0.8])
     expect(nudged(GRID, 1, 'top', 50, box)).toBeNull()
-    expect(nudged({ group: 1 }, 1, 'left', 50, box)).toBeNull()
+    expect(nudged({ place: 1 }, 1, 'left', 50, box)).toBeNull()
   })
 })
 
@@ -113,6 +113,6 @@ describe('withShares and splitAt', () => {
     const changed = withShares(GRID, [1], [0.6, 0.4])
     expect(splitAt(changed, [1])?.sizes).toEqual([0.6, 0.4])
     expect(splitAt(changed, [])?.sizes).toEqual([0.5, 0.5])
-    expect(withShares({ group: 1 }, [], [1])).toEqual({ group: 1 })
+    expect(withShares({ place: 1 }, [], [1])).toEqual({ place: 1 })
   })
 })

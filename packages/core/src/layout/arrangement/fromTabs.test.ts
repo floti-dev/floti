@@ -135,6 +135,13 @@ describe('tabs brought over', () => {
     expect(arrangementsFromTabs(null, facts)).toEqual({ arrangements: [], shown: null, pages: [], pageShown: null })
   })
 
+  it('reads a tab that was in two panes once, and a pane left empty by it as none', () => {
+    const saved = row(pane([sessionRef(1)]), pane([sessionRef(1)]), pane([sessionRef(2), { kind: 'pulls' } as unknown as SavedPane]))
+    const brought = arrangementsFromTabs({ ...saved, focused: 1 }, facts)
+    expect(held(brought)).toEqual({ c1: [sessionRef(1), sessionRef(2)].map(paneId), c2: [paneId(sessionRef(2))] })
+    expect(paneId(focusedPanel(brought.arrangements[brought.shown!]!.arrangement)!)).toBe(paneId(sessionRef(1)))
+  })
+
   it('reads each older form: two panes and a divider, families, retired kinds and stored artifacts', () => {
     const two = upgradeSavedLayout({ groups: [pane([sessionRef(1)]), pane([file('a')])], focused: 1 }, 62)
     expect(held(arrangementsFromTabs(two, facts))).toEqual({ c1: [sessionRef(1), file('a')].map(paneId) })

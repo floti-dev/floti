@@ -1,8 +1,8 @@
 //! Sessions an agent runs in the background (`claude --bg`), which its
-//! records list with a job and no terminal: Open shows one in a session tab
+//! records list with a job and no terminal: Open shows one as a session
 //! running the agent's own attach, and Stop ends one through the agent's own
 //! stop, with no window. Floti draws nothing of either; the agent's own TUI
-//! is what the tab shows.
+//! is what that shows.
 //!
 //! Both act only on a job a live record of that backend names now, so a
 //! client cannot have the host run the agent's commands on anything else.
@@ -27,8 +27,8 @@ const STOP_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl Hosted {
     /// Background session `request.job_id` of `request.backend`, shown in a
-    /// new session tab in the folder its record names, named as its record
-    /// names it: the tab runs the agent's own attach and is a plain tab.
+    /// new session in the folder its record names, named as its record
+    /// names it: it runs the agent's own attach and is a plain session.
     pub fn open_background(
         &self,
         client: ClientId,

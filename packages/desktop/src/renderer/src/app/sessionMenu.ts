@@ -89,7 +89,7 @@ export function serverChoice(item: string): { act: ShareAct; isPublic: boolean; 
  * user's phones are told of it, where its host says that, its Details and its
  * end. One that has ended has only its Details.
  */
-export function sessionTabMenu(record: SessionRecord | undefined, servers: readonly ServerShare[] = []): MenuEntry[] {
+export function sessionMenu(record: SessionRecord | undefined, servers: readonly ServerShare[] = []): MenuEntry[] {
   if (record === undefined) return []
   if (record.status !== 'running') return [DETAILS]
   const links = servers.flatMap((server) => [

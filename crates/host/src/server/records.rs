@@ -342,7 +342,7 @@ impl HostLedger {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LostRow {
     pub id: SessionId,
-    /// What its tab said: the label, or the name when it has none.
+    /// What it was called: the label, or the name when it has none.
     pub name: String,
     pub cwd: String,
     pub branch: Option<String>,
@@ -450,7 +450,7 @@ pub(crate) fn crashed_sessions(store: &Store) -> Result<Vec<SessionRecord>> {
 
 /// The code a session's agent crashed with: its program exited by itself, and
 /// not as one that is done. Clients judge a crash by the same rule, `isCrash`
-/// in `packages/core/src/layout/crash.ts`. A command and a plain tab have no
+/// in `packages/core/src/layout/crash.ts`. A command and a plain session have no
 /// agent.
 fn crash_code(record: &SessionRecord) -> Option<i32> {
     let is_agent = record.command.is_none() && record.backend.as_str() != PLAIN_BACKEND;

@@ -1,26 +1,16 @@
-import {
-  fromSaved,
-  isPersistable,
-  paneId,
-  reconcile,
-  reopenedPanes,
-  storedPane,
-  toSaved,
-  type PaneRect,
-  type SavedPane,
-  type SavedPaneLayout,
-  type SessionRef
-} from '../panes'
+import { isPersistable, paneId, reopenedPanes, storedPane, type PaneRef, type SavedPane, type SavedPaneLayout, type SessionRef } from '../panes'
+import type { PaneRect } from '../tree'
 import { focusedPanel, isPanel, marksOf, PLAIN_MARKS, settled, type Arrangement, type FloatingPanel, type FloatingWindow, type PanelMarks } from './model'
 import { dockPanel, focusPanel } from './rules'
+import { fromSavedTiled, toSavedTiled } from './tiles'
 
 /** The number of the form below. A row of any other is not read. A build that floated panels inside its window reads this one too. */
 export const ARRANGEMENT_FORMAT = 1
 
 /**
- * An arrangement as `desktop.db` keeps it. The tiled panels are written as
- * `AppSettings.paneLayout` writes panes, one to a group, so one reader and one
- * check serve both. What is not written down is what that leaves out: the
+ * An arrangement as `desktop.db` keeps it. The tiled panels are written in the
+ * form `AppSettings.paneLayout` has, one panel in each place, so one reader and
+ * one check serve both. What is not written down is what that leaves out: the
  * Browser, and a terminal its host has not named.
  */
 export interface SavedArrangement {
@@ -70,7 +60,7 @@ export function toSavedArrangement(arrangement: Arrangement): SavedArrangement {
     kept.add(paneId(ref))
     return [{ pane: storedPane(ref), at: FLOATING_AT, home, window }]
   })
-  for (const ref of arrangement.tiled.groups.flatMap((group) => group.tabs)) if (isPersistable(ref)) kept.add(paneId(ref))
+  for (const { ref } of arrangement.tiled.places) if (isPersistable(ref)) kept.add(paneId(ref))
   const aside = arrangement.aside.flatMap((ref): SavedPane[] => {
     if (!isPersistable(ref)) return []
     kept.add(paneId(ref))
@@ -79,7 +69,7 @@ export function toSavedArrangement(arrangement: Arrangement): SavedArrangement {
   const named = (id: string | null): string | null => (id !== null && kept.has(id) ? id : null)
   return {
     format: ARRANGEMENT_FORMAT,
-    tiled: toSaved(arrangement.tiled),
+    tiled: toSavedTiled(arrangement.tiled),
     floating,
     floatFocused: null,
     ...(aside.length === 0 ? {} : { aside }),
@@ -106,10 +96,11 @@ export function fromSavedArrangement(saved: SavedArrangement): Arrangement {
       return [{ ref, window: window ?? null, home }]
     })
   )
+  const aside: readonly PaneRef[] = (saved.aside ?? []).flatMap(reopenedPanes)
   const read = settled({
-    tiled: reconcile(fromSaved(saved.tiled), isPanel, []),
+    tiled: fromSavedTiled(saved.tiled, isPanel),
     floating,
-    aside: (saved.aside ?? []).flatMap((pane) => reopenedPanes(pane).filter((ref) => isPanel(ref))),
+    aside: aside.filter(isPanel),
     used: [],
     zoomed: saved.zoomed,
     marks: Object.fromEntries(Object.entries(saved.marks).map(([id, marks]) => [id, { ...PLAIN_MARKS, ...marks }]))

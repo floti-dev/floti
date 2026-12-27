@@ -72,7 +72,7 @@ export function useProfiles(host: string = LOCAL_HOST_KEY): ProfilesState {
   /**
    * A notice is an acknowledgement, so it goes away on its own. An error is
    * not: it is the only account of a launch that did not happen, and clearing
-   * it on a timer would leave an empty tab strip and no explanation.
+   * it on a timer would leave an empty window and no explanation.
    */
   useEffect(() => {
     if (notice === null) return

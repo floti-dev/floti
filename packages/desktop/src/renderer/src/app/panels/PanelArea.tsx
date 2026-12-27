@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
   focusedPanel,
-  isPanel,
   marksOf,
   paneId,
   panelsOf,
+  tiledPlace,
   placePanel,
   tiledPanels,
   type Arrangement,
@@ -153,21 +153,22 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     )
   }
 
-  const tiles = tiled.groups.flatMap(({ id, tabs: [ref] }) => (ref !== undefined && isPanel(ref) ? [{ id, ref }] : []))
-  const filling = zoomed === null ? undefined : tiles.find(({ ref }) => paneId(ref) === zoomed)
-  const drawn = (filling === undefined ? tiles : [filling]).map(({ id, ref }) => ({ id, ref, view: views.get(paneId(ref)) }))
+  const filling = zoomed === null ? undefined : tiledPlace(tiled, zoomed)
+  const drawn = (filling === undefined ? tiled.places : [filling]).map(({ id, ref }) => ({ id, ref, view: views.get(paneId(ref)) }))
 
   return (
     <div ref={area} className="absolute inset-0">
-      <PaneGrid
-        root={tiled.root}
-        maximized={filling?.id ?? null}
-        gap={gap}
-        names={new Map(drawn.flatMap(({ id, view }) => (view === undefined ? [] : [[id, view.subject.name]])))}
-        panes={new Map(drawn.map(({ id, ref, view }) => [id, draw(ref, view)]))}
-        onResize={onResize}
-        onResizing={onResizing}
-      />
+      {tiled.root !== null && (
+        <PaneGrid
+          root={tiled.root}
+          maximized={filling?.id ?? null}
+          gap={gap}
+          names={new Map(drawn.flatMap(({ id, view }) => (view === undefined ? [] : [[id, view.subject.name]])))}
+          panes={new Map(drawn.map(({ id, ref, view }) => [id, draw(ref, view)]))}
+          onResize={onResize}
+          onResizing={onResizing}
+        />
+      )}
     </div>
   )
 }

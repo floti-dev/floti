@@ -360,7 +360,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
         const doubted = unproven.has(id)
         drop(id)
         if (leave === true) {
-          // The size asked for here goes back with the tab: nothing here draws it any more.
+          // The size asked for here goes back with the panel: nothing here draws it any more.
           if (sized !== undefined && sized === deps.current()) {
             await sized.request('pterm:giveSize', { id }).catch(failed('pterm:giveSize'))
           }

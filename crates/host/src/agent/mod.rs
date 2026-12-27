@@ -230,7 +230,7 @@ pub trait AgentBackend: Send + Sync {
         None
     }
 
-    /// How it takes a workspace. A plain tab's answer, the default, is the
+    /// How it takes a workspace. A plain session's answer, the default, is the
     /// folder and nothing else.
     fn workspace(&self) -> WorkspaceSupport {
         WorkspaceSupport::default()
@@ -573,7 +573,7 @@ pub trait Resumer: Send + Sync {
 /// which its records list ([`LiveRecord::background`]) and its own CLI shows
 /// and stops. Floti runs these commands and draws nothing of its own.
 pub trait BackgroundSessions: Send + Sync {
-    /// What to run in a session tab, in the session's folder, to show
+    /// What to run as a session, in its folder, to show
     /// background session `job`: the agent's own attach.
     fn attach(&self, job: &str) -> AgentCommand;
 
@@ -597,7 +597,7 @@ pub struct AgentCommand {
 /// Reads what a running session is doing from the agent's own records.
 pub trait StatusSource: Send + Sync {
     /// `Known(Some(..))` when a live record says; `Known(None)` when there is
-    /// no live record for the session, which shows as a plain tab; Unknown
+    /// no live record for the session, which shows as a session with no status; Unknown
     /// when a record is there and cannot be interpreted.
     fn status(&self, session: &SessionRef) -> Knowable<Option<SessionActivity>>;
 

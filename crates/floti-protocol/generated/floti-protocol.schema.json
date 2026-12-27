@@ -4229,7 +4229,7 @@
       "description": "What `desktop_open` asks the window to show, with every path already\nresolved, made absolute and checked by the host.",
       "oneOf": [
         {
-          "description": "A file's tab beside the caller's, scrolled to `line` when one is\ngiven. `root` is the known folder holding it, or else its own.",
+          "description": "A file beside the caller, scrolled to `line` when one is\ngiven. `root` is the known folder holding it,\nor else its own.",
           "properties": {
             "line": {
               "format": "uint32",
@@ -4279,7 +4279,7 @@
           "type": "object"
         },
         {
-          "description": "A project's page beside the caller's tab: `path` is the project's\nfolder as discovery knows it.",
+          "description": "A project's page beside the caller: `path` is the project's\nfolder as discovery knows it.",
           "properties": {
             "path": {
               "type": "string"
@@ -4313,7 +4313,7 @@
           "type": "object"
         },
         {
-          "description": "A Settings tab beside the caller's, on `section` when one is given.",
+          "description": "Settings beside the caller, on `section` when one is given.",
           "properties": {
             "section": {
               "type": [
@@ -4332,7 +4332,7 @@
           "type": "object"
         },
         {
-          "description": "An artifact's tab beside the caller's, on its newest version, which\n`version` is. The host asks for it itself, when an agent has published\none. A window that does not know it answers that it cannot read it,\nand nothing opens. Added in 4.30.",
+          "description": "An artifact beside the caller, on its newest version, which\n`version` is. The host asks for it itself, when an agent has published\none. A window that does not know it answers that it cannot read it,\nand nothing opens. Added in 4.30.",
           "properties": {
             "id": {
               "type": "string"
@@ -4397,7 +4397,7 @@
           "type": "integer"
         },
         "name": {
-          "description": "What its tab says: its label, or its name when it has none.",
+          "description": "What it is called: its label, or its name when it has none.",
           "type": "string"
         }
       },
@@ -4980,7 +4980,7 @@
         },
         {
           "const": "person",
-          "description": "A person stopped it, from any device: a tab's End or Stop, or a quit\nthat ends what the device started.",
+          "description": "A person stopped it, from any device: its End or Stop, or a quit\nthat ends what the device started.",
           "type": "string"
         },
         {
@@ -7994,7 +7994,7 @@
       ]
     },
     "OpenBackgroundRequest": {
-      "description": "A background session to show in a new tab, with the grid of the pane it\nlands in.",
+      "description": "A background session to show as a new session, with the grid of the\npanel it lands in.",
       "properties": {
         "backend": {
           "$ref": "#/$defs/BackendId"
@@ -9076,7 +9076,7 @@
           "type": "array"
         },
         "pageStrip": {
-          "description": "Its tabs open as pages in one tab of its own, not a tab each.",
+          "description": "Its tabs open as pages of one panel, not a panel each.",
           "type": "boolean"
         },
         "panels": {
@@ -10697,7 +10697,7 @@
         },
         "separate": {
           "default": false,
-          "description": "A shell of its own, for a terminal tab, rather than the folder's one.",
+          "description": "A shell of its own, for a terminal's panel, rather than the folder's one.",
           "type": "boolean"
         },
         "shell": {
@@ -11051,7 +11051,7 @@
       "type": "object"
     },
     "RenameSessionRequest": {
-      "description": "Renaming a session's tab. Null, or only whitespace, clears the label and\nthe tab reads the session's name again.",
+      "description": "Renaming a session. Null, or only whitespace, clears the label, and the\nsession is called by its name again.",
       "properties": {
         "id": {
           "format": "uint64",
@@ -11332,7 +11332,7 @@
           ]
         },
         "name": {
-          "description": "What its tab said.",
+          "description": "What it was called.",
           "type": "string"
         },
         "profile": {
@@ -11392,7 +11392,7 @@
           ]
         },
         "sessions": {
-          "description": "In the order their tabs were in.",
+          "description": "In the order they were started in.",
           "items": {
             "$ref": "#/$defs/RestorableSession"
           },
@@ -12197,7 +12197,7 @@
           ]
         },
         "ids": {
-          "description": "The sessions on screen: the front tab of each pane showing one.\nA client that sends no `active` sends none while its window is not\nin front.",
+          "description": "The sessions on screen: those in the panels on show.\nA client that sends no `active` sends none while its window is not\nin front.",
           "items": {
             "format": "uint64",
             "minimum": 0,
@@ -12604,7 +12604,7 @@
               "type": "null"
             }
           ],
-          "description": "What the session was launched with beyond its agent, profile and\npermission mode, which have fields of their own (protocol 2.3): the\nsessions pane's Launched as. Absent for a plain command line, a row\nwritten before it, and from a host before 2.3."
+          "description": "What the session was launched with beyond its agent, profile and\npermission mode, which have fields of their own (protocol 2.3), as its\nDetails show it. Absent for a plain command line, a row written\nbefore it, and from a host before 2.3."
         },
         "name": {
           "description": "The name handed to the agent, so the session can be found in its own\nresume list later. Never rewritten; a rename writes `label`.",
@@ -14990,7 +14990,7 @@
       ]
     },
     "WorkspaceSupport": {
-      "description": "How a backend takes a workspace, declared before a launch so a client can\nsay what an agent will and will not get.\n\nThe default is a plain tab's: the folder and nothing else, because Floti\ncannot know where an unknown CLI reads. Every part in [`WorkspacePart::ALL`]\nis in exactly one of `takes` and `cannot_take`.",
+      "description": "How a backend takes a workspace, declared before a launch so a client can\nsay what an agent will and will not get.\n\nThe default is a plain session's: the folder and nothing else, because Floti\ncannot know where an unknown CLI reads. Every part in [`WorkspacePart::ALL`]\nis in exactly one of `takes` and `cannot_take`.",
       "properties": {
         "cannotTake": {
           "description": "The parts it has no equivalent for. A launch names each one of these a\nworkspace holds.",

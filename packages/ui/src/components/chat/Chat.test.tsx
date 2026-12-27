@@ -58,6 +58,12 @@ it('opens an edit onto its diff, each line with its number and sign', async () =
   screen.getByText('Diff cut. The whole change is on the computer.')
 })
 
+it('counts an edit’s lines without the side that has none', () => {
+  const edit = { path: 'a.ts', change: 'changed' as const, added: 2, removed: 0, truncated: false, hunks: [] }
+  show({ conversation: talk([{ kind: 'edit', key: 'e', tool: { ...tool('e', 'Edit', ''), edits: [edit] } }]) })
+  expect(screen.getByRole('img', { name: '2 lines added, 0 lines removed' }).textContent).toBe('+2')
+})
+
 it('opens a file by its name in a line, at the first change where there is one, and leaves the line as it is', async () => {
   const file = (path: string, more: object = {}) => ({ path, change: 'changed' as const, added: 1, removed: 0, truncated: false, hunks: [], ...more })
   const { calls } = show({

@@ -96,7 +96,7 @@ fn a_command_line_keeps_its_submit_and_stop_keys_and_refuses_a_profile_beside_it
     assert_eq!(agent.stop.as_deref(), Some("ctrl-c"));
     assert_eq!(agent.profile, None);
 
-    // A plain tab takes no profile, so a profile line beside a command line
+    // A plain session takes no profile, so a profile line beside a command line
     // is refused when the file is read, on the profile's own line, and the
     // refusal a start gives names the file.
     let problems = parse_agent("acme", "---\ncommand: acme\nprofile: Acme\n---\n")

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { SessionRecord } from '@floti/core/types'
-import { sessionTabMenu } from '../sessionTabMenu'
+import { sessionMenu } from '../sessionMenu'
 import { rowMenu, type RowFacts } from './rowMenu'
 
 const session = (status: 'running' | 'exited') => ({ id: 1, status, backend: 'claude-code' }) as SessionRecord
@@ -12,7 +12,7 @@ const labels = (facts: Partial<RowFacts>) =>
 it('has what a running session’s panel does after what its row does', () => {
   const record = session('running')
   const entries = rowMenu({ kind: 'agent', record, servers: [], canStandBeside: true, canResume: false })
-  expect(entries.slice(3)).toEqual(sessionTabMenu(record, []))
+  expect(entries.slice(3)).toEqual(sessionMenu(record, []))
   expect(labels({ record, canStandBeside: true }).slice(0, 3)).toEqual(['Open', 'Open beside', 'Rename'])
 })
 

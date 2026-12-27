@@ -289,7 +289,7 @@ describe('settings', () => {
       terminalShell: join(dir, 'pwsh.exe'),
       filesWrap: true,
       panelKey: 'Ctrl+KeyB',
-      railHidden: ['files', 'browser'],
+      railHidden: ['profiles', 'artifacts'],
       transcriptArchiveMaxBytes: 256 * 1024 * 1024,
       updateCheck: false,
       reachAnywhere: true,
@@ -467,20 +467,20 @@ describe('settings', () => {
     expect(readSettings(store).hosts).toEqual([host])
   })
 
-  it('reads what an older build wrote for pull requests, Config and History, and takes the next write', () => {
+  it('reads what an older build wrote for pull requests, Config, History, Files and the browser, and takes the next write', () => {
     const raw = store.raw.prepare('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)')
-    raw.run('railHidden', JSON.stringify(['pulls', 'config', 'history', 'browser']), '')
+    raw.run('railHidden', JSON.stringify(['pulls', 'config', 'history', 'files', 'browser', 'artifacts']), '')
     raw.run('prPollMinutes', JSON.stringify(15), '')
     raw.run('ghPath', JSON.stringify('C:\\tools\\gh.exe'), '')
 
     const settings = readSettings(store)
-    // The rail no longer has a Pulls, Config or History destination, and a list naming
-    // one would be refused the next time anything on the rail was hidden.
-    expect(settings.railHidden).toEqual(['browser'])
+    // The rail no longer has a destination for any of them, and a list naming one
+    // would be refused the next time anything on the rail was hidden.
+    expect(settings.railHidden).toEqual(['artifacts'])
     expect(settings).not.toHaveProperty('prPollMinutes')
     expect(settings).not.toHaveProperty('ghPath')
     expect(() => writeSettings(store, { railHidden: [...settings.railHidden, 'agents'] })).not.toThrow()
-    expect(readSettings(store).railHidden).toEqual(['browser', 'agents'])
+    expect(readSettings(store).railHidden).toEqual(['artifacts', 'agents'])
   })
 
   describe('a pane layout written before panes were a tree', () => {
@@ -1039,7 +1039,7 @@ describe('settings validation', () => {
       good: [
         [],
         ['agents'],
-        ['sessions', 'profiles', 'agents', 'files', 'browser'],
+        ['sessions', 'profiles', 'agents', 'artifacts'],
         // A plugin's rail icon, by its prefixed id.
         ['plugin:sample', 'agents']
       ],
@@ -1406,7 +1406,7 @@ describe('settings validation', () => {
       terminalShell: join(dir, 'cmd.exe'),
       filesWrap: true,
       panelKey: 'Ctrl+KeyB',
-      railHidden: ['browser'],
+      railHidden: ['artifacts'],
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       updateCheck: true,
       reachAnywhere: true,
@@ -1473,7 +1473,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   terminalShell: join(dir, 'cmd.exe'),
   filesWrap: true,
   panelKey: 'Ctrl+KeyB',
-  railHidden: ['browser'],
+  railHidden: ['artifacts'],
   transcriptArchiveMaxBytes: 512 * 1024 * 1024,
   updateCheck: true,
   reachAnywhere: true,

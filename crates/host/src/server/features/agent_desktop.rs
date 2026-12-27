@@ -7,7 +7,7 @@
 //! what that client answers.
 //!
 //! **Which window.** Of the clients listening, the call goes to the one
-//! showing the caller's tab, where a child shown inside its parent's tab
+//! showing the caller, where a child shown beside its parent
 //! counts as shown there (the caller or a session above it is on that
 //! client's screen, as it last said on `session:focus`); else one on the
 //! device that started the caller (for a child, the nearest session above it
@@ -150,7 +150,7 @@ impl DesktopRelay {
     }
 
     /// The window a call from `caller` goes to, of `windows`: the one
-    /// showing the caller's tab, else one on the device that started it,
+    /// showing the caller, else one on the device that started it,
     /// else the one most recently in front; ties to the most recently in
     /// front, then to the longest attached.
     fn choose(&self, windows: &BTreeSet<ClientId>, caller: &DesktopCaller) -> Option<ClientId> {
@@ -346,7 +346,7 @@ mod tests {
             focus.set(SECOND, [9], Some(true));
         }
         assert_eq!(chosen(&world, &caller(&[7], Some("desktop"))), Some(FIRST));
-        // A child shown inside its parent's tab is shown where the parent is.
+        // A child shown beside its parent is shown where the parent is.
         assert_eq!(chosen(&world, &caller(&[12, 7], None)), Some(FIRST));
         // Shown in both: the one in front last.
         lock(&world.focus).set(SECOND, [9, 7], Some(true));

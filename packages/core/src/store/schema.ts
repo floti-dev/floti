@@ -155,14 +155,14 @@ export const sessions = sqliteTable(
      *
      * The consequence is deliberate and one-directional: a session the user
      * renamed to "PR review" is still `dev 2` in `/resume`. That is the honest
-     * shape. Floti's tab is Floti's own label for a conversation, `/resume`'s row
+     * shape. Floti's label is Floti's own name for a conversation, `/resume`'s row
      * is Claude Code's, and the alternative - passing a rename back to the CLI -
      * is not available for a process that was spawned an hour ago, so the only
      * way to keep the two identical would be to refuse to rename at all.
      *
      * Nothing derives this from what the session printed (CLAUDE.md "Floti
      * renders nothing for a live session"): it is null until a person types
-     * something into the tab.
+     * a name.
      */
     label: text('label'),
     /**

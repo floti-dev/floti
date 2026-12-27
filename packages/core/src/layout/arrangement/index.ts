@@ -1,4 +1,5 @@
 export * from './model'
+export * from './tiles'
 export * from './rules'
 export * from './hosted'
 export * from './saved'

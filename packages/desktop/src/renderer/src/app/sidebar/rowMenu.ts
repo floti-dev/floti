@@ -1,7 +1,7 @@
 import type { ServerShare, SessionRecord } from '@floti/core/types'
 import { RENAME_ROW, type MenuEntry, type SidebarSession } from '@floti/ui'
 import { TERMINAL_MENU } from '../plainTerminals'
-import { SESSION_DETAILS, sessionTabMenu } from '../sessionTabMenu'
+import { SESSION_DETAILS, sessionMenu } from '../sessionMenu'
 
 /** What a row's menu has beside its panel's own. */
 export type RowAct = 'open' | 'beside' | 'resume' | 'close'
@@ -27,7 +27,7 @@ export function rowMenu({ kind, record, servers, canStandBeside, canResume }: Ro
   const entries = [row('open', 'Open'), ...(canStandBeside ? [row('beside', 'Open beside')] : [])]
   if (record !== undefined) {
     entries.push(row(RENAME_ROW, 'Rename'))
-    if (record.status === 'running') return [...entries, ...sessionTabMenu(record, servers)]
+    if (record.status === 'running') return [...entries, ...sessionMenu(record, servers)]
     return [...entries, ...(canResume ? [row('resume', 'Resume')] : []), row(SESSION_DETAILS, 'Details'), row('close', 'Close')]
   }
   if (kind === 'terminal') return [...entries, ...TERMINAL_MENU]

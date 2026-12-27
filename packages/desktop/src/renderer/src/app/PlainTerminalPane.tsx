@@ -10,7 +10,7 @@ import { getShell, mountShell, onShellsChange, reopenShell, shellLost, shellRuns
 import { LOCAL_HOST_KEY } from '@floti/core/types'
 import { LOCAL_HOST_NAME } from './host/sessions'
 
-export interface TerminalTabPaneProps {
+export interface PlainTerminalPaneProps {
   /** The panel's own id - `PaneRef`'s, and the shell's registry key. */
   id: number
   /** The folder the shell opens in. */
@@ -36,7 +36,7 @@ export interface TerminalTabPaneProps {
  * A terminal's panel: a plain shell in a folder, with no `claude` in it: a new
  * one, or one that is open on the host already, from this device or another.
  *
- * The shell is a project shell's sibling rather than a session - no row, no
+ * The shell is not a session - no row, no
  * history, no notification (see main/pterm.ts) - opened `separate` so a second
  * terminal panel on one folder is a second shell. It lives in pterms.ts and
  * outlives this component; what closing the panel does to it is `App.tsx`'s.
@@ -48,7 +48,7 @@ export interface TerminalTabPaneProps {
  * While its host on another computer cannot be reached the panel waits as a
  * session's does, and a terminal not drawn yet is joined once the host comes.
  */
-export function TerminalTabPane({
+export function PlainTerminalPane({
   id,
   path,
   pterm,
@@ -59,7 +59,7 @@ export function TerminalTabPane({
   host = LOCAL_HOST_KEY,
   hostName = LOCAL_HOST_NAME,
   hostLost
-}: TerminalTabPaneProps): JSX.Element {
+}: PlainTerminalPaneProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState<TerminalHost | null>(null)
   // Read as the shell mounts: a panel is told its terminal's id once, by its own opening.
@@ -143,7 +143,7 @@ export function TerminalTabPane({
   }, [id, path, windowsBuild, key, host])
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-terminal" data-terminal-tab={id}>
+    <div className="flex h-full w-full flex-col overflow-hidden bg-terminal" data-plain-terminal={id}>
       {waiting && (
         <HostLostBanner
           hostName={hostLost.hostName}

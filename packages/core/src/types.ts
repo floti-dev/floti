@@ -16,7 +16,7 @@ import type { SessionPrompt } from '../../../crates/floti-protocol/generated/flo
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
 import { DEFAULT_THEME_ID, type MessageColor, type ThemePreference } from './theme/themes'
-// A plugin's tab is a `WorkspaceTab`, and its rail id may be in `railHidden`.
+// A plugin's panel is a `LastingRef`, and its rail id may be in `railHidden`.
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
 import { LOCAL_HOST_KEY, type RemoteHost } from './hosts'
@@ -79,12 +79,13 @@ export * from './theme/color'
 export * from './theme/themes'
 
 /**
- * The pane layout, re-exported for the same reason: the renderer arranges tabs
- * into groups with it on every render. `layout/panes.ts` imports nothing but a
+ * The panels' layout, re-exported for the same reason: the renderer arranges
+ * panels with it on every render. `layout/panes.ts` imports nothing but a
  * type from this file, the host key from `hosts.ts`, which is as pure, and the
  * modules beside it, which import nothing at all.
  */
 export * from './layout/panes'
+export * from './layout/tree'
 export * from './layout/pluginPages'
 export * from './layout/family'
 export * from './layout/closeParent'
@@ -97,8 +98,8 @@ export * from './layout/listed'
 export * from './layout/arrangement'
 
 /**
- * A plugin's tab and rail id, re-exported for the same reason: the renderer
- * opens plugin tabs and names their rail buttons. `plugins/tabs.ts` imports
+ * A plugin's page and rail id, re-exported for the same reason: the renderer
+ * opens plugins' pages and names their rail buttons. `plugins/tabs.ts` imports
  * only the SDK's patterns, which are pure.
  */
 export * from './plugins/tabs'
@@ -317,8 +318,7 @@ export interface SessionRecord {
   /**
    * What the session is doing, in its agent's words (`session_title`): one
    * line of at most 60 characters. Its panel and tree row show it when nobody
-   * named the session (`sessionLabel`), and the Sessions pane draws it beside
-   * the name. Absent until the agent sets one, and from a host before
+   * named the session (`sessionLabel`). Absent until the agent sets one, and from a host before
    * protocol 2.2.
    */
   title?: string
@@ -423,8 +423,8 @@ export interface SessionRecord {
   /** The permission mode it was launched in. Absent for one launched with none. */
   permissionMode?: PermissionMode
   /**
-   * What it was launched with beyond its agent, profile and permission mode:
-   * the sessions pane's Launched as. Absent for a plain command line, a row
+   * What it was launched with beyond its agent, profile and permission mode,
+   * as its Details show it. Absent for a plain command line, a row
    * from before it, and from a host before protocol 2.3.
    */
   launchedAs?: LaunchedAs
@@ -899,9 +899,7 @@ export interface SessionResources {
  * out that those are the same session before answering a question whose cost is
  * whatever the session had not finished saying.
  *
- * The Sessions pane is the one place that names a session by
- * `sessionGivenName` instead, because it draws the agent's title beside the
- * name. History has its own rule, `historyTitle`.
+ * History has its own rule, `historyTitle`.
  *
  * In `types.ts` because the renderer imports it, and a value import into the
  * browser bundle comes from `@floti/core/types` and not the package root
@@ -911,15 +909,6 @@ export function sessionLabel(session: Pick<SessionRecord, 'name' | 'label' | 'ti
   if (session.label !== null && session.label !== undefined) return session.label
   const child = session.parentId !== undefined && session.parentId !== null
   return !child && session.title !== undefined && session.title !== '' ? session.title : session.name
-}
-
-/**
- * The name a session was given, by a person (`label`) or at launch (`name`),
- * leaving its agent's title out: for a surface that draws the title beside the
- * name, and for the panel's hover hint under a panel that shows the title.
- */
-export function sessionGivenName(session: Pick<SessionRecord, 'name' | 'label'>): string {
-  return session.label ?? session.name
 }
 
 /**
@@ -1569,14 +1558,12 @@ export const AGENT_COMMANDS_PER_PARENT = { min: 1, max: 32, default: 4 } as cons
 
 /**
  * The rail's destinations that can be hidden, in the order the rail draws them.
- * `files` and `browser` are no longer on it, and stay here so that a list saved
- * with them is still taken, by this build and by an older one.
  *
  * Settings is not one, and leaving it out of this list is the whole mechanism:
  * `railHidden` is validated against it, so no write can hide the one way back
  * to un-hiding everything else. The ids are the rail's own (`data-rail`).
  */
-export const RAIL_DESTINATIONS = ['sessions', 'profiles', 'agents', 'files', 'artifacts', 'browser'] as const
+export const RAIL_DESTINATIONS = ['sessions', 'profiles', 'agents', 'artifacts'] as const
 
 export type RailDestination = (typeof RAIL_DESTINATIONS)[number]
 
@@ -1629,24 +1616,18 @@ export interface DetectedShell {
 }
 
 /**
- * One pane on the workspace tab strip, in the form it is written down in.
+ * A panel or a page that reopens on its own at the next start, in the form it
+ * is written down in.
  *
- * A record and not the strip's `project:C:\...` id string, deliberately: a
- * Windows path can contain a `#` and a `:`, so a tab id is an identity to
- * compare and never a thing to take apart again. Restoring the strip needs the
- * path and the number back, so what is persisted is the fields rather than the
- * id built from them.
+ * A record and not its `project:C:\...` id (`paneId`), deliberately: a Windows
+ * path can contain a `#` and a `:`, so an id is an identity to compare and
+ * never a thing to take apart again.
  *
- * The renderer's `PaneRef` is this type - one definition, because the shape a
- * pane has and the shape it is stored in must not be free to drift apart.
- *
- * `host` names the host a project, file or plugin tab belongs to, by its id in
- * the `hosts` setting, and is absent for this PC's own (`LOCAL_HOST_KEY`). So a
- * layout written before there were other hosts reads as this PC's, and this
- * PC's tabs keep the ids they always had (`paneId`). The layout is this
- * device's own and never reaches a host.
+ * `host` names the host a project, file or plugin panel belongs to, by its id
+ * in the `hosts` setting, and is absent for this PC's own (`LOCAL_HOST_KEY`).
+ * The layout is this device's own and never reaches a host.
  */
-export type WorkspaceTab =
+export type LastingRef =
   | { kind: 'project'; path: string; host?: string }
   | { kind: 'settings' }
   /**
@@ -1658,14 +1639,14 @@ export type WorkspaceTab =
   /**
    * One of the `tabs` a plugin's manifest declares, with what it was opened
    * with. Kept across a restart; a plugin that is gone or disabled by then
-   * takes its tabs with it. `title` is the one the page or the opener gave it,
+   * takes its panels with it. `title` is the one the page or the opener gave it,
    * or null for the manifest's.
    */
   | { kind: 'plugin'; plugin: string; tab: string; params: PluginParams; title: string | null; host?: string }
   /**
-   * The one tab of a plugin that declares `pageStrip`: its tabs, opened as
-   * pages in a strip of their own, in order, and the one in front by its
-   * `pluginPageId`. Kept across a restart as a plugin tab is.
+   * The one panel of a plugin that declares `pageStrip`: its tabs, opened as
+   * pages of it, in order, and the one in front by its `pluginPageId`. Kept
+   * across a restart as a plugin's other panels are.
    */
   | { kind: 'plugin-pages'; plugin: string; pages: PluginPage[]; active: string | null; host?: string }
   /**
@@ -1675,9 +1656,9 @@ export type WorkspaceTab =
    */
   | { kind: 'agent'; name: string; host?: string }
 
-/** How many tabs are worth writing down. Past this the list is a bug, not a
+/** How many panels are worth writing down. Past this the list is a bug, not a
  * workspace, and a settings row nobody can shrink is worse than a truncation. */
-export const WORKSPACE_TABS_MAX = 100
+export const PANES_MAX = 100
 
 /**
  * How many projects the pinned list may name.
@@ -1822,34 +1803,17 @@ export interface AppSettings {
   /** Window geometry, restored on next launch. */
   windowBounds: { width: number; height: number; x?: number; y?: number } | null
   /**
-   * The panes, restored on next launch: how they were split and how big each
-   * was, which tabs are open in which group, in the order they were arranged,
-   * which one was in front of each, and which group had the focus
-   * (`layout/panes.ts`).
+   * The window of tabs an earlier build left: how its panes were split, the
+   * tabs in each and the one in front, and which pane had the focus
+   * (`layout/panes.ts`). Null where no such build ran.
    *
-   * State rather than a preference, so it sits beside `windowBounds` and not in
-   * the settings pane - it is something Floti remembers, not something anyone
-   * chose. Null means nothing has been written yet, which is not the same as an
-   * empty layout: a user who closed every tab gets an empty window back.
+   * Read once, to bring what it holds over into arrangements
+   * (`arrangementsFromTabs`), and written by nothing since. The row stays, so
+   * that an earlier build still opens the window it left.
    *
-   * **Sessions are written down and never reopened from here.** `before-quit`
-   * ends every session, so on an ordinary start a saved session names nothing
-   * and is dropped before it is drawn; after a crash, this is where the restore
-   * offer finds the pane each one was in (`SavedPane`, `placeRestored`).
-   * Web pages are not written down at all. A group that held only sessions
-   * is restored as no group at all.
-   *
-   * It replaced `workspaceTabs`, the single strip the window had before it had
-   * groups. That row is now an unknown key, ignored on read, so the first
-   * launch after the change opens with an empty window once.
-   *
-   * It has been a tree since the panes could be split any way; before that it
-   * was one or two groups side by side, sized by a `paneSplitPct` setting of
-   * its own. `readSettings` reads that shape as the row it was
-   * (`upgradeSavedLayout`), and the old row is otherwise ignored.
-   *
-   * `activeId` is a tab id, which is only ever compared: a saved id that no
-   * longer matches an open tab falls back to that group's last tab.
+   * It is a tree of panes, or, from a build before those, one or two panes side
+   * by side, sized by a `paneSplitPct` setting of its own. `readSettings` reads
+   * that shape as the row it was (`upgradeSavedLayout`).
    */
   paneLayout: SavedPaneLayout | null
   /**
@@ -1901,13 +1865,13 @@ export interface AppSettings {
   /** Lines of history a terminal pane keeps. Bounded by `TERMINAL_SCROLLBACK`. */
   terminalScrollback: number
   /**
-   * The executable new project shells are opened with, or null to let Floti
+   * The executable new terminals are opened with, or null to let Floti
    * detect one. An absolute path, for the reason `DetectedShell.path` gives.
    * Each host keeps its own (`HOST_SETTING_KEYS`) and opens its terminals with
    * it: a shell is a program on the host's computer.
    *
-   * Project shells only. A Claude session is not a shell - Floti hands the
-   * `claude` executable its own pty and this setting never reaches it.
+   * Terminals only. A session is not a shell - Floti hands the agent's
+   * executable its own pty and this setting never reaches it.
    */
   terminalShell: string | null
   /**
@@ -2052,11 +2016,10 @@ export interface AppSettings {
    * path, lower-cased, the same comparison every other path list here makes.
    * Bounded by `BROWSER_PROJECT_URLS_MAX`.
    *
-   * The browser *tabs* themselves are not persisted, and that is the same rule
-   * the session strip follows for the same reason: a `WebContentsView` is
+   * The browser's pages themselves are not persisted: a `WebContentsView` is
    * main-owned state with a process behind it, it does not outlive the app, and
-   * a strip of tabs pointing at views that no longer exist is not a workspace
-   * restored. This is the part worth remembering, so this is the part remembered.
+   * panels pointing at views that no longer exist are not a workspace restored.
+   * This is the part worth remembering, so this is the part remembered.
    */
   browserProjectUrls: Record<string, string>
 

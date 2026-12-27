@@ -45,7 +45,7 @@ function shared(node: PaneNode, width: number, height: number, gap: number): Pan
  */
 export function fitted(arrangement: Arrangement, was: Arrangement, { width, height, gap }: PanelRoom, own: SessionRef | null): Arrangement {
   const isTight = ({ tiled: { root } }: Arrangement): boolean =>
-    minExtent(root, 'row', gap) > width || minExtent(root, 'column', gap) > height
+    root !== null && (minExtent(root, 'row', gap) > width || minExtent(root, 'column', gap) > height)
   const before = new Set(tiledPanels(was).map(paneId))
   const opened = tiledPanels(arrangement).map(paneId).filter((id) => !before.has(id))
   const focused = focusedPanel(arrangement)
@@ -61,6 +61,7 @@ export function fitted(arrangement: Arrangement, was: Arrangement, { width, heig
     if (longest === undefined) break
     next = setAside(next, longest, instead)
   }
+  if (next.tiled.root === null) return next
   const root = shared(next.tiled.root, width, height, gap)
   return root === next.tiled.root ? next : { ...next, tiled: { ...next.tiled, root } }
 }

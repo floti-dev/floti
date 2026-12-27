@@ -192,7 +192,7 @@ export interface PluginsAdapterDeps {
   host?: string
   /** The preload's bridge: the folder picker. */
   own: Own
-  /** A session the host started for a plugin, kept with the window's sessions so it opens as a tab. */
+  /** A session the host started for a plugin, kept with the window's sessions so it opens as a panel. */
   adopt: (row: P.SessionRecord) => SessionRecord
   log?: (line: string) => void
 }

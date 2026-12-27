@@ -1,25 +1,14 @@
-import {
-  activeRef,
-  EMPTY_LAYOUT,
-  findTab,
-  focusedGroup,
-  isSplit,
-  openTab,
-  paneId,
-  type PaneEdge,
-  type PaneLayout,
-  type PaneNode,
-  type PaneRef,
-  type SessionRef
-} from '../panes'
+import { paneId, type PaneRef, type SessionRef } from '../panes'
+import { isSplit, type PaneEdge, type PaneNode } from '../tree'
+import { NOTHING_TILED, tiledPlace, tileAt, type Tiled } from './tiles'
 
 /**
  * An arrangement: the panels of one session or group, and where each stands.
  *
- * It is the split tree of `panes.ts` with one panel in each leaf, and the
- * panels that are out in windows of their own. A panel is one thing on show - a session, a file, a
- * web page, an artifact, a command or a terminal - and stands in an
- * arrangement once: opening it again focuses it.
+ * It is a tree of places with a panel in each (`tiles.ts`), and the panels
+ * that are out in windows of their own. A panel is one thing on show - a
+ * session, a file, a web page, an artifact, a command or a terminal - and
+ * stands in an arrangement once: opening it again focuses it.
  *
  * Who an arrangement belongs to is its **owner**, a string its caller gives
  * and nothing here reads. The rules are pure: each takes an arrangement and
@@ -27,8 +16,8 @@ import {
  * `settled`.
  */
 export interface Arrangement {
-  /** The panels side by side: one tab in every group, and no families. */
-  readonly tiled: PaneLayout
+  /** The panels side by side. */
+  readonly tiled: Tiled
   /** The panels out in a window each, the one that went last at the end. Which window has the keyboard is the system's to say. */
   readonly floating: readonly FloatingPanel[]
   /**
@@ -99,7 +88,7 @@ export interface FloatingWindow {
 }
 
 export const EMPTY_ARRANGEMENT: Arrangement = {
-  tiled: EMPTY_LAYOUT,
+  tiled: NOTHING_TILED,
   floating: [],
   aside: [],
   used: [],
@@ -109,15 +98,14 @@ export const EMPTY_ARRANGEMENT: Arrangement = {
 
 /** The arrangement a session has before anything is opened beside it. */
 export const arrangementOf = (ref: PanelRef): Arrangement =>
-  settled({ ...EMPTY_ARRANGEMENT, tiled: openTab(EMPTY_LAYOUT, ref) })
+  settled({ ...EMPTY_ARRANGEMENT, tiled: tileAt(NOTHING_TILED, ref, null, 'right') })
 
 // ---------------------------------------------------------------------------
 // Reading one
 // ---------------------------------------------------------------------------
 
 /** The tiled panels, in reading order. */
-export const tiledPanels = (arrangement: Arrangement): PanelRef[] =>
-  arrangement.tiled.groups.flatMap((group) => group.tabs).filter(isPanel)
+export const tiledPanels = ({ tiled }: Arrangement): PanelRef[] => tiled.places.map(({ ref }) => ref)
 
 /** The panels with a place: the tiled ones in reading order, then those in windows of their own. */
 export const standingPanels = (arrangement: Arrangement): PanelRef[] => [
@@ -135,10 +123,8 @@ export function drawnPanels(arrangement: Arrangement): PanelRef[] {
 }
 
 /** The tiled panel with the keyboard, or null while nothing is tiled. */
-export function focusedPanel(arrangement: Arrangement): PanelRef | null {
-  const ref = activeRef(focusedGroup(arrangement.tiled))
-  return ref !== null && isPanel(ref) ? ref : null
-}
+export const focusedPanel = ({ tiled }: Arrangement): PanelRef | null =>
+  tiled.places.find(({ id }) => id === tiled.focused)?.ref ?? null
 
 export const marksOf = (arrangement: Arrangement, id: string): PanelMarks => arrangement.marks[id] ?? PLAIN_MARKS
 
@@ -174,7 +160,7 @@ export const isAside = (arrangement: Arrangement, id: string): boolean => arrang
 /** Whether the panel belongs here, with a place or set aside. */
 export const holdsPanel = (arrangement: Arrangement, id: string): boolean => hasPanel(arrangement, id) || isAside(arrangement, id)
 
-export const isTiled = (arrangement: Arrangement, id: string): boolean => findTab(arrangement.tiled, id) !== null
+export const isTiled = ({ tiled }: Arrangement, id: string): boolean => tiledPlace(tiled, id) !== undefined
 
 export const isFloating = (arrangement: Arrangement, id: string): boolean =>
   arrangement.floating.some((panel) => paneId(panel.ref) === id)
@@ -204,7 +190,7 @@ export const isSameSession = (a: SessionRef | null, b: SessionRef | null): boole
  */
 export function settled(arrangement: Arrangement): Arrangement {
   let { tiled } = arrangement
-  const seen = new Set(tiled.groups.flatMap((group) => group.tabs.map(paneId)))
+  const seen = new Set(tiled.places.map(({ ref }) => paneId(ref)))
   const floating = arrangement.floating.filter((panel) => {
     const id = paneId(panel.ref)
     if (seen.has(id)) return false
@@ -218,8 +204,8 @@ export function settled(arrangement: Arrangement): Arrangement {
     return true
   })
   const [last] = aside
-  if (last !== undefined && tiled.groups.every((group) => group.tabs.length === 0)) {
-    tiled = openTab(tiled, last)
+  if (last !== undefined && tiled.root === null) {
+    tiled = tileAt(tiled, last, null, 'right')
     aside = aside.slice(1)
   }
   const { zoomed } = arrangement
@@ -228,7 +214,7 @@ export function settled(arrangement: Arrangement): Arrangement {
     floating,
     aside,
     used: arrangement.used.filter((id) => seen.has(id)),
-    zoomed: zoomed !== null && findTab(tiled, zoomed) !== null ? zoomed : null,
+    zoomed: zoomed !== null && tiledPlace(tiled, zoomed) !== undefined ? zoomed : null,
     marks: Object.fromEntries([...seen].map((id) => [id, marksOf(arrangement, id)]))
   }
 }
@@ -244,17 +230,16 @@ export const withMarks = (arrangement: Arrangement, id: string, marks: Partial<P
  */
 export function renumbered(arrangement: Arrangement, first: number): Arrangement {
   const { tiled } = arrangement
-  const ids = new Map(tiled.groups.map((group, at) => [group.id, first + at]))
+  const ids = new Map(tiled.places.map(({ id }, at) => [id, first + at]))
   const node = (at: PaneNode): PaneNode =>
-    isSplit(at) ? { ...at, children: at.children.map(node) } : { group: ids.get(at.group)! }
+    isSplit(at) ? { ...at, children: at.children.map(node) } : { place: ids.get(at.place)! }
   return {
     ...arrangement,
     tiled: {
-      ...tiled,
-      root: node(tiled.root),
-      groups: tiled.groups.map((group) => ({ ...group, id: ids.get(group.id)! })),
-      focused: ids.get(tiled.focused)!,
-      nextId: first + tiled.groups.length
+      root: tiled.root === null ? null : node(tiled.root),
+      places: tiled.places.map((place) => ({ ...place, id: ids.get(place.id)! })),
+      focused: tiled.focused === null ? null : ids.get(tiled.focused)!,
+      nextId: first + tiled.places.length
     }
   }
 }

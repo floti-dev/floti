@@ -110,7 +110,7 @@ pub const CLIENT_ONLY: &[Outside] = &[
     ),
     outside(
         "ownSettings:*",
-        "the settings the client keeps for itself: its window, theme, terminal and browser preferences, the programs it picked, which its main process tells the host, and its tabs, panes and splits, which are kept per device and never reach the host",
+        "the settings the client keeps for itself: its window, theme, terminal and browser preferences, the programs it picked, which its main process tells the host, and its panels' places, which are kept per device and never reach the host",
     ),
     outside(
         "walkthrough:*",

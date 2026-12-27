@@ -1,5 +1,5 @@
 //! Processes and ports as a client of the host sees them: a client watching
-//! the sessions pane is sent each hosted session's process tree, with command
+//! a client showing Details is sent each hosted session's process tree, with command
 //! lines, and the ports its processes listen on, read from the machine
 //! through the OS's own calls. Driven against the fake agent, whose
 //! `--fake-listen` child listens on a port on 127.0.0.1, never a real agent.

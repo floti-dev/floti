@@ -5,7 +5,7 @@ import {
   OPEN_BEFORE_OWNER,
   paneId,
   panelsOf,
-  paneRects,
+  placeRects,
   sessionLabel,
   sessionRef,
   agentState,
@@ -19,7 +19,7 @@ import {
 import type { CapsuleRequest, PanelSubject, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession } from '@floti/ui'
 import type { GroupInside } from '../groups/useGroups'
 import type { SessionNow } from '../panels/sessionSubject'
-import { isPlainTab, sessionNote, startedAsAgent, startedMs, statusHint, waitedFor } from '../sessionView'
+import { isPlainSession, sessionNote, startedAsAgent, startedMs, statusHint, waitedFor } from '../sessionView'
 import { commandWord } from '../commandWord'
 import type { TerminalRow } from '../plainTerminals'
 
@@ -98,7 +98,7 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
   const { state, since, progress } = facts.nowOf(host, session)
   const id = paneId(sessionRef(session.id, host))
   const isCommand = isCommandChild(session)
-  const isPlain = isPlainTab(session)
+  const isPlain = isPlainSession(session)
   const waited = waitedFor(state, since, facts.now)
   const note = isCommand
     ? commandWord(session, state, progress)
@@ -213,7 +213,7 @@ export interface HostGroups {
 }
 
 /** Where the panels of an arrangement stand, as its group's icon draws them. */
-const layoutOf = ({ tiled }: Arrangement): PaneRect[] => [...paneRects(tiled).values()]
+const layoutOf = ({ tiled }: Arrangement): PaneRect[] => [...placeRects(tiled.root).values()]
 
 /** The sidebar's groups, in the person's order, what was open before there were panels after them: those with a session that needs the user first. */
 export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly SidebarSession[], shown: { host: string; group: string } | null): SidebarGroup[] {

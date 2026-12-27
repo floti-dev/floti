@@ -50,7 +50,7 @@ beforeEach(() => {
 })
 
 describe('TerminalPane', () => {
-  it('takes the focus when its tab comes to the front, and not when the session’s row changes under it', () => {
+  it('takes the focus when its panel comes to the front, and not when the session’s row changes under it', () => {
     const onClose = vi.fn()
     const { rerender } = render(<TerminalPane session={SESSION} active={false} windowsBuild={null} onClose={onClose} />)
     expect(terminal.term.focus).not.toHaveBeenCalled()
@@ -251,7 +251,7 @@ describe('TerminalPane', () => {
     expect(terminal.term.focus).toHaveBeenCalledTimes(1)
   })
 
-  it('S5: a remote session whose host cannot be reached shows the last line ssh wrote and the line to try by hand on its tab', () => {
+  it('S5: a remote session whose host cannot be reached shows the last line ssh wrote and the line to try by hand on its panel', () => {
     render(
       <TerminalPane
         session={SESSION}

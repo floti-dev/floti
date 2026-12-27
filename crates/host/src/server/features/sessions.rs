@@ -181,9 +181,8 @@ impl Focus {
         self.fronted.get(&client).copied().unwrap_or(0)
     }
 
-    /// A client asked for session `id` to end: as in today's app, where a
-    /// closed tab's session exits without a notification, its exit is
-    /// worth one for nobody.
+    /// A client asked for session `id` to end: its exit is worth a
+    /// notification for nobody.
     pub fn closing(&mut self, id: u64) {
         self.closed.insert(id);
     }
@@ -203,9 +202,9 @@ impl Focus {
         self.fronted.remove(&client);
     }
 
-    /// Whether session `id` ending is worth a notification for `client`, as
-    /// today's app judges it: only when its user cannot see the session. A
-    /// session in a background tab is as unwatched as one in a window that
+    /// Whether session `id` ending is worth a notification for `client`:
+    /// only when its user cannot see the session. A
+    /// session with no panel on show is as unwatched as one in a window that
     /// is not in front, so a client whose window is not in front says it
     /// sees nothing, or says it is not in front. A client that never said
     /// is watching nothing. A session a client closed is worth a

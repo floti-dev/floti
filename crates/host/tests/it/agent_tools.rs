@@ -1385,7 +1385,7 @@ async fn s17_another_hosted_session_is_detailed_as_itself_with_its_children_and_
         .listening
         .unwrap();
 
-    // Nobody is watching the sessions pane: the pass is the call's own.
+    // Nobody has a session's Details open: the pass is the call's own.
     let (failed, detail) = alpha.detail(json!({ "pid": run.pid })).await;
     assert!(!failed, "{detail}");
     let lines: Vec<&str> = detail.lines().collect();

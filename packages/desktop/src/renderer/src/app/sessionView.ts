@@ -47,7 +47,7 @@ export function indicatorOf(
  * conversation, so it paints only what its program reports (OSC 7501), and
  * says it is a plain session where its program reports nothing.
  */
-export function isPlainTab(session: Pick<SessionRecord, 'backend' | 'command'>): boolean {
+export function isPlainSession(session: Pick<SessionRecord, 'backend' | 'command'>): boolean {
   return session.backend === PLAIN_BACKEND && !isCommandChild(session)
 }
 

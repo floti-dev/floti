@@ -1652,12 +1652,11 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
       if (!el) return false; el.click(); return true })()`
   )
   await sleep(600)
-  const usable = await js<{ tabs: number; launchEnabled: boolean; overlay: boolean }>(
+  const usable = await js<{ launchEnabled: boolean; overlay: boolean }>(
     win,
     `(() => {
        const launch = document.querySelector('[data-start-session] button');
        return {
-         tabs: document.querySelectorAll('[role="tab"]').length,
          launchEnabled: Boolean(launch) && !launch.disabled,
          overlay: Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'))
        } })()`
@@ -1699,7 +1698,6 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
         reported &&
         status.tested === false &&
         !bannerShown &&
-        usable.tabs > 0 &&
         usable.launchEnabled &&
         !usable.overlay &&
         warned &&

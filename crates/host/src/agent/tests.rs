@@ -130,7 +130,7 @@ fn a_backend_declares_exactly_the_parts_it_has() {
         };
         assert_eq!(descriptor.support(feature), expected, "{feature:?}");
     }
-    // A plain tab takes the folder of a workspace and nothing in it.
+    // A plain session takes the folder of a workspace and nothing in it.
     assert_eq!(descriptor.workspace, WorkspaceSupport::default());
     assert_eq!(
         descriptor.workspace.cannot_take,

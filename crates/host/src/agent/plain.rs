@@ -1,5 +1,5 @@
 //! A plain command: any CLI, given as a name and a command line, run as a
-//! plain tab. It runs in a pty like any session and outlives its clients, and
+//! plain session. It runs in a pty like any session and outlives its clients, and
 //! it declares nothing beyond running: no status records, history, resume or
 //! agent tools, because Floti cannot know where an unknown CLI keeps them.
 //! Its status comes only from its program's own OSC 7501 reports, which the
@@ -105,7 +105,7 @@ impl AgentBackend for PlainCommandBackend {
             conversation_id: None,
             launch_folder: Some(folder.path().to_path_buf()),
         });
-        // A plain tab gets the folder and nothing else: every part of a
+        // A plain session gets the folder and nothing else: every part of a
         // workspace its overlays hold is one it could not take.
         launch.not_taken = super::parts_not_taken(&self.workspace(), &request.composition.overlays);
         Ok(launch)
@@ -272,7 +272,7 @@ mod tests {
         backend.check_rules(&ToolRules::default()).unwrap();
 
         // A launch carrying a tool list is refused, not started without it;
-        // a permission mode alone is not a reason to stop an ordinary tab.
+        // a permission mode alone is not a reason to stop an ordinary session.
         let dirs = TestDirs::new();
         let launch_folder = LaunchFolder::create(&dirs.data).unwrap();
         let request = |composition: Composition| LaunchRequest {

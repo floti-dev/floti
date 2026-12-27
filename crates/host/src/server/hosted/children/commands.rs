@@ -10,7 +10,7 @@
 //!
 //! **A child like any other, and no agent.** Its row has the parent's links
 //! and the command line, and no agent. It gets no agent token and no tools,
-//! opens no tab, and counts toward none of the agent limits
+//! opens no panel, and counts toward none of the agent limits
 //! (`rows::ChildRow::is_command`). It is named as an agent child is, `--name`
 //! or its program's file name, made unique among all the caller's children.
 //! Only its parent waits on it, reads it, stops it, or hears of its exit, and
@@ -174,7 +174,7 @@ impl Hosted {
         Arc::new(shell_command(line))
     }
 
-    /// The plain tab a person's launch of `agent`, an agent file with a
+    /// The plain session a person's launch of `agent`, an agent file with a
     /// command line, runs on: its command line through the user's shell, as
     /// a command child's is, taking turns with the keys its `submit` and
     /// `stop` lines name.

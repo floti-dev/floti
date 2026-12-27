@@ -201,8 +201,8 @@ export const connectedHosts: ConnectedHosts = {
 /** What an ended command last printed: nothing, unless a test says otherwise. */
 export const hostSessionLastLines = vi.fn((_host: string, _id: number): Promise<readonly string[]> => Promise.resolve([]))
 
-/** Which sessions have a tab here, as the window tells each host: recorded, for a test to read. */
-export const hostSessionTabs = {
+/** Which sessions have a panel here, as the window tells each host: recorded, for a test to read. */
+export const hostSessionPanels = {
   shown: [] as Array<{ host: string; ids: readonly number[] }>,
   released: [] as Array<{ host: string; id: number }>,
   drawn: [] as Array<{ host: string; id: number; hasTerminal: boolean }>,

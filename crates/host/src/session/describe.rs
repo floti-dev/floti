@@ -9,10 +9,10 @@
 //!
 //! **No answer may carry any part of another session's conversation** - not
 //! its transcript, not its prompts, not its output. That is the direct
-//! analogue of "a tool drives only the tabs its own session opened": a tool
+//! analogue of "a tool drives only the pages its own session opened": a tool
 //! that could read somebody else's conversation would be "Floti renders
 //! nothing for a live session" defeated sideways, the same way a screenshot of
-//! somebody else's tab would have defeated the credential rule through a
+//! somebody else's page would have defeated the credential rule through a
 //! picture.
 //!
 //! A promise in a comment is not a mechanism, so the mechanism is the input
@@ -21,7 +21,7 @@
 //! would have added - the third, a child process's command line, is argued at
 //! [`HeldProcess`] itself:
 //!
-//! - **No argv.** `SessionRecord.argv` is right there and the sessions pane
+//! - **No argv.** `SessionRecord.argv` is right there and the session's Details
 //!   prints it, so leaving it out looks like an oversight. Two independent
 //!   reasons it is not. A review session's argv carries its opening prompt
 //!   verbatim - the launch puts it in as the last positional - which is
@@ -45,7 +45,7 @@
 //! # And the rule it inherits
 //!
 //! "Paint nothing rather than a wrong number" applies to a tool result too,
-//! with the sharper edge the sessions pane already has: **a status the host
+//! with the sharper edge the sidebar already has: **a status the host
 //! could not read is reported as unknown, never omitted and never guessed**,
 //! because an agent told nothing will conclude there is nothing there - and
 //! "nothing is running in this directory" is precisely what somebody checks

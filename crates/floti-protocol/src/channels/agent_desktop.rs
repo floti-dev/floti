@@ -1,7 +1,7 @@
 //! The floti-desktop tools' relay: `agentDesktop:*`.
 //!
-//! The host serves floti-desktop to its sessions, but Floti's views (a file's
-//! tab, Files, a project page, History, Settings) are a window's. So a tool
+//! The host serves floti-desktop to its sessions, but Floti's views (a file,
+//! Files, a project page, History, Settings) are a window's. So a tool
 //! call travels host to client as an event on `agentDesktop:call`, and the
 //! client answers it on `agentDesktop:answer`. Both need the `desktop`
 //! capability: a client that did not declare it is never sent a call and
@@ -109,8 +109,9 @@ impl AgentDesktopOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(tag = "view", rename_all = "camelCase")]
 pub enum DesktopOpen {
-    /// A file's tab beside the caller's, scrolled to `line` when one is
-    /// given. `root` is the known folder holding it, or else its own.
+    /// A file beside the caller, scrolled to `line` when one is
+    /// given. `root` is the known folder holding it,
+    /// or else its own.
     #[serde(rename_all = "camelCase")]
     File {
         root: String,
@@ -123,21 +124,21 @@ pub enum DesktopOpen {
     /// folder `path` revealed.
     #[serde(rename_all = "camelCase")]
     Folder { root: String, path: String },
-    /// A project's page beside the caller's tab: `path` is the project's
+    /// A project's page beside the caller: `path` is the project's
     /// folder as discovery knows it.
     #[serde(rename_all = "camelCase")]
     Project { path: String },
     /// The History palette with `search` typed into it.
     #[serde(rename_all = "camelCase")]
     History { search: String },
-    /// A Settings tab beside the caller's, on `section` when one is given.
+    /// Settings beside the caller, on `section` when one is given.
     #[serde(rename_all = "camelCase")]
     Settings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         section: Option<String>,
     },
-    /// An artifact's tab beside the caller's, on its newest version, which
+    /// An artifact beside the caller, on its newest version, which
     /// `version` is. The host asks for it itself, when an agent has published
     /// one. A window that does not know it answers that it cannot read it,
     /// and nothing opens. Added in 4.30.

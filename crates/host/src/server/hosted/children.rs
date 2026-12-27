@@ -3,7 +3,7 @@
 //!
 //! **Everything here works with no client attached.** A child is started by
 //! the host for a session that asked, not by a client; nothing is attached to
-//! it, it opens no tab, and a client quitting reaches it only through its
+//! it, it opens no panel, and a client quitting reaches it only through its
 //! parent.
 //!
 //! **A start is judged before anything runs.** In this order: the agent, the
@@ -390,7 +390,7 @@ impl Hosted {
 
     /// The installed backends `agent` can run on for a start no parent's
     /// mode holds back, in the agent's order: what a client lists. An agent
-    /// file with a command line runs as a plain tab, on the plain backend.
+    /// file with a command line runs as a plain session, on the plain backend.
     pub(crate) fn agent_runs_on(&self, agent: &AgentDefinition) -> Vec<String> {
         if agent.command_line().is_some() {
             return vec![commands::PLAIN_BACKEND.to_owned()];
@@ -1801,7 +1801,7 @@ fn named_agent(name: &str) -> Option<String> {
 /// when its parent was launched in it; a child asking for it under any other
 /// parent gets what a child asking for nothing gets. A parent launched in no
 /// mode or in manual does not hold its children to manual: a session started
-/// in a tab is launched with none whatever it runs in now, and the agent's
+/// by a person is launched with none whatever it runs in now, and the agent's
 /// records do not say. The user's own deny rules still win, in the agent.
 pub(super) fn child_mode(
     requested: Option<PermissionMode>,

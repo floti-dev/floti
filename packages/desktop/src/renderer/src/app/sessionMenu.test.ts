@@ -1,19 +1,19 @@
 import type { PublicLink, ServerShare, SessionNotifyLevel, SessionRecord } from '@floti/core'
 import { describe, expect, it } from 'vitest'
-import { END_SESSION, notifyChoice, serverChoice, SESSION_DETAILS, sessionTabMenu } from './sessionTabMenu'
+import { END_SESSION, notifyChoice, serverChoice, SESSION_DETAILS, sessionMenu } from './sessionMenu'
 
 const running = (notify?: SessionNotifyLevel): SessionRecord =>
   ({ id: 7, status: 'running', ...(notify === undefined ? {} : { notify }) }) as SessionRecord
 
 const rows = (record: SessionRecord): unknown[] =>
-  sessionTabMenu(record).flatMap((entry) =>
+  sessionMenu(record).flatMap((entry) =>
     entry.kind === 'item' && entry.checked !== undefined ? [[entry.label, entry.checked, entry.hint]] : []
   )
 
 describe('a session’s own menu', () => {
   it('offers the three levels, with the one the session has ticked and the default marked', () => {
     const record = running({ level: 'off', isDefault: false, defaultLevel: 'every' })
-    expect(sessionTabMenu(record)).toContainEqual({ kind: 'heading', id: 'notify-heading', label: 'Notifications' })
+    expect(sessionMenu(record)).toContainEqual({ kind: 'heading', id: 'notify-heading', label: 'Notifications' })
     expect(rows(record)).toEqual([
       ['Every response', false, 'Default'],
       ['Only when it needs me', false, undefined],
@@ -22,9 +22,9 @@ describe('a session’s own menu', () => {
   })
 
   it('offers no levels where the host does not say one, and only its Details once the session has ended', () => {
-    expect(sessionTabMenu(running()).map((entry) => entry.id)).toEqual(['end-separator', SESSION_DETAILS, END_SESSION])
-    expect(sessionTabMenu({ ...running(), status: 'exited' }).map((entry) => entry.id)).toEqual([SESSION_DETAILS])
-    expect(sessionTabMenu(undefined)).toEqual([])
+    expect(sessionMenu(running()).map((entry) => entry.id)).toEqual(['end-separator', SESSION_DETAILS, END_SESSION])
+    expect(sessionMenu({ ...running(), status: 'exited' }).map((entry) => entry.id)).toEqual([SESSION_DETAILS])
+    expect(sessionMenu(undefined)).toEqual([])
   })
 
   it('offers each shared server’s link to open, copy and stop, and to share any other', () => {
@@ -34,7 +34,7 @@ describe('a session’s own menu', () => {
       phase,
       address
     })
-    const menu = sessionTabMenu(running(), [
+    const menu = sessionMenu(running(), [
       server(8080, 'private'),
       server(5173, 'shared', 'https://computer.example.ts.net:5173'),
       server(8081, 'refused'),
@@ -63,7 +63,7 @@ describe('a session’s own menu', () => {
 
   it('marks a public link as public, and offers one where the host makes them', () => {
     const none = { phase: 'failed', address: null, problem: 'Off.', allowAt: null, settling: false } as const
-    const menu = sessionTabMenu(running(), [
+    const menu = sessionMenu(running(), [
       {
         session: 9,
         port: 5173,
@@ -96,7 +96,7 @@ describe('a session’s own menu', () => {
   it('says in one line why there is no public link, and stops one that is being made', () => {
     const link = { phase: 'failed', address: null, problem: null, allowAt: null, settling: false } as const
     const labels = (open: PublicLink) =>
-      sessionTabMenu(running(), [{ session: 9, port: 5173, phase: 'private', address: null, public: open }])
+      sessionMenu(running(), [{ session: 9, port: 5173, phase: 'private', address: null, public: open }])
         .slice(0, -2)
         .flatMap((entry) => (entry.kind === 'separator' ? [] : [entry.label]))
     const full = 'All public ports are in use.'

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AppSettings, type SessionRecord } from '@floti/core/types'
 import { bridge } from './bridge.testkit'
 import { FakeResizeObserver, layout, type Terminal, WebglAddon } from './terminal.testkit'
-import { TerminalTabPane } from './TerminalTabPane'
+import { PlainTerminalPane } from './PlainTerminalPane'
 import { disposeShell, getShell, terminalShellKey } from './pterms'
 import { TerminalPane } from './TerminalPane'
 import { disposeTerminal, getTerminal } from './terminals'
@@ -62,7 +62,7 @@ async function openBoth(): Promise<{ sessionBox: HTMLDivElement; sessionView: Re
     container: sessionBox
   })
   render(
-    <TerminalTabPane id={1} path={PROJECT} active windowsBuild={null} />,
+    <PlainTerminalPane id={1} path={PROJECT} active windowsBuild={null} />,
     { container: shellBox }
   )
   await waitFor(() => expect(getShell(SHELL)).toBeDefined())
@@ -149,7 +149,7 @@ describe('terminal settings, applied live', () => {
 
   it('leave a hidden pane’s pty alone, and give it the new grid when it is shown', async () => {
     const { sessionBox, sessionView } = await openBoth()
-    // Another tab comes to the front of this pane's group: its box collapses.
+    // Another panel comes to the front of this pane's group: its box collapses.
     layout.set(sessionBox, { width: 0, height: 0 })
     sessionView.rerender(<TerminalPane session={SESSION} active={false} windowsBuild={null} onClose={vi.fn()} />)
 

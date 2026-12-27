@@ -90,22 +90,22 @@ describe('useFiles: what is watched', () => {
   })
 })
 
-describe('useFiles: file tabs', () => {
-  it('reads a file when its tab is shown, again when it changes or the repository moves, and watches its project', async () => {
+describe('useFiles: files on show', () => {
+  it('reads a file when its panel is shown, again when it changes or the repository moves, and watches its project', async () => {
     const path = joinRoot(A, 'src/a.ts')
     let content = 'one\n'
     bridge.answer('files:read', ({ root, path: at }) => view(root, at, content))
     const { result } = renderHook((props: FilesOptions) => useFiles(props), { initialProps: options({ shown: [{ root: A, path }] }) })
-    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('one\n'))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('one\n'))
     await waitFor(() => expect(bridge.invoked('files:watch').at(-1)).toEqual({ roots: [A] }))
 
     content = 'two\n'
     act(() => bridge.emit('files:changed', { root: A, paths: ['src/a.ts'] }))
-    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('two\n'))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('two\n'))
 
     content = 'three\n'
     act(() => bridge.emit('files:changed', { root: A, paths: ['.git'] }))
-    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('three\n'))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('three\n'))
 
     const reads = bridge.invoked('files:read').length
     act(() => bridge.emit('files:changed', { root: A, paths: ['src/other.ts'] }))
@@ -120,7 +120,7 @@ describe('useFiles: file tabs', () => {
     await waitFor(() => expect(bridge.invoked('files:watch').at(-1)).toEqual({ roots: ['C:\\Downloads'] }))
     content = 'two\n'
     act(() => bridge.emit('files:changed', { root: 'C:\\Downloads', paths: ['a.txt'] }))
-    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('two\n'))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('two\n'))
   })
 
   it('keeps the answer to the latest read of a file when an older one lands after it', async () => {
@@ -133,12 +133,12 @@ describe('useFiles: file tabs', () => {
     await waitFor(() => expect(reads).toHaveLength(2))
 
     act(() => settle(reads, 1, view(A, path, 'newer\n')))
-    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('newer\n'))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('newer\n'))
     await act(async () => {
       settle(reads, 0, view(A, path, 'older\n'))
       await drained()
     })
-    expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('newer\n')
+    expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('newer\n')
   })
 
   it('keeps what it had and says why when a read fails', async () => {
@@ -147,7 +147,7 @@ describe('useFiles: file tabs', () => {
       throw new Error(`Error invoking remote method 'files:read': Error: ${A} is not a folder Floti knows`)
     })
     const { result } = renderHook((props: FilesOptions) => useFiles(props), { initialProps: options({ shown: [{ root: A, path }] }) })
-    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.error).toBe(`${A} is not a folder Floti knows`))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.error).toBe(`${A} is not a folder Floti knows`))
   })
 })
 

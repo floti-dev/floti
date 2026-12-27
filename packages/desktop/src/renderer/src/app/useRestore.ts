@@ -214,7 +214,7 @@ export function useRestore(reconnects = 0): RestoreState {
  * show does it go, so the page survives a start against a host
  * that refuses this Floti.
  */
-export function restoreTabKept(state: {
+export function restoreKept(state: {
   offer: RestoreOffer | null
   unread: string | null
   answered: boolean

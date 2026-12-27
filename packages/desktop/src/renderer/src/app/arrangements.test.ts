@@ -52,7 +52,7 @@ const focusOf = (window: Arrangements): string | null => {
   return ref === null ? null : paneId(ref)
 }
 const numbers = ({ all }: Arrangements): number[] =>
-  [...all.values()].flatMap(({ arrangement }) => arrangement.tiled.groups.map((group) => group.id))
+  [...all.values()].flatMap(({ arrangement }) => arrangement.tiled.places.map((place) => place.id))
 
 /** Sessions 1 and 2, each shown with a file beside it, 2 on show. */
 const two = openHere(

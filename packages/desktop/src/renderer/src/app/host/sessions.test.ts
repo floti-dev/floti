@@ -150,7 +150,7 @@ describe('sessions over the window’s own connection', () => {
     expect(stream?.text()).toBe('ls\r')
   })
 
-  it('draws each running session with a tab in a page that has just loaded from a new stream, which starts with the host’s redraw', async () => {
+  it('draws each running session with a panel in a page that has just loaded from a new stream, which starts with the host’s redraw', async () => {
     const { adapters, connection } = world({ listed: [row(), row({ id: 8, status: 'exited', exitCode: 0 })] })
     const data = hear(adapters, 'session:data')
     await expect(ask(adapters, 'session:list')).resolves.toEqual([
@@ -165,7 +165,7 @@ describe('sessions over the window’s own connection', () => {
     expect(data).toEqual([{ id: 7, data: '\x1b[H\x1b[2Jscreen as it is' }])
   })
 
-  it('asks in the window before a running session’s tab closes, then tells the host to end it without asking again', async () => {
+  it('asks in the window before a running session’s panel closes, then tells the host to end it without asking again', async () => {
     const { adapters, connection } = world({ listed: [row()] })
     const questions = hear(adapters, 'session:confirm')
     await ask(adapters, 'session:list')
@@ -188,7 +188,7 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.streamsFor('session:data', 7)[0]?.closed).toBe(true)
   })
 
-  it('follows the record’s backend, never assuming Claude Code, in the question before its tab closes', async () => {
+  it('follows the record’s backend, never assuming Claude Code, in the question before its panel closes', async () => {
     const { adapters } = world({ listed: [row({ backend: 'codex' })] })
     const questions = hear(adapters, 'session:confirm')
     await ask(adapters, 'session:list')
@@ -418,7 +418,7 @@ describe('sessions over the window’s own connection', () => {
     expect(heard).toEqual(['7 is 180x50', 'screen', 'output'])
   })
 
-  it('takes a session’s size back from another device, and gives it back when its tab closes', async () => {
+  it('takes a session’s size back from another device, and gives it back when its panel closes', async () => {
     const { adapters, connection } = world({ listed: [row()] })
     await ask(adapters, 'session:list')
     adapters.show([7])
@@ -554,7 +554,7 @@ describe('sessions over the window’s own connection', () => {
     expect(bridge.sent).toHaveLength(1)
   })
 
-  it('brings a session’s tab forward when its notification is clicked, and when the host says so', async () => {
+  it('brings a session’s panel forward when its notification is clicked, and when the host says so', async () => {
     const { adapters, connection, bridge } = world()
     const activated = hear(adapters, 'session:activate')
     await ask(adapters, 'session:list')
@@ -594,7 +594,7 @@ describe('sessions over the window’s own connection', () => {
     ])
   })
 
-  it('lists a session started outside this window once the host’s activity moves, and carries none it has no tab for', async () => {
+  it('lists a session started outside this window once the host’s activity moves, and carries none it has no panel for', async () => {
     const connection = new FakeConnection()
     const { adapters, bridge } = world({ connection })
     await ask(adapters, 'session:list')
@@ -684,7 +684,7 @@ describe('sessions over the window’s own connection', () => {
     expect(removed).not.toHaveProperty('kept')
   })
 
-  it('opens a session it had no tab for on a new stream that starts with its screen, and lets it go again when its tab closes and it keeps running', async () => {
+  it('opens a session it had no panel for on a new stream that starts with its screen, and lets it go again when its panel closes and it keeps running', async () => {
     const { adapters, connection } = world({ listed: [row(), row({ id: 9, name: 'api' })] })
     const data = hear(adapters, 'session:data')
     await ask(adapters, 'session:list')
@@ -738,7 +738,7 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.payloads('session:close')).toEqual([])
   })
 
-  it('carries a session this window started from the start, before the window has said it has a tab', async () => {
+  it('carries a session this window started from the start, before the window has said it has a panel', async () => {
     const { adapters, connection } = world()
     await ask(adapters, 'session:start', { cwd: '/work dir/app', projectPath: '/work dir/app', cols: 100, rows: 30 })
     expect(connection.streamsFor('session:data', 7)).toHaveLength(1)
@@ -779,7 +779,7 @@ describe('sessions over the window’s own connection', () => {
       }))
     const restored = await ask(adapters, 'session:restore', { sessions: [{ id: 4, cols: 80, rows: 24, withoutProfile: true }] })
     expect(restored.running?.map(({ from, session }) => [from, session.id])).toEqual([[4, 9]])
-    // The running one is carried, so its tab draws it.
+    // The running one is carried, so its panel draws it.
     expect(connection.streamsFor('session:data', 9)).toHaveLength(1)
     expect(connection.payloads('session:restore')).toEqual([{ sessions: [{ id: 4, cols: 80, rows: 24, withoutProfile: true }] }])
 
@@ -1147,7 +1147,7 @@ describe('sessions over the window’s own connection', () => {
     /** How main's link says a Restart host to update ended the connection (`desktop.ts` `howEnded`). */
     const RESTART_END = { planned: true, restarts: true, restarting: true }
 
-    it('S12: after Restart host to update, keeps every session running in its tab and takes it back from the new host on a new stream that starts with its screen, resuming nothing', async () => {
+    it('S12: after Restart host to update, keeps every session running in its panel and takes it back from the new host on a new stream that starts with its screen, resuming nothing', async () => {
       const w = await shownWorld()
       w.link.lose(RESTART_END)
       await settle()
@@ -1307,10 +1307,10 @@ describe('sessions over the window’s own connection', () => {
       expect(carried.payloads('history:resume')).toEqual([])
     })
 
-    it('S15: opens each shell its tabs asked for while refused on the carried host once it connects', async () => {
+    it('S15: opens each shell its panels asked for while refused on the carried host once it connects', async () => {
       const w = refusedWorld()
       const data = hear(w.adapters, 'pterm:data')
-      // A folder's shell and a terminal tab's, mounted while the 1.x host refused the window.
+      // A folder's shell and a terminal panel's, mounted while the 1.x host refused the window.
       const folder = ask(w.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24 })
       const tab = ask(w.adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true })
       await settle()
@@ -1368,7 +1368,7 @@ describe('sessions over the window’s own connection', () => {
         [7, '/work dir/app'],
         [9, '/work dir/api']
       ])
-      // Offered, each to come back in its own tab when the user answers; never through History.
+      // Offered, each to come back in its own panel when the user answers; never through History.
       expect(carried.payloads('session:restore')).toEqual([])
       expect(carried.payloads('history:resume')).toEqual([])
     })
@@ -1425,7 +1425,7 @@ describe('plain terminals over the window’s own connection', () => {
     expect(connection.payloads('pterm:checkShell')).toEqual([{ path: alias }, { path: 'D:\\gone\\nu.exe' }])
   })
 
-  it('gives a page that has just loaded its terminal tabs’ shells back, one each, then opens new ones', async () => {
+  it('gives a page that has just loaded its terminal panels’ shells back, one each, then opens new ones', async () => {
     let next = 20
     const opening = () => new FakeConnection().answer('pterm:open', () => ({ id: next++, shell: 'bash', requested: null, problem: null }))
     const shelf: Shelf = { text: null }
@@ -1521,7 +1521,7 @@ describe('plain terminals over the window’s own connection', () => {
     expect(connection.payloads('pterm:open')).toHaveLength(1)
   })
 
-  it('joins a tab’s terminal on a host that is not connected yet once it is', async () => {
+  it('joins a panel’s terminal on a host that is not connected yet once it is', async () => {
     const connection = new FakeConnection().answer('session:list', () => [])
     const listeners: Array<(connection: HostConnection) => void> = []
     let up = false
@@ -1556,7 +1556,7 @@ describe('plain terminals over the window’s own connection', () => {
   })
 
   describe('when the host connection ends', () => {
-    /** A folder's shell and a terminal tab's shell, open over a link the test ends. */
+    /** A folder's shell and a terminal panel's shell, open over a link the test ends. */
     async function shellWorld() {
       let next = 3
       const first = new FakeConnection()

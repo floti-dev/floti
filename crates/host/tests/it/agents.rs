@@ -6963,7 +6963,7 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
         "{allowed:?}"
     );
 
-    // One window shows alpha's tab but is behind; the other is in front.
+    // One window shows alpha but is behind; the other is in front.
     shows(&mut showing, &[alpha.id()], false).await;
     shows(&mut in_front, &[], true).await;
 
@@ -6995,11 +6995,14 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     opened(
         &mut showing,
         &call,
-        "Opened notes.md beside your tab, at line 3.",
+        "Opened notes.md beside your session, at line 3.",
     )
     .await;
     let answer = calling.await.unwrap();
-    assert_eq!(answer.text(), "Opened notes.md beside your tab, at line 3.");
+    assert_eq!(
+        answer.text(),
+        "Opened notes.md beside your session, at line 3."
+    );
 
     // A folder outside every one Floti knows: refused naming the rule, and no
     // window is asked. The next call is the next either window hears.
@@ -7089,7 +7092,7 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     opened(
         &mut in_front,
         &call,
-        "Opened Settings on Agents beside your tab.",
+        "Opened Settings on Agents beside your session.",
     )
     .await;
     assert!(!calling.await.unwrap().failed);

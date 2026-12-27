@@ -1396,14 +1396,14 @@ impl Session {
     /// What a client's terminal sends by itself (a focus change, a mouse
     /// report, an answer to its program's query) is not typing and never
     /// moves it: a terminal with focus reporting on sends one each time its
-    /// tab or pane gains or loses focus. Neither does what the host types
+    /// panel gains or loses focus. Neither does what the host types
     /// itself (a prompt at launch) or a parent's turn, which go in another
     /// way.
     pub fn typing(&self) -> watch::Receiver<u64> {
         self.typed.subscribe()
     }
 
-    /// Asks the program to end, as closing its tab does: its tree is asked
+    /// Asks the program to end, as closing a terminal does: its tree is asked
     /// politely and its terminal is closed, and whatever is still running
     /// after [`GRACE`] is ended outright. A session in the keeper is closed
     /// there, so the grace runs out even if this host does not.

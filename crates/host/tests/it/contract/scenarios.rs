@@ -2931,7 +2931,7 @@ pub async fn artifacts_across_sessions<S: Subject>() {
 // ---------------------------------------------------------------------------
 
 /// The agent calls `session_title` and the session's title, as a window
-/// lists it, is the one asked for. A name the person gave the tab stays its
+/// lists it, is the one asked for. A name the person gave the session stays its
 /// name: the agent's next title is kept beside it, never in its place.
 pub async fn agent_titles_its_session<S: Subject>() {
     let world = World::<S>::new();

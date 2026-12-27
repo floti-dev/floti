@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import {
-  fromSaved,
   hostOf,
   LOCAL_HOST_KEY,
+  savedGroups,
   sessionRef,
   type KeptArtifact,
   type PanelRef,
@@ -80,7 +80,7 @@ export function useSessionOwners({ sessions, activity, byHost, saved, artifacts,
       earlier: read
         ? {
             saved,
-            isWaiting: !artifactsAnswered && fromSaved(saved).groups.some(({ tabs }) => tabs.some(({ kind }) => kind === 'artifact')),
+            isWaiting: !artifactsAnswered && savedGroups(saved).some(({ panes }) => panes.some(({ kind }) => kind === 'artifact')),
             claimOf: (ref, session) => {
               const host = hostOf(session)
               const there = host === LOCAL_HOST_KEY ? sessions : (byHost.get(host)?.sessions ?? [])

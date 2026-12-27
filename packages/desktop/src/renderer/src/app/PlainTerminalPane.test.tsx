@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bridge, remoteBridge, tellGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, Terminal } from './terminal.testkit'
 import { findInFocusedTerminal } from '../terminal'
-import { TerminalTabPane } from './TerminalTabPane'
+import { PlainTerminalPane } from './PlainTerminalPane'
 import { disposeShell, getShell, terminalShellKey } from './pterms'
 
 vi.mock('@xterm/xterm', () => import('./terminal.testkit'))
@@ -16,8 +16,8 @@ vi.mock('@xterm/addon-web-links', () => import('./terminal.testkit'))
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
 /**
- * A terminal tab's pane: a shell of its own in the tab's folder, taking the
- * caret when it is the tab in front and not before.
+ * A terminal panel's pane: a shell of its own in the panel's folder, taking the
+ * caret when it is the panel in front and not before.
  */
 
 const ALPHA = 'C:\\work\\alpha'
@@ -40,11 +40,11 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe('TerminalTabPane', () => {
+describe('PlainTerminalPane', () => {
   it('joins the terminal it names, and tells which it shows', async () => {
     bridge.answer('pterm:open', ({ join }) => ({ id: join?.id ?? 0, shell: 'bash', requested: null, problem: null }))
     const opened = vi.fn()
-    render(<TerminalTabPane id={1} path={ALPHA} pterm={7} startedAtMs={5} onOpened={opened} active windowsBuild={null} />)
+    render(<PlainTerminalPane id={1} path={ALPHA} pterm={7} startedAtMs={5} onOpened={opened} active windowsBuild={null} />)
     await waitFor(() => expect(opened).toHaveBeenCalledWith(1, 7))
     expect(bridge.invoked('pterm:open')).toEqual([expect.objectContaining({ join: { id: 7, startedAtMs: 5 }, separate: true })])
   })
@@ -59,7 +59,7 @@ describe('TerminalTabPane', () => {
     remoteBridge('h-build').answer('pterm:close', () => undefined)
     const hostLost = { hostName: 'Build box', lastLine: null, tryLine: 'ssh build floti connect', onReconnect: vi.fn() }
     const pane = (away: boolean) => (
-      <TerminalTabPane id={1} path="/a" pterm={7} startedAtMs={5} active windowsBuild={null} host="h-build" hostName="Build box" hostLost={away ? hostLost : undefined} />
+      <PlainTerminalPane id={1} path="/a" pterm={7} startedAtMs={5} active windowsBuild={null} host="h-build" hostName="Build box" hostLost={away ? hostLost : undefined} />
     )
     const { container, rerender } = render(pane(true))
     expect(screen.getByRole('status').textContent).toContain('Lost the connection to Build box.')
@@ -78,7 +78,7 @@ describe('TerminalTabPane', () => {
     const user = userEvent.setup()
     const pane = document.body.appendChild(document.createElement('div'))
     layout.set(pane, { width: 700, height: 350 })
-    const { container } = render(<TerminalTabPane id={1} path={ALPHA} active windowsBuild={null} />, { container: pane })
+    const { container } = render(<PlainTerminalPane id={1} path={ALPHA} active windowsBuild={null} />, { container: pane })
     await waitFor(() => expect(getShell(terminalShellKey(1))).toBeDefined())
     const id = nextId - 1
     const told = (cols: number, rows: number) =>
@@ -94,7 +94,7 @@ describe('TerminalTabPane', () => {
 
   it('opens the find bar on its terminal, and gives the keyboard back when it closes', async () => {
     const user = userEvent.setup()
-    render(<TerminalTabPane id={1} path={ALPHA} active windowsBuild={null} />)
+    render(<PlainTerminalPane id={1} path={ALPHA} active windowsBuild={null} />)
     await waitFor(() => expect(getShell(terminalShellKey(1))).toBeDefined())
     const term = getShell(terminalShellKey(1))!.term as unknown as Terminal
     await waitFor(() => expect(document.activeElement).toBe(term.textarea))
@@ -113,7 +113,7 @@ describe('TerminalTabPane', () => {
 
   it('opens a separate shell in its folder and takes the caret when it is in front', async () => {
     const focus = vi.spyOn(Terminal.prototype, 'focus')
-    render(<TerminalTabPane id={1} path={ALPHA} active windowsBuild={null} />)
+    render(<PlainTerminalPane id={1} path={ALPHA} active windowsBuild={null} />)
     await waitFor(() => expect(focus).toHaveBeenCalled())
 
     expect(bridge.invoked('pterm:open')).toEqual([expect.objectContaining({ path: ALPHA, separate: true })])
@@ -121,7 +121,7 @@ describe('TerminalTabPane', () => {
   })
 
   it('has the caret when it is drawn again, and never takes it from the panel that is in front by the time it opens', async () => {
-    const pane = (id: number, active: boolean) => <TerminalTabPane key={id} id={id} path={ALPHA} active={active} windowsBuild={null} />
+    const pane = (id: number, active: boolean) => <PlainTerminalPane key={id} id={id} path={ALPHA} active={active} windowsBuild={null} />
     const caret = (id: number) => (getShell(terminalShellKey(id))?.term as unknown as Terminal | undefined)?.textarea
     const { rerender } = render(pane(1, true))
     await waitFor(() => expect(document.activeElement).toBe(caret(1)))
@@ -139,14 +139,14 @@ describe('TerminalTabPane', () => {
     expect(document.activeElement).toBe(caret(1))
   })
 
-  it('refits and takes the caret when brought to the front from behind another tab', async () => {
+  it('refits and takes the caret when brought to the front from behind another panel', async () => {
     const focus = vi.spyOn(Terminal.prototype, 'focus')
-    const { rerender } = render(<TerminalTabPane id={2} path={ALPHA} active={false} windowsBuild={null} />)
+    const { rerender } = render(<PlainTerminalPane id={2} path={ALPHA} active={false} windowsBuild={null} />)
     await waitFor(() => expect(getShell(terminalShellKey(2))).toBeDefined())
     focus.mockClear()
     const refit = vi.spyOn(getShell(terminalShellKey(2))!, 'refit')
 
-    rerender(<TerminalTabPane id={2} path={ALPHA} active windowsBuild={null} />)
+    rerender(<PlainTerminalPane id={2} path={ALPHA} active windowsBuild={null} />)
 
     expect(refit).toHaveBeenCalled()
     expect(focus).toHaveBeenCalled()
@@ -154,7 +154,7 @@ describe('TerminalTabPane', () => {
 
   it('says its shell was lost with the host, keeps its screen dimmed with input off, and starts a new shell in its folder on request', async () => {
     const user = userEvent.setup()
-    const { container } = render(<TerminalTabPane id={1} path={ALPHA} active windowsBuild={null} />)
+    const { container } = render(<PlainTerminalPane id={1} path={ALPHA} active windowsBuild={null} />)
     await waitFor(() => expect(getShell(terminalShellKey(1))).toBeDefined())
     const lostId = nextId - 1
     const term = getShell(terminalShellKey(1))!.term as unknown as Terminal

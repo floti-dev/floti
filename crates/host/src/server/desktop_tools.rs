@@ -532,8 +532,8 @@ impl ToolFamily for DesktopTools {
     }
 
     /// Every tool is allowed at launch, each named on its own: opening a view
-    /// changes nothing but what the user's window shows, beside the caller's
-    /// own tab; listing the settings, the status and the logs changes
+    /// changes nothing but what the user's window shows, beside the
+    /// caller; listing the settings, the status and the logs changes
     /// nothing; and a set can only narrow what agents may reach or do, shows
     /// the user a toast with Undo, and is refused for anything else the
     /// window does not allow.
@@ -1546,7 +1546,7 @@ mod tests {
     #[test]
     fn a_done_answer_is_the_tool_result_and_a_failed_one_its_sentence() {
         let result = json!({
-            "content": [{ "type": "text", "text": "Opened main.rs beside your tab." }],
+            "content": [{ "type": "text", "text": "Opened main.rs beside your session." }],
             "isError": false,
         });
         let answered = tool_result(AgentDesktopOutcome::Done {

@@ -2500,7 +2500,7 @@ function TerminalGroup({
           see the choice before any terminal repaints, and a second terminal in
           the settings pane would be a second pty to own. The ground and the
           foreground are the terminal's own fixed pair (DESIGN.md par. 6), which
-          is why they are hex here - the same exception the session tab takes. */}
+          is why they are hex here - the same exception a session's terminal takes. */}
       <div
         data-settings-terminal-preview
         // `lineHeight: normal` rather than a ratio of the point size, because

@@ -81,7 +81,7 @@ export async function sendMouse(
    * page as `buttons: 0` - a hover, not a drag. A handler that reads `clientX`
    * off whatever move turns up never notices, which is why the workspace
    * divider has been driven this way for as long as it has. One that takes
-   * pointer capture on the press does notice: measured on the project shell's
+   * pointer capture on the press does notice: measured on a terminal's
    * handle, the identical gesture moved nothing at all without this and moved
    * the pane with it, `document` reporting eight moves at `buttons: 1` and the
    * handle holding the capture through them.
