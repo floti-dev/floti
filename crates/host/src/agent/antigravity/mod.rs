@@ -556,6 +556,19 @@ impl AgentBackend for AntigravityBackend {
         Some(self)
     }
 
+    /// Its shell runs in a sandbox that refuses loopback connections.
+    fn shell_reaches_host(&self) -> bool {
+        false
+    }
+
+    /// agy lays no MCP tool out as one of its own: it calls each through
+    /// `call_mcp_tool`.
+    fn tool_call_guidance(&self, server: &str, tool: &str, arguments: &str) -> Option<String> {
+        Some(format!(
+            "Here a tool is called through call_mcp_tool: ServerName {server}, ToolName {tool}, Arguments {arguments}."
+        ))
+    }
+
     fn agent_tools(&self) -> Option<&dyn AgentTools> {
         Some(self)
     }

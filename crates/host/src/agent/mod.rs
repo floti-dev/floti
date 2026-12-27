@@ -282,6 +282,20 @@ pub trait AgentBackend: Send + Sync {
         None
     }
 
+    /// Whether a `floti` command the agent runs in its shell reaches the host,
+    /// which listens on loopback. An agent whose shell is in a sandbox that
+    /// refuses it says no, and Floti's instructions then name only the tools.
+    fn shell_reaches_host(&self) -> bool {
+        true
+    }
+
+    /// How the agent calls `tool` of the MCP server `server` with `arguments`,
+    /// as a sentence for Floti's instructions, or `None` for an agent whose
+    /// tools are simply called, the default.
+    fn tool_call_guidance(&self, _server: &str, _tool: &str, _arguments: &str) -> Option<String> {
+        None
+    }
+
     /// The instructions Floti adds on its own for `composition`: what a child
     /// is told about its parent and the `floti agent` guide, or `None` when
     /// it adds none. An adapter that takes instructions composes this beside
@@ -289,8 +303,21 @@ pub trait AgentBackend: Send + Sync {
     fn floti_instructions(&self, composition: &Composition) -> Option<String> {
         guidance::floti_sections(
             composition,
-            self.waiting_guidance(),
-            self.messaging_guidance(),
+            &guidance::AgentWords {
+                waiting: self.waiting_guidance(),
+                messaging: self.messaging_guidance(),
+                shell_reaches_host: self.shell_reaches_host(),
+                title_call: self.tool_call_guidance(
+                    "`floti-sessions`",
+                    "`session_title`",
+                    "`{\"title\": \"<title>\"}`",
+                ),
+                agents_call: self.tool_call_guidance(
+                    "`floti-agents`",
+                    "the tool's name",
+                    "the tool's own",
+                ),
+            },
         )
     }
 

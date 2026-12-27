@@ -626,16 +626,17 @@ The queue below also carries the peer messages of `sessions_send`
   the title section for a session given `floti-sessions`, and the guide
   to the family with its backend's lines on waiting (`waiting_guidance`:
   wait in a task or a background command where the backend can, call
-  `agents_wait` again where it answers at once, with `floti agent wait` only
-  where the tool cannot be called, and every line that runs
+  `agents_wait` again where it answers at once, and every line that runs
   `floti agent wait` as a background command passes `--background`) and on
   messaging a child its own way
   (`messaging_guidance`). The title section and the guide name the tools
   first (`session_title`, the `floti-agents` tools, `agents_run` for a
-  command the user should see) and the `floti` shell commands only for what
-  a tool cannot do, since a sandboxed shell (Codex's `workspace-write`,
-  Antigravity's) cannot reach the host's loopback port and the agent's MCP
-  client can.
+  command the user should see), and then the `floti` shell commands for what a
+  tool cannot do, but only to a backend whose shell reaches the host
+  (`shell_reaches_host`): Codex's `workspace-write` sandbox and Antigravity's
+  refuse the host's loopback port, which the agent's MCP client reaches. A
+  backend that does not call an MCP tool by its name says how it does
+  (`tool_call_guidance`): Antigravity through `call_mcp_tool`.
 
 ### Worktrees
 
