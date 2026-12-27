@@ -554,6 +554,15 @@ export function EyeIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** One under another: a child session, named under the one that started it. */
+export function ChildIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M4 3v5.5a1.5 1.5 0 0 0 1.5 1.5H12M9.5 7.5 12 10l-2.5 2.5" />
+    </Icon>
+  )
+}
+
 /** A secret: a key's bow and its bit. */
 export function KeyIcon(props: IconProps): JSX.Element {
   return (

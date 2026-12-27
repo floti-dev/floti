@@ -4,15 +4,20 @@ import {
   OPEN_BEFORE,
   OPEN_BEFORE_OWNER,
   paneId,
+  panelsOf,
+  paneRects,
   sessionLabel,
   sessionRef,
   agentState,
+  type Arrangement,
   type FamilyRow,
   type LiveSession,
+  type PaneRect,
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
 import type { CapsuleRequest, PanelSubject, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession } from '@floti/ui'
+import type { GroupInside } from '../groups/useGroups'
 import type { SessionNow } from '../panels/sessionSubject'
 import { isPlainTab, sessionNote, startedAsAgent, startedMs, statusHint, waitedFor } from '../sessionView'
 import { commandWord } from '../commandWord'
@@ -27,10 +32,20 @@ export interface HostSessions {
   away: boolean
   /** Its sessions, each with those it started. */
   families: ReadonlyArray<FamilyRow<SessionRecord>>
-  /** Its plain terminals. */
+  /** Its plain terminals of no session. */
   terminals: readonly TerminalRow[]
+  /** What else is open there with no session: files, web pages, artifacts. */
+  loose: readonly LoosePanel[]
   /** What runs there outside Floti. */
   outside: readonly LiveSession[]
+}
+
+/** A panel that stands beside no session, by its id. */
+export interface LoosePanel {
+  id: string
+  subject: PanelSubject
+  /** The project it is of, by its name, or empty. */
+  project: string
 }
 
 /** What the window knows of them. */
@@ -42,6 +57,8 @@ export interface SidebarFacts {
   projectOf: (host: string, path: string) => string
   subjectOf: (host: string, record: SessionRecord) => PanelSubject | null
   shownOf: (id: string) => SidebarSession['shown']
+  /** The terminals of a session whose program needs the user. */
+  terminalsAsking: (host: string, session: number) => readonly SidebarAsk[]
   requestOf: (host: string, session: number, prompt: SessionPrompt) => CapsuleRequest | null
   noticeOf: (host: string, session: number) => SidebarNotice | undefined
   /** The public artifacts a session made, by their titles. */
@@ -60,6 +77,7 @@ function asksOf(host: string, family: FamilyRow<SessionRecord>, facts: SidebarFa
         request: prompt === undefined ? null : facts.requestOf(host, session.id, prompt)
       })
     }
+    asks.push(...facts.terminalsAsking(host, session.id))
     for (const each of children) add(each, sessionLabel(each.session))
   }
   add(family, null)
@@ -71,6 +89,9 @@ const publicIn = (host: string, { session, children }: FamilyRow<SessionRecord>,
   ...facts.publicOf(host, session),
   ...children.flatMap((child) => publicIn(host, child, facts))
 ]
+
+/** A project's name for a row, but where the row goes by it already. */
+const besideName = (name: string, project: string): string => (project === name ? '' : project)
 
 function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<SessionRecord>, facts: SidebarFacts): SidebarSession {
   const { session, parentName } = family
@@ -88,11 +109,12 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
   const notice = facts.noticeOf(host, session.id)
   const status = facts.statusOf(host, session)
   const open = publicIn(host, family, facts)
+  const name = sessionLabel(session)
   return {
     host,
     id,
-    name: sessionLabel(session),
-    project: facts.projectOf(host, session.projectPath ?? session.cwd),
+    name,
+    project: besideName(name, facts.projectOf(host, session.projectPath ?? session.cwd)),
     computer,
     kind: isCommand ? 'command' : isPlain ? 'terminal' : 'agent',
     backend: isCommand || isPlain ? null : (session.backend ?? null),
@@ -112,18 +134,44 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
   }
 }
 
-const terminalRow = ({ host, computer, away }: HostSessions, { folder, ...row }: TerminalRow, facts: SidebarFacts): SidebarSession => ({
-  ...row,
+function terminalRow({ host, computer, away }: HostSessions, { folder, number, ...row }: TerminalRow, facts: SidebarFacts): SidebarSession {
+  const project = facts.projectOf(host, folder)
+  const name = number === undefined ? row.name : `${row.name} ${String(number)}`
+  return {
+    ...row,
+    host,
+    name,
+    project: besideName(row.name, project),
+    computer,
+    kind: 'terminal',
+    backend: null,
+    outside: false,
+    ended: false,
+    away,
+    asks: [],
+    drag: away ? null : { name, icon: { kind: 'terminal' }, owner: null, facts: ['Terminal', project] }
+  }
+}
+
+const looseRow = ({ host, computer, away }: HostSessions, { id, subject, project }: LoosePanel, facts: SidebarFacts): SidebarSession => ({
   host,
-  project: facts.projectOf(host, folder),
+  id,
+  name: subject.name,
+  project: besideName(subject.name, project),
   computer,
-  kind: 'terminal',
+  kind: 'panel',
+  icon: subject.icon,
   backend: null,
+  state: null,
+  note: '',
+  hint: [subject.name, ...subject.facts].join(' · '),
   outside: false,
   ended: false,
   away,
+  shown: facts.shownOf(id),
+  isPublic: subject.isPublic,
   asks: [],
-  drag: null
+  drag: away ? null : subject
 })
 
 function outsideRow({ host, computer, away }: HostSessions, live: LiveSession, facts: SidebarFacts): SidebarSession {
@@ -159,28 +207,34 @@ export interface HostGroups {
   host: string
   computer: string | null
   away: boolean
-  groups: ReadonlyArray<{ id: string; name: string; sessions: readonly string[] }>
-  /** How many panels are open there with no session. */
-  loose: number
+  groups: ReadonlyArray<{ id: string; name: string } & GroupInside>
+  /** The tabs an earlier build left there with no session, until they are opened (`OPEN_BEFORE`). */
+  openBefore: Arrangement | undefined
 }
 
-/** The sidebar's groups, in the person's order, what is open with no session after them (`OPEN_BEFORE`): those with a session that needs the user first. */
+/** Where the panels of an arrangement stand, as its group's icon draws them. */
+export const layoutOf = ({ tiled }: Arrangement): PaneRect[] => [...paneRects(tiled).values()]
+
+/** The sidebar's groups, in the person's order, what was open before there were panels after them: those with a session that needs the user first. */
 export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly SidebarSession[], shown: { host: string; group: string } | null): SidebarGroup[] {
   const asking = new Set(rows.filter(needsUser).map(({ id }) => id))
-  const all = hosts.flatMap(({ host, computer, away, groups, loose }) => [
+  const all = hosts.flatMap(({ host, computer, away, groups, openBefore }) => [
     ...groups.map(
-      ({ id, name, sessions }): SidebarGroup => ({
+      ({ id, name, sessions, panels, ended, arrangement }): SidebarGroup => ({
         host,
         id,
         name,
         computer,
         sessions: sessions.length,
+        panels,
+        ended,
+        layout: layoutOf(arrangement),
         needsYou: sessions.some((each) => asking.has(each)),
         shown: shown?.host === host && shown.group === id,
         away
       })
     ),
-    ...(loose === 0
+    ...(openBefore === undefined
       ? []
       : [
           {
@@ -189,9 +243,12 @@ export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly Sideb
             name: OPEN_BEFORE,
             computer,
             sessions: 0,
-            panels: loose,
+            panels: panelsOf(openBefore).length,
+            ended: [],
+            layout: layoutOf(openBefore),
+            loose: true,
             needsYou: false,
-            shown: shown?.host === host && shown.group === OPEN_BEFORE_OWNER,
+            shown: false,
             away
           }
         ])
@@ -201,14 +258,15 @@ export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly Sideb
 
 /**
  * The sidebar's sessions, of every computer: those that need the user, then
- * the others with the newest first, then what runs outside Floti. Nothing else
- * moves a row, so it is found where it was.
+ * the others with the newest first, then what is open with no session, then
+ * what runs outside Floti. Nothing else moves a row, so it is found where it was.
  */
 export function sidebarSessions(hosts: readonly HostSessions[], facts: SidebarFacts): SidebarSession[] {
   const own = hosts.flatMap((host) => host.families.map((family) => ({ row: sessionRow(host, family, facts), at: startedMs(family.session) ?? 0 })))
   const rows = [
     ...own.sort((a, b) => b.at - a.at).map(({ row }) => row),
     ...hosts.flatMap((host) => host.terminals.map((terminal) => terminalRow(host, terminal, facts))),
+    ...hosts.flatMap((host) => host.loose.map((panel) => looseRow(host, panel, facts))),
     ...hosts.flatMap((host) => host.outside.map((live) => outsideRow(host, live, facts)))
   ]
   // A terminal goes by its folder, as a session may: there its row says what it is in place of the folder.

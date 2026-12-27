@@ -1389,15 +1389,34 @@ screen. What agents read is written for them and is not held to this.
   is one line naming how many sessions are on this machine and how many are not
   Floti's, which opens the sessions pane.
 
-  A **group** is one line: its name, how many sessions it has, and the waiting
-  mark while one of them needs the user. Pressing it shows it as it was left. A
-  **session** is one line, `h-line` high: its state's mark, the program's, its
-  name in `text-body`, its project in `fg-subtle`, and one short word at the
-  right in `text-meta`: "needs you" in `warn`, how long it has been working
-  ("4m"), "waiting 10m", "idle", "ended". The ones that need the user come first.
-  What a session asks, or a child of it, stands under its row with the answers it
-  takes (Allow once, Deny), only while the host says it waits; they are plain, as
-  the main button in view is the panel's. A row names its computer only while
+  **Groups** is always there, with its +, which takes a name in place; with no
+  group one quiet row says "Drag a session beside another". A **group** is one
+  line: an icon that draws its panels as they stand, its name, and at the right
+  how many sessions it has, or "3 panels", "2 ended" or "empty" where it has
+  none. Pressing it shows it as it was left.
+
+  A **session** is one line, `h-line` high: its state's mark, the program's,
+  whose name is its tooltip, its name in `text-body`, its project in `fg-subtle`,
+  and one short word at the right in `text-meta`: how long it has been working
+  ("4m"), "waiting 10m", "idle", "ended". A row says nothing twice: the project
+  is left out where it is the name.
+
+  **Needs you** is the waiting mark and those words in `fg`, medium, the same in
+  a group's row, a session's, a capsule and the status bar (`NeedsYou`); a
+  session's row has the mark at its left already. The rows that need the user
+  come first. What a session asks stands under its row, and what a child or a
+  terminal of it asks under a ↳ and the child's name, with the answers it takes
+  (Allow once, Deny), only while the host says it waits; they are plain, as the
+  main button in view is the panel's.
+
+  A **terminal** has a row while it is no session's, numbered where several share
+  a name ("app 1", "app 2"); a session's is among its panels. A file, a web page
+  or an artifact open with no session has a row too, after them.
+
+  Every row has a right-click menu: Open, Open beside, and what its panel's or
+  its group's menu does. Rename takes the name in the row.
+
+  A row names its computer only while
   several are connected, and says `Public` in `warn` before the word at its right
   while an artifact of its session is public. A session started outside Floti is dimmed and opens the
   sessions pane. A session's children are in its panel and have no row; one whose
@@ -1406,7 +1425,7 @@ screen. What agents read is written for them and is not held to this.
   the pointer. The session in focus
   has the chosen fill, the others on show `fill-faint`.
 
-  A row can be **dragged beside a panel**, which shows where it would stand. One
+  A session's, a terminal's or another panel's row can be **dragged beside a panel**, which shows where it would stand. One
   that cannot stand there, as a session of another computer in a group, shows no
   target.
 
@@ -1461,13 +1480,16 @@ screen. What agents read is written for them and is not held to this.
   started, then "Loading sessions…", or Unknown. A listing that fails never says
   loading for ever.
 
-- **The group bar** stands over the panels of a group: its name, how many
-  sessions it has, Open beside, and a menu with Rename and Remove. Removing a
-  group ends nothing and asks nothing. Over two or more sessions that are no
-  group it offers **Keep as group**, which takes a name in place. What was opened
-  with no session is the group **Open before**, on this device alone: it counts
-  panels, has no Rename, and its row goes with its last panel. Panels set aside
-  where no session on show has them as capsules are in a menu in the bar, "3 more".
+- **The group bar** stands over the panels of a group: its icon and what it
+  holds, as in its row, its name, Open beside, and a menu with Rename, its ended
+  sessions to resume, and Remove group. Removing a group ends nothing and asks
+  nothing. A group with no panels lists its ended sessions, each with Resume, and
+  has Add panel. Over two or more sessions that are no group the bar offers
+  **Keep as group**, which takes a name in place. Panels set aside where no
+  session on show has them as capsules are in a menu in the bar, "3 more".
+- **Open before** is the tabs an earlier version left with no session, as a group
+  on this device alone, with only Open and Remove group. Once it is opened it is
+  a group no more: what is in it are ordinary rows and panels.
 
 ## 5c. Plugin surfaces
 

@@ -156,9 +156,22 @@ export function showHolding(window: Arrangements, id: string): Arrangements {
   return key === undefined ? window : show(window, key, () => window.all.get(key)!, (now) => focusPanel(now, id))
 }
 
-/** Shows what was open on `host` with no session, as `kept` has it. */
-export const showLoose = (window: Arrangements, host: string, kept: Arrangement): Arrangements =>
-  show(window, looseKey(host), () => ({ session: null, host, arrangement: kept }), (same) => same)
+/** Shows what is open on `host` with no session, as `kept` has it, with the keyboard in panel `id` where one is given. */
+export const showLoose = (window: Arrangements, host: string, kept: Arrangement, id?: string): Arrangements =>
+  show(window, looseKey(host), () => ({ session: null, host, arrangement: kept }), (now) => (id === undefined ? now : focusPanel(now, id)))
+
+/** Closes a panel that is open on `host` with no session, on show or not. `kept` is what the last run left there. */
+export function closeLoose(window: Arrangements, host: string, kept: Arrangement, id: string): Arrangements {
+  const key = looseKey(host)
+  const held: Arrangements = window.all.has(key)
+    ? window
+    : {
+        ...window,
+        all: new Map(window.all).set(key, { session: null, host, arrangement: renumbered(kept, freeId(window.all)) }),
+        recent: [...window.recent, key]
+      }
+  return changeAt(held, key, (now) => closePanel(now, id))
+}
 
 /** Lets go of what was open on `host` with no session. It ends nothing, and the one used last before it comes on show. */
 export function withoutLoose(window: Arrangements, host: string): Arrangements {

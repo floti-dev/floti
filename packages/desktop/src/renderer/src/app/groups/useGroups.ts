@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { paneId, type Arrangement } from '@floti/core/types'
+import { EMPTY_ARRANGEMENT, paneId, type Arrangement } from '@floti/core/types'
 import type { KeptGroup, KeptPanels } from '../../../../shared/host/protocol'
+import { groupKey } from '../arrangements'
 import { bridgeFor } from '../bridge'
 import type { ArrangementsState } from '../useArrangements'
 import { useHostStates } from '../useHostStates'
-import { panelsHere, threadOf, type HostFacts, type PanelHere } from './listed'
+import { endedHere, panelsHere, threadOf, type EndedInGroup, type HostFacts, type PanelHere } from './listed'
 import { askKey, NO_MEMORY, removalRefused, syncGroup, type GroupAsk, type GroupMemory } from './sync'
 
 /** What a host said of its groups. */
@@ -64,16 +65,29 @@ export interface GroupsDeps {
   /** Whether a host has said which sessions and terminals it has. Until then none of a group's is taken for gone. */
   hasTold: (host: string) => boolean
   factsOf: (host: string) => HostFacts
-  arrangements: Pick<ArrangementsState, 'groups' | 'commitAt' | 'showGroup' | 'makeGroup'>
+  arrangements: Pick<ArrangementsState, 'groups' | 'groupLeft' | 'commitAt' | 'showGroup' | 'makeGroup'>
   onProblem: (message: string) => void
 }
 
+export interface GroupInside {
+  /** Its sessions, by their panels' ids. */
+  sessions: readonly string[]
+  /** How many panels it has, its sessions' among them. */
+  panels: number
+  /** Its sessions that ended and can be resumed. */
+  ended: readonly EndedInGroup[]
+  /** Its panels as they stand on this device, or would once it is opened. */
+  arrangement: Arrangement
+}
+
 export interface Groups {
-  /** The sessions of a group, by their panels' ids, as its host said last. */
-  sessionsIn: (host: string, group: string) => string[]
+  /** What a group has, as its host said last. */
+  inside: (host: string, group: string) => GroupInside
   show: (host: string, group: string) => void
   /** Makes a group of what is on show on `host`. False when the host would not. */
   make: (host: string, name: string, isChild: (id: number) => boolean) => Promise<boolean>
+  /** Makes a group with nothing in it, and shows it. False when the host would not. */
+  makeEmpty: (host: string, name: string) => Promise<boolean>
   rename: (host: string, group: string, name: string) => void
   /** Removes a group. It ends nothing. */
   remove: (host: string, group: string) => void
@@ -81,7 +95,7 @@ export interface Groups {
 
 /** The window's groups: each brought together with its host's list for as long as it is held, and what a person does with one. */
 export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: GroupsDeps): Groups {
-  const { groups, commitAt, showGroup, makeGroup } = arrangements
+  const { groups, groupLeft, commitAt, showGroup, makeGroup } = arrangements
   const memory = useRef(new Map<string, GroupMemory>())
   /** Counts what a host refused, which is read again. */
   const [refusals, setRefusals] = useState(0)
@@ -148,22 +162,37 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: 
       ),
     [onProblem]
   )
+  const show = (host: string, group: string): void =>
+    showGroup(host, group, (arrangement) => {
+      const here = panelsIn(host, group)
+      return here === null ? arrangement : syncGroup(arrangement, here, NO_MEMORY, factsOf(host)).arrangement
+    })
   return {
-    sessionsIn: (host, group) =>
-      panelsHere(panelsOfGroup(lists.known.get(host)?.panels, group)?.panels ?? [], factsOf(host))
-        .filter(({ ref }) => ref.kind === 'session')
-        .map(({ ref }) => paneId(ref)),
-    show: (host, group) =>
-      showGroup(host, group, (arrangement) => {
-        const here = panelsIn(host, group)
-        return here === null ? arrangement : syncGroup(arrangement, here, NO_MEMORY, factsOf(host)).arrangement
-      }),
+    inside: (host, group) => {
+      const facts = factsOf(host)
+      const listed = panelsOfGroup(lists.known.get(host)?.panels, group)?.panels ?? []
+      const here = panelsHere(listed, facts)
+      const held = groups.get(groupKey(host, group))?.arrangement
+      return {
+        sessions: here.flatMap(({ ref }) => (ref.kind === 'session' ? [paneId(ref)] : [])),
+        panels: here.length,
+        ended: hasTold(host) ? endedHere(listed, facts) : [],
+        arrangement: held ?? syncGroup(groupLeft(host, group) ?? EMPTY_ARRANGEMENT, here, NO_MEMORY, facts).arrangement
+      }
+    },
+    show,
     make: (host, name, isChild) =>
       told(
         bridgeFor(host)
           .invoke('groups:add', { name, sessions: [] })
           // Its panels are added as it is shown, each with whose it is.
           .then(({ id }) => makeGroup(id, (session) => isChild(session.id)))
+      ),
+    makeEmpty: (host, name) =>
+      told(
+        bridgeFor(host)
+          .invoke('groups:add', { name, sessions: [] })
+          .then(({ id }) => show(host, id))
       ),
     rename: (host, group, name) => void told(bridgeFor(host).invoke('groups:rename', { group, name })),
     remove: (host, group) => void told(bridgeFor(host).invoke('groups:remove', { group }))

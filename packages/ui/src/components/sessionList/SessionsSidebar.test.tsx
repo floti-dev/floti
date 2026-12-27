@@ -9,13 +9,14 @@ const session = (over: Partial<SidebarSession> = {}): SidebarSession => ({
   host: 'local', id: 'session:1', name: 'payroll', project: 'floti', computer: null, kind: 'agent', backend: 'claude-code',
   state: 'idle', note: 'idle', hint: '', outside: false, ended: false, away: false, shown: null, asks: [], drag: null, ...over
 })
-const group: SidebarGroup = { host: 'local', id: 'g1', name: 'Release', computer: null, sessions: 2, needsYou: false, shown: false, away: false }
+const group: SidebarGroup = { host: 'local', id: 'g1', name: 'Release', computer: null, sessions: 2, panels: 3, ended: [], layout: [], needsYou: false, shown: false, away: false }
 const box = (over: Partial<HostLineProps> = {}): HostLineProps => ({
   id: 'h1', name: 'build-box', phase: { kind: 'live' }, floti: null, onReconnect: vi.fn(), onRelist: vi.fn(), onUpdateFloti: vi.fn(), ...over
 })
 function show(over: Partial<SessionsSidebarProps> = {}): SessionsSidebarProps {
   const props: SessionsSidebarProps = {
-    groups: [group], onOpenGroup: vi.fn(), onAddGroup: undefined, sessions: [session()], onOpen: vi.fn(), onAnswer: vi.fn(),
+    groups: [group], onOpenGroup: vi.fn(), onAddGroup: vi.fn(), groupMenus: { onRename: vi.fn(), onResume: vi.fn(), onRemove: vi.fn() },
+    menus: { entriesOf: () => [{ kind: 'item', id: 'rename', label: 'Rename' }, { kind: 'item', id: 'end-session', label: 'End session' }], onSelect: vi.fn(), onRename: vi.fn() }, sessions: [session()], onOpen: vi.fn(), onAnswer: vi.fn(),
     onClose: vi.fn(), onHistory: vi.fn(), onDragging: vi.fn(), noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() },
     local: { name: 'This PC', phase: { kind: 'live' }, onRelist: vi.fn() }, hosts: [], onAddHost: vi.fn(), onNewSession: vi.fn(), ...over
   }
@@ -34,6 +35,48 @@ describe('SessionsSidebar', () => {
     expect(screen.getByText('payroll')).toBeTruthy()
     await userEvent.type(filter, 'x')
     expect(screen.getByText('No match.')).toBeTruthy()
+  })
+
+  it('has Groups with its + while there is no group, and makes one by its name', async () => {
+    const props = show({ groups: [] })
+    const groups = within(screen.getByRole('region', { name: 'Groups' }))
+    expect(groups.getByText('Drag a session beside another')).toBeTruthy()
+    await userEvent.click(groups.getByRole('button', { name: 'New group' }))
+    await userEvent.keyboard('{Escape}')
+    expect(props.onAddGroup).not.toHaveBeenCalled()
+    await userEvent.click(groups.getByRole('button', { name: 'New group' }))
+    await userEvent.keyboard('Morning{Enter}')
+    expect(props.onAddGroup).toHaveBeenCalledWith('Morning')
+  })
+
+  it('has a menu on a session’s row, which renames it in place or does what its panel’s does', async () => {
+    const props = show()
+    const open = () => userEvent.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: /^payroll/ }) })
+    await open()
+    expect(screen.queryByRole('menuitem', { name: 'Add a host…' })).toBeNull()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'End session' }))
+    expect(props.menus.onSelect).toHaveBeenCalledWith('local', 'session:1', 'end-session')
+    await open()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    await userEvent.keyboard('costs{Enter}')
+    expect(props.menus.onRename).toHaveBeenCalledWith('local', 'session:1', 'costs')
+  })
+
+  it('has a menu on a group’s row, with its ended sessions to resume', async () => {
+    const props = show({ groups: [{ ...group, sessions: 0, panels: 0, ended: [{ panel: 4, name: 'payroll', backend: null }] }] })
+    const row = screen.getByRole('button', { name: 'Release, 1 ended' })
+    await userEvent.pointer({ keys: '[MouseRight]', target: row })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Resume payroll' }))
+    expect(props.groupMenus.onResume).toHaveBeenCalledWith('local', 'g1', 4)
+    await userEvent.pointer({ keys: '[MouseRight]', target: row })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Remove group' }))
+    expect(props.groupMenus.onRemove).toHaveBeenCalledWith('local', 'g1')
+  })
+
+  it('only opens or removes what was open before there were panels', async () => {
+    show({ groups: [{ ...group, loose: true }] })
+    await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: /^Release/ }) })
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Open', 'Remove group'])
   })
 
   it('says there are no sessions only once this PC has listed them', async () => {

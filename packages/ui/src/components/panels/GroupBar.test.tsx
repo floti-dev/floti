@@ -2,11 +2,28 @@ import { useState } from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { GroupBar, KeepGroupBar } from './GroupBar'
+import { GroupBar, KeepGroupBar, type GroupBarProps } from './GroupBar'
+
+function bar(more: Partial<GroupBarProps> = {}): GroupBarProps {
+  const props: GroupBarProps = {
+    name: 'Morning',
+    layout: [],
+    sessions: 1,
+    panels: 1,
+    ended: [],
+    beside: { entries: [], onOpen: vi.fn() },
+    onRename: vi.fn(),
+    onResume: vi.fn(),
+    onRemove: vi.fn(),
+    ...more
+  }
+  render(<GroupBar {...props} />)
+  return props
+}
 
 function Keep({ onKeep }: { onKeep: (name: string) => Promise<boolean> }) {
   const [naming, setNaming] = useState(false)
-  return <KeepGroupBar sessions={2} naming={naming} onNaming={setNaming} onKeep={onKeep} />
+  return <KeepGroupBar layout={[]} sessions={2} naming={naming} onNaming={setNaming} onKeep={onKeep} />
 }
 
 it('asks for a name, and makes the group with it', async () => {
@@ -29,8 +46,7 @@ it('keeps the name when the group was not made, and leaves on Escape', async () 
 })
 
 it('names a group anew and removes it from its menu', async () => {
-  const [onRename, onRemove] = [vi.fn(), vi.fn()]
-  render(<GroupBar name="Morning" sessions={1} beside={{ entries: [], onOpen: vi.fn() }} onRename={onRename} onRemove={onRemove} />)
+  const { onRename, onRemove } = bar()
   expect(screen.getByText('1 session')).toBeDefined()
   await userEvent.dblClick(screen.getByRole('heading', { name: 'Morning' }))
   await userEvent.keyboard('Evening{Enter}')
@@ -43,19 +59,25 @@ it('names a group anew and removes it from its menu', async () => {
 it('says which of the panels set aside is a public artifact', async () => {
   const artifact = (panel: string, name: string, isPublic: boolean) => ({ panel, name, icon: { kind: 'artifact' } as const, what: 'Artifact', isPublic })
   const aside = { entries: [artifact('artifact:a', 'Costs', true), artifact('artifact:b', 'Times', false)], onOpen: vi.fn() }
-  render(<GroupBar name="Release" sessions={1} aside={aside} beside={{ entries: [], onOpen: vi.fn() }} onRemove={vi.fn()} />)
+  bar({ aside })
   await userEvent.click(screen.getByRole('button', { name: '2 more' }))
   expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['CostsPublic', 'Times'])
 })
 
-it('leads to the panels set aside, and has no Rename where the name is not the person’s', async () => {
+it('leads to the panels set aside, and counts panels where it has no session', async () => {
   const onOpen = vi.fn()
   const aside = { entries: [{ panel: 'file:a', name: 'a.md', icon: { kind: 'file' } as const, what: 'app' }], onOpen }
-  render(<GroupBar name="Open before" sessions={0} panels={4} aside={aside} beside={{ entries: [], onOpen: vi.fn() }} onRemove={vi.fn()} />)
+  bar({ sessions: 0, panels: 4, aside })
   expect(screen.getByText('4 panels')).toBeDefined()
   await userEvent.click(screen.getByRole('button', { name: '1 more' }))
   await userEvent.click(screen.getByRole('menuitem', { name: 'a.md' }))
   expect(onOpen).toHaveBeenCalledWith('file:a')
+})
+
+it('offers its ended sessions to resume in its menu', async () => {
+  const { onResume } = bar({ sessions: 0, panels: 0, ended: [{ panel: 7, name: 'Clip editor', backend: 'codex' }] })
+  expect(screen.getByText('1 ended')).toBeDefined()
   await userEvent.click(screen.getByRole('button', { name: 'Group menu' }))
-  expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull()
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Resume Clip editor' }))
+  expect(onResume).toHaveBeenCalledWith(7)
 })

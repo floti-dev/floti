@@ -190,6 +190,7 @@ export { AwayList, type AwayListProps, type AwayRowView, type AwayTone } from '.
 export type { LauncherProjectActions } from './components/LauncherProjects'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
 export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
+export { NeedsYou, type NeedsYouProps } from './components/NeedsYou'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
 export { PaneGrid, type FloatingPane, type PaneGridProps } from './components/PaneGrid'
 export {
