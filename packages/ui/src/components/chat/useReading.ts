@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEventHandler } from 'react'
 import type { ConversationView, Row } from '@floti/core/chat'
+import { useOwnWindow } from '../../lib/ownWindow'
 import type { ChatPlace, ReadingPlace } from './place'
 
 /** This near the end, it follows what comes. */
@@ -45,6 +46,7 @@ export function useReading({ rows, earlier, place, sends, onEarlier, onLatest }:
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const slots = useRef(new Map<string, Slot>())
+  const view = useOwnWindow()
   const near = useRef<IntersectionObserver | null>(null)
   const last = useRef(0)
   /** Something the user pressed is changing its height. */
@@ -125,13 +127,13 @@ export function useReading({ rows, earlier, place, sends, onEarlier, onLatest }:
 
   useLayoutEffect(() => {
     const list = scroller.current
-    if (list === null || typeof IntersectionObserver === 'undefined') return
+    if (list === null || typeof view.IntersectionObserver === 'undefined') return
     /** What the user is in, or has selected some of, stays drawn. */
     const isHeld = (element: Element): boolean => {
-      const selection = document.getSelection()
-      return element.contains(document.activeElement) || (selection !== null && !selection.isCollapsed && list.contains(selection.anchorNode))
+      const selection = view.document.getSelection()
+      return element.contains(view.document.activeElement) || (selection !== null && !selection.isCollapsed && list.contains(selection.anchorNode))
     }
-    const observer = new IntersectionObserver(
+    const observer = new view.IntersectionObserver(
       (entries) => {
         for (const { target, isIntersecting, boundingClientRect } of entries) {
           const key = (target as HTMLElement).dataset.row ?? ''
@@ -152,17 +154,17 @@ export function useReading({ rows, earlier, place, sends, onEarlier, onLatest }:
       near.current = null
       observer.disconnect()
     }
-  }, [place])
+  }, [place, view])
 
   useLayoutEffect(() => {
     const [list, inside] = [scroller.current, content.current]
-    if (list === null || inside === null || typeof ResizeObserver === 'undefined') return
+    if (list === null || inside === null || typeof view.ResizeObserver === 'undefined') return
     // It is told after the layout and before the paint, so nothing is seen to move.
-    const observer = new ResizeObserver(act.hold)
+    const observer = new view.ResizeObserver(act.hold)
     observer.observe(list)
     observer.observe(inside)
     return () => observer.disconnect()
-  }, [act])
+  }, [act, view])
 
   useLayoutEffect(() => act.hold(), [act, rows, earlier])
 
