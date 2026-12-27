@@ -1,0 +1,99 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import { PanelAction, PanelHeader, type PanelHeaderProps } from './PanelHeader'
+import type { PanelSubject } from './types'
+import { PANEL_MIME } from './usePanelDrag'
+
+const child: PanelSubject = {
+  name: 'Waveform',
+  icon: { kind: 'session', backend: 'codex' },
+  state: 'waiting',
+  owner: 'Clip editor',
+  facts: ['Child session']
+}
+
+function show(more: Partial<PanelHeaderProps> = {}) {
+  const calls = { onClose: vi.fn(), onMove: vi.fn(), onDragging: vi.fn() }
+  return { ...calls, ...render(<PanelHeader subject={child} focused={false} carries="panel-1" {...calls} {...more} />) }
+}
+
+it('names the panel, its state and its parent', () => {
+  show()
+  screen.getByRole('heading', { name: 'Waveform' })
+  screen.getByText('Needs you · Clip editor · Child session')
+})
+
+it('says a quiet state to a screen reader only', () => {
+  show({ subject: { ...child, state: 'busy' } })
+  screen.getByText('Clip editor · Child session')
+  expect(screen.getByText('working').className).toContain('sr-only')
+})
+
+it('offers only what the panel can do', () => {
+  show()
+  expect(screen.getAllByRole('button').map((each) => each.getAttribute('aria-label'))).toEqual(['Move Waveform', 'Close Waveform'])
+})
+
+it('does what its buttons say', async () => {
+  const [onKeep, onZoom, onFloat, view] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()]
+  const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, floating: true, actions: <PanelAction label="Terminal" icon={null} onPress={view} /> })
+  for (const name of ['Terminal', 'Keep', 'Stop floating', 'Restore panels', 'Close Waveform']) await userEvent.click(screen.getByRole('button', { name }))
+  for (const each of [view, onKeep, onFloat, onZoom, onClose]) expect(each).toHaveBeenCalledOnce()
+})
+
+it('has everything but the cross in one menu too, for a narrow panel', async () => {
+  const [onKeep, onOpen] = [vi.fn(), vi.fn()]
+  show({ onKeep, beside: { entries: [{ kind: 'file' }, { kind: 'artifact', unavailable: 'No artifacts yet.' }], onOpen } })
+  const more = screen.getByRole('button', { name: 'More' })
+  await userEvent.click(more)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Keep' }))
+  expect(onKeep).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('menu')).toBeNull()
+  await userEvent.click(more)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'File' }))
+  expect(onOpen).toHaveBeenCalledWith('file')
+})
+
+it('opens a kind of panel beside it by keyboard, and not one that cannot be opened', async () => {
+  const onOpen = vi.fn()
+  show({ beside: { entries: [{ kind: 'artifact', unavailable: 'No artifacts yet.' }, { kind: 'page' }], onOpen } })
+  const button = screen.getByRole('button', { name: 'Open beside' })
+  button.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(screen.getByRole('menuitem', { name: 'Artifact' }).getAttribute('aria-disabled')).toBe('true')
+  await userEvent.keyboard('{Enter}')
+  expect(onOpen.mock.calls).toEqual([['page']])
+  expect(screen.queryByRole('menu')).toBeNull()
+})
+
+it('marks the panel with the keyboard, unless it is the only one', () => {
+  const mark = '[data-panel-mark]'
+  expect(show().container.querySelector(mark)).toBeNull()
+  expect(show({ focused: true }).container.querySelector(mark)).not.toBeNull()
+  expect(show({ focused: true, alone: true }).container.querySelector(mark)).toBeNull()
+})
+
+it('is moved by an arrow key on its handle', () => {
+  const { onMove } = show()
+  const handle = screen.getByRole('button', { name: 'Move Waveform' })
+  fireEvent.keyDown(handle, { key: 'ArrowDown' })
+  fireEvent.keyDown(handle, { key: 'ArrowDown', ctrlKey: true })
+  fireEvent.keyDown(handle, { key: 'a' })
+  expect(onMove.mock.calls).toEqual([['bottom']])
+})
+
+it('is dragged by its header, with its name at the pointer', () => {
+  const { onDragging } = show()
+  const heading = screen.getByRole('heading')
+  fireEvent.pointerDown(heading)
+  const ghost = document.querySelector('[data-panel-ghost]')
+  expect(ghost?.textContent).toBe('WaveformClip editor')
+  const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '' }
+  fireEvent.dragStart(heading, { dataTransfer })
+  expect(dataTransfer.setData).toHaveBeenCalledWith(PANEL_MIME, 'panel-1')
+  expect(dataTransfer.setDragImage.mock.calls[0]?.[0]).toBe(ghost)
+  fireEvent.dragEnd(heading)
+  expect(onDragging.mock.calls).toEqual([[true], [false]])
+  expect(document.querySelector('[data-panel-ghost]')).toBeNull()
+})
