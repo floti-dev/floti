@@ -55,7 +55,7 @@ it('puts it back again where what is drawn goes to its own top as it comes', asy
     places.await(['file:a'])
     const again = body()
     places.follow('file:a', again)
-    let text!: HTMLElement
+    const text!: HTMLElement
     const drawn = new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
         observer.disconnect()
