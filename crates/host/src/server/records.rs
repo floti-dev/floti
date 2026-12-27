@@ -6,8 +6,10 @@
 //! All of it is today's `sessions` table, whose `backend` column names the
 //! agent backend each session ran on ([`recorded_backend`]).
 
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::io;
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -112,6 +114,51 @@ impl KeptLines {
     }
 }
 
+thread_local! {
+    /// Whether this thread holds the store through [`HostLedger::store`].
+    static STORE_HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The store while a thread holds it.
+///
+/// It is the last lock taken but for those that take no other: what is kept
+/// of the children (`Watched` in `hosted/children/news.rs`) may take the
+/// store, and never the reverse. Two threads that took the two in opposite
+/// orders would wait for each other, and everything that needs the store with
+/// them. So nothing is called with it held that may take such a lock, and
+/// [`assert_store_not_held`] fails a debug build that does.
+pub struct HeldStore<'a>(MutexGuard<'a, Store>);
+
+impl Deref for HeldStore<'_> {
+    type Target = Store;
+
+    fn deref(&self) -> &Store {
+        &self.0
+    }
+}
+
+impl DerefMut for HeldStore<'_> {
+    fn deref_mut(&mut self) -> &mut Store {
+        &mut self.0
+    }
+}
+
+impl Drop for HeldStore<'_> {
+    fn drop(&mut self) {
+        STORE_HELD.set(false);
+    }
+}
+
+/// Fails a debug build whose thread holds the store and is about to take it
+/// again, or a lock that is taken before it.
+#[track_caller]
+pub(crate) fn assert_store_not_held() {
+    debug_assert!(
+        !STORE_HELD.get(),
+        "this thread holds the store and takes a lock that comes before it"
+    );
+}
+
 impl HostLedger {
     pub fn new(store: Arc<Mutex<Store>>) -> Self {
         let (exits, _) = broadcast::channel(256);
@@ -156,8 +203,14 @@ impl HostLedger {
             .unwrap_or(false)
     }
 
-    pub fn store(&self) -> MutexGuard<'_, Store> {
-        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The store, held until what this answers is dropped. Everything the
+    /// host does waits for it, so hold it for the reads and writes alone:
+    /// see [`HeldStore`].
+    pub fn store(&self) -> HeldStore<'_> {
+        assert_store_not_held();
+        let store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        STORE_HELD.set(true);
+        HeldStore(store)
     }
 
     /// The store itself, for a feature that keeps its own rows in it.
