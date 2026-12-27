@@ -1,5 +1,7 @@
 import { LOCAL_HOST_KEY } from '@floti/core/types'
 
+export { isWhole } from '@floti/core/chat'
+
 /** A folder's path as one is told from another: no separator at its end, and in one case. */
 export const keyOf = (path: string): string => path.replace(/[\\/]+$/, '').toLowerCase()
 
@@ -16,9 +18,6 @@ export function parentOf(path: string): string {
   // A drive or the root keeps its separator.
   return folder === '' ? '/' : /^[a-z]:$/i.test(folder) ? `${folder}\\` : folder
 }
-
-/** Whether a path is whole: from a drive, a share or the root. */
-export const isWhole = (path: string): boolean => /^([a-z]:[\\/]|[\\/]{2}[^\\/]|\/)/i.test(path)
 
 /** A path inside `root`, from a project-relative, forward-slashed one. */
 export function joinRoot(root: string, relPath: string): string {
