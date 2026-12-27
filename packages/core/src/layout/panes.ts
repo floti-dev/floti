@@ -166,7 +166,8 @@ export type SavedPane = WorkspaceTab | SessionRef | TerminalRef | StoredArtifact
 /** A tab that is written down, as the window holds it. */
 export type KeptPane = Exclude<SavedPane, StoredArtifact> | ArtifactsRef | ArtifactRef
 
-const stored = (ref: KeptPane): SavedPane => {
+/** A tab as it is written down. */
+export const storedPane = (ref: KeptPane): SavedPane => {
   if (ref.kind === 'artifacts') return { kind: 'content', shows: 'artifacts' }
   if (ref.kind !== 'artifact') return ref
   const { artifact, host } = ref
@@ -174,7 +175,7 @@ const stored = (ref: KeptPane): SavedPane => {
 }
 
 /** What a stored tab opens, or nothing for a kind that opens nothing now. */
-const reopened = (pane: SavedPane): KeptPane[] => {
+export const reopenedPanes = (pane: SavedPane): KeptPane[] => {
   if (pane.kind !== 'content') return RETIRED_TAB_KINDS.has(pane.kind) ? [] : [pane]
   if (pane.shows === 'artifacts') return [{ kind: 'artifacts' }]
   // Layouts of older builds hold this kind with neither.
@@ -1486,8 +1487,8 @@ export interface KeptPaneGroup {
   activeId: string | null
 }
 
-const storedGroup = ({ panes, activeId }: KeptPaneGroup): SavedPaneGroup => ({ panes: panes.map(stored), activeId })
-const readGroup = ({ panes, activeId }: SavedPaneGroup): KeptPaneGroup => ({ panes: panes.flatMap(reopened), activeId })
+const storedGroup = ({ panes, activeId }: KeptPaneGroup): SavedPaneGroup => ({ panes: panes.map(storedPane), activeId })
+const readGroup = ({ panes, activeId }: SavedPaneGroup): KeptPaneGroup => ({ panes: panes.flatMap(reopenedPanes), activeId })
 
 /** A saved layout's groups, in reading order. */
 export function savedGroups(saved: SavedPaneLayout | null): KeptPaneGroup[] {

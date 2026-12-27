@@ -9,6 +9,16 @@ export {
   type Eviction
 } from './archive'
 export {
+  bringTabsOver,
+  readArrangement,
+  readArrangements,
+  removeArrangement,
+  renameArrangementOwner,
+  tabsWereBroughtOver,
+  writeArrangement,
+  type KeptArrangement
+} from './arrangements'
+export {
   countCopyableData,
   readConversationKeys,
   readConversationPage,

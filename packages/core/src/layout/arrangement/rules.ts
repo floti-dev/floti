@@ -1,0 +1,454 @@
+import {
+  activateTab,
+  closeTab,
+  findTab,
+  focusGroup,
+  groupById,
+  hostOf,
+  isSessionOn,
+  isSplit,
+  neighbourAt,
+  openTab,
+  paneId,
+  reconcile,
+  replaceTab,
+  resizeSplit,
+  sessionRef,
+  splitWith,
+  type PaneEdge,
+  type PaneLayout,
+  type PaneNode,
+  type PaneRect,
+  type SessionRef
+} from '../panes'
+import { LOCAL_HOST_KEY } from '../../hosts'
+import {
+  FLOATING_AT,
+  focusedPanel,
+  hasPanel,
+  isFloating,
+  isPanel,
+  isSameSession,
+  isTiled,
+  marksOf,
+  panelIdOf,
+  panelsOf,
+  PLAIN_MARKS,
+  settled,
+  withMarks,
+  type Arrangement,
+  type FloatingPanel,
+  type PanelMarks,
+  type PanelRef
+} from './model'
+
+// ---------------------------------------------------------------------------
+// Opening
+// ---------------------------------------------------------------------------
+
+export interface OpenPanel {
+  /** The session it is opened by or for (`sessionInFocus` for a person's click). It opens next to that session. */
+  maker?: SessionRef | null
+  /** Whether it takes the keyboard. False for what an agent opens. */
+  focus?: boolean
+  /** Whether it is kept from the start, and so never put in the reused spot. */
+  keep?: boolean
+}
+
+/**
+ * Whether a panel of this kind goes in the reused spot: what is read, one
+ * after another. A session and a terminal run something, and the Browser and a
+ * plugin's page strip hold several pages, so each has a panel of its own.
+ */
+export const opensInSpot = (ref: PanelRef): boolean =>
+  ref.kind === 'file' || ref.kind === 'artifact' || ref.kind === 'artifacts' || ref.kind === 'plugin'
+
+/**
+ * Opens a panel next to the session that made it.
+ *
+ * One on show already is focused where it is. What is read goes in its maker's
+ * reused spot, in place of what was there, until that is kept (`keepPanel`) or
+ * moved by hand; each maker has a spot of its own. A panel the person is in is
+ * never taken from under them by one that does not take the keyboard: it is
+ * kept, and the new one opens as any other.
+ *
+ * Anything else takes room from its maker's panels that no person placed, in
+ * a stack below the last of them, or from the maker itself when it has none:
+ * on its right when it has the full width, below it otherwise. So no panel
+ * a person placed is moved or made smaller, unless it is the maker.
+ */
+export function openPanel(
+  arrangement: Arrangement,
+  ref: PanelRef,
+  { maker = null, focus = true, keep = false }: OpenPanel = {}
+): Arrangement {
+  const there = panelIdOf(arrangement, ref)
+  if (there !== null) {
+    const kept = keep ? keepPanel(arrangement, there) : arrangement
+    return focus ? focusPanel(kept, there) : kept
+  }
+
+  const id = paneId(ref)
+  const spot = !keep && opensInSpot(ref)
+  let base = arrangement
+  if (spot) {
+    const old = spotOf(arrangement, maker)
+    if (old !== null) {
+      const focused = focusedPanel(arrangement)
+      if (focus || focused === null || paneId(focused) !== old) {
+        const replaced = replacePanel(arrangement, old, ref, { ...PLAIN_MARKS, maker, spot })
+        return focus ? focusPanel(replaced, id) : replaced
+      }
+      base = keepPanel(arrangement, old)
+    }
+  }
+  const opened = settled(withMarks({ ...base, tiled: tileNextTo(base, ref, maker) }, id, { ...PLAIN_MARKS, maker, spot }))
+  return focus ? focusPanel(opened, id) : opened
+}
+
+/** The panel in `maker`'s reused spot, or null. */
+export function spotOf(arrangement: Arrangement, maker: SessionRef | null): string | null {
+  const found = panelsOf(arrangement).find((ref) => {
+    const marks = marksOf(arrangement, paneId(ref))
+    return marks.spot && isSameSession(marks.maker, maker)
+  })
+  return found === undefined ? null : paneId(found)
+}
+
+/** `ref` where panel `id` stands. */
+function replacePanel(arrangement: Arrangement, id: string, ref: PanelRef, marks: PanelMarks): Arrangement {
+  const next = paneId(ref)
+  const renamed = (panel: string | null): string | null => (panel === id ? next : panel)
+  return settled({
+    tiled: replaceTab(arrangement.tiled, id, ref),
+    floating: arrangement.floating.map((panel) => (paneId(panel.ref) === id ? { ...panel, ref } : panel)),
+    floatFocused: renamed(arrangement.floatFocused),
+    zoomed: renamed(arrangement.zoomed),
+    marks: { ...arrangement.marks, [next]: marks }
+  })
+}
+
+/** The tiled panels with `ref` among them, next to its maker, the focus where it was. */
+function tileNextTo(arrangement: Arrangement, ref: PanelRef, maker: SessionRef | null): PaneLayout {
+  const { tiled } = arrangement
+  if (tiled.groups.every((group) => group.tabs.length === 0)) return openTab(tiled, ref)
+
+  const home = (maker === null ? undefined : findTab(tiled, paneId(maker))?.group) ?? tiled.focused
+  const stack = new Set(
+    tiled.groups.flatMap((group) => {
+      const marks = marksOf(arrangement, group.activeId!)
+      return group.id !== home && maker !== null && !marks.placed && isSameSession(marks.maker, maker) ? [group.id] : []
+    })
+  )
+  const last = [...stack].at(-1)
+  if (last !== undefined) return shareStack(tileAt(tiled, ref, last, 'bottom'), stack)
+
+  const fullWidth = neighbourAt(tiled, home, 'left') === null && neighbourAt(tiled, home, 'right') === null
+  return tileAt(tiled, ref, home, fullWidth ? 'right' : 'bottom')
+}
+
+/** `ref` tiled on `edge` of group `target`, sharing its room, the focus where it was. */
+function tileAt(tiled: PaneLayout, ref: PanelRef, target: number, edge: PaneEdge): PaneLayout {
+  return focusGroup(splitWith(openTab(tiled, ref, target), paneId(ref), target, edge), tiled.focused)
+}
+
+/**
+ * The group tiled last given an even share of the stack it joined, rather than
+ * half of one panel in it. The others keep their sizes in proportion, and only
+ * those right above it change: past another panel, a change would move that.
+ */
+function shareStack(tiled: PaneLayout, stack: ReadonlySet<number>): PaneLayout {
+  const created = tiled.nextId - 1
+  const isCreated = (node: PaneNode): boolean => !isSplit(node) && node.group === created
+  const walk = (node: PaneNode, path: readonly number[]): PaneLayout | null => {
+    if (!isSplit(node)) return null
+    const at = node.children.findIndex(isCreated)
+    if (at < 0) {
+      for (const [index, child] of node.children.entries()) {
+        const found = walk(child, [...path, index])
+        if (found !== null) return found
+      }
+      return null
+    }
+    let first = at
+    while (first > 0) {
+      const above = node.children[first - 1]!
+      if (isSplit(above) || !stack.has(above.group)) break
+      first -= 1
+    }
+    // The one right above gave half of its room, so its size before is both.
+    const before = node.sizes.map((size, index) => (index === at - 1 ? size + node.sizes[at]! : size))
+    const room = before.slice(first, at).reduce((sum, size) => sum + size, 0)
+    const share = room / (at - first + 1)
+    return resizeSplit(
+      tiled,
+      path,
+      before.map((size, index) =>
+        index === at ? share : index >= first && index < at ? (size * (room - share)) / room : size
+      )
+    )
+  }
+  return walk(tiled.root, []) ?? tiled
+}
+
+/** Takes a panel out of its maker's reused spot, so nothing takes its place. */
+export function keepPanel(arrangement: Arrangement, id: string): Arrangement {
+  return hasPanel(arrangement, id) && marksOf(arrangement, id).spot
+    ? withMarks(arrangement, id, { spot: false })
+    : arrangement
+}
+
+/**
+ * The arrangement of `ref`, with `ref` in it: a session whose own panel was
+ * closed is shown again on the left when it is asked for.
+ */
+export function withOwnPanel(arrangement: Arrangement, ref: PanelRef): Arrangement {
+  if (panelIdOf(arrangement, ref) !== null) return arrangement
+  const { tiled } = arrangement
+  if (panelsOf(arrangement).length === 0) return settled({ ...arrangement, tiled: openTab(tiled, ref) })
+  return focusPanel(settled({ ...arrangement, tiled: tileAtSide(tiled, ref, 'left') }), paneId(ref))
+}
+
+/** `ref` tiled along a whole side of the arrangement, taking half of it, the focus where it was. */
+function tileAtSide(tiled: PaneLayout, ref: PanelRef, edge: PaneEdge): PaneLayout {
+  const leaf: PaneNode = { group: tiled.nextId }
+  const before = edge === 'left' || edge === 'top'
+  return reconcile(
+    {
+      ...tiled,
+      root: {
+        axis: edge === 'left' || edge === 'right' ? 'row' : 'column',
+        children: before ? [leaf, tiled.root] : [tiled.root, leaf],
+        sizes: [0.5, 0.5]
+      },
+      groups: [...tiled.groups, { id: tiled.nextId, tabs: [ref], activeId: paneId(ref) }],
+      nextId: tiled.nextId + 1
+    },
+    () => true,
+    []
+  )
+}
+
+// ---------------------------------------------------------------------------
+// By hand
+// ---------------------------------------------------------------------------
+
+/**
+ * Puts a panel on `edge` of panel `target`, or along that side of the whole
+ * arrangement when `target` is null: a panel dragged by its header, or a
+ * session dragged in from the sidebar. It stays where a person put it, so it
+ * leaves the reused spot and nothing that opens takes room from it.
+ */
+export function placePanel(
+  arrangement: Arrangement,
+  ref: PanelRef,
+  target: string | null,
+  edge: PaneEdge,
+  maker: SessionRef | null = null
+): Arrangement {
+  const there = panelIdOf(arrangement, ref)
+  if (there !== null && there === target) return arrangement
+  if (target !== null && !isTiled(arrangement, target)) return arrangement
+  const panel = there === null ? ref : panelsOf(arrangement).find((each) => paneId(each) === there)!
+  const id = paneId(panel)
+  // Out of its old place first, so what it lands beside shares the room that frees.
+  const rest = closeTab(arrangement.tiled, id)
+  const group = target === null ? null : findTab(rest, target)!.group
+  let tiled: PaneLayout
+  if (group !== null) tiled = tileAt(rest, panel, group, edge)
+  else if (rest.groups.every((each) => each.tabs.length === 0)) tiled = openTab(rest, panel)
+  else tiled = tileAtSide(rest, panel, edge)
+  const marks = there === null ? { ...PLAIN_MARKS, maker } : marksOf(arrangement, id)
+  const placed = withMarks(
+    { ...arrangement, tiled, floating: arrangement.floating.filter((each) => paneId(each.ref) !== id), zoomed: null },
+    id,
+    { ...marks, spot: false, placed: true }
+  )
+  return focusPanel(settled(placed), id)
+}
+
+/** The split at `path` given new shares: a divider let go. */
+export function resizePanels(arrangement: Arrangement, path: readonly number[], sizes: readonly number[]): Arrangement {
+  const tiled = resizeSplit(arrangement.tiled, path, sizes)
+  return tiled === arrangement.tiled ? arrangement : { ...arrangement, tiled }
+}
+
+/** Gives a panel the keyboard, on top when it floats. Another panel's zoom ends. */
+export function focusPanel(arrangement: Arrangement, id: string): Arrangement {
+  const zoomed = arrangement.zoomed === id ? id : null
+  if (isTiled(arrangement, id)) {
+    const tiled = activateTab(arrangement.tiled, id)
+    if (tiled === arrangement.tiled && arrangement.floatFocused === null && zoomed === arrangement.zoomed) return arrangement
+    return { ...arrangement, tiled, floatFocused: null, zoomed }
+  }
+  const panel = arrangement.floating.find((each) => paneId(each.ref) === id)
+  if (panel === undefined) return arrangement
+  if (arrangement.floatFocused === id && arrangement.floating.at(-1) === panel && zoomed === arrangement.zoomed) {
+    return arrangement
+  }
+  return {
+    ...arrangement,
+    floating: [...arrangement.floating.filter((each) => each !== panel), panel],
+    floatFocused: id,
+    zoomed
+  }
+}
+
+/** Takes a panel out of the arrangement. What it showed goes on: a closed panel ends nothing. */
+export function closePanel(arrangement: Arrangement, id: string): Arrangement {
+  if (!hasPanel(arrangement, id)) return arrangement
+  return settled({
+    ...arrangement,
+    tiled: closeTab(arrangement.tiled, id),
+    floating: arrangement.floating.filter((panel) => paneId(panel.ref) !== id)
+  })
+}
+
+/** Fills the arrangement with one panel, or puts them all back when it does already. */
+export function zoomPanel(arrangement: Arrangement, id: string): Arrangement {
+  if (arrangement.zoomed === id) return { ...arrangement, zoomed: null }
+  return hasPanel(arrangement, id) ? { ...focusPanel(arrangement, id), zoomed: id } : arrangement
+}
+
+/** A floating place kept inside the arrangement, whatever a drag asked for. */
+function inside({ x, y, width, height }: PaneRect): PaneRect {
+  const bounded = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, value))
+  const wide = bounded(width, 0.1, 1)
+  const high = bounded(height, 0.1, 1)
+  return { x: bounded(x, 0, 1 - wide), y: bounded(y, 0, 1 - high), width: wide, height: high }
+}
+
+const OPPOSITE: Record<PaneEdge, PaneEdge> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }
+
+/**
+ * Lifts a panel over the others, or moves one that floats to `at`. The last
+ * tiled panel stays: there is nothing for it to float over.
+ */
+export function floatPanel(arrangement: Arrangement, id: string, at?: PaneRect): Arrangement {
+  if (isFloating(arrangement, id)) {
+    const focused = focusPanel(arrangement, id)
+    if (at === undefined) return focused
+    const floating = focused.floating.map((panel) => (paneId(panel.ref) === id ? { ...panel, at: inside(at) } : panel))
+    return { ...focused, floating }
+  }
+  const { tiled } = arrangement
+  const found = findTab(tiled, id)
+  if (found === null || tiled.groups.length < 2) return arrangement
+  const ref = groupById(tiled, found.group)!.tabs[found.index]!
+  if (!isPanel(ref)) return arrangement
+
+  let home: FloatingPanel['home'] = null
+  for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
+    const beside = neighbourAt(tiled, found.group, edge)
+    if (beside === null) continue
+    home = { beside: groupById(tiled, beside)!.activeId!, edge: OPPOSITE[edge] }
+    break
+  }
+  return settled(
+    withMarks(
+      {
+        ...arrangement,
+        tiled: closeTab(tiled, id),
+        floating: [...arrangement.floating, { id: found.group, ref, at: inside(at ?? FLOATING_AT), home }],
+        floatFocused: id,
+        zoomed: null
+      },
+      id,
+      { spot: false, placed: true }
+    )
+  )
+}
+
+/** Sets a floating panel back among the tiled ones: where it stood, else next to its maker. */
+export function dockPanel(arrangement: Arrangement, id: string): Arrangement {
+  const panel = arrangement.floating.find((each) => paneId(each.ref) === id)
+  if (panel === undefined) return arrangement
+  const { home, ref } = panel
+  const beside = home === null ? null : findTab(arrangement.tiled, home.beside)
+  const tiled =
+    home !== null && beside !== null
+      ? tileAt(arrangement.tiled, ref, beside.group, home.edge)
+      : tileNextTo(arrangement, ref, marksOf(arrangement, id).maker)
+  return focusPanel(
+    settled({ ...arrangement, tiled, floating: arrangement.floating.filter((each) => each !== panel) }),
+    id
+  )
+}
+
+// ---------------------------------------------------------------------------
+// As the things on show change
+// ---------------------------------------------------------------------------
+
+/** The arrangement without the panels whose thing is gone, as `exists` says. */
+export function dropGone(arrangement: Arrangement, exists: (ref: PanelRef) => boolean): Arrangement {
+  return panelsOf(arrangement)
+    .filter((ref) => !exists(ref))
+    .reduce((left, ref) => closePanel(left, paneId(ref)), arrangement)
+}
+
+/**
+ * Each panel's ref as `change` gives it: a plugin's title, or the host's id of
+ * a terminal. One that would become another panel is left as it was.
+ */
+export function refreshPanels(arrangement: Arrangement, change: (ref: PanelRef) => PanelRef): Arrangement {
+  let changed = false
+  const refreshed = <T extends PaneLayout['groups'][number]['tabs'][number]>(ref: T): T | PanelRef => {
+    if (!isPanel(ref)) return ref
+    const next = change(ref)
+    if (next === ref || paneId(next) !== paneId(ref)) return ref
+    changed = true
+    return next
+  }
+  const groups = arrangement.tiled.groups.map((group) => ({ ...group, tabs: group.tabs.map(refreshed) }))
+  const floating = arrangement.floating.map((panel) => ({ ...panel, ref: refreshed(panel.ref) }))
+  return changed ? { ...arrangement, tiled: { ...arrangement.tiled, groups }, floating } : arrangement
+}
+
+/**
+ * Each session in `pairs` (row ids on `host`, from the one that ended to the
+ * one that took it up) standing where the ended one stood, and the maker of
+ * what that one made. It is on show once: where it stood already goes.
+ */
+export function replaceSessions(
+  arrangement: Arrangement,
+  pairs: ReadonlyMap<number, number>,
+  host: string = LOCAL_HOST_KEY
+): Arrangement {
+  const swapped = (ref: SessionRef): SessionRef => {
+    const to = hostOf(ref) === host ? pairs.get(ref.id) : undefined
+    return to === undefined ? ref : sessionRef(to, host)
+  }
+  const here = panelsOf(arrangement).filter((ref) => isSessionOn(ref, host) && pairs.has(ref.id)) as SessionRef[]
+  const names = new Map(here.map((ref) => [paneId(ref), paneId(swapped(ref))]))
+  const named = <T extends string | null>(id: T): string | T => (id === null ? id : (names.get(id) ?? id))
+  const makes = Object.values(arrangement.marks).some(({ maker }) => maker !== null && swapped(maker) !== maker)
+  if (names.size === 0 && !makes) return arrangement
+
+  const taken = new Set(names.values())
+  const marks = Object.entries(arrangement.marks).map(([id, mark]) => {
+    const maker = mark.maker === null ? null : swapped(mark.maker)
+    return [id, maker === mark.maker ? mark : { ...mark, maker }] as const
+  })
+  const rest = [...taken].filter((id) => !names.has(id)).reduce(closeTab, arrangement.tiled)
+  const groups = rest.groups.map((group) => ({
+    ...group,
+    tabs: group.tabs.map((ref) => (ref.kind === 'session' ? swapped(ref) : ref)),
+    activeId: named(group.activeId)
+  }))
+  return settled({
+    tiled: reconcile({ ...rest, groups }, () => true, []),
+    floating: arrangement.floating
+      .filter((panel) => names.has(paneId(panel.ref)) || !taken.has(paneId(panel.ref)))
+      .map((panel) => ({
+        ...panel,
+        ref: panel.ref.kind === 'session' ? swapped(panel.ref) : panel.ref,
+        home: panel.home === null ? null : { ...panel.home, beside: named(panel.home.beside) }
+      })),
+    floatFocused: named(arrangement.floatFocused),
+    zoomed: named(arrangement.zoomed),
+    marks: Object.fromEntries([
+      ...marks.filter(([id]) => !taken.has(id)),
+      ...marks.filter(([id]) => names.has(id)).map(([id, mark]) => [names.get(id)!, mark] as const)
+    ])
+  })
+}
