@@ -246,6 +246,36 @@ fn what_is_hidden_stays_out_whatever_link_leads_to_it() {
 }
 
 #[test]
+fn a_version_names_the_session_that_goes_on_with_the_conversation_that_made_it() {
+    let world = World::new();
+    let id = world
+        .publish(&world.write("a.html", "<p>a</p>"))
+        .unwrap()
+        .id;
+    let made_by = || world.book.versions(&id).unwrap()[0].session;
+    // Nothing is known of the session, then only the session itself.
+    assert_eq!(made_by(), Some(3));
+    let sessions = rusqlite::Connection::open(world.dirs.data.join("floti.db")).unwrap();
+    let session = |id: u32, backend: &str, started: &str, last: Option<&str>| {
+        sessions
+            .execute(
+                "INSERT INTO sessions (id, name, cwd, argv, status, backend, claude_session_id, \
+                 last_claude_session_id) VALUES (?1, 'app', '/w', '[]', 'exited', ?2, ?3, ?4)",
+                rusqlite::params![id, backend, started, last],
+            )
+            .unwrap();
+    };
+    session(3, "claude-code", "one", None);
+    session(4, "claude-code", "another", None);
+    session(5, "codex", "one", None);
+    assert_eq!(made_by(), Some(3));
+    session(6, "claude-code", "ONE", None);
+    // It began with the conversation and has gone on to another.
+    session(7, "claude-code", "one", Some("another"));
+    assert_eq!(made_by(), Some(6));
+}
+
+#[test]
 fn what_floti_does_not_publish_is_refused_with_why_and_leaves_nothing() {
     let world = World::new();
     let outside = world.dirs.folder("elsewhere");

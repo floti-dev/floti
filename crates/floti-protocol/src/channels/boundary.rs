@@ -117,6 +117,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "the client's own log, which its main process writes on its machine beside the host's; a session reads it with desktop_log, which the client's window answers over agentDesktop:*",
     ),
     outside(
+        "artifactView:*",
+        "a picture of the part of the client's own window that shows an artifact's page, taken by its main process; the window sends the host what it took over artifacts:picture",
+    ),
+    outside(
         "ownData:*",
         "where the copy of the client's own database into the host stands: only the client's main process reads that database, and it sends the rows over carry:*",
     ),

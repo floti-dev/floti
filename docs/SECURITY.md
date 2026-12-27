@@ -359,6 +359,21 @@ wrote it, from whatever it read.
   network, form, frame or storage. The host sends the policy with the version, and a
   viewer adds nothing to it.
 - A client asks for a file by a path the version lists, and any other is a 404.
+- On the desktop a page is in a frame with `sandbox="allow-scripts"`, on
+  `floti-page:` with an origin per host and artifact, so its policy's `'self'` is
+  its own files and no other artifact's. The scheme has CORS so that the page's
+  module scripts load, and no fetch.
+- No policy stops a page from navigating itself, and an address can carry what the
+  page holds. So the window's own `frame-src` names Floti's schemes alone, which
+  refuses an address outside before it is asked for, and main refuses every
+  navigation of an artifact's frame but to that artifact's own files
+  (`main/artifacts/guards.ts`). Only Floti's window may frame one.
+  A page is given no permission, and a new window is refused.
+- A page's script may call `focus()`, so its frame keeps the keyboard only after a
+  press in it or Tab; otherwise what had the focus gets it back
+  (`renderer/src/app/artifactFocus.ts`).
+- A page can draw what it likes in its frame, and a picture of it is kept: it is of
+  that part of the window alone, taken while nothing of Floti's is over it.
 
 ## A phone added by a code
 

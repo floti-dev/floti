@@ -1404,6 +1404,11 @@ export interface IpcRequests {
    */
   'session:launch': { request: LaunchSessionRequest; response: LaunchedSession }
   /**
+   * Gives a session its next turn as the user wrote it here. The host types it
+   * in once the session can take one, never over what a person is typing.
+   */
+  'session:enqueue': { request: { id: number; text: string }; response: void }
+  /**
    * The sessions the last run was hosting when it stopped without shutting
    * down, or null when there are none or they have been answered for.
    */
@@ -1638,6 +1643,16 @@ export interface IpcRequests {
     response: ArtifactPicture | null
   }
   'artifacts:delete': { request: { artifact: string }; response: void }
+  /**
+   * What the window shows in a part of itself, in its own pixels, as a JPEG
+   * for an artifact's picture; null when it is drawing nothing, as minimized.
+   */
+  'artifactView:capture': {
+    request: { x: number; y: number; width: number; height: number }
+    response: Uint8Array | null
+  }
+  /** How many ms ago somebody pressed a button in the window, its frames included; null when nobody has. */
+  'artifactView:pressedAgo': { request: void; response: number | null }
 
   /**
    * A draft, tokenised for an editor's underlay.
@@ -1999,6 +2014,9 @@ export interface IpcRequests {
  * page gets `window.floti`.
  */
 export const PLUGIN_SCHEME = 'floti-plugin'
+
+/** The scheme an artifact's page is shown on, an origin per host and artifact (`shared/artifacts/origin.ts`). */
+export const ARTIFACT_PAGE_SCHEME = 'floti-page'
 
 // What the window draws of a plugin, and of the secrets: in core so the ui
 // package's Settings pages can be typed by them (`core/plugins/info.ts`).
@@ -2573,6 +2591,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'shell:showItem': true,
   'session:start': true,
   'session:launch': true,
+  'session:enqueue': true,
   'session:restorable': true,
   'session:restore': true,
   'session:close': true,
@@ -2611,6 +2630,8 @@ export const REQUEST_CHANNELS = Object.keys({
   'artifacts:file': true,
   'artifacts:picture': true,
   'artifacts:delete': true,
+  'artifactView:capture': true,
+  'artifactView:pressedAgo': true,
   'editor:highlight': true,
   'config:scopes': true,
   'config:tree': true,

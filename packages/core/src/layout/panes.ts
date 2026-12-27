@@ -62,6 +62,8 @@ export type PaneRef =
   | TerminalRef
   | AgentDraftRef
   | ConversationRef
+  | ArtifactsRef
+  | ArtifactRef
   | { kind: 'restore' }
 
 /**
@@ -84,6 +86,28 @@ export interface ConversationRef {
   at?: string
   find?: string
 }
+
+/** Every artifact, on every host: the pages agents made. */
+export interface ArtifactsRef {
+  kind: 'artifacts'
+}
+
+/** One artifact by its id on its host, the host by its id, absent for this PC's. Which version it shows is the window's. */
+export interface ArtifactRef {
+  kind: 'artifact'
+  artifact: string
+  host?: string
+}
+
+/**
+ * An artifact's tab, or the one of them all, as it is stored: under a kind
+ * every earlier build accepts and opens nothing for. One it did not know would
+ * have it refuse the whole layout. `on` is the artifact's host, as `host` is
+ * refused on that kind.
+ */
+export type StoredArtifact =
+  | { kind: 'content'; shows: 'artifacts' }
+  | { kind: 'content'; shows: 'artifact'; artifact: string; on?: string }
 
 /**
  * A new agent's page, not written yet: blank, or a copy of `copyOf`, on the
@@ -137,7 +161,26 @@ export interface SessionRef {
  * drawn. The Browser tab is not written down at all, because nothing could put
  * the pages it was showing back.
  */
-export type SavedPane = WorkspaceTab | SessionRef | TerminalRef
+export type SavedPane = WorkspaceTab | SessionRef | TerminalRef | StoredArtifact
+
+/** A tab that is written down, as the window holds it. */
+export type KeptPane = Exclude<SavedPane, StoredArtifact> | ArtifactsRef | ArtifactRef
+
+const stored = (ref: KeptPane): SavedPane => {
+  if (ref.kind === 'artifacts') return { kind: 'content', shows: 'artifacts' }
+  if (ref.kind !== 'artifact') return ref
+  const { artifact, host } = ref
+  return { kind: 'content', shows: 'artifact', artifact, ...(host === undefined ? {} : { on: host }) }
+}
+
+/** What a stored tab opens, or nothing for a kind that opens nothing now. */
+const reopened = (pane: SavedPane): KeptPane[] => {
+  if (pane.kind !== 'content') return RETIRED_TAB_KINDS.has(pane.kind) ? [] : [pane]
+  if (pane.shows === 'artifacts') return [{ kind: 'artifacts' }]
+  // Layouts of older builds hold this kind with neither.
+  if (pane.shows !== 'artifact' || typeof pane.artifact !== 'string') return []
+  return [{ kind: 'artifact', artifact: pane.artifact, ...(typeof pane.on === 'string' ? { host: pane.on } : {}) }]
+}
 
 /** The tab kinds that belong to one host and carry `host` when it is not this PC. */
 type HostedRef = Extract<PaneRef, { host?: string }>
@@ -286,20 +329,22 @@ function hostlessPaneId(ref: PaneRef): string {
       return `agent-draft:${String(ref.id)}`
     case 'conversation':
       return `conversation:${ref.sessionId.toLowerCase()}`
+    case 'artifact':
+      return `artifact:${ref.artifact}`
     case 'plugin':
       return pluginTabId(ref.plugin, ref.tab, ref.params)
     case 'plugin-pages':
       // One per plugin, whichever pages it holds.
       return pluginPagesId(ref.plugin)
     default:
-      // sessions, settings, browser: one of each, so
+      // sessions, settings, browser, artifacts: one of each, so
       // the kind is the identity.
       return ref.kind
   }
 }
 
 /** Whether a tab is written down across a restart. See `SavedPane`. */
-export function isPersistable(ref: PaneRef): ref is SavedPane {
+export function isPersistable(ref: PaneRef): ref is KeptPane {
   return (
     ref.kind !== 'browser' &&
     !(ref.kind === 'terminal' && (ref.pterm === undefined || ref.startedAtMs === undefined)) &&
@@ -1408,7 +1453,7 @@ export function cycleTab(layout: PaneLayout, step: 1 | -1): PaneLayout {
  * either: naming it would restore nothing.
  */
 export function toSaved(layout: PaneLayout): SavedPaneLayout {
-  const written = new Map<number, SavedPaneGroup>(
+  const written = new Map<number, KeptPaneGroup>(
     layout.groups.map((group) => {
       const panes = group.tabs.filter(isPersistable)
       const front = panes.find((ref) => paneId(ref) === group.activeId)
@@ -1422,7 +1467,7 @@ export function toSaved(layout: PaneLayout): SavedPaneLayout {
   const write = (node: PaneNode): SavedPaneNode =>
     isSplit(node)
       ? { axis: node.axis, children: node.children.map(write), sizes: [...node.sizes] }
-      : written.get(node.group)!
+      : storedGroup(written.get(node.group)!)
   const focus = survivor(leafIds(layout.root), keep, layout.focused)
   const families = familiesOnTabs(
     layout.families,
@@ -1435,11 +1480,20 @@ export function toSaved(layout: PaneLayout): SavedPaneLayout {
   }
 }
 
+/** A saved group with its tabs as the window holds them. */
+export interface KeptPaneGroup {
+  panes: KeptPane[]
+  activeId: string | null
+}
+
+const storedGroup = ({ panes, activeId }: KeptPaneGroup): SavedPaneGroup => ({ panes: panes.map(stored), activeId })
+const readGroup = ({ panes, activeId }: SavedPaneGroup): KeptPaneGroup => ({ panes: panes.flatMap(reopened), activeId })
+
 /** A saved layout's groups, in reading order. */
-export function savedGroups(saved: SavedPaneLayout | null): SavedPaneGroup[] {
+export function savedGroups(saved: SavedPaneLayout | null): KeptPaneGroup[] {
   if (saved === null) return []
-  const walk = (node: SavedPaneNode): SavedPaneGroup[] =>
-    isSavedSplit(node) ? node.children.flatMap(walk) : [node]
+  const walk = (node: SavedPaneNode): KeptPaneGroup[] =>
+    isSavedSplit(node) ? node.children.flatMap(walk) : [readGroup(node)]
   return walk(saved.root)
 }
 
@@ -1449,7 +1503,8 @@ export function savedGroups(saved: SavedPaneLayout | null): SavedPaneGroup[] {
  * per-PR tabs went when pull requests became a plugin, Config's tab
  * went when its page did, the agent's own commands editing its config, and
  * History's went when it became a palette (Ctrl+H): a layout naming any of
- * them still loads, without them.
+ * them still loads, without them. `content` is also the kind an artifact's tab
+ * is stored under (`StoredArtifact`).
  */
 export const RETIRED_TAB_KINDS: ReadonlySet<string> = new Set(['content', 'pulls', 'pr', 'config', 'history'])
 
@@ -1465,11 +1520,8 @@ export function fromSaved(saved: SavedPaneLayout | null): PaneLayout {
   const read = (node: SavedPaneNode): PaneNode => {
     if (isSavedSplit(node)) return { axis: node.axis, children: node.children.map(read), sizes: node.sizes }
     const id = groups.length + 1
-    groups.push({
-      id,
-      tabs: node.panes.filter((pane) => !RETIRED_TAB_KINDS.has((pane as { kind: string }).kind)),
-      activeId: node.activeId
-    })
+    const { panes, activeId } = readGroup(node)
+    groups.push({ id, tabs: panes, activeId })
     return { group: id }
   }
   const root = read(saved.root)

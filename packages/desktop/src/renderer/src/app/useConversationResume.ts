@@ -13,8 +13,8 @@ export interface ConversationResumeDeps {
 
 /** Where the resume of an ended session goes, in place of a tab of its own: what the window's `ConversationResumeDeps` are for the rest. */
 export interface ResumePlace extends ConversationResumeDeps {
-  /** The session it goes on from, which the host brings back as it was launched. */
-  ended: number;
+  /** The session it goes on from, which the host brings back as it was launched; absent where the host lists none. */
+  ended?: number;
   /** Told what the session came back without, in sentences, when there is any. */
   warn: (warnings: readonly string[]) => void;
 }
@@ -78,7 +78,7 @@ export function useConversationResume({ grid, adopt }: ConversationResumeDeps): 
         const { session: record, warnings = [] } = await bridgeFor(host).invoke("history:resume", {
           sessionId,
           ...(agent === undefined || agent === "" ? {} : { agent }),
-          ...(place === undefined ? {} : { session: place.ended }),
+          ...(place?.ended === undefined ? {} : { session: place.ended }),
           cols,
           rows,
         });

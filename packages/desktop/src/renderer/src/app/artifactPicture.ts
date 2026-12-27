@@ -1,0 +1,38 @@
+import { overlayOpen } from '@floti/ui'
+import type { DesktopBridge } from '../../../shared/ipc'
+
+/** A page draws its charts and settles after it has loaded. */
+export const PICTURE_SETTLE_MS = 1200
+/** A tile's shape, and the least of a page worth showing as one. */
+const SHAPE = 7 / 5
+const LEAST_WIDTH = 320
+
+/** The part of the window a frame's picture is of: its top left, in a tile's shape. Null when too little of it shows. */
+export function picturePart(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>): { x: number; y: number; width: number; height: number } | null {
+  // The tile's own shape whichever way the frame is long, so the tile crops nothing: a page starts at its top left.
+  const width = Math.min(Math.floor(rect.width), Math.round(rect.height * SHAPE))
+  const height = Math.min(Math.floor(rect.height), Math.round(width / SHAPE))
+  if (width < LEAST_WIDTH || height < LEAST_WIDTH / SHAPE) return null
+  return { x: Math.ceil(rect.left), y: Math.ceil(rect.top), width, height }
+}
+
+/**
+ * Takes a version's picture from the frame showing it and gives it to the
+ * host, which keeps the first it gets. Nothing is taken while something is
+ * drawn over the page: the picture is of the window.
+ */
+export async function givePicture(
+  frame: HTMLIFrameElement,
+  at: { artifact: string; version: number },
+  { window, host }: { window: DesktopBridge; host: DesktopBridge }
+): Promise<void> {
+  const clear = (): boolean => frame.isConnected && !overlayOpen() && !document.hidden
+  const part = picturePart(frame.getBoundingClientRect())
+  if (part === null || !clear()) return
+  const draw = await window.invoke('artifactView:capture', part)
+  if (draw === null || !clear()) return
+  // A pane moved or resized meanwhile left another part of the window there.
+  const now = picturePart(frame.getBoundingClientRect())
+  if (now === null || now.x !== part.x || now.y !== part.y || now.width !== part.width || now.height !== part.height) return
+  await host.invoke('artifacts:picture', { ...at, draw })
+}

@@ -983,6 +983,29 @@ screen. What agents read is written for them and is not held to this.
   line number in mono, the line with the match in `accent-text` at 500. A row
   opens the file on that line, the words selected in source and marked in a
   rendered note. The last answer stays on screen while the next is asked.
+- **Artifacts** are the pages agents made, in a tab the rail opens and each in
+  a tab of its own. Neither knows what it is drawn in: they are a pane's whole
+  content and read only their own width.
+
+  **The grid** is pictures, not rows: what a page looks like is how it is
+  found again. A 7:5 tile on `fill-faint`, `rounded-field`, with no edge, then
+  the title at 500 with its age at the right, then the agent's mark, its name,
+  the session and, where it is not this PC, the computer. One to four columns
+  by the pane's width, 20px between them and 28px between rows. Until a
+  version has a picture its tile holds words: what it is, its title and its
+  line. Over them are the title and count, one search and the order. The host
+  has a picture from the first desktop that shows the version; nothing is
+  drawn out of sight to make one.
+
+  **One artifact** is its page to the pane's edges, under a bar: who made the
+  version and when, then `Version N`, which lists the versions in a 242px
+  column at the right, then **Ask for changes**, the main button, and a menu
+  with Delete. In a narrow pane, as beside its session, the bar starts with
+  the version, a menu, and leaves out who made it. Ask for changes opens a
+  field under the button with where it goes at its foot (`To CI cache`,
+  `Resumes CI cache`, `Starts a session`); what was typed stays until it is
+  sent. Delete asks first. A page brings its own colours: its frame is a
+  foreign ground.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
   screen, taken from a focused terminal as Ctrl+P is. With nothing typed it
   lists the ten sessions worked in last, each a 34px row: the state dot of one
@@ -1044,7 +1067,7 @@ screen. What agents read is written for them and is not held to this.
   a 20px glyph (`RAIL_ICON`) drawn with a stroke thinned to keep the 1.6px line
   of the rest of the chrome - bigger, not bolder. Ordered by how often each is
   reached for rather than by feature - Sessions,
-  Profiles, a space, then Files and the browser, and
+  Profiles, a space, then Files, Artifacts and the browser, and
   Settings pinned to the foot. The order is a fact
   about how Floti is used, so it is fixed rather than learned: a rail that
   reordered itself would move under muscle memory.
@@ -1067,8 +1090,8 @@ screen. What agents read is written for them and is not held to this.
   pointed at the tab's own row: a session's or a project page's tab brings
   Sessions with its row unfolded and scrolled to, a file's tab brings Files on
   its project with every folder down to it open, and Settings' tab brings its
-  sections. A tab with no list of its own (a conversation from History, the
-  Browser) leaves the sidebar alone. A put-away sidebar stays put away: only
+  sections. A tab with no list of its own (a conversation from History, an
+  artifact, the Browser) leaves the sidebar alone. A put-away sidebar stays put away: only
   a rail icon, the sidebar's own controls or a request for one of its views
   (a link to Files or Settings, a session's `floti desktop open`) opens it,
   and only the user closes it. Only a click on a tab switches the view: focus moving between two panes does not, or a session beside a file

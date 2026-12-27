@@ -18,6 +18,8 @@ import type { ThemeService } from './themes'
 import { RELEASES_PAGE } from './update'
 import { appMode, dataDir, dbFile } from './paths'
 import type { PluginHost } from './plugins/host'
+import { capturePart } from './artifacts/picture'
+import { pressedAgo } from './artifacts/presses'
 import type { OwnDataCopy } from './host/own-data'
 import { activePty, windowsBuildNumber } from './pty'
 import { createClipboardText, desktopClipboard } from './clipboard'
@@ -79,7 +81,7 @@ export function pushTheme(ctx: Pick<IpcContext, 'services' | 'themes' | 'window'
   ctx.plugins.pushTheme(pluginThemeOf(state.applied, ctx.services.settings))
 }
 
-/** A web contents as the page relay sees it: its id, its two events, and when it navigates away or closes. */
+/** A web contents as the page relay sees it: its id, its two events, and when another page takes its place or it closes. */
 export function flotiPageOf(contents: WebContents): FlotiPage {
   return {
     id: contents.id,
@@ -87,9 +89,8 @@ export function flotiPageOf(contents: WebContents): FlotiPage {
       if (!contents.isDestroyed()) contents.send(channel, payload)
     },
     onGone: (listener) => {
-      contents.on('did-start-navigation', (details) => {
-        if (details.isMainFrame && !details.isSameDocument) listener()
-      })
+      // Not `did-start-navigation`: one `will-navigate` refuses has started too, and leaves the page where it is.
+      contents.on('did-navigate', listener)
       contents.once('destroyed', listener)
     }
   }
@@ -341,6 +342,8 @@ export function registerIpc(ctx: IpcContext): void {
         typeof word === 'string' ? word : undefined
       )
     }),
+    'artifactView:capture': (part, event) => capturePart(windowOf(event.sender, null), part),
+    'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
     'ownData:state': () => ctx.ownData.state(),

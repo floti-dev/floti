@@ -177,6 +177,7 @@ describe('what a session’s agent called it, as the window reads it', () => {
           children: 3,
           branch: 'feat/queue',
           profileId: 4,
+          hostSessionId: 41,
           endedBy: 'floti',
           exitCode: 1,
           lastReport: report,
@@ -190,6 +191,7 @@ describe('what a session’s agent called it, as the window reads it', () => {
       children: 3,
       branch: 'feat/queue',
       profileId: 4,
+      hostSessionId: 41,
       endedBy: 'floti',
       exitCode: 1,
       lastReport: report,
@@ -198,7 +200,7 @@ describe('what a session’s agent called it, as the window reads it', () => {
       lastReply: 'Closing it fixes it.'
     })
     const plain = historySessionFromHost(conversation())
-    for (const field of ['parent', 'children', 'branch', 'profileId', 'endedBy', 'exitCode', 'lastReport', 'matches', 'matchCount', 'lastReply']) {
+    for (const field of ['parent', 'children', 'branch', 'profileId', 'hostSessionId', 'endedBy', 'exitCode', 'lastReport', 'matches', 'matchCount', 'lastReply']) {
       expect(plain).not.toHaveProperty(field)
     }
   })

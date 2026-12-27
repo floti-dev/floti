@@ -192,6 +192,14 @@ function tabHostProblem(host: unknown): string | null {
   return null
 }
 
+/** Why a `content` tab is neither an older build's nor an artifact's (`StoredArtifact`), or null when it is one. */
+function storedArtifactProblem({ shows, artifact, on }: Record<string, unknown>): string | null {
+  if (shows === undefined || shows === 'artifacts') return null
+  if (shows !== 'artifact') return `expected what a content tab shows, got ${describe(shows)}`
+  if (typeof artifact !== 'string' || artifact.trim() === '') return `expected an artifact's id, got ${describe(artifact)}`
+  return tabHostProblem(on)
+}
+
 /**
  * Why one persisted tab is not a tab, or null when it is.
  *
@@ -231,6 +239,7 @@ function paneProblem(pane: unknown): string | null {
   if (kind === 'settings' || kind === 'sessions') return null
   // A kind an older build wrote and this one opens nothing for. Accepted so the
   // rest of the layout it sits in still loads; `fromSaved` drops the tab.
+  if (kind === 'content') return storedArtifactProblem(pane as Record<string, unknown>)
   if (typeof kind === 'string' && RETIRED_TAB_KINDS.has(kind)) return null
   if (kind === 'agent') {
     const { name } = pane as Record<string, unknown>

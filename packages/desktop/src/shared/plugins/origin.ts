@@ -63,17 +63,23 @@ export function pluginOrigin({ host, plugin }: PluginOnHost): string {
  * origin.
  */
 export function parsePluginOrigin(originOrUrl: string | null | undefined): ParsedPluginOrigin | null {
-  if (typeof originOrUrl !== 'string' || !originOrUrl.toLowerCase().startsWith(SCHEME_PREFIX)) return null
-  const rest = originOrUrl.slice(SCHEME_PREFIX.length)
+  const parsed = parseLabelled(SCHEME_PREFIX, originOrUrl)
+  return parsed === null ? null : { plugin: parsed.name, label: parsed.label }
+}
+
+/** The name and the host's label in `<prefix><name>[.<label>]/…`, for a scheme whose pages are a host's. */
+export function parseLabelled(prefix: string, originOrUrl: string | null | undefined): { name: string; label: string | null } | null {
+  if (typeof originOrUrl !== 'string' || !originOrUrl.toLowerCase().startsWith(prefix)) return null
+  const rest = originOrUrl.slice(prefix.length)
   const end = rest.search(/[/?#]/)
   const authority = (end === -1 ? rest : rest.slice(0, end)).toLowerCase()
   if (authority === '' || /[@:]/.test(authority)) return null
   const dot = authority.indexOf('.')
-  if (dot === -1) return { plugin: authority, label: null }
-  const plugin = authority.slice(0, dot)
+  if (dot === -1) return { name: authority, label: null }
+  const name = authority.slice(0, dot)
   const label = authority.slice(dot + 1)
-  if (plugin === '' || !DNS_LABEL.test(label)) return null
-  return { plugin, label }
+  if (name === '' || !DNS_LABEL.test(label)) return null
+  return { name, label }
 }
 
 /** A parsed origin written back: `floti-plugin://<id>` or `floti-plugin://<id>.<label>`. */

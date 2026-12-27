@@ -99,9 +99,11 @@ import {
   type PluginPagesRef,
   type EditorHighlight,
   type FileRef,
+  type ArtifactRef,
   type ConversationRef,
   type HistoryMatchLine,
   type HistorySession,
+  type KeptArtifact,
   type LiveSession,
   type RestorableSession,
   type SessionActivityState,
@@ -177,6 +179,7 @@ import {
   GearIcon,
   GlobeIcon,
   WorkspaceIcon,
+  ArtifactIcon,
   HistoryIcon,
   ImportIcon,
   NewWorkspaceDialog,
@@ -439,6 +442,18 @@ import { useWalkthroughHome } from "./setup/useWalkthroughHome";
 import { useWalkthroughReveal } from "./setup/useWalkthroughReveal";
 import { useHostReach } from "./useHostReach";
 import { serversOf, useShares } from "./useShares";
+import { useHostStates } from "./useHostStates";
+import { NOT_SENT, useFirstTurn } from "./useFirstTurn";
+import { ArtifactPane } from "./ArtifactPane";
+import { ArtifactsPane } from "./ArtifactsPane";
+import {
+  artifactRef,
+  askMessage,
+  askRoute,
+  conversationOf,
+  giveTurn,
+  type AskRoute,
+} from "./artifacts";
 import { useHostWorkspaces } from "./useHostWorkspaces";
 import { treeHostPhase } from "./treeHostPhase";
 import { HostProfiles } from "./HostProfiles";
@@ -653,6 +668,12 @@ function pluginTabKey(ref: Extract<PaneRef, { kind: "plugin" }>): string {
 
 /** What a page in a plugin's strip is called: the title it was given, or its tab's in the manifest. */
 /** The second line of a preview tab's hover text. */
+const sendTurn = (
+  host: string,
+  session: number,
+  text: string,
+): Promise<string | null> => giveTurn(bridgeFor(host), session, text);
+
 const PREVIEW_HINT = "Preview. Double-click to keep it open.";
 
 /** The strip previews with `plugin`'s set to `page`, or taken away (null). */
@@ -868,6 +889,8 @@ export function App(): JSX.Element {
 
   const profileState = useProfiles();
   const newSession = useNewSession();
+  /** What Ask for changes sends the session the launcher starts for it. */
+  const firstTurn = useFirstTurn(newSession.open, sendTurn);
   /** The launcher's host's profiles, read through its bridge while the launcher is on another host. */
   const launcherProfiles = useProfiles(newSession.host);
   // Whether the window has its host: lost from a crash until it is back.
@@ -910,6 +933,11 @@ export function App(): JSX.Element {
   );
   /** What the window has read of each: its folders, pins and sessions, each through its own bridge. */
   const hostWork = useHostWorkspaces(listedHostIds, connectedHostIds);
+  /** What each connected host keeps of the pages agents made. */
+  const artifacts = useHostStates(
+    "artifacts:list",
+    useMemo(() => [LOCAL_HOST_KEY, ...connectedHostIds], [connectedHostIds]),
+  );
   /** The plain terminals open on each host, whichever device opened them. */
   const plainTerminals = useSyncExternalStore(
     openTerminals.subscribe,
@@ -1332,6 +1360,8 @@ export function App(): JSX.Element {
         settingsLoaded,
         listed: listedHostIds,
         byHost: hostWork.byHost,
+        artifact: (host, artifact) =>
+          artifacts.get(host)?.some((each) => each.id === artifact) ?? null,
         pluginTab: (host, plugin, tab) =>
           (remotePlugins.get(host)?.list ?? null) === null
             ? null
@@ -1348,6 +1378,13 @@ export function App(): JSX.Element {
             (!settingsLoaded ||
               hostOf(ref) === LOCAL_HOST_KEY ||
               listedHostIds.includes(hostOf(ref))))
+        );
+      // Gone once this PC's host no longer keeps it.
+      if (ref.kind === "artifact")
+        return (
+          artifacts
+            .get(LOCAL_HOST_KEY)
+            ?.some((each) => each.id === ref.artifact) ?? true
         );
       if (ref.kind === "project")
         return !discovery || projectsByPath.has(ref.path);
@@ -1396,6 +1433,7 @@ export function App(): JSX.Element {
       remotePlugins,
       pluginsOn,
       plainTerminals,
+      artifacts,
     ],
   );
 
@@ -2027,6 +2065,11 @@ export function App(): JSX.Element {
     if (findTab(open, paneId(BROWSER_TAB)) === null) openBrowser();
     else focusTab(paneId(BROWSER_TAB));
   }, [open, openBrowser, focusTab]);
+
+  const showArtifacts = useCallback(
+    () => openPane({ kind: "artifacts" }),
+    [openPane],
+  );
 
   /**
    * A link in rendered content. A loopback URL is by definition a thing running
@@ -2691,10 +2734,11 @@ export function App(): JSX.Element {
       if (on === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
       else adoptThere(on, launched.session);
       placeSession(launched.session.id, choice.beside, into, on);
+      if (into === undefined) firstTurn.launched(on, launched.session.id);
       if (into === undefined) newSession.hide();
       else setNewTab(null);
     },
-    [newSession, sessionState, adoptThere, placeSession, open],
+    [newSession, sessionState, adoptThere, placeSession, open, firstTurn],
   );
 
   /*
@@ -3000,6 +3044,31 @@ export function App(): JSX.Element {
     },
     [endRemoteSession, commit],
   );
+
+  /** The version picked in each open artifact that does not show its newest, by tab. */
+  const [pickedVersions, setPickedVersions] = useState<
+    ReadonlyMap<string, number>
+  >(new Map());
+  const pickVersion = useCallback(
+    (tab: string, version: number | null) =>
+      setPickedVersions((current) => {
+        const next = new Map(current);
+        if (version === null) next.delete(tab);
+        else next.set(tab, version);
+        return next;
+      }),
+    [],
+  );
+  const artifactOf = (ref: ArtifactRef): KeptArtifact | undefined =>
+    artifacts.get(hostOf(ref))?.find((each) => each.id === ref.artifact);
+  /** Why a host cannot be read now, as a page says it, or null. */
+  const awayFrom = (host: string): string | null => {
+    const away = hostAway(host);
+    return away === null ? null : `${away.hostName} is not connected.`;
+  };
+  const artifactsUnknownOn = [LOCAL_HOST_KEY, ...listedHostIds]
+    .filter((host) => !artifacts.has(host) && hostAway(host) !== null)
+    .map(hostName);
 
   /** What a session resumed from its bar came back without. */
   const [resumeWarning, setResumeWarning] = useState<string | null>(null);
@@ -3534,6 +3603,67 @@ export function App(): JSX.Element {
   );
 
   /**
+   * Ask for changes on an artifact: the session that made it gets the text as
+   * its next turn, resumed first where it has ended; where Floti has no such
+   * conversation any more, the launcher starts one. Resolves to why it was
+   * not sent, or null. `leave` closes the box the text was written in.
+   */
+  const askForChanges = async (
+    host: string,
+    route: AskRoute,
+    text: string,
+    leave: () => void,
+  ): Promise<string | null> => {
+    const bridge = bridgeFor(host);
+    if (route.kind === "live") return giveTurn(bridge, route.session, text);
+    if (route.kind === "ended") {
+      const record =
+        host === LOCAL_HOST_KEY
+          ? sessionsById.get(route.session)
+          : remoteSessionOf(host, route.session);
+      let conversation =
+        record === undefined ? null : endedConversation(record);
+      if (conversation === null) {
+        try {
+          const found = await conversationOf(bridge, route.session);
+          if (found !== null)
+            conversation = { id: found.sessionId, agent: found.agent };
+        } catch (error) {
+          return readable(error);
+        }
+      }
+      if (conversation !== null) {
+        const { id, agent } = conversation;
+        let back: number | null = null;
+        const resumed = resumeOnce(`artifact:${id}`, () =>
+          resumeConversation(host, id, agent, {
+            ...(record === undefined ? {} : { ended: record.id }),
+            warn: (warnings) => setResumeWarning(warnings.join(" ")),
+            grid: historyGrid,
+            adopt: (_, started) => {
+              back = started.id;
+              if (host === LOCAL_HOST_KEY) sessionState.adopt(started);
+              else adoptThere(host, started);
+              placeSession(started.id, true, undefined, host);
+            },
+          }),
+        );
+        if (resumed === null) return "Another session is being resumed.";
+        const why = await resumed;
+        if (why !== null || back === null) return why;
+        return giveTurn(bridge, back, text);
+      }
+    }
+    leave();
+    const sent = firstTurn.hold(host, text);
+    newSession.show(host === frontHost ? frontFolder : null, host);
+    const why = await sent;
+    // The box is closed by now, so the window says it. Closing the launcher is the user's own doing.
+    if (why !== null && why !== NOT_SENT) setMenuError(why);
+    return why;
+  };
+
+  /**
    * A pane's `+`: opens what it offers, hanging from it, or closes it when it
    * is already open. What it opens reads the session index afresh, as Ctrl+N
    * does.
@@ -3901,6 +4031,7 @@ export function App(): JSX.Element {
         }
         return null;
       },
+      showNewestVersion: (ref) => pickVersion(paneId(ref), null),
       openBeside: (ref, anchor) => {
         // As the preview: the next thing the agent shows takes its place,
         // and the user keeps one the usual way.
@@ -3970,6 +4101,7 @@ export function App(): JSX.Element {
     historyOpen,
     setHistoryQuery,
     setHistoryError,
+    pickVersion,
   ]);
 
   /** A preview tab double-clicked: it stays. */
@@ -5098,6 +5230,33 @@ export function App(): JSX.Element {
             icon: <TerminalIcon width={13} height={13} />,
           },
         ];
+      case "artifacts":
+        return [
+          {
+            id: paneId(ref),
+            title: "Artifacts",
+            hint: "Pages agents made",
+            icon: <ArtifactIcon width={13} height={13} />,
+          },
+        ];
+      case "artifact": {
+        const on = hostOf(ref);
+        const kept = artifactOf(ref);
+        const title = kept?.title ?? "Artifact";
+        const where =
+          on === LOCAL_HOST_KEY ? title : `${title} · ${hostName(on)}`;
+        const isPreview = paneId(ref) === preview;
+        return [
+          {
+            id: paneId(ref),
+            title: truncate(title, 30),
+            ...(on === LOCAL_HOST_KEY ? {} : { host: hostName(on) }),
+            hint: isPreview ? `${where}\n${PREVIEW_HINT}` : where,
+            icon: <ArtifactIcon width={13} height={13} />,
+            preview: isPreview,
+          },
+        ];
+      }
       case "conversation":
         return [
           {
@@ -6278,6 +6437,35 @@ export function App(): JSX.Element {
         const project = projectsByPath.get(ref.path);
         return project ? renderProject(project) : null;
       }
+      case "artifacts":
+        return (
+          <ArtifactsPane
+            kept={artifacts}
+            unknownOn={artifactsUnknownOn}
+            hostName={hostName}
+            onOpen={(host, artifact) => openPane(artifactRef(host, artifact))}
+          />
+        );
+      case "artifact": {
+        const on = hostOf(ref);
+        const id = paneId(ref);
+        return (
+          <ArtifactPane
+            key={id}
+            host={on}
+            artifact={ref.artifact}
+            kept={artifactOf(ref)}
+            picked={pickedVersions.get(id) ?? null}
+            away={awayFrom(on)}
+            compact={compact}
+            onPick={(version) => pickVersion(id, version)}
+            routeOf={(version) => askRoute(version, sessionsByHost.get(on) ?? [])}
+            onAsk={(artifact, version, route, text, leave) =>
+              askForChanges(on, route, askMessage(artifact, version, text), leave)
+            }
+          />
+        );
+      }
       case "conversation":
         return (
           <ConversationPane
@@ -7074,6 +7262,14 @@ export function App(): JSX.Element {
             onSelect: () => toggleView("files"),
             hooks: { "data-open-files": true },
           },
+          page(
+            "artifacts",
+            "Artifacts",
+            <ArtifactIcon {...RAIL_ICON} />,
+            showArtifacts,
+            inFront("artifacts", "artifact"),
+            "data-open-artifacts",
+          ),
           page(
             "browser",
             "Browser",

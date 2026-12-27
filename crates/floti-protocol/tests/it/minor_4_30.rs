@@ -1,6 +1,6 @@
 //! A client on 4.29 and a host on 4.30 talk as before: protocol 4.30 adds the
-//! pages agents made that a host keeps, and names a past conversation's
-//! session.
+//! pages agents made that a host keeps, with one for the desktop to open, and
+//! names a past conversation's session.
 
 use floti_protocol::channels::artifacts::{
     ArtifactFileRequest, ArtifactPictureRequest, KeptArtifact, KeptArtifactKind, KeptArtifacts,
@@ -31,7 +31,7 @@ fn protocol_4_30_adds_the_artifacts_a_host_keeps_and_a_conversations_session() {
         .filter(|difference| difference.change != Change::Added)
         .map(|difference| difference.name.as_str())
         .collect();
-    assert_eq!(changed, ["HistorySession"]);
+    assert_eq!(changed, ["DesktopOpen", "HistorySession"]);
     let mut channels: Vec<&str> = differences
         .iter()
         .filter(|difference| difference.part == Part::Channel)

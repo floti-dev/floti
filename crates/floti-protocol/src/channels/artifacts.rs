@@ -141,7 +141,9 @@ pub struct ArtifactVersions {
 pub struct ArtifactVersion {
     pub number: u32,
     pub kind: KeptArtifactKind,
-    /// As in [`KeptArtifact`], for this version.
+    /// The session that goes on with the conversation of the one that made
+    /// this version: that one itself, or a later one that resumed it. Null
+    /// when no session made it.
     #[ts(type = "number | null")]
     pub session: Option<u64>,
     pub session_title: Option<String>,

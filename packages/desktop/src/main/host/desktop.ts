@@ -73,6 +73,12 @@ import { listWslDistros } from './wsl-distros'
 import { KEEPER_LINK_VERSION, PROTOCOL_VERSION } from './protocol'
 import { RELEASES_DOWNLOAD } from '../update'
 import type { LocalHostRestartOffer, RemoteHostStates } from '../../shared/ipc'
+import {
+  createArtifactPages,
+  createRemoteArtifactPages,
+  type ArtifactPages,
+  type RemoteArtifactPages
+} from './artifact-pages'
 import { createRemotePlugins, type RemotePlugins } from './remote-plugins'
 import { createHostPlugins, type HostPlugins } from './plugins'
 import { createHostProfiles, type HostProfiles } from './profiles'
@@ -96,6 +102,9 @@ export interface DesktopHost extends HostSessions {
   plugins: HostPlugins
   /** Each remote host's plugins, attached to its main link (`remote-plugins.ts`). */
   remotePlugins: RemotePlugins
+  /** The files of the artifacts This PC's host keeps, and of each remote host's, for the frames showing them. */
+  artifactPages: ArtifactPages
+  remoteArtifactPages: RemoteArtifactPages
   /**
    * Discovery, scan roots, workspaces, setup, templates and the host's half of
    * the settings, which the host keeps while sessions run there.
@@ -327,6 +336,8 @@ export function createDesktopRemoteHosts(options: {
   changed: (states: RemoteHostStates) => void
   /** Each host's plugins, on its main link. */
   plugins: RemotePlugins
+  /** Each host's artifacts' files, on its main link. */
+  artifactPages: RemoteArtifactPages
   /** The ports of each host's sessions forwarded to this PC, which close with their sessions. */
   forwards: PortForwards
   /** This PC's own host link, which keeps distros here awake. */
@@ -374,8 +385,10 @@ export function createDesktopRemoteHosts(options: {
     linked: (host, link) => {
       const plugins = options.plugins.attach(host.id, link)
       const forwards = options.forwards.attach(host.id, link)
+      const artifactPages = options.artifactPages.attach(host.id, link)
       return {
         stop() {
+          artifactPages.stop()
           forwards.stop()
           plugins.stop()
         }
@@ -652,6 +665,8 @@ export function createDesktopHost({
     log
   })
   const remotePlugins = createRemotePlugins({ log })
+  const artifactPages = createArtifactPages(link)
+  const remoteArtifactPages = createRemoteArtifactPages()
   // Kept for the artifact frames main answers from the host's bytes.
   const files = createHostFiles({ link, emit: toNoWindow, log })
   // Kept for the session tools' detail; the window reads its own.
@@ -666,6 +681,8 @@ export function createDesktopHost({
     profiles,
     plugins: hostPlugins,
     remotePlugins,
+    artifactPages,
+    remoteArtifactPages,
     workspace,
     files,
     resources,
