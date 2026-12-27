@@ -359,6 +359,10 @@ wrote it, from whatever it read.
   network, form, frame or storage. The host sends the policy with the version, and a
   viewer adds nothing to it.
 - A client asks for a file by a path the version lists, and any other is a 404.
+- On a phone it goes the way [a plugin's page](#plugin-pages-on-a-phone) does,
+  WebRTC's limit included. An artifact has an origin of its own in place of
+  `'self'`, and what it asks for elsewhere, a link followed too, gets nothing and
+  leaves the page as it is.
 
 ## A phone added by a code
 

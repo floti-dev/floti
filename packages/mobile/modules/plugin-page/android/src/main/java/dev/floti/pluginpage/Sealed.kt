@@ -95,6 +95,9 @@ internal fun originOf(request: WebResourceRequest) = "${request.url.scheme}://${
 
 internal fun missing() = response(404, "text/plain; charset=utf-8", "Not found".toByteArray(), NOTHING)
 
+/** The answer to what is not the page's own. A frame that asked for it stays on the page it shows. */
+internal fun nowhere() = response(204, "text/plain; charset=utf-8", ByteArray(0), NOTHING)
+
 internal fun html(page: String, policy: String) =
   response(200, "text/html; charset=utf-8", page.toByteArray(), mapOf(POLICY to policy))
 

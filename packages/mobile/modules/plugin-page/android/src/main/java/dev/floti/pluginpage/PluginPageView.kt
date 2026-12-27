@@ -34,6 +34,14 @@ private const val ANSWER_SECONDS = 120L
 /** The most the wrapper may have said that the app has not taken. */
 private const val WAITING_BYTES = 64L * 1024 * 1024
 
+/**
+ * What the wrapper may frame: what `shouldInterceptRequest` is asked for, which
+ * answers for the page's origin alone. A frame that follows a link its policy
+ * refuses shows the browser's error in place of the page, and so does one
+ * that goes from https to http.
+ */
+private const val FRAME_POLICY = "frame-src https: http:; upgrade-insecure-requests"
+
 class Page : Record {
   @Field val wrapper: String = ""
 
@@ -45,7 +53,7 @@ class Page : Record {
 /**
  * One page, of a plugin or an artifact. Every request it makes is answered here,
  * never by the network: the wrapper from the app, the page's origin by the app,
- * and anything else with a 404.
+ * and anything else with nothing, which leaves the page as it is.
  */
 class PluginPageView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onAsked by EventDispatcher()
@@ -144,9 +152,9 @@ class PluginPageView(context: Context, appContext: AppContext) : ExpoView(contex
       if (request.method != "GET") return missing()
       if (request.isForMainFrame) {
         if (origin != WRAPPER || request.url.encodedPath != "/") return missing()
-        return html(page.wrapper, "frame-src ${page.origin}")
+        return html(page.wrapper, FRAME_POLICY)
       }
-      return if (origin == page.origin) ask(request.url.encodedPath ?: "/") else missing()
+      return if (origin == page.origin) ask(request.url.encodedPath ?: "/") else nowhere()
     }
 
     /** The wrapper stays where it is, and the page's frame on its own origin. */
