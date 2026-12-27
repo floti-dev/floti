@@ -1,3 +1,5 @@
+import { isInput } from './ownWindow'
+
 const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]'
 
 /** What Tab stops at inside `box`, in order. A radio group is one stop: its ticked one. */
@@ -7,10 +9,10 @@ function stops(box: HTMLElement): HTMLElement[] {
   )
   return found.filter(
     (el) =>
-      !(el instanceof HTMLInputElement) ||
+      !isInput(el) ||
       el.type !== 'radio' ||
       el.checked ||
-      !found.some((other) => other instanceof HTMLInputElement && other.type === 'radio' && other.name === el.name && other.checked)
+      !found.some((other) => isInput(other) && other.type === 'radio' && other.name === el.name && other.checked)
   )
 }
 
@@ -21,7 +23,7 @@ function stops(box: HTMLElement): HTMLElement[] {
  */
 export function keepTabInside(box: HTMLElement, event: KeyboardEvent): void {
   if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
-  const at = document.activeElement
+  const at = box.ownerDocument.activeElement
   const inside = at !== null && box.contains(at)
   if (!inside && at?.closest('[role="menu"], [role="listbox"]') != null) return
   const all = stops(box)

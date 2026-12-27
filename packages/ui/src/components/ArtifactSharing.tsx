@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type { ArtifactLink, ArtifactShare } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { COPY_REFUSED } from '../lib/copyFeedback'
+import { useOwnWindow } from '../lib/ownWindow'
 import { usePopup } from '../lib/popup'
 import { Button } from './Button'
 import { IconButton } from './IconButton'
@@ -30,6 +31,7 @@ export interface ArtifactSharingProps {
 /** Shares an artifact by a link on the user's tailnet, a public one or both: what its panel's Share opens (DESIGN.md 5, "Artifacts"). */
 export function ArtifactSharing(props: ArtifactSharingProps & PanelPopup): JSX.Element {
   const { title, on, problem, share, onShare, onOpen, onCopy, onSettings, at, anchorRef, onDismiss } = props
+  const view = useOwnWindow()
   const ref = useRef<HTMLDivElement>(null)
   const [below] = useState({ below: at })
   const place = usePopup({ ref, at: below, anchorRef, onDismiss })
@@ -136,7 +138,7 @@ export function ArtifactSharing(props: ArtifactSharingProps & PanelPopup): JSX.E
         </p>
       )}
     </div>,
-    document.body
+    view.document.body
   )
 }
 

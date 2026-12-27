@@ -4,24 +4,27 @@
  * `appendChild` of a connected node removes it first, and a frame that leaves
  * the document loses its page. A frame is moved with `moveBefore`, Chromium's
  * state-preserving move, and one with no slot on screen is parked in a hidden
- * holder rather than removed. Whoever keeps frames (`artifactFrames.ts`, and
+ * holder rather than removed. No move keeps it from one window to another, so it
+ * is parked in the window it is in. Whoever keeps frames (`artifactFrames.ts`, and
  * the desktop's `pluginFrames.ts`) decides when one ends.
  */
 
-let holder: HTMLDivElement | null = null
+const holders = new WeakMap<Document, HTMLDivElement>()
 
 /** `Element.moveBefore` - in Chromium since 133, not yet in TypeScript's DOM types. */
 interface MovableParent {
   moveBefore(node: Node, child: Node | null): void
 }
 
-/** Where a frame waits with no slot on screen: in the document, so it keeps its page, and not drawn. */
-function parking(): HTMLDivElement {
-  if (holder?.isConnected === true) return holder
-  holder = document.createElement('div')
+/** Where a frame waits with no slot on screen: in its document, so it keeps its page, and not drawn. */
+function parking(within: Document): HTMLDivElement {
+  const last = holders.get(within)
+  if (last?.isConnected === true) return last
+  const holder = within.createElement('div')
+  holders.set(within, holder)
   holder.dataset['frameParking'] = ''
   holder.style.display = 'none'
-  document.body.appendChild(holder)
+  within.body.appendChild(holder)
   return holder
 }
 
@@ -32,7 +35,7 @@ function parking(): HTMLDivElement {
  */
 export function placeFrame(parent: HTMLElement, element: HTMLIFrameElement): void {
   if (element.parentElement === parent) return
-  if (element.isConnected && 'moveBefore' in parent) {
+  if (element.isConnected && element.ownerDocument === parent.ownerDocument && 'moveBefore' in parent) {
     try {
       ;(parent as unknown as MovableParent).moveBefore(element, null)
       return
@@ -48,5 +51,5 @@ export function placeFrame(parent: HTMLElement, element: HTMLIFrameElement): voi
  * left the document with the frame in it; the next placing loads it again.
  */
 export function parkFrame(slot: HTMLElement, element: HTMLIFrameElement): void {
-  if (slot.isConnected) placeFrame(parking(), element)
+  if (slot.isConnected) placeFrame(parking(slot.ownerDocument), element)
 }

@@ -1,7 +1,8 @@
 import { createElement } from 'react'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { floatAt, Overlay } from '@floti/ui'
+import { floatAt, Overlay, overlayMounted } from '@floti/ui'
+import { namePanelWindow } from './panels/panelWindowNames'
 import type { BrowserBounds, BrowserState } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
 import { useBrowsers } from './useBrowsers'
@@ -399,13 +400,21 @@ describe('useBrowsers - the pages', () => {
 
 describe('useBrowsers - a page in a panel’s window', () => {
   it('names the window, and leaves the page up under what is drawn over Floti’s', () => {
+    const apart = document.body.appendChild(document.createElement('iframe')).contentWindow!
+    namePanelWindow(apart, 'panel')
     const { result } = renderHook(() => useBrowsers())
-    act(() => result.current.sendBounds(3, RECT, true, 'panel'))
+    act(() => result.current.sendBounds(3, RECT, true, apart))
     expect(bounds()).toEqual([{ id: 3, ...RECT, visible: true, window: 'panel' }])
     bridge.clearRecords()
     act(() => result.current.setSuppressed('tab-drag', true))
+    const over = [floatAt(RECT), { remove: overlayMounted() }]
     expect(bridge.invoked('browser:snapshot')).toEqual([])
     expect(bounds()).toEqual([])
+    // What is drawn over it in its own window does stand it down.
+    over.push({ remove: overlayMounted(apart) })
+    expect(bridge.invoked('browser:snapshot')).toHaveLength(1)
+    act(() => over.forEach((each) => each.remove()))
+    apart.frameElement?.remove()
   })
 
   it('opens its menus over that window', () => {

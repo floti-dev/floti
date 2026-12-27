@@ -2,6 +2,7 @@ import type { JSX, RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../lib/cn'
+import { useOwnWindow } from '../lib/ownWindow'
 import { usePopup } from '../lib/popup'
 import { Button } from './Button'
 
@@ -29,6 +30,7 @@ interface AskingProps extends Omit<AskForChangesProps, 'at'> {
 }
 
 function Asking({ at, anchorRef, whom, onSend, onDismiss, text, onText }: AskingProps): JSX.Element {
+  const view = useOwnWindow()
   const ref = useRef<HTMLFormElement>(null)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const [below] = useState({ below: at })
@@ -103,6 +105,6 @@ function Asking({ at, anchorRef, whom, onSend, onDismiss, text, onText }: Asking
         </Button>
       </div>
     </form>,
-    document.body
+    view.document.body
   )
 }

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react'
+import { isHTMLElement } from '@floti/ui'
 
 export interface KeyboardReturn {
   /** Notes what has the keyboard, before a dialog takes it. */
@@ -19,7 +20,7 @@ export function useKeyboardReturn(keyboardToPanel: () => void): KeyboardReturn {
   const from = useRef<HTMLElement | null>(null)
   const note = useCallback(() => {
     const active = document.activeElement
-    from.current = active instanceof HTMLElement && active !== document.body ? active : null
+    from.current = isHTMLElement(active) && active !== document.body ? active : null
   }, [])
   const end = useCallback(
     (giveBack: boolean) => {

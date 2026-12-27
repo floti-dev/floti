@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { ConfigSnapshotMeta, ContentDocument, ContentFile, EditorHighlight, RenderedMarkdown } from '@floti/core'
 import { cn } from '../lib/cn'
+import { useOwnWindow } from '../lib/ownWindow'
 import { PAGE_GROUND } from '../lib/pageGround'
 import { FOOT_BUTTON, PANE_FOOT } from '../lib/paneFoot'
 import { Button, buttonClass } from './Button'
@@ -461,6 +462,7 @@ function ArtifactFrame({
   entries: ArtifactConsoleEntry[]
   onOpenWikilink: (target: string, heading: string | null) => void
 }): JSX.Element {
+  const view = useOwnWindow()
   const [loaded, setLoaded] = useState(false)
   const frameRef = useRef<HTMLIFrameElement>(null)
 
@@ -489,9 +491,9 @@ function ArtifactFrame({
         typeof message.heading === 'string' ? message.heading : null
       )
     }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [onOpenWikilink])
+    view.addEventListener('message', onMessage)
+    return () => view.removeEventListener('message', onMessage)
+  }, [onOpenWikilink, view])
 
   const counts = consoleCounts(entries)
   const [consoleOpen, setConsoleOpen] = useState(false)

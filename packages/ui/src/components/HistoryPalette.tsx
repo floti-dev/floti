@@ -20,6 +20,7 @@ import {
   unresumableSentence,
   type HistoryRunning
 } from '../lib/historyPalette'
+import { isInput, useOwnWindow } from '../lib/ownWindow'
 import { hasPrimaryModifier, shortcutLabel } from '../lib/platform'
 import { ROW_SELECTED } from '../lib/rows'
 import { SEGMENT_OFF, SEGMENT_ON } from '../lib/segmented'
@@ -137,6 +138,7 @@ const RECENT = 10
 export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
   const { query, recent, titles, conversations, children, running, agents, stopped } = props
   const unread = props.stoppedUnread ?? null
+  const { document: within } = useOwnWindow()
   const ids = useId()
   const typed = query.trim() !== ''
   /** The list Tab or a click chose, for the query it was chosen in. */
@@ -305,8 +307,8 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
   if (renaming !== null && !items.some((item) => renamed(item, renaming.session))) setRenaming(null)
   // The field went with its row, and took the focus with it: back to the search.
   useEffect(() => {
-    if (renaming === null && document.activeElement === document.body) fieldRef.current?.focus()
-  }, [renaming])
+    if (renaming === null && within.activeElement === within.body) fieldRef.current?.focus()
+  }, [renaming, within])
 
   /** Keeps the draft for the session it was typed for, wherever the list has moved; a draft left as it started saves nothing. */
   const finishRename = (keep: boolean): void => {
@@ -571,7 +573,7 @@ function renamed(item: Item, session: HistorySession): boolean {
  * press in the rename field is its own, so it places the caret.
  */
 const keepFocus = (event: { preventDefault: () => void; target: EventTarget }): void => {
-  if (event.target instanceof HTMLInputElement) return
+  if (isInput(event.target)) return
   event.preventDefault()
 }
 

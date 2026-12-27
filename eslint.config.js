@@ -3,6 +3,47 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
 
+/** A modal overlay written by hand, in a string or a template. */
+const rawOverlay = [
+  {
+    selector:
+      "Literal[value=/(^|\\s)fixed(\\s|$)/][value=/(^|\\s)inset-0(\\s|$)/]",
+    message:
+      'A modal overlay is `Overlay` (packages/ui/src/components/Overlay.tsx), which owns the scrim, the centring, the z-index, the island shadow, Escape - and the state that says a dialog is up. A raw `fixed inset-0` is a fifth copy of that decision and a backdrop nothing can subscribe to.'
+  },
+  {
+    selector:
+      "TemplateElement[value.raw=/(^|\\s)fixed(\\s|$)/][value.raw=/(^|\\s)inset-0(\\s|$)/]",
+    message:
+      'A modal overlay is `Overlay` (packages/ui/src/components/Overlay.tsx), which owns the scrim, the centring, the z-index, the island shadow, Escape - and the state that says a dialog is up. A raw `fixed inset-0` is a fifth copy of that decision and a backdrop nothing can subscribe to.'
+  }
+]
+
+/** What a window has of its own. `packages/ui` is drawn into more than one. */
+const ownToAWindow = [
+  'window',
+  'document',
+  'getComputedStyle',
+  'getSelection',
+  'matchMedia',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'addEventListener',
+  'removeEventListener',
+  'innerWidth',
+  'innerHeight',
+  'ResizeObserver',
+  'IntersectionObserver',
+  'MutationObserver'
+]
+
+/** A check of what an element is that fails for one of another window. */
+const otherWindowsClass = {
+  selector:
+    "BinaryExpression[operator='instanceof'][right.name=/^(Node|Element|Document|DocumentFragment|Text|Event|(HTML|SVG)\\w*Element|\\w+Event)$/]",
+  message: 'An element of another window is no instance of this one\'s classes. Ask `isNode`, `isElement` or `isHTMLElement` (packages/ui/src/lib/ownWindow.ts).'
+}
+
 /**
  * The rule that matters is `no-electron-in-core`, near the bottom.
  *
@@ -189,20 +230,39 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
-        {
-          selector:
-            "Literal[value=/(^|\\s)fixed(\\s|$)/][value=/(^|\\s)inset-0(\\s|$)/]",
-          message:
-            'A modal overlay is `Overlay` (packages/ui/src/components/Overlay.tsx), which owns the scrim, the centring, the z-index, the island shadow, Escape - and the state that says a dialog is up. A raw `fixed inset-0` is a fifth copy of that decision and a backdrop nothing can subscribe to.'
-        },
-        {
-          selector:
-            "TemplateElement[value.raw=/(^|\\s)fixed(\\s|$)/][value.raw=/(^|\\s)inset-0(\\s|$)/]",
-          message:
-            'A modal overlay is `Overlay` (packages/ui/src/components/Overlay.tsx), which owns the scrim, the centring, the z-index, the island shadow, Escape - and the state that says a dialog is up. A raw `fixed inset-0` is a fifth copy of that decision and a backdrop nothing can subscribe to.'
-        }
+        ...rawOverlay
       ]
     }
+  },
+
+  // ---------------------------------------------------------------------------
+  // A panel can stand in a window of its own, drawn from Floti's renderer. The
+  // globals are Floti's window's there, not the one the component is in, and an
+  // element of one window is no instance of another's classes.
+  // ---------------------------------------------------------------------------
+  {
+    name: 'own-window',
+    files: ['packages/ui/src/**/*.{ts,tsx}'],
+    ignores: ['packages/ui/src/lib/ownWindow.ts', '**/*.test.{ts,tsx}', '**/*.testkit.{ts,tsx}'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...ownToAWindow.map((name) => ({
+          name,
+          message: 'Take it from the window the component stands in: `useOwnWindow()`, or `windowOf(element)` (packages/ui/src/lib/ownWindow.ts).'
+        }))
+      ],
+      // One rule's options replace another block's, so what `no-raw-overlay` refuses is said here too.
+      'no-restricted-syntax': [
+        'error',
+        ...rawOverlay,
+        otherWindowsClass
+      ]
+    }
+  },
+  {
+    files: ['packages/ui/src/components/Overlay.tsx'],
+    rules: { 'no-restricted-syntax': ['error', otherWindowsClass] }
   },
 
   // ---------------------------------------------------------------------------

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { cn } from '../lib/cn'
 import { keepTabInside } from '../lib/keepFocus'
 import { overlayMounted } from '../lib/overlay'
+import { useOwnWindow } from '../lib/ownWindow'
 
 export interface OverlayProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'className'> {
   /**
@@ -47,7 +48,7 @@ export interface OverlayProps extends Omit<HTMLAttributes<HTMLDivElement>, 'role
  * component holds it instead - see `lib/overlay.ts` - and `no-raw-overlay` in
  * `eslint.config.js` is what stops a fifth dialog going round it.
  *
- * Drawn in the body, not where it is mounted. A dialog belongs to the pane that
+ * Drawn in the body of the window it stands in, not where it is mounted. A dialog belongs to the pane that
  * opens it, and a pane contains what is `fixed` inside it: the backdrop would
  * dim that pane and leave the sidebar lit and clickable - which is not what
  * `aria-modal` promises.
@@ -60,9 +61,10 @@ export function Overlay({
   children,
   ...island
 }: OverlayProps): JSX.Element {
+  const view = useOwnWindow()
   // Mount and unmount are the whole protocol; the cleanup React already
   // guarantees is what says the overlay is gone.
-  useEffect(() => overlayMounted(), [])
+  useEffect(() => overlayMounted(view), [view])
 
   // Escape closes. On the window, because the focus may be inside any of a
   // dozen fields and each of them would otherwise need the handler.
@@ -70,9 +72,9 @@ export function Overlay({
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
       if (event.key === 'Escape') onDismiss()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onDismiss])
+    view.addEventListener('keydown', onKeyDown)
+    return () => view.removeEventListener('keydown', onKeyDown)
+  }, [onDismiss, view])
 
   // Tab stays in the overlay on top. On the window for the reason Escape is,
   // and because the focus may still be on the page behind.
@@ -82,14 +84,14 @@ export function Overlay({
     if (island === null) return
     open.push(island)
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
-      if (open.at(-1) === island) keepTabInside(island, event)
+      if (open.findLast((each) => each.ownerDocument === island.ownerDocument) === island) keepTabInside(island, event)
     }
-    window.addEventListener('keydown', onKeyDown)
+    view.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
+      view.removeEventListener('keydown', onKeyDown)
       open.splice(open.indexOf(island), 1)
     }
-  }, [])
+  }, [view])
 
   return createPortal(
     <div
@@ -104,11 +106,11 @@ export function Overlay({
         {children}
       </div>
     </div>,
-    document.body
+    view.document.body
   )
 }
 
-/** The overlays that are up, the one on top last. */
+/** The overlays that are up, the one on top in each window last. */
 const open: HTMLElement[] = []
 
 /**

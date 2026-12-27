@@ -1,4 +1,4 @@
-import { overlayOpen } from '@floti/ui'
+import { overlayOpen, windowOf } from '@floti/ui'
 import type { DesktopBridge } from '../../../shared/ipc'
 import { panelWindowName } from './panels/panelWindowNames'
 
@@ -27,7 +27,7 @@ export async function givePicture(
   at: { artifact: string; version: number },
   { window, host }: { window: DesktopBridge; host: DesktopBridge }
 ): Promise<void> {
-  const clear = (): boolean => frame.isConnected && !overlayOpen() && !document.hidden
+  const clear = (): boolean => frame.isConnected && !overlayOpen(windowOf(frame)) && !frame.ownerDocument.hidden
   const part = picturePart(frame.getBoundingClientRect())
   if (part === null || !clear()) return
   const apart = panelWindowName(frame.ownerDocument.defaultView)

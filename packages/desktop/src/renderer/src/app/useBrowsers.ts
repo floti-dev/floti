@@ -97,8 +97,8 @@ export interface BrowserPanesState {
   /** Let a session read and drive a page, or (`null`) take it back. */
   share: (id: number, session: number | null) => void
   evaluate: (id: number, source: string) => Promise<{ ok: boolean; value: string; error: string | null }>
-  /** Report where the placeholder is, in the panel window `window` names if it is in one. `showing` is the caller's half of "visible". */
-  sendBounds: (id: number, hole: PageHole, showing: boolean, window?: string) => void
+  /** Report where the placeholder is, in the window `view` if that is not Floti's. `showing` is the caller's half of "visible". */
+  sendBounds: (id: number, hole: PageHole, showing: boolean, view?: Window) => void
   /**
    * Whether this page is on show.
    *

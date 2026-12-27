@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { isPanelKey, panelKeyIn, panelKeyLabel, settingEntry, settingHint } from '@floti/core/types'
+import { isElement, useOwnWindow } from '../lib/ownWindow'
 import { isMac } from '../lib/platform'
 import { Action, Row } from './SettingsKit'
 
@@ -18,6 +19,7 @@ export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeyS
   const [isRecording, setIsRecording] = useState(false)
   /** The key pressed last, when it cannot be it. */
   const [refused, setRefused] = useState<string | null>(null)
+  const view = useOwnWindow()
   const recording = useRef(false)
   const latest = useRef(onGiveUp)
   useEffect(() => {
@@ -37,11 +39,11 @@ export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeyS
   useEffect(() => {
     if (!isRecording) return undefined
     const giveUp = (event: PointerEvent): void => {
-      if (!(event.target instanceof Element && event.target.closest('[data-settings-panel-key]') !== null)) latest.current()
+      if (!(isElement(event.target) && event.target.closest('[data-settings-panel-key]') !== null)) latest.current()
     }
-    window.addEventListener('pointerdown', giveUp, { capture: true })
-    return () => window.removeEventListener('pointerdown', giveUp, { capture: true })
-  }, [isRecording])
+    view.addEventListener('pointerdown', giveUp, { capture: true })
+    return () => view.removeEventListener('pointerdown', giveUp, { capture: true })
+  }, [isRecording, view])
   const start = (): void => {
     if (recording.current) return onGiveUp()
     recording.current = true

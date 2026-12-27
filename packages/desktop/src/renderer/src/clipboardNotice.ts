@@ -1,4 +1,4 @@
-import { COPY_REFUSED, PASTE_REFUSED, REFUSED_SHOWN_MS } from '@floti/ui'
+import { COPY_REFUSED, PASTE_REFUSED, REFUSED_SHOWN_MS, windowOf } from '@floti/ui'
 import type { ClipboardRead, ClipboardWriteOutcome } from '../../shared/ipc'
 
 /**
@@ -20,7 +20,8 @@ const timers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
 export function showClipboardNotice(container: HTMLElement, text: string): void {
   let notice = container.querySelector<HTMLElement>(':scope > [data-clipboard-notice]')
   if (notice === null) {
-    if (getComputedStyle(container).position === 'static') container.style.position = 'relative'
+    const { document } = windowOf(container)
+    if (windowOf(container).getComputedStyle(container).position === 'static') container.style.position = 'relative'
     // Two elements for one island, as the window's toast: the tint is
     // translucent, so it sits on an opaque ground rather than on the terminal.
     notice = document.createElement('div')

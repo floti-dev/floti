@@ -11,7 +11,7 @@ import type { ClipboardRead, ClipboardWriteOutcome } from '../../shared/ipc'
 import type { TermCreateOptions } from '../../shared/protocol'
 import { copyToClipboard, readForPaste } from './clipboardNotice'
 import { attachProgramClipboard } from './programClipboard'
-import { attachLinks } from './terminalLinks'
+import { attachLinks, followLinkChord } from './terminalLinks'
 import { answerNothingWhile } from './terminalAnswers'
 import { createTerminalFind, type TerminalFind } from './terminalFind'
 import './terminalText.css'
@@ -819,6 +819,7 @@ export function createTerminal(
       drawnIn = now
       // Opened already, it only takes the window and document it is in now (`patches/`).
       term.open(container)
+      followLinkChord(container)
       watchSize()
       if (wasLost) drawWithWebgl()
       applyFit()

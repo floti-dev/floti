@@ -1,6 +1,6 @@
+import { PANES_MOVED_EVENT, type OwnWindow } from '@floti/ui'
 import type { PanelWindowPlace } from '../../../../shared/panelWindows'
 import { desktop } from '../bridge'
-import type { DrawnWindow } from './panelBody'
 import { namePanelWindow } from './panelWindowNames'
 
 /**
@@ -13,7 +13,7 @@ import { namePanelWindow } from './panelWindowNames'
 const STYLES_MS = 2000
 
 export interface PanelWindow {
-  view: DrawnWindow
+  view: OwnWindow
   /** Where the panel goes in it. */
   slot: HTMLElement
   /** The panel is in it: it comes on screen. */
@@ -26,7 +26,8 @@ const isStyle = (node: Element): boolean =>
   node instanceof HTMLStyleElement || (node instanceof HTMLLinkElement && node.rel === 'stylesheet')
 
 /** Keeps `to` drawn with this window's styles, theme and shape. Answers once what is there now has loaded. */
-function dress(to: Document): { ready: Promise<unknown>; stop: () => void } {
+function dress(view: OwnWindow): { ready: Promise<unknown>; stop: () => void } {
+  const to = view.document
   const copies = new Map<Element, HTMLElement>()
   const copyStyles = (): Promise<unknown>[] => {
     const loads: Promise<unknown>[] = []
@@ -67,7 +68,11 @@ function dress(to: Document): { ready: Promise<unknown>; stop: () => void } {
   const loads = copyStyles()
   const styles = new MutationObserver(() => void copyStyles())
   styles.observe(document.head, { childList: true, subtree: true, characterData: true })
-  const look = new MutationObserver(copyLook)
+  const look = new MutationObserver(() => {
+    copyLook()
+    // A web page's view takes the corner its panel has now, as it does at home (`applyShape`).
+    view.dispatchEvent(new view.Event(PANES_MOVED_EVENT))
+  })
   look.observe(from, { attributes: true })
   return {
     ready: Promise.race([Promise.all(loads), new Promise((resolve) => setTimeout(resolve, STYLES_MS))]),
@@ -96,11 +101,11 @@ function furnish(to: Document, title: string): HTMLElement {
  */
 export async function openPanelWindow(title: string, place: PanelWindowPlace, onGoing: () => void): Promise<PanelWindow | null> {
   const name = await desktop.invoke('panelWindow:open', place)
-  const view = name === null ? null : (window.open('about:blank', name) as DrawnWindow | null)
+  const view = name === null ? null : (window.open('about:blank', name) as OwnWindow | null)
   if (name === null || view === null) return null
   namePanelWindow(view, name)
 
-  const { ready, stop } = dress(view.document)
+  const { ready, stop } = dress(view)
   let isGoing = false
   const going = (): void => {
     if (isGoing) return

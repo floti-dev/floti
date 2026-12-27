@@ -15,7 +15,7 @@ beforeEach(() => {
   ;[other, frame] = document.querySelectorAll('iframe') as unknown as [HTMLIFrameElement, HTMLIFrameElement]
   ago = null
   field.focus()
-  stop = guardFocus({ isFrame: (element) => element === frame, pressedAgo: () => Promise.resolve(ago) })
+  stop = guardFocus({ view: window, isFrame: (element) => element === frame, pressedAgo: () => Promise.resolve(ago) })
 })
 afterEach(() => {
   stop()

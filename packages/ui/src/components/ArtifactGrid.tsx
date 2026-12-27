@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { KeptArtifact } from '@floti/core/types'
+import { useOwnWindow } from '../lib/ownWindow'
 import { formatAgo } from '../lib/time'
 import { Button } from './Button'
 import { EmptyState } from './EmptyState'
@@ -146,23 +147,24 @@ export function ArtifactGrid({ artifacts, unknownOn, onShown, onOpen }: Artifact
 
 function Tile({ tile, onShown, onOpen }: { tile: GridArtifact } & Pick<ArtifactGridProps, 'onShown' | 'onOpen'>): JSX.Element {
   const { key, artifact, host, picture, isPublic } = tile
+  const view = useOwnWindow()
   const ref = useRef<HTMLLIElement>(null)
   const { version, picture: drawn } = artifact
   useEffect(() => {
     const element = ref.current
     if (element === null || !drawn) return
-    if (typeof IntersectionObserver === 'undefined') {
+    if (typeof view.IntersectionObserver === 'undefined') {
       onShown(key)
       return
     }
-    const observer = new IntersectionObserver((entries) => {
+    const observer = new view.IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return
       observer.disconnect()
       onShown(key)
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [key, version, drawn, onShown])
+  }, [key, version, drawn, onShown, view])
   const by = madeWith(artifact, host)
   return (
     <li ref={ref} data-artifact={artifact.id} className="min-w-0">

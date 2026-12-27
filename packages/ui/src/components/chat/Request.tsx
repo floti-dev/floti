@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'rea
 import { headingOf, pathOf, totalOf, within, type PromptState } from '@floti/core/chat'
 import type { SessionPrompt } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
+import { useOwnWindow } from '../../lib/ownWindow'
 import { Button } from '../Button'
 import { BehindIcon, TerminalIcon } from '../icons'
 import { StateMark } from '../StateMark'
@@ -95,6 +96,7 @@ function Asked({ prompt: { id, action, text, edits = [], answers } }: { prompt: 
 
 /** What is allowed or denied. While its end is out of sight it says so, so that nobody allows the start alone. */
 function Well({ className, children }: { className: string; children: ReactNode }): JSX.Element {
+  const view = useOwnWindow()
   const ref = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
   const look = (): void => {
@@ -103,11 +105,11 @@ function Well({ className, children }: { className: string; children: ReactNode 
   }
   useLayoutEffect(() => {
     const well = ref.current
-    if (well === null || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(look)
+    if (well === null || typeof view.ResizeObserver === 'undefined') return
+    const observer = new view.ResizeObserver(look)
     for (const element of [well, ...well.children]) observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [view])
   return (
     <div className="relative">
       <div ref={ref} role="group" aria-label="What it asks to do" tabIndex={more ? 0 : undefined} onScroll={look} className={cn('overflow-y-auto', className)}>

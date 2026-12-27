@@ -101,5 +101,5 @@ export function attachProgramClipboard(
 /** Whether `term` has the keyboard in a window that has focus. */
 function holdsKeyboard(term: Terminal): boolean {
   const keys = term.textarea
-  return keys !== undefined && document.hasFocus() && document.activeElement === keys
+  return keys !== undefined && keys.ownerDocument.hasFocus() && keys.ownerDocument.activeElement === keys
 }

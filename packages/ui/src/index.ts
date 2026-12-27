@@ -269,6 +269,7 @@ export {
 } from './lib/copyFeedback'
 // Whether a dialog is up, for anything that has to get out of its way - the
 // browser pane's `WebContentsView` first. `Overlay` is the only writer.
+export { InWindow, isHTMLElement, useOwnWindow, windowOf, type OwnWindow } from './lib/ownWindow'
 export { overlayMounted, overlayOpen, subscribeOverlay, useOverlayOpen } from './lib/overlay'
 // The same for what floats without being modal, by where it is.
 export { floatAt, floatsOver, subscribeFloating, type Box, type Floating } from './lib/floating'

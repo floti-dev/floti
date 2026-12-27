@@ -71,7 +71,7 @@ function press(target: Element, init: MouseEventInit = {}): MouseEvent {
   return event
 }
 
-const chordSet = (): boolean => document.documentElement.classList.contains(LINK_CHORD_CLASS)
+const chordSet = (): boolean => document.body.classList.contains(LINK_CHORD_CLASS)
 
 beforeEach(() => {
   layout.install()
@@ -317,6 +317,16 @@ describe('the pointer over a link', () => {
 
     window.dispatchEvent(new MouseEvent('mousemove'))
     expect(chordSet()).toBe(false)
+  })
+
+  it('follows it by itself in another window a terminal has moved to', () => {
+    const { host, screen } = pane()
+    const away = document.body.appendChild(document.createElement('iframe')).contentWindow as Window & typeof globalThis
+    Object.assign(away, { ResizeObserver: FakeResizeObserver })
+    away.document.body.appendChild(screen.parentElement!)
+    host.follow()
+    away.dispatchEvent(new away.KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }))
+    expect([away.document.body.classList.contains(LINK_CHORD_CLASS), chordSet()]).toEqual([true, false])
   })
 
   it('drops the chord when the window loses focus', () => {

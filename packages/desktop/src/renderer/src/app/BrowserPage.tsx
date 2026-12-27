@@ -1,7 +1,6 @@
 import { useCallback, useMemo, type JSX } from 'react'
-import { BrowserPane, browserPageBlank, type ConsoleEntry, type PageHole } from '@floti/ui'
+import { BrowserPane, browserPageBlank, useOwnWindow, type ConsoleEntry, type PageHole } from '@floti/ui'
 import type { BrowserState } from '../../../shared/ipc'
-import { usePanelWindow } from './panels/panelBody'
 import { panelWindowName } from './panels/panelWindowNames'
 import type { BrowserPanesState } from './useBrowsers'
 
@@ -28,11 +27,11 @@ export interface BrowserPageProps {
 export function BrowserPage({ page, browsers, onToggleConsole, ...rest }: BrowserPageProps): JSX.Element {
   const { id } = page
   const { sendBounds, menuLayerIn } = browsers
-  const view = usePanelWindow()
+  const view = useOwnWindow()
   const name = panelWindowName(view)
   const layer = useMemo(() => menuLayerIn(name), [menuLayerIn, name])
   const blank = browserPageBlank(page)
-  const onBounds = useCallback((hole: PageHole) => sendBounds(id, hole, !blank, name), [sendBounds, id, blank, name])
+  const onBounds = useCallback((hole: PageHole) => sendBounds(id, hole, !blank, view), [sendBounds, id, blank, view])
   return (
     <BrowserPane
       {...rest}
@@ -42,7 +41,6 @@ export function BrowserPage({ page, browsers, onToggleConsole, ...rest }: Browse
       // The bar's menus and suggestions hang over the page, drawn in the menu
       // layer above it: nothing stands down for them.
       layer={layer}
-      view={view}
       onBounds={onBounds}
       onSuggest={browsers.suggest}
       onForget={browsers.forget}

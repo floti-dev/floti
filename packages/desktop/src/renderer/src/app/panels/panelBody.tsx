@@ -1,5 +1,6 @@
-import { createContext, use, useCallback, useSyncExternalStore, type JSX, type ReactNode } from 'react'
+import { useCallback, useSyncExternalStore, type JSX, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { InWindow, windowOf, type OwnWindow } from '@floti/ui'
 import { followTerminals } from '../../terminal'
 
 /**
@@ -10,13 +11,6 @@ import { followTerminals } from '../../terminal'
  * into a window of its own and back. React never sees the move, so nothing in
  * the panel is made again: a draft, a terminal and a page's bar go with it.
  */
-
-export type DrawnWindow = Window & typeof globalThis
-
-const StandsIn = createContext<DrawnWindow>(window)
-
-/** The window the component stands in, which changes as its panel moves: what observes or measures is made again from it. */
-export const usePanelWindow = (): DrawnWindow => use(StandsIn)
 
 interface Body {
   element: HTMLElement
@@ -37,7 +31,7 @@ export interface PanelBodies {
   bringBack: (id: string) => void
   /** The panels that are drawn: the others' elements go. */
   keep: (ids: readonly string[]) => void
-  windowOf: (id: string) => DrawnWindow
+  windowOf: (id: string) => OwnWindow
   subscribe: (listener: () => void) => () => void
 }
 
@@ -156,7 +150,10 @@ export function createPanelBodies(): PanelBodies {
       }
     },
 
-    windowOf: (id) => bodies.get(id)?.away?.slot.ownerDocument.defaultView ?? window,
+    windowOf: (id) => {
+      const slot = bodies.get(id)?.away?.slot
+      return slot === undefined ? window : windowOf(slot)
+    },
 
     subscribe(listener) {
       listeners.add(listener)
@@ -181,12 +178,12 @@ export function PanelBody(props: { id: string; bodies: PanelBodies; onPress?: ((
   const { id, bodies, onPress, children } = props
   const view = useSyncExternalStore(bodies.subscribe, () => bodies.windowOf(id))
   return createPortal(
-    <StandsIn value={view}>
+    <InWindow value={view}>
       {/* Before anything in it sees the press, so that none of it has to know there are panels. */}
       <div className="absolute inset-0" onPointerDownCapture={onPress}>
         {children}
       </div>
-    </StandsIn>,
+    </InWindow>,
     bodies.elementOf(id)
   )
 }

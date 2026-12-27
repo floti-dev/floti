@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
-import { describe, expect, it } from 'vitest'
-import { clipboardWriteOf, PROGRAM_CLIPBOARD_MAX_BYTES } from './programClipboard'
+import type { Terminal } from '@xterm/xterm'
+import { describe, expect, it, vi } from 'vitest'
+import { attachProgramClipboard, clipboardWriteOf, PROGRAM_CLIPBOARD_MAX_BYTES } from './programClipboard'
 
 /**
  * What an OSC 52 body asks to put on the clipboard: a write's decoded text,
@@ -58,4 +59,22 @@ describe('an OSC 52 that writes nothing', () => {
       expect(clipboardWriteOf(`${selection};${base64('hello')}`), selection).toBeNull()
     }
   })
+})
+
+it('lands from a terminal in another window while that window has the keyboard, and not while it has not', () => {
+  const frame = document.body.appendChild(document.createElement('iframe'))
+  const away = frame.contentDocument!
+  const textarea = away.body.appendChild(away.createElement('textarea'))
+  let say: (body: string) => unknown = () => undefined
+  const term = { textarea, parser: { registerOscHandler: (_: number, handler: typeof say) => ((say = handler), { dispose: () => undefined }) } }
+  const write = vi.fn(() => Promise.resolve('copied' as const))
+  attachProgramClipboard(term as unknown as Terminal, away.body, write)
+  textarea.focus()
+  const focused = vi.spyOn(away, 'hasFocus').mockReturnValue(false)
+  say(`c;${base64('one')}`)
+  expect(write).not.toHaveBeenCalled()
+  focused.mockReturnValue(true)
+  say(`c;${base64('two')}`)
+  expect(write).toHaveBeenCalledWith('two')
+  frame.remove()
 })

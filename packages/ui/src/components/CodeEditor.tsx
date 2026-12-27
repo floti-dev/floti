@@ -13,6 +13,7 @@ import type { EditAction, EditorHighlight } from '@floti/core'
 // Values, not types, so they come from `@floti/core/types` - the one entry point
 // with no `node:` imports behind it (CLAUDE.md, hard rules).
 import { caretAt, editorKeyAction, findMatchesIn, lineStarts, syntaxFor } from '@floti/core/types'
+import { isHTMLElement, useOwnWindow, windowOf } from '../lib/ownWindow'
 import { FindBar } from './FindBar'
 
 /**
@@ -236,6 +237,7 @@ export function CodeEditor({
    * promise callback: a `useState` copy captured when the request went out is
    * the value *then*, which is exactly the comparison this has to avoid.
    */
+  const ownWindow = useOwnWindow()
   const revision = useRef(0)
   useEffect(() => {
     revision.current += 1
@@ -430,7 +432,7 @@ export function CodeEditor({
   /** The line height as the browser resolved it, for the estimates that only
    *  have to be close - a scroll target, and which lines to window around. */
   const lineHeightOf = (area: HTMLTextAreaElement): number =>
-    parseFloat(getComputedStyle(area).lineHeight) || 18
+    parseFloat(windowOf(area).getComputedStyle(area).lineHeight) || 18
 
   const reveal = useCallback((start: number, end: number, focus = true): void => {
     const area = areaRef.current
@@ -466,11 +468,11 @@ export function CodeEditor({
     area.focus()
     if (action.kind === 'delete') {
       area.setSelectionRange(action.from, action.to)
-      if (!document.execCommand('delete')) setDirectWrites((n) => n + 1)
+      if (!area.ownerDocument.execCommand('delete')) setDirectWrites((n) => n + 1)
       return
     }
     area.setSelectionRange(action.from, action.to)
-    if (document.execCommand('insertText', false, action.text)) {
+    if (area.ownerDocument.execCommand('insertText', false, action.text)) {
       area.setSelectionRange(action.selectionStart, action.selectionEnd)
       return
     }
@@ -597,15 +599,15 @@ export function CodeEditor({
   useEffect(() => {
     const area = areaRef.current
     const root = area?.closest('.floti-editor')
-    if (!area || !(root instanceof HTMLElement)) return
+    if (!area || !isHTMLElement(root)) return
     const measure = (): void => {
       root.style.setProperty('--editor-view-width', `${String(area.clientWidth)}px`)
     }
     measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new ownWindow.ResizeObserver(measure)
     observer.observe(area)
     return () => observer.disconnect()
-  }, [])
+  }, [ownWindow])
 
   /**
    * Where the window sits, and where every visible line sits inside it.
@@ -641,7 +643,7 @@ export function CodeEditor({
           // line is empty and the collapsed range measured nothing. An even
           // line height is the estimate, and it is exact whenever nothing
           // wraps, which is the mode long files are usually read in.
-          parseFloat(getComputedStyle(mirror).paddingTop) + winStart * lineHeightOf(area))
+          parseFloat(windowOf(mirror).getComputedStyle(mirror).paddingTop) + winStart * lineHeightOf(area))
     pre.style.top = `${String(top)}px`
 
     /*
@@ -912,7 +914,7 @@ function offsetOfLine(
   if (node === null || node.nodeType !== Node.TEXT_NODE || start === undefined) return null
   const text = node as Text
   if (start > text.data.length) return null
-  const range = document.createRange()
+  const range = mirror.ownerDocument.createRange()
   range.setStart(text, start)
   range.setEnd(text, Math.min(start + (lines[index]?.length ?? 0), text.data.length))
   const rect = range.getBoundingClientRect()

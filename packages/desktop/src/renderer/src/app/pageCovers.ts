@@ -1,3 +1,4 @@
+import { panelWindowName } from './panels/panelWindowNames'
 import { floatsOver, overlayOpen, subscribeFloating, subscribeOverlay, type PageHole } from '@floti/ui'
 
 /**
@@ -41,8 +42,8 @@ export interface PageCoversDeps {
 }
 
 export interface PageCovers {
-  /** `window` names the panel window it is in, where nothing of Floti's window lies over it. */
-  place: (id: number, rect: PageHole, showing: boolean, window?: string) => void
+  /** `view` is the window it is in, Floti's without one: only what is drawn there lies over it. */
+  place: (id: number, rect: PageHole, showing: boolean, view?: Window) => void
   /** Says a page went on show or off it. The last rectangle is kept, so it comes back where it was. */
   show: (id: number, showing: boolean) => void
   suppress: (reason: SuppressReason, on: boolean) => void
@@ -54,7 +55,8 @@ export interface PageCovers {
 
 interface Page {
   rect: PageHole
-  window: string | undefined
+  /** The window it is in. */
+  within: Window
   showing: boolean
   /** Up, on its way down behind its still, or down. */
   view: 'up' | 'going' | 'down'
@@ -108,16 +110,21 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     onStills(stills)
   }
 
-  const push = (id: number, page: Page): void =>
+  const push = (id: number, page: Page): void => {
+    const window = panelWindowName(page.within)
     send({
       id,
       ...page.rect,
       visible: page.showing && page.view !== 'down',
-      ...(page.window === undefined ? {} : { window: page.window })
+      ...(window === undefined ? {} : { window })
     })
+  }
 
+  /** A drag is of Floti's own window. */
   const covered = (id: number, page: Page): boolean =>
-    overlayOpen() || (page.window === undefined && (suppressed.size > 0 || floatsOver(page.rect, id)))
+    (suppressed.size > 0 && panelWindowName(page.within) === undefined) ||
+    overlayOpen(page.within) ||
+    floatsOver(page.rect, id, page.within)
 
   /** Paints the page's still, and says whether the cover it was taken for still holds. */
   const paint = async (id: number, page: Page, turn: number): Promise<boolean> => {
@@ -179,13 +186,13 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     for (const [id, page] of pages) settle(id, page)
   }
 
-  const place = (id: number, rect: PageHole, showing: boolean, window?: string): void => {
+  const place = (id: number, rect: PageHole, showing: boolean, within: Window = window): void => {
     let page = pages.get(id)
     const appears = showing && page?.showing !== true
     const isResized = page !== undefined && (page.rect.width !== rect.width || page.rect.height !== rect.height)
-    if (page === undefined) pages.set(id, (page = { rect, window, showing, view: 'up', turn: 0, size: 0 }))
+    if (page === undefined) pages.set(id, (page = { rect, within, showing, view: 'up', turn: 0, size: 0 }))
     page.rect = rect
-    page.window = window
+    page.within = within
     page.showing = showing
     if (isResized) retake(id, page)
     if (appears && covered(id, page)) {
@@ -201,7 +208,7 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     place,
     show: (id, showing) => {
       const page = pages.get(id)
-      if (page !== undefined && page.showing !== showing) place(id, page.rect, showing, page.window)
+      if (page !== undefined && page.showing !== showing) place(id, page.rect, showing, page.within)
     },
     suppress: (reason, on) => {
       if (suppressed.has(reason) === on) return

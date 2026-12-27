@@ -1,5 +1,6 @@
 import { useState, type DragEvent, type JSX } from 'react'
 import { createPortal } from 'react-dom'
+import { useOwnWindow, type OwnWindow } from '../../lib/ownWindow'
 import { GripIcon } from '../icons'
 import { PanelIconView } from './PanelIconView'
 import type { PanelSubject } from './types'
@@ -25,6 +26,7 @@ export function usePanelDrag(
   onDragging: (dragging: boolean) => void
 ): { drag: PanelDragProps; ghost: JSX.Element | null } {
   // Drawn from the press on: the browser takes its picture as the drag starts.
+  const view = useOwnWindow()
   const [held, setHeld] = useState(false)
   const [node, setNode] = useState<HTMLElement | null>(null)
   return {
@@ -37,13 +39,13 @@ export function usePanelDrag(
         event.dataTransfer.effectAllowed = 'move'
         if (node !== null) event.dataTransfer.setDragImage(node, 12, 12)
         onDragging(true)
-        whenDragEnds(() => {
+        whenDragEnds(view, () => {
           setHeld(false)
           onDragging(false)
         })
       }
     },
-    ghost: held ? createPortal(<PanelGhost subject={subject} nodeRef={setNode} />, document.body) : null
+    ghost: held ? createPortal(<PanelGhost subject={subject} nodeRef={setNode} />, view.document.body) : null
   }
 }
 
@@ -53,14 +55,14 @@ export function usePanelDrag(
  * element that has gone. A press says so too, as a drag takes every other.
  * After the event, so that a drop is read before what it fell on goes.
  */
-function whenDragEnds(done: () => void): void {
+function whenDragEnds(view: OwnWindow, done: () => void): void {
   const listening = new AbortController()
   const end = (): void => {
     listening.abort()
-    window.setTimeout(done, 0)
+    setTimeout(done, 0)
   }
   for (const type of ['drop', 'dragend', 'pointerdown']) {
-    window.addEventListener(type, end, { capture: true, signal: listening.signal })
+    view.addEventListener(type, end, { capture: true, signal: listening.signal })
   }
 }
 

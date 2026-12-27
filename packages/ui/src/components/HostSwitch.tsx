@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { cn } from '../lib/cn'
+import { useOwnWindow } from '../lib/ownWindow'
 import { SEGMENT_OFF, SEGMENT_ON } from '../lib/segmented'
 import { CaretIcon } from './icons'
 import { Menu, type MenuEntry } from './Menu'
@@ -57,6 +58,7 @@ export function HostSwitch({
   className
 }: HostSwitchProps): JSX.Element | null {
   const boxRef = useRef<HTMLSpanElement>(null)
+  const view = useOwnWindow()
   const measureRef = useRef<HTMLSpanElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   /** The width the segmented control needs, and whether the switch has it. */
@@ -75,12 +77,12 @@ export function HostSwitch({
       setRoom((was) => (was.needs === needs && was.fits === fits ? was : { needs, fits }))
     }
     check()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(check)
+    if (typeof view.ResizeObserver === 'undefined') return
+    const observer = new view.ResizeObserver(check)
     observer.observe(box)
     observer.observe(measure)
     return () => observer.disconnect()
-  }, [counted, namesKey, size])
+  }, [counted, namesKey, size, view])
 
   if (hosts === undefined || hosts.length < 2 || host === undefined) return null
   const shown = hosts.find((each) => each.id === host)

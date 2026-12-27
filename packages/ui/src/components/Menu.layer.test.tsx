@@ -22,6 +22,8 @@ const ENTRIES: MenuEntry[] = [
 
 /** What the measured copy says its size is; jsdom does no layout. */
 const SIZE = { width: 220, height: 300 }
+/** What the hidden copy measures. The layer is as large as whole pixels, never smaller than the menu. */
+const MEASURED = { width: 219.4, height: 299.2 }
 const WINDOW = { width: 1280, height: 800 }
 
 interface Opened {
@@ -60,7 +62,7 @@ function fakePort(): { port: MenuLayerPort; opened: Opened[] } {
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const measured = this.closest('[data-menu-measure]') !== null && this.hasAttribute('data-menu')
-    return DOMRect.fromRect(measured ? SIZE : { x: 0, y: 0, width: 0, height: 0 })
+    return DOMRect.fromRect(measured ? MEASURED : { x: 0, y: 0, width: 0, height: 0 })
   })
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: WINDOW.width })
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: WINDOW.height })

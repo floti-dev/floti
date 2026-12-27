@@ -9,6 +9,7 @@ import {
   type BrowserSuggestions
 } from '@floti/core/types'
 import { overlayMounted, overlayOpen } from '../lib/overlay'
+import { InWindow, type OwnWindow } from '../lib/ownWindow'
 import { fakeMenuLayer, type FakeMenuLayer } from '../lib/menuLayer.testkit'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { BrowserPane, browserPageBlank, type BrowserPaneProps, type BrowserPaneState } from './BrowserPane'
@@ -964,7 +965,12 @@ describe('BrowserPane - where the view goes', () => {
 
   it('hears of a resize in the window it is drawn in', () => {
     const view = Object.assign(document.body.appendChild(document.createElement('iframe')).contentWindow!, { ResizeObserver })
-    const props = renderPane({ view: view as Window & typeof globalThis })
+    const props = renderPane()
+    redraw(
+      <InWindow value={view as OwnWindow}>
+        <BrowserPane {...props} />
+      </InWindow>
+    )
     space = { ...space, y: 160 }
     fireEvent(window, new Event('resize'))
     expect(lastCall<{ y: number }>(props.onBounds).y).toBe(120)

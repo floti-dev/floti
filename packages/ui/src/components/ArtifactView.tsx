@@ -1,9 +1,10 @@
 import type { JSX } from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { ArtifactVersion } from '@floti/core/types'
-import { artifactFrame, attachArtifactFrame, detachArtifactFrame, disposeArtifactFrames, useArtifactFrameState } from '../lib/artifactFrames'
+import { artifactFrame, attachArtifactFrame, detachArtifactFrame, disposeArtifactFrames, hearRefusals, useArtifactFrameState } from '../lib/artifactFrames'
 import { cn } from '../lib/cn'
 import { COPIED_SHOWN_MS } from '../lib/copyFeedback'
+import { useOwnWindow } from '../lib/ownWindow'
 import { PAGE_BAR } from '../lib/page'
 import { formatAgo, formatMoment } from '../lib/time'
 import { AskForChanges } from './AskForChanges'
@@ -44,6 +45,8 @@ export interface ArtifactViewProps {
 /** Where an artifact's page shows. A layout effect: its cleanup is the last moment the frame can be parked. */
 function ArtifactSlot({ frame, url, title, onLoaded }: { frame: string; url: string; title: string } & Pick<ArtifactViewProps, 'onLoaded'>): JSX.Element {
   const slot = useRef<HTMLDivElement>(null)
+  const view = useOwnWindow()
+  useLayoutEffect(() => hearRefusals(view.document), [view])
   const attach = useEffectEvent((element: HTMLElement) => attachArtifactFrame(frame, url, title, element))
   useLayoutEffect(() => {
     const element = slot.current

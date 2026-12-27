@@ -1,6 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import { paneId, type ArtifactVersion, type KeptArtifact } from '@floti/core/types'
-import { artifactFrameUrl, ArtifactView, type ArtifactPage } from '@floti/ui'
+import { artifactFrameUrl, ArtifactView, useOwnWindow, type ArtifactPage } from '@floti/ui'
 import { artifactPageUrl, sameArtifact } from '../../../shared/artifacts/origin'
 import { guardFocus } from './artifactFocus'
 import { givePicture, PICTURE_SETTLE_MS } from './artifactPicture'
@@ -25,6 +25,7 @@ export interface ArtifactPaneProps {
 
 /** An artifact read from the host that keeps it, wherever the window shows it. */
 export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPick, routeOf, onAsk }: ArtifactPaneProps): JSX.Element {
+  const view = useOwnWindow()
   const [versions, setVersions] = useState<readonly ArtifactVersion[] | null>(null)
   const [read, setRead] = useState<{ of: string; page: ArtifactPage } | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -90,10 +91,11 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
   useEffect(() => {
     const own = artifactPageUrl({ host, id: artifact, version: 1, path: '' })
     return guardFocus({
-      isFrame: (element) => element instanceof HTMLIFrameElement && sameArtifact(element.src, own),
+      view,
+      isFrame: (element) => element?.localName === 'iframe' && sameArtifact((element as HTMLIFrameElement).src, own),
       pressedAgo: () => desktop.invoke('artifactView:pressedAgo')
     })
-  }, [host, artifact])
+  }, [view, host, artifact])
 
   const route = routeOf(shown)
   return (
