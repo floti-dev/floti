@@ -133,7 +133,7 @@ under `__floti/`, where Floti serves its runtime.
 | `rail` | `{ "title", "panel" }`: a rail button with that tooltip, opening that panel in the sidebar. |
 | `panels` | Sidebar panels by name: `{ "title", "entry", "actions"?, "mobile"? }`. |
 | `tabs` | Pages that open as panels, by name: `{ "title", "entry", "mobile"? }`. `"mobile": true` on either says that page works on a phone. See [On a phone](#on-a-phone). |
-| `pageStrip` | `true` opens the pages in `tabs` in one panel of the plugin's own. See [Tabs](#tabs). |
+| `pageStrip` | `true` keeps the pages in `tabs` together, as the tabs of one panel. See [Tabs](#tabs). |
 | `background` | Code that runs whenever the plugin is on: a `.js` or `.mjs` module. See [Background](#background). |
 | `commands` | Entries in the command palette: `{ "id", "title", "tab"? }`. |
 | `settings` | A settings page Floti draws: see [Settings](#settings). |
@@ -214,17 +214,17 @@ floti.surface.setTitle('Run 42 - passed') // null puts back the manifest's title
 ```
 
 A plugin that opens many tabs - a list, then an item, then another - can keep
-them in one place with `"pageStrip": true`. Its tabs then open as
-pages in one panel of its own, named by the page in front, whose name is a
-menu of the pages. `floti.tabs.open` opens a page
+them in one place with `"pageStrip": true`. Its pages are then the tabs of one
+panel of its own. `floti.tabs.open` opens a page
 there, or brings forward the page with the same parameters; `setTitle` names
-the page in that menu. A page closes from it, or with Ctrl+W (Cmd+W on macOS), and closing
-the last one closes the panel. Without it, each tab is a panel of its own.
+its tab. A tab closes by its cross, or with Ctrl+W (Cmd+W on macOS), and closing
+the last one closes the panel. Without it, the pages open among what the session
+reads.
 
 A list that opens an item on a click can open it as a preview, the way a click
 on a file in Floti does: the next page opened as a preview takes its place, so
 clicking down a list does not leave a panel per item. It stays once the user
-presses **Keep** in its header, or **Keep page** in the menu of a `pageStrip`, or
+presses **Keep** in its header, opens it with Ctrl+click (Cmd+click on macOS), or
 when it is opened to stay:
 
 ```js

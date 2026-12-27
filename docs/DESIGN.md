@@ -108,7 +108,7 @@ every theme. The shares are written in `theme.css` and nowhere else.
 | `bg-fill` | 8.5% `fg` | an ordinary button; a press on what has no fill; the row the keys are on |
 | `bg-fill-strong` | 15% `fg` | an ordinary button under the pointer; the track of a switch that is off |
 | `bg-fill-pressed` | 22% `fg` | a press on an ordinary button |
-| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, page of a strip or segment, and it under the pointer |
+| `bg-chosen`, `bg-chosen-hover` | `accent-soft`, `accent-soft-hover` | the chosen row, tab or segment, and it under the pointer |
 | `bg-main`, `bg-main-pressed` | `fg`, 82% `fg`, lettered `text-on-main` | the one main action |
 | `bg-surface` | the ground of whatever this is in | a page, a dialog's body: the card, the sheet or the popup |
 | `bg-surface-sunken` | a field on that ground | 5.5% `fg` on a card, `surface-sunken` on a sheet and a popup |
@@ -442,7 +442,7 @@ the same look.
   over a web page's native view - which is fine for a select inside a pane,
   whose list opens in that pane.
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
-  pointer - a panel's More, the rail's right-click, a plugin's pages. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
+  pointer - a panel's More, the rail's right-click, the tabs a row has no room for. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
   pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,
   type-ahead, Enter, Escape; focus moves in once it is placed and goes back to
   the control that opened it. **It is an overlay while open** (`lib/overlay.ts`),
@@ -601,6 +601,16 @@ screen. What agents read is written for them and is not held to this.
   menu too, first, and the grip, the arrows and the icon go: the name, the menu and the
   cross are left. What an action opens hangs from the menu's button then. A double click
   on a session's name renames it in place, and so does Rename in its menu.
+- **A panel's tabs** (`PanelTabs`): a 37px row in the header, under its two
+  lines, there from two things on. The header above is of the tab in front. A tab
+  is 30px at `rounded-raised` with its icon and its name in `text-body`: `bg-chosen`
+  in front, `fg-muted` behind, `fill` under the pointer. The one the next thing
+  opened replaces has its name in italics. A tab shows its cross under the
+  pointer. Those that do not fit are in a menu at the row's end, "+3", which
+  lists every tab and says which is replaced next and which are kept; the one in
+  front is always in the row. A tab dragged out is a panel, and a panel let go on
+  another's header, where it says "Add as a tab", is a tab there. Sessions,
+  commands and terminals are never tabs.
 - **A page's header** (`PageHeader`) is as tall: the page's icon, its name, a
   line of facts and a cross that goes back to the panels.
 - **The session's state.** A session carries a mark (`StateMark`), and it says two different kinds of thing: what Floti knows about
@@ -1490,9 +1500,7 @@ a website inside it.
   other one.
 - **A plugin's page** is a panel like any other: the plugin's icon and the title
   the page sets in its header, and the page under it edge to edge. The pages of a
-  plugin with `pageStrip` share one panel, named for the page in front. Its name
-  is then a menu: the pages, the one in front ticked, Keep page while the next
-  would take its place, and Close page. One kept page has no menu.
+  plugin with `pageStrip` are tabs of one panel of their own.
 - **A status bar item** is one plugin's single line of caption, in one of five
   tones (`neutral` in `fg-subtle`, `accent` in `accent-text`, `success`,
   `warn`, `danger`), at most 220px and truncated past it, before Floti's own
