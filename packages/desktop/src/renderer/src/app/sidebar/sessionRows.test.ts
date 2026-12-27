@@ -135,9 +135,10 @@ it('tells what stands over the requests, with or without one of its own', () => 
 
 it('says nothing twice: no project that is the name, and a number only where terminals share one', () => {
   const terminal = (id: string, name: string, number?: number) => ({ folder: 'C:\\work\\app', id, name, apart: 'terminal', state: null, note: '', hint: '', shown: null, ...(number !== undefined && { number }) })
-  const sessions = [record(1, { name: 'cove-web' }), record(2)]
+  const sessions = [record(1, { name: 'cove-web' }), record(2), record(3, { name: 'cove-web 2' })]
   const rows = sidebarSessions([{ ...host(sessions), terminals: [terminal('a', 'app', 1), terminal('b', 'app', 2), terminal('c', 'vite')] }], facts())
   expect(rows.map(({ name, project }) => [name, project])).toEqual([
+    ['cove-web 2', ''],
     ['s2', 'cove-web'],
     ['cove-web', ''],
     ['app 1', ''],

@@ -90,8 +90,8 @@ const publicIn = (host: string, { session, children }: FamilyRow<SessionRecord>,
   ...children.flatMap((child) => publicIn(host, child, facts))
 ]
 
-/** A project's name for a row, but where the row goes by it already. */
-const besideName = (name: string, project: string): string => (project === name ? '' : project)
+/** A project's name for a row, but where the row goes by it already, numbered or not: "app 2". */
+const besideName = (name: string, project: string): string => (name.replace(/ \d+$/, '') === project || name === project ? '' : project)
 
 function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<SessionRecord>, facts: SidebarFacts): SidebarSession {
   const { session, parentName } = family
