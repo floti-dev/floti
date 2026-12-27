@@ -205,11 +205,15 @@ export const hostSessionLastLines = vi.fn((_host: string, _id: number): Promise<
 export const hostSessionTabs = {
   shown: [] as Array<{ host: string; ids: readonly number[] }>,
   released: [] as Array<{ host: string; id: number }>,
+  drawn: [] as Array<{ host: string; id: number; hasTerminal: boolean }>,
   show(ids: readonly number[], host: string = LOCAL_HOST_KEY): void {
     this.shown.push({ host, ids })
   },
   release(id: number, host: string = LOCAL_HOST_KEY): void {
     this.released.push({ host, id })
+  },
+  draw(id: number, hasTerminal: boolean, host: string = LOCAL_HOST_KEY): void {
+    this.drawn.push({ host, id, hasTerminal })
   }
 }
 

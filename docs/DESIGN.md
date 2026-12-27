@@ -1136,7 +1136,8 @@ screen. What agents read is written for them and is not held to this.
   keyboard, nor the panel the user is in.
 
   **Closing a panel ends nothing.** A session runs on and keeps its row in the
-  sidebar; ending it is **End session**, last in its header's menu. Closing the
+  sidebar; ending it is **End session**, last in its header's menu. One that
+  ends by itself keeps its row until it is closed. Closing the
   last panel shows the session used before.
 
   **What belongs to no session is a page over the panels**: a project, the

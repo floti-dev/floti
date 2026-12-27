@@ -96,14 +96,21 @@ export type ShowSessionTabs = (ids: readonly number[], host: string) => void
  * Which sessions each host's connection carries: those among `live`, the
  * panels whose terminals this window keeps. One that leaves them has its
  * stream let go and its terminal ended here; the session runs on, and the
- * stream it is shown on next starts with its screen as it is then.
+ * stream it is shown on next starts with its screen as it is then. A session
+ * that ended has no such stream, so the terminal of each of `ended`, the
+ * panels held of those, is kept while its panel is.
  *
  * This PC's host is told each time they change. Each host on another
  * computer is told while the window is connected to it, and told again each
  * time it is connected again: a panel whose host dropped kept its last
  * screen, and reattaches here.
  */
-export function useCarriedSessions(live: readonly PaneRef[], connected: readonly string[], show: ShowSessionTabs): void {
+export function useCarriedSessions(
+  live: readonly PaneRef[],
+  ended: readonly PaneRef[],
+  connected: readonly string[],
+  show: ShowSessionTabs
+): void {
   const showRef = useRef(show)
   useEffect(() => {
     showRef.current = show
@@ -127,10 +134,10 @@ export function useCarriedSessions(live: readonly PaneRef[], connected: readonly
 
   const kept = useRef(new Map<string, SessionRef>())
   useEffect(() => {
-    const now = new Map(live.flatMap((ref) => (ref.kind === 'session' ? [[paneId(ref), ref] as const] : [])))
+    const now = new Map([...live, ...ended].flatMap((ref) => (ref.kind === 'session' ? [[paneId(ref), ref] as const] : [])))
     for (const [id, ref] of kept.current) if (!now.has(id)) releaseTerminal(ref.id, hostOf(ref))
     kept.current = now
-  }, [live])
+  }, [live, ended])
 }
 
 /** Every host's bridge, as the window reaches them (`eachHostBridge` and `bridgeFor` in `bridge.ts`). */

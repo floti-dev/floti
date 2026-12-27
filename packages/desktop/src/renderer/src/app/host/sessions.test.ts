@@ -17,7 +17,7 @@ import {
 } from '../../../../shared/ipc'
 import type { HostAdapter } from './router'
 import { HOST_UNUSABLE_FOR_ACTIONS } from './link'
-import { createSessionsAdapters } from './sessions'
+import { createSessionsAdapters, type SessionsAdapterDeps, type SessionsAdapters } from './sessions'
 
 const UNREACHABLE = 'No local host answered on its socket.'
 
@@ -72,14 +72,23 @@ interface Shelf {
   text: string | null
 }
 
-function world(options: { connection?: FakeConnection | null; listed?: P.SessionRecord[]; shelf?: Shelf } = {}) {
+/** The adapters of a window in which every session has a terminal, but where `terminals` is false. */
+function sessionsAdapters(deps: SessionsAdapterDeps, terminals = true): SessionsAdapters {
+  const adapters = createSessionsAdapters(deps)
+  if (terminals) for (let id = 1; id < 100; id++) adapters.draw(id, true)
+  return adapters
+}
+
+function world(
+  options: { connection?: FakeConnection | null; listed?: P.SessionRecord[]; shelf?: Shelf; terminals?: boolean } = {}
+) {
   const connection = options.connection === undefined ? new FakeConnection() : options.connection
   connection?.answer('session:list', () => options.listed ?? []).answer('session:start', () => row())
   const link = fakeReach(connection, UNREACHABLE)
   const bridge = ownBridge()
   const front = { value: true, listeners: [] as Array<() => void> }
   const shelf = options.shelf ?? { text: null }
-  const adapters = createSessionsAdapters({
+  const adapters = sessionsAdapters({
     link,
     own: bridge.own,
     front: { focused: () => front.value, onChange: (listener) => front.listeners.push(listener) },
@@ -89,7 +98,7 @@ function world(options: { connection?: FakeConnection | null; listed?: P.Session
         shelf.text = text
       }
     }
-  })
+  }, options.terminals)
   const setFront = (value: boolean): void => {
     front.value = value
     for (const listener of front.listeners) listener()
@@ -517,6 +526,34 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.streamsFor('session:data', 7)[0]?.closed).toBe(true)
   })
 
+  it('carries a session shown here, or started here, only while it has a terminal here', async () => {
+    const { adapters, connection } = world({ listed: [row({ id: 9 })], terminals: false })
+    await ask(adapters, 'session:start', { cwd: '/work dir/app', projectPath: null, cols: 100, rows: 30 })
+    await ask(adapters, 'session:list')
+    adapters.show([7, 9])
+    expect([7, 9].flatMap((id) => connection.streamsFor('session:data', id))).toEqual([])
+
+    adapters.draw(9, true)
+    expect(connection.streamsFor('session:data', 9)).toHaveLength(1)
+    adapters.draw(9, false)
+    expect(connection.streamsFor('session:data', 9)[0]?.closed).toBe(true)
+    expect(connection.streamsFor('session:data', 7)).toEqual([])
+  })
+
+  it('hands main the word on a session it no longer shows, until that one is closed here', async () => {
+    const { adapters, connection, bridge } = world({ listed: [row()] })
+    await ask(adapters, 'session:list')
+    adapters.show([7])
+    adapters.show([])
+    const ended = row({ status: 'exited', exitCode: 1 })
+    connection.push('session:notify', ended)
+    expect(bridge.sent).toHaveLength(1)
+    connection.push('session:exit', ended)
+    await ask(adapters, 'session:close', { id: 7 })
+    connection.push('session:notify', ended)
+    expect(bridge.sent).toHaveLength(1)
+  })
+
   it('brings a session’s tab forward when its notification is clicked, and when the host says so', async () => {
     const { adapters, connection, bridge } = world()
     const activated = hear(adapters, 'session:activate')
@@ -766,7 +803,7 @@ describe('sessions over the window’s own connection', () => {
     const first = new FakeConnection().answer('session:list', () => [row()])
     const link = reconnectingReach(first)
     const { own } = ownBridge()
-    const adapters = createSessionsAdapters({ link, own, front: { focused: () => true, onChange: () => undefined }, shelf: null })
+    const adapters = sessionsAdapters({ link, own, front: { focused: () => true, onChange: () => undefined }, shelf: null })
     await ask(adapters, 'session:list')
     adapters.show([7])
     expect(first.streamsFor('session:data', 7)).toHaveLength(1)
@@ -784,7 +821,7 @@ describe('sessions over the window’s own connection', () => {
       .answer('session:start', () => new Promise<P.SessionRecord>(() => undefined) as unknown as P.SessionRecord)
     const link = reconnectingReach(first)
     const { own } = ownBridge()
-    const adapters = createSessionsAdapters({
+    const adapters = sessionsAdapters({
       link,
       own,
       front: { focused: () => true, onChange: () => undefined },
@@ -865,7 +902,7 @@ describe('sessions over the window’s own connection', () => {
       ])
       const link = reconnectingReach(first)
       const { own } = ownBridge()
-      const adapters = createSessionsAdapters({
+      const adapters = sessionsAdapters({
         link,
         own,
         front: { focused: () => true, onChange: () => undefined },
@@ -1225,7 +1262,7 @@ describe('sessions over the window’s own connection', () => {
         onEnded: () => undefined
       }
       const { own } = ownBridge()
-      const adapters = createSessionsAdapters({
+      const adapters = sessionsAdapters({
         link,
         own,
         front: { focused: () => true, onChange: () => undefined },
@@ -1488,7 +1525,7 @@ describe('plain terminals over the window’s own connection', () => {
     const connection = new FakeConnection().answer('session:list', () => [])
     const listeners: Array<(connection: HostConnection) => void> = []
     let up = false
-    const adapters = createSessionsAdapters({
+    const adapters = sessionsAdapters({
       link: {
         connection: () => (up ? Promise.resolve(connection.asConnection()) : Promise.reject(new Error(UNREACHABLE))),
         onConnected: (listener) => listeners.push(listener)
@@ -1528,7 +1565,7 @@ describe('plain terminals over the window’s own connection', () => {
       const link = reconnectingReach(first)
       const { own } = ownBridge()
       const shelf: Shelf = { text: null }
-      const adapters = createSessionsAdapters({
+      const adapters = sessionsAdapters({
         link,
         own,
         front: { focused: () => true, onChange: () => undefined },
@@ -1703,7 +1740,7 @@ describe('actions while this PC’s host cannot be used', () => {
       .answer('session:restore', () => ({ restored: [], failed: [] }))
     const link = unusableReach(connection, HOST_UNUSABLE_FOR_ACTIONS)
     const bridge = ownBridge()
-    const adapters = createSessionsAdapters({
+    const adapters = sessionsAdapters({
       link,
       own: bridge.own,
       front: { focused: () => true, onChange: () => undefined },

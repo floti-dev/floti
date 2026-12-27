@@ -94,7 +94,7 @@ describe('sessionFamilies', () => {
     expect(drawn(rows)).toEqual(['1 (of itself)'])
   })
 
-  it('draws no row for a session that has exited, a kept child and a command child included, and keeps the running and the lost', () => {
+  it('draws no row for a child that has exited, kept or a command included, and keeps the running, the lost and a person’s own that exited', () => {
     const rows = sessionFamilies([
       running(1, 'a'),
       child(2, 'a', 1, 'lead', { status: 'exited', kept: true }),
@@ -105,14 +105,14 @@ describe('sessionFamilies', () => {
       running(7, 'a', { status: 'lost' }),
       child(8, 'a', 1, 'lead', { status: 'lost' })
     ])
-    expect(drawn(rows)).toEqual(['1', '  5', '  8', '7'])
+    expect(drawn(rows)).toEqual(['1', '  5', '  8', '6', '7'])
   })
 
-  it('keeps the row of a session that exited while its tab is in front on screen, until it is not', () => {
+  it('keeps the row of a child, or a session a person ended, while its panel is on screen, until it is not', () => {
     const sessions = [
       running(1, 'a'),
       child(2, 'a', 1, 'lead', { status: 'exited', kept: true }),
-      running(3, 'a', { status: 'exited' })
+      running(3, 'a', { status: 'exited', endedBy: 'person' })
     ]
     expect(drawn(sessionFamilies(sessions, new Set([2, 3])))).toEqual(['1', '  2', '3'])
     expect(drawn(sessionFamilies(sessions, new Set([3])))).toEqual(['1', '3'])
@@ -121,13 +121,15 @@ describe('sessionFamilies', () => {
 })
 
 describe('inSessionTree', () => {
-  it('holds a running or lost session whatever is on screen, and an exited one only while its tab is in front', () => {
+  it('holds a running or lost session whatever is on screen, and an exited child only while its panel is', () => {
     const none = new Set<number>()
     expect(inSessionTree(running(1, 'a'), none)).toBe(true)
     expect(inSessionTree(running(1, 'a', { status: 'lost' }), none)).toBe(true)
-    expect(inSessionTree(running(1, 'a', { status: 'exited' }), none)).toBe(false)
+    expect(inSessionTree(running(1, 'a', { status: 'exited' }), none)).toBe(true)
+    expect(inSessionTree(running(1, 'a', { status: 'exited', endedBy: 'floti' }), none)).toBe(true)
+    expect(inSessionTree(running(1, 'a', { status: 'exited', endedBy: 'person' }), none)).toBe(false)
     expect(inSessionTree(child(2, 'a', 1, 'lead', { status: 'exited', kept: true }), none)).toBe(false)
-    expect(inSessionTree(running(1, 'a', { status: 'exited' }), new Set([1]))).toBe(true)
+    expect(inSessionTree(child(2, 'a', 1, 'lead', { status: 'exited' }), new Set([2]))).toBe(true)
   })
 })
 

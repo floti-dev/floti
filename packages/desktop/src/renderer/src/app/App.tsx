@@ -1389,7 +1389,21 @@ export function App(): JSX.Element {
     () => sessions.filter(({ id }) => !isHeld(held, paneId(sessionRef(id)))),
     [held, sessions],
   );
-  useCarriedSessions(live, connectedHostIds, hostSessionTabs.show);
+  /** The panels held of sessions that ended. */
+  const heldEnded = useMemo(
+    () =>
+      held.filter((ref) => {
+        if (ref.kind !== "session") return false;
+        const there =
+          hostOf(ref) === LOCAL_HOST_KEY
+            ? sessions
+            : hostWork.byHost.get(hostOf(ref))?.sessions;
+        const status = there?.find(({ id }) => id === ref.id)?.status;
+        return status !== undefined && status !== "running";
+      }),
+    [held, sessions, hostWork.byHost],
+  );
+  useCarriedSessions(live, heldEnded, connectedHostIds, hostSessionTabs.show);
 
   /** One panel, or a page, has the room of them all. */
   const zoomed = page === null && onShow.zoomed !== null;
@@ -4438,8 +4452,8 @@ export function App(): JSX.Element {
         };
 
   /**
-   * The sessions a host's part of the sidebar has: those that run, one that
-   * exited while its panel is on screen, and one lost while there is something
+   * The sessions a host's part of the sidebar has: those that run, those
+   * that exited as `inSessionTree` has it, and one lost while there is something
    * left of it here, a panel or the session that started it.
    */
   const familiesOn = (host: string): FamilyRow<SessionRecord>[] => {

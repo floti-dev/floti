@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   EMPTY_ARRANGEMENT,
-  hostOf,
   OPEN_BEFORE_OWNER,
-  replaceSessions,
   type Arrangement,
   type PanelRef,
   type PaneRef,
@@ -156,7 +154,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   /** What the last run left of a session's arrangement, with the session in it. */
   const left = useCallback(
     (session: SessionRef): Arrangement | undefined => {
-      const arrangement = kept.get(hostOf(session), latest.current.ownerOf(session))
+      const arrangement = kept.ofSession(session, latest.current.ownerOf(session))
       return arrangement === undefined ? undefined : takenUp(arrangement, session, latest.current.exists)
     },
     [kept]
@@ -195,7 +193,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   )
   const replace = useCallback(
     (pairs: ReadonlyMap<number, number>, host: string) => {
-      kept.change((arrangement) => replaceSessions(arrangement, pairs, host))
+      kept.replace(pairs, host)
       change((current) => sessionsReplaced(current, pairs, host))
     },
     [change, kept]

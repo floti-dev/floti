@@ -40,9 +40,9 @@ afterEach(cleanup)
 const NONE_BEFORE: EarlierTabs = { saved: null, ownerOf: () => null }
 
 /** The window's arrangements, over a database that keeps these, with these sessions listed. */
-function start(kept: Array<{ owner: string; arrangement: Arrangement }>, listed: number[], more: Partial<ArrangementsDeps> = {}) {
+function start(kept: Array<{ host?: string; owner: string; arrangement: Arrangement }>, listed: number[], more: Partial<ArrangementsDeps> = {}) {
   bridge.answer('ownArrangements:read', () => ({
-    kept: kept.map(({ owner, arrangement }) => ({ host: 'local', owner, layout: toSavedArrangement(arrangement) })),
+    kept: kept.map(({ host = 'local', owner, arrangement }) => ({ host, owner, layout: toSavedArrangement(arrangement) })),
     tabsBroughtOver: true
   }))
   const deps: ArrangementsDeps = {
@@ -82,6 +82,17 @@ describe('the window’s arrangements', () => {
     act(() => result.current.show(sessionRef(1)))
     expect(idsOf(result.current.onShow)).toEqual(['session:1', paneId(FILE)])
     expect(result.current.notShown).toEqual([session(2)])
+  })
+
+  it('show a session on another computer in what was kept under its row, once that computer says its conversation', async () => {
+    const left = openPanel(arrangementOf(sessionRef(7, 'build-box')), FILE, { maker: sessionRef(7, 'build-box') })
+    bridge.answer('ownArrangements:rename', () => undefined)
+    bridge.answer('ownArrangements:write', () => undefined)
+    const { result } = start([{ host: 'build-box', owner: 'row-7', arrangement: left }], [7])
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    act(() => result.current.show(sessionRef(7, 'build-box')))
+    expect(idsOf(result.current.onShow)).toEqual([paneId(sessionRef(7, 'build-box')), paneId(FILE)])
+    expect(bridge.invoked('ownArrangements:rename')).toEqual([{ host: 'build-box', from: 'row-7', to: 'c7' }])
   })
 
   it('compose two changes in one event, and say whether a panel could be brought forward', async () => {
@@ -168,11 +179,12 @@ describe('an arrangement held and not on show', () => {
     const showing = vi.fn()
     const now = {} as { state: ArrangementsState }
     const connected: string[] = []
+    const ended: PanelRef[] = []
     function Window(): React.JSX.Element {
       const state = useArrangements({ exists: always, ownerOf: ({ id }) => `c${String(id)}`, sessionOf: () => null, earlier: NONE_BEFORE })
       now.state = state
       const front = panelsOf(state.onShow)
-      useCarriedSessions(state.live, connected, carried)
+      useCarriedSessions(state.live, ended, connected, carried)
       useHeldFrames(state.held)
       const browserShown = front.some((ref) => ref.kind === 'browser')
       useBrowserShowing({ views, setShowing: showing }, useMemo(() => new Set(browserShown ? [1] : []), [browserShown]))
