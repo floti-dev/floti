@@ -74,14 +74,25 @@ function playHost() {
     return panel
   })
   bridge.answer('panels:keep', () => undefined)
-  bridge.answer('panels:remove', ({ panel }) => {
+  const remove = ({ panel }: { panel: number }): void => {
     panels = panels.filter((each) => each.panel.id !== panel)
     tell()
-  })
+  }
+  bridge.answer('panels:remove', remove)
   return {
     tell,
     /** From now on it answers first and tells its lists after. */
     late: () => (isLate = true),
+    /** From now on it lets no panel go until what this returns is called. */
+    holdRemovals: () => {
+      let release!: () => void
+      const released = new Promise<void>((resolve) => (release = resolve))
+      bridge.answer('panels:remove', async (asked) => {
+        await released
+        remove(asked)
+      })
+      return release
+    },
     has: () => groups.map(({ id, name }) => [name, panels.filter(({ group }) => group === id).map(({ panel }) => (panel.shows as { session: string }).session)] as const)
   }
 }
@@ -224,8 +235,29 @@ it('puts a removed group, a name, an order and a session taken out back', async 
     { do: 'group_order', groups: [c!.id] }
   )
   await waitFor(() => expect(app.host.has()).toEqual([['Last', ['t3']], ['A', ['t2']]]))
+  // The call before it had a toast too, which is on show until this one is drawn.
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toContain('Took s3 out of A'))
   await undo(app)
   await waitFor(() => expect(app.host.has().map(([name, sessions]) => [name, [...sessions].sort()])).toEqual([['A', ['t2', 't3']], ['B', ['t4']], ['C', []]]))
+  expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2', 'session:3'])
+})
+
+it('puts a session back in its group when Undo comes before the host has let it go', async () => {
+  const app = await start()
+  await app.arrange({ do: 'group_make', name: 'A', sessions: [2, 3] })
+  const [a] = saidIn(await app.call('desktop_panels', {})).groups as Array<{ id: string }>
+  const letsGo = app.host.holdRemovals()
+  await app.arrange({ do: 'group_take_out', group: a!.id, sessions: [3] })
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toBe('Took s3 out of A'))
+  const undone = undo(app)
+  // By the time another call was answered, Undo has nothing left to do but wait.
+  await app.call('desktop_panels', {})
+  expect(app.host.has()).toEqual([['A', ['t2', 't3']]])
+  expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2'])
+  letsGo()
+  await undone
+  await waitFor(() => expect(app.result.current.toast.toast).toBeNull())
+  expect(app.host.has()).toEqual([['A', ['t2', 't3']]])
   expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2', 'session:3'])
 })
 
