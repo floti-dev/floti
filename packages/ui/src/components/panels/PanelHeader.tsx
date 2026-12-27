@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { PaneEdge } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
@@ -13,14 +13,25 @@ import { RenameField } from './RenameField'
 import type { BesideEntry, BesideKind, PanelSubject } from './types'
 import { usePanelDrag } from './usePanelDrag'
 
+/** Where what a panel's action opens hangs from, and how it is closed. */
+export interface PanelPopup {
+  at: DOMRect
+  /** The button it was asked from: the action's own, or in the narrowest panel its menu's. */
+  anchorRef: RefObject<HTMLButtonElement | null>
+  onDismiss: () => void
+}
+
+/** One of a panel's own actions: it does something, or opens a popup. */
+export type PanelAction = { id: string; label: string; icon: ReactNode } & ({ onPress: () => void } | { popup: (from: PanelPopup) => ReactNode })
+
 export interface PanelHeaderProps {
   subject: PanelSubject
   /** Its keyboard is here. */
   focused: boolean
   /** It is the only panel on show, or fills the arrangement: nothing has to say which one has the keyboard. */
   alone?: boolean | undefined
-  /** The panel's own actions, before the ones every panel has (`PanelAction`). */
-  actions?: ReactNode | undefined
+  /** The panel's own actions, before the ones every panel has. */
+  actions?: readonly PanelAction[] | undefined
   /** What only this kind of panel does, behind its three dots, before what every panel does. */
   menu?: { entries: readonly MenuEntry[]; onSelect: (id: string) => void } | undefined
   /** Gives what it shows another name, or its own back for null. Absent, it cannot be renamed. */
@@ -43,9 +54,10 @@ export interface PanelHeaderProps {
   onDragging: (dragging: boolean) => void
 }
 
-type OpenMenu = 'own' | 'beside' | 'more'
+type OpenMenu = 'own' | 'beside' | 'more' | 'all'
 
 const RENAME = 'panel:rename'
+const ACTION = 'panel:does:'
 
 const ARROWS: Partial<Record<string, PaneEdge>> = {
   ArrowLeft: 'left',
@@ -58,11 +70,12 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  * A panel's header: what it is, whose it is, and what can be done with it.
  *
  * It measures itself and not the window. In a narrow panel an action's label
- * goes first, and then what every panel has goes into one menu, but for the
- * cross.
+ * goes first, then what every panel has goes into one menu, but for the cross,
+ * and under its least width, as in a window taken in, its own actions too, and
+ * the grip and the icon go: the name, the menu and the cross are left.
  */
 export function PanelHeader(props: PanelHeaderProps): JSX.Element {
-  const { subject, focused, alone = false, actions, onKeep, beside, onZoom, zoomed = false, onFloat, floating = false } = props
+  const { subject, focused, alone = false, actions = [], onKeep, beside, onZoom, zoomed = false, onFloat, floating = false } = props
   const { menu: own, onRename, onClose, onMove, carries, onDragging } = props
   const { name, icon, state, owner, facts, isPublic = false } = subject
   const { drag, ghost } = usePanelDrag(subject, carries, onDragging)
@@ -71,7 +84,12 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
   const ownRef = useRef<HTMLButtonElement>(null)
   const besideRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
-  const toggle = (of: OpenMenu, at: DOMRect): void => setMenu((open) => (open?.of === of ? null : { of, at }))
+  const allRef = useRef<HTMLButtonElement>(null)
+  const [popup, setPopup] = useState<{ of: string; at: DOMRect; anchorRef: RefObject<HTMLButtonElement | null> } | null>(null)
+  const toggle = (of: OpenMenu, at: DOMRect): void => {
+    setPopup(null)
+    setMenu((open) => (open?.of === of ? null : { of, at }))
+  }
 
   const spoken = state === undefined ? null : spokenState(state)
   const line = [spoken, owner, ...facts].filter((part) => part !== null).join(' · ')
@@ -97,8 +115,23 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
     more.push({ kind: 'heading', id: 'beside', label: 'Open beside' }, ...besideRows(beside.entries))
   }
 
+  const all: MenuEntry[] = [
+    ...actions.map(({ id, label, icon }) => ({ kind: 'item', id: ACTION + id, label, icon }) as const),
+    ...(more.length > 0 ? [{ kind: 'separator', id: 'actions' } as const] : []),
+    ...more
+  ]
+
+  const act = (action: PanelAction, anchorRef: PanelPopup['anchorRef']): void => {
+    if ('onPress' in action) action.onPress()
+    else if (anchorRef.current !== null) {
+      const at = anchorRef.current.getBoundingClientRect()
+      setPopup((open) => (open?.of === action.id ? null : { of: action.id, at, anchorRef }))
+    }
+  }
   const choose = (id: string): void => {
-    if (id === RENAME) setIsRenaming(true)
+    const action = actions.find((each) => ACTION + each.id === id)
+    if (action !== undefined) act(action, allRef)
+    else if (id === RENAME) setIsRenaming(true)
     else if (id === 'keep' || id === 'zoom' || id === 'float') does[id].run?.()
     else if (beside?.entries.some((entry) => entry.kind === id) === true) beside.onOpen(id as BesideKind)
     else own?.onSelect(id)
@@ -129,14 +162,14 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             aria-label={`Move ${name}`}
             title="Drag, or press an arrow key, to move"
             onKeyDown={onHandleKey}
-            className="grid h-7 w-5 shrink-0 cursor-grab place-items-center rounded-small text-fg-subtle hover:text-fg active:cursor-grabbing"
+            className="hidden h-7 w-5 shrink-0 cursor-grab place-items-center rounded-small text-fg-subtle hover:text-fg active:cursor-grabbing @[190px]:grid"
           >
             <GripIcon width={14} height={14} />
           </button>
-          <span className={cn('mr-2.5 ml-1.5 shrink-0', focused && 'text-fg')}>
+          <span className={cn('mr-2.5 ml-1.5 hidden shrink-0 @[190px]:block', focused && 'text-fg')}>
             <PanelIconView icon={icon} />
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 @max-[190px]:pl-1.5">
             {isRenaming && onRename !== undefined ? (
               <RenameField
                 what="session"
@@ -165,10 +198,16 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             )}
           </div>
         </div>
-        {actions}
+        {actions.length > 0 && (
+          <span className="hidden @[190px]:contents">
+            {actions.map((action) => (
+              <ActionButton key={action.id} action={action} isOpen={popup?.of === action.id} onAct={(anchorRef) => act(action, anchorRef)} />
+            ))}
+          </span>
+        )}
         {onKeep !== undefined && (
           <span className="hidden @[380px]:contents">
-            <PanelAction label="Keep" icon={does.keep.icon} onPress={onKeep} />
+            <ActionButton action={{ id: 'keep', label: 'Keep', icon: does.keep.icon, onPress: onKeep }} onAct={onKeep} />
           </span>
         )}
         <span className="hidden @[380px]:contents">
@@ -208,7 +247,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
           )}
         </span>
         {more.length > 0 && (
-          <span className="contents @[380px]:hidden">
+          <span className={cn('@[380px]:hidden', actions.length > 0 ? 'hidden @[190px]:contents' : 'contents')}>
             <IconButton
               ref={moreRef}
               label="More"
@@ -221,6 +260,20 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             </IconButton>
           </span>
         )}
+        {actions.length > 0 && (
+          <span className="contents @[190px]:hidden">
+            <IconButton
+              ref={allRef}
+              label="Panel menu"
+              size="sm"
+              open={menu?.of === 'all'}
+              aria-haspopup="menu"
+              onClick={(event) => toggle('all', event.currentTarget.getBoundingClientRect())}
+            >
+              <MoreIcon width={14} height={14} />
+            </IconButton>
+          </span>
+        )}
         <IconButton label={`Close ${name}`} title="Close panel" size="sm" onClick={onClose}>
           <CloseIcon width={14} height={14} />
         </IconButton>
@@ -228,25 +281,49 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
       {menu?.of === 'beside' && beside !== undefined && (
         <PanelMenu entries={beside.entries} at={{ below: menu.at }} anchorRef={besideRef} onOpen={beside.onOpen} onDismiss={() => setMenu(null)} />
       )}
-      {(menu?.of === 'more' || menu?.of === 'own') && (
+      {(menu?.of === 'more' || menu?.of === 'own' || menu?.of === 'all') && (
         <Menu
           label="More"
           at={{ below: menu.at }}
-          anchorRef={menu.of === 'own' ? ownRef : moreRef}
-          entries={menu.of === 'own' ? ownRows : more}
+          anchorRef={menu.of === 'own' ? ownRef : menu.of === 'all' ? allRef : moreRef}
+          entries={menu.of === 'own' ? ownRows : menu.of === 'all' ? all : more}
           onSelect={choose}
           onDismiss={() => setMenu(null)}
         />
+      )}
+      {actions.map((action) =>
+        'popup' in action && popup?.of === action.id ? (
+          <Fragment key={action.id}>{action.popup({ at: popup.at, anchorRef: popup.anchorRef, onDismiss: () => setPopup(null) })}</Fragment>
+        ) : null
       )}
       {ghost}
     </header>
   )
 }
 
-/** One of a panel's own actions, such as its other view. In a narrow panel only its icon is left. */
-export function PanelAction({ label, icon, onPress }: { label: string; icon: ReactNode; onPress: () => void }): JSX.Element {
+interface ActionButtonProps {
+  action: PanelAction
+  /** What it opens is open. */
+  isOpen?: boolean | undefined
+  onAct: (anchorRef: PanelPopup['anchorRef']) => void
+}
+
+/** An action in the header. In a narrow panel only its icon is left. */
+function ActionButton({ action, isOpen = false, onAct }: ActionButtonProps): JSX.Element {
+  const { label, icon } = action
+  const ref = useRef<HTMLButtonElement>(null)
   return (
-    <Button kind="quiet" size="sm" icon={icon} aria-label={label} title={label} className="font-medium" onClick={onPress}>
+    <Button
+      ref={ref}
+      kind="quiet"
+      size="sm"
+      icon={icon}
+      aria-label={label}
+      title={label}
+      {...('popup' in action && { 'aria-haspopup': 'dialog', 'aria-expanded': isOpen })}
+      className={cn('font-medium', isOpen && 'bg-chosen text-fg hover:bg-chosen-hover')}
+      onClick={() => onAct(ref)}
+    >
       <span className="hidden @[480px]:inline">{label}</span>
     </Button>
   )

@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useRef, useState } from 'react'
 import type { ArtifactLink } from '@floti/core/types'
 import { expect, it, vi } from 'vitest'
 import { overlayOpen } from '../lib/overlay'
@@ -13,6 +14,17 @@ const link = (patch: Partial<ArtifactLink> = {}): ArtifactLink => ({
   settling: false,
   ...patch
 })
+/** The popup under a button that opens it, as its panel's header does. */
+function Shared(props: ArtifactSharingProps) {
+  const [at, setAt] = useState<DOMRect | null>(null)
+  const anchorRef = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <button ref={anchorRef} aria-label="Share" onClick={(event) => setAt(event.currentTarget.getBoundingClientRect())} />
+      {at !== null && <ArtifactSharing {...props} at={at} anchorRef={anchorRef} onDismiss={() => setAt(null)} />}
+    </>
+  )
+}
 const setup = async (patch: Partial<ArtifactSharingProps> = {}) => {
   const props = {
     title: 'Build times',
@@ -26,7 +38,7 @@ const setup = async (patch: Partial<ArtifactSharingProps> = {}) => {
     ...patch
   } satisfies ArtifactSharingProps
   const user = userEvent.setup()
-  const view = render(<ArtifactSharing {...props} />)
+  const view = render(<Shared {...props} />)
   await user.click(screen.getByRole('button', { name: 'Share' }))
   const links = (name: string) => within(screen.getByRole('region', { name }))
   return { props, user, view, links }

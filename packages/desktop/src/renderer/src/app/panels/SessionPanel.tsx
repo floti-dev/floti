@@ -9,7 +9,7 @@ import {
   type SessionRecord,
   type SessionView
 } from '@floti/core/types'
-import { agentCliName, Chat, ChatIcon, ConsoleIcon, HostLostBanner, PanelAction, ReportNote } from '@floti/ui'
+import { agentCliName, Chat, ChatIcon, ConsoleIcon, HostLostBanner, ReportNote, type PanelAction } from '@floti/ui'
 import { useSessionChat } from '../chat/useSessionChat'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { asksHere, SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
@@ -126,10 +126,7 @@ function ChatView({
 }
 
 /** The switch in a session's header, named by the view it goes to. */
-export function ViewSwitch({ view, onView }: { view: SessionView; onView: (view: SessionView) => void }): JSX.Element {
-  return view === 'chat' ? (
-    <PanelAction label="Terminal" icon={<ConsoleIcon width={15} height={15} />} onPress={() => onView('terminal')} />
-  ) : (
-    <PanelAction label="Chat" icon={<ChatIcon width={15} height={15} />} onPress={() => onView('chat')} />
-  )
-}
+export const viewSwitch = (view: SessionView, onView: (view: SessionView) => void): PanelAction =>
+  view === 'chat'
+    ? { id: 'view', label: 'Terminal', icon: <ConsoleIcon width={15} height={15} />, onPress: () => onView('terminal') }
+    : { id: 'view', label: 'Chat', icon: <ChatIcon width={15} height={15} />, onPress: () => onView('chat') }

@@ -1,7 +1,7 @@
 import { cleanup, waitFor, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { PanelAction, PanelHeader, type PanelHeaderProps } from './PanelHeader'
+import { PanelHeader, type PanelHeaderProps, type PanelPopup } from './PanelHeader'
 import type { PanelSubject } from './types'
 import { PANEL_MIME } from './usePanelDrag'
 
@@ -42,7 +42,7 @@ it('offers only what the panel can do', () => {
 
 it('does what its buttons say', async () => {
   const [onKeep, onZoom, onFloat, view] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()]
-  const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, floating: true, actions: <PanelAction label="Terminal" icon={null} onPress={view} /> })
+  const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, floating: true, actions: [{ id: 'view', label: 'Terminal', icon: null, onPress: view }] })
   for (const name of ['Terminal', 'Keep', 'Stop floating', 'Restore panels', 'Close Waveform']) await userEvent.click(screen.getByRole('button', { name }))
   for (const each of [view, onKeep, onFloat, onZoom, onClose]) expect(each).toHaveBeenCalledOnce()
 })
@@ -58,6 +58,37 @@ it('has everything but the cross in one menu too, for a narrow panel', async () 
   await userEvent.click(more)
   await userEvent.click(screen.getByRole('menuitem', { name: 'File' }))
   expect(onOpen).toHaveBeenCalledWith('file')
+})
+
+it('has its own actions in its menu too, for the narrowest panel, and opens what they open from there', async () => {
+  const onPress = vi.fn()
+  const popup = ({ anchorRef, onDismiss }: PanelPopup) => (
+    <div role="dialog" aria-label={`From ${anchorRef.current?.getAttribute('aria-label') ?? ''}`}>
+      <button onClick={onDismiss}>Done</button>
+    </div>
+  )
+  show({
+    actions: [
+      { id: 'view', label: 'Terminal', icon: null, onPress },
+      { id: 'share', label: 'Share', icon: null, popup }
+    ],
+    onZoom: vi.fn(),
+    menu: { entries: [{ kind: 'item', id: 'end', label: 'End session' }], onSelect: vi.fn() }
+  })
+  const all = screen.getByRole('button', { name: 'Panel menu' })
+  await userEvent.click(all)
+  expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Terminal', 'Share', 'Zoom', 'End session'])
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }))
+  expect(onPress).toHaveBeenCalledOnce()
+  await userEvent.click(all)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+  screen.getByRole('dialog', { name: 'From Panel menu' })
+  await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Share' }))
+  screen.getByRole('dialog', { name: 'From Share' })
+  await userEvent.click(screen.getByRole('button', { name: 'Share' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('opens a kind of panel beside it by keyboard, and not one that cannot be opened', async () => {

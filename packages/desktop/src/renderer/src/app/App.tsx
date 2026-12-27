@@ -371,7 +371,7 @@ import { serversOf, useShares } from "./useShares";
 import { useHasAnswered, useHostStates } from "./useHostStates";
 import { NOT_SENT, useFirstTurn } from "./useFirstTurn";
 import { ArtifactPane } from "./ArtifactPane";
-import { ArtifactShare, isPublic, publicTitles } from "./ArtifactShare";
+import { isPublic, shareActions, publicTitles } from "./ArtifactShare";
 import { ArtifactsPane } from "./ArtifactsPane";
 import {
   artifactRef,
@@ -425,7 +425,7 @@ import {
 import { rootOfFile, type HostFacts } from "./groups/listed";
 import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
 import { chatFile } from "./chat/chatFile";
-import { SessionPanel, ViewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
+import { SessionPanel, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
 import { useFailedCommands } from "./panels/useFailedCommands";
@@ -6021,12 +6021,13 @@ change(closePage)
         return {
           subject,
           body: renderSession(ref, focused),
-          actions: hasChat(record) && (
-            <ViewSwitch
-              view={sessionViews.viewOf(host, record)}
-              onView={(view) => showSessionView(host, ref.id, view)}
-            />
-          ),
+          actions: hasChat(record)
+            ? [
+                viewSwitch(sessionViews.viewOf(host, record), (view) =>
+                  showSessionView(host, ref.id, view),
+                ),
+              ]
+            : [],
           menu: {
             entries: sessionTabMenu(
               sessionOfRef(of),
@@ -6109,17 +6110,15 @@ change(closePage)
         return {
           subject,
           body: <div className="absolute inset-0">{renderPage(ref, !alone, focused)}</div>,
-          actions: (
-            <ArtifactShare
-              host={host}
-              artifact={ref.artifact}
-              title={subject.name}
-              status={shares.get(host)}
-              onOpen={openLink}
-              onCopy={copyCommand}
-              onSettings={() => openSettings("hosts")}
-            />
-          ),
+          actions: shareActions({
+            host,
+            artifact: ref.artifact,
+            title: subject.name,
+            status: shares.get(host),
+            onOpen: openLink,
+            onCopy: copyCommand,
+            onSettings: () => openSettings("hosts"),
+          }),
         };
       default:
         return {

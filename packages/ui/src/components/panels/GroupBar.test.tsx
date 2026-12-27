@@ -40,6 +40,14 @@ it('names a group anew and removes it from its menu', async () => {
   expect(onRemove).toHaveBeenCalledOnce()
 })
 
+it('says which of the panels set aside is a public artifact', async () => {
+  const artifact = (panel: string, name: string, isPublic: boolean) => ({ panel, name, icon: { kind: 'artifact' } as const, what: 'Artifact', isPublic })
+  const aside = { entries: [artifact('artifact:a', 'Costs', true), artifact('artifact:b', 'Times', false)], onOpen: vi.fn() }
+  render(<GroupBar name="Release" sessions={1} aside={aside} beside={{ entries: [], onOpen: vi.fn() }} onRemove={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button', { name: '2 more' }))
+  expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['CostsPublic', 'Times'])
+})
+
 it('leads to the panels set aside, and has no Rename where the name is not the person’s', async () => {
   const onOpen = vi.fn()
   const aside = { entries: [{ panel: 'file:a', name: 'a.md', icon: { kind: 'file' } as const, what: 'app' }], onOpen }

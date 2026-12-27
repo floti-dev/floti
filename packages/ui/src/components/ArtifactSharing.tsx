@@ -1,4 +1,4 @@
-import type { JSX, RefObject } from 'react'
+import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ArtifactLink, ArtifactShare } from '@floti/core/types'
@@ -7,7 +7,8 @@ import { COPY_REFUSED } from '../lib/copyFeedback'
 import { usePopup } from '../lib/popup'
 import { Button } from './Button'
 import { IconButton } from './IconButton'
-import { CloseIcon, CopyIcon, ExternalIcon, ShareIcon } from './icons'
+import { CloseIcon, CopyIcon, ExternalIcon } from './icons'
+import type { PanelPopup } from './panels'
 
 export interface ArtifactSharingProps {
   title: string
@@ -26,41 +27,9 @@ export interface ArtifactSharingProps {
   onSettings: () => void
 }
 
-/** Shares an artifact by a link on the user's tailnet, a public one or both (DESIGN.md 5, "Artifacts"). */
-export function ArtifactSharing(props: ArtifactSharingProps): JSX.Element {
-  const [at, setAt] = useState<DOMRect | null>(null)
-  const anchorRef = useRef<HTMLButtonElement>(null)
-  return (
-    <>
-      <Button
-        ref={anchorRef}
-        kind="quiet"
-        size="sm"
-        icon={<ShareIcon width={14} height={14} />}
-        aria-label="Share"
-        aria-haspopup="dialog"
-        aria-expanded={at !== null}
-        className={cn('font-medium', at !== null && 'bg-chosen text-fg hover:bg-chosen-hover')}
-        onClick={(event) => {
-          const below = event.currentTarget.getBoundingClientRect()
-          setAt((open) => (open === null ? below : null))
-        }}
-      >
-        {/* Its icon alone in a narrow header, as every action of a panel. */}
-        <span className="hidden @[480px]:inline">Share</span>
-      </Button>
-      {at !== null && <Links {...props} at={at} anchorRef={anchorRef} onDismiss={() => setAt(null)} />}
-    </>
-  )
-}
-
-interface LinksProps extends ArtifactSharingProps {
-  at: DOMRect
-  anchorRef: RefObject<HTMLButtonElement | null>
-  onDismiss: () => void
-}
-
-function Links({ title, on, problem, share, onShare, onOpen, onCopy, onSettings, at, anchorRef, onDismiss }: LinksProps): JSX.Element {
+/** Shares an artifact by a link on the user's tailnet, a public one or both: what its panel's Share opens (DESIGN.md 5, "Artifacts"). */
+export function ArtifactSharing(props: ArtifactSharingProps & PanelPopup): JSX.Element {
+  const { title, on, problem, share, onShare, onOpen, onCopy, onSettings, at, anchorRef, onDismiss } = props
   const ref = useRef<HTMLDivElement>(null)
   const [below] = useState({ below: at })
   const place = usePopup({ ref, at: below, anchorRef, onDismiss })
@@ -71,7 +40,7 @@ function Links({ title, on, problem, share, onShare, onOpen, onCopy, onSettings,
   }
   const [asking, setAsking] = useState<'tailnet' | 'public' | null>(null)
   const isAsking = asking !== null
-  // The keyboard comes with it, once it can be seen, and goes back to Share.
+  // The keyboard comes with it, once it can be seen, and goes back to what opened it.
   useEffect(() => {
     if (isPlaced) ref.current?.focus({ preventScroll: true })
   }, [isPlaced])

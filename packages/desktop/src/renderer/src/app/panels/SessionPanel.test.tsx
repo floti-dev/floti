@@ -10,7 +10,7 @@ import type { SessionPanelProps } from './SessionPanel'
 const { hosts } = vi.hoisted(() => ({ hosts: new Map<string, unknown>() }))
 vi.mock('../bridge', async () => ({ ...(await import('../bridge.testkit')), hostChats: (host: string) => hosts.get(host) }))
 vi.mock('../TerminalPane', () => ({ TerminalPane: ({ session }: { session: SessionRecord }) => <p>Terminal of {session.name}</p> }))
-const { SessionPanel, ViewSwitch } = await import('./SessionPanel')
+const { SessionPanel, viewSwitch } = await import('./SessionPanel')
 const { sessionChats } = await import('../chat/useSessionChat')
 
 const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
@@ -91,11 +91,13 @@ it('resumes an ended session from its chat, and says why it could not', async ()
   expect(onTrouble).toHaveBeenCalledWith('The folder is gone.')
 })
 
-it('names the view it goes to', async () => {
+it('names the view it goes to', () => {
   const onView = vi.fn()
-  const { rerender } = render(<ViewSwitch view="terminal" onView={onView} />)
-  await userEvent.click(screen.getByRole('button', { name: 'Chat' }))
-  rerender(<ViewSwitch view="chat" onView={onView} />)
-  await userEvent.click(screen.getByRole('button', { name: 'Terminal' }))
+  const pressed = (['terminal', 'chat'] as const).map((view) => {
+    const action = viewSwitch(view, onView)
+    if ('onPress' in action) action.onPress()
+    return action.label
+  })
+  expect(pressed).toEqual(['Chat', 'Terminal'])
   expect(onView.mock.calls).toEqual([['chat'], ['terminal']])
 })
