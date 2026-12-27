@@ -9,7 +9,8 @@ import {
   type SessionRef
 } from '@floti/core/types'
 import type { PanelIcon, PickerItem, PickerSection } from '@floti/ui'
-import { joinRoot, relativeTo } from '../files/paths'
+import { wholePath } from '../chat/chatFile'
+import { isWhole, joinRoot, parentOf, relativeTo } from '../files/paths'
 import type { TerminalRow } from '../plainTerminals'
 
 /** What pressing a row of the picker does. */
@@ -77,6 +78,22 @@ function fileChoice(ref: FileRef, hits?: readonly number[]): PickerChoice {
     isPath: true,
     ...(hits === undefined ? {} : { hits: hits.filter((hit) => hit >= at).map((hit) => hit - at) })
   })
+}
+
+/** The file a whole path names, typed or pasted with the quotes Explorer puts round one, or null. */
+function typedFile(typed: string, { host, projects, folder: here }: PickerWindow): PickerChoice | null {
+  const text = typed.trim().replace(/^"(.*)"$/, '$1')
+  if (!isWhole(text) || /[\\/]$/.test(text)) return null
+  // On Windows it is part of a path, which the project's files are searched for.
+  if (/^\/[^/]/.test(text) && /^[a-z]:/i.test(here ?? projects[0]?.path ?? '')) return null
+  const path = wholePath(text, text)
+  const at = path.toLowerCase()
+  const root = projects
+    .map((project) => project.path)
+    .filter((folder) => at.startsWith(joinRoot(folder, '').toLowerCase()))
+    .reduce((most, folder) => (folder.length > most.length ? folder : most), '')
+  const folder = parentOf(path)
+  return { ...fileChoice({ kind: 'file', root: root === '' ? folder : root, path, ...onHost(host) }), detail: folder }
 }
 
 /** What can be started or opened anew. */
@@ -174,8 +191,10 @@ export function findChoices(typed: string, window: PickerWindow): PickerSection<
       const item = fileChoice({ kind: 'file', root: project.path, path: joinRoot(project.path, path), ...onHost(host) }, hits)
       add(item, fit(item.name, query)?.tier ?? 1)
     }
+  const whole = typedFile(typed, window)
+  if (whole !== null) add(whole, 5)
   const { url } = resolveBrowserAddress(typed, 'off')
-  if (url !== null)
+  if (url !== null && whole === null)
     add(
       choice('Web page', { id: 'address', name: url, icon: { kind: 'page', picture: null }, target: { to: 'address', url } }),
       isPlainlyAddress(typed.trim()) && !/^\d+$/.test(typed.trim()) ? 5 : 3.5

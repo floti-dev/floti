@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Overlay, overlayMounted } from '@floti/ui'
+import { Overlay, overlayMounted, overlayOpen } from '@floti/ui'
 import { addPanelWindow } from './panels/flotiWindows'
 import type { BrowserBounds, BrowserState } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
@@ -97,6 +97,15 @@ describe('useBrowsers - whether the native view paints', () => {
     ])
     expect(result.current.stills.size).toBe(2)
     await waitFor(() => expect(result.current.stills.size).toBe(0))
+  })
+
+  it('stands down for a notice, which is no overlay and leaves the keys alone', async () => {
+    const { result } = renderHook(() => useBrowsers())
+    act(() => result.current.sendBounds(3, RECT, true))
+    bridge.clearRecords()
+    act(() => result.current.setSuppressed('notice', true))
+    await waitFor(() => expect(bounds()).toEqual([{ id: 3, ...RECT, visible: false }]))
+    expect(overlayOpen()).toBe(false)
   })
 
   it('stands a view down without a still when the page will not be captured in time', async () => {

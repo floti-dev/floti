@@ -68,16 +68,15 @@ function Named({ at }: { at: number }) {
   )
 }
 
-/** The pictures of what the row stands for, under it, whether it is open or not. */
+/** The pictures of what the row stands for, under it, whether it is open or not. What the user says has its own in its bubble. */
 function RowPictures({ row }: { row: Row }) {
   const styles = useStyles()
+  if (row.kind === 'text' && row.block.kind === 'user') return null
   const pictures = picturesOf(row)
   if (pictures.length === 0) return null
-  const said = row.kind === 'text' && row.block.kind === 'user'
-  const alone = row.kind === 'text' && row.block.text.trim() === ''
   return (
-    <View style={!alone && styles.pictures}>
-      <Thumbs row={row.key} pictures={pictures} atEnd={said} />
+    <View style={styles.pictures}>
+      <Thumbs row={row.key} pictures={pictures} />
     </View>
   )
 }
@@ -85,7 +84,7 @@ function RowPictures({ row }: { row: Row }) {
 function contentOf(row: Row, conversation: Conversation) {
   switch (row.kind) {
     case 'text':
-      return textOf(row.block, conversation)
+      return row.block.kind === 'user' ? <Said row={row} /> : textOf(row.block, conversation)
     case 'tools': {
       const [only] = row.tools
       return row.tools.length === 1 && only ? <ToolLine tool={only} /> : <ToolRun id={row.key} tools={row.tools} />
@@ -106,8 +105,7 @@ function contentOf(row: Row, conversation: Conversation) {
 function textOf({ id, kind, text }: Extract<Row, { kind: 'text' }>['block'], conversation: Conversation) {
   switch (kind) {
     case 'user':
-      // A message can be pictures alone.
-      return text.trim() === '' ? null : <Said text={text} />
+      return null
     case 'assistant':
       return <Answer id={id} text={text} conversation={conversation} />
     case 'thinking':
@@ -115,26 +113,35 @@ function textOf({ id, kind, text }: Extract<Row, { kind: 'text' }>['block'], con
   }
 }
 
-/** Around what the user says, at the right. */
-export function Bubble({ children }: { children: ReactNode }) {
+/** Around what the user says, at the right: the pictures of it, and under them its words. Either can be alone. */
+export function Bubble({ pictures, children }: { pictures?: ReactNode; children?: ReactNode }) {
   const styles = useStyles()
   return (
     <View style={styles.said}>
-      <View style={styles.bubble}>{children}</View>
+      <View style={styles.bubble}>
+        {pictures}
+        {children}
+      </View>
     </View>
   )
 }
 
-function Said({ text }: { text: string }) {
+function Said({ row }: { row: Extract<Row, { kind: 'text' }> }) {
+  const { text } = row.block
+  const pictures = picturesOf(row)
   const styles = useStyles()
   const [whole, setWhole] = useState(false)
   const start = clip(text, SAID)
   return (
-    <Bubble>
-      <Text size="chat" selectable style={styles.saidText}>
-        {whole ? text : start.text}
-      </Text>
-      {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
+    <Bubble pictures={pictures.length > 0 && <Thumbs row={row.key} pictures={pictures} />}>
+      {text.trim() !== '' && (
+        <View>
+          <Text size="chat" selectable style={styles.saidText}>
+            {whole ? text : start.text}
+          </Text>
+          {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
+        </View>
+      )}
     </Bubble>
   )
 }
@@ -425,6 +432,7 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   said: { alignItems: 'flex-end', paddingLeft: 50 },
   bubble: {
     maxWidth: '100%',
+    gap: space.sm,
     paddingHorizontal: 15,
     paddingTop: 10,
     paddingBottom: 11,

@@ -34,9 +34,13 @@ together. The agent tools listener's token and origin rules are in
   may keep an `auth.json` of its own under `~/.gemini`; Floti's reading of
   agy's config skips every such file. Never open those, `hosts.yml`, an
   agent's or GitHub's keyring entry or `GH_TOKEN`, and never run a command
-  that prints a credential. The one file Floti reads in the state
-  root, `cache/onboarding.json`, says only whether agy's first-run setup is
-  done. The session's agent-tools token is written into
+  that prints a credential. The user opens any other file of theirs in Floti,
+  wherever it is: `workspace/reading.rs` refuses these paths, `hosts.yml` and
+  Floti's own keys, as spelled, where links lead, and by which file it is
+  (`platform/file_identity`), so that a hard link or a share of the same
+  computer opens none. It reads from the file it checked. The one file Floti
+  reads in the state root, `cache/onboarding.json`, says only whether agy's
+  first-run setup is done. The session's agent-tools token is written into
   that launch's `.agents/mcp_config.json`, owner-only, because agy reads a
   server's header as written; it is never logged and goes with the launch
   folder. The same file also holds copies of the MCP server definitions of

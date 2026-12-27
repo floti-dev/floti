@@ -611,26 +611,44 @@ async fn a_read_has_line_feeds_only_says_how_the_file_ended_its_lines_and_carrie
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_read_of_a_path_outside_the_project_is_refused_before_it_is_read() {
+async fn a_file_in_no_known_folder_is_read_and_followed_and_nothing_below_its_folder_is() {
     let mut world = World::start().await;
     let root = world.folder("floti files");
     world.know(&root).await;
     let outside = world.folder("floti outside");
-    write(&outside.join("secret.txt"), "nope");
+    let file = outside.join("a.txt");
+    let below = world.folder("floti outside/below");
+    write(&file, "one\n");
 
-    for path in [
-        outside.join("secret.txt"),
-        root.join("..").join("floti outside").join("secret.txt"),
-    ] {
-        let view = world.read(&root, &path).await.unwrap();
-        assert_eq!(view.content, "");
-        assert!(
-            view.error
-                .as_deref()
-                .is_some_and(|said| said.contains("not inside")),
-            "{view:?}"
+    for path in [&file, &root.join("..").join("floti outside").join("a.txt")] {
+        let view = world.read(&root, path).await.unwrap();
+        assert_eq!(view.content, "one\n");
+        assert_eq!(
+            (&view.root, &view.rel_path),
+            (&text(&outside), &text(&file))
         );
+        assert_eq!(view.changes, FileChangeState::Outside);
     }
+
+    world
+        .client
+        .subscribe_quietly(CHANGES, FilesChanged::NAME)
+        .await;
+    world
+        .client
+        .request::<WatchFiles>(&FilesWatchRequest {
+            roots: vec![text(&outside)],
+        })
+        .await
+        .unwrap();
+    until_told(&mut world.client, &file, "a.txt").await;
+    // What is written after it in the folder is the barrier for the one below.
+    write(&below.join("deep.txt"), "x\n");
+    let told = until_told(&mut world.client, &file, "a.txt").await;
+    assert!(
+        !named(&told).iter().any(|path| path.contains("deep.txt")),
+        "{told:?}"
+    );
     world.stop().await;
 }
 
@@ -664,7 +682,8 @@ async fn a_read_says_a_file_is_gone_binary_or_too_large_rather_than_showing_noth
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_reached_through_a_link_reads_as_the_project_and_a_link_out_of_it_is_refused() {
+async fn a_project_reached_through_a_link_reads_as_the_project_and_a_link_out_of_it_as_its_own_folder()
+ {
     let mut world = World::start().await;
     let root = world.folder("floti files");
     let elsewhere = world.folder("floti files elsewhere");
@@ -684,21 +703,15 @@ async fn a_project_reached_through_a_link_reads_as_the_project_and_a_link_out_of
     assert!(!missing.exists && missing.error.is_none(), "{missing:?}");
 
     // Out through a link inside the project, for a file there and one not.
-    write(&elsewhere.join("outside").join("secret.txt"), "nope");
+    write(&elsewhere.join("outside").join("b.txt"), "two\n");
     link_folder(&elsewhere.join("outside"), &escape);
-    for name in ["secret.txt", "gone.txt"] {
-        let secret = world
-            .read(&linked, &linked.join("escape").join(name))
-            .await
-            .unwrap();
-        assert_eq!(secret.content, "");
-        assert!(
-            secret
-                .error
-                .as_deref()
-                .is_some_and(|said| said.contains("not inside")),
-            "{secret:?}"
-        );
+    for (name, content) in [("b.txt", "two\n"), ("gone.txt", "")] {
+        let out = linked.join("escape");
+        let view = world.read(&linked, &out.join(name)).await.unwrap();
+        assert_eq!(view.content, content);
+        assert_eq!(view.root, text(&out));
+        assert_eq!(view.exists, !content.is_empty(), "{view:?}");
+        assert_eq!(view.changes, FileChangeState::Outside);
     }
     let through = world.dir(&linked, "escape").await.unwrap();
     assert!(through.entries.is_empty(), "{through:?}");
@@ -713,7 +726,7 @@ async fn a_project_reached_through_a_link_reads_as_the_project_and_a_link_out_of
     let dirs = world.stop().await;
     NativeLinks.unlink_folder(&escape).unwrap();
     NativeLinks.unlink_folder(&linked).unwrap();
-    assert!(elsewhere.join("outside").join("secret.txt").exists());
+    assert!(elsewhere.join("outside").join("b.txt").exists());
     drop(dirs);
 }
 
@@ -907,10 +920,6 @@ async fn the_files_view_lists_reads_and_reports_status_only_under_a_folder_the_h
     let climbing = root.join("..");
     for unknown in [&stranger, &parent, &climbing] {
         refused_as_unknown(&world.dir(unknown, "").await.unwrap_err(), unknown);
-        refused_as_unknown(
-            &world.read(unknown, &unknown.join("x")).await.unwrap_err(),
-            unknown,
-        );
         refused_as_unknown(&world.status(unknown).await.unwrap_err(), unknown);
         refused_as_unknown(&world.list(unknown).await.unwrap_err(), unknown);
     }
@@ -938,12 +947,12 @@ async fn a_folder_is_known_once_a_session_starts_in_it_and_not_once_the_session_
     // The session is gone once its process has ended.
     let deadline = Instant::now() + PATIENCE;
     let refused = loop {
-        match world.read(&root, &root.join("a.txt")).await {
+        match world.list(&root).await {
             Err(said) => break said,
             Ok(_) if Instant::now() < deadline => {
                 tokio::time::sleep(Duration::from_millis(50)).await
             }
-            Ok(view) => panic!("still read once the session closed: {view:?}"),
+            Ok(listing) => panic!("still listed once the session closed: {listing:?}"),
         }
     };
     refused_as_unknown(&refused, &root);
@@ -964,7 +973,6 @@ async fn the_watching_client_alone_is_told_which_files_changed_and_not_once_it_l
     let other = world.folder("floti other root");
     world.know(&root).await;
     world.know(&other).await;
-    let stranger = world.folder("floti stranger");
 
     let mut bystander = TestClient::connect(&world.endpoint, CAPABILITIES).await;
     bystander
@@ -975,14 +983,14 @@ async fn the_watching_client_alone_is_told_which_files_changed_and_not_once_it_l
         .subscribe_quietly(CHANGES, FilesChanged::NAME)
         .await;
 
-    // A root the host does not know is not watched and is no error.
+    // A folder that is not there is no error.
     world
         .client
         .request::<WatchFiles>(&FilesWatchRequest {
-            roots: vec![text(&root), text(&stranger)],
+            roots: vec![text(&root), text(&root.join("gone"))],
         })
         .await
-        .expect("an unknown root is skipped, not refused");
+        .expect("a folder that cannot be watched is skipped, not refused");
     until_told(
         &mut world.client,
         &root.join("src").join("a.ts"),

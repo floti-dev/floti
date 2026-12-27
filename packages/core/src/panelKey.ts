@@ -22,12 +22,42 @@ export interface KeyPress {
   meta: boolean
 }
 
-const MODIFIER_CODE = /^(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)?$|^(?:CapsLock|NumLock|ScrollLock|Fn|FnLock)$/
+const MODIFIER_CODE = /^(?:Control|Shift|Alt|AltGraph|Meta|OS)(?:Left|Right)?$|^(?:CapsLock|NumLock|ScrollLock|Fn|FnLock)$/
 const FUNCTION_KEY = /^F(?:[1-9]|1\d|2[0-4])$/
 const ARROW = /^Arrow(?:Left|Right|Up|Down)$/
 /** What every terminal needs, and Floti's own way through the panels: copy, end of input, suspend, paste and Tab. */
 const NEEDED = /^(?:Ctrl|Meta)\+(?:Shift\+)?(?:Key[CDVZ]|Tab)$/
 const CHORD = /^(Ctrl\+)?(Alt\+)?(Shift\+)?(Meta\+)?([A-Z][A-Za-z0-9]{0,30})$/
+
+/** Keys that type a sign, by what they type on a US keyboard. */
+const SIGNS: Readonly<Record<string, string>> = {
+  ' ': 'Space',
+  '`': 'Backquote',
+  '-': 'Minus',
+  '=': 'Equal',
+  '[': 'BracketLeft',
+  ']': 'BracketRight',
+  '\\': 'Backslash',
+  ';': 'Semicolon',
+  "'": 'Quote',
+  ',': 'Comma',
+  '.': 'Period',
+  '/': 'Slash'
+}
+
+/**
+ * The physical key of a press. A program that passes the keyboard's keys on
+ * by itself (dictation, a macro tool) can leave out which key it was, and
+ * Chromium then has an empty `code`: it is told from what the key says. Empty
+ * where that says nothing either.
+ */
+export function placeOf({ code, key }: Pick<KeyPress, 'code' | 'key'>): string {
+  if (code !== '') return code
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`
+  if (/^\d$/.test(key)) return `Digit${key}`
+  if (key.length === 1) return SIGNS[key] ?? ''
+  return key === 'Unidentified' || key === 'Process' || key === 'Dead' ? '' : key
+}
 
 /** Whether the press is of a modifier or a lock alone. */
 export const isModifierPress = ({ code }: Pick<KeyPress, 'code'>): boolean => MODIFIER_CODE.test(code)

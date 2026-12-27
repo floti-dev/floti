@@ -31,14 +31,13 @@ export function Attached({ pictures, onRemove }: { pictures: readonly Attachment
   )
 }
 
-/** The pictures of a message on its way, at the right as its text is. */
+/** The pictures of a message on its way, in its bubble. */
 export function Going({ pictures }: { pictures: readonly Attachment[] }) {
   const styles = useStyles()
   return (
     <Sideways
       showsHorizontalScrollIndicator={false}
-      style={styles.going}
-      contentContainerStyle={[styles.row, styles.atEnd]}
+      contentContainerStyle={styles.row}
     >
       {pictures.map(({ key, thumb }, index) => (
         <Local key={key} thumb={thumb} size={null} label={`Picture ${index + 1} of ${pictures.length}`} />
@@ -68,8 +67,6 @@ const TILE: Size = { width: 72, height: 72 }
 
 const useStyles = makeStyles(({ colors, fills }) => ({
   row: { gap: space.sm, flexGrow: 1 },
-  going: { alignSelf: 'stretch' },
-  atEnd: { justifyContent: 'flex-end' },
   box: {
     justifyContent: 'center',
     borderRadius: radius.island,

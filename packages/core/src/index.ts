@@ -14,7 +14,6 @@
 export * from './types'
 export type { ArchiveRole, ArchiveRow, ArchiveTail } from './archive/transcript'
 export type { HistoryLine, HistoryTail, TranscriptFile } from './discovery/history'
-export { isInsideRoot } from './files/inside'
 export * from './store'
 export type { UsageRow, UsageTail } from './usage/transcripts'
 export * from './theme/load'

@@ -329,15 +329,6 @@ async fn a_client_is_refused_an_artifact_load_with_the_status_and_text_the_host_
         refused(400, "Bad request")
     );
 
-    // Only a folder the host knows can be pinned.
-    let stranger = wire.dirs.folder("stranger");
-    put(&stranger.join("page.html"), "<p>x</p>");
-    let refused = wire
-        .open(&shown(&stranger), &stranger.join("page.html"))
-        .await
-        .unwrap_err();
-    assert!(refused.contains("is not a folder Floti knows"), "{refused}");
-
     wire.stop().await;
 }
 
@@ -531,7 +522,7 @@ async fn a_client_reads_and_renders_a_note_over_the_wire_sanitised_with_its_chip
     );
     assert!(!draft.frontmatter.present);
 
-    // A file that went away says so; one outside every scope is refused.
+    // A file that went away says so.
     let gone = wire
         .client
         .request::<ReadContentDocument>(&ScopedFile {
@@ -545,17 +536,6 @@ async fn a_client_reads_and_renders_a_note_over_the_wire_sanitised_with_its_chip
         Some("That file is not there any more.")
     );
     assert!(!gone.content.exists);
-    let stranger = wire.dirs.folder("stranger");
-    put(&stranger.join("note.md"), "# Not here\n");
-    assert!(
-        wire.client
-            .request::<ReadContentDocument>(&ScopedFile {
-                scope_path: shown(&stranger),
-                path: shown(&stranger.join("note.md")),
-            })
-            .await
-            .is_err()
-    );
 
     wire.stop().await;
 }

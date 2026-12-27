@@ -1095,8 +1095,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   was asked (`usePanelKeys`). A key taken reaches no page, its repeats included,
   and the second press of the panels' key is let through as it is. While no
   panel is there to act on - a page or a dialog is over them - the window has
-  told main so (`panelKeys:usable`), and the key is the program's. A key an
-  agent sends is never one of them. The list of keys is drawn in the window
+  told main so (`panelKeys:usable`), and the key is the program's. A notice is
+  no dialog: it floats, and the keys go on. A key that a program passes on
+  without its `code` is told from what it types. `main.log` says why each time
+  the keys are given up, and never which key. A new key is waited for until one
+  that can be it is pressed, or Escape; what is down meanwhile is told on
+  `panelKeys:heard`. A key an agent sends is never one of them. The list of keys is drawn in the window
   and, over a web page, in the menu layer, which hands the keyboard back for it
   as it does for the suggestions.
 - The console is closed until it is asked for: nothing is drawn under the page,
@@ -1941,11 +1945,18 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   hash conflict, scoped to the deepest folder Floti knows that holds the file.
   `ContentGuard` (`workspace/content/guard.rs`) refuses a relative path, a
   binary file, an agent's config and anything under `repos`, `.git`,
-  `node_modules`, build output and the rest of its list. Everything else in
-  it is read-only, and
-  every `files:*` call names a root the host checks it knows
-  (`workspace/roots.rs`: a scanned project, a profile's folder, a hosted
-  session's working directory). Changed lines are the working tree against `HEAD`, said
+  `node_modules`, build output and the rest of its list. `files:read` says
+  why in `readOnly` where a save would be refused, and Edit is not offered
+  there. Everything else in the view is read-only.
+- One file is read wherever it is on the host's computer
+  (`workspace/reading.rs`), but for one that holds an agent's or GitHub's
+  credential or a key of Floti's. It is read as part of the deepest folder the
+  host knows that it is in (`workspace/roots.rs`: a scanned project, a profile's folder, a hosted
+  session's working directory): what its path is told from and git compares
+  it with. One in none of them is read as part of the folder it stands in: it
+  shows its full path, has no git marks and no Edit, and that folder is not
+  walked, and is watched for the files in it and not below. A folder is listed
+  and searched only where the host knows it. Changed lines are the working tree against `HEAD`, said
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
   the whole set (`files:watch`).

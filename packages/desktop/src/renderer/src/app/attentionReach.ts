@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
  * than the rail and the sidebar would be cut off by the page, and it is made no
  * wider than the room to the left of the panes, less its inset and the gutter.
  * With nothing known of the panes, or the sidebar hidden (the stack is then
- * over the panes and stands the page down), only the window's width limits it.
+ * over the panes, and the pages stand down for it), only the window's width limits it.
  */
 export const STACK_INSET_PX = 8
 const STACK_CLEAR_PX = 4

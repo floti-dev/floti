@@ -16,12 +16,10 @@ interface ThumbsProps {
   /** The key of the chat's row they are of. */
   row: string
   pictures: readonly PictureOf[]
-  /** They stand at the right, as what the user says does. */
-  atEnd: boolean
 }
 
 /** The pictures of a row, side by side in boxes that are there before they are. A tap opens one. */
-export function Thumbs({ row, pictures, atEnd }: ThumbsProps) {
+export function Thumbs({ row, pictures }: ThumbsProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const chat = use(PicturesContext)
@@ -50,7 +48,7 @@ export function Thumbs({ row, pictures, atEnd }: ThumbsProps) {
       scrollEventThrottle={100}
       onLayout={laidOut}
       style={styles.strip}
-      contentContainerStyle={[styles.row, atEnd && styles.atEnd]}
+      contentContainerStyle={styles.row}
     >
       {pictures.map((picture, index) => (
         <Thumb
@@ -113,7 +111,6 @@ const GAP = space.sm
 const useStyles = makeStyles(({ fills }) => ({
   strip: { height: THUMB },
   row: { gap: GAP, flexGrow: 1 },
-  atEnd: { justifyContent: 'flex-end' },
   box: {
     height: THUMB,
     borderRadius: radius.island,

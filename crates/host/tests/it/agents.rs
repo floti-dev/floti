@@ -7001,15 +7001,14 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     let answer = calling.await.unwrap();
     assert_eq!(answer.text(), "Opened notes.md beside your tab, at line 3.");
 
-    // Outside every folder Floti knows: refused naming the rule, and no
+    // A folder outside every one Floti knows: refused naming the rule, and no
     // window is asked. The next call is the next either window hears.
     let elsewhere = world.outside("not tracked");
-    std::fs::write(elsewhere.join("secret.txt"), "no\n").unwrap();
     let refused = called(
         &url,
         &token,
         "desktop_open",
-        json!({ "view": "file", "path": text(&elsewhere.join("secret.txt")) }),
+        json!({ "view": "folder", "path": text(&elsewhere) }),
     )
     .await;
     assert!(
@@ -7059,10 +7058,7 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     let ran = world
         .shell(
             &alpha,
-            &format!(
-                "floti desktop open file \"{}\"",
-                text(&elsewhere.join("secret.txt"))
-            ),
+            &format!("floti desktop open folder \"{}\"", text(&elsewhere)),
         )
         .await;
     assert_eq!(ran.code, Some(1), "{ran:?}");

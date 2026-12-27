@@ -2,6 +2,7 @@ import { hostOf, LOCAL_HOST_KEY, paneId, type ProjectKind } from '@floti/core/ty
 import {
   AgentCardIcon,
   ArtifactIcon,
+  FolderIcon,
   GearIcon,
   HistoryIcon,
   PROJECT_KIND_ICON,
@@ -21,15 +22,15 @@ export interface PageFacts {
 
 const BOX = { width: 16, height: 16 }
 
-/** What the header of a page over the panels says, or null while the window does not have what it shows. */
-export function pageHead(ref: PageRef, { hostName, projectOf, isBad, isUnsaved }: PageFacts): Omit<PageHeaderProps, 'onClose'> | null {
+/** What the header of a page over the panels says. There is always one: a page that is not drawn would still keep the keys from the panels. */
+export function pageHead(ref: PageRef, { hostName, projectOf, isBad, isUnsaved }: PageFacts): Omit<PageHeaderProps, 'onClose'> {
   const host = hostOf(ref)
   const there = host === LOCAL_HOST_KEY ? [] : [hostName(host)]
   const unsaved = isUnsaved(paneId(ref)) ? ['Not saved'] : []
   switch (ref.kind) {
     case 'project': {
       const project = projectOf(host, ref.path)
-      if (project === undefined) return null
+      if (project === undefined) return { name: ref.path.split(/[\\/]/).filter(Boolean).at(-1) ?? ref.path, apart: 'project', icon: <FolderIcon {...BOX} />, facts: [...there, ref.path] }
       const Icon = PROJECT_KIND_ICON[project.kind]
       return { name: project.name, apart: 'project', icon: <Icon {...BOX} />, facts: [...there, ref.path] }
     }

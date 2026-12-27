@@ -147,7 +147,6 @@ import {
   hasPrimaryModifier,
   hostOs,
   isMac,
-  overlayMounted,
   PlusIcon,
   ProfileEditor,
   ProfileList,
@@ -313,7 +312,7 @@ import {
 } from "./DocumentTab";
 import { FilesPane } from "./files/FilesPane";
 import { openFolder } from "./files/openFolders";
-import { fileKey, joinRoot } from "./files/paths";
+import { fileKey, isWhole, joinRoot } from "./files/paths";
 import { useFiles, type FilesRoot } from "./files/useFiles";
 import { openForAgent, type DesktopOpenWindow } from "./desktopOpen";
 import {
@@ -4083,7 +4082,7 @@ export function App(): JSX.Element {
   /**
    * The needs-you toasts and While you were away, in one stack at the window's
    * left edge over the rail and the sidebar, where no browser view reaches. With
-   * the sidebar hidden the stack is over the panels, so it stands the page down.
+   * the sidebar hidden the stack is over the panels, so the pages under it stand down.
    * It is not drawn while a question is up: that is what the person is looking
    * at, and a notice about another child waits behind it.
    */
@@ -4112,9 +4111,11 @@ export function App(): JSX.Element {
       agentToast !== null ||
       historyOffer !== null) &&
     confirmAsk === null;
+  // With the sidebar hidden the stack is over the panes, where a page would paint over it.
+  const noticeOverPanes = attentionShowing && !sidebarShown;
   useEffect(
-    () => (attentionShowing && !sidebarShown ? overlayMounted() : undefined),
-    [attentionShowing, sidebarShown],
+    () => suppressBrowsers("notice", noticeOverPanes),
+    [suppressBrowsers, noticeOverPanes],
   );
   const stackMaxWidth = useStackWidth(sidebarShown, attentionShowing);
   const attentionStack = attentionShowing ? (
@@ -4537,6 +4538,10 @@ export function App(): JSX.Element {
       return view && { ...view, icon: browsers.icons.get(page) ?? null };
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
+    loosePathOf: (ref) => {
+      const shown = files.tabs.get(fileKey(ref.path, hostOf(ref)))?.view?.relPath;
+      return shown !== undefined && isWhole(shown) ? shown : null;
+    },
     changesOf: (ref) => {
       const changes = files.tabs.get(fileKey(ref.path, hostOf(ref)))?.view?.changes;
       if (changes === undefined) return null;
@@ -5466,7 +5471,10 @@ export function App(): JSX.Element {
         panelKey={{
           value: settings?.panelKey ?? null,
           onChange: (next) => writeSettings({ panelKey: next }),
-          record: () => desktop.invoke("panelKeys:record"),
+          record: (onHeard) => {
+            const off = desktop.on("panelKeys:heard", onHeard);
+            return desktop.invoke("panelKeys:record").finally(off);
+          },
           onGiveUp: () => desktop.send("panelKeys:leave"),
         }}
         onTranscriptArchiveMaxBytesChange={(transcriptArchiveMaxBytes) =>

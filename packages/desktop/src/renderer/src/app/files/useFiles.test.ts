@@ -112,6 +112,17 @@ describe('useFiles: file tabs', () => {
     expect(bridge.invoked('files:read')).toHaveLength(reads)
   })
 
+  it('follows a file in the folder its host reads it from', async () => {
+    const path = 'C:\\Downloads\\a.txt'
+    let content = 'one\n'
+    bridge.answer('files:read', () => ({ ...view('C:\\Downloads', path, content), relPath: path }))
+    const { result } = renderHook((props: FilesOptions) => useFiles(props), { initialProps: options({ shown: [{ root: A, path }] }) })
+    await waitFor(() => expect(bridge.invoked('files:watch').at(-1)).toEqual({ roots: ['C:\\Downloads'] }))
+    content = 'two\n'
+    act(() => bridge.emit('files:changed', { root: 'C:\\Downloads', paths: ['a.txt'] }))
+    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('two\n'))
+  })
+
   it('keeps the answer to the latest read of a file when an older one lands after it', async () => {
     const path = joinRoot(A, 'src/a.ts')
     const reads: Array<(view: FileView) => void> = []

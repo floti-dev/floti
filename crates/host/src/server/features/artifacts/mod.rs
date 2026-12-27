@@ -45,6 +45,7 @@ use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::agent_config::AgentConfigFolders;
 use crate::platform::folders::{Folders, UserEnv};
+use crate::workspace::reading::github_sign_ins;
 
 /// What each file of a version is served with, sent with the version.
 ///
@@ -104,28 +105,6 @@ fn protected(
         .chain([&folders.data, &folders.logs, &folders.config].map(PathBuf::clone))
         .chain(github_sign_ins(env))
         .collect()
-}
-
-/// Every place GitHub's CLI may keep its `hosts.yml` for the user `env`
-/// describes, on any OS. Named here, and never opened.
-fn github_sign_ins(env: &UserEnv) -> Vec<PathBuf> {
-    let home = |below: &[&str]| {
-        let home = env.home.clone()?;
-        Some(below.iter().fold(home, |path, part| path.join(part)))
-    };
-    [
-        env.absolute_var("GH_CONFIG_DIR"),
-        env.absolute_var("XDG_CONFIG_HOME")
-            .map(|config| config.join("gh")),
-        env.absolute_var("APPDATA")
-            .map(|config| config.join("GitHub CLI")),
-        home(&["AppData", "Roaming", "GitHub CLI"]),
-        home(&[".config", "gh"]),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|folder| folder.join("hosts.yml"))
-    .collect()
 }
 
 /// The feature: the book, told to every client.
