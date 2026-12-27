@@ -1,9 +1,11 @@
-import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react'
+import { Fragment, memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react'
 import {
   answeredWhat,
+  changedAt,
   CALLS,
   clip,
   countsSpoken,
+  fileOf,
   glyphOf,
   OUTPUT,
   parse,
@@ -26,7 +28,7 @@ import { formatMoment } from '../../lib/time'
 import { ArtifactIcon, BackendIcon, CaretIcon, CheckIcon, CloseIcon } from '../icons'
 import { StateMark } from '../StateMark'
 import { useChatWorld } from './context'
-import { Counts, Files } from './Diff'
+import { Counts, FileLink, Files } from './Diff'
 import { Line } from './Line'
 import { Markdown, TodoMark } from './Markdown'
 import { More, useWhole } from './More'
@@ -234,12 +236,17 @@ function ToolLine({ tool }: { tool: ToolBlock }): JSX.Element {
   const { folder } = useChatWorld()
   const { id, name, summary, state } = tool
   const on = within(summary, folder)
+  const file = fileOf(tool)
   return (
-    <Line id={id} label={[name, on, state === 'done' ? null : state].filter(Boolean).join(', ')} under={() => <Output tool={tool} />}>
+    <Line id={id} title={summary} label={[name, on, state === 'done' ? null : state].filter(Boolean).join(', ')} under={() => <Output tool={tool} />}>
       <span className="max-w-[50%] shrink-0 truncate">{name}</span>
-      <span title={summary} className="min-w-0 truncate font-mono text-meta">
-        {on}
-      </span>
+      {file === null ? (
+        <span className="min-w-0 truncate font-mono text-meta">{on}</span>
+      ) : (
+        <FileLink path={file} className="truncate font-mono text-meta">
+          {on}
+        </FileLink>
+      )}
       <CallState state={state} />
     </Line>
   )
@@ -263,18 +270,19 @@ function Output({ tool: { id, summary, state, output } }: { tool: ToolBlock }): 
   )
 }
 
-const fileOf = ({ path, movedTo }: FileEdit): string => (movedTo ?? path).split(/[\\/]/).at(-1) ?? path
+const nameOf = ({ path, movedTo }: FileEdit): string => (movedTo ?? path).split(/[\\/]/).at(-1) ?? path
 
 /** A call that changed files, which opens onto their diffs. */
 function EditLine({ tool: { id, state, edits = [] } }: { tool: ToolBlock }): JSX.Element {
   const { folder } = useChatWorld()
   const verb = verbOf(edits)
   const total = totalOf(edits)
-  const what = edits.length > 2 ? `${String(edits.length)} files` : edits.map(fileOf).join(' and ')
+  const what = edits.length > 2 ? `${String(edits.length)} files` : edits.map(nameOf).join(' and ')
   const running = state === 'running'
   return (
     <Line
       id={id}
+      title={edits.map((edit) => pathOf(edit, folder)).join('\n')}
       label={[verb, what, countsSpoken(total), running && 'running'].filter(Boolean).join(', ')}
       under={() => (
         <div className="overflow-hidden rounded-field bg-fill-faint pb-1">
@@ -282,9 +290,20 @@ function EditLine({ tool: { id, state, edits = [] } }: { tool: ToolBlock }): JSX
         </div>
       )}
     >
-      <span title={edits.map((edit) => pathOf(edit, folder)).join('\n')} className="min-w-0 truncate">
-        {verb} {what}
-      </span>
+      <span className="shrink-0">{verb}</span>
+      {edits.length > 2 ? (
+        <span className="min-w-0 truncate">{what}</span>
+      ) : (
+        edits.map((edit, index) => (
+          // One call can change a file twice.
+          <Fragment key={index}>
+            {index > 0 && <span className="shrink-0">and</span>}
+            <FileLink path={edit.movedTo ?? edit.path} line={changedAt(edit)} className="truncate">
+              {nameOf(edit)}
+            </FileLink>
+          </Fragment>
+        ))
+      )}
       <Counts {...total} />
       {running && <CallState state="running" />}
     </Line>

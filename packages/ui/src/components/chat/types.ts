@@ -40,6 +40,8 @@ export interface ChatActions {
   onTerminal: () => void
   onOpenLink: (url: string) => void
   onOpenArtifact: (artifact: Published) => void
+  /** Opens a file by its path, which may be said from the session's folder on, at a line where one is known. */
+  onOpenFile: (path: string, line: number | null) => void
   /** Puts text on the clipboard; false when it was refused. */
   onCopy: (text: string) => Promise<boolean>
 }

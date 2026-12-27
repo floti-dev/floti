@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { countsSpoken, DIFF_LINES, linesOf, pathOf, type DiffLine, type LineCounts } from '@floti/core/chat'
+import { changedAt, countsSpoken, DIFF_LINES, linesOf, pathOf, type DiffLine, type LineCounts } from '@floti/core/chat'
 import type { FileEdit } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { useChatWorld } from './context'
@@ -15,6 +15,22 @@ export function Counts({ added, removed }: LineCounts): JSX.Element {
   )
 }
 
+/** A file's name or path that opens it. It stands over the press of a line that it is in. */
+export function FileLink({ path, line = null, className, children }: { path: string; line?: number | null; className?: string; children: string }): JSX.Element {
+  const { actions } = useChatWorld()
+  return (
+    <button
+      type="button"
+      title={path}
+      aria-label={`Open ${children}`}
+      onClick={() => actions.onOpenFile(path, line)}
+      className={cn('relative min-w-0 text-left underline-offset-2 hover:text-fg hover:underline focus-visible:text-fg', className)}
+    >
+      {children}
+    </button>
+  )
+}
+
 /** Each file that was changed, with its diff. */
 export function Files({ id, edits }: { id: string; edits: readonly FileEdit[] }): JSX.Element[] {
   const { folder } = useChatWorld()
@@ -22,7 +38,9 @@ export function Files({ id, edits }: { id: string; edits: readonly FileEdit[] })
     // One call can change a file twice.
     <div key={index}>
       <div className="flex items-center justify-between gap-2.5 px-3 pt-2 pb-0.5">
-        <span className="min-w-0 font-mono text-code break-all text-fg select-text">{pathOf(edit, folder)}</span>
+        <FileLink path={edit.movedTo ?? edit.path} line={changedAt(edit)} className="font-mono text-code break-all text-fg select-text">
+          {pathOf(edit, folder)}
+        </FileLink>
         <Counts added={edit.added} removed={edit.removed} />
       </div>
       <Diff id={`${id} ${String(index)}`} edit={edit} />

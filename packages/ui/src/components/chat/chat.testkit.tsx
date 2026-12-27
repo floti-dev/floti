@@ -58,6 +58,7 @@ export const actions = () =>
     onTerminal: vi.fn(),
     onOpenLink: vi.fn(),
     onOpenArtifact: vi.fn(),
+    onOpenFile: vi.fn(),
     onCopy: vi.fn(() => Promise.resolve(true))
   }) satisfies ChatActions
 

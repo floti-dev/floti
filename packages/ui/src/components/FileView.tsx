@@ -214,9 +214,8 @@ function Notice({ icon, title, children }: { icon: ReactNode; title: string; chi
  * The row under a file's tab: where it is in its project, and how it stands
  * against the last commit.
  *
- * The file's own name is the one thing here that must survive a narrow pane,
- * so the folders above it give way first and the sentence about git drops to
- * its short form - below 520px of crumb, measured on the crumb itself, since a
+ * In a narrow pane the folders give way first and then the end of the file's
+ * name, and the sentence about git drops to its short form - below 520px of crumb, measured on the crumb itself, since a
  * pane beside a session is a fraction of the window.
  */
 export function FileCrumb({
@@ -239,15 +238,19 @@ export function FileCrumb({
     >
       <div className="flex w-full min-w-0 items-center gap-3">
         <span className="flex min-w-0 items-center gap-1 font-mono" title={relPath}>
-          {parts.slice(0, -1).map((part, index) => (
-            <span key={`${String(index)}:${part}`} className="flex min-w-0 shrink items-center gap-1">
-              <span className="min-w-0 truncate">{part}</span>
-              <span aria-hidden className="shrink-0">
-                ›
-              </span>
+          {parts.length > 1 && (
+            <span className="flex min-w-0 shrink-[9999] items-center gap-1 overflow-hidden">
+              {parts.slice(0, -1).map((part, index) => (
+                <span key={`${String(index)}:${part}`} className="flex min-w-0 shrink items-center gap-1">
+                  <span className="min-w-0 truncate">{part}</span>
+                  <span aria-hidden className="shrink-0">
+                    ›
+                  </span>
+                </span>
+              ))}
             </span>
-          ))}
-          <span className="shrink-0 text-fg-muted">{parts.at(-1)}</span>
+          )}
+          <span className="min-w-0 truncate text-fg-muted">{parts.at(-1)}</span>
         </span>
         <span className="flex-1" />
         {said !== null && (

@@ -25,6 +25,13 @@ export function glyphOf(tool: string): ToolGlyph {
   return GLYPHS.find(([names]) => names.test(tool))?.[1] ?? 'tool'
 }
 
+/** The file a call read or wrote, or null for any other call and for a path that was cut. */
+export function fileOf({ name, summary }: { readonly name: string; readonly summary: string }): string | null {
+  const glyph = glyphOf(name)
+  // The host cannot tell whose home `~` is.
+  return (glyph === 'file' || glyph === 'pencil') && isPath(summary) && !/^~|…$|[\\/]$/.test(summary) ? summary : null
+}
+
 /** `ms` as `42s`, `3m 05s` or `1h 12m`. */
 export function lasting(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1_000))

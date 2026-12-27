@@ -368,7 +368,7 @@ import { addHostActions, hostInstall } from "./hostActions";
 import { ShellWalkthrough } from "./setup/ShellWalkthrough";
 import { useHostReach } from "./useHostReach";
 import { serversOf, useShares } from "./useShares";
-import { useHostStates } from "./useHostStates";
+import { useHasAnswered, useHostStates } from "./useHostStates";
 import { NOT_SENT, useFirstTurn } from "./useFirstTurn";
 import { ArtifactPane } from "./ArtifactPane";
 import { ArtifactsPane } from "./ArtifactsPane";
@@ -423,7 +423,8 @@ import {
 } from "./sidebar/sessionRows";
 import { rootOfFile, type HostFacts } from "./groups/listed";
 import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
-import { SessionPanel, ViewSwitch } from "./panels/SessionPanel";
+import { chatFile } from "./chat/chatFile";
+import { SessionPanel, ViewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
 import { useFailedCommands } from "./panels/useFailedCommands";
@@ -851,6 +852,8 @@ export function App(): JSX.Element {
   );
   /** What the window has read of each: its folders, pins and sessions, each through its own bridge. */
   const hostWork = useHostWorkspaces(listedHostIds, connectedHostIds);
+  /** Whether this PC has said which it keeps, or that it cannot. */
+  const artifactsAnswered = useHasAnswered("artifacts:list", LOCAL_HOST_KEY);
   /** What each connected host keeps of the pages agents made. */
   const artifacts = useHostStates(
     "artifacts:list",
@@ -1372,6 +1375,7 @@ export function App(): JSX.Element {
     byHost: hostWork.byHost,
     saved: savedLayout,
     artifacts,
+    artifactsAnswered,
     lost: restoreOffer,
     read: settingsLoaded && sessionsListed && restoreAnswered,
   });
@@ -3548,6 +3552,32 @@ export function App(): JSX.Element {
       if (host === filesShownHost) noteOpened(root, relativeTo(root, path));
     },
     [filesShownHost, openPanelHere, noteOpened],
+  );
+
+  /** Opens a file a session's chat names beside that session, at the changed line where one is known. */
+  const openChatFile = useCallback<SessionPanelProps["onOpenFile"]>(
+    (host, { id, cwd }, named, line) => {
+      void chatFile(named, cwd, () =>
+        bridgeFor(host).invoke("content:scopes"),
+      ).then(({ root, path }) => {
+        setFileReveals((current) => {
+          const next = new Map(current);
+          if (line === null) next.delete(fileKey(path, host));
+          else next.set(fileKey(path, host), { line, term: null, focus: false });
+          return next;
+        });
+        openPanelHere(
+          {
+            kind: "file",
+            root,
+            path,
+            ...(host === LOCAL_HOST_KEY ? {} : { host }),
+          },
+          { host, maker: sessionRef(id, host) },
+        );
+      });
+    },
+    [openPanelHere],
   );
 
   /**
@@ -5951,6 +5981,7 @@ change(closePage)
         }
         onView={showSessionView}
         onOpenArtifact={openPublished}
+        onOpenFile={openChatFile}
         onTrouble={setMenuError}
       />
     );

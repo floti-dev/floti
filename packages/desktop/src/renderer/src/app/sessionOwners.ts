@@ -24,6 +24,8 @@ export interface OwnersDeps {
   saved: SavedPaneLayout | null
   /** The artifacts each host keeps. */
   artifacts: ReadonlyMap<string, readonly KeptArtifact[]>
+  /** Whether this PC has said which artifacts it keeps, or that it cannot. */
+  artifactsAnswered: boolean
   /** What a crash took, whose panels are kept too. */
   lost: RestoreOffer | null
   /** Whether this PC's sessions, settings and restore offer have all been read. */
@@ -50,7 +52,7 @@ export function claimOf(ref: PanelRef, session: { id: number; cwd: string; threa
 }
 
 /** Names each session's arrangement by the conversation it is in, and finds the session by that name again. */
-export function useSessionOwners({ sessions, activity, byHost, saved, artifacts, lost, read }: OwnersDeps): SessionOwners {
+export function useSessionOwners({ sessions, activity, byHost, saved, artifacts, artifactsAnswered, lost, read }: OwnersDeps): SessionOwners {
   const names = useMemo(() => {
     const named = (records: readonly SessionRecord[], states: ReadonlyMap<number, SessionActivityState>): Map<number, string> =>
       new Map(records.map(({ id, claudeSessionId }) => [id, ownerName(id, states.get(id)?.claudeSessionId ?? claudeSessionId)]))
@@ -73,7 +75,7 @@ export function useSessionOwners({ sessions, activity, byHost, saved, artifacts,
       earlier: read
         ? {
             saved,
-            isWaiting: !artifacts.has(LOCAL_HOST_KEY) && fromSaved(saved).groups.some(({ tabs }) => tabs.some(({ kind }) => kind === 'artifact')),
+            isWaiting: !artifactsAnswered && fromSaved(saved).groups.some(({ tabs }) => tabs.some(({ kind }) => kind === 'artifact')),
             claimOf: (ref, session) => {
               const host = hostOf(session)
               const there = host === LOCAL_HOST_KEY ? sessions : (byHost.get(host)?.sessions ?? [])
@@ -92,5 +94,5 @@ export function useSessionOwners({ sessions, activity, byHost, saved, artifacts,
           }
         : null
     }
-  }, [names, sessions, byHost, saved, artifacts, lost, read])
+  }, [names, sessions, byHost, saved, artifacts, artifactsAnswered, lost, read])
 }

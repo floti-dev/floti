@@ -54,6 +54,17 @@ function placeOf({ oldStart, newStart, lines }: DiffHunk, first: boolean): strin
   return `@@ ${spans.join(' ')} @@`
 }
 
+/** The line of the file as it is now where the first change is, or null for a new file and where no number was recorded. */
+export function changedAt({ change, hunks }: FileEdit): number | null {
+  if (change === 'added') return null
+  for (const { newStart, lines } of hunks) {
+    if (newStart === undefined) return null
+    const before = lines.findIndex((line) => line.startsWith('+') || line.startsWith('-'))
+    if (before !== -1) return Math.max(1, newStart + before)
+  }
+  return null
+}
+
 const VERBS: Record<EditChange, string> = { added: 'Created', changed: 'Edited', deleted: 'Deleted', moved: 'Moved' }
 
 /** What was done to the files: one word for them all. */

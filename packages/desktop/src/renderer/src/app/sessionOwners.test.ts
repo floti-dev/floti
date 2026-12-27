@@ -14,6 +14,7 @@ const ownersOf = (more: Partial<OwnersDeps> = {}) =>
       byHost: new Map([['build-box', there([record(1, 'c9')])]]),
       saved: null,
       artifacts: new Map(),
+      artifactsAnswered: false,
       lost: null,
       read: true,
       ...more
@@ -38,11 +39,11 @@ it('names a tab’s session while it may still be there: listed, lost to a crash
   expect(ownersOf({ read: false }).earlier).toBeNull()
 })
 
-it('has tabs with an artifact wait for the artifacts, which say whose it is', () => {
+it('has tabs with an artifact wait for the artifacts, which say whose it is, and goes on without a list that cannot be had', () => {
   const saved = (pane: SavedPane): SavedPaneLayout => ({ root: { panes: [pane], activeId: null }, focused: 0 })
   const artifact = saved({ kind: 'content', shows: 'artifact', artifact: 'a' })
   expect(ownersOf({ saved: artifact }).earlier?.isWaiting).toBe(true)
-  expect(ownersOf({ saved: artifact, artifacts: new Map([['local', []]]) }).earlier?.isWaiting).toBe(false)
+  expect(ownersOf({ saved: artifact, artifactsAnswered: true }).earlier?.isWaiting).toBe(false)
   expect(ownersOf({ saved: saved({ kind: 'settings' }) }).earlier?.isWaiting).toBe(false)
 })
 

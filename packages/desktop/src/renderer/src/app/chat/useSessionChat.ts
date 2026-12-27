@@ -26,6 +26,7 @@ export interface SessionChatOf {
   onResume: (() => void) | null
   onTerminal: () => void
   onOpenArtifact: (artifact: Published) => void
+  onOpenFile: ChatActions['onOpenFile']
   above?: ChatProps['above']
   boxRef?: ChatProps['boxRef']
 }
@@ -33,7 +34,7 @@ export interface SessionChatOf {
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
 /** What `Chat` draws one session's conversation from. */
-export function useSessionChat({ host, session, agent, activity, since, artifacts, main, onResume, onTerminal, onOpenArtifact, above, boxRef }: SessionChatOf): ChatProps {
+export function useSessionChat({ host, session, agent, activity, since, artifacts, main, onResume, onTerminal, onOpenArtifact, onOpenFile, above, boxRef }: SessionChatOf): ChatProps {
   const { id, cwd: folder, backend } = session
   const running = session.status === 'running'
   const chat = sessionChats.of(host, id)
@@ -90,9 +91,10 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
       onTerminal,
       onOpenLink: (url) => void desktop.invoke('shell:openExternal', { url }),
       onOpenArtifact,
+      onOpenFile,
       onCopy: async (text) => (await desktop.invoke('clipboard:write', text)).outcome !== 'refused'
     }),
-    [chat, host, commands, onTerminal, onOpenArtifact]
+    [chat, host, commands, onTerminal, onOpenArtifact, onOpenFile]
   )
 
   return {

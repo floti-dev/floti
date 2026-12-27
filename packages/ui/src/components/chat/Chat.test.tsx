@@ -58,6 +58,22 @@ it('opens an edit onto its diff, each line with its number and sign', async () =
   screen.getByText('Diff cut. The whole change is on the computer.')
 })
 
+it('opens a file by its name in a line, at the first change where there is one, and leaves the line as it is', async () => {
+  const file = (path: string, more: object = {}) => ({ path, change: 'changed' as const, added: 1, removed: 0, truncated: false, hunks: [], ...more })
+  const { calls } = show({
+    conversation: talk([
+      { kind: 'tools', key: 'r', tools: [tool('r', 'Read', '/work/cove/src/cut.ts')] },
+      { kind: 'tools', key: 'g', tools: [tool('g', 'Grep', 'src/cut.ts')] },
+      { kind: 'edit', key: 'e', tool: { ...tool('e', 'Edit', ''), edits: [file('/work/cove/a.ts', { hunks: [{ newStart: 4, lines: [' x', '+y'] }] }), file('b.ts', { change: 'moved', movedTo: 'c.ts' })] } }
+    ])
+  })
+  await press('Open src/cut.ts')
+  await press('Open a.ts')
+  await press('Open c.ts')
+  expect(calls.onOpenFile.mock.calls).toEqual([['/work/cove/src/cut.ts', null], ['/work/cove/a.ts', 5], ['c.ts', null]])
+  expect(document.querySelector('[aria-expanded=true]')).toBeNull()
+})
+
 it('draws the HTML of an answer as its text, and hands its links to the app', async () => {
   const { calls, container } = show({
     conversation: talk([answered('a1', 'See [the page](https://example.com/a) <img src=x onerror=alert(1)> and [this](javascript:alert(1))')])

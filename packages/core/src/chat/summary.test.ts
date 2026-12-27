@@ -1,9 +1,23 @@
 import { expect, it } from 'vitest'
-import { isPath } from './summary'
+import { fileOf, isPath } from './summary'
 
 it('tells a path from a command, a pattern and an address', () => {
   for (const path of ['src/cart/total.ts', '/srv/shop/a b/total.ts', 'C:\\shop\\my files\\total.ts', '~/shop/total.ts', '../total.ts'])
     expect(isPath(path), path).toBe(true)
   for (const other of ['pnpm test src/cart', './build.sh --all src/x', '/bin/ls | wc', 'placeOrder', 'https://example.com/a/b', ''])
     expect(isPath(other), other).toBe(false)
+})
+
+it('knows the file of a call that reads or writes one, and guesses none', () => {
+  const calls: Array<[name: string, summary: string, file: string | null]> = [
+    ['Read', 'C:\\shop\\my files\\total.ts', 'C:\\shop\\my files\\total.ts'],
+    ['Write', 'src/total.ts', 'src/total.ts'],
+    ['Grep', 'src/total.ts', null],
+    ['Bash', '/srv/build', null],
+    ['WebFetch', 'https://example.com/a/b', null],
+    ['Read', '/srv/a/very/long/pa…', null],
+    ['Read', '~/total.ts', null],
+    ['view', 'src/cart/', null]
+  ]
+  for (const [name, summary, file] of calls) expect(fileOf({ name, summary }), `${name} ${summary}`).toBe(file)
 })

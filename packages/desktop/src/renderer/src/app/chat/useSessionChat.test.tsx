@@ -44,6 +44,7 @@ function open(more: Partial<Parameters<typeof useSessionChat>[0]> = {}) {
     onResume: null,
     onTerminal,
     onOpenArtifact: vi.fn(),
+    onOpenFile: vi.fn(),
     ...more
   }
   return { onTerminal, given, ...renderHook((props: typeof given) => useSessionChat(props), { initialProps: given }) }

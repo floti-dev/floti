@@ -40,6 +40,7 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
   onOpenPanel: vi.fn(),
   onView: vi.fn(),
   onOpenArtifact: vi.fn(),
+  onOpenFile: vi.fn(),
   onTrouble: vi.fn(),
   ...more
 })

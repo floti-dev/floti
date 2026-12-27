@@ -28,6 +28,8 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' |
   onOpenChild: (child: number) => void
   onView: (host: string, session: number, view: SessionView) => void
   onOpenArtifact: (host: string, session: number, artifact: Published) => void
+  /** Opens a file the chat names, from the session's folder on or whole. */
+  onOpenFile: (host: string, session: Pick<SessionRecord, 'id' | 'cwd'>, path: string, line: number | null) => void
   /** Says why something asked for in the chat was not done. */
   onTrouble: (why: string) => void
 }
@@ -72,9 +74,10 @@ function ChatView({
   onOpenPanel,
   onView,
   onOpenArtifact,
+  onOpenFile,
   onTrouble
 }: SessionPanelProps): JSX.Element {
-  const { id, status } = session
+  const { id, cwd, status } = session
   const { onResume, lost, hostLost } = terminal
   const backend = session.backend ?? CLAUDE_CODE_BACKEND
   const box = useRef<HTMLTextAreaElement>(null)
@@ -101,6 +104,7 @@ function ChatView({
     onResume: restore ?? (onResume === undefined ? null : resume),
     onTerminal: useCallback(() => onView(host, id, 'terminal'), [onView, host, id]),
     onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
+    onOpenFile: useCallback((path: string, line: number | null) => onOpenFile(host, { id, cwd }, path, line), [onOpenFile, host, id, cwd]),
     above: (pages.length > 0 || panels.length > 0 || (family !== undefined && family.children.length > 0)) && (
       <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused && !asks} onOpen={onOpenChild} over="message" />
     ),
