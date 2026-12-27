@@ -355,7 +355,8 @@ pub struct RenameHistorySessionRequest {
 }
 
 /// Reopening a conversation: an id and a grid. The folder and the command are
-/// decided by the host from its own index.
+/// decided by the host from its own index, or from the row of the ended session
+/// it names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumeSessionRequest {
@@ -367,6 +368,13 @@ pub struct ResumeSessionRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub agent: Option<String>,
+    /// The row id of the ended session it goes on from (protocol 4.28). It is
+    /// brought back as that one was launched, from its row: the conversation
+    /// it was in last, its name, profile, permission mode and agent, and
+    /// `agent` is not read. Absent when a conversation is resumed from History.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
+    pub session: Option<u64>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -385,6 +393,11 @@ pub struct ResumedSession {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub already_running: bool,
+    /// What it came back without, such as a profile deleted since, each a
+    /// sentence (protocol 4.28). Absent for nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

@@ -170,6 +170,16 @@ impl Sessions for HostSessions {
         } = source;
         Some((backend?, conversation?))
     }
+
+    fn resumed(&self, session: u64) -> bool {
+        let Some(hosted) = self.hosted.upgrade() else {
+            return false;
+        };
+        let source = hosted.conversation_of(session).ok();
+        source
+            .and_then(|source| source.conversation)
+            .is_some_and(|conversation| matches!(hosted.running_with(&conversation), Ok(Some(_))))
+    }
 }
 
 /// Each session of an activity pass as the rules read it.

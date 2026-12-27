@@ -18,6 +18,7 @@ export const STATE_TONES: Record<SessionState, keyof Colors | null> = {
   pending: 'fgSubtle',
   idle: 'fgSubtle',
   error: 'danger',
+  crashed: 'danger',
   unknown: null
 }
 
@@ -46,7 +47,7 @@ export function StateDot({ session: { state }, tone, size = 12 }: StateDotProps)
     <Svg width={size} height={size} viewBox="0 0 12 12" fill="none" stroke={color} strokeWidth={1.6} strokeLinecap="round">
       {state === 'waiting' ? (
         <Circle cx={6} cy={6} r={4} fill={color} stroke="none" />
-      ) : state === 'error' ? (
+      ) : state === 'error' || state === 'crashed' ? (
         <Path d="M2.8 2.8 9.2 9.2M9.2 2.8 2.8 9.2" />
       ) : runs ? (
         <Path d="M6 1.8A4.2 4.2 0 1 1 1.8 6" />
@@ -70,5 +71,6 @@ export const STATE_WORDS: Record<SessionState, string> = {
   pending: 'Waiting',
   idle: 'Idle',
   error: 'Error',
+  crashed: 'Crashed',
   unknown: 'Running'
 }

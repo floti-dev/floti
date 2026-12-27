@@ -64,7 +64,7 @@ use floti_protocol::channels::sessions::{
     PtermShells, PtermStreamOpen, PtermTakeSize, PtermTerminal, RemovedSessions, SessionActivate,
     SessionActivityChanged, SessionActivityState, SessionClose, SessionConfirm,
     SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest, SessionConfirmed,
-    SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLastLines,
+    SessionCrashed, SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLastLines,
     SessionLastLinesResult, SessionLaunch, SessionList, SessionNotTaken, SessionNotify,
     SessionOpenBackground, SessionRemove, SessionRename, SessionResize, SessionRestorable,
     SessionRestore, SessionSetNotify, SessionSize, SessionSizeResult, SessionStart,
@@ -80,7 +80,7 @@ use crate::platform::process_table;
 use crate::push::Push;
 use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
-use crate::server::records::ExitNotice;
+use crate::server::records::{ExitNotice, crash_code};
 use crate::session::{
     ActivityTracker, Attaching, ClientId, Session, TermSize, TerminalExit, check_shell,
 };
@@ -260,6 +260,7 @@ impl Sessions {
             Arc::downgrade(&hosted),
             Arc::clone(&events),
             Arc::clone(&focus),
+            push.clone(),
             nudge.clone(),
         ));
         let listed = TerminalList::serve(&hosted, &events, Arc::new(process_table::Native))?;
@@ -455,6 +456,10 @@ impl Feature for Sessions {
             .handle_blocking::<SessionEndings, _>(move |request| {
                 let hosted = hosted();
                 move || Ok(hosted.endings(&request.ids))
+            })
+            .handle_blocking::<SessionCrashed, _>(move |()| {
+                let hosted = hosted();
+                move || hosted.crashed()
             })
             // A start makes a new session: starts run side by side.
             .handle_blocking::<SessionStart, _>(move |request| {
@@ -816,6 +821,7 @@ async fn publish_exits(
     hosted: Weak<Hosted>,
     events: Arc<Events>,
     focus: Arc<Mutex<Focus>>,
+    push: Push,
     nudge: mpsc::Sender<()>,
 ) {
     loop {
@@ -825,9 +831,20 @@ async fn publish_exits(
                     return;
                 };
                 let _ = nudge.send(());
-                let Ok(record) = hosted.record(notice.session) else {
+                let Ok(mut record) = hosted.record(notice.session) else {
                     continue;
                 };
+                // A client resumes it by the conversation it was in last,
+                // which a cleared one is not in any more.
+                if let Ok(last) = hosted.conversation_of(record.id)
+                    && last.conversation.is_some()
+                {
+                    record.conversation_id = last.conversation;
+                }
+                // As below, before it leaves every screen.
+                if let Some(code) = crash_code(&record) {
+                    push.crashed(record.id, code);
+                }
                 // Judged before the session leaves every screen, against
                 // what each client listening now last said it sees, and sent
                 // before the exit, so a client that has the exit has any

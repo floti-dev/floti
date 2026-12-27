@@ -36,8 +36,8 @@ use floti_protocol::channels::sessions::{
     ProfileLaunch, PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest, PtermResize,
     PtermResizeRequest, PtermShells, PtermStreamOpen, RenameSessionRequest, ResumeSessionRequest,
     SessionActivity, SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmKind,
-    SessionConfirmRequest, SessionConfirmed, SessionEnqueue, SessionExit, SessionFocus,
-    SessionFocusRequest, SessionLaunch, SessionList, SessionMessages, SessionNotify,
+    SessionConfirmRequest, SessionConfirmed, SessionCrashed, SessionEnqueue, SessionExit,
+    SessionFocus, SessionFocusRequest, SessionLaunch, SessionList, SessionMessages, SessionNotify,
     SessionOpenBackground, SessionPicture, SessionPictureRequest, SessionRename, SessionResize,
     SessionResizeRequest, SessionStart, SessionStopBackground, SessionsOverview,
     StartSessionRequest, TerminalFollow,
@@ -790,6 +790,7 @@ async fn a_conversation_from_history_resumes_in_its_recorded_folder_on_its_backe
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: CONVERSATION.into(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })
@@ -818,6 +819,7 @@ async fn a_resume_of_a_conversation_already_running_starts_nothing_and_names_the
     let resume = ResumeSessionRequest {
         session_id: CONVERSATION.into(),
         agent: None,
+        session: None,
         cols: 80,
         rows: 24,
     };
@@ -852,6 +854,119 @@ async fn a_resume_of_a_conversation_already_running_starts_nothing_and_names_the
         [first.session.id],
         "one session holds the conversation"
     );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A session that crashed is listed until it is resumed, and is brought back as
+/// it was launched, not as History resumes its conversation. One whose profile
+/// was deleted comes back without it, and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_naming_the_ended_session_brings_it_back_as_it_was_launched() {
+    let world = ClaudeWorld::new();
+    let project = world.folder("the export");
+    world.history(CONVERSATION, &project);
+    let host = world.host();
+    let mut client = world.client().await;
+    world.indexed(CONVERSATION).await;
+    let profile = world.profile(&ProfileRow {
+        model: Some("opus"),
+        ..ProfileRow::at("Planner", &project)
+    });
+    client.subscribe_quietly(EXITS, SessionExit::NAME).await;
+    let launched = client
+        .request::<SessionLaunch>(&LaunchSessionRequest {
+            resume: Some(CONVERSATION.into()),
+            backend: None,
+            profile_id: Some(profile),
+            permission_mode: Some(PermissionMode::Plan),
+            name: Some("the plan".into()),
+            ..launch_request(&project)
+        })
+        .await
+        .expect("launch with a profile and a mode")
+        .session;
+    world.run(|argv| flag(argv, "--resume") == Some(CONVERSATION));
+
+    let mut ended = launched.id;
+    for profile_gone in [false, true] {
+        if profile_gone {
+            world.db().execute("DELETE FROM profiles", []).unwrap();
+        }
+        client.attach(ended, ended).await;
+        client.type_into(ended, b"/crash 3\r").await;
+        heard_until_exit_of(&mut client, ended).await;
+        let crashed = client.request::<SessionCrashed>(&()).await.unwrap();
+        assert_eq!(
+            crashed.iter().map(|record| record.id).collect::<Vec<_>>(),
+            [ended]
+        );
+
+        let resumed = client
+            .request::<HistoryResume>(&ResumeSessionRequest {
+                session_id: CONVERSATION.into(),
+                agent: None,
+                session: Some(ended),
+                cols: 80,
+                rows: 24,
+            })
+            .await
+            .expect("the session resumes");
+        assert!(!resumed.already_running);
+        assert_eq!(resumed.session.name, launched.name);
+        assert_eq!(resumed.session.permission_mode, Some(PermissionMode::Plan));
+        assert_eq!(resumed.session.conversation_id, launched.conversation_id);
+        assert_eq!(
+            flag(&resumed.session.argv, "--permission-mode"),
+            Some("plan")
+        );
+        let model = flag(&resumed.session.argv, "--model");
+        if profile_gone {
+            assert_eq!(model, None);
+            assert!(
+                resumed.warnings[0].contains("no longer exists"),
+                "{:?}",
+                resumed.warnings
+            );
+        } else {
+            assert_eq!(resumed.session.profile_id, Some(profile));
+            assert_eq!(model, Some("opus"));
+            assert_eq!(resumed.warnings, [""; 0]);
+        }
+        assert_eq!(
+            client.request::<SessionCrashed>(&()).await.unwrap(),
+            Vec::new()
+        );
+        ended = resumed.session.id;
+        assert_ne!(ended, launched.id);
+    }
+
+    // It runs, so there is nothing to bring back, and it is what is shown.
+    let refused = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: CONVERSATION.into(),
+            agent: None,
+            session: Some(ended),
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect_err("it has not ended");
+    assert!(
+        refused.message.contains("not one that ended"),
+        "{refused:?}"
+    );
+    let shown = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: CONVERSATION.into(),
+            agent: None,
+            session: Some(launched.id),
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("a resume of what already runs is answered");
+    assert!(shown.already_running);
+    assert_eq!(shown.session.id, ended);
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -1004,6 +1119,7 @@ async fn a_chosen_program_is_started_as_given_never_one_in_the_users_program_fol
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: CONVERSATION.into(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })
@@ -1047,6 +1163,7 @@ async fn a_conversation_whose_record_moved_since_the_last_pass_still_resumes() {
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: CONVERSATION.into(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })
@@ -1079,6 +1196,7 @@ async fn a_conversation_whose_folder_or_transcript_is_gone_is_refused_in_a_sente
     let resume = |id: &str| ResumeSessionRequest {
         session_id: id.into(),
         agent: None,
+        session: None,
         cols: 80,
         rows: 24,
     };
@@ -1729,13 +1847,21 @@ async fn activity_comes_from_the_agents_own_records_and_the_whole_set_is_sent_on
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    // An ended session leaves the set.
+    // An ended session leaves the set, and says the conversation it was in
+    // last, which a client resumes it by.
+    let mut exits = world.client().await;
+    exits.subscribe_quietly(9, SessionExit::NAME).await;
     client.type_into(1, b"/exit\r").await;
     let _: Vec<SessionActivityState> =
         next_on(&mut client, 8, |states: &Vec<SessionActivityState>| {
             activity_of(states, session.id).is_none() && activity_of(states, other.id).is_some()
         })
         .await;
+    let ended: SessionRecord = next_on(&mut exits, 9, |ended: &SessionRecord| {
+        ended.id == session.id
+    })
+    .await;
+    assert_eq!(ended.conversation_id, Some(now));
 
     // Only the records were read: the credential beside each is never
     // opened, which the record reader's own tests show; here, it is there.

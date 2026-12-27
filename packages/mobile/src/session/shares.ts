@@ -1,7 +1,7 @@
 import type { Share, ShareSource, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { HostSession } from '../runtime/types'
 
-/** A server a session runs, and its links while it is shared. A host before protocol 4.28 says nothing of a public one. */
+/** A server a session runs, and its links while it is shared. A host before protocol 4.29 says nothing of a public one. */
 export interface ServerShare extends Pick<Share, 'phase' | 'address' | 'public'> {
   readonly session: number
   readonly port: number

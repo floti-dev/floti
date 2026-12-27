@@ -1481,6 +1481,19 @@
         "$ref": "#/$defs/ConversationSnapshot"
       }
     },
+    "session:crashed": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "items": {
+          "$ref": "#/$defs/SessionRecord"
+        },
+        "type": "array"
+      }
+    },
     "session:data": {
       "capability": "terminal",
       "kind": "stream",
@@ -11115,43 +11128,6 @@
       ],
       "type": "object"
     },
-    "PublicLink": {
-      "properties": {
-        "address": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "allowAt": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "askedBy": {
-          "$ref": "#/$defs/ShareAsker"
-        },
-        "phase": {
-          "$ref": "#/$defs/SharePhase"
-        },
-        "problem": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "settling": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "phase",
-        "askedBy",
-        "settling"
-      ],
-      "type": "object"
-    },
     "PushAddress": {
       "properties": {
         "kind": {
@@ -11707,6 +11683,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "session": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "sessionId": {
           "type": "string"
         }
@@ -11728,6 +11712,12 @@
         },
         "session": {
           "$ref": "#/$defs/SessionRecord"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -13131,17 +13121,6 @@
         "phase": {
           "$ref": "#/$defs/SharePhase"
         },
-        "public": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PublicLink"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "scope": {
           "$ref": "#/$defs/ShareScope"
         },
@@ -13262,12 +13241,6 @@
           "maximum": 65535,
           "minimum": 0,
           "type": "integer"
-        },
-        "public": {
-          "type": [
-            "boolean",
-            "null"
-          ]
         },
         "session": {
           "format": "uint64",

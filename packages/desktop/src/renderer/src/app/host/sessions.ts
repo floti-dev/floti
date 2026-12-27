@@ -3,6 +3,7 @@ import {
   closeParentButton,
   closeParentPlan,
   isCommandChild,
+  isCrash,
   backendName,
   sessionLabel,
   unlistedOf,
@@ -347,7 +348,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
 
   /** A session's state as the close question dots it: what the host last said it was doing. */
   const stateOf = (session: SessionRecord): UrgentState => {
-    if (!isRunning(session)) return session.exitCode ? 'failed' : 'ended'
+    if (!isRunning(session)) return isCrash(session) ? 'failed' : 'ended'
     return agentState(states.find((state) => state.id === session.id)?.activity)
   }
 
@@ -575,6 +576,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         ).request('history:resume', {
           sessionId: req.sessionId,
           ...(req.agent == null ? {} : { agent: req.agent }),
+          ...(req.session === undefined ? {} : { session: req.session }),
           cols: req.cols,
           rows: req.rows
         })
@@ -582,7 +584,8 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         return {
           session,
           history: historySessionFromHost(resumed.history),
-          ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {})
+          ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {}),
+          ...(resumed.warnings === undefined ? {} : { warnings: resumed.warnings })
         }
       },
       'session:restorable': async () => {

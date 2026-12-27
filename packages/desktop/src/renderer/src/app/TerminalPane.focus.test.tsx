@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { JSX } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionRecord } from '@floti/core/types'
 import { TerminalPane } from './TerminalPane'
@@ -7,7 +8,7 @@ import { TerminalPane } from './TerminalPane'
 /** The terminal a pane shows lives outside React; this is the part of it a pane touches. */
 const terminal = vi.hoisted(() => ({
   refit: vi.fn(),
-  elsewhere: () => false,
+  elsewhere: vi.fn(() => false),
   onElsewhere: () => () => undefined,
   find: { asked: () => 0, subscribe: () => () => undefined },
   term: { focus: vi.fn(), blur: vi.fn(), options: {} as Record<string, unknown> }
@@ -71,6 +72,35 @@ describe('TerminalPane', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Close tab' }))
     expect(onClose).toHaveBeenCalledWith(3)
+  })
+
+  it('resumes an ended session from its bar, and says there why it could not', async () => {
+    const ended: SessionRecord = { ...SESSION, status: 'exited', exitCode: 3 }
+    let answer: (refused: string | null) => void = () => undefined
+    const onResume = vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve)))
+    const pane = (session: SessionRecord): JSX.Element => (
+      <TerminalPane session={session} active windowsBuild={null} onClose={vi.fn()} onResume={onResume} />
+    )
+    render(pane(ended))
+    const button = (): HTMLElement => screen.getByRole('button', { name: 'Resume' })
+    await userEvent.click(button())
+    expect(onResume).toHaveBeenCalledTimes(1)
+    expect(button()).toHaveProperty('disabled', true)
+    await act(async () => answer('Its folder is gone.'))
+    expect(screen.getByRole('status').textContent).toContain('Its folder is gone.')
+    expect(button()).toHaveProperty('disabled', false)
+  })
+
+  it('offers a running session its size back from another device, and an ended one nothing', () => {
+    terminal.elsewhere.mockReturnValue(true)
+    const pane = (session: SessionRecord): JSX.Element => (
+      <TerminalPane session={session} active windowsBuild={null} onClose={vi.fn()} />
+    )
+    const { rerender } = render(pane(SESSION))
+    expect(screen.getByRole('button', { name: 'Fit here' })).toBeTruthy()
+    rerender(pane({ ...SESSION, status: 'exited', exitCode: 3 }))
+    expect(screen.queryByRole('button', { name: 'Fit here' })).toBeNull()
+    terminal.elsewhere.mockReturnValue(false)
   })
 
   it('S38: a command child the host ended has an ended bar that says it was stopped, not the number the system gave it', () => {

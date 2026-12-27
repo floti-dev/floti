@@ -582,8 +582,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - Each activity pass goes through `rules.rs`: a session that starts to wait
   needs its user, and one whose turn ends has finished, also with work of its
   own still running in the background. That work's end tells nothing more, and a
-  turn it wakes the agent for ends as any other. What was already so when the
-  host started is not told.
+  turn it wakes the agent for ends as any other. One that crashes needs its user
+  too, until its conversation runs again. What was already so when the host
+  started is not told.
 - Phones are told only while Floti was last used on one of them, or on nothing
   yet. Each device says so on `client:used`: a phone when the app comes to the
   front, a computer with a key, a press or the wheel in Floti's window while it
@@ -638,8 +639,10 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   host reports (`session:size`); its Open as tab is the attach above and
   closes the peek. A command that ended with none of its screen sent to the
   window has its last lines there, read once from the host
-  (`session:lastLines`, protocol 4.24), which keeps the last 40 in memory for
-  its parent. A client reads them; no agent tool does. Closing a running session's tab asks first, naming its
+  (`session:lastLines`, protocol 4.24), which keeps the last 40 of any session
+  in memory. A phone shows an ended session's when it did not follow its
+  terminal to the end. A client reads them; no agent tool reads an agent
+  session's. Closing a running session's tab asks first, naming its
   host, which the window names, and the children that end with it and any
   started to outlive it; its button counts what it ends (End 4 sessions).
   Close tab, keep running in the tab's menu ends nothing, and puts a child
@@ -654,6 +657,17 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   ended session is still in History, and a stopped child is still its parent's
   to resume by name, which gives it a row again. Each device applies the rule
   to the host's rows, because which tab is in front is the device's own.
+- Resume in an ended session's bar resumes its conversation (`history:resume`)
+  into the same tab and closes the ended one (`resumeEnded.ts`). The request
+  names the ended session, and the host brings it back as it was launched, from
+  its row, through the same code as the restore offer (`Hosted::reopen`);
+  History names only a conversation and resumes it with no profile or mode. A
+  phone keeps a session that crashed (`isCrash` in `core/layout/crash.ts`) in
+  its list until its conversation runs again on any device or the user dismisses
+  it there. It hears of a crash by `session:exit`, and on each connection takes
+  those the host lists (`session:crashed`, protocol 4.28): the newest 20 of the
+  last 7 days that were not resumed. It asks an older host how the sessions
+  missing from its list ended (`session:endings`).
 - A session is called the same everywhere a window names it - its tab, its
   pane, its tree row, the dialog before it is ended - by `sessionLabel` in
   `core/types.ts`: the name a person gave it (`label`), else the title its

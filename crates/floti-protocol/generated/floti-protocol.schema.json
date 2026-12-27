@@ -10506,7 +10506,7 @@
       "type": "object"
     },
     "ResumeSessionRequest": {
-      "description": "Reopening a conversation: an id and a grid. The folder and the command are\ndecided by the host from its own index.",
+      "description": "Reopening a conversation: an id and a grid. The folder and the command are\ndecided by the host from its own index, or from the row of the ended session\nit names.",
       "properties": {
         "agent": {
           "description": "The agent to compose it as again (protocol 2.3), from its file as it\nis now, or absent for none: History passes the agent the conversation\nwas started as, and leaves it out for Resume without the agent. An\nagent that is gone or cannot be loaded is refused, naming it.",
@@ -10526,6 +10526,15 @@
           "maximum": 65535,
           "minimum": 0,
           "type": "integer"
+        },
+        "session": {
+          "description": "The row id of the ended session it goes on from (protocol 4.28). It is\nbrought back as that one was launched, from its row: the conversation\nit was in last, its name, profile, permission mode and agent, and\n`agent` is not read. Absent when a conversation is resumed from History.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "sessionId": {
           "type": "string"
@@ -10551,6 +10560,13 @@
         "session": {
           "$ref": "#/$defs/SessionRecord",
           "description": "The session started, or with `alreadyRunning` the one that already\nholds the conversation."
+        },
+        "warnings": {
+          "description": "What it came back without, such as a profile deleted since, each a\nsentence (protocol 4.28). Absent for nothing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -12097,7 +12113,7 @@
             }
           ],
           "default": null,
-          "description": "Its public link, beside the one on the tailnet: null while nobody has\nasked for one, and absent from a host before protocol 4.28, which\nmakes none."
+          "description": "Its public link, beside the one on the tailnet: null while nobody has\nasked for one, and absent from a host before protocol 4.29, which\nmakes none."
         },
         "scope": {
           "$ref": "#/$defs/ShareScope"
@@ -12238,7 +12254,7 @@
           "type": "integer"
         },
         "public": {
-          "description": "Whether its public link is meant, or the one on the tailnet. Absent,\nas from a client before protocol 4.28, a share is on the tailnet and a\nstop ends both.",
+          "description": "Whether its public link is meant, or the one on the tailnet. Absent,\nas from a client before protocol 4.29, a share is on the tailnet and a\nstop ends both.",
           "type": [
             "boolean",
             "null"
@@ -15850,6 +15866,20 @@
       }
     },
     {
+      "capability": null,
+      "kind": "request",
+      "name": "session:crashed",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "items": {
+          "$ref": "#/$defs/SessionRecord"
+        },
+        "type": "array"
+      }
+    },
+    {
       "capability": "terminal",
       "kind": "stream",
       "name": "session:data",
@@ -16523,5 +16553,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.28"
+  "x-protocolVersion": "4.29"
 }

@@ -702,6 +702,7 @@ async fn a_codex_conversation_is_listed_archived_and_resumed_beside_claude_codes
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: conversation.clone(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })
@@ -1187,6 +1188,7 @@ async fn an_antigravity_conversation_is_listed_in_its_folder_archived_and_resume
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: conversation.clone(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })
@@ -1255,6 +1257,7 @@ async fn an_antigravity_conversation_is_listed_in_its_folder_archived_and_resume
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: OUTSIDE.to_owned(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })
@@ -1465,6 +1468,7 @@ async fn an_outside_conversation_is_listed_in_its_folder_and_resumed(name: &str)
         .request::<HistoryResume>(&ResumeSessionRequest {
             session_id: ID.to_owned(),
             agent: None,
+            session: None,
             cols: 80,
             rows: 24,
         })

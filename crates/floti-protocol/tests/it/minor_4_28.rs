@@ -1,9 +1,8 @@
-//! A client on 4.27 and a host on 4.28 talk as before: protocol 4.28 adds a
-//! server's public link, beside the one on the tailnet.
+//! A client on 4.27 and a host on 4.28 talk as before: protocol 4.28 adds the
+//! list of crashed sessions, and has a resume name the ended session it goes on
+//! from.
 
-use floti_protocol::channels::shares::{
-    PublicLink, Share, ShareAsker, SharePhase, SharesAskRequest,
-};
+use floti_protocol::channels::sessions::ResumeSessionRequest;
 use floti_protocol::record::{Change, Part, differences, records, records_dir};
 use floti_protocol::version::negotiate;
 use floti_protocol::{PROTOCOL_VERSION, ProtocolVersion};
@@ -21,62 +20,35 @@ fn record_text(version: ProtocolVersion) -> String {
 }
 
 #[test]
-fn protocol_4_28_adds_a_servers_public_link_and_nothing_else() {
+fn protocol_4_28_adds_the_crashed_sessions_and_the_session_a_resume_goes_on_from_and_nothing_else()
+{
     assert!(PROTOCOL_VERSION >= V4_28);
     assert_eq!(negotiate(V4_28, V4_27), Ok(V4_27));
-    let mut differences: Vec<(Part, Change, String)> =
+    let mut found: Vec<(Part, Change, String)> =
         differences(&record_text(V4_27), &record_text(V4_28))
             .unwrap()
             .into_iter()
             .map(|difference| (difference.part, difference.change, difference.name))
             .collect();
-    differences.sort_by(|a, b| a.2.cmp(&b.2));
+    found.sort_by(|a, b| a.2.cmp(&b.2));
     assert_eq!(
-        differences,
+        found,
         [
-            (Part::Type, Change::Added, "PublicLink".to_owned()),
-            (Part::Type, Change::Changed, "Share".to_owned()),
-            (Part::Type, Change::Changed, "SharesAskRequest".to_owned()),
+            (
+                Part::Type,
+                Change::Changed,
+                "ResumeSessionRequest".to_owned()
+            ),
+            (Part::Type, Change::Changed, "ResumedSession".to_owned()),
+            (Part::Channel, Change::Added, "session:crashed".to_owned()),
         ]
     );
 }
 
 #[test]
-fn a_4_27_side_says_nothing_of_public_links_and_is_read_so() {
-    let share: Share = serde_json::from_value(json!({
-        "source": { "kind": "sessionPort", "session": 3, "port": 5173 },
-        "scope": "tailnet",
-        "phase": "private",
-        "address": null,
-        "askedBy": null,
-    }))
-    .unwrap();
-    assert_eq!(share.public, None);
-    let stop = json!({ "session": 3, "port": 5173, "share": false });
-    let ask: SharesAskRequest = serde_json::from_value(stop.clone()).unwrap();
-    assert_eq!(ask.public, None);
-    assert_eq!(serde_json::to_value(ask).unwrap(), stop);
-}
-
-#[test]
-fn a_public_link_has_the_shape_clients_build_against() {
-    let link = PublicLink {
-        phase: SharePhase::Shared,
-        address: Some("https://computer.example.ts.net".into()),
-        asked_by: ShareAsker::Agent,
-        problem: None,
-        allow_at: None,
-        settling: true,
-    };
-    assert_eq!(
-        serde_json::to_value(link).unwrap(),
-        json!({
-            "phase": "shared",
-            "address": "https://computer.example.ts.net",
-            "askedBy": "agent",
-            "problem": null,
-            "allowAt": null,
-            "settling": true,
-        })
-    );
+fn a_4_27_clients_resume_names_no_session() {
+    let older = json!({ "sessionId": "0b9c", "cols": 80, "rows": 24 });
+    let request: ResumeSessionRequest = serde_json::from_value(older.clone()).unwrap();
+    assert_eq!(request.session, None);
+    assert_eq!(serde_json::to_value(request).unwrap(), older);
 }

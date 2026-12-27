@@ -61,6 +61,11 @@ export function useHostSession(host: HostRuntime | null, sessionId: number): Hos
   return sessions?.list.find(({ id }) => id === sessionId) ?? null
 }
 
+/** A session of a host that crashed, or null once it is resumed or dismissed. */
+export function useCrashed(host: HostRuntime, sessionId: number): HostSession | null {
+  return useStore(host.sessions).crashed?.find(({ id }) => id === sessionId) ?? null
+}
+
 /** Every host with its state, its sessions and its terminals, drawn again when any of them changes. */
 export function useHostsNow(): readonly HostNow[] {
   const hosts = useHosts()

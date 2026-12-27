@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
-import { AppState, StyleSheet, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { AppState, ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native'
 import { Text } from '../../components/Text'
 import { fitToPhone } from '../../native/storage'
-import type { TerminalId } from '../../runtime/types'
+import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { makeStyles, radius, space } from '../../theme'
+import { useLastLines } from '../ending'
+import type { Held } from './size'
 
 let fit: Promise<boolean> | null = null
 
@@ -28,16 +30,49 @@ export function useInFront(): boolean {
   return inFront
 }
 
-/** Says over a terminal that its session ended, or its shell: in its place where there is no screen of it, and at its foot otherwise. */
-export function Ended({ kind, hasScreen }: { kind: TerminalId['kind']; hasScreen: boolean }) {
+interface EndedProps {
+  host: HostRuntime
+  terminal: TerminalId
+  /** The screen there is of it. */
+  held: Held | null
+  /** Whether it says that it ended: a session's foot does by itself. */
+  says: boolean
+}
+
+/**
+ * Over a terminal whose session ended, or its shell: the last lines of a
+ * session that was not followed to its end, such as what one that crashed
+ * wrote, and otherwise that it ended, in its place where there is no screen of
+ * it and at its foot where there is.
+ */
+export function Ended({ host, terminal: { kind, id }, held, says }: EndedProps) {
   const styles = useStyles()
-  if (hasScreen) {
+  const lines = useLastLines(host, id, kind === 'session' && held?.until !== null)
+  const last = useRef<ScrollViewInstance>(null)
+  if (held || lines.length > 0) {
     return (
-      <View style={styles.ended}>
-        <Text size="small" tone="fgMuted">
-          Terminal closed
-        </Text>
-      </View>
+      <>
+        {lines.length > 0 && (
+          <ScrollView
+            ref={last}
+            style={styles.lines}
+            contentContainerStyle={styles.last}
+            // The end is what says why.
+            onContentSizeChange={() => last.current?.scrollToEnd({ animated: false })}
+          >
+            <Text size="small" mono selectable>
+              {lines.join('\n')}
+            </Text>
+          </ScrollView>
+        )}
+        {says && (
+          <View style={styles.ended}>
+            <Text size="small" tone="fgMuted">
+              Terminal closed
+            </Text>
+          </View>
+        )}
+      </>
     )
   }
   return (
@@ -50,6 +85,9 @@ export function Ended({ kind, hasScreen }: { kind: TerminalId['kind']; hasScreen
 }
 
 const useStyles = makeStyles(({ colors }) => ({
+  lines: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg },
+  // Clear of what stands at the foot.
+  last: { flexGrow: 1, padding: space.md, paddingBottom: space.xxl },
   none: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',

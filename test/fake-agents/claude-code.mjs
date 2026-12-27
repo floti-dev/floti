@@ -1604,12 +1604,13 @@ function backgroundCommand(command) {
 /**
  * A line the user submitted with `key`: taken at once, or queued behind a
  * turn in progress as the real CLI queues it. `/idle` is how a test ends a
- * held turn, so it is never queued.
+ * held turn, and `/crash` how one crashes the CLI in the middle of it, so
+ * neither is ever queued.
  */
 function submit(line, key) {
   log.received.push(line)
   log.submitKeys.push(key)
-  if (runningTurns.length > 0 && !/^\/idle\b/.test(line.trim())) {
+  if (runningTurns.length > 0 && !/^\/(idle|crash)\b/.test(line.trim())) {
     queuedLines.push(line)
     log.queued.push(line)
     saveLog()

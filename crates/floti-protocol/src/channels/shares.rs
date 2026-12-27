@@ -29,7 +29,7 @@ request_channel! {
     /// Shares a session's port, whatever it serves, or stops. Refused while
     /// `sharePages` is off, for a port the session does not listen on and
     /// for a debugger's. What was asked lasts as long as the server; a stop
-    /// lasts until it is asked for again or the session ends. `public` (4.28)
+    /// lasts until it is asked for again or the session ends. `public` (4.29)
     /// says which of a server's two links is meant.
     SharesAsk = "shares:ask", SharesAskRequest => ()
 }
@@ -59,7 +59,7 @@ pub struct Share {
     /// Who asked for it, or null when it was shared by itself, or not at all.
     pub asked_by: Option<ShareAsker>,
     /// Its public link, beside the one on the tailnet: null while nobody has
-    /// asked for one, and absent from a host before protocol 4.28, which
+    /// asked for one, and absent from a host before protocol 4.29, which
     /// makes none.
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -149,7 +149,7 @@ pub struct SharesAskRequest {
     /// Whether to share it, or to stop.
     pub share: bool,
     /// Whether its public link is meant, or the one on the tailnet. Absent,
-    /// as from a client before protocol 4.28, a share is on the tailnet and a
+    /// as from a client before protocol 4.29, a share is on the tailnet and a
     /// stop ends both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

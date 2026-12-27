@@ -11,6 +11,14 @@ export interface ConversationResumeDeps {
   adopt: (host: string, record: SessionRecord) => void;
 }
 
+/** Where the resume of an ended session goes, in place of a tab of its own: what the window's `ConversationResumeDeps` are for the rest. */
+export interface ResumePlace extends ConversationResumeDeps {
+  /** The session it goes on from, which the host brings back as it was launched. */
+  ended: number;
+  /** Told what the session came back without, in sentences, when there is any. */
+  warn: (warnings: readonly string[]) => void;
+}
+
 export interface ConversationResume {
   /** The key of the resume in flight (a session's id, or a group's), or null. */
   resuming: string | null;
@@ -24,11 +32,17 @@ export interface ConversationResume {
    * Resumes a conversation on `host`, in the folder it ran in, as `agent`
    * when given, and places the session: the one it started, or the one the
    * host says already runs that conversation (`alreadyRunning`), which it
-   * starts no second time. Resolves to null when either is shown, else the
+   * starts no second time. `place` says where, when not in a new tab.
+   * Resolves to null when either is shown, else the
    * sentence it was refused with. It does not wait for one in flight;
    * `exclusive` does.
    */
-  resumeOn: (host: string, sessionId: string, agent: string | undefined) => Promise<string | null>;
+  resumeOn: (
+    host: string,
+    sessionId: string,
+    agent: string | undefined,
+    place?: ResumePlace,
+  ) => Promise<string | null>;
 }
 
 /**
@@ -52,16 +66,24 @@ export function useConversationResume({ grid, adopt }: ConversationResumeDeps): 
   }, []);
 
   const resumeOn = useCallback(
-    async (host: string, sessionId: string, agent: string | undefined): Promise<string | null> => {
+    async (
+      host: string,
+      sessionId: string,
+      agent: string | undefined,
+      place?: ResumePlace,
+    ): Promise<string | null> => {
       try {
-        const { cols, rows } = grid();
-        const { session: record } = await bridgeFor(host).invoke("history:resume", {
+        const to = place ?? { grid, adopt };
+        const { cols, rows } = to.grid();
+        const { session: record, warnings = [] } = await bridgeFor(host).invoke("history:resume", {
           sessionId,
           ...(agent === undefined || agent === "" ? {} : { agent }),
+          ...(place === undefined ? {} : { session: place.ended }),
           cols,
           rows,
         });
-        adopt(host, record);
+        to.adopt(host, record);
+        if (place !== undefined && warnings.length > 0) place.warn(warnings);
         return null;
       } catch (err: unknown) {
         return readable(err);

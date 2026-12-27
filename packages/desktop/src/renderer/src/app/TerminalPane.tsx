@@ -14,6 +14,12 @@ export interface TerminalPaneProps {
   active: boolean
   windowsBuild: number | null
   onClose: (id: number) => void
+  /**
+   * Resumes the ended session's conversation in this tab. Resolves to the
+   * sentence it was refused with, or null; null itself while another resume is
+   * on its way. Absent where there is no conversation to resume.
+   */
+  onResume?: (() => Promise<string | null> | null) | undefined
   /** Set when the session was lost: the bar says so and offers Restore. */
   lost?: SessionLost
   /**
@@ -64,6 +70,7 @@ export function TerminalPane({
   active,
   windowsBuild,
   onClose,
+  onResume,
   lost,
   hostGone = false,
   host: on = LOCAL_HOST_KEY,
@@ -72,6 +79,18 @@ export function TerminalPane({
 }: TerminalPaneProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState<TerminalHost | null>(null)
+  const [resuming, setResuming] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const resume = (): void => {
+    const asked = onResume?.() ?? null
+    if (asked === null) return
+    setResuming(true)
+    setRefused(null)
+    void asked.then((why) => {
+      setResuming(false)
+      setRefused(why)
+    })
+  }
 
   useEffect(() => {
     // A card made while its parent has the keyboard leaves it there.
@@ -145,6 +164,7 @@ export function TerminalPane({
           durationMs={session.durationMs}
           onClose={() => onClose(session.id)}
           {...(lost !== undefined && session.status === 'lost' ? { lost } : {})}
+          {...(onResume === undefined ? {} : { resume: { onResume: resume, busy: resuming, refused } })}
           // A session the host ended says who stopped it, as its ended header
           // does: the number the system gave a process it killed is not an
           // exit code.
@@ -178,7 +198,7 @@ export function TerminalPane({
         }
       >
         <div ref={boxRef} className="h-full w-full" />
-        {!card && <TerminalBars host={mounted} />}
+        {!card && <TerminalBars host={mounted} ended={ended} />}
       </div>
     </div>
   )

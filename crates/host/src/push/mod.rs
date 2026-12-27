@@ -64,6 +64,8 @@ pub trait Sessions: Send + Sync {
     fn who(&self, session: u64) -> Option<Who>;
     /// Where what is said in `session` is read, if it is anywhere.
     fn conversation(&self, session: u64) -> Option<(Arc<dyn AgentBackend>, String)>;
+    /// Whether the conversation of `session`, which has ended, runs in another.
+    fn resumed(&self, session: u64) -> bool;
 }
 
 /// The host's messages to phones. A clone is the same one.
@@ -112,6 +114,10 @@ impl Look for Shared {
 
     fn who(&self, session: u64) -> Option<Who> {
         self.sessions.who(session)
+    }
+
+    fn resumed(&self, session: u64) -> bool {
+        self.sessions.resumed(session)
     }
 }
 
@@ -193,6 +199,12 @@ impl Push {
         if lock(&shared.rules).due().is_some() {
             shared.held.notify_one();
         }
+    }
+
+    /// `session`'s program exited by itself with `code`, a failure.
+    pub fn crashed(&self, session: u64, code: i32) {
+        let shared = &self.shared;
+        shared.step(|rules| rules.crashed(session, code, now_ms(), &**shared));
     }
 
     /// How much is told of some session has changed: what is not wanted any

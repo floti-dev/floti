@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { isCrash } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { CloseIcon, HistoryIcon } from './icons'
@@ -15,6 +16,16 @@ export interface SessionLost {
   onRestore: () => void
 }
 
+/** The way back to the conversation of a session that has ended. */
+export interface SessionResume {
+  /** Brings it back in this tab. */
+  onResume: () => void
+  /** It is on its way. */
+  busy: boolean
+  /** Why it was refused, in a sentence. */
+  refused: string | null
+}
+
 export interface SessionEndedBarProps {
   /** Null when the process ended without one being observed. */
   exitCode: number | null
@@ -22,6 +33,8 @@ export interface SessionEndedBarProps {
   onClose: () => void
   /** Set when the session was lost with its host rather than ending. */
   lost?: SessionLost
+  /** Set for a session whose conversation can be resumed. */
+  resume?: SessionResume | undefined
   /**
    * Set when the host ended the session (Stop, its parent, its parent ending),
    * so the number the system gave its termination is not an exit code: the bar
@@ -42,7 +55,8 @@ export interface SessionEndedBarProps {
  *
  * The tab stays: the scrollback is the record of what happened, and a session
  * that ends the moment something goes wrong is exactly the one worth reading.
- * So this reports the outcome and offers the close rather than performing it.
+ * So this reports the outcome and offers the close rather than performing it,
+ * with Resume beside it, which brings the conversation back in the same tab.
  *
  * A session lost on its host says so, and offers Restore beside the close:
  * it resumes the conversation through the restore offer the host makes once
@@ -53,12 +67,13 @@ export function SessionEndedBar({
   durationMs,
   onClose,
   lost,
+  resume,
   stopped = false,
   stoppedBy
 }: SessionEndedBarProps): JSX.Element {
   // Only a program that exited by itself has an exit code to show.
   const stop = stoppedBy ?? (stopped ? 'Stopped' : undefined)
-  const failed = lost === undefined && stop === undefined && exitCode !== null && exitCode !== 0
+  const failed = lost === undefined && isCrash({ status: 'exited', exitCode, stopped: stop !== undefined })
 
   return (
     <NoticeBar
@@ -86,6 +101,18 @@ export function SessionEndedBar({
               Resume
             </Button>
           )}
+          {lost === undefined && resume !== undefined && (
+            <Button
+              size="xs"
+              kind="quiet"
+              icon={<HistoryIcon width={12} height={12} />}
+              onClick={resume.onResume}
+              disabled={resume.busy}
+              title="Resume this conversation in this tab"
+            >
+              Resume
+            </Button>
+          )}
           <Button size="xs" kind="quiet" icon={<CloseIcon width={12} height={12} />} onClick={onClose}>
             Close tab
           </Button>
@@ -103,7 +130,11 @@ export function SessionEndedBar({
                 ? `Session exited with code ${String(exitCode)}`
                 : 'Session ended'}
       </span>
-      {lost === undefined && durationMs !== null && (
+      {lost === undefined && resume !== undefined && resume.refused !== null ? (
+        <span className="ml-2 text-danger" title={resume.refused}>
+          {resume.refused}
+        </span>
+      ) : lost === undefined && durationMs !== null && (
         <span className="ml-2 text-fg-subtle tabular-nums">after {formatDuration(durationMs)}</span>
       )}
     </NoticeBar>

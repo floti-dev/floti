@@ -88,6 +88,7 @@ export * from './layout/pluginPages'
 export * from './layout/family'
 export * from './layout/familyRoom'
 export * from './layout/pending'
+export * from './layout/crash'
 export * from './layout/reported'
 export * from './layout/familyState'
 export * from './layout/familyReport'
@@ -3345,7 +3346,7 @@ export interface ServerShare {
   port: number
   phase: SharePhase
   address: string | null
-  /** Its public link, or null while nobody asked for one. Absent from a host before protocol 4.28, which makes none. */
+  /** Its public link, or null while nobody asked for one. Absent from a host before protocol 4.29, which makes none. */
   public?: PublicLink | null
 }
 

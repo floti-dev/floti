@@ -275,6 +275,38 @@ export class Outbox implements ChannelListener<'session:messages'> {
       })
   }
 
+  /**
+   * Puts what did not reach this session, and what is in its box, in the box
+   * of `next`, which goes on with its conversation. What may have been sent
+   * stays here.
+   */
+  moveTo(next: Outbox): void {
+    const unsent = this.#view.get().items.filter(({ standing, unsure }) => standing === 'failed' || (standing === 'dropped' && !unsure))
+    const texts = [...unsent.map(({ text }) => text), this.#draft.trim()]
+    const pictures = [...unsent.flatMap(({ pictures }) => pictures), ...this.#pictures]
+    for (const { key } of unsent) {
+      const id = this.#idOf(key)
+      if (id !== null) this.#done.add(id)
+    }
+    const keys = new Set(unsent.map(({ key }) => key))
+    this.#mine = this.#mine.filter(({ key }) => !keys.has(key))
+    this.#draft = ''
+    this.#pictures = []
+    this.#trouble = null
+    this.#returned = null
+    this.#use()
+    this.#publish()
+    next.#receive(texts, pictures)
+  }
+
+  #receive(texts: readonly string[], pictures: readonly Attachment[]): void {
+    this.#draft = [...texts, this.#draft.trim()].filter((text) => text !== '').join('\n\n')
+    const all = [...pictures, ...this.#pictures]
+    this.#pictures = all.slice(0, MOST_PICTURES)
+    for (const picture of all.slice(MOST_PICTURES)) picture.drop()
+    this.#say(all.length > MOST_PICTURES ? FULL : null)
+  }
+
   snapshot(list: readonly ClientMessage[]): void {
     this.#listed = list
     this.#claim()

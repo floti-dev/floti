@@ -1,7 +1,7 @@
 import CASCADIA_MONO from '@expo-google-fonts/cascadia-mono/400Regular/CascadiaMono_400Regular.ttf'
 import { Asset } from 'expo-asset'
 import { File } from 'expo-file-system'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
@@ -50,6 +50,8 @@ interface TerminalProps {
   showing: boolean
   /** The host has it no more, which its stream may never have said. It is as one that ended. */
   gone?: boolean
+  /** What stands at its foot in place of the keys, for a session that has ended. */
+  foot?: ReactNode
   /** Who runs beside the session. */
   agents: Agents | null
   /** Told what screen there is to see, and with null when this goes away. */
@@ -61,7 +63,7 @@ interface TerminalProps {
  * double tap for its whole width, or laid out for the phone, over the keys a
  * prompt takes. The last screen stays while nobody looks at it.
  */
-export function Terminal({ host, terminal, live, showing, gone = false, agents, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal, live, showing, gone = false, foot = null, agents, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
@@ -150,25 +152,27 @@ export function Terminal({ host, terminal, live, showing, gone = false, agents, 
           style={{ flex: 1, backgroundColor: colors.ground }}
           accessibilityLabel="Terminal"
         />
-        {ended && <Ended kind={terminal.kind} hasScreen={held !== null} />}
+        {ended && <Ended host={host} terminal={terminal} held={held} says={!foot} />}
       </View>
-      <OnSheet value={true}>
-        <View style={[styles.sheet, { paddingBottom: bottom }]}>
-          {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
-          {!unfolded && (
-            <KeysRow
-              live={live && !ended}
-              fits={fits}
-              canFit={canFit}
-              onFit={(on) => {
-                keepFit(on)
-                screen.fit(on)
-              }}
-              onKey={(key) => screen.press(bytesOf(key, application.current))}
-            />
-          )}
-        </View>
-      </OnSheet>
+      {foot || (
+        <OnSheet value={true}>
+          <View style={[styles.sheet, { paddingBottom: bottom }]}>
+            {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
+            {!unfolded && (
+              <KeysRow
+                live={live && !ended}
+                fits={fits}
+                canFit={canFit}
+                onFit={(on) => {
+                  keepFit(on)
+                  screen.fit(on)
+                }}
+                onKey={(key) => screen.press(bytesOf(key, application.current))}
+              />
+            )}
+          </View>
+        </OnSheet>
+      )}
     </View>
   )
 }

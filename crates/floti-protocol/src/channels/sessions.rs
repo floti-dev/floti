@@ -78,6 +78,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<SessionClose>()
         .request::<SessionList>()
         .request::<SessionEndings>()
+        .request::<SessionCrashed>()
         .request::<SessionRename>()
         .request::<SessionSetNotify>()
         .request::<SessionOpenBackground>()
@@ -170,6 +171,16 @@ request_channel! {
 }
 
 request_channel! {
+    /// The sessions whose agent crashed and that were not resumed since, the
+    /// last to crash first: the 20 newest of the last 7 days. A crash is a
+    /// program that exited by itself with a code other than 0; a command and a
+    /// plain tab have no agent to crash. Each row names the conversation the
+    /// session was in last. A client that shows crashed sessions asks on every
+    /// connection, for those it was not there to hear of. Added in 4.28.
+    SessionCrashed = "session:crashed", () => Vec<SessionRecord>
+}
+
+request_channel! {
     /// Renames a session's tab. Answers with the row as the host now holds it.
     SessionRename = "session:rename", RenameSessionRequest => SessionRecord
 }
@@ -222,11 +233,10 @@ request_channel! {
 }
 
 request_channel! {
-    /// What a command a session ran last printed, once it has ended: its
-    /// screen went with it, and the host keeps its last lines. None for a
-    /// command that printed nothing, one that ended before the host last
-    /// started, one still running, and a session that is not a command. Added
-    /// in 4.24.
+    /// The last lines on a session's screen, once it has ended: its screen
+    /// went with it, and the host keeps those. None for one that printed
+    /// nothing, one that ended before the host last started and one still
+    /// running. Added in 4.24, when only a command's were kept.
     SessionLastLines = "session:lastLines", SessionLastLinesRequest => SessionLastLinesResult
 }
 

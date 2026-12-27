@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BackHandler, Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { BackgroundTask } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../core/src/attention/waits'
-import { OnSheet } from '../components/ground'
 import { BackendMark, Icon } from '../components/Icon'
 import { glyphTone, SessionMark, StateDot } from '../components/Marks'
 import { RowAnswers } from '../components/RowAnswers'
@@ -82,19 +80,6 @@ export function Agents({ host, agents, showing }: AgentsProps) {
         setOpen(open)
       }}
     />
-  )
-}
-
-/** The agents of a session that has ended, which has no message box for them to be over. */
-export function AgentsSheet(props: AgentsProps) {
-  const styles = useStyles()
-  const { bottom } = useSafeAreaInsets()
-  return (
-    <OnSheet value={true}>
-      <View style={[styles.sheet, { paddingBottom: bottom }]}>
-        <Agents {...props} />
-      </View>
-    </OnSheet>
   )
 }
 
@@ -390,8 +375,7 @@ function Mark({ session, live }: Pick<LineProps, 'session' | 'live'>) {
   )
 }
 
-const useStyles = makeStyles(({ colors, fills }) => ({
-  sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet },
+const useStyles = makeStyles(({ fills }) => ({
   // What is not live never looks live.
   away: { opacity: 0.5 },
   strip: {
