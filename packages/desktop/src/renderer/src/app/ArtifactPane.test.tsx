@@ -55,6 +55,7 @@ const pane = (patch: Partial<Parameters<typeof ArtifactPane>[0]> = {}) => (
     host="build-box"
     artifact="ab12"
     kept={kept(2)}
+    isPublic={false}
     picked={null}
     away={null}
     compact={false}

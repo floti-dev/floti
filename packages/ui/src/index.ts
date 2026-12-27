@@ -261,6 +261,7 @@ export {
   type StoppedGroup
 } from './components/HistoryPalette'
 export { ArtifactGrid, type ArtifactGridProps, type GridArtifact } from './components/ArtifactGrid'
+export { ArtifactSharing, type ArtifactSharingProps } from './components/ArtifactSharing'
 export { ArtifactView, type ArtifactPage, type ArtifactViewProps } from './components/ArtifactView'
 export { ConversationTab, type ConversationFamily, type ConversationTabProps } from './components/ConversationTab'
 export { KeyButton } from './components/KeyButton'

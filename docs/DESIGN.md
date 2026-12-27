@@ -1006,6 +1006,13 @@ screen. What agents read is written for them and is not held to this.
   `Resumes CI cache`, `Starts a session`); what was typed stays until it is
   sent. Delete asks first. A page brings its own colours: its frame is a
   foreign ground.
+
+  **Share**, before Ask for changes, opens what it is shared by under the
+  button, at 424px: **Tailnet** and **Public**, parted by a line, each with its
+  address in mono, Open link, Copy link and Stop sharing at the right, or Share
+  while it has none. While anybody can open an artifact, `Public` in `warn`
+  stands in its bar, in its tab after the title and beside its title in the
+  grid.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
   screen, taken from a focused terminal as Ctrl+P is. With nothing typed it
   lists the ten sessions worked in last, each a 34px row: the state dot of one
