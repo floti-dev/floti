@@ -1,9 +1,23 @@
 import type { Locator, Page } from '@playwright/test'
 import { COOKIE, POPUP_CODE, startBrowserFixture, type BrowserFixture } from './browser-fixture'
-import { expect, keepClearOfCursor, menuLayer, test, type Desktop } from './desktop'
+import {
+  dropOn,
+  expect,
+  expectPanels,
+  focusedPanel,
+  handleOf,
+  keepClearOfCursor,
+  menuLayer,
+  openBrowser,
+  panel,
+  panels,
+  startSession,
+  test,
+  type Desktop
+} from './desktop'
 
 /**
- * The browser pane: a page loads, the page is held to the desktop's posture, and what
+ * Web pages, each in a panel of its own: a page loads, the page is held to the desktop's posture, and what
  * it stores outlives the app. Detail is in `main/browser.test.ts` and the
  * pane's component tests; these are the workflows through the real window.
  *
@@ -21,17 +35,12 @@ test.afterAll(async () => {
   await fixture.close()
 })
 
-const address = (ui: Page): Locator => ui.getByRole('combobox', { name: 'Address' })
+/** The address bar of the one page on show, or of the page in a panel. */
+const address = (scope: Page | Locator): Locator => scope.getByRole('combobox', { name: 'Address' })
 
-/** The Browser tab's own strip of pages. */
-const pages = (ui: Page): Locator => ui.getByRole('tablist', { name: 'Browser tabs' })
-
-/** A pane's strip of tabs - sessions, projects, the Browser tab. */
-const paneTabs = (scope: Page | Locator): Locator => scope.getByRole('tablist', { name: 'Open tabs' })
-
-/** The rail's Browser: the existing browser tab, or a new one. */
+/** The launcher's Browser: the page that is open, or a new one. */
 async function showBrowser(ui: Page): Promise<void> {
-  await ui.getByRole('navigation', { name: 'Destinations' }).getByRole('button', { name: 'Browser' }).click()
+  await openBrowser(ui)
   await expect(address(ui)).toBeVisible()
 }
 
@@ -118,7 +127,7 @@ const pageViews = (desktop: Desktop): Promise<{ shown: boolean; width: number }[
 
 const viewsShown = async (desktop: Desktop): Promise<boolean[]> => (await pageViews(desktop)).map(({ shown }) => shown)
 
-test('browsing: a page loads in a browser tab, and back and forward move through what was visited', async ({
+test('browsing: a page loads in a panel named by its title, and back and forward move through what was visited', async ({
   desktop
 }) => {
   const ui = desktop.window
@@ -127,7 +136,7 @@ test('browsing: a page loads in a browser tab, and back and forward move through
 
   await showBrowser(ui)
   await go(ui, one)
-  await expect(ui.getByRole('tab', { name: /Floti fixture one/ })).toBeVisible()
+  await expectPanels(ui, ['Floti fixture one'])
   await expect(address(ui)).toHaveValue(one)
   const page = await pageAt(desktop, fixture.http)
   await expect(page).toHaveTitle('Floti fixture one')
@@ -135,7 +144,7 @@ test('browsing: a page loads in a browser tab, and back and forward move through
   // A link in the page, clicked in the page.
   await page.getByRole('link', { name: 'Two' }).click()
   await expect(address(ui)).toHaveValue(two)
-  await expect(ui.getByRole('tab', { name: /Floti fixture two/ })).toBeVisible()
+  await expectPanels(ui, ['Floti fixture two'])
 
   await ui.getByRole('button', { name: 'Back' }).click()
   await expect(address(ui)).toHaveValue(one)
@@ -144,16 +153,14 @@ test('browsing: a page loads in a browser tab, and back and forward move through
   await expect(address(ui)).toHaveValue(two)
   await expect(page).toHaveTitle('Floti fixture two')
 
-  // Ctrl+T: another page in the same Browser tab, with the caret in its address bar.
+  // Ctrl+T: another page beside it, with the caret in its address bar.
   await address(ui).press('ControlOrMeta+t')
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Floti fixture two', 'New tab'])
-  await expect(pages(ui).getByRole('tab', { name: 'New tab' })).toHaveAttribute('aria-selected', 'true')
-  await expect(address(ui)).toBeFocused()
-  await expect(paneTabs(ui).getByRole('tab')).toHaveText(['Browser'])
+  await expectPanels(ui, ['Floti fixture two', 'New page'])
+  await expect(address(panel(ui, 'New page'))).toBeFocused()
 
-  // Closing the Browser tab closes every page in it.
-  await ui.getByRole('button', { name: 'Close Browser' }).click()
-  await expect(paneTabs(ui).getByRole('tab', { name: 'Browser' })).toHaveCount(0)
+  // Closing a page's panel closes the page.
+  await ui.getByRole('button', { name: 'Close Floti fixture two' }).click()
+  await expectPanels(ui, ['New page'])
   await expect
     .poll(() =>
       desktop.app.evaluate(
@@ -177,21 +184,19 @@ test('posture: a page has no Node and no Floti, _blank and window.open make page
   ).toEqual(['undefined', 'undefined', 'undefined'])
   const windows = await windowCount(desktop)
 
-  // target=_blank: a page in the Browser tab - not a window, and not a tab
-  // among the panes' own.
+  // target=_blank: a page in a panel beside its opener - not a window.
   await page.getByRole('link', { name: 'Open two in a new tab' }).click()
-  await expect(pages(ui).getByRole('tab', { name: /Floti fixture two/ })).toBeVisible()
-  await expect(paneTabs(ui).getByRole('tab')).toHaveText(['Browser'])
+  await expectPanels(ui, ['Floti fixture posture', 'Floti fixture two'])
   expect(await windowCount(desktop)).toBe(windows)
 
   // A plain window.open: a page too, with a live handle and window.opener, so a
-  // sign-in run in a tab hands back its code and closes itself - and the page
-  // that was waiting for it comes back to the front.
-  await pages(ui).getByRole('tab', { name: /Floti fixture posture/ }).click()
+  // sign-in run in a page hands back its code and closes itself - and the page
+  // that was waiting for it has the keyboard again.
+  await handleOf(panel(ui, 'Floti fixture posture')).click()
   await page.getByRole('button', { name: 'Sign in in a tab' }).click()
   await expect(page.getByRole('status')).toHaveText(`signed in with ${POPUP_CODE}`)
-  await expect(pages(ui).getByRole('tab', { name: /Floti fixture opened/ })).toHaveCount(0)
-  await expect(pages(ui).getByRole('tab', { name: /Floti fixture posture/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(panel(ui, 'Floti fixture opened')).toHaveCount(0)
+  await expect(focusedPanel(ui)).toHaveAccessibleName('Floti fixture posture')
   expect(await windowCount(desktop)).toBe(windows)
 
   // window.open with features: a real popup with a live handle and a working
@@ -206,7 +211,7 @@ test('posture: a page has no Node and no Floti, _blank and window.open make page
   await expect.poll(() => popup.isClosed()).toBe(true)
   await expect.poll(() => windowCount(desktop)).toBe(windows)
   expect(await page.evaluate(() => (window as unknown as { __popup: Window }).__popup.closed)).toBe(true)
-  await expect(ui.getByRole('tab', { name: /Floti fixture popup/ })).toHaveCount(0)
+  await expect(panel(ui, 'Floti fixture popup')).toHaveCount(0)
 
   // The app's own window opens nothing and cannot be navigated away.
   const opened = `${fixture.http}/app-window-open`
@@ -256,7 +261,7 @@ test('persistence: a cookie a page sets is kept in the browser profile, apart fr
 
   await showBrowser(desktop.window)
   await go(desktop.window, `${fixture.http}/cookie`)
-  await expect(desktop.window.getByRole('tab', { name: /Floti fixture cookie/ })).toBeVisible()
+  await expect(panel(desktop.window, 'Floti fixture cookie')).toBeVisible()
   await expect.poll(() => jars(desktop)).toEqual({ browser: [COOKIE.value], app: [] })
 
   const next = await relaunch()
@@ -345,8 +350,8 @@ test("the keyboard: the browser's keys work with the caret in the page, and ever
   await expect(address(ui)).toBeFocused()
 
   await pressInPage(desktop, url, 't', [PRIMARY])
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Floti fixture tools', 'New tab'])
-  await expect(address(ui)).toBeFocused()
+  await expectPanels(ui, ['Floti fixture tools', 'New page'])
+  await expect(address(panel(ui, 'New page'))).toBeFocused()
 
   // A key that is not the browser's reaches the page, and none of the above
   // did: the page takes its keys in order, so one of them would be first.
@@ -354,14 +359,14 @@ test("the keyboard: the browser's keys work with the caret in the page, and ever
   await pressInPage(desktop, url, 'a', ['control'])
   await expect.poll(keys).toEqual(['a', 'Control+a'])
 
-  await pages(ui).getByRole('tab', { name: /Floti fixture tools/ }).click()
+  await handleOf(panel(ui, 'Floti fixture tools')).click()
   await pressInPage(desktop, url, 'w', [PRIMARY])
-  await expect(pages(ui).getByRole('tab')).toHaveText(['New tab'])
+  await expectPanels(ui, ['New page'])
 
-  // Ctrl+Shift+T, from the window's side this time, brings it back where it was.
+  // Ctrl+Shift+T, from the window's side this time, brings it back.
   await address(ui).press('ControlOrMeta+Shift+T')
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Floti fixture tools', 'New tab'])
-  await expect(pages(ui).getByRole('tab', { name: /Floti fixture tools/ })).toHaveAttribute('aria-selected', 'true')
+  await expectPanels(ui, ['Floti fixture tools', 'New page'])
+  await expect(focusedPanel(ui)).toHaveAccessibleName('Floti fixture tools')
   await expect(await pageAt(desktop, url)).toHaveTitle('Floti fixture tools')
 })
 
@@ -492,7 +497,7 @@ test('permissions: a page may write the clipboard and take the whole screen, and
   await pressInPage(desktop, url, 'Escape')
   await expect(status).toHaveText('left fullscreen')
   await expect.poll(async () => (await screen()).full).toBe(false)
-  // Back in its pane, clear of the title bar.
+  // Back in its panel, clear of the title bar.
   await expect.poll(async () => (await screen()).view.y).toBeGreaterThan(36)
 })
 
@@ -500,74 +505,65 @@ test('resizing: the page stands down while a divider is held, so the drag toward
   desktop
 }) => {
   const ui = desktop.window
-  const first = ui.getByRole('region', { name: 'First pane' })
 
-  // The page on the left, Settings on the right: the divider is dragged toward the page.
+  // A session on the left, the page on the right: the divider is dragged toward the page.
+  await startSession(ui, 'alpha')
   await showBrowser(ui)
   await go(ui, `${fixture.http}/`)
-  await expect(pages(ui).getByRole('tab', { name: /Floti fixture one/ })).toBeVisible()
-  await ui.locator('[data-rail="settings"]').click()
-  await paneTabs(ui).getByRole('tab', { name: 'Settings' }).dragTo(first, {
-    targetPosition: { x: (await first.boundingBox())!.width - 12, y: 200 }
-  })
-  await ui.getByRole('region', { name: 'First pane' }).getByRole('tab', { name: 'Browser' }).click()
+  await expectPanels(ui, ['alpha', 'Floti fixture one'])
+  const shown = panel(ui, 'Floti fixture one')
   await expect.poll(() => viewsShown(desktop)).toEqual([true])
 
   await keepClearOfCursor(desktop)
-  const before = (await first.boundingBox())!
-  const divider = (await ui.locator('[data-sash]').boundingBox())!
+  const before = (await shown.boundingBox())!
+  const divider = (await ui.getByRole('separator').boundingBox())!
   const y = divider.y + divider.height / 2
   await ui.mouse.move(divider.x + divider.width / 2, y)
   await ui.mouse.down()
   await expect.poll(() => viewsShown(desktop)).toEqual([false])
-  await ui.mouse.move(divider.x + divider.width / 2 - 150, y, { steps: 10 })
+  await ui.mouse.move(divider.x + divider.width / 2 + 100, y, { steps: 10 })
   await ui.mouse.up()
 
-  const after = (await first.boundingBox())!
-  expect(Math.round(before.width - after.width)).toBe(150)
+  const after = (await shown.boundingBox())!
+  expect(Math.round(before.width - after.width)).toBe(100)
   await expect.poll(() => viewsShown(desktop)).toEqual([true])
   const hole = (await ui.locator('[data-browser-hole]').boundingBox())!
   await expect.poll(async () => (await pageViews(desktop)).map(({ width }) => width)).toEqual([Math.round(hole.width)])
 })
 
-test('dragging: the page stands down while the Browser tab is dragged, and is drawn where the tab lands', async ({
+test('dragging: the page stands down while its panel is dragged, and is drawn where the panel lands', async ({
   desktop
 }) => {
   const ui = desktop.window
-  const first = ui.getByRole('region', { name: 'First pane' })
-  const second = ui.getByRole('region', { name: 'Second pane' })
   const viewShown = (): Promise<boolean[]> => viewsShown(desktop)
 
-  await ui.locator('[data-rail="settings"]').click()
+  await startSession(ui, 'alpha')
   await showBrowser(ui)
   await go(ui, `${fixture.http}/`)
-  await expect(pages(ui).getByRole('tab', { name: /Floti fixture one/ })).toBeVisible()
-  const tab = paneTabs(ui).getByRole('tab', { name: 'Browser' })
+  await expectPanels(ui, ['alpha', 'Floti fixture one'])
+  const [alpha, shown] = [panel(ui, 'alpha'), panel(ui, 'Floti fixture one')]
+  const left = async (which: Locator): Promise<number> => (await which.boundingBox())!.x
+  expect(await left(shown)).toBeGreaterThan(await left(alpha))
   await expect.poll(viewShown).toEqual([true])
 
-  // By hand, to look while it is held over the first pane's right side: the
-  // page is off the screen, and the part of the pane it would take is drawn.
-  const box = (await first.boundingBox())!
-  await tab.hover()
+  // By hand, to look while it is held over the left side of the session's
+  // panel: the page is off the screen, and the place it would take is drawn.
+  const box = (await alpha.boundingBox())!
+  await handleOf(shown).hover()
   await ui.mouse.down()
-  await ui.mouse.move(box.x + box.width - 12, box.y + box.height / 2, { steps: 6 })
-  await expect(first.locator('[data-pane-drop-preview]')).toHaveAttribute('data-pane-drop-preview', 'right')
+  await ui.mouse.move(box.x + 12, box.y + box.height / 2, { steps: 6 })
+  await expect(alpha.getByRole('status').filter({ hasText: 'Move to the left' })).toBeVisible()
   await expect.poll(viewShown).toEqual([false])
   await ui.mouse.up()
-  await expect(paneTabs(second).getByRole('tab')).toHaveText(['Browser'])
-  await expect(second.getByRole('tab', { name: /Floti fixture one/ })).toBeVisible()
+  await expect.poll(async () => (await left(shown)) < (await left(alpha))).toBe(true)
   await expect.poll(viewShown).toEqual([true])
 
-  // Back into the first pane's middle: the second, emptied, goes - its strip
-  // with it, before the drag that strip started could hear itself end.
-  await tab.dragTo(first, { targetPosition: { x: box.width / 4, y: box.height / 2 } })
-  await expect(ui.getByRole('region', { name: /pane$/ })).toHaveCount(1)
+  // Under the session, then: the page follows its panel there.
+  await dropOn(handleOf(shown), alpha, 'bottom')
+  await expect.poll(async () => (await shown.boundingBox())!.y).toBeGreaterThan(box.y)
   await expect.poll(viewShown).toEqual([true])
-  // The drag is over, so nothing is left lying over the pane to catch a click.
-  await first.getByRole('tab', { name: 'Settings' }).click()
-  await expect.poll(viewShown).toEqual([false])
-  await first.getByRole('tab', { name: 'Browser' }).click()
-  await expect.poll(viewShown).toEqual([true])
+  // The drag is over, so nothing is left lying over the panel to catch a click.
   await address(ui).click()
   await expect(address(ui)).toBeFocused()
+  await expect(panels(ui)).toHaveCount(2)
 })

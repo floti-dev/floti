@@ -2,7 +2,18 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { workspaceIn, plantWorkspace } from '../test/overlay-world'
 import type { Page } from '@playwright/test'
-import { claudeRunIn, expect, sessionIdOf, shimFolderOf, terminalText, test as base } from './desktop'
+import {
+  claudeRunIn,
+  destination,
+  expect,
+  expectPanels,
+  findProject,
+  sessionIdOf,
+  sessionRow,
+  shimFolderOf,
+  terminalText,
+  test as base
+} from './desktop'
 
 /**
  * The world gets a workspace before the app starts, so the first scan finds it:
@@ -31,9 +42,11 @@ test('a profile made in the New profile dialog is saved in the host and starts i
   const after = (argv: readonly string[], flag: string): string | undefined => argv[argv.indexOf(flag) + 1]
 
   // The first scan has found the workspace and its repository.
-  await expect(window.getByRole('button', { name: 'hub, 2 projects' })).toBeVisible()
+  const { launcher } = await findProject(window, 'hub')
+  await window.keyboard.press('Escape')
+  await expect(launcher).toBeHidden()
 
-  await window.getByRole('navigation', { name: 'Destinations' }).getByRole('button', { name: 'Profiles' }).click()
+  await destination(window, 'Profiles').click()
   // With no profile yet, the empty page's own next step.
   await window.getByRole('button', { name: 'New profile' }).and(window.locator('[data-empty-action]')).click()
   const dialog = window.getByRole('dialog', { name: 'New profile' })
@@ -50,9 +63,10 @@ test('a profile made in the New profile dialog is saved in the host and starts i
   const listed = await invoke<Array<{ name: string }>>(window, 'profile:list')
   expect(listed.map((profile) => profile.name)).toEqual(['hub dev'])
 
-  await expect(window.getByRole('tab', { name: 'hub dev, idle' })).toBeVisible()
-  await expect(window.getByRole('tab', { name: /^hub dev/ })).toHaveCount(1)
-  const id = await sessionIdOf(window, 'hub dev, idle')
+  await expectPanels(window, ['hub dev'])
+  await destination(window, 'Sessions').click()
+  await expect(sessionRow(window, 'hub dev', 'idle')).toBeVisible()
+  const id = await sessionIdOf(window, 'hub dev')
   await expect.poll(() => terminalText(window, id)).toContain('Claude Code v2.1.999 (fake)')
 
   // What the fake claude was started with: at the root, the overlay as a plugin

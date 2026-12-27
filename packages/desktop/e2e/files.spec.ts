@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, runClipboard, startSession, test as base } from './desktop'
+import { choose, expect, expectPanels, openFiles, panel, runClipboard, startSession, test as base } from './desktop'
 
 /**
  * The Files view: a project's tree with git's letters on it, a file read beside
@@ -9,7 +9,7 @@ import { expect, runClipboard, startSession, test as base } from './desktop'
  * each edit, Ctrl+P, and the hand-offs to VS Code, Explorer and the clipboard.
  */
 
-/** 120 lines, so the file is longer than the pane and its last line has to be scrolled to. */
+/** 120 lines, so the file is longer than the panel and its last line has to be scrolled to. */
 const LINES = Array.from({ length: 120 }, (_, i) => `// line ${String(i + 1)}`)
 const text = (lines: string[]): string => `${lines.join('\n')}\n`
 
@@ -35,10 +35,7 @@ test('a file opens beside its session with the changed lines marked, and follows
   const app = join(world.projects.alpha, 'src', 'app.ts')
   await startSession(window, 'alpha')
 
-  await window.getByRole('button', { name: 'Files', exact: true }).click()
-  // The view is on the project of the session in front.
-  await expect(window.getByRole('button', { name: 'Project', exact: true })).toHaveText('alpha')
-  const tree = window.getByRole('group', { name: 'Project files' })
+  const tree = await openFiles(window, 'alpha')
 
   // What the session does: rewrite two lines.
   const edited = [...LINES]
@@ -52,29 +49,27 @@ test('a file opens beside its session with the changed lines marked, and follows
   await expect(row).toHaveAccessibleName('app.ts Modified')
   await row.click()
 
-  const first = window.getByRole('region', { name: 'First pane' })
-  const second = window.getByRole('region', { name: 'Second pane' })
-  await expect(first.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
-  await expect(second.getByRole('tab', { name: 'app.ts' })).toBeVisible()
-  // Named in full on the crumb's hover text; the pane beside a session is too
+  await expectPanels(window, ['alpha', 'app.ts'])
+  const file = panel(window, 'app.ts')
+  // Named in full on the crumb's hover text; the panel beside a session is too
   // narrow for the sentence, so the crumb shows its short form.
-  await expect(second.getByTitle('2 lines changed since the last commit')).toHaveText(/2 changed$/)
-  const view = second.getByRole('textbox', { name: 'Contents of src/app.ts' })
+  await expect(file.getByTitle('2 lines changed since the last commit')).toHaveText(/2 changed$/)
+  const view = file.getByRole('textbox', { name: 'Contents of src/app.ts' })
   await expect(view).toHaveValue(text(edited))
-  await expect(second.getByText('packages')).toHaveCount(0)
+  await expect(file.getByText('packages')).toHaveCount(0)
 
   // The line numbers run to the bottom of the file.
   await view.evaluate((box) => {
     box.scrollTop = box.scrollHeight
     box.dispatchEvent(new Event('scroll'))
   })
-  await expect(second.getByText('120', { exact: true })).toBeVisible()
+  await expect(file.getByText('120', { exact: true })).toBeVisible()
 
   // The session edits again, and the view follows without being asked.
   edited.push('// line 121')
   writeFileSync(app, text(edited))
   await expect(view).toHaveValue(text(edited))
-  await expect(second.getByTitle('3 lines changed since the last commit')).toBeVisible()
+  await expect(file.getByTitle('3 lines changed since the last commit')).toBeVisible()
 })
 
 test('Ctrl+P opens a file by a few letters, and a file goes to VS Code, Explorer or the clipboard', async ({
@@ -100,27 +95,24 @@ test('Ctrl+P opens a file by a few letters, and a file goes to VS Code, Explorer
   // The window asks whether VS Code is here when it mounts.
   await window.reload()
 
-  await window.getByRole('button', { name: 'Files', exact: true }).click()
-  await window.getByRole('button', { name: 'Project', exact: true }).click()
-  await window.getByRole('listbox', { name: 'Projects' }).getByRole('option', { name: 'alpha', exact: true }).click()
-  await expect(window.getByRole('group', { name: 'Project files' }).getByRole('button', { name: /^src\b/ })).toBeVisible()
+  const tree = await openFiles(window, 'alpha')
+  await expect(tree.getByRole('button', { name: /^src\b/ })).toBeVisible()
 
   await window.keyboard.press('ControlOrMeta+p')
   await window.getByRole('combobox', { name: 'File name' }).fill('app')
   await expect(window.getByRole('option', { name: 'src/app.ts' })).toBeVisible()
   await window.keyboard.press('Enter')
 
-  const pane = window.getByRole('region', { name: 'First pane' })
-  await expect(pane.getByRole('tab', { name: 'app.ts' })).toBeVisible()
-  await expect(pane.getByTitle('No changes since the last commit')).toBeVisible()
+  const shown = panel(window, 'app.ts')
+  await expect(shown.getByTitle('No changes since the last commit')).toBeVisible()
 
-  await pane.getByRole('button', { name: 'Copy path' }).click()
+  await choose(shown, 'Copy path')
   await expect.poll(() => runClipboard(desktop)).toBe(file)
 
-  await pane.getByRole('button', { name: 'Show in File Explorer' }).click()
+  await choose(shown, 'Show in File Explorer')
   await expect.poll(() => app.evaluate(() => (globalThis as { shown?: string[] }).shown)).toEqual([file])
 
-  await pane.getByRole('button', { name: 'Open in VS Code' }).click()
+  await choose(shown, 'Open in VS Code')
   await expect
     .poll(() => app.evaluate(() => (globalThis as { opened?: string[] }).opened))
     .toEqual([expect.stringMatching(/^vscode:\/\/file\/.+\/src\/app\.ts:1:1$/)])
