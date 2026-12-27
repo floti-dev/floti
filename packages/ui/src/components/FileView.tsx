@@ -154,7 +154,7 @@ export function FileView({
   }
 
   return (
-    <div data-file-view-pane={view.relPath} className="flex h-full min-h-0 flex-col">
+    <div data-file-view-pane={view.relPath} className="@container flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 pt-1">
         <CodeEditor
           surface="file"
@@ -172,12 +172,12 @@ export function FileView({
           ref={editorRef}
         />
       </div>
-      <footer className={cn(PANE_FOOT, 'gap-3.5')}>
+      <footer className={cn(PANE_FOOT, 'gap-3.5 whitespace-nowrap')}>
         <span data-file-caret>
           Ln {caret.line}, Col {caret.column}
         </span>
-        <span>{languageName(status?.language ?? 'plaintext')}</span>
-        {view.eol !== null && <span title="Line endings">{view.eol === 'mixed' ? 'Mixed line endings' : view.eol}</span>}
+        <span className="hidden @[360px]:inline">{languageName(status?.language ?? 'plaintext')}</span>
+        {view.eol !== null && <span className="hidden @[360px]:inline" title="Line endings">{view.eol === 'mixed' ? 'Mixed line endings' : view.eol}</span>}
         <span className="flex-1" />
         <button
           type="button"
@@ -189,7 +189,7 @@ export function FileView({
           <WrapIcon width={12} height={12} />
           Wrap
         </button>
-        <span>Read only</span>
+        <span className="hidden @[360px]:inline">Read only</span>
       </footer>
     </div>
   )
@@ -258,7 +258,9 @@ export function FileCrumb({
             data-file-changes={changes?.kind}
             title={changes?.kind === 'unknown' ? `${said.text}: ${changes.reason}` : said.text}
             className={cn(
-              'flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap',
+              'min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap',
+              // Beside a switch there is no room for both in a narrow pane.
+              trailing === undefined ? 'flex' : 'hidden @[400px]:flex',
               said.marked ? 'text-fg-muted' : 'text-fg-subtle'
             )}
           >

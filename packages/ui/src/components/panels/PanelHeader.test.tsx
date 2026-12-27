@@ -124,3 +124,13 @@ it('has what only its kind does behind its own dots, and renames in place', asyn
   await userEvent.keyboard('x{Escape}')
   expect(onRename).toHaveBeenCalledOnce()
 })
+
+it('draws a plugin’s icon in the header’s own colour, and a web page’s as it is', () => {
+  const picture = 'data:image/svg+xml,%3Csvg/%3E'
+  const plugin = show({ subject: { name: 'New item', icon: { kind: 'plugin', picture }, owner: null, facts: ['Sample'] } })
+  expect(plugin.container.querySelector('img')).toBeNull()
+  expect(plugin.container.querySelector('.bg-current')).not.toBeNull()
+  plugin.unmount()
+  const page = show({ subject: { name: 'Docs', icon: { kind: 'page', picture }, owner: null, facts: [] } })
+  expect(page.container.querySelector('img')?.getAttribute('src')).toBe(picture)
+})
