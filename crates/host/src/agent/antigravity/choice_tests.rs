@@ -337,3 +337,23 @@ fn setup_lists_it_with_its_version_and_outside_the_range_a_launch_starts_with_no
         Some("Antigravity is not set up yet: run agy once in a terminal there.")
     );
 }
+
+#[test]
+fn its_instructions_name_no_floti_command_and_say_how_agy_calls_the_tools() {
+    let dirs = TestDirs::new();
+    let backend = FakeAntigravity::install(&dirs).backend();
+    let text = backend
+        .floti_instructions(&Composition {
+            title_guide: true,
+            agent_guide: true,
+            ..Composition::default()
+        })
+        .expect("the title ask and the guide");
+    assert!(!text.contains("`floti "), "{text}");
+    for call in [
+        "call session_title. Here a tool is called through call_mcp_tool: ServerName `floti-sessions`, ToolName `session_title`, Arguments `{\"title\": \"<title>\"}`.",
+        "agents_run. Here a tool is called through call_mcp_tool: ServerName `floti-agents`, ToolName the tool's name, Arguments the tool's own.",
+    ] {
+        assert!(text.contains(call), "{text}");
+    }
+}

@@ -1266,3 +1266,17 @@ fn a_level_past_max_launches_codex_with_it_and_one_the_model_lacks_is_refused() 
         "{refused}"
     );
 }
+
+#[test]
+fn its_instructions_name_no_floti_command_that_its_sandbox_would_refuse() {
+    let dirs = TestDirs::new();
+    let backend = backend(&dirs);
+    let text = backend
+        .floti_instructions(&Composition {
+            title_guide: true,
+            agent_guide: true,
+            ..Composition::default()
+        })
+        .expect("the title ask and the guide");
+    assert!(!text.contains("`floti "), "{text}");
+}

@@ -603,6 +603,11 @@ impl AgentBackend for CodexBackend {
         Some(self)
     }
 
+    /// Its shell runs in a sandbox that refuses loopback connections.
+    fn shell_reaches_host(&self) -> bool {
+        false
+    }
+
     fn agent_tools(&self) -> Option<&dyn AgentTools> {
         Some(self)
     }
