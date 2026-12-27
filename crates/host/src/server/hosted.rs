@@ -82,8 +82,8 @@ use children::Children;
 pub(crate) use children::{
     AgentDid, AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped,
     ChildrenListed, Closing, ConversationSource, Holding, OwnResumed, PeerSent, PeerState,
-    ReadChild, RunCommand, SendChild, SendPeer, StartChild, Starter, WaitCut, WaitEnd, WaitFor,
-    WaitRequest, Waited, after_each_launch, deliver_at_each_moment, end_children_at_exit,
+    ReadChild, RunCommand, SendChild, SendPeer, StartChild, Starter, TakeBack, WaitCut, WaitEnd,
+    WaitFor, WaitRequest, Waited, after_each_launch, deliver_at_each_moment, end_children_at_exit,
     off_runtime,
 };
 #[cfg(test)]
@@ -958,7 +958,11 @@ impl Hosted {
             narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends);
         }
         let (folder, name, prompt) = match &history {
-            Some(history) => (PathBuf::from(&history.project), history_name(history), None),
+            Some(history) => (
+                PathBuf::from(&history.project),
+                history_name(history).0,
+                None,
+            ),
             None => {
                 let folder = PathBuf::from(&request.cwd);
                 let name = non_empty(request.name).unwrap_or_else(|| folder_name(&folder));
@@ -991,6 +995,9 @@ impl Hosted {
                         worktree: made.is_some(),
                         ..LaunchedAs::default()
                     }),
+                    name_from_prompt: history
+                        .as_ref()
+                        .is_some_and(|history| history_name(history).1),
                     ..SessionOrigin::default()
                 },
                 resume: history.map(|history| history.session_id),
@@ -1198,11 +1205,12 @@ impl Hosted {
                 (composition, Vec::new(), None, None)
             }
         };
+        let (name, name_from_prompt) = history_name(history);
         self.run(
             Plan {
                 backend,
                 folder: PathBuf::from(&history.project),
-                name: history_name(history),
+                name,
                 prompt: None,
                 composition,
                 resume: Some(history.session_id.clone()),
@@ -1219,6 +1227,7 @@ impl Hosted {
                         ..LaunchedAs::default()
                     }),
                     started_by,
+                    name_from_prompt,
                     ..SessionOrigin::default()
                 },
             },
@@ -2519,15 +2528,23 @@ pub(crate) fn label_of(record: &SessionRecord) -> String {
         .unwrap_or_else(|| record.name.clone())
 }
 
-/// What a reopened conversation's session is called: the name history gives it,
-/// as History does, never its raw opening prompt.
-fn history_name(history: &HistorySession) -> String {
-    let title = history.label.as_deref().unwrap_or(&history.title);
-    let name = sanitize_session_name(title);
-    if name.is_empty() {
-        history.project_name.clone()
+/// What a reopened conversation's session is called, as History calls it: the
+/// name the user gave it, else its agent's title, else the one made from its
+/// prompts. With whether it is that last one, which no agent is told.
+fn history_name(history: &HistorySession) -> (String, bool) {
+    let given = [&history.label, &history.agent_title]
+        .into_iter()
+        .flatten()
+        .map(|given| sanitize_session_name(given))
+        .find(|given| !given.is_empty());
+    if let Some(given) = given {
+        return (given, false);
+    }
+    let made = sanitize_session_name(&history.title);
+    if made.is_empty() {
+        (history.project_name.clone(), false)
     } else {
-        name
+        (made, !history.title_fallback)
     }
 }
 

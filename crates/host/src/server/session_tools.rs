@@ -67,7 +67,7 @@ use super::features::{
     Shares,
 };
 use super::hosted::{
-    AgentDid, Hosted, OwnResumed, PeerSent, PeerState, SendPeer, WaitCut, session_id,
+    AgentDid, Hosted, OwnResumed, PeerSent, PeerState, SendPeer, TakeBack, WaitCut, session_id,
 };
 use super::records;
 use crate::agent::transcript::parse_instant;
@@ -203,9 +203,10 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_>;
 
     /// Takes back message `message`, which the host's session `sender` sent
-    /// `session`, if it still waits: that session's name, and whether it did.
+    /// `session`, if it still waits: that session's name, and what came of it.
     /// Blocking.
-    fn cancel(&self, sender: u64, session: u64, message: i64) -> Result<(String, bool), String>;
+    fn cancel(&self, sender: u64, session: u64, message: i64)
+    -> Result<(String, TakeBack), String>;
 
     /// The past sessions `query` asks for and how many there are in all.
     /// Blocking: it reads the store.
@@ -824,12 +825,12 @@ async fn take_back(
         return problem("Give either text to send or cancel, not both. Nothing was done.");
     }
     match tokio::task::spawn_blocking(move || world.cancel(me, session, message)).await {
-        Ok(Ok((name, true))) => text(format!(
-            "Took back message {message}: {name} (session {session}) is not given it."
-        )),
-        Ok(Ok((name, false))) => problem(&format!(
-            "Message {message} is not one of yours that waits for {name} (session {session}): it was delivered, or was never yours."
-        )),
+        Ok(Ok((name, became))) => {
+            match became.said(message, &format!("{name} (session {session})")) {
+                Ok(said) => text(said),
+                Err(why) => problem(&why),
+            }
+        }
         Ok(Err(why)) => problem(&why),
         Err(_) => problem(STILL_STARTING),
     }
@@ -924,7 +925,14 @@ impl HostWorld {
 
 impl SessionsWorld for HostWorld {
     fn overview(&self) -> Option<SessionsOverview> {
-        self.activity.read_now()
+        let mut overview = self.activity.read_now()?;
+        let hosted = self.hosted.upgrade()?;
+        for session in &mut overview.sessions {
+            if let Some(id) = session.host_session_id {
+                session.name = hosted.name_for_agents(id);
+            }
+        }
+        Some(overview)
     }
 
     fn facts_for(&self, host_session_id: u64) -> Option<HostedSessionFacts> {
@@ -978,7 +986,12 @@ impl SessionsWorld for HostWorld {
         })
     }
 
-    fn cancel(&self, sender: u64, session: u64, message: i64) -> Result<(String, bool), String> {
+    fn cancel(
+        &self,
+        sender: u64,
+        session: u64,
+        message: i64,
+    ) -> Result<(String, TakeBack), String> {
         let (hosted, sender) = self.caller(sender)?;
         hosted.cancel_to_peer(sender, session, message)
     }

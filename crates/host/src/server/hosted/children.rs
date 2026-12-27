@@ -82,6 +82,7 @@ pub(crate) use own::{AgentDid, OwnResumed};
 pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 #[cfg(test)]
 pub(crate) use queue::Hold;
+pub(crate) use queue::TakeBack;
 pub(crate) use read::{ChildRead, ReadChild};
 pub(crate) use send::{ChildSent, SendChild, deliver_at_each_moment};
 pub(crate) use startup::after_each_launch;
@@ -663,6 +664,7 @@ impl Hosted {
                     }),
                     goes_on: None,
                     started_by: None,
+                    name_from_prompt: false,
                     parent: Some(ParentLink {
                         session: parent,
                         conversation_id: facts.conversation_id.clone(),
@@ -955,7 +957,7 @@ impl Hosted {
         if let Some(runs) = self.running_with(&conversation_id)? {
             return Err(format!(
                 "{name} is already running as \"{}\", so it was not resumed. No agent was started.",
-                super::label_of(&runs)
+                self.name_for_agents(runs.id).unwrap_or_default()
             ));
         }
         let backend_id = BackendId::new(&child.backend);
@@ -1057,6 +1059,7 @@ impl Hosted {
                     branch: None,
                     goes_on: Some(child.id),
                     started_by: None,
+                    name_from_prompt: false,
                     remote_control_name: remote_control.name.clone(),
                     // The default keeps its own name, whatever an earlier
                     // host called it.
@@ -1118,7 +1121,7 @@ impl Hosted {
         backend: &dyn AgentBackend,
     ) -> ChildInstructions {
         ChildInstructions {
-            parent: rows::label_of(&self.ledger.store(), parent)
+            parent: rows::name_for_agents(&self.ledger.store(), parent)
                 .ok()
                 .flatten()
                 .unwrap_or_default(),

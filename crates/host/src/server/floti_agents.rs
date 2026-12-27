@@ -646,13 +646,10 @@ async fn stop_turn(from: &Waiter<'_>, child: String) -> CallToolResult {
 async fn take_back(from: &Waiter<'_>, child: String, message: i64) -> CallToolResult {
     let (hosted, me) = (Arc::clone(from.hosted), from.me);
     match off_runtime(move || hosted.cancel_to_child(me, &child, message)).await {
-        Ok((name, true)) => answer(
-            format!("Took back message {message}: {name} is not given it."),
-            json!({ "child": name, "cancelled": message }),
-        ),
-        Ok((name, false)) => problem(&format!(
-            "Message {message} is not one of yours that waits for {name}: it was delivered, or was never yours."
-        )),
+        Ok((name, became)) => match became.said(message, &name) {
+            Ok(said) => answer(said, json!({ "child": name, "cancelled": message })),
+            Err(why) => problem(&why),
+        },
         Err(refusal) => problem(&refusal),
     }
 }

@@ -1,3 +1,4 @@
+import { readable } from './errors'
 import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
@@ -15,6 +16,8 @@ export interface AgentDidWindow {
   /** What the window calls a session. */
   sessionName: (host: string, id: number) => string
   show: (host: string, id: number) => void
+  /** Whether a past session still has the name `name`, given by hand. It rejects when its host cannot say. */
+  isNamed: (host: string, conversation: string, name: string) => Promise<boolean>
   /** Names a past session, or clears its name: null once it is, else why not. */
   rename: (host: string, conversation: string, name: string | null) => Promise<string | null>
   raise: (
@@ -25,6 +28,8 @@ export interface AgentDidWindow {
     action?: 'Undo' | 'Show'
   ) => void
 }
+
+const RENAMED_SINCE = 'That session was renamed since, so its name stays as it is.'
 
 const said = (text: string, isError = false): Promise<DesktopToolResult> =>
   Promise.resolve({ content: [{ type: 'text', text }], isError })
@@ -51,9 +56,14 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
   if (did === null) return said('This window does not know that.', true)
   const who = window.sessionName(call.host, call.session)
   if (did.did === 'renamed') {
-    window.raise(`${who} renamed a session`, `It is now "${did.name}".`, () =>
-      window.rename(call.host, did.conversation, did.before)
-    )
+    window.raise(`${who} renamed a session`, `It is now "${did.name}".`, async () => {
+      try {
+        if (!(await window.isNamed(call.host, did.conversation, did.name))) return RENAMED_SINCE
+      } catch (error) {
+        return readable(error)
+      }
+      return window.rename(call.host, did.conversation, did.before)
+    })
   } else {
     const show = (): Promise<null> => {
       window.show(call.host, did.session)

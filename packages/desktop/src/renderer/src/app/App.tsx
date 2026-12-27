@@ -3703,6 +3703,15 @@ export function App(): JSX.Element {
         showAgentDid(call, {
           sessionName: sessionNameOn,
           show: (host, id) => openSessionNow.current(host, id),
+          isNamed: async (host, sessionId, name) => {
+            const { sessions } = await bridgeFor(host).invoke(
+              "history:sessions",
+              { search: name, limit: 10_000 },
+            );
+            return sessions.some(
+              (each) => each.sessionId === sessionId && each.label === name,
+            );
+          },
           rename: (host, sessionId, name) =>
             bridgeFor(host)
               .invoke("history:rename", { sessionId, name })

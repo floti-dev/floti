@@ -21,7 +21,7 @@ vi.mock('../bridge', () => import('../bridge.testkit'))
 const PROMPT = 'delete the staging database'
 /** Sessions 1 to 4, each with what its record holds of its conversation. */
 const SESSIONS = [1, 2, 3, 4].map(
-  (id) => ({ id, name: `s${String(id)}`, label: null, thread: `t${String(id)}`, parentId: null, claudeSessionId: `conversation-${String(id)}`, prompt: PROMPT }) as unknown as SessionRecord
+  (id) => ({ id, name: PROMPT, cwd: '/work', label: id === 3 ? null : `s${String(id)}`, thread: `t${String(id)}`, parentId: null, claudeSessionId: `conversation-${String(id)}`, prompt: PROMPT }) as unknown as SessionRecord
 )
 const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
 
@@ -407,7 +407,7 @@ it('says how far a panel goes back and forward, goes there, and takes it back wi
 
 it('answers where panels stand, and nothing of a conversation, a transcript or a page', async () => {
   const app = await start()
-  const arranged = await app.arrange({ do: 'group_make', name: 'Release', sessions: [2] }, { do: 'open', address: 'https://example.com/a', side: 'right' })
+  const arranged = await app.arrange({ do: 'group_make', name: 'Release', sessions: [2, 3] }, { do: 'open', address: 'https://example.com/a', side: 'right' })
   const listed = await app.call('desktop_panels', {})
   expect(saidIn(listed).arrangements[0]!.panels).toEqual([
     { id: 'session:1', kind: 'session', title: 's1', session: 1, beside: expect.any(String), side: 'left', width: expect.any(Number), height: 1, kept: true, focused: true },
@@ -427,6 +427,8 @@ it('answers where panels stand, and nothing of a conversation, a transcript or a
   expect(withPlugin.find(({ kind }) => kind === 'web page')).toMatchObject({ title: 'https://example.com/a' })
   expect(textOf(await app.arrange({ do: 'keep', panel: 'plugin-page:1' }))).toContain('plugin-page:1')
   const all = JSON.stringify([pages, arranged, listed, await app.call('desktop_panels', { session: 1 }), await app.call('desktop_panels', { group: (saidIn(listed).groups[0] as { id: string }).id })])
+  // Its name may be what was first typed into it, and its record does not say so.
+  expect(all).toContain('Session 3')
   for (const secret of [PROMPT, 'conversation-', 'secret', 'token', 't2"']) expect(all).not.toContain(secret)
   expect(textOf(await app.call('desktop_panels', { session: 9 }))).toContain('no session 9')
   expect(textOf(await app.call('desktop_panels', { group: 'x' }))).toContain('no group x')

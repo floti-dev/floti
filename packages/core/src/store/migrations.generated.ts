@@ -379,5 +379,11 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "statements": [
       "ALTER TABLE `sessions` ADD `started_by` integer;"
     ]
+  },
+  {
+    "tag": "0048_session_name_from_prompt",
+    "statements": [
+      "ALTER TABLE `sessions` ADD `name_from_prompt` integer;"
+    ]
   }
 ]

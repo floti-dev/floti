@@ -244,7 +244,8 @@ pub(super) fn starts_of<'a>(made: &[&'a ChildRow]) -> Vec<&'a ChildRow> {
 
 /// The sessions the user has as their own that `parent`'s agent started or
 /// resumed, running or not, oldest first: by its row or, when its
-/// conversation is known, by an earlier session in it.
+/// conversation is known, by an earlier session in it. A lost one and the row
+/// it came back as are one start, as a child's are.
 pub(super) fn started_for_the_user(
     store: &Store,
     parent: SessionId,
@@ -253,9 +254,12 @@ pub(super) fn started_for_the_user(
     let mut select = store
         .connection()
         .prepare(
-            "SELECT id FROM sessions WHERE started_by = ?1 \
+            "SELECT id FROM sessions AS own WHERE (started_by = ?1 \
              OR (?2 IS NOT NULL AND started_by IN (SELECT by.id FROM sessions AS by \
-                 WHERE coalesce(by.last_claude_session_id, by.claude_session_id) = ?2)) \
+                 WHERE coalesce(by.last_claude_session_id, by.claude_session_id) = ?2))) \
+             AND NOT (status = 'lost' AND EXISTS (SELECT 1 FROM sessions AS later \
+                 WHERE later.id > own.id AND later.thread = own.thread \
+                 AND later.started_by = own.started_by)) \
              ORDER BY id",
         )
         .map_err(sql("read the sessions an agent started for the user"))?;
@@ -348,9 +352,10 @@ pub(super) struct RunningSession {
 pub(super) fn running_sessions(store: &Store) -> Result<Vec<RunningSession>> {
     let mut select = store
         .connection()
-        .prepare(
-            "SELECT id, cwd, COALESCE(child_name, name) FROM sessions WHERE status = 'running'",
-        )
+        .prepare(&format!(
+            "SELECT id, cwd, COALESCE(child_name, {NAME_FOR_AGENTS}) FROM sessions \
+                 WHERE status = 'running'"
+        ))
         .map_err(sql("read the sessions running"))?;
     select
         .query_map([], |row| {
@@ -573,7 +578,32 @@ pub(super) fn ended_of(store: &Store, id: SessionId) -> Result<Option<Ended>> {
         .map_err(sql("read how an agent ended"))
 }
 
-/// What session `id` is called: its label, or its name when it has none.
+/// What an agent is told a session is called: the name the user gave it, or
+/// the one it was started with. One whose name was made from what was first
+/// typed into it goes by its agent's title, or is "untitled": that text is a
+/// part of its conversation.
+const NAME_FOR_AGENTS: &str = "CASE WHEN name_from_prompt \
+     THEN coalesce(nullif(trim(title), ''), 'untitled') ELSE name END";
+
+/// What an agent is told session `id` is called ([`NAME_FOR_AGENTS`]).
+/// Whatever goes into an answer, or into what is typed for an agent, names a
+/// session by this and never by [`label_of`].
+pub(super) fn name_for_agents(store: &Store, id: SessionId) -> Result<Option<String>> {
+    store
+        .connection()
+        .query_row(
+            &format!(
+                "SELECT coalesce(nullif(label, ''), {NAME_FOR_AGENTS}) FROM sessions WHERE id = ?1"
+            ),
+            [id.0],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sql("read a session's name"))
+}
+
+/// What the user's window calls session `id`: its label, or its name when it
+/// has none.
 pub(super) fn label_of(store: &Store, id: SessionId) -> Result<Option<String>> {
     store
         .connection()
@@ -720,6 +750,16 @@ mod tests {
         }
 
         fn start(&self, conversation: &str, parent: Option<ParentLink>) -> SessionId {
+            self.start_as(
+                conversation,
+                SessionOrigin {
+                    parent,
+                    ..SessionOrigin::default()
+                },
+            )
+        }
+
+        fn start_as(&self, conversation: &str, origin: SessionOrigin) -> SessionId {
             self.store
                 .started(&NewSessionRow {
                     name: conversation.to_owned(),
@@ -727,10 +767,7 @@ mod tests {
                     argv: Vec::new(),
                     conversation_id: Some(conversation.to_owned()),
                     backend: BackendId::claude_code(),
-                    origin: SessionOrigin {
-                        parent,
-                        ..SessionOrigin::default()
-                    },
+                    origin,
                 })
                 .unwrap()
         }
@@ -845,6 +882,84 @@ mod tests {
             .unwrap();
         family.start("building", link());
         assert_eq!(starts(), 2);
+    }
+
+    #[test]
+    fn a_session_named_after_its_first_prompt_is_untitled_to_agents_until_it_is_named() {
+        let family = Family::new();
+        let resumed = family.start_as(
+            "delete the staging database",
+            SessionOrigin {
+                name_from_prompt: true,
+                ..SessionOrigin::default()
+            },
+        );
+        let plain = family.start("work", None);
+        let told = |id| {
+            let store = family.store.lock().unwrap();
+            name_for_agents(&store, id).unwrap().unwrap()
+        };
+        assert_eq!(told(plain), "work");
+        assert_eq!(told(resumed), "untitled");
+        // The session that brings it back is no more told of.
+        family.crash();
+        let again = family.start_as(
+            "delete the staging database",
+            SessionOrigin {
+                goes_on: Some(resumed),
+                ..SessionOrigin::default()
+            },
+        );
+        assert_eq!(told(again), "untitled");
+        assert_eq!(
+            running_sessions(&family.store.lock().unwrap()).unwrap()[0].label,
+            "untitled"
+        );
+        records::set_title(&family.store.lock().unwrap(), again, "Staging").unwrap();
+        assert_eq!(told(again), "Staging");
+        family
+            .store
+            .lock()
+            .unwrap()
+            .connection()
+            .execute(
+                "UPDATE sessions SET label = 'Mine' WHERE id = ?1",
+                [again.0],
+            )
+            .unwrap();
+        assert_eq!(told(again), "Mine");
+    }
+
+    #[test]
+    fn a_session_of_the_users_that_is_restored_still_counts_for_who_started_it_and_once() {
+        let family = Family::new();
+        let lead = family.start("lead", None);
+        let own = |goes_on, started_by| SessionOrigin {
+            goes_on,
+            started_by,
+            ..SessionOrigin::default()
+        };
+        let first = family.start_as("own", own(None, Some(lead)));
+        let of_lead = || started_for_the_user(&family.store.lock().unwrap(), lead, None).unwrap();
+        let on_host = || agent_sessions_running(&family.store.lock().unwrap()).unwrap();
+        assert_eq!((of_lead(), on_host()), (vec![first], vec![first]));
+        family.crash();
+        assert_eq!((of_lead(), on_host()), (vec![first], Vec::new()));
+        let restored = family.start_as("own", own(Some(first), None));
+        assert_eq!((of_lead(), on_host()), (vec![restored], vec![restored]));
+        // One that ended, which the user then resumes, is the user's start.
+        family
+            .store
+            .finished(
+                restored,
+                &SessionExit {
+                    code: 0,
+                    signal: None,
+                },
+            )
+            .unwrap();
+        family.start_as("own", own(Some(restored), None));
+        assert_eq!((of_lead(), on_host()), (vec![restored], Vec::new()));
     }
 
     #[test]

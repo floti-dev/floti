@@ -34,7 +34,7 @@ use crate::agent::{AgentBackend, ToolRule};
 use crate::server::features::{DesktopCaller, DesktopRelay};
 use crate::server::floti_agents::FAMILY;
 use crate::server::hosted::{
-    Hosted, Plan, Reopening, Starting, composition_of, folder_name, lock, non_empty,
+    Hosted, Plan, Reopening, Starting, composition_of, folder_name, lock, non_empty, session_id,
 };
 use crate::server::records;
 use crate::session::{SessionId, SessionOrigin, TermSize};
@@ -216,7 +216,7 @@ impl Hosted {
             ),
             _ => None,
         };
-        let caller = rows::label_of(&self.ledger.store(), me)
+        let caller = rows::name_for_agents(&self.ledger.store(), me)
             .map_err(|err| err.to_string())?
             .unwrap_or_else(|| format!("session {}", me.0));
         let backend_id = backend.id().clone();
@@ -423,6 +423,14 @@ impl Hosted {
     /// kept.
     pub(crate) fn use_desktop(&self, relay: Weak<DesktopRelay>) {
         let _ = self.desktop.set(relay);
+    }
+
+    /// What an agent is told session `session` is called: never a name made
+    /// from its first prompt.
+    pub(crate) fn name_for_agents(&self, session: u64) -> Option<String> {
+        rows::name_for_agents(&self.ledger.store(), session_id(session)?)
+            .ok()
+            .flatten()
     }
 
     /// The number of the running session conversation `conversation` is in,

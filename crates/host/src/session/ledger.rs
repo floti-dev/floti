@@ -76,8 +76,13 @@ pub struct SessionOrigin {
     pub goes_on: Option<SessionId>,
     /// The session whose agent started or resumed this one for the user. It is
     /// no parent: nothing of this session is that one's to read, wait on or
-    /// stop, and the agent limits alone read it.
+    /// stop, and the agent limits alone read it. The row that brings a lost
+    /// session back ([`Self::goes_on`]) keeps that one's.
     pub started_by: Option<SessionId>,
+    /// Its name was made from what was first typed into its conversation, so
+    /// the user sees it and no agent is told it. The row that goes on with
+    /// another's work keeps what that one's says.
+    pub name_from_prompt: bool,
 }
 
 /// What a child's row keeps of the session that started it, so the link
@@ -173,7 +178,7 @@ impl SessionLedger for Mutex<Store> {
                  project_path, profile_id, permission_mode, branch, parent_session_id, \
                  parent_conversation_id, child_name, agent, command, outlive, can_start, \
                  child_worktree, remote_control_name, launched_as, title, notify_level, \
-                 thread, started_by, status) \
+                 thread, started_by, name_from_prompt, status) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
                  ?16, ?17, ?18, ?19, \
                  (SELECT title FROM sessions AS earlier WHERE ?4 IS NOT NULL \
@@ -192,7 +197,11 @@ impl SessionLedger for Mutex<Store> {
                    ORDER BY earlier.id = ?20 DESC, \
                     coalesce(earlier.last_claude_session_id, earlier.claude_session_id) = ?4 DESC, \
                     earlier.id DESC LIMIT 1), \
-                  lower(hex(randomblob(8)))) END, ?21, \
+                  lower(hex(randomblob(8)))) END, \
+                 coalesce(?21, (SELECT started_by FROM sessions AS earlier \
+                  WHERE earlier.id = ?20 AND earlier.status = 'lost')), \
+                 ?22 OR coalesce((SELECT name_from_prompt FROM sessions AS earlier \
+                  WHERE earlier.id = ?20), 0), \
                  'running') RETURNING id",
                 params![
                     row.name,
@@ -216,6 +225,7 @@ impl SessionLedger for Mutex<Store> {
                     launched,
                     row.origin.goes_on.map(|earlier| earlier.0),
                     row.origin.started_by.map(|by| by.0),
+                    row.origin.name_from_prompt,
                 ],
                 |found| found.get(0),
             )

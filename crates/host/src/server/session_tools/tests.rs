@@ -128,9 +128,19 @@ impl SessionsWorld for World {
         Ok(title)
     }
 
-    fn cancel(&self, sender: u64, session: u64, message: i64) -> Result<(String, bool), String> {
+    fn cancel(
+        &self,
+        sender: u64,
+        session: u64,
+        message: i64,
+    ) -> Result<(String, TakeBack), String> {
         lock(&self.done).push((sender, format!("cancel {message} to {session}")));
-        Ok(("alpha".to_owned(), message == 31))
+        let became = if message == 31 {
+            TakeBack::Taken
+        } else {
+            TakeBack::NotTheirs
+        };
+        Ok(("alpha".to_owned(), became))
     }
 
     fn past(&self, _: &PastQuery) -> Result<(Vec<PastSession>, u32), String> {
@@ -683,7 +693,10 @@ async fn a_queued_message_is_taken_back_by_its_number() {
     let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!(31))).await;
     assert!(!failed && text.contains("Took back message 31"), "{text}");
     let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!(32))).await;
-    assert!(failed && text.contains("not one of yours"), "{text}");
+    assert!(
+        failed && text.contains("not one you sent alpha (session 7)"),
+        "{text}"
+    );
     let both = json!({ "session": 7, "cancel": 31, "text": "x" });
     let (failed, _) = ask(&tools, Some(9), SESSIONS_SEND, both).await;
     let (unread, _) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!("last"))).await;

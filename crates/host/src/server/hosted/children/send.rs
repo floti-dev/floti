@@ -110,7 +110,7 @@ use tokio::sync::{OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::inbox::{self, EventKind, Facts};
-use super::queue::{self, Hold, Moment, Queued, Sender};
+use super::queue::{self, Hold, Moment, Queued, Sender, TakeBack};
 use super::{not_found, off_runtime, pictures, rows};
 use crate::agent::{AgentBackend, AgentInput, StatusOrigin};
 use crate::platform::path_style::{Native as NativePaths, PathSpelling as _};
@@ -625,27 +625,37 @@ impl Hosted {
     ///
     /// # Errors
     ///
-    /// A sentence when the name is not one of the caller's running agents, or
-    /// its backend has no stop key.
+    /// A sentence when the name is not one of the caller's running agents, its
+    /// backend has no stop key, or a person's keys or a prompt hold the stop,
+    /// as they hold an interrupt with a text. With no text there is nothing to
+    /// queue, so it is refused.
     pub(crate) fn stop_childs_turn(
         &self,
         parent: SessionId,
         name: &str,
     ) -> Result<(String, bool), String> {
         let target = self.target_of(parent, name)?;
-        self.stop_turn(target.session.id())
-            .map(|stopped| (target.name.clone(), stopped))
-            .map_err(|why| {
-                if why == NO_STOP_KEY {
-                    format!("{} {NO_STOP_KEY}", target.name)
-                } else {
-                    why
-                }
+        self.stop_turn_unless(target.session.id(), |moment| {
+            queue::holds_a_stop(moment).map(|hold| {
+                format!(
+                    "{}'s turn was not stopped: {}.",
+                    target.name,
+                    hold.said(&target.name)
+                )
             })
+        })
+        .map(|stopped| (target.name.clone(), stopped))
+        .map_err(|why| {
+            if why == NO_STOP_KEY {
+                format!("{} {NO_STOP_KEY}", target.name)
+            } else {
+                why
+            }
+        })
     }
 
     /// Takes back message `message`, which `parent`'s child `name` was sent,
-    /// if it still waits: the child's name, and whether it did. Call it from
+    /// if it still waits: the child's name, and what came of it. Call it from
     /// a blocking thread.
     ///
     /// # Errors
@@ -656,32 +666,34 @@ impl Hosted {
         parent: SessionId,
         name: &str,
         message: i64,
-    ) -> Result<(String, bool), String> {
+    ) -> Result<(String, TakeBack), String> {
         let target = self.target_of(parent, name)?;
         self.cancel_from_agent(target.session.id(), Sender::Parent(parent), message)
-            .map(|cancelled| (target.name, cancelled))
+            .map(|became| (target.name, became))
     }
 
     /// Takes back message `message` of `sender`'s to `child`, if it still
-    /// waits. Whether it did.
+    /// waits, or says where it stands.
     pub(super) fn cancel_from_agent(
         &self,
         child: SessionId,
         sender: Sender,
         message: i64,
-    ) -> Result<bool, String> {
+    ) -> Result<TakeBack, String> {
         let turn = self.children.typing_lock(child);
         let _one_at_a_time = turn.blocking_lock();
         let cancelled = queue::cancel_from_agent(&self.ledger.store(), child, sender, message)
             .map_err(|err| err.to_string())?;
-        if cancelled {
-            self.children.news.message_settled();
-            // A send that waits for its news waits for nothing now.
-            self.children.news.bump();
-            // The one behind it may be the next to go.
-            self.children.news.queue_moment();
+        if !cancelled {
+            return queue::not_taken_back(&self.ledger.store(), child, sender, message)
+                .map_err(|err| err.to_string());
         }
-        Ok(cancelled)
+        self.children.news.message_settled();
+        // A send that waits for its news waits for nothing now.
+        self.children.news.bump();
+        // The one behind it may be the next to go.
+        self.children.news.queue_moment();
+        Ok(TakeBack::Taken)
     }
 
     /// Delivers child `child`'s queue, in order, for as long as it can take
@@ -978,6 +990,16 @@ impl Hosted {
     /// A sentence when the agent has no stop key or its terminal takes no
     /// more.
     pub(super) fn stop_turn(&self, id: SessionId) -> Result<bool, String> {
+        self.stop_turn_unless(id, |_| None)
+    }
+
+    /// [`Self::stop_turn`], unless `held` says why the moment holds it, which
+    /// is the error then.
+    fn stop_turn_unless(
+        &self,
+        id: SessionId,
+        held: impl FnOnce(&Moment) -> Option<String>,
+    ) -> Result<bool, String> {
         let turn = self.children.typing_lock(id).blocking_lock_owned();
         if let Some(activity) = self.activity.get() {
             let _ = activity.read_now();
@@ -989,7 +1011,11 @@ impl Hosted {
         let Some(stop) = &recipient.input.stop else {
             return Err(NO_STOP_KEY.to_owned());
         };
-        if !queue::may_stop(&self.moment_of(id, &recipient, 0)) {
+        let moment = self.moment_of(id, &recipient, 0);
+        if let Some(why) = held(&moment) {
+            return Err(why);
+        }
+        if !queue::may_stop(&moment) {
             return Ok(false);
         }
         press_stop(recipient.session, stop, recipient.input.clone(), turn)?;

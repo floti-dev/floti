@@ -34,7 +34,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until};
 
-use super::queue::{self, Hold, Outcome, Sender};
+use super::queue::{self, Hold, Outcome, Sender, TakeBack};
 use super::{off_runtime, rows};
 use crate::agent::live::peer_message;
 use crate::server::hosted::{Hosted, session_id};
@@ -258,7 +258,7 @@ impl Hosted {
     }
 
     /// Takes back message `message`, which `sender` sent session `asked`, if it
-    /// still waits: the session's name, and whether it did. Call it from a
+    /// still waits: the session's name, and what came of it. Call it from a
     /// blocking thread.
     ///
     /// # Errors
@@ -269,33 +269,33 @@ impl Hosted {
         sender: SessionId,
         asked: u64,
         message: i64,
-    ) -> Result<(String, bool), String> {
+    ) -> Result<(String, TakeBack), String> {
         let unknown = || {
             format!("No session {asked} is known to Floti on this host, so nothing was taken back.")
         };
         let id = session_id(asked).ok_or_else(unknown)?;
-        let name = rows::label_of(&self.ledger.store(), id)
+        let name = rows::name_for_agents(&self.ledger.store(), id)
             .map_err(|err| err.to_string())?
             .ok_or_else(unknown)?;
         self.cancel_from_agent(id, Sender::Peer(sender), message)
-            .map(|cancelled| (name, cancelled))
+            .map(|became| (name, became))
     }
 
     /// The recipient session number `asked` names for `sender`, and the
     /// sender's own name, or the sentence that refuses it.
     fn peer_of(&self, sender: SessionId, asked: u64) -> Result<(Peer, String), String> {
         let store = self.ledger.store();
-        let sender_name = rows::label_of(&store, sender)
+        let sender_name = rows::name_for_agents(&store, sender)
             .map_err(|err| err.to_string())?
             .unwrap_or_else(|| format!("session {}", sender.0));
         let id = session_id(asked);
         let record = id.and_then(|id| records::read_record(&store, id).ok());
         let facts = match (id, record) {
             (Some(id), Some(record)) => {
-                let name = rows::label_of(&store, id)
+                let name = rows::name_for_agents(&store, id)
                     .ok()
                     .flatten()
-                    .unwrap_or(record.name.clone());
+                    .unwrap_or_else(|| format!("session {asked}"));
                 let running = record.status == SessionStatus::Running
                     && self
                         .sessions

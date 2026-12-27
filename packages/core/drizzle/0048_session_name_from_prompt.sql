@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `name_from_prompt` integer;

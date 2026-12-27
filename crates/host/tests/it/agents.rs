@@ -7713,6 +7713,160 @@ async fn an_agent_starts_and_resumes_sessions_of_the_users_own_in_no_wider_a_mod
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_session_nobody_titled_is_untitled_to_agents_and_the_user_sees_what_history_shows()
+ {
+    const SECRET: &str = "delete the staging database";
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("untitled work");
+    let earlier = world.session(CLAUDE, &folder, "earlier").await;
+    world.say_on_record(&earlier, SECRET).await;
+    let conversation = earlier.record.conversation_id.clone().unwrap();
+    let asker = world
+        .session(CLAUDE, &world.project("asking"), "asker")
+        .await;
+    let mut ending = earlier;
+    // Resumed by an agent, then by the user.
+    for by_agent in [true, false] {
+        world.close(&ending).await;
+        world.ended("the session to end", &[ending.id()]).await;
+        world.gone("its process to end", &[&ending]).await;
+        let mut client = world.client().await;
+        client
+            .request::<HistoryRefresh>(&())
+            .await
+            .expect("the history is read");
+        let resumed = if by_agent {
+            let found = asker
+                .sessions_tool("sessions_history", json!({ "folder": "untitled work" }))
+                .await;
+            assert!(!found.text().contains(SECRET), "{found:?}");
+            let past = past_handle(found.text());
+            let resumed = asker
+                .sessions_tool("sessions_resume", json!({ "past": past }))
+                .await;
+            assert!(!resumed.failed, "{resumed:?}");
+            assert!(!resumed.text().contains(SECRET), "{resumed:?}");
+            session_number(resumed.text())
+        } else {
+            client
+                .request::<HistoryResume>(&ResumeSessionRequest {
+                    session_id: conversation.clone(),
+                    agent: None,
+                    session: None,
+                    cols: 80,
+                    rows: 24,
+                })
+                .await
+                .expect("the conversation resumes")
+                .session
+                .id
+        };
+        drop(client);
+        let record = world.record(resumed).await;
+        assert_eq!(record.name, SECRET, "the user's own window");
+
+        let listed = eventually("the resumed session to be listed", async || {
+            let listed = asker.sessions_tool("sessions_list", json!({})).await;
+            listed
+                .text()
+                .contains(&format!("session number {resumed}"))
+                .then_some(listed)
+        })
+        .await;
+        let sent = asker
+            .peer(json!({ "session": resumed, "text": "hello" }))
+            .await;
+        assert!(sent.text().contains("untitled"), "{sent:?}");
+        for answer in [&listed, &sent] {
+            assert!(!answer.text().contains(SECRET), "{answer:?}");
+        }
+        assert!(listed.text().contains("untitled"), "{listed:?}");
+        ending = world.agent_of(record).await;
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The handle of the first past session in `text`.
+fn past_handle(text: &str) -> &str {
+    text.split("past ")
+        .find_map(|after| {
+            let word = after.split_whitespace().next()?;
+            (word.len() == 10 && word.chars().all(|c| c.is_ascii_hexdigit())).then_some(word)
+        })
+        .unwrap_or_else(|| panic!("no handle in {text}"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_limits_of_an_agents_starts_hold_the_sessions_it_starts_and_resumes_for_the_user() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("limited");
+    let earlier = world.session(CLAUDE, &folder, "earlier").await;
+    world.say_on_record(&earlier, "hello").await;
+    world.close(&earlier).await;
+    world.ended("the session to end", &[earlier.id()]).await;
+    world.gone("its process to end", &[&earlier]).await;
+    let mut client = world.client().await;
+    client
+        .request::<HistoryRefresh>(&())
+        .await
+        .expect("the history is read");
+    drop(client);
+    let asker = world.session(CLAUDE, &folder, "asker").await;
+    let found = asker.sessions_tool("sessions_history", json!({})).await;
+    let past = past_handle(found.text()).to_owned();
+    let own = asker
+        .start(json!({ "task": "x", "standalone": true, "name": "own" }))
+        .await
+        .done();
+    let own = own["session"].as_u64().expect("its session number");
+
+    // Neither way is another start let through, and each says what holds it.
+    let refused = async |says: &[&str]| {
+        let started = asker
+            .start(json!({ "task": "y", "standalone": true }))
+            .await;
+        let resumed = asker
+            .sessions_tool("sessions_resume", json!({ "past": past }))
+            .await;
+        for refused in [started, resumed] {
+            for says in says {
+                assert!(refused.refused().contains(says), "{refused:?}");
+            }
+        }
+    };
+    world
+        .settings(HostSettingsPatch {
+            agent_starts_per_parent: Some(1),
+            ..HostSettingsPatch::default()
+        })
+        .await;
+    refused(&["limit of 1 starts per parent", &format!("session {own}")]).await;
+    world
+        .settings(HostSettingsPatch {
+            agent_starts_per_parent: Some(20),
+            agent_sessions_per_host: Some(1),
+            ..HostSettingsPatch::default()
+        })
+        .await;
+    refused(&["limit of 1 agent sessions running on this host"]).await;
+
+    // With agents off, the resume is refused too, whose tool is still there.
+    world
+        .settings(HostSettingsPatch {
+            session_agents: Some(false),
+            ..HostSettingsPatch::default()
+        })
+        .await;
+    let off = asker
+        .sessions_tool("sessions_resume", json!({ "past": past }))
+        .await;
+    assert!(off.refused().contains("agents are off"), "{off:?}");
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_parent_takes_back_a_queued_message_stops_a_turn_with_nothing_said_and_renames_its_child()
 {
     let world = World::new();
@@ -7765,5 +7919,41 @@ async fn a_parent_takes_back_a_queued_message_stops_a_turn_with_nothing_said_and
     );
     let old = parent.send("worker", "x").await;
     assert!(old.refused().contains("worker"), "{old:?}");
+
+    // One that was given to it says so.
+    let given = run
+        .prompts
+        .iter()
+        .any(|prompt| prompt.trim_end() == "now this");
+    assert!(given, "{run:?}");
+    let sent = message + 1;
+    let late = parent
+        .call("agents_send", json!({ "child": "tests", "cancel": sent }))
+        .await;
+    assert!(
+        late.refused().contains("was delivered to tests already"),
+        "{late:?}"
+    );
+
+    // Once a person has typed there, no stop key is pressed over them.
+    let mut person = world.client().await;
+    person.attach(1, worker.id()).await;
+    person.type_into(1, b"half a line").await;
+    person
+        .request::<SessionList>(&())
+        .await
+        .expect("the keys are in");
+    let held = parent
+        .call(
+            "agents_send",
+            json!({ "child": "tests", "interrupt": true }),
+        )
+        .await;
+    assert!(
+        held.refused()
+            .contains("a person has typed in tests's terminal"),
+        "{held:?}"
+    );
+    assert_eq!(world.reread(&worker).interrupts, 1);
     host.stop(HostStopReason::Stop).await;
 }

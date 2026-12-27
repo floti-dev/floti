@@ -349,7 +349,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   family off there is no route, entry or tool.
 - A send that is queued answers its message number, and `cancel` with that
   number (`floti session send --cancel <message> <number>`) takes it back
-  while it waits. A sender takes back only its own.
+  while it waits. A sender takes back only its own, and is told where one it
+  cannot take back stands.
+- An agent is never told a session's name that was made from its first prompt,
+  as a resume from History names one nobody titled: it goes by its agent's
+  title, or is "untitled" (`rows::name_for_agents`, the row's
+  `name_from_prompt`). The user's window shows the name.
 - `sessions_history` (`floti session history`) finds past sessions by title,
   folder and date, newest first, an agent's children left out. Each has a
   handle, `past` and ten hex digits, derived under a secret of the host's, so
@@ -640,7 +645,8 @@ The queue below also carries the peer messages of `sessions_send`
   then, and otherwise queued, saying why and how many wait ahead of it, and
   the parent hears delivered news when it is typed; with `wait`, a queued
   text's wait holds until news after its delivery. `interrupt` with no text
-  only stops the turn. A queued answer has the message's number, and `cancel`
+  only stops the turn, and is refused while a person's keys or a prompt would
+  hold one with a text. A queued answer has the message's number, and `cancel`
   with it takes the message back while it waits, which ends a wait on it.
 - A message is typed as one bracketed paste, the adapter's pause, and its
   submit key (`AgentInput`). An agent that reads the paste and the key in one
