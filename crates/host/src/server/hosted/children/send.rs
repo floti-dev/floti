@@ -938,6 +938,10 @@ impl Hosted {
             return Next::Empty;
         };
         let Some(recipient) = self.recipient_of(&store, child) else {
+            if self.leaves_running(&store, child) {
+                // What waits goes to the session the next host reopens it as.
+                return Next::Gone;
+            }
             match queue::drop_waiting(&store, child) {
                 Ok(0) => {}
                 Ok(_) => self.children.news.message_settled(),

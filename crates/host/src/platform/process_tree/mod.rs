@@ -143,6 +143,14 @@ pub trait ProcessTree {
     /// guess.
     fn is_alive(&self, pid: u32) -> Knowable<bool>;
 
+    /// When `pid` started, in milliseconds since the epoch, or `None` once it
+    /// has ended or where the OS will not say. It tells a process from an
+    /// earlier one that had its id.
+    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+        let _ = pid;
+        None
+    }
+
     /// Ends the tree rooted at this process when this process ends, however
     /// it ends: from now on, every program it runs in a terminal (each named
     /// with [`ProcessTree::tie_tree`]) and everything those start end with

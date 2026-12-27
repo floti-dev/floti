@@ -20,6 +20,7 @@
 //! - *turn ended*: working to idle with no report in that turn. A turn that
 //!   ends with a report is one event, the report;
 //! - *ended*: its session ended, with the exit code, or stopped and by whom;
+//!   a command child that was lost with the computer says that;
 //! - *error*: its launch failed, or its program reports `error`;
 //! - *delivered*: a message the parent sent, which waited in the child's
 //!   queue, has been typed into it as its next turn (`send`).
@@ -28,6 +29,7 @@
 //! are all the words there are.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -246,8 +248,9 @@ struct Watched {
     /// The sessions whose activity a pass has known since the host started.
     begun: HashSet<SessionId>,
     last_report: HashMap<SessionId, LastReport>,
-    /// Counts the changes to `last_report`, which the clients' listing shows
-    /// and the activity reader publishes again when it moves.
+    /// Counts the changes to `last_report` and to whose children are whose,
+    /// which the clients' listing shows and the activity reader publishes
+    /// again when it moves.
     report_revision: u64,
     /// The needs-you notice of each child whose activity is waiting, or that
     /// has not begun its first turn in time.
@@ -433,6 +436,17 @@ impl Desk {
     /// How many times a child's last report has been set or cleared.
     pub fn report_revision(&self) -> u64 {
         self.watched().report_revision
+    }
+
+    /// Children `ids` are another session's now: a needs-you notice that stands
+    /// for one is made again at the next pass, under that session, and the
+    /// clients' listing, which shows whose each child is, is published again.
+    pub fn readopted(&self, ids: &[SessionId]) {
+        let mut watched = self.watched();
+        for id in ids {
+            watched.needs_you.remove(id);
+        }
+        watched.report_revision += 1;
     }
 
     /// Lets go of what is kept about session `id`. Whether it had a needs-you
@@ -801,11 +815,18 @@ impl Hosted {
     /// Child `child`'s session has ended: the parent is told how, from the
     /// row the ledger wrote.
     pub(crate) fn child_ended(&self, child: SessionId) {
-        let ended = rows::ended_of(&self.ledger.store(), child);
         let desk = &self.children.news;
+        if self.leaves_running(&self.ledger.store(), child) {
+            // The next host finds it lost, says so and offers it back.
+            desk.forget(child);
+            return;
+        }
+        let ended = rows::ended_of(&self.ledger.store(), child);
         match ended {
             Ok(Some(ended)) => {
-                let facts = if let Some(by) = ended.stopped_by {
+                let facts = if ended.lost && ended.command {
+                    lost_facts()
+                } else if let Some(by) = ended.stopped_by {
                     Facts {
                         state: Some("stopped".to_owned()),
                         detail: Some(by.word().to_owned()),
@@ -861,6 +882,12 @@ impl Hosted {
         self.notices_of_ended(child);
         // A wait on a parent that has ended looks again.
         desk.bump();
+    }
+
+    /// Whether the host is stopping for an update and has ended session `id`
+    /// with its row left running, for the next host to find lost.
+    pub(super) fn leaves_running(&self, store: &crate::store::Store, id: SessionId) -> bool {
+        self.stopped.load(Ordering::SeqCst) && rows::is_running(store, id).unwrap_or(false)
     }
 
     /// An agent child of `parent` could not be started: `reason` is news for
@@ -973,6 +1000,41 @@ impl Hosted {
     }
 }
 
+/// The command children among `lost`, which the last host or the computer
+/// took with it: each is news for its parent, as nothing brings a command
+/// back and no exit of it will come. An agent's child is offered for
+/// restore instead.
+pub(super) fn commands_lost(store: &crate::store::Store, lost: &[records::LostRow]) {
+    let commands = lost.iter().filter_map(|row| {
+        let link = row.parent.as_ref()?;
+        link.command.is_some().then_some((row.id, link))
+    });
+    for (id, link) in commands {
+        let written = inbox::record(
+            store,
+            &Item {
+                parent: link.session,
+                parent_conversation: link.conversation_id.as_deref(),
+                child: Some(id),
+                child_name: &link.name,
+                event: EventKind::Ended,
+                facts: &lost_facts(),
+            },
+        );
+        if let Err(err) = written {
+            log_line!("floti host: {err}");
+        }
+    }
+}
+
+/// What the parent of a command that was lost is told.
+fn lost_facts() -> Facts {
+    Facts {
+        state: Some(inbox::LOST.to_owned()),
+        ..Facts::default()
+    }
+}
+
 /// The most characters of one line of a command's output a parent is told.
 const TOLD_LINE_CHARS: usize = 400;
 
@@ -1014,7 +1076,62 @@ mod tests {
     use floti_protocol::channels::sessions::SessionActivity::{Busy, Idle, Shell, Waiting};
 
     use super::*;
-    use crate::session::{BlockedKind, StatusReport};
+    use floti_protocol::BackendId;
+
+    use crate::session::{
+        BlockedKind, NewSessionRow, ParentLink, SessionLedger as _, SessionOrigin, StatusReport,
+    };
+
+    #[test]
+    fn a_command_lost_with_the_computer_is_news_to_its_parent_and_an_agent_is_not() {
+        let dirs = crate::testkit::TestDirs::new();
+        let store = Mutex::new(crate::store::Store::open(&dirs.data).unwrap());
+        let start = |name: &str, parent: Option<ParentLink>| {
+            store
+                .started(&NewSessionRow {
+                    name: name.to_owned(),
+                    cwd: dirs.folder("work"),
+                    argv: Vec::new(),
+                    conversation_id: Some(format!("conversation of {name}")),
+                    backend: BackendId::claude_code(),
+                    origin: SessionOrigin {
+                        parent,
+                        ..SessionOrigin::default()
+                    },
+                })
+                .unwrap()
+        };
+        let lead = start("lead", None);
+        for (name, command) in [("tests", Some("pnpm test")), ("builder", None)] {
+            start(
+                name,
+                Some(ParentLink {
+                    session: lead,
+                    conversation_id: Some("conversation of lead".to_owned()),
+                    name: name.to_owned(),
+                    command: command.map(str::to_owned),
+                    outlive: false,
+                    can_start: false,
+                    worktree: false,
+                }),
+            );
+        }
+
+        let store = store.lock().unwrap();
+        let lost = records::reconcile_running(&store, &[]).unwrap();
+        commands_lost(&store, &lost);
+        let news = inbox::unseen(&store, lead, None).unwrap();
+        assert_eq!(news.len(), 1, "{news:?}");
+        assert_eq!(news[0].event, EventKind::Ended);
+        assert_eq!(news[0].facts, lost_facts());
+        assert!(
+            news[0]
+                .line()
+                .starts_with("tests was cut off before it finished"),
+            "{}",
+            news[0].line()
+        );
+    }
 
     fn at(activity: Option<SessionActivity>) -> Observed<'static> {
         Observed {

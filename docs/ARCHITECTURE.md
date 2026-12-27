@@ -1149,8 +1149,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   no host is there, tells the next host its own. An older keeper tells none, so
   a turn that began or ended while no host was there shows at the next report.
   Stale records are filtered by liveness at read time (a hook's record by the
-  agent's pid it names), and anything that cannot be interpreted degrades to
-  the plain tab.
+  agent's pid it names; Claude Code's also by when the process with its pid
+  started, since after a crash another program may have the pid), and
+  anything that cannot be interpreted degrades to the plain tab.
 - A command child and a plain terminal show only what their program reports
   over OSC 7501. A command's report travels as any session's activity does
   (`session:activity`, with `progress` from protocol 4.25), and once it exits

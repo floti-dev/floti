@@ -35,11 +35,20 @@ use crate::testkit::{PATIENCE, TestDirs};
 
 /// A machine whose processes answer as the test says; any other is gone.
 #[derive(Default)]
-struct Machine(Mutex<BTreeMap<u32, Knowable<bool>>>);
+struct Machine {
+    alive: Mutex<BTreeMap<u32, Knowable<bool>>>,
+    started: Mutex<BTreeMap<u32, u64>>,
+}
 
 impl Machine {
     fn set(&self, pid: u32, alive: Knowable<bool>) {
-        self.0.lock().unwrap().insert(pid, alive);
+        self.alive.lock().unwrap().insert(pid, alive);
+    }
+
+    /// `pid` runs, and started at `ms`.
+    fn started(&self, pid: u32, ms: u64) {
+        self.set(pid, Knowable::Known(true));
+        self.started.lock().unwrap().insert(pid, ms);
     }
 }
 
@@ -49,12 +58,16 @@ impl ProcessTree for Machine {
     }
 
     fn is_alive(&self, pid: u32) -> Knowable<bool> {
-        self.0
+        self.alive
             .lock()
             .unwrap()
             .get(&pid)
             .cloned()
             .unwrap_or(Knowable::Known(false))
+    }
+
+    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+        self.started.lock().unwrap().get(&pid).copied()
     }
 
     fn end_tree_with_this_process(&self) -> Knowable<bool> {
@@ -850,14 +863,14 @@ fn background_record(world: &World, job: &str, folder: &Path, name: &str) -> Pat
         "pid": pid,
         "sessionId": format!("{job}-da77-41ec-a7f6-bfbfe678140c"),
         "cwd": text(folder),
-        "startedAt": 1_797_029_724_418_u64,
+        "startedAt": now_ms(),
         "version": "2.1.346",
         "kind": "bg",
         "entrypoint": "cli",
         "name": name,
         "jobId": job,
         "status": "idle",
-        "statusUpdatedAt": 1_797_049_731_303_u64,
+        "statusUpdatedAt": now_ms(),
         "unwatched": true,
     });
     write(&file, record.to_string());
@@ -1423,6 +1436,41 @@ fn a_session_is_busy_idle_or_waiting_as_its_record_says() {
             Knowable::Known(Some(expected))
         );
     }
+}
+
+#[test]
+fn a_record_a_crash_left_is_ignored_once_another_process_has_its_pid() {
+    let world = World::new();
+    let file = world.config.join("sessions").join("28160.json");
+    write(&file, measured(Some("busy"), None));
+    let session = SessionRef {
+        pid: 28160,
+        conversation_id: Some(RECORD_ID.into()),
+    };
+    let listed = || match StatusSource::registry(&world.backend) {
+        Knowable::Known(records) => records.len(),
+        Knowable::Unknown => panic!("the records can be read"),
+    };
+    let busy = Knowable::Known(Some(SessionActivity::Busy));
+    // The record says it was last written then.
+    let written = 1_787_270_376_185;
+
+    // Its own process, which started before it wrote anything, and one whose
+    // start the OS will not say.
+    world.machine.set(28160, Knowable::Known(true));
+    assert_eq!(
+        (world.backend.read_status(&session), listed()),
+        (busy.clone(), 1)
+    );
+    world.machine.started(28160, written - 3_600_000);
+    assert_eq!((world.backend.read_status(&session), listed()), (busy, 1));
+
+    // Another program, given the pid after the computer came back.
+    world.machine.started(28160, written + 120_000);
+    assert_eq!(
+        (world.backend.read_status(&session), listed()),
+        (Knowable::Known(None), 0)
+    );
 }
 
 #[test]

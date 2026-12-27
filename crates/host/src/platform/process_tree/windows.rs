@@ -51,6 +51,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::{Detached, Ending, Outliving, ProcessTree, Started, start_outliving};
+use crate::platform::process_table::{self, ProcessTable as _};
 use crate::{Error, Result};
 
 /// Whether this process's tree ends with it: decided at the first ask, and
@@ -114,6 +115,10 @@ impl ProcessTree for Native {
             WAIT_OBJECT_0 => Knowable::Known(false),
             _ => Knowable::Unknown,
         }
+    }
+
+    fn started_at_ms(&self, pid: u32) -> Option<u64> {
+        process_table::Native.started_at_ms(pid)
     }
 
     fn end_tree_with_this_process(&self) -> Knowable<bool> {

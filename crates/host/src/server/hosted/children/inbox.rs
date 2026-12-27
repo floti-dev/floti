@@ -81,7 +81,7 @@ pub(crate) use crate::server::records::StoppedBy;
 pub(crate) struct Facts {
     /// A report's `done`, `stuck` or `note`; a needs-you's kind in words
     /// (`permission prompt`, `question`, `sign-in`); an error's `launch` or
-    /// `program`; an ended's `exited` or `stopped`; a delivered message's
+    /// `program`; an ended's `exited`, `stopped` or, for a command, `lost`; a delivered message's
     /// `interrupted` when the child's turn was stopped for it.
     pub state: Option<String>,
     /// A report's text; a program's message; a needs-you's own sentence when
@@ -156,6 +156,10 @@ fn cut(text: &str, event: EventKind, state: Option<&str>) -> String {
 /// The state of an ended child whose program exited on its own.
 pub(super) const EXITED: &str = "exited";
 
+/// The state of a command child that was lost, with the computer or with what
+/// held it, before its exit was known.
+pub(super) const LOST: &str = "lost";
+
 /// The state of a delivered message for which the child's turn was stopped.
 pub(super) const INTERRUPTED: &str = "interrupted";
 
@@ -192,6 +196,22 @@ pub(super) fn unseen(
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
         .map_err(sql("read an agent's news"))
+}
+
+/// Makes what the lost sessions that were in `conversation` have not yet heard
+/// `session`'s, which has reopened it: an item written before they cleared
+/// their conversation names another.
+pub(super) fn hand_over(store: &Store, conversation: &str, session: SessionId) -> Result<()> {
+    store
+        .connection()
+        .execute(
+            "UPDATE agent_inbox SET parent_session_id = ?2 WHERE seen_at IS NULL \
+             AND parent_session_id IN (SELECT id FROM sessions WHERE status = 'lost' \
+             AND coalesce(last_claude_session_id, claude_session_id) = ?1)",
+            params![conversation, session.0],
+        )
+        .map(drop)
+        .map_err(sql("give a reopened session its news"))
 }
 
 /// Marks `ids` heard. One already heard stays as it was heard.
@@ -244,6 +264,9 @@ impl News {
                         .map_or("someone", StoppedBy::said);
                     format!("{child} was stopped by {by}.")
                 }
+                Some(LOST) => format!(
+                    "{child} was cut off before it finished: the computer or Floti went down while it ran, so there is no exit code. Run it again if you still need it."
+                ),
                 _ => {
                     let mut line = match facts.exit_code {
                         Some(code) => format!("{child} ended with exit code {code}."),
