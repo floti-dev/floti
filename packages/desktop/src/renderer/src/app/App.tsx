@@ -86,6 +86,7 @@ import {
   resizePanels,
   sessionFamilies,
   sessionInFocus,
+  toggleFloat,
   zoomPanel,
 } from "@floti/core/types";
 import {
@@ -409,7 +410,8 @@ import { keyboardToPanel as giveKeyboardToPanel } from "./panels/panelKeyboard";
 import { PanelKeysHelp } from "./panels/PanelKeysHelp";
 import { usePanelKeys } from "./panels/usePanelKeys";
 import { useSplitPlace } from "./panels/useSplitPlace";
-import { PanelArea, panelAfter, type PanelAreaProps } from "./panels/PanelArea";
+import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
+import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
 import { SessionPanel, ViewSwitch } from "./panels/SessionPanel";
@@ -5932,6 +5934,10 @@ change(closePage)
         onKeep={(id) => commit((current) => keepPanel(current, id))}
         onZoom={(id) => {
           commit((current) => zoomPanel(current, id));
+          keyboardToPanel();
+        }}
+        onFloat={(id) => {
+          commit((current) => toggleFloat(current, id));
           keyboardToPanel();
         }}
         onClose={closing.close}

@@ -9,6 +9,7 @@ export type PanelCommand =
   | { do: 'go' | 'move' | 'size'; edge: PaneEdge }
   | { do: 'split'; edge: 'right' | 'bottom' }
   | { do: 'zoom' }
+  | { do: 'float' }
   | { do: 'close' }
 
 /** Main to the window: whether the next key is the panels', and what the one just pressed asks for. */
@@ -28,6 +29,7 @@ const LETTERS: Readonly<Record<string, PanelCommand>> = {
   v: { do: 'split', edge: 'right' },
   h: { do: 'split', edge: 'bottom' },
   z: { do: 'zoom' },
+  f: { do: 'float' },
   x: { do: 'close' }
 }
 

@@ -23,6 +23,7 @@ export function PanelKeyList({ panelKey, panel, listRef, className }: PanelKeyLi
     ['Resize panel', mac ? '⌥ + arrow' : 'Alt + arrow'],
     ['Split right / below', 'V / H'],
     ['Zoom panel', 'Z'],
+    ['Float panel', 'F'],
     ['Close panel', 'X'],
     ['Send to program', label],
     ['Cancel', 'Esc']

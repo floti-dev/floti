@@ -1160,11 +1160,23 @@ screen. What agents read is written for them and is not held to this.
   its place. **Zoom** has one panel fill the window's part; again gives the
   others their place back.
 
+  **A panel can float over the others**: **Float** in its header, or F after the
+  panels' key; the same again (**Stop floating**) sets it back where it stood.
+  It is drawn as a panel, in `surface`, with one line, `popup`'s corners and the
+  one shadow, whatever the space between panels; one that shows a web page is
+  square at its foot, where the page is drawn by the system. Dragging its header
+  moves it, any edge or corner sizes it, and Shift or Alt and an arrow after the
+  panels' key do both, 40px at a time; it stays inside the panels' area and
+  above a panel's least size. The one in focus is on top. A web page it lies
+  over is a still of itself for as long as it does, and one in it runs. An arrow
+  goes to a floating panel when it is the nearer one that way, or when nothing
+  else is. The last tiled panel cannot float.
+
   **Every panel is reached from the keyboard** by one key, Ctrl+Space unless
   Settings has another (**Panel key**, General), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** menu, as "Split
-  right" or "Split below"), Z zooms it, X closes it and Escape leaves. It works
+  right" or "Split below"), Z zooms it, F floats it, X closes it and Escape leaves. It works
   whatever has the keyboard. Moving and sizing stay on for the next arrow;
   anything else ends it, and a key that means nothing types nothing. Pressed
   twice, the key goes to the program. While it is on, the status bar names it at

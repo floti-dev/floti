@@ -49,10 +49,29 @@ it('moves, sizes and zooms the panel in focus', () => {
   expect(panelsOf(now()).map(paneId)).toEqual([paneId(FILE), SESSION])
 })
 
+it('floats the panel in focus, moves and sizes it by a step, and sets it back', () => {
+  const { press, now } = show(two)
+  press({ do: 'float' })
+  expect(now().floating.map(({ ref }) => paneId(ref))).toEqual([SESSION])
+  press({ do: 'move', edge: 'right' })
+  press({ do: 'move', edge: 'top' })
+  press({ do: 'size', edge: 'left' })
+  press({ do: 'size', edge: 'bottom' })
+  const { x, y, width, height } = now().floating[0]!.at
+  // Of 1000 by 800: 200, 120, 600 and 560 before.
+  expect([x * 1000, y * 800, width * 1000, height * 800].map(Math.round)).toEqual([240, 80, 560, 600])
+  press({ do: 'go', edge: 'left' })
+  expect(inFocus(now())).toBe(paneId(FILE))
+  press({ do: 'go', edge: 'left' })
+  press({ do: 'float' })
+  expect(now().floating).toEqual([])
+  expect(panelsOf(now())).toHaveLength(2)
+})
+
 it('leaves a panel alone as it is', () => {
   const alone = arrangementOf(sessionRef(1))
   const { press, now } = show(alone)
-  for (const command of [{ do: 'zoom' }, { do: 'move', edge: 'left' }, { do: 'size', edge: 'left' }, { do: 'go', edge: 'left' }] as const) press(command)
+  for (const command of [{ do: 'zoom' }, { do: 'float' }, { do: 'move', edge: 'left' }, { do: 'size', edge: 'left' }, { do: 'go', edge: 'left' }] as const) press(command)
   expect(now()).toBe(alone)
 })
 

@@ -105,7 +105,7 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
   const push = (id: number, page: Page): void =>
     send({ id, ...page.rect, visible: page.showing && page.view !== 'down' })
 
-  const covered = (page: Page): boolean => suppressed.size > 0 || overlayOpen() || floatsOver(page.rect)
+  const covered = (id: number, page: Page): boolean => suppressed.size > 0 || overlayOpen() || floatsOver(page.rect, id)
 
   /** Paints the page's still, and says whether the cover it was taken for still holds. */
   const paint = async (id: number, page: Page, turn: number): Promise<boolean> => {
@@ -141,7 +141,7 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
   }
 
   const settle = (id: number, page: Page): void => {
-    if (covered(page)) {
+    if (covered(id, page)) {
       if (page.view !== 'up') return
       if (page.showing) standDown(id, page)
       else page.view = 'down'
@@ -165,7 +165,7 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     if (page === undefined) pages.set(id, (page = { rect, showing, view: 'up', turn: 0 }))
     page.rect = rect
     page.showing = showing
-    if (appears && covered(page)) {
+    if (appears && covered(id, page)) {
       appearUnder(id, page)
       return
     }

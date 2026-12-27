@@ -921,7 +921,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`ui/src/lib/overlay.ts`), a tab drag or a divider drag covers every page;
   something floating over the panes says its rectangle
   (`ui/src/lib/floating.ts`) and covers the pages it lies over, while the
-  others run on. The attention toasts (needs you, While you were away)
+  others run on. A floating panel says its level and the page it shows as well,
+  so that page stands down only for what is above it. `PaneGrid` draws a
+  floating panel in the same kind of slot as a tiled one and under the same
+  number, so lifting it mounts nothing anew. The attention toasts (needs you, While you were away)
   are drawn clear of the view while the sidebar shows, and hide it as a dialog
   does while the sidebar is hidden. The view never enters the top 36px, where
   Windows draws the window controls, except in fullscreen, when the page has

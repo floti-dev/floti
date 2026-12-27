@@ -4,7 +4,11 @@ import {
   dragShares,
   gridGeometry,
   minExtent,
+  floatingAt,
+  floatingBox,
+  movedBox,
   nudged,
+  sizedBox,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
   sashesOf,
@@ -85,6 +89,30 @@ describe('dragShares', () => {
   it('leaves the divider where it is when the two are already too small for both', () => {
     expect(dragShares([0.5, 0.5], 0, 50, 300, [200, 200])).toEqual([0.5, 0.5])
     expect(dragShares([0.5, 0.5], 0, 50, 0, [200, 200])).toEqual([0.5, 0.5])
+  })
+})
+
+describe('a floating panel', () => {
+  const room = { width: 1000, height: 800 }
+  const box = { left: 200, top: 100, width: 400, height: 300 }
+
+  it('is drawn inside the room and no smaller than a panel may be, and is kept as shares', () => {
+    expect(floatingBox({ x: 0.2, y: 0.125, width: 0.4, height: 0.375 }, room)).toEqual(box)
+    expect(floatingAt(box, room)).toEqual({ x: 0.2, y: 0.125, width: 0.4, height: 0.375 })
+    expect(floatingBox({ x: 0.9, y: 0.9, width: 0.1, height: 0.1 }, room)).toEqual({ left: 800, top: 660, width: 200, height: 140 })
+    expect(floatingBox({ x: 0, y: 0, width: 0.1, height: 0.1 }, { width: 150, height: 100 })).toEqual({ left: 0, top: 0, width: 150, height: 100 })
+  })
+
+  it('moves as far as the room goes', () => {
+    expect(movedBox(box, 50, -20, room)).toEqual({ ...box, left: 250, top: 80 })
+    expect(movedBox(box, 5000, -5000, room)).toEqual({ ...box, left: 600, top: 0 })
+  })
+
+  it('is sized by the edges held, the others staying', () => {
+    expect(sizedBox(box, ['right', 'bottom'], 50, 60, room)).toEqual({ ...box, width: 450, height: 360 })
+    expect(sizedBox(box, ['left', 'top'], 50, 60, room)).toEqual({ left: 250, top: 160, width: 350, height: 240 })
+    expect(sizedBox(box, ['left'], 5000, 60, room)).toEqual({ left: 400, top: 100, width: 200, height: 300 })
+    expect(sizedBox(box, ['right', 'bottom'], 5000, -5000, room)).toEqual({ ...box, width: 800, height: 140 })
   })
 })
 

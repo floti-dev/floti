@@ -14,6 +14,7 @@ import {
   marksOf,
   openPanel,
   panelsOf,
+  panelToward,
   placePanel,
   refreshPanels,
   renameOwner,
@@ -23,6 +24,7 @@ import {
   sessionInFocus,
   settleListed,
   withOwnPanel,
+  toggleFloat,
   zoomPanel,
   type Arrangement,
   type ListedPanel,
@@ -221,6 +223,26 @@ describe('floating', () => {
     const alone = closePanel(floats, paneId(CHAT))
     expect(alone.floating).toEqual([])
     expect(at(alone, A)).toEqual([0, 0, 100, 100])
+  })
+
+  it('is lifted and set back by the same key', () => {
+    expect(toggleFloat(open, paneId(A))).toEqual(floats)
+    expect(toggleFloat(floats, paneId(A)).floating).toEqual([])
+  })
+
+  it('is on the way of an arrow by where it is, and reached by any when it stands right over the only other', () => {
+    const [chat, a, b] = [CHAT, A, B].map(paneId)
+    expect((['left', 'right', 'top', 'bottom'] as const).map((edge) => panelToward(floats, chat!, edge))).toEqual([a, a, a, a])
+    expect(panelToward(floats, a!, 'left')).toBe(chat)
+
+    // Chat on the left, B on the right, A over the line between them.
+    const over = openPanel(floats, B, { maker: CHAT, at: { beside: chat!, edge: 'right' } })
+    expect([panelToward(over, chat!, 'right'), panelToward(over, a!, 'right'), panelToward(over, b!, 'left')]).toEqual([a, b, a])
+    expect(panelToward(over, a!, 'left')).toBe(chat)
+    // Off to the far side it is no longer nearer than the one beside.
+    const aside = floatPanel(over, a!, { x: 0.8, y: 0, width: 0.2, height: 0.3 })
+    expect(panelToward(aside, chat!, 'right')).toBe(b)
+    expect(panelToward(open, chat!, 'left')).toBeNull()
   })
 
   it('raises the one in focus', () => {

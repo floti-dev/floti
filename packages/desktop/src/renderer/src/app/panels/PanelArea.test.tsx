@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, focusPanel, openPanel, paneId, sessionRef, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOf, floatPanel, focusPanel, openPanel, paneId, sessionRef, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
 import { PanelArea } from './PanelArea'
 
 const FILE: PanelRef = { kind: 'file', root: '/work', path: '/work/a.ts' }
@@ -13,7 +13,7 @@ beforeEach(() => {
 })
 
 function show(start: Arrangement) {
-  const did = { onBeside: vi.fn(), onKeep: vi.fn(), onZoom: vi.fn(), onClose: vi.fn(), bodyRef: vi.fn() }
+  const did = { onBeside: vi.fn(), onKeep: vi.fn(), onZoom: vi.fn(), onFloat: vi.fn(), onClose: vi.fn(), bodyRef: vi.fn() }
   function Window(): React.JSX.Element {
     const [arrangement, setArrangement] = useState(start)
     return (
@@ -63,6 +63,26 @@ it('draws the zoomed panel alone, with a way back', async () => {
   expect(screen.getByText(/alone/)).toBeDefined()
   await userEvent.click(screen.getByRole('button', { name: 'Restore panels' }))
   expect(onZoom).toHaveBeenCalledWith('session:1')
+})
+
+it('floats a panel over the others, with a way back and no drag to another place', async () => {
+  const { onFloat } = show(beside)
+  await userEvent.click(panel('file').getByRole('button', { name: 'Float' }))
+  expect(onFloat).toHaveBeenCalledWith(paneId(FILE))
+  cleanup()
+  const floats = show(floatPanel(beside, paneId(FILE)))
+  expect(document.querySelectorAll('[data-pane-floating] [data-panel]')).toHaveLength(1)
+  expect(panel('file').getByRole('heading').closest('[draggable]')).toBeNull()
+  // The last one among the tiled has nothing to float over.
+  expect(panel('session').queryByRole('button', { name: 'Float' })).toBeNull()
+  await userEvent.click(panel('file').getByRole('button', { name: 'Stop floating' }))
+  expect(floats.onFloat).toHaveBeenCalledWith(paneId(FILE))
+})
+
+it('fills the area with a floating panel that is zoomed', () => {
+  show(zoomPanel(floatPanel(beside, paneId(FILE)), paneId(FILE)))
+  expect(screen.getAllByRole('region')).toHaveLength(1)
+  expect(document.querySelector('[data-pane-floating]')).toBeNull()
 })
 
 it('has nothing to zoom in a panel alone', () => {

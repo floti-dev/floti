@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PaneNode } from '@floti/core/types'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
-import { PaneGrid } from './PaneGrid'
+import { floatsOver } from '../lib/floating'
+import { PaneGrid, type FloatingPane } from './PaneGrid'
 
 const ROW: PaneNode = { axis: 'row', children: [{ group: 1 }, { group: 2 }], sizes: [0.5, 0.5] }
 
@@ -228,5 +229,90 @@ describe('PaneGrid', () => {
       width: '1006px'
     })
     expect(screen.queryByRole('separator')).toBeNull()
+  })
+})
+
+describe('a floating pane', () => {
+  const OVER: FloatingPane = { id: 3, at: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 }, page: 9 }
+  function float(floating: readonly FloatingPane[] = [OVER], maximized: number | null = null) {
+    width = 1000
+    height = 600
+    const [onFloated, onResizing, onPress] = [vi.fn(), vi.fn(), vi.fn()]
+    const panes = new Map(
+      [1, 2, 3].map((id) => [
+        id,
+        <section key={id}>
+          <header data-float-handle={id === 3 || undefined} onClick={onPress}>{`head ${String(id)}`}</header>
+          <p>{`body ${String(id)}`}</p>
+        </section>
+      ])
+    )
+    const grid = (panesOver: readonly FloatingPane[]) => (
+      <PaneGrid root={ROW} maximized={maximized} gap={0} panes={panes} floating={panesOver} onResize={vi.fn()} onFloated={onFloated} onResizing={onResizing} />
+    )
+    const view = render(grid(floating))
+    const slot = view.container.querySelector<HTMLElement>('[data-pane-slot="3"]')
+    const at = () => ['left', 'top', 'width', 'height'].map((side) => parseFloat(slot!.style.getPropertyValue(side)))
+    return { ...view, onFloated, onResizing, onPress, slot, at, rerenderWith: (next: readonly FloatingPane[]) => view.rerender(grid(next)) }
+  }
+
+  it('is drawn over the others, covers the pages under it and not its own, and nothing once it is gone', () => {
+    const { at, slot, rerenderWith, unmount } = float()
+    expect(at()).toEqual([250, 150, 500, 300])
+    expect(Number(slot!.style.zIndex)).toBeGreaterThan(10)
+    const under = { x: 0, y: 100, width: 400, height: 100 }
+    expect([floatsOver(under, 1), floatsOver(under, 9)]).toEqual([true, false])
+    rerenderWith([])
+    expect(floatsOver(under, 1)).toBe(false)
+    rerenderWith([OVER])
+    unmount()
+    expect(floatsOver(under, 1)).toBe(false)
+  })
+
+  it('is moved by its handle, written once as it is let go, and not by a press that stays or one on what it shows', () => {
+    const { at, onFloated, onResizing } = float()
+    fireEvent.pointerDown(screen.getByText('body 3'), { button: 0, clientX: 300, clientY: 200 })
+    fireEvent.pointerMove(window, { buttons: 1, clientX: 400, clientY: 200 })
+    fireEvent.pointerDown(screen.getByText('head 3'), { button: 0, clientX: 300, clientY: 200 })
+    fireEvent.pointerMove(window, { buttons: 1, clientX: 301, clientY: 200 })
+    fireEvent.pointerUp(window)
+    expect(at()).toEqual([250, 150, 500, 300])
+    expect(onFloated).not.toHaveBeenCalled()
+    expect(onResizing).not.toHaveBeenCalledWith(true)
+
+    fireEvent.pointerDown(screen.getByText('head 3'), { button: 0, clientX: 300, clientY: 200 })
+    fireEvent.pointerMove(window, { buttons: 1, clientX: 350, clientY: 140 })
+    expect(at()).toEqual([300, 90, 500, 300])
+    expect(onFloated).not.toHaveBeenCalled()
+    fireEvent.pointerUp(window)
+    expect(onFloated).toHaveBeenCalledExactlyOnceWith(3, { x: 0.3, y: 0.15, width: 0.5, height: 0.5 })
+    expect(onResizing.mock.calls.slice(-2)).toEqual([[true], [false]])
+  })
+
+  it('is sized by its edges and corners', () => {
+    const { container, onFloated } = float()
+    fireEvent.pointerDown(container.querySelector('[data-float-edge="right bottom"]')!, { button: 0, clientX: 750, clientY: 450 })
+    fireEvent.pointerMove(window, { buttons: 1, clientX: 850, clientY: 510 })
+    fireEvent.pointerUp(window)
+    expect(onFloated).toHaveBeenCalledExactlyOnceWith(3, { x: 0.25, y: 0.25, width: 0.6, height: 0.6 })
+  })
+
+  it('lets go when it closes under the pointer', () => {
+    const { rerenderWith, onFloated, onResizing } = float()
+    fireEvent.pointerDown(screen.getByText('head 3'), { button: 0, clientX: 300, clientY: 200 })
+    fireEvent.pointerMove(window, { buttons: 1, clientX: 350, clientY: 140 })
+    rerenderWith([])
+    fireEvent.pointerUp(window)
+    expect(onResizing).toHaveBeenLastCalledWith(false)
+    expect(onFloated).not.toHaveBeenCalled()
+  })
+
+  it('keeps its element as it is lifted, and is not drawn under a pane that fills the grid', () => {
+    const { container, rerenderWith } = float([])
+    const two = container.querySelector('[data-pane-slot="2"]')
+    rerenderWith([OVER])
+    expect(container.querySelector('[data-pane-slot="2"]')).toBe(two)
+    expect(container.querySelector('[data-pane-floating]')).not.toBeNull()
+    expect(float([OVER], 1).slot).toBeNull()
   })
 })
