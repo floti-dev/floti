@@ -6,6 +6,8 @@ import { arrangementOf, floatPanel, focusPanel, openPanel, paneId, sessionRef, s
 import { PANEL_MIME } from '@floti/ui'
 import { PanelArea, type PanelAreaProps } from './PanelArea'
 
+vi.mock('../bridge', () => import('../bridge.testkit'))
+
 const FILE: PanelRef = { kind: 'file', root: '/work', path: '/work/a.ts' }
 const beside = openPanel(arrangementOf(sessionRef(1)), FILE, { maker: sessionRef(1) })
 

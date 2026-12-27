@@ -1,5 +1,6 @@
 import { overlayOpen } from '@floti/ui'
 import type { DesktopBridge } from '../../../shared/ipc'
+import { panelWindowName } from './panels/panelWindowNames'
 
 /** A page draws its charts and settles after it has loaded. */
 export const PICTURE_SETTLE_MS = 1200
@@ -29,7 +30,8 @@ export async function givePicture(
   const clear = (): boolean => frame.isConnected && !overlayOpen() && !document.hidden
   const part = picturePart(frame.getBoundingClientRect())
   if (part === null || !clear()) return
-  const draw = await window.invoke('artifactView:capture', part)
+  const apart = panelWindowName(frame.ownerDocument.defaultView)
+  const draw = await window.invoke('artifactView:capture', apart === undefined ? part : { ...part, window: apart })
   if (draw === null || !clear()) return
   // A pane moved or resized meanwhile left another part of the window there.
   const now = picturePart(frame.getBoundingClientRect())

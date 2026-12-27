@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bridge, tellGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, type Terminal } from './terminal.testkit'
+import { followTerminals } from '../terminal'
 import { disposeShell, getShell, holdsShell, mountShell, openedByWindow, reopenShell, terminalShellKey } from './pterms'
 
 vi.mock('@xterm/xterm', () => import('./terminal.testkit'))
@@ -207,5 +208,35 @@ describe('terminal tabs', () => {
     expect(getShell(ALPHA)).toBeDefined()
     expect(getShell(terminalShellKey(2))).toBeDefined()
     await disposeShell(terminalShellKey(2))
+  })
+})
+
+describe('a terminal let go of while its panel stood in a window that has closed', () => {
+  it('lives in the window it is shown in next', async () => {
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const away = frame.contentWindow as Window & typeof globalThis
+    const heard: Element[] = []
+    Object.assign(away, { ResizeObserver: class extends FakeResizeObserver {} })
+    vi.stubGlobal('ResizeObserver', class extends FakeResizeObserver {
+      override observe(target: Element): void {
+        heard.push(target)
+        super.observe(target)
+      }
+    })
+    const first = box()
+    const { host } = (await mountShell(ALPHA, first, OPTS))!
+    away.document.body.appendChild(first)
+    followTerminals()
+    const open = vi.spyOn(host.term, 'open').mockImplementation(() => undefined)
+    heard.length = 0
+
+    host.element.remove()
+    frame.remove()
+    followTerminals()
+    expect(open).not.toHaveBeenCalled()
+
+    await mountShell(ALPHA, box(), OPTS)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(heard).toEqual([host.element])
   })
 })

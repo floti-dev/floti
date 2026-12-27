@@ -23,7 +23,9 @@ import {
   type PanelHeaderProps,
   type PanelSubject
 } from '@floti/ui'
+import { createPanelBodies, PanelBody, PanelSlot } from './panelBody'
 import { movedToward } from './panelMoves'
+import { installPanelWindowCommand } from './panelWindowCommand'
 
 /** What the window draws of one panel. */
 export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'pages' | 'menu' | 'onRename'> {
@@ -61,6 +63,7 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
   const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
   const [dragged, setDragged] = useState<string | null>(null)
   const area = useRef<HTMLDivElement>(null)
+  const [bodies] = useState(createPanelBodies)
   const { tiled, floating, zoomed } = arrangement
   const focused = focusedPanel(arrangement)
   const focusedId = focused === null ? null : paneId(focused)
@@ -83,7 +86,7 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     // Zoomed, it fills the area as a tiled one would.
     const isOver = floats && zoomed === null
     if (view === null) return null
-    const { subject, body, ...own } = view
+    const { subject, body: _body, ...own } = view
     return (
       <section
         // One that takes another's place is drawn anew: nothing of the old one, its terminal least of all, keeps the keyboard.
@@ -132,7 +135,7 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           }}
         />
         <div ref={(element) => bodyRef(id, element)} className={cn('pane-body relative min-h-0 flex-1 overflow-clip', FOCUS_RING_ROOM)}>
-          {body}
+          <PanelSlot id={id} bodies={bodies} />
         </div>
         <DropTarget
           // One that floats has no sides to stand on.
@@ -159,6 +162,11 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     ref,
     view: viewOf(ref, { focused: paneId(ref) === focusedId, alone: isAlone })
   }))
+  const bodied = drawn.flatMap(({ ref, view }) => (view === null ? [] : [{ id: paneId(ref), body: view.body }]))
+  const kept = JSON.stringify(bodied.map(({ id }) => id))
+  useEffect(() => bodies.keep(JSON.parse(kept) as string[]), [bodies, kept])
+  useEffect(() => (import.meta.env.DEV ? installPanelWindowCommand(bodies) : undefined), [bodies])
+
   return (
     <div ref={area} className="absolute inset-0">
       <PaneGrid
@@ -175,6 +183,12 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
         onResize={onResize}
         onResizing={onResizing}
       />
+      {/* Beside the grid, so that a panel drawn anew in another place of it keeps what it shows. */}
+      {bodied.map(({ id, body }) => (
+        <PanelBody key={id} id={id} bodies={bodies} onPress={id === focusedId ? undefined : () => onFocus(id)}>
+          {body}
+        </PanelBody>
+      ))}
     </div>
   )
 }

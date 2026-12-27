@@ -94,6 +94,7 @@ import type {
   WslDistroList
 } from '@floti/core/types'
 import type { PanelKeysState } from './panelKeys'
+import type { PanelWindowMoved, PanelWindowPlace } from './panelWindows'
 
 export type { LocalHostRestartOffer }
 import type { BrowserCommand } from './browserKeys'
@@ -686,6 +687,8 @@ export interface BrowserBounds {
   /** How round the page's corners are. */
   radius: number
   visible: boolean
+  /** The panel window it is in, by its name, and the rectangle is in. Floti's window without one. */
+  window?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -765,7 +768,16 @@ export interface BrowserLayerRect {
  * content and rectangle, and a close for any other turn is stale.
  */
 export type BrowserLayerRequest =
-  | { open: { turn: number; rect: BrowserLayerRect; content: BrowserLayerContent; look: BrowserLayerLook } }
+  | {
+      open: {
+        turn: number
+        rect: BrowserLayerRect
+        content: BrowserLayerContent
+        look: BrowserLayerLook
+        /** The panel window it hangs in, by its name. Floti's window without one. */
+        window?: string
+      }
+    }
   | { close: { turn: number } }
   /**
    * The address bar lost the keyboard while its suggestions were up. Main
@@ -1699,9 +1711,10 @@ export interface IpcRequests {
   /**
    * What the window shows in a part of itself, in its own pixels, as a JPEG
    * for an artifact's picture; null when it is drawing nothing, as minimized.
+   * `window` names a panel window to take it of instead.
    */
   'artifactView:capture': {
-    request: { x: number; y: number; width: number; height: number }
+    request: { x: number; y: number; width: number; height: number; window?: string }
     response: Uint8Array | null
   }
   /** How many ms ago somebody pressed a button in the window, its frames included; null when nobody has. */
@@ -2013,6 +2026,11 @@ export interface IpcRequests {
 
   /** The next key pressed, as `panelKey` writes one, or null once it is given up (`panelKeys:leave`, Escape). */
   'panelKeys:record': { request: void; response: string | null }
+  /**
+   * A name to open a panel's window by, once, with `window.open('about:blank', name)`
+   * (`main/panelWindows.ts`). Null for any page but Floti's window.
+   */
+  'panelWindow:open': { request: PanelWindowPlace; response: string | null }
 
   /**
    * Plugins (`main/plugins/host.ts`). The list is all the window draws plugins
@@ -2296,6 +2314,10 @@ export interface IpcSends {
   'panelKeys:leave': void
   /** Whether there is a panel for the panels' keys to act on: while there is none, they go to whatever has the keyboard. */
   'panelKeys:usable': boolean
+  /** The panel is drawn in its window, which can come on screen. */
+  'panelWindow:show': { name: string }
+  /** The panel is out of its window, which can go. */
+  'panelWindow:close': { name: string }
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
   'browser:forget': { url: string }
   /** Forget the browser's whole history: the More menu's Clear browsing history. */
@@ -2381,6 +2403,12 @@ export interface IpcEvents {
   'window:used': null
   /** The panels' key was pressed, or one after it (`main/panelKeys.ts`). */
   'panelKeys:state': PanelKeysState
+  /** Somebody closed a panel's window. It goes once its panel is out of it (`panelWindow:close`), or after two seconds. */
+  'panelWindow:closing': { name: string }
+  /** A panel's window is gone. */
+  'panelWindow:closed': { name: string }
+  /** A panel's window came to rest somewhere else, or fills its screen or no longer does. */
+  'panelWindow:moved': PanelWindowMoved
   /**
    * The session index moved. Pushed rather than polled: the file is shared
    * with every `claude` on the machine, so the change that matters most is the
@@ -2794,6 +2822,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'browser:availability': true,
   'browser:suggest': true,
   'panelKeys:record': true,
+  'panelWindow:open': true,
   'plugins:list': true,
   'plugins:add': true,
   'plugins:remove': true,
@@ -2836,6 +2865,8 @@ export const SEND_CHANNELS = Object.keys({
   'browser:focus': true,
   'panelKeys:leave': true,
   'panelKeys:usable': true,
+  'panelWindow:show': true,
+  'panelWindow:close': true,
   'browser:forget': true,
   'browser:clearHistory': true,
   'browser:layer': true,
@@ -2866,6 +2897,9 @@ export const EVENT_CHANNELS = Object.keys({
   'power:resumed': true,
   'window:used': true,
   'panelKeys:state': true,
+  'panelWindow:closing': true,
+  'panelWindow:closed': true,
+  'panelWindow:moved': true,
   'history:changed': true,
   'archive:changed': true,
   'route:state': true,

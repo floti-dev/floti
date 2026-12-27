@@ -268,6 +268,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 - `will-navigate` and `setWindowOpenHandler` are denied on every web-contents
   in `main/index.ts`. Browser views are exempted by a `webContents.id` registry
   read inside those guards. Widen the registry, never the guard.
+- A panel window is `about:blank`, opened only by a name main gave out
+  (`main/panelWindows.ts`), and never has a host connection.
 - Every navigation goes through `browserReachAllows` in `@floti/core`, an
   agent's also through `agentReach` and `browserMcpLocalOnly`. `file:` and
   custom schemes are refused there.

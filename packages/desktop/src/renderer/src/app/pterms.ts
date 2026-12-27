@@ -183,7 +183,11 @@ const described = (pane: ShellPane): MountedShell => ({
 function park(container: HTMLElement, pane: ShellPane): MountedShell {
   const moved = pane.element.parentElement !== container
   if (moved || container.childElementCount > 1) container.replaceChildren(pane.element)
-  if (moved) pane.host.refit()
+  if (moved) {
+    // It may have been let go of while its panel stood in a window that has closed since.
+    pane.host.follow()
+    pane.host.refit()
+  }
   return described(pane)
 }
 
