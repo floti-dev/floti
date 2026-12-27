@@ -40,6 +40,27 @@ export function namedFile(text: string): NamedFile | null {
   return { path, line: line === undefined ? null : Math.max(1, Number(line)) }
 }
 
+/**
+ * The file a link leads to, or null. Its address is plainly a path, so a name
+ * alone is one too, and what is after its `#` is a line or a heading.
+ */
+export function linkedFile(href: string): NamedFile | null {
+  const cut = /#[^\\/]*$/.exec(href)?.index ?? href.length
+  const [address, place] = [decoded(href.slice(0, cut)), href.slice(cut)]
+  const file = namedFile(/[\\/]/.test(address) ? address : `./${address}`)
+  if (file === null) return null
+  const line = PLACE.exec(place)?.[2]
+  return { path: file.path.replace(/^\.\//, ''), line: line === undefined ? file.line : Math.max(1, Number(line)) }
+}
+
+function decoded(href: string): string {
+  try {
+    return decodeURIComponent(href)
+  } catch {
+    return href
+  }
+}
+
 const closes = (text: string, open: string, close: string): boolean => text.split(open).length === text.split(close).length
 
 /** `text` in stretches, each file named in it one of its own. A path with spaces in it is found between backticks only. */
