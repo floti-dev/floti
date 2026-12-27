@@ -28,6 +28,11 @@ interface Paged {
 
 const PagedContext = createContext<Paged | null>(null)
 
+const RestsContext = createContext(true)
+
+/** Whether the row of pages rests, as it does where there is none. */
+export const useRests = (): boolean => use(RestsContext)
+
 interface PagerProps {
   walk: Walk
   /** The user went to the page beside the one on show. */
@@ -132,7 +137,7 @@ export function Pager({ walk, onTurn, onRest, children }: PagerProps) {
       <View style={styles.pager} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
         {walk.places.map((place) => (
           <Slot key={place.key} at={at} slot={place.slot} width={width} on={place.key === walk.on}>
-            {children(place.key)}
+            <RestsContext value={walk.rests}>{children(place.key)}</RestsContext>
           </Slot>
         ))}
       </View>

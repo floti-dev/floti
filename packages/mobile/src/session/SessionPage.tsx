@@ -29,7 +29,7 @@ import { EndedSheet } from './EndedSheet'
 import { endedAs, useEnding } from './ending'
 import type { GoTo } from './goTo'
 import { Pinned } from './Pager'
-import { hasStrip, nameOf, type Panel, placeOf, type SessionPanel } from './panels'
+import { hasStrip, nameOf, type Panel, pageAfter, placeOf, type SessionPanel } from './panels'
 import { NoConversation, useBackendName } from './parts'
 import { screenSince, useAwaySince, useLatest } from './since'
 import { SessionMenuButton } from './SessionMenuButton'
@@ -167,8 +167,9 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
       }}
       onDismiss={
         crashed && (() => {
+          const next = pageAfter(panels, panel.key)
           runtime.dismiss(sessionId)
-          navigation.goBack()
+          if (next === null || !goTo(next)) navigation.goBack()
         })
       }
     />

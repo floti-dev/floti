@@ -41,6 +41,8 @@ export type RootParams = {
   NewSession: { hostId: HostId; message: string } | undefined
   /** Makes a group, in a sheet. */
   NewGroup: undefined
+  /** What can be done with a group, in a sheet over its pages or the list. */
+  GroupMenu: { hostId: HostId; group: string }
   /** What can be done with a session, in a sheet over its page or the list. */
   SessionMenu: { hostId: HostId; sessionId: number }
   /** Which keys a terminal has over the keyboard, in a sheet over it. */

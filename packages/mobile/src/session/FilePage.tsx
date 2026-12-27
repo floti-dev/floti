@@ -64,10 +64,15 @@ type File =
 
 type Reading = File | { readonly kind: 'loading' } | { readonly kind: 'failed'; readonly why: string }
 
-/** What is at `path`, read anew each time the user comes to it. */
+/** What is at `path`, read as its page is made and anew each time the user comes back to it. */
 function useFile(host: HostRuntime, path: string, online: boolean, showing: boolean): readonly [Reading, () => void] {
   const [reading, setReading] = useState<Reading>({ kind: 'loading' })
   const [turn, setTurn] = useState(0)
+  const [shown, setShown] = useState(showing)
+  if (showing !== shown) {
+    setShown(showing)
+    if (showing) setTurn(turn + 1)
+  }
   useEffect(() => {
     if (!online) return
     let left = false
@@ -84,7 +89,7 @@ function useFile(host: HostRuntime, path: string, online: boolean, showing: bool
     return () => {
       left = true
     }
-  }, [host, path, online, showing, turn])
+  }, [host, path, online, turn])
   return [reading, () => setTurn(turn + 1)]
 }
 

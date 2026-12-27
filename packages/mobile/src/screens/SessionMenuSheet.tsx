@@ -115,6 +115,8 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
       session={now ?? session}
       gone={now === null}
       onAsk={setAsking}
+      group={groupUnder(navigation.getState().routes, hostId) ?? null}
+      onGroup={(group) => navigation.replace('GroupMenu', { hostId, group })}
     />
   )
 }
@@ -128,9 +130,13 @@ interface MenuProps {
 
 interface MainMenuProps extends MenuProps {
   onAsk: (what: Asking) => void
+  /** The group whose pages it was opened from. */
+  group: string | null
+  onGroup: (group: string) => void
 }
 
-function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
+function Menu({ runtime, host, session, gone, onAsk, group, onGroup }: MainMenuProps) {
+  const inGroup = useStore(runtime.panels).groups?.find(({ id }) => id === group)
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
   const off = gone || away !== null
@@ -163,6 +169,7 @@ function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
             onPress={() => onAsk({ server })}
           />
         ))}
+        {inGroup && <MenuItem icon="group" label="Group" value={inGroup.name} onPress={() => onGroup(inGroup.id)} />}
         <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted">

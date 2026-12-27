@@ -50,7 +50,10 @@ interface Pressed {
   typed: Typed | null | undefined
 }
 
-/** Those that are looked at or followed, which the app leaves together. */
+/** How many are followed beside the one that is looked at: the last that were. */
+export const FOLLOWED_BESIDE = 3
+
+/** Those that are looked at or followed, the last looked at last. The app leaves them together. */
 const followed = new Set<LiveTerminal>()
 let left: LiveTerminal[] = []
 
@@ -69,10 +72,11 @@ export function returnToTerminals(): void {
  * One terminal in the core, a session's or a plain one: when it is followed, and at what size.
  * What its program writes goes to the core by itself.
  *
- * It is followed from the first look on, until the app goes to the background,
- * so that it is there at once when it is come back to. It has the
- * phone's size while the user looks at it. Someone who types at another
- * computer takes that back, until the user types here or looks again.
+ * It is followed from the first look on, until the app goes to the background
+ * or a few others were looked at since, so that it is there at once when it is
+ * come back to. It has the phone's size while the user looks at it. Someone who
+ * types at another computer takes that back, until the user types here or looks
+ * again.
  */
 export class LiveTerminal {
   readonly #host: TerminalHost
@@ -105,7 +109,7 @@ export class LiveTerminal {
   #unlaid = false
   /** The size is being given back by a new stream, which nothing goes ahead of. */
   #giving = false
-  /** Left with the app in the background. */
+  /** Left with the app in the background, or for others. */
   #away = false
 
   constructor(host: TerminalHost, id: TerminalId, clock: Clock, core: CoreTerminal) {
@@ -138,6 +142,7 @@ export class LiveTerminal {
     this.#showing = on
     this.#count()
     if (on) {
+      this.#away = false
       // Others may have needed its memory while nothing followed it.
       if (!this.#core.isHeld()) this.#held.set(null)
       this.#fits.set(this.#canFit)
@@ -202,7 +207,7 @@ export class LiveTerminal {
     this.#lay()
   }
 
-  /** Follows it no more, with the app in the background. Its screen stays. */
+  /** Follows it no more. Its screen stays. */
   leave(): void {
     this.#away = true
     this.#over = false
@@ -373,8 +378,14 @@ export class LiveTerminal {
   }
 
   #count(): void {
-    if (this.#showing || this.#stream) followed.add(this)
-    else followed.delete(this)
+    if (this.#showing) followed.delete(this)
+    if (!this.#showing && !this.#stream) {
+      followed.delete(this)
+      return
+    }
+    followed.add(this)
+    const beside = [...followed].filter((each) => !each.#showing)
+    for (const each of beside.slice(0, -FOLLOWED_BESIDE)) each.leave()
   }
 
   #newListener(): TerminalListener {

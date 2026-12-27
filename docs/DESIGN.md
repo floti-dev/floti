@@ -1895,12 +1895,14 @@ control is written; a component gets them through `makeStyles`.
 - **Groups** come first in the list, while there is one or one can be made, with
   their count and a plus. A group's row has the group glyph, its name over its
   sessions' names, Needs you at the right when one of them does, and a chevron. The
-  plus opens a sheet with a name and the running sessions to pick. The search finds
-  groups too.
+  plus opens a sheet with a name and the running sessions to pick. A held row opens
+  its menu, with Rename and Remove group, which asks nothing first as it ends no
+  session. The search finds groups too.
 - **An open group** is the pages of each of its sessions, one session after another,
   then those of the group's own. A session's header has the group's name before its
   program. In the strip a hairline stands between two sessions' lines, and a line
-  goes down from a session's mark along those under it.
+  goes down from a session's mark along those under it. A session's menu has the
+  group's in a line of its own.
 - **A session that has ended** keeps its chat and its terminal, with a sheet at the
   foot of both in place of the message box and the keys. It says Session ended,
   Session stopped, or after a danger cross Session crashed and its exit code, over
@@ -1923,7 +1925,7 @@ control is written; a component gets them through `makeStyles`.
   their own.
 - **The message box** is one field on a sheet at the foot of the chat, over the
   keyboard: 52 high, corner 16, with Send in it at the right, 40 and corner 10.
-  Empty, it names its session, and it sends only while that page is on show. `/`
+  Empty, it names its session in one line, and it sends only while that page is on show. `/`
   for commands and skills stands in it at the left as a plain glyph. The text grows
   upward while the glyphs stay on its last line. What stands over the box, from the
   agent's question to the pictures that go along, is on the same sheet with no box

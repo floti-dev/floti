@@ -65,6 +65,16 @@ export interface LinkPanel extends Opened {
 }
 
 export const sessionKey = (id: number): string => `session ${id}`
+/** Whether a session is put beside another, and is not one it started. */
+export const isBorrowed = ({ key, top, parent }: SessionPanel): boolean => parent === null && top !== null && top !== key
+
+/** The page to go to as `key` is done with: the next, or else the one before, but none that is there for its sake alone. */
+export function pageAfter(panels: readonly Panel[], key: string): string | null {
+  const at = panels.findIndex((panel) => panel.key === key)
+  const stays = (panel: Panel) => panel.key !== key && panel.top !== key
+  return (panels.slice(at + 1).find(stays) ?? panels.slice(0, Math.max(0, at)).findLast(stays))?.key ?? null
+}
+
 export const artifactKey = (id: string): string => `artifact ${id}`
 
 /** The deepest a line is set in. */

@@ -13,7 +13,7 @@ import { coreTerminal } from '../../native/terminals'
 import { useOpenLink } from '../../pages'
 import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { control, makeStyles, radius, useTheme } from '../../theme'
-import { Pinned } from '../Pager'
+import { Pinned, useRests } from '../Pager'
 import { type Strip, StripView } from '../Strip'
 import { clock } from '../clock'
 import { barHeight, KeyBar } from './KeyBar'
@@ -100,7 +100,9 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
   const [writes, setWrites] = useState(false)
   const canType = live && !ended
   const boxed = writes && canType && messageBox !== null
-  const looking = showing && inFront && size !== null
+  // One that is only passed on the way to another is not laid out for the phone.
+  const still = useRests()
+  const looking = showing && still && inFront && size !== null
   const [selects, setSelects] = useState(false)
   const [opened, setOpened] = useState(false)
   const unfolded = opened && strip !== null && showing && !boxed && !instead

@@ -3,7 +3,7 @@ import type { KeptPanel } from '../../../../crates/floti-protocol/generated/flot
 import type { KeptArtifact } from '../artifacts/artifacts'
 import type { HostSession } from '../runtime/types'
 import type { Task } from './agents'
-import { groupPanels, type Has, nameOf, type Panel, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
+import { groupPanels, type Has, isBorrowed, nameOf, pageAfter, type Panel, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
 
 const session = (id: number, parentId: number | null = null, more: Partial<HostSession> = {}): HostSession => ({
   id,
@@ -170,6 +170,8 @@ it('what was opened beside a session stands between its commands and its artifac
   ])
   expect(panels.slice(3).map(nameOf)).toEqual(['a.ts', 'Terminal', 'agent-6', 'was-7', 'localhost:5173', 'page x'])
   expect(placeOf(panels[3] as Panel)).toBe('agent-2 · File')
+  // Going to these two leaves the pages those of session 1.
+  expect(keys(panels.filter((panel) => panel.kind === 'session' && isBorrowed(panel)))).toEqual(['session 6', 'session 7'])
 })
 
 it('a group has each of its sessions with its own pages, and what was opened in it with the session it was opened by', () => {
@@ -182,6 +184,12 @@ it('a group has each of its sessions with its own pages, and what was opened in 
   expect(keys(panels)).toEqual(['session 1', 'session 2', 'file /work/a.ts', 'session 7', 'session 6', 'file /work/by-f.ts', 'file /work/loose.ts'])
   expect(panels.map(({ top }) => top)).toEqual(['session 1', 'session 1', 'session 1', 'session 7', 'session 6', 'session 6', null])
   expect(stripRows(panels, 'session 1', true).filter(({ divides }) => divides).map(({ key }) => key)).toEqual(['session 7', 'session 6', 'file /work/loose.ts'])
+  expect(panels.some((panel) => panel.kind === 'session' && isBorrowed(panel))).toBe(false)
+  // Done with one, its own pages are passed over too.
+  expect(pageAfter(panels, 'session 1')).toBe('session 7')
+  expect(pageAfter(panels, 'session 7')).toBe('session 6')
+  expect(pageAfter(panels.slice(0, 4), 'session 7')).toBe('file /work/a.ts')
+  expect(pageAfter(panels.slice(0, 3), 'session 1')).toBeNull()
   // The one open keeps its page once it has ended.
   expect(keys(groupPanels({ ...has([T1, T6], owners), known: list }, 'g', 2)).slice(0, 2)).toEqual(['session 1', 'session 2'])
   expect(groupPanels(has(list, owners), 'none', null)).toEqual([])

@@ -19,6 +19,7 @@ import { ConnectingScreen } from '../screens/ConnectingScreen'
 import { AddHostByAddressScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostLevelsSheet } from '../screens/HostLevelsSheet'
 import { HostScreen, KeyScreen, RemoveHostSheet } from '../screens/HostScreens'
+import { GroupMenuSheet } from '../screens/GroupMenuSheet'
 import { NewGroupSheet } from '../screens/NewGroupSheet'
 import { NewSessionSheet } from '../screens/NewSessionSheet'
 import { PicturesScreen } from '../screens/PicturesScreen'
@@ -114,6 +115,7 @@ export function Navigation() {
         <Stack.Screen name="RouteOff" component={RouteOffSheet} options={sheet} />
         <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet} />
         <Stack.Screen name="NewGroup" component={NewGroupSheet} options={sheet} />
+        <Stack.Screen name="GroupMenu" component={GroupMenuSheet} options={sheet} />
         <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
         <Stack.Screen name="TerminalMenu" component={TerminalMenuSheet} options={sheet} />
         <Stack.Screen name="TerminalKeys" component={TerminalKeysSheet} options={sheet} />

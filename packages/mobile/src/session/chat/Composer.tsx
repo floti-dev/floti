@@ -153,22 +153,28 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 />
               )}
             </View>
-            <TextInput
-              ref={input}
-              multiline
-              autoFocus={onClose !== undefined}
-              value={draft}
-              onChangeText={(text) => outbox.write(text)}
-              onFocus={() => setWriting(true)}
-              onBlur={() => setWriting(false)}
-              accessibilityLabel={to}
-              placeholder={to}
-              placeholderTextColor={styles.placeholder.color}
-              cursorColor={styles.caret.color}
-              selectionHandleColor={styles.caret.color}
-              selectionColor={styles.selected.color}
-              style={[styles.input, !onClose && draft !== '' && !takesPictures && styles.first]}
-            />
+            <View style={styles.writes}>
+              {draft === '' && (
+                // The box's own would take a second line for a long name.
+                <Text tone="fgSubtle" numberOfLines={1} style={styles.hint} accessible={false} importantForAccessibility="no">
+                  {to}
+                </Text>
+              )}
+              <TextInput
+                ref={input}
+                multiline
+                autoFocus={onClose !== undefined}
+                value={draft}
+                onChangeText={(text) => outbox.write(text)}
+                onFocus={() => setWriting(true)}
+                onBlur={() => setWriting(false)}
+                accessibilityLabel={to}
+                cursorColor={styles.caret.color}
+                selectionHandleColor={styles.caret.color}
+                selectionColor={styles.selected.color}
+                style={[styles.input, !onClose && draft !== '' && !takesPictures && styles.first]}
+              />
+            </View>
             {stops && (
               // Beside Send, whose place never changes under a finger.
               <View style={styles.glyphs}>
@@ -339,8 +345,9 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   },
   writing: { borderColor: colors.accent },
   glyphs: { flexDirection: 'row', marginBottom: under(control.touch) },
+  writes: { flex: 1, minWidth: 0 },
+  hint: { position: 'absolute', left: space.xs, right: 0, top: 13, includeFontPadding: false },
   input: {
-    flex: 1,
     minHeight: control.field - 2 * control.line,
     maxHeight: 134,
     paddingHorizontal: space.xs,
@@ -353,7 +360,6 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   },
   // Nothing stands before the text.
   first: { paddingLeft: space.lg - control.line },
-  placeholder: { color: colors.fgSubtle },
   caret: { color: colors.accent },
   selected: { color: colors.accentSoftHover },
   send: {

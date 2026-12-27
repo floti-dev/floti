@@ -1,7 +1,9 @@
 import { useIsFocused } from '@react-navigation/native'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Keyboard } from 'react-native'
 import { useArtifactList, useHostArtifacts } from '../artifacts'
 import { Empty } from '../components/Empty'
+import { IconButton } from '../components/IconButton'
 import { PageHeader } from '../components/PageHeader'
 import { Past } from '../history/PastPage'
 import { useHost, useHostDetails, useHostState, useStore } from '../hosts'
@@ -13,9 +15,10 @@ import { FilePage } from './FilePage'
 import { type GoTo, GoToContext } from './goTo'
 import { LinkPage } from './LinkPage'
 import { Pager } from './Pager'
-import { groupPanels, type Panel, panelsOf, sessionKey } from './panels'
+import { groupPanels, isBorrowed, type Panel, panelsOf, sessionKey } from './panels'
 import { type Kept, keptOf, SessionPage } from './SessionPage'
 import { linkTo } from './shares'
+import { useLatest } from './since'
 import { useShares } from './useShares'
 import { begin, follow, settle } from './walk'
 
@@ -52,7 +55,7 @@ interface PagesProps {
   runtime: HostRuntime
   host: Host
   state: HostState
-  /** Which page is on show: `panel`, or the session itself. Another each time something goes to one. */
+  /** Whose pages they are, and which is on show: `panel`, or the session itself. Another each time something goes to one. */
   asked: RootParams['Session']
 }
 
@@ -69,6 +72,13 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
   const [walk, setWalk] = useState(() => begin(keys, on))
   const now = follow(walk, keys, on)
   if (now !== walk) setWalk(now)
+  // The page left stays mounted, and its message box would go on taking what is typed.
+  const typedOn = useRef(now.on)
+  useLayoutEffect(() => {
+    if (typedOn.current === now.on) return
+    typedOn.current = now.on
+    Keyboard.dismiss()
+  }, [now.on])
   /** What each page is left at, for as long as the session is open. */
   const [kept] = useState(() => new Map<string, Kept>())
 
@@ -77,7 +87,8 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
       const panel = panels.find((each) => each.key === key)
       if (!panel) return false
       navigation.setParams(
-        panel.kind === 'session'
+        // One that is put beside the session has its page among that one's.
+        panel.kind === 'session' && !isBorrowed(panel)
           ? { sessionId: panel.id, panel: undefined, version: undefined, view: undefined }
           : // One of an older version is opened as such, and otherwise the newest is followed.
             { panel: key, version: panel.kind === 'artifact' && version !== panel.artifact.version ? version : undefined, view: undefined }
@@ -87,11 +98,25 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
     [navigation, panels]
   )
   const groups = useStore(runtime.panels).groups
-  const groupName = group === undefined ? null : (groups?.find(({ id }) => id === group)?.name ?? 'Group')
+  const found = groups?.find(({ id }) => id === group)
+  const seen = useLatest(found ?? null)
+  const groupName = group === undefined ? null : (seen?.name ?? 'Group')
+  if (seen !== null && groups !== null && !found) {
+    return (
+      <>
+        <PageHeader title={seen.name} />
+        <Empty title="This group was removed" />
+      </>
+    )
+  }
   if (groupName !== null && panels.length === 0) {
     return (
       <>
-        <PageHeader title={groupName} />
+        <PageHeader title={groupName}>
+          {seen !== null && (
+            <IconButton icon="more" label="Group menu" onPress={() => navigation.navigate('GroupMenu', { hostId: host.id, group: seen.id })} />
+          )}
+        </PageHeader>
         <Empty title="No sessions in this group" />
       </>
     )
@@ -127,11 +152,15 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
         {...of}
         panel={panel}
         group={groupName}
-        asked={panel.id === sessionId ? asked : null}
+        asked={key === on ? asked : null}
         kept={keptOf(kept, runtime, panel.id)}
         // The conversation goes on in another session, whose page this is from then on.
         onResumed={(id, view) =>
-          navigation.setParams({ sessionId: id, panel: undefined, version: undefined, view: view === 'terminal' ? view : undefined })
+          navigation.setParams({
+            ...(isBorrowed(panel) ? { panel: sessionKey(id) } : { sessionId: id, panel: undefined }),
+            version: undefined,
+            view: view === 'terminal' ? view : undefined
+          })
         }
       />
     )
