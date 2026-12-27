@@ -136,6 +136,9 @@
 //                `ran`, `refused`, `allowed` (by a person) or `declined`.
 //   /todo <text>  a turn that marks its last to-do done and starts one named
 //                <text>, recorded as an update_plan call
+//   /task command <name>  a turn that runs the command line <name> in a script
+//                that goes on in the background
+//   /task end <name>  waits for it, and records that it ended
 //   /mcp <server> <tool> [json]  a tool of a server its config named, by the
 //                Floti name (`floti-browser`, its key `floti_browser`) or the
 //                key; logged in `mcpCalls`.
@@ -1260,6 +1263,7 @@ function run(line) {
   }
   if (command === '/act') return act(rest)
   if (command === '/todo') return todo(trimmed, rest)
+  if (command === '/task') return task(trimmed, rest)
   if (command === '/mcp') return mcp(rest)
   if (command === '/shell') {
     runShell(rest, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
@@ -1344,6 +1348,41 @@ function todo(line, text) {
   recordToolOutput('update_plan', callId, 'Plan updated')
   answer('Done.')
   turnEnded()
+}
+
+/** The scripts `/task` left in the background: their cells by name. */
+const cells = new Map()
+let lastCell = 0
+
+/** `/task`: a script goes on in the background or ends, in the rollout alone. */
+function task(line, rest) {
+  const [, action, name = ''] = /^(\S*)\s*(.*)$/.exec(rest)
+  const known = cells.get(name)
+  if (name === '' || !['command', 'end'].includes(action) || (action === 'end') !== (known !== undefined)) {
+    return answer('usage: /task <command|end> <name>')
+  }
+  const callId = `call-${randomUUID()}`
+  turnBegan()
+  appendRollout('event_msg', { type: 'user_message', message: line, images: [] })
+  if (action === 'command') {
+    const cell = String(++lastCell)
+    cells.set(name, cell)
+    const input = `const r = await tools.exec_command({ cmd: ${JSON.stringify(name)} })\ntext(r.output)`
+    appendRollout('response_item', { type: 'custom_tool_call', name: 'exec', input, call_id: callId })
+    recordScript('custom_tool_call_output', callId, `Script running with cell ID ${cell}`)
+  } else {
+    cells.delete(name)
+    recordToolCall('wait', { cell_id: known }, callId)
+    recordScript('function_call_output', callId, 'Script completed')
+  }
+  answer('Done.')
+  turnEnded()
+}
+
+/** What a script came to, under the head its rollout gives it. */
+function recordScript(type, callId, head) {
+  const text = `${head}\nWall time 1.0 seconds\nOutput:\n`
+  appendRollout('response_item', { type, call_id: callId, output: [{ type: 'input_text', text }] })
 }
 
 const pictures = new PastedPictures()

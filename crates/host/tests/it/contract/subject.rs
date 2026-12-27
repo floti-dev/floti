@@ -32,6 +32,9 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// whose records say what runs there and what has ended.
     const RECORDS_TASKS: &'static [&'static str] = &[];
 
+    /// Whether they name the file a command there writes to.
+    const RECORDS_OUTPUT: bool = false;
+
     /// The prompt to give the session `record` is, as a person would, so its
     /// agent starts: `None` for an agent that starts at launch, or one given
     /// its first prompt already.

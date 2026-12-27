@@ -49,7 +49,7 @@ export interface ChatActions {
   onOpenLink: (url: string) => void
   onOpenArtifact: (artifact: Published) => void
   onOpenChild: (child: number) => void
-  /** Opens a file by its path, which may be said from the session's folder on, at a line where one is known. */
+  /** Opens a file by its path, which may be said from the session's folder on, at a line where one is known; one past the last is the last. */
   onOpenFile: (path: string, line: number | null) => void
   /** Puts text on the clipboard; false when it was refused. */
   onCopy: (text: string) => Promise<boolean>

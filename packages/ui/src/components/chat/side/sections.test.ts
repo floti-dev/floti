@@ -13,6 +13,7 @@ const run = (more: Partial<SideRun> = {}): SideRun => ({
   age: '4m',
   port: null,
   child: null,
+  output: null,
   open: false,
   ...more
 })

@@ -483,6 +483,12 @@ pub struct BackgroundTask {
     /// When it was started, in epoch milliseconds.
     #[ts(type = "number")]
     pub started_at_ms: u64,
+    /// The file on the host that what it writes goes to, as the agent's record
+    /// names it. Absent where the record names none, as a subagent's. Added in
+    /// 4.34.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub output: Option<String>,
 }
 
 /// What runs in the background. Added in 4.26.

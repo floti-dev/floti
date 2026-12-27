@@ -1117,6 +1117,47 @@ async fn the_watching_client_alone_is_told_which_files_changed_and_not_once_it_l
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_client_is_told_of_the_file_it_read_while_its_writer_still_has_it() {
+    use std::io::Write as _;
+
+    let mut world = World::start().await;
+    let folder = world.folder("floti task outputs");
+    let output = folder.join("b1.output");
+    let mut writer = std::fs::File::create(&output).unwrap();
+    world
+        .client
+        .subscribe_quietly(CHANGES, FilesChanged::NAME)
+        .await;
+    world
+        .client
+        .request::<WatchFiles>(&FilesWatchRequest {
+            roots: vec![text(&folder)],
+        })
+        .await
+        .unwrap();
+    let ask = FilesPathRequest {
+        root: text(&folder),
+        path: text(&output),
+    };
+    let empty = world.client.request::<ReadFile>(&ask).await.unwrap();
+    assert_eq!((empty.exists, empty.content.as_str()), (true, ""));
+
+    writeln!(writer, "3 passed").unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let change = next_change(&mut world.client, left).await;
+        if names(&change.expect("told of the file"), "b1.output") {
+            break;
+        }
+    }
+    let grown = world.client.request::<ReadFile>(&ask).await.unwrap();
+    assert_eq!(grown.content, "3 passed\n");
+    drop(writer);
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_file_list_is_reused_until_a_watch_says_the_files_moved() {
     let mut world = World::start().await;
     let root = world.folder("floti files");

@@ -132,7 +132,11 @@
 //   /todo <text>  a turn that marks its last to-do done and starts one named
 //                <text>, recorded as an update_steps call
 //   /task command <name>  a turn that records a command of that name going on
-//                in the background; nothing runs
+//                in the background, with the file its output goes to; nothing
+//                runs
+//   /task agent <name>  the same for a subagent
+//   /task write <text>  writes it as a line of the newest command's output,
+//                which stays open until that has finished
 //   /task end <name>  records that it finished
 //   /mcp <server> <tool> [json]  call_mcp_tool on a server its
 //                `mcp_config.json` named; logged in `mcpCalls`.
@@ -151,7 +155,8 @@ import {
   realpathSync,
   renameSync,
   statSync,
-  writeFileSync
+  writeFileSync,
+  writeSync
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -1240,23 +1245,61 @@ function todo(line, text) {
 /** The background tasks `/task` started: their ids by name. */
 const tasks = new Map()
 
-/** `/task`: a background command starts or finishes, in the transcript alone. */
+/** The outputs of the commands among them, by id. Each stays open to its end, as a command that runs keeps it. */
+const outputs = new Map()
+
+/** Makes the file the command `id` writes to, empty as yet. */
+function outputOf(id) {
+  const path = join(dirname(transcriptPath), '..', 'tasks', `${basename(id)}.log`)
+  mkdirSync(dirname(path), { recursive: true })
+  outputs.set(id, openSync(path, 'a'))
+  return path
+}
+
+/** `/task`: a background command or subagent starts or finishes, in the transcript alone. */
 function task(line, rest) {
   const [verb, ...words] = rest.trim().split(/\s+/)
   const name = words.join(' ')
   const known = tasks.get(name)
-  if (name === '' || !(verb === 'command' || (verb === 'end' && known !== undefined))) {
-    return answer('usage: /task <command|end> <name>')
+  const usage = () => answer('usage: /task <command|agent|write|end> <name>')
+  if (verb === 'write' && name !== '') {
+    const output = [...outputs.values()].at(-1)
+    if (output === undefined) return usage()
+    writeSync(output, `${name}\n`)
+    return answer('Done.')
   }
+  if (name === '' || !(verb === 'command' || verb === 'agent' || (verb === 'end' && known !== undefined))) return usage()
   turnBegan(line)
   recordStep('USER_INPUT', 'DONE', wrapped(line))
   if (verb === 'command') {
     const id = `${conversation}/task-${String(transcriptStep)}`
     const args = { CommandLine: `run ${name}`, WaitMsBeforeAsync: 500, toolSummary: name }
     recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: 'run_command', args }] })
-    recordStep('GENERIC', 'RUNNING', `Tool is running as a background task with task id: ${id}\nTask Description: run ${name}`)
+    const says = [
+      `Tool is running as a background task with task id: ${id}`,
+      `Task Description: run ${name}`,
+      `Task logs are available at: ${pathToFileURL(outputOf(id)).href}`,
+      'Log output:'
+    ]
+    recordStep('GENERIC', 'RUNNING', says.join('\n'))
     tasks.set(name, id)
+  } else if (verb === 'agent') {
+    const id = randomUUID()
+    const args = { Prompt: name, Role: name, TypeName: 'research' }
+    recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: 'invoke_subagent', args }] })
+    const made = JSON.stringify({ conversationId: id, logAbsoluteUri: 'file:///none', workspaceUris: [] }, null, 2)
+    recordStep(
+      'GENERIC',
+      'DONE',
+      `Created the following subagent:\n${made}\nThe subagent will send you a message when it has completed its task.`
+    )
+    tasks.set(name, id)
+  } else if (!outputs.has(known)) {
+    recordStep('SYSTEM_MESSAGE', 'DONE', `[Message] timestamp=${new Date().toISOString()} sender=${known} priority=MESSAGE_PRIORITY_HIGH content=Done.`)
+    tasks.delete(name)
   } else {
+    closeSync(outputs.get(known))
+    outputs.delete(known)
     recordStep('SYSTEM_MESSAGE', 'DONE', `content=Task id "${known}" finished with result:\nCommand exited with code 0.`)
     tasks.delete(name)
   }
