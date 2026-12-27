@@ -715,6 +715,8 @@ async fn keep_shares(
         }
         if !now.on {
             tokio::select! {
+                // The switch before an ask, which may have been made after it.
+                biased;
                 changed = on.changed() => {
                     if changed.is_err() {
                         return;
