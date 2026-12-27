@@ -6,11 +6,11 @@ import {
   clip,
   countsSpoken,
   fileOf,
-  glyphOf,
   OUTPUT,
   parse,
   pathOf,
   picturesOf,
+  runSays,
   SAID,
   startedSays,
   take,
@@ -198,20 +198,10 @@ function CallState({ state, count }: { state: ToolBlock['state']; count?: number
   )
 }
 
-/** What a run of calls did, in a few words: how many files were read where that is all of it. */
-function runTitle(tools: readonly ToolBlock[]): string {
-  const [glyph, ...others] = new Set(tools.map(({ name }) => glyphOf(name)))
-  const count = String(tools.length)
-  if (others.length > 0) return `Used ${count} tools`
-  if (glyph === 'file') return `Read ${count} files`
-  if (glyph === 'terminal') return `Ran ${count} commands`
-  return glyph === 'search' ? `Searched ${count} times` : `Used ${count} tools`
-}
-
 function ToolRun({ id, tools }: { id: string; tools: readonly ToolBlock[] }): JSX.Element {
   const failed = tools.filter(({ state }) => state === 'failed').length
   const running = tools.some(({ state }) => state === 'running')
-  const title = runTitle(tools)
+  const { says: title } = runSays(tools)
   const names = [...new Set(tools.map(({ name }) => name))].join(', ')
   return (
     <Line id={`run ${id}`} label={[title, names, running ? 'running' : failed > 0 && `${String(failed)} failed`].filter(Boolean).join(', ')} under={() => <Calls id={id} tools={tools} />}>

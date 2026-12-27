@@ -127,7 +127,12 @@ export function ArtifactPageParts({ of, host, state, artifact, title, detail, sh
             )}
             <View style={styles.room} />
             <IconButton icon="share" label="Share" onPress={() => navigation.navigate('ArtifactShare', { hostId: host.id, artifact })} />
-            {onAskForChanges && <Button small kind="quiet" icon="pencil" label="Ask for changes" onPress={onAskForChanges} />}
+            {onAskForChanges && (
+              // A small button stands at the top of a row.
+              <View>
+                <Button small kind="quiet" icon="pencil" label="Ask for changes" onPress={onAskForChanges} />
+              </View>
+            )}
           </View>
         )}
       </Pinned>

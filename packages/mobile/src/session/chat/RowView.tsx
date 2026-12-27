@@ -21,7 +21,7 @@ import { MarkdownView } from './MarkdownView'
 import { parse, take } from '../../../../core/src/chat/markdown'
 import { More } from './More'
 import { type Answered, type Row, startedSays, type ToolBlock } from '../../../../core/src/chat/rows'
-import { glyphOf, isPath } from '../../../../core/src/chat/summary'
+import { glyphOf, isPath, runSays } from '../../../../core/src/chat/summary'
 import { StartedChild, StartedChildren } from './StartedChildren'
 import { TodoCard } from './TodoCard'
 
@@ -197,21 +197,23 @@ function ToolRun({ id, tools }: { id: string; tools: readonly ToolBlock[] }) {
   const names = [...new Set(tools.map(({ name }) => name))].join(', ')
   const failed = tools.filter(({ state }) => state === 'failed').length
   const running = tools.some(({ state }) => state === 'running')
-  const title = `Used ${tools.length} tools`
+  const { says: title, glyph } = runSays(tools)
   const state = running ? 'running' : failed > 0 ? `${failed} failed` : null
   return (
     <Expandable
       id={`run ${id}`}
       label={[title, names, state].filter(Boolean).join(', ')}
-      glyph="layers"
+      glyph={glyph ?? 'layers'}
       head={
         <>
           <Text size="secondary" tone="fgMuted">
             {title}
           </Text>
-          <Text size="secondary" numberOfLines={1} style={styles.subject}>
-            {names}
-          </Text>
+          {glyph === null && (
+            <Text size="secondary" numberOfLines={1} style={styles.subject}>
+              {names}
+            </Text>
+          )}
           {running ? <State state="running" /> : failed > 0 && <State state="failed" count={failed} />}
         </>
       }
