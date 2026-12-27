@@ -162,6 +162,19 @@ it('keeps the places of what a crash took until the restore, which puts each ses
   expect(bridge.invoked('panels:remove')).toEqual([])
 })
 
+it('puts them back too when the host lists them only with its answer, and the restore page closes with it', async () => {
+  const { result, rerender } = start({ sessions: [], terminals: [SHELL], lost: [1, 2, 3] })
+  await waitFor(() => expect(result.current.group).toBe('g'))
+  tellGroup()
+  const pairs = { 1: 11, 2: 12, 3: 13 }
+  act(() => {
+    result.current.replace(new Map(Object.entries(pairs).map(([from, to]) => [Number(from), to])), 'local')
+    result.current.change((window) => ({ ...window, page: null }))
+    rerender({ sessions: [row(11, 'a'), row(12, 'b'), row(13, 'c', 11)], terminals: [SHELL] })
+  })
+  expect(layoutOf(result.current.onShow)).toEqual(renamedTo(pairs))
+})
+
 it('closes what did not come back once the restore is answered', async () => {
   const { result, rerender } = start({ sessions: [], terminals: [SHELL], lost: [1, 2, 3] })
   await waitFor(() => expect(result.current.group).toBe('g'))

@@ -4,6 +4,7 @@ import {
   isChild,
   isCommandChild,
   PLAIN_BACKEND,
+  type RestorableSession,
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
@@ -87,3 +88,12 @@ export function askedFor({ action, tool, text, edits, answers }: SessionPrompt):
   }
   return answers.length === 0 ? null : { text: `Use ${tool}`, isCommand: false }
 }
+
+/** A session a crash took, in its place until the restore offer is answered. */
+export const lostSubject = ({ name }: Pick<RestorableSession, 'name'>, project: string): PanelSubject => ({
+  name,
+  icon: { kind: 'session', backend: null },
+  state: 'lost',
+  owner: null,
+  facts: [project]
+})

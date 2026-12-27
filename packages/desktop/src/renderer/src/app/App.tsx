@@ -410,7 +410,7 @@ import { SessionPanel, ViewSwitch } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
 import { useFailedCommands } from "./panels/useFailedCommands";
-import { sessionSubject, type SessionNow } from "./panels/sessionSubject";
+import { lostSubject, sessionSubject, type SessionNow } from "./panels/sessionSubject";
 import { useHeldFrames } from "./useHeldFrames";
 import { BrowserPage } from "./BrowserPage";
 import { useBrowserShowing } from "./useBrowserShowing";
@@ -4451,11 +4451,21 @@ export function App(): JSX.Element {
       ? projectsByPath.get(path)
       : remoteProjectOf(host, path)
     )?.name ?? folderName(path);
+  /** The session the restore offer has for this panel. */
+  const lostAt = (ref: SessionRef) =>
+    hostOf(ref) === LOCAL_HOST_KEY
+      ? restoreOffer?.sessions.find(({ id }) => id === ref.id)
+      : undefined;
   const panelFacts: PanelFacts = {
     sessionOf: (ref) => {
       const host = hostOf(ref);
       const record = sessionAt(ref)?.record;
-      if (record === undefined) return undefined;
+      if (record === undefined) {
+        const lost = lostAt(ref);
+        return (
+          lost && lostSubject(lost, projectNameOn(LOCAL_HOST_KEY, lost.cwd))
+        );
+      }
       return sessionSubject(record, nowOf(host, record), {
         name: sessionLabel(record),
         project: projectNameOn(host, record.projectPath ?? record.cwd),
@@ -4519,8 +4529,13 @@ export function App(): JSX.Element {
     arrangements,
     onProblem: setMenuError,
   });
-  const isChildSession = (ref: SessionRef): boolean =>
-    sessionAt(ref)?.record.parentId != null;
+  const isChildSession = (ref: SessionRef): boolean => {
+    const record = sessionAt(ref)?.record;
+    // Of one a crash took only its panel says it: a session opened for another is its child.
+    return record === undefined
+      ? marksOf(onShow, paneId(ref)).maker !== null
+      : record.parentId != null;
+  };
   /** The session being dragged from the sidebar. */
   const [carried, setCarried] = useState<{ host: string; id: string } | null>(
     null,
@@ -5849,10 +5864,25 @@ change(closePage)
       case "session": {
         const of = { id: ref.id, host };
         const record = sessionAt(ref)?.record;
+        if (record === undefined)
+          return {
+            subject,
+            body: (
+              <EmptyState
+                icon={<HistoryIcon width={18} height={18} />}
+                title="Not running"
+                action={{
+                  label: "Resume",
+                  onClick: () => restoreSession(ref.id),
+                  secondary: true,
+                }}
+              />
+            ),
+          };
         return {
           subject,
           body: renderSession(ref, focused),
-          actions: record !== undefined && hasChat(record) && (
+          actions: hasChat(record) && (
             <ViewSwitch
               view={sessionViews.viewOf(host, record)}
               onView={(view) => showSessionView(host, ref.id, view)}

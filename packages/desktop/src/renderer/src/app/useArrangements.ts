@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   EMPTY_ARRANGEMENT,
   OPEN_BEFORE_OWNER,
+  paneId,
+  sessionRef,
   type Arrangement,
   type PanelRef,
   type PaneRef,
@@ -211,6 +213,10 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   const replace = useCallback(
     (pairs: ReadonlyMap<number, number>, host: string) => {
       kept.replace(pairs, host)
+      // They run already, and a change in the same event must not take them for gone before a render has them.
+      const cameBack = new Set([...pairs.values()].map((id) => paneId(sessionRef(id, host))))
+      const { exists: existed } = latest.current
+      latest.current = { ...latest.current, exists: (ref) => cameBack.has(paneId(ref)) || existed(ref) }
       change((current) => sessionsReplaced(current, pairs, host))
     },
     [change, kept]
