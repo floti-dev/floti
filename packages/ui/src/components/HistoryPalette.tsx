@@ -95,7 +95,7 @@ export interface HistoryPaletteProps {
   onResumeStopped: (sessions: readonly RestorableSession[]) => void
   onDismissStopped: () => void
   onResume: (session: HistorySession, options: { withoutAgent: boolean }) => void
-  /** Shows a session that runs now: its tab here, or a new one. */
+  /** Shows a session that runs now: where it is, or in its own arrangement. */
   onShow: (session: HistorySession) => void
   /** Opens the whole conversation read-only in a tab, at `at` when given. */
   onRead: (session: HistorySession, at: HistoryMatchLine | null) => void
@@ -1019,7 +1019,7 @@ function Preview({
           <p className="text-warn">{item.lost.agentProblem} Enter resumes it without the role.</p>
         )}
         <p className="text-meta text-fg-subtle">
-          Enter resumes {listed(names)} in {names.length === 1 ? 'a new tab' : 'new tabs'}.
+          Enter resumes {listed(names)}.
         </p>
       </>
     )
@@ -1072,7 +1072,7 @@ function Preview({
         </p>
       ) : running !== null ? (
         <p className="text-meta text-fg-subtle">
-          It is running{props.hostName === undefined ? '' : ` on ${props.hostName}`}. Enter {running.here ? 'shows its tab' : 'opens it in a tab here'}.
+          It is running{props.hostName === undefined ? '' : ` on ${props.hostName}`}. Enter shows it.
         </p>
       ) : word !== null ? (
         <p className="text-meta text-fg-subtle">
@@ -1083,7 +1083,7 @@ function Preview({
           {gone && <p className="text-warn">The {session.agent} role is gone. Enter resumes it without the role.</p>}
           <p className="text-meta text-fg-subtle">
             {item.kind === 'line' ? `${shortcutLabel('Enter')} opens this conversation read-only at ${clock(item.line.at)}. Enter resumes it: ` : 'Enter runs '}
-            <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />, in a new tab.
+            <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />.
           </p>
         </>
       )}

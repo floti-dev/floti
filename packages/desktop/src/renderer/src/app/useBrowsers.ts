@@ -241,7 +241,7 @@ export function useBrowsers(): BrowserPanesState {
         // No tab was made, so there is no problem line to write on: this is the
         // one browser failure that has to go somewhere else, and `error` is
         // where the cap's refusal already goes.
-        setError(`Floti could not open a browser tab: ${err instanceof Error ? err.message : String(err)}`)
+        setError(`Floti could not open the web page: ${err instanceof Error ? err.message : String(err)}`)
         return null
       }
       if (answer.state !== null) {
@@ -292,7 +292,7 @@ export function useBrowsers(): BrowserPanesState {
           if (view === undefined) return current
           return new Map(current).set(id, {
             ...view,
-            problem: `Floti could not ${doing} this tab: ${detail}`
+            problem: `Floti could not ${doing} this page: ${detail}`
           })
         })
       },

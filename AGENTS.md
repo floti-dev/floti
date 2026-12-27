@@ -1,13 +1,13 @@
 # Floti - Agent Instructions
 
 Floti is a Windows desktop shell for the Claude Code CLI. It hosts `claude` in
-terminal tabs and adds what the CLI does not have around it: project discovery,
+terminals and adds what the CLI does not have around it: project discovery,
 profiles, session history, a Files view that renders notes and artifacts, and
 a browser pane. Electron and React. It shells out to the
 `claude` CLI and never reimplements it.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - what each process owns, how
-  sessions live and end, tabs and families, the browser pane, overlays,
+  sessions live and end, arrangements and families, the browser pane, overlays,
   templates, the Files view. Read the part you are changing first.
 - [docs/AGENT-TOOLS.md](docs/AGENT-TOOLS.md) - the host's agent tools listener
   and its families: `floti-browser`, `floti-sessions`, `floti-agents` (children,
@@ -170,7 +170,7 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   host starts goes through `launcher::windowless` or `process_tree`
   (`CREATE_NO_WINDOW`). `tests/it/console.rs` and the start audit in
   `process_tree/tests.rs` fail otherwise.
-- Tabs, panes, splits and families are kept per device (`paneLayout` in
+- Arrangements, the panels of each session, are kept per device (`arrangements` in
   `desktop.db`) and never reach the host.
 - A host on another computer is reached through the user's own
   `ssh -o BatchMode=yes <target>`, the command they gave, or `wsl.exe`. Floti

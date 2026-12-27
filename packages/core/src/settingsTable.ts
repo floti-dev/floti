@@ -136,7 +136,7 @@ export interface SettingEntry {
  */
 export const STATE_KEYS: Readonly<Partial<Record<SettingKey, string>>> = {
   windowBounds: 'the window’s size and place, remembered',
-  paneLayout: 'the panes and tabs, remembered',
+  paneLayout: 'the tabs an earlier build left',
   firstRunCompletedAt: 'when setup was finished',
   walkthrough: 'where the guided first run stands',
   railHidden: 'what a right-click took off the rail',
@@ -266,8 +266,8 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'paneGap',
-      label: 'Space between panes',
-      description: `Space between panes in pixels, ${String(PANE_GAP.min)} to ${String(PANE_GAP.max)}.`,
+      label: 'Space between panels',
+      description: `Space between panels in pixels, ${String(PANE_GAP.min)} to ${String(PANE_GAP.max)}.`,
       hint: null,
       section: 'appearance',
       values: integer(PANE_GAP)
@@ -283,8 +283,8 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'density',
       label: 'Density',
-      description: 'Compact reduces the spacing in lists and tabs. Text size stays the same.',
-      hint: 'Spacing in lists and tabs.',
+      description: 'Compact reduces the spacing in lists and headers. Text size stays the same.',
+      hint: 'Spacing in lists and headers.',
       section: 'appearance',
       values: {
         kind: 'choice',
@@ -413,8 +413,8 @@ function build(): readonly SettingEntry[] {
       key: 'notifyDefault',
       label: 'Phone notifications',
       description:
-        'What your phone is told about each session. To choose something else for one session, right-click its tab. A session that another session started does not notify you when it finishes unless you choose Every response for it.',
-      hint: 'Right-click a session’s tab to change it for that session.',
+        'What your phone is told about each session. To choose something else for one session, use the menu in its header. A session that another session started does not notify you when it finishes unless you choose Every response for it.',
+      hint: 'The menu in a session’s header changes it for that session.',
       section: 'sessions',
       values: {
         kind: 'choice',
@@ -440,7 +440,7 @@ function build(): readonly SettingEntry[] {
       key: 'restoreWithoutAsking',
       label: 'Resume sessions after a crash without asking',
       description:
-        'When Floti stops without shutting down, the next start reopens every session it was running, in the tab it had. Off, it lists them and asks which to reopen.',
+        'When Floti stops without shutting down, the next start reopens every session it was running, where it was. Off, it lists them and asks which to reopen.',
       hint: null,
       section: 'sessions',
       values: { kind: 'boolean' },
@@ -484,7 +484,7 @@ function build(): readonly SettingEntry[] {
       key: 'desktopMcp',
       label: 'Let sessions open views and change settings',
       description:
-        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, Files, a project's page, History or Settings beside its tab, and the keyboard stays in its terminal. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
+        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, Files, a project's page, History or Settings beside it, and the keyboard stays in its terminal. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
       section: 'tools',
       values: { kind: 'boolean' },
       ...NARROW_AGENTS

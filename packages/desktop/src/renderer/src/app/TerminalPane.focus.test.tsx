@@ -76,7 +76,7 @@ describe('TerminalPane', () => {
     expect(terminal.term.focus).not.toHaveBeenCalled()
     expect(screen.getByRole('status').textContent).toContain('Session ended')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Close tab' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Close panel' }))
     expect(onClose).toHaveBeenCalledWith(3)
   })
 

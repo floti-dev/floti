@@ -109,7 +109,7 @@ folder: run through npx, that folder is a cache.
   anything of a conversation: no argv, conversation id or `waitingFor`. A
   session's id there is the one its tool calls carry, minted by the host,
   never its row id.
-- Any plugin may open an `https` link in the Browser tab (`open`), from a
+- Any plugin may open an `https` link in the browser (`open`), from a
   click only (the same relay check), one a second. The page that draws it
   checks it is an `https` address (`client-calls.ts`); the window opens it through `browser:open`, so it meets
   the reach rule a typed address does. The plugin never reads or drives it.

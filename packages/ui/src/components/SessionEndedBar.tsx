@@ -18,7 +18,7 @@ export interface SessionLost {
 
 /** The way back to the conversation of a session that has ended. */
 export interface SessionResume {
-  /** Brings it back in this tab. */
+  /** Brings it back in this panel. */
   onResume: () => void
   /** It is on its way. */
   busy: boolean
@@ -93,7 +93,7 @@ export function SessionEndedBar({
               disabled={!lost.restoreReady}
               title={
                 lost.restoreReady
-                  ? 'Resume this conversation in this tab'
+                  ? 'Resume this conversation here'
                   : `Waiting for ${lost.hostName}`
               }
             >
@@ -107,13 +107,13 @@ export function SessionEndedBar({
               icon={<HistoryIcon width={12} height={12} />}
               onClick={resume.onResume}
               disabled={resume.busy}
-              title="Resume this conversation in this tab"
+              title="Resume this conversation here"
             >
               Resume
             </Button>
           )}
           <Button size="xs" kind="quiet" icon={<CloseIcon width={12} height={12} />} onClick={onClose}>
-            Close tab
+            Close panel
           </Button>
         </span>
       }

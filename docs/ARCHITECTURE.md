@@ -107,14 +107,14 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   `server/features/terminals.rs`): its folder, shell, title, start, the device
   that opened it, the programs its shell runs, read from the process table
   only while a client is subscribed, and what its program reports about itself. The desktop lists them in the sessions
-  tree and names a terminal's tab by what runs in it (`app/plainTerminals.ts`).
+  tree and names a terminal's panel by what runs in it (`app/plainTerminals.ts`).
   A host that starts anew uses its ids again, so a terminal is known by its id
-  and its start together: a tab is saved with both and joins its terminal again
+  and its start together: a panel is saved with both and joins its terminal again
   at the next start, or goes when the host no longer has it. After a reconnect
   a shell is carried on once the host's list has it, and is lost otherwise, as
   on a host that cannot list its terminals (`app/host/terminals.ts`). A
   project's page has a shell this window opened for it, never another device's.
-  Closing a tab ends a terminal this device opened and leaves any other, and
+  Closing its panel ends a terminal this device opened and leaves any other, and
   one nobody is known to have opened, running.
   Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
   (this PC's is `local`, End when absent; a remote host's is its id, Keep when
@@ -168,7 +168,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   window's one notice (`HostNotice` in the banner slot, read from
   `localHostUsable.ts`) gives the sentence and the action as a button (Try
   again, or Update Floti for a host newer than the desktop), and the
-  Sessions pane and the Restore tab say they wait for the host. The window's
+  Sessions pane and the restore offer say they wait for the host. The window's
   reads wait rather than fail: main answers a page's `hostLink:open` only
   once its own link has a host (`HostLink.usable`), main's link tries a failed
   connect again on its own backoff (`retryFailedConnects`), and only that
@@ -177,7 +177,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   answer with what Floti keeps itself (its own settings, its build) answer
   without the host meanwhile, and what a person starts (a launch, a write, a
   restore) fails at once with one short sentence pointing at the notice
-  (`connectionForAction`). A saved Restore tab stays while it waits. A remote host keeps its own state in its tree
+  (`connectionForAction`). The restore offer stays while it waits. A remote host keeps its own state in its tree
   header. An update of floti on another host runs
   `floti update` there where that floti has it (over the host's connection
   with `update:install`, or over its login), which relaunches the host
@@ -201,8 +201,8 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   (`exec` on macOS and Linux, a new process on Windows that waits for the old
   one to end) and exits, and the new host takes the keeper back, or, when it
   does not speak the keeper's link version, ends it and offers its sessions
-  back in their tabs ([PACKAGING.md](PACKAGING.md#the-handover)). When the
-  connection ends without a stop or a quit, the window keeps each tab's
+  back where they were ([PACKAGING.md](PACKAGING.md#the-handover)). When the
+  connection ends without a stop or a quit, the window keeps each session's
   screen, dimmed with input off, and Floti starts a new host if a desktop
   started the one that died, then reconnects. The new host's list decides
   each: a session or shell it still runs is carried again from its redraw, and
@@ -271,8 +271,8 @@ means it is not showing.
 - Step 5, the last, runs in the shell's main area
   (`setup/ShellWalkthrough.tsx`), with the workspace selected in the sidebar.
   Continue or Skip sets `walkthrough` to null and leaves the shell on its home
-  screen, the main area with no tab open, with that workspace still selected
-  until a tab opens. The walkthrough starts no session; the first one starts
+  screen, the main area with nothing open, with that workspace still selected
+  until something opens. The walkthrough starts no session; the first one starts
   the way every later one does.
 - Closing either window leaves the step where it was, so the next start
   resumes there. Settings > General's Show the walkthrough sends
@@ -587,10 +587,10 @@ view and have nothing to do with it.
   versions and pictures over its connection.
 - An artifact's frame lives outside React (`ui/src/lib/artifactFrames.ts`),
   moved and parked as a plugin's is (`frameParking.ts`), so a page keeps its
-  state behind another tab and in another pane. It ends when another version
+  state while another session is on show and in another panel. It ends when another version
   takes its place, or once no arrangement holds the artifact (`useHeldFrames`).
-- `ArtifactGrid` and `ArtifactView` (`packages/ui`) know nothing of tabs;
-  `ArtifactsPane` and `ArtifactPane` feed them. A tab follows the newest
+- `ArtifactGrid` and `ArtifactView` (`packages/ui`) know nothing of panels;
+  `ArtifactsPane` and `ArtifactPane` feed them. A panel follows the newest
   version until another is picked in it, or an agent publishes the next.
 - A version's picture is a part of the window (`artifactView:capture`), taken
   once its page has loaded and settled with nothing drawn over it, and sent to
@@ -598,7 +598,7 @@ view and have nothing to do with it.
 - Ask for changes is a turn for the session that made the version
   (`session:enqueue`): typed in when it runs, after a resume when it has ended,
   and into a session the launcher starts when its conversation is gone.
-- An artifact's tab is written down as `{kind: 'content', shows: …}`, a kind every
+- An artifact's panel is written down as `{kind: 'content', shows: …}`, a kind every
   earlier build accepts and drops, since one it does not know has it refuse the
   whole layout (`StoredArtifact` in `panes.ts`).
 
@@ -629,7 +629,7 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   one registration per device and forgets it after 60 days without another.
 - How much is told of a session is its level: Every response (it finished, it
   needs its user, its agent's own messages), Only when it needs me (all but that
-  it finished) or Off. The user chooses it in the tab's menu or on a phone
+  it finished) or Off. The user chooses it in the menu of the session's header or on a phone
   (`session:setNotify`), and it is on the session's row, so it is the same on
   every device and goes on with the conversation. While nobody chose one it
   follows the host's `notifyDefault`, and a session another session started then
@@ -667,60 +667,57 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - An answer given from a notification may be sent twice. `session:enqueue` with
   the same `once` queues one message and answers its id again.
 
-## Tabs, panes and families
+## Arrangements, panels and families
 
-- A window holds arrangements of panes and has one of them on show
-  (`app/arrangements.ts`, `useArrangements`); it has one now. Whatever is held is
-  open: streams, plugin frames, shells and web pages end by `held`, never by
-  what is drawn. Drawing, focus, sizes and where a tab lands read `onShow`. A
-  group's id is its own across all of them.
-- Every client sees every session in the host, and tabs, panes and splits are
-  kept per device: `paneLayout` stays in `desktop.db` and never reaches the host.
-  A window gives a tab only to a session its saved layout names or that it
-  opened. A running child of a session it has a tab for is shown inside that
-  tab while "Show agents in the tab of the session that started them" is on and the pane has room
-  (`familyRoom`), and counts as open here, so the window's connection carries
-  its terminal (`shownSessionIds`) along with those of the sessions that have
-  a tab. A running child's pane there can be closed without ending it: it
-  keeps running, is not open here (its terminal is not carried), and is shown
-  as a child with no room is, by its chip in the parent's crumb and its row in
-  the tree, whose peek's Open puts it back where it was (its Open as tab gives
-  it a tab; Open never does). A command a session runs is put away like that
-  from its start, so starting one never resizes the parent: it has a card only
-  once its peek's Open gave it one here, or while "Show commands beside their
-  session" is on (off by default). `isOut` in `core/layout/familyState.ts` is
-  the one rule every reader asks. Which children are shown, shrunk, closed,
-  opened or given tabs is this device's `paneLayout` (`families`) and never reaches
-  the host. Every other running session is in the sessions pane as not open
-  here, with Open (a tab whose screen comes through the host's attach, never a
-  second restore path) and End. A child with nowhere on screen here, running
-  or ended, has a peek instead (from its row, or its chip in the parent's
-  crumb): its screen comes through the host's watch-only attach
-  (`session:data` opened with `watch`), which takes no keys and no size, so a
-  peek never types into the child or resizes it; it is drawn at the grid the
-  host reports (`session:size`); its Open as tab is the attach above and
-  closes the peek. A command that ended with none of its screen sent to the
-  window has its last lines there, read once from the host
-  (`session:lastLines`, protocol 4.24), which keeps the last 40 of any session
-  in memory. A phone shows an ended session's when it did not follow its
-  terminal to the end. A client reads them; no agent tool reads an agent
-  session's. Closing a running session's tab asks first, naming its
-  host, which the window names, and the children that end with it and any
-  started to outlive it; its button counts what it ends (End 4 sessions).
-  Close tab, keep running in the tab's menu ends nothing, and puts a child
-  back in its parent's family view, or a command that had no card there back
-  to its chip.
+- A window shows one session at a time as its **arrangement**: the session's
+  panel and the panels opened beside it (`core/layout/arrangement`). It holds the
+  arrangement of every session it has shown since it started, and one a host for
+  what was opened with no session on show (`app/arrangements.ts`,
+  `useArrangements`), and has one of them on show. Whatever is held is open:
+  plugin frames, shells and web pages end by `held`, never by what is drawn.
+  Terminals and streams are carried for the one on show and the eight used last
+  (`KEPT_LIVE`); one that comes back after that is drawn from the host's screen.
+  Drawing, focus and sizes read `onShow`. A panel's number is its own across all
+  of them.
+- Every client sees every session in the host. Arrangements are kept per device,
+  a row each in `desktop.db`'s `arrangements` table (`keptArrangements.ts`), and
+  never reach the host. A row is kept by its owner, which outlives the session's row id (`ownerName` in
+  `sessionOwners.ts`), so a session that comes back after a crash has its panels
+  again. What an earlier build kept as tabs (`paneLayout`) is brought over once
+  and left as it was (`core/layout/arrangement/fromTabs.ts`).
+- What is read one after another opens in its session's one reused spot; a
+  session, a command and a terminal have a panel each. What an agent opens goes
+  in that agent's session's arrangement, on show or not, and never takes the
+  keyboard (`openFor`). A session already on show is focused and never drawn
+  twice.
+- A project, the sessions pane, settings, an agent, a past conversation and the
+  restore offer belong to no session: each is a page over the arrangement
+  (`PageKind`), and the arrangement is held under it as it was.
+- Closing a panel ends nothing, a plain terminal's excepted. A session ends by
+  End session in its header's menu, by its row's, or by what it runs, and the window asks first, naming its
+  host and the children that end with it and any started to outlive it; the
+  button counts what it ends (End 4 sessions).
+- What a session started is under its terminal as capsules
+  (`app/panels/SessionCapsules.tsx`), which open as panels of its arrangement. A
+  child that starts opens no panel. A command that failed (it exited with a code
+  other than 0 and nobody stopped it) keeps its capsule until it was looked at
+  here, or the same session starts a later command (`lastFailedCommands`,
+  `useFailedCommands`). A command that ended with none of its screen sent to the
+  window has its last lines in its panel, read once from the host
+  (`session:lastLines`, protocol 4.24), which keeps the last 40 of any session in
+  memory. A phone shows an ended session's when it did not follow its terminal to
+  the end. A client reads them; no agent tool reads an agent session's.
 - A session that has exited, by itself or stopped, has no row in the
   Sessions tree on any device, a kept child and a command child included
-  (`inSessionTree` in `core/layout/family.ts`). One whose tab is in front of a
-  pane on screen when it ends keeps its row until the user moves away from it,
-  so the end is seen; its tab stays until it is closed. A lost session (its
+  (`inSessionTree` in `core/layout/family.ts`). One on show
+  when it ends keeps its row until the user moves away from it,
+  so the end is seen; its panel stays until it is closed. A lost session (its
   host died or restarted under it) keeps its row as the restore offer. Every
   ended session is still in History, and a stopped child is still its parent's
   to resume by name, which gives it a row again. Each device applies the rule
-  to the host's rows, because which tab is in front is the device's own.
+  to the host's rows, because what is on show is the device's own.
 - Resume in an ended session's bar resumes its conversation (`history:resume`)
-  into the same tab and closes the ended one (`resumeEnded.ts`). The request
+  into the same panel and closes the ended one (`resumeEnded.ts`). The request
   names the ended session, and the host brings it back as it was launched, from
   its row, through the same code as the restore offer (`Hosted::reopen`);
   History names only a conversation and resumes it with no profile or mode. A
@@ -732,21 +729,16 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   so it is neither kept nor told to a phone, unless the child was started to
   outlive that parent and had when it crashed (`records::users_crash`). It asks an older host how the sessions
   missing from its list ended (`session:endings`).
-- A session is called the same everywhere a window names it - its tab, its
-  pane, its tree row, the dialog before it is ended - by `sessionLabel` in
+- A session is called the same everywhere a window names it - its
+  panel, its capsule, its tree row, the dialog before it is ended - by `sessionLabel` in
   `core/types.ts`: the name a person gave it (`label`), else the title its
   agent gave it (`session_title`), else its `-n` name; a child keeps the `-n`
   name its parent gave it over its own title. The Sessions pane alone names it
   by the given name (`sessionGivenName`) and draws the title beside it, and
   History has its own rule (`historyTitle`).
-- A child that has exited, by itself or stopped, kept or not, leaves its
-  parent's family view and the parent's crumb at once (`inFamilyTree`), and
-  its parent still hears how it ended. A command that failed (it exited with a
-  code other than 0 and nobody stopped it) keeps its chip in the crumb until
-  its peek was opened and closed on this device (`seen` in `families`), the
-  same parent starts a later command, or the parent ends
-  (`crumbFamiliesHere`). A lost child stays there as a header
-  with no Close. When a parent ends, a running child started to outlive it
+- A child that has exited, by itself or stopped, kept or not, has no capsule but
+  while its panel is on show, and its parent still hears how it ended. A lost
+  child keeps its own. When a parent ends, a running child started to outlive it
   stays as a top-level row naming it.
 
 ## Live sessions

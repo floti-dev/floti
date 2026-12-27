@@ -97,12 +97,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 ## floti-desktop
 
 - `desktop_open` (`crates/host/src/server/desktop_tools.rs`) opens one of
-  Floti's views for the user: `file` (a path and an optional line: a file tab
-  beside the caller's tab, scrolled to the line), `folder` (the Files view on
+  Floti's views for the user: `file` (a path and an optional line: the file
+  beside the caller, scrolled to the line), `folder` (the Files view on
   the known folder holding it, that folder opened, its changed files marked),
-  `project` (the page of the workspace or project holding it, beside the
-  caller's tab), `history` (the History palette with a search typed in) or
-  `settings` (a Settings tab on a section, beside the caller's tab). The
+  `project` (the page of the workspace or project holding it, over
+  the caller's panels), `history` (the History palette with a search typed in) or
+  `settings` (Settings on a section, over the caller's panels). The
   family's instructions say in a sentence what each view is for.
 - Paths are the host's to judge. A relative path is resolved against the
   caller's folder, folded, and must sit under a folder the host knows
@@ -119,9 +119,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   on a remote host opens that host's views in the window attached to it;
   main's link does not declare it. The window answers by tool name
   (`renderer/src/app/host/desktopTools.ts`, `app/desktopOpen.ts`).
-- Which window: the one showing the caller's tab, where a child shown inside
-  its parent's tab counts as shown there; else one on the device that started
-  the caller (for a child, the nearest session above it that a device
+- Which window: the one showing the caller, where a child is shown as a panel
+  or a capsule; else one on the device that started the caller (for a child, the nearest session above it that a device
   started); else the one most recently in front. Ties go to the one most
   recently in front, then to the one attached longest. What each window shows
   comes from `session:focus`, which every host is told by the window, and the
@@ -129,16 +128,13 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   4.3), when it gains or loses focus. A window that says it is behind keeps
   its sessions on screen for this choice and watches none of them for an
   exit's notification.
-- What opens is shown beside the caller's tab without moving the focus
-  (`openBeside` in `packages/core/src/layout/panes.ts`): the pane beside the
-  one holding it, or a new pane on its right when it has none or its
-  neighbour is the focused pane, so the focused pane keeps its front tab and
-  the keyboard, and the user keeps typing to the session. A tab already open
-  in the focused pane behind its front moves beside rather than coming to
-  the front there. A tab opens as the preview (`openBesideAsPreview`): the
-  next one the agent opens takes its place, until the user keeps it as any
-  preview is kept. A line is scrolled to without taking the keyboard. When
-  the caller's tab is not in that window, it opens beside the focused pane.
+- What opens is shown beside the caller without moving the focus (`openFor` in
+  the desktop's `app/arrangements.ts`): in the arrangement the caller is in, on
+  show or not, in its reused spot, where the next one the agent opens takes its
+  place until the user keeps it. The user keeps typing where they were, and a
+  panel they are in is never taken: it is kept, and the new one opens beside it.
+  A project's page and Settings belong to no session and open over the panels.
+  A line is scrolled to without taking the keyboard.
   History is the window's palette, so it opens over the window and takes the
   keyboard until it is closed, which gives it back to where it was.
 - A launch is given the family only while a window that takes its calls is
