@@ -94,7 +94,7 @@ function HostHead({ of, order, onOrder }: HostHeadProps) {
   const why = tooOld ? 'Update Floti on this computer.' : artifacts === null ? (whyAway(state, host) ?? 'Loading artifacts…') : null
   return (
     <View style={styles.host}>
-      <View style={styles.hostLine}>
+      <View style={[styles.hostLine, why === null && styles.hostTouch]}>
         <HostRing state={state} />
         <Text size="label" tone="fgMuted" numberOfLines={1} accessibilityRole="header" style={styles.hostName}>
           {host.name}
@@ -164,8 +164,10 @@ const useStyles = makeStyles(({ fills }) => ({
   page: { flex: 1 },
   content: { width: '100%', maxWidth: WIDEST, alignSelf: 'center' },
   find: { paddingHorizontal: space.xl, paddingTop: 9 },
-  host: { gap: 2, paddingHorizontal: space.xl, paddingTop: space.sm },
-  hostLine: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  host: { gap: 6, paddingHorizontal: space.xl, paddingTop: space.sm },
+  hostLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  // As high with nothing to press in it, so that every list begins as far under its name.
+  hostTouch: { minHeight: control.touch },
   hostName: { flex: 1, minWidth: 0 },
   order: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: space.xl, paddingVertical: 9 },
