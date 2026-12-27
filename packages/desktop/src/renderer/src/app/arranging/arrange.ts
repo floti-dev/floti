@@ -1,4 +1,4 @@
-import { closePanel, holdsPanel, isFloating, isTiled, paneId, panelsOf, sessionRef, type Arrangement, type PaneNode, type PanelRef } from '@floti/core/types'
+import { closePanel, EMPTY_ARRANGEMENT, holdsPanel, isFloating, isTiled, paneId, panelsOf, sessionRef, type Arrangement, type PaneNode, type PanelRef } from '@floti/core/types'
 import {
   arrangementOnShow,
   changeAt,
@@ -267,10 +267,28 @@ function undoOf({ host, session }: DesktopCall, { plan, before, groups }: Done, 
   const both = new Set(were.flatMap(({ id }) => (groups.some((group) => group.id === id) ? [id] : [])))
   const orderIn = (list: ReadonlyArray<{ id: string }>): string => list.flatMap(({ id }) => (both.has(id) ? [id] : [])).join(' ')
   const isOrdered = orderIn(were) !== orderIn(groups)
+  const threadsIn = (held: Arrangements, group: string): string[] =>
+    panelsOf(held.all.get(groupKey(host, group))?.arrangement ?? EMPTY_ARRANGEMENT).flatMap((ref) =>
+      ref.kind === 'session' ? (window.here(host, session).session(ref.id)?.thread ?? []) : []
+    )
+  /** The sessions the call took out of a group. Their host is asked to let them go only as the window has changed (`syncGroup`). */
+  const takenOut = were.flatMap(({ id, threads }) => {
+    if (!both.has(id) || !changed.includes(groupKey(host, id))) return []
+    const stay = threadsIn(after, id)
+    return threads.filter((thread) => !stay.includes(thread)).map((thread) => ({ id, thread }))
+  })
+  /** Whether the host has done so, but for one that somebody put back. One put back sooner would be let go after all. */
+  const areOut = (): boolean => {
+    const now = window.here(host, session)
+    return takenOut.every(
+      ({ id, thread }) => now.groups?.find((group) => group.id === id)?.threads.includes(thread) !== true || threadsIn(now.window, id).includes(thread)
+    )
+  }
   let isDone = false
 
   return async () => {
     if (isDone) return CHANGED_SINCE
+    if (!(await window.until(areOut))) return SLOW
     const now = window.here(host, session)
     const there = now.groups ?? []
     const keys = changed.filter((key) => layoutOf(now.window.all.get(key)) === layoutOf(after.all.get(key)))
