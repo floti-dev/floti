@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { arrangementOf, focusPanel, openPanel, paneId, sessionRef, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
-import { PanelArea } from './PanelArea'
+import { PANEL_MIME } from '@floti/ui'
+import { PanelArea, type PanelAreaProps } from './PanelArea'
 
 const FILE: PanelRef = { kind: 'file', root: '/work', path: '/work/a.ts' }
 const beside = openPanel(arrangementOf(sessionRef(1)), FILE, { maker: sessionRef(1) })
@@ -12,7 +13,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 
-function show(start: Arrangement) {
+function show(start: Arrangement, onDropIn?: PanelAreaProps['onDropIn']) {
   const did = { onBeside: vi.fn(), onKeep: vi.fn(), onZoom: vi.fn(), onClose: vi.fn(), bodyRef: vi.fn() }
   function Window(): React.JSX.Element {
     const [arrangement, setArrangement] = useState(start)
@@ -30,6 +31,7 @@ function show(start: Arrangement) {
         onResizing={vi.fn()}
         onDragging={vi.fn()}
         gap={0}
+        onDropIn={onDropIn}
         {...did}
       />
     )
@@ -68,4 +70,26 @@ it('draws the zoomed panel alone, with a way back', async () => {
 it('has nothing to zoom in a panel alone', () => {
   show(arrangementOf(sessionRef(1)))
   expect(screen.queryByRole('button', { name: 'Zoom' })).toBeNull()
+})
+
+it('takes a session from the sidebar beside a panel, and shows no place for one it cannot take', () => {
+  const targetOf = (name: string): HTMLElement => screen.getByRole('region', { name }).querySelector<HTMLElement>('[data-drop-target]')!
+  const drag = (target: HTMLElement, ...types: ('dragEnter' | 'dragOver' | 'drop')[]): void => {
+    target.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
+    for (const type of types) {
+      const event = createEvent[type](target, { dataTransfer: { types: [PANEL_MIME], getData: () => 'session:2' } })
+      Object.defineProperties(event, { clientX: { value: 700 }, clientY: { value: 300 } })
+      fireEvent(target, event)
+    }
+  }
+  const onDropIn = vi.fn()
+  show(beside, onDropIn)
+  drag(targetOf('session'), 'dragEnter', 'dragOver')
+  expect(within(targetOf('session')).getByRole('status').textContent).toBe('Open on the right')
+  drag(targetOf('session'), 'drop')
+  expect(onDropIn).toHaveBeenCalledWith('session:2', 'session:1', 'right')
+  cleanup()
+  show(beside)
+  drag(targetOf('session'), 'dragEnter', 'dragOver')
+  expect(within(targetOf('session')).getByRole('status').textContent).toBe('')
 })
