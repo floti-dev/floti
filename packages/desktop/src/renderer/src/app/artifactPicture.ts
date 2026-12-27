@@ -7,9 +7,10 @@ export const PICTURE_SETTLE_MS = 1200
 const SHAPE = 7 / 5
 const LEAST_WIDTH = 320
 
-/** The part of the window a frame's picture is of: its top, in a tile's shape. Null when too little of it shows. */
+/** The part of the window a frame's picture is of: its top left, in a tile's shape. Null when too little of it shows. */
 export function picturePart(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>): { x: number; y: number; width: number; height: number } | null {
-  const width = Math.floor(rect.width)
+  // The tile's own shape whichever way the frame is long, so the tile crops nothing: a page starts at its top left.
+  const width = Math.min(Math.floor(rect.width), Math.round(rect.height * SHAPE))
   const height = Math.min(Math.floor(rect.height), Math.round(width / SHAPE))
   if (width < LEAST_WIDTH || height < LEAST_WIDTH / SHAPE) return null
   return { x: Math.ceil(rect.left), y: Math.ceil(rect.top), width, height }

@@ -69,6 +69,20 @@ it.each([
   expect(document.activeElement).toBe(stays ? frame : field)
 })
 
+it('leaves it with a page somebody touched, and not after a key somebody typed elsewhere', async () => {
+  vi.stubGlobal('navigator', { userActivation: { isActive: true } })
+  await vi.advanceTimersByTimeAsync(10_000)
+  // As a terminal and Floti's shortcuts do, so the key never comes back up to the window.
+  field.addEventListener('keydown', (event) => event.stopPropagation())
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }))
+  await takes()
+  expect(document.activeElement).toBe(field)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await takes()
+  expect(document.activeElement).toBe(frame)
+  vi.unstubAllGlobals()
+})
+
 it('gives it back to another frame, which the window hears nothing of', async () => {
   other.focus()
   await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS)

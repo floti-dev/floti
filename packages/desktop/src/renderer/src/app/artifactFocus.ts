@@ -69,8 +69,12 @@ export function guardFocus({ isFrame, pressedAgo }: FocusGuard): () => void {
     tabbed = false
     ownPress = ownGesture = performance.now()
   }
-  const onKey = (event: KeyboardEvent): void => {
+  // Heard on its way down: a shortcut or a terminal lets no key it took come back up.
+  const onGesture = (): void => {
+    tabbed = false
     ownGesture = performance.now()
+  }
+  const onKey = (event: KeyboardEvent): void => {
     // A terminal's Tab is its own, and prevented.
     tabbed = event.key === 'Tab' && !event.defaultPrevented
   }
@@ -81,6 +85,7 @@ export function guardFocus({ isFrame, pressedAgo }: FocusGuard): () => void {
   document.addEventListener('focusin', onFocus)
   window.addEventListener('blur', onLook)
   window.addEventListener('pointerdown', onPress, true)
+  window.addEventListener('keydown', onGesture, true)
   window.addEventListener('keydown', onKey)
   window.addEventListener('keyup', onKeyUp, true)
   const timer = setInterval(onLook, LOOK_EVERY_MS)
@@ -88,6 +93,7 @@ export function guardFocus({ isFrame, pressedAgo }: FocusGuard): () => void {
     document.removeEventListener('focusin', onFocus)
     window.removeEventListener('blur', onLook)
     window.removeEventListener('pointerdown', onPress, true)
+    window.removeEventListener('keydown', onGesture, true)
     window.removeEventListener('keydown', onKey)
     window.removeEventListener('keyup', onKeyUp, true)
     clearInterval(timer)
