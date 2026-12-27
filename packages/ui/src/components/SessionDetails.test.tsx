@@ -136,15 +136,10 @@ it('opens and stops a session in the background, and says why one could not be',
 
 it('has the keyboard, and closes on Escape', async () => {
   const { onDismiss } = show()
+  // On the facts, so no button is marked before Tab is pressed.
+  expect(document.activeElement).toBe(document.querySelector('[data-details-body]'))
+  await userEvent.tab({ shift: true })
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
   await userEvent.keyboard('{Escape}')
   expect(onDismiss).toHaveBeenCalledOnce()
-})
-
-it('gives the keyboard to its facts, so no button is marked before Tab is pressed', async () => {
-  render(<SessionDetails record={RECORD} live={null} state="idle" resources={null} onDismiss={vi.fn()} />)
-  const facts = document.querySelector('[data-details-body]')
-  expect(document.activeElement).toBe(facts)
-  await userEvent.tab({ shift: true })
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
 })
