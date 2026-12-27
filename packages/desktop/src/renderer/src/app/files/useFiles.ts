@@ -120,36 +120,38 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
   // -------------------------------------------------------------------------
 
   /*
-   * The asks for each file panel, counted. The host answers reads side by side,
-   * so an older one can land after a newer one and is dropped then. One that
-   * lands in its turn is kept, though a newer one is out: a file that grows
-   * faster than it is read is still drawn.
+   * The file panels being read, and whether each is to be read again after. One
+   * read of a file is out at a time: a log of megabytes on a slow host grows
+   * faster than it is read, and what lands is still drawn.
    */
-  const readTickets = useRef(new Map<string, { asked: number; landed: number }>())
+  const reading = useRef(new Map<string, { again: boolean }>())
 
   /** A file panel's file, read on the host it was opened from. */
   const readFile = useCallback((fileHost: string, fileRoot: string, path: string) => {
     const key = fileKey(path, fileHost)
-    const tickets = readTickets.current.get(key) ?? { asked: 0, landed: 0 }
-    readTickets.current.set(key, tickets)
-    const ticket = (tickets.asked += 1)
-    const lands = (): boolean => {
-      if (ticket < tickets.landed) return false
-      tickets.landed = ticket
-      return true
+    const out = reading.current.get(key)
+    if (out !== undefined) {
+      out.again = true
+      return
     }
-    void bridgeFor(fileHost)
-      .invoke('files:read', { root: fileRoot, path })
-      .then((view) => {
-        if (lands()) setOpen((current) => new Map(current).set(key, { view, error: null }))
-      })
-      .catch((err: unknown) => {
-        if (!lands()) return
-        setOpen((current) => {
-          const before = current.get(key)
-          return new Map(current).set(key, { view: before?.view ?? null, error: readable(err) })
+    const look = (): void => {
+      const now = { again: false }
+      reading.current.set(key, now)
+      void bridgeFor(fileHost)
+        .invoke('files:read', { root: fileRoot, path })
+        .then((view) => setOpen((current) => new Map(current).set(key, { view, error: null })))
+        .catch((err: unknown) => {
+          setOpen((current) => {
+            const before = current.get(key)
+            return new Map(current).set(key, { view: before?.view ?? null, error: readable(err) })
+          })
         })
-      })
+        .finally(() => {
+          reading.current.delete(key)
+          if (now.again) look()
+        })
+    }
+    look()
   }, [])
 
   /*

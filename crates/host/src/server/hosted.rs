@@ -1875,6 +1875,8 @@ impl Hosted {
                 let (report, hook) = signals_of(session, backend);
                 Some(HostedView {
                     id: record.id,
+                    parent: record.parent_id,
+                    is_command: record.command.is_some(),
                     backend: record.backend.clone(),
                     pty_pid: session.pid(),
                     conversation_id: conversation,

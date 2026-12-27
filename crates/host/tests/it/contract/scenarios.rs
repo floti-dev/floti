@@ -895,6 +895,45 @@ pub async fn background_tasks<S: Subject>() {
     host.stop(HostStopReason::Stop).await;
 }
 
+fn now_ms() -> u64 {
+    let since = std::time::UNIX_EPOCH.elapsed().unwrap();
+    since.as_millis().try_into().unwrap()
+}
+
+/// A session at rest whose agent records something running has work behind it,
+/// and no phone is told that it finished until that has ended.
+pub async fn waits_on_its_own_tasks<S: Subject>() {
+    let is = |wanted| move |state: &SessionActivityState| state.activity == Some(wanted);
+    if !S::RECORDS_TASKS.contains(&"command") {
+        skipped::<S>("waiting on its own tasks", "it records none");
+        return;
+    }
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let mut relay = PushRelay::start().await;
+    let mut watcher = watching_with(&world, &relay).await;
+    let session = world
+        .start(world.request(&world.project("waits"), "waits"))
+        .await;
+    settles(&world, &session, &mut watcher).await;
+    let phones = [Phone::register(&world, "0").await];
+
+    world.type_line(&session, "/task command the build").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Shell)).await;
+    // A turn that ends meanwhile.
+    world.type_line(&session, "/busy hold").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Busy)).await;
+    world.type_line(&session, "/idle It runs.").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Shell)).await;
+    let ended_ms = now_ms();
+    world.type_line(&session, "/task end the build").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Idle)).await;
+    let (_, told) = next_told(&mut relay, &phones).await;
+    assert_eq!(told.kind, PushKind::Finished);
+    assert!(told.at_ms >= ended_ms, "the first message is of the end");
+    host.stop(HostStopReason::Stop).await;
+}
+
 /// A client stops a turn in progress with the key the agent stops on, once.
 /// With no turn to stop, or its prompt up, it is told so and the agent takes
 /// no key.

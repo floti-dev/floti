@@ -83,7 +83,9 @@ async fn take(stream: TcpStream, status: &AtomicU16) -> Option<Handed> {
     let mut stream = BufReader::new(stream);
     let mut line = String::new();
     stream.read_line(&mut line).await.ok()?;
-    if line.is_empty() {
+    // Whoever runs the tests may ask what listens here: a Floti asks each server
+    // of its sessions. That hands nothing over.
+    if line.is_empty() || line.starts_with("GET ") {
         return None;
     }
     assert_eq!(line.trim_end(), "POST /v1/send HTTP/1.1");
