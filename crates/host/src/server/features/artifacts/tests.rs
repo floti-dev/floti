@@ -12,7 +12,7 @@ use super::*;
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use crate::platform::process_tree;
 use crate::store::Store;
-use crate::testkit::{TestDirs, link_folder};
+use crate::testkit::{TestDirs, link_file, link_folder};
 use crate::workspace::roots::KnownRoots;
 
 struct World {
@@ -209,6 +209,43 @@ fn a_folder_is_kept_whole_but_for_what_is_hidden_and_the_hosts_own_files_are_put
 }
 
 #[test]
+fn what_is_hidden_stays_out_whatever_link_leads_to_it() {
+    let world = World::new();
+    let index = world.write(
+        "site/index.html",
+        "<script src='env.txt'></script><img src='assets/key.txt'><img src='shown.txt'>",
+    );
+    world.write("site/.env", "a secret");
+    world.write("site/.private/key.txt", "a secret");
+    world.write("site/node_modules/lib/x.js", "x");
+    world.write("site/real.txt", "x");
+    let site = world.folder.join("site");
+    link_file(&site.join(".env"), &site.join("env.txt"));
+    link_file(&site.join("real.txt"), &site.join("shown.txt"));
+    link_folder(&site.join(".private"), &site.join("assets"));
+    link_folder(&site.join("node_modules"), &site.join("modules"));
+    link_folder(&site.join("node_modules/lib"), &site.join("lib"));
+    link_file(&site.join("node_modules/lib/x.js"), &site.join("x.js"));
+    let missing = ["assets/key.txt", "env.txt"];
+
+    let file = world.publish(&index).unwrap();
+    assert_eq!(world.paths(&file.id, 1), ["index.html", "shown.txt"]);
+    assert_eq!(file.problems.missing, missing);
+    let folder = world.publish(&site).unwrap();
+    assert_eq!(
+        world.paths(&folder.id, 1),
+        ["index.html", "real.txt", "shown.txt"]
+    );
+    assert_eq!(folder.problems.missing, missing);
+
+    world.write(".draft.html", "a secret");
+    let page = world.folder.join("page.html");
+    link_file(&world.folder.join(".draft.html"), &page);
+    let refused = world.publish(&page).unwrap_err();
+    assert!(refused.contains("is a hidden file"), "{refused}");
+}
+
+#[test]
 fn what_floti_does_not_publish_is_refused_with_why_and_leaves_nothing() {
     let world = World::new();
     let outside = world.dirs.folder("elsewhere");
@@ -311,6 +348,32 @@ fn a_publish_cut_short_leaves_nothing_after_the_next_start() {
     assert!(elsewhere.join("mine.txt").exists());
     assert_eq!(world.content(&id, 1, "a.html"), "<p>a</p>");
     assert_eq!(world.again(&id, &world.folder.join("a.html")).version, 2);
+}
+
+#[test]
+fn the_start_removes_nothing_through_a_link() {
+    let world = World::new();
+    let id = world
+        .publish(&world.write("a.html", "<p>a</p>"))
+        .unwrap()
+        .id;
+    let kept = world.dirs.data.join("artifacts");
+    let elsewhere = world.dirs.folder("elsewhere");
+    let moved = elsewhere.join(&id);
+    std::fs::rename(kept.join(&id), &moved).unwrap();
+    std::fs::create_dir(moved.join("mine")).unwrap();
+    std::fs::create_dir(elsewhere.join("mine")).unwrap();
+
+    // One artifact's folder is a link, then the folder of them all.
+    link_folder(&moved, &kept.join(&id));
+    let world = world.restarted();
+    assert!(moved.join("mine").exists());
+    assert_eq!(world.content(&id, 1, "a.html"), "<p>a</p>");
+    crate::platform::links::remove_tree(&crate::platform::links::Native, &kept).unwrap();
+    link_folder(&elsewhere, &kept);
+    let world = world.restarted();
+    assert!(moved.join("mine").exists() && elsewhere.join("mine").exists());
+    assert_eq!(world.content(&id, 1, "a.html"), "<p>a</p>");
 }
 
 #[test]

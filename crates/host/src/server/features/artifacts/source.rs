@@ -199,9 +199,7 @@ pub fn take(reach: &Reach, path: &Path, into: &Path) -> Result<Taken, String> {
     let (entry, page) = if markdown {
         taking.markdown()?
     } else {
-        let Some(content) = taking.copy(&source)? else {
-            return Err(format!("{} could not be read.", path.display()));
-        };
+        let content = taking.entry()?;
         let page = page::read(&String::from_utf8_lossy(&content));
         (source.clone(), page)
     };
@@ -241,12 +239,18 @@ struct Taking<'a> {
 }
 
 impl Taking<'_> {
+    /// Copies the page itself.
+    fn entry(&mut self) -> Result<Vec<u8>, String> {
+        let entry = &self.opened.entry;
+        self.copy(entry)?.ok_or_else(|| {
+            format!("{entry} is not there, or is a hidden file, which Floti does not publish.")
+        })
+    }
+
     /// The Markdown and the page made of it, by the page's name.
     fn markdown(&mut self) -> Result<(String, Page), String> {
         let source = &self.opened.entry;
-        let content = self
-            .copy(source)?
-            .ok_or_else(|| format!("{source} could not be read."))?;
+        let content = self.entry()?;
         let rendered = render_page(&String::from_utf8_lossy(&content));
         let said = |wanted: &str| {
             rendered
@@ -381,10 +385,14 @@ impl Taking<'_> {
             let Ok(real) = std::fs::canonicalize(under(&self.opened.root, &below)) else {
                 continue;
             };
-            if real.is_dir() {
-                if !real.starts_with(&self.opened.root) {
-                    return Err(leads_out(&below));
-                }
+            let is_folder = real.is_dir();
+            if is_folder && !real.starts_with(&self.opened.root) {
+                return Err(leads_out(&below));
+            }
+            if self.below_root(&real, |part| hidden(part) || part == "node_modules") {
+                continue;
+            }
+            if is_folder {
                 // A link back to a folder it is in would be walked for ever.
                 if !within.contains(&real) {
                     within.push(real);
@@ -399,8 +407,16 @@ impl Taking<'_> {
         Ok(())
     }
 
+    /// Whether any part of what a path resolves to, below the page's folder,
+    /// is `one`. A link or a Windows short name (`GIT~1`) can lead to a hidden
+    /// file under another name.
+    fn below_root(&self, real: &Path, one: impl Fn(&str) -> bool) -> bool {
+        real.strip_prefix(&self.opened.root)
+            .is_ok_and(|below| below.iter().any(|part| one(&part.to_string_lossy())))
+    }
+
     /// Copies the file at `rel` and answers its content, or `None` when it is
-    /// not there.
+    /// not there or is hidden.
     fn copy(&mut self, rel: &str) -> Result<Option<Vec<u8>>, String> {
         let real = match resolve_inside(&self.opened.root, rel) {
             Inside::File(real) => real,
@@ -409,6 +425,9 @@ impl Taking<'_> {
         };
         if self.opened.kept.holds(&real, &real) {
             return Err(agents_own(&under(&self.opened.root, rel)));
+        }
+        if self.below_root(&real, hidden) {
+            return Ok(None);
         }
         let left = BYTES_MAX - self.bytes;
         let mut content = Vec::new();

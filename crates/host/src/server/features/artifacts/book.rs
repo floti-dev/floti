@@ -25,7 +25,7 @@ use super::source::{self, Problems, Reach, Taken, under};
 use super::{HEADERS, shipped};
 use crate::agent::pictures::Format;
 use crate::agent_config::time::now_iso;
-use crate::platform::links::{Native, remove_tree};
+use crate::platform::links::{Native, is_link, remove_tree};
 use crate::plugins::pages::{PLAIN, piece};
 use crate::sha256::hex_digest;
 use crate::store::Store;
@@ -225,7 +225,8 @@ impl ArtifactBook {
             .map_err(failed)
     }
 
-    /// Removes every folder that is no version's.
+    /// Removes every folder that is no version's. What a link leads to is
+    /// somebody's own, so nothing is removed through one.
     fn sweep(&self, kept: &HashSet<(String, String)>) -> HostResult<()> {
         let artifacts: BTreeSet<&str> = kept.iter().map(|(id, _)| id.as_str()).collect();
         for (name, path) in entries(&self.folder)? {
@@ -864,8 +865,12 @@ fn read_section(text: &str, sections: &[Section], wanted: &str) -> Result<Read, 
     })
 }
 
-/// What is in `folder`, by name. One that is not there holds nothing.
+/// What is in `folder`, by name. One that is not there holds nothing, and
+/// neither does a link, which is never walked.
 fn entries(folder: &Path) -> HostResult<Vec<(String, PathBuf)>> {
+    if is_link(folder) {
+        return Ok(Vec::new());
+    }
     let read = match std::fs::read_dir(folder) {
         Ok(read) => read,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

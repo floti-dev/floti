@@ -353,8 +353,8 @@ wrote it, from whatever it read.
 
 - What may be published is decided on the resolved path: under a folder the host
   knows, at or under no agent's config folder or credential path, and with no link
-  out of the page's folder. Dotfiles are left out of a folder, and one with a `.git`
-  is refused.
+  out of the page's folder. A dotfile is left out, whatever link or short name leads
+  to it, and a folder with a `.git` is refused.
 - A page is shown under one policy on every device: an opaque origin with no
   network, form, frame or storage. The host sends the policy with the version, and a
   viewer adds nothing to it.
