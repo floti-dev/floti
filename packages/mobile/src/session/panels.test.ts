@@ -193,4 +193,7 @@ it('a group has each of its sessions with its own pages, and what was opened in 
   // The one open keeps its page once it has ended.
   expect(keys(groupPanels({ ...has([T1, T6], owners), known: list }, 'g', 2)).slice(0, 2)).toEqual(['session 1', 'session 2'])
   expect(groupPanels(has(list, owners), 'none', null)).toEqual([])
+  // One of them that is put beside another too keeps its own place and pages.
+  const both = { ...owners, 'session a': [put('f', 6)], 'session f': [file('/work/of-f.ts')] }
+  expect(keys(groupPanels(has(list, both), 'g', null))).toEqual(['session 1', 'session 2', 'session 7', 'session 6', 'file /work/of-f.ts', 'file /work/by-f.ts', 'file /work/loose.ts'])
 })

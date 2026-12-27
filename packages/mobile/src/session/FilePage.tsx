@@ -122,7 +122,9 @@ function Shown({ path, file }: { path: string; file: File }) {
     return (
       <ScrollView contentContainerStyle={styles.prose}>
         {where}
-        <MarkdownView blocks={blocks} selectable />
+        <View style={styles.words}>
+          <MarkdownView blocks={blocks} selectable />
+        </View>
       </ScrollView>
     )
   }
@@ -177,6 +179,7 @@ const useStyles = makeStyles(({ colors }) => ({
   body: { flex: 1, backgroundColor: colors.bg },
   path: { paddingHorizontal: space.xl, paddingBottom: space.md },
   prose: { paddingBottom: space.xxl },
+  words: { paddingHorizontal: space.xl },
   lines: { paddingBottom: space.xxl },
   line: { flexDirection: 'row', paddingLeft: space.sm, paddingRight: space.lg },
   number: { textAlign: 'right', paddingRight: space.md },

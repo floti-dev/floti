@@ -65,6 +65,7 @@ export interface LinkPanel extends Opened {
 }
 
 export const sessionKey = (id: number): string => `session ${id}`
+
 /** Whether a session is put beside another, and is not one it started. */
 export const isBorrowed = ({ key, top, parent }: SessionPanel): boolean => parent === null && top !== null && top !== key
 
@@ -107,24 +108,23 @@ export function panelsOf(has: Has, anchor: number): readonly Panel[] {
 /** The pages of a group: each of its sessions with its own, then what was opened in the group by nobody of them. */
 export function groupPanels(has: Has, group: string, anchor: number | null): readonly Panel[] {
   const panels = panelsIn(has.kept, group)
-  const pages: Panel[] = []
-  const seen = new Set<string>()
-  const add = (more: readonly Panel[]) => {
-    for (const page of more) {
-      if (!seen.has(page.key)) pages.push(page)
-      seen.add(page.key)
-    }
-  }
-  for (const { shows, session: was } of panels) {
-    if (shows.kind !== 'session') continue
+  const each = panels.flatMap(({ shows, session: was }): Panel[] => {
+    if (shows.kind !== 'session') return []
     const running = has.list.find(({ thread }) => thread === shows.session)
-    if (running && seen.has(sessionKey(running.id))) continue
-    if (running) add(pagesOf(has, withEnded(under(has.list, running), has, anchor), running.id))
-    else if (was) {
-      const last = has.known.find(({ id }) => id === was.id)
-      add(last ? pagesOf(has, [last], last.id) : [unknown(was.id, was)])
-    }
-  }
+    if (running) return [...pagesOf(has, withEnded(under(has.list, running), has, anchor), running.id)]
+    if (!was) return []
+    const last = has.known.find(({ id }) => id === was.id)
+    return last ? [...pagesOf(has, [last], last.id)] : [unknown(was.id, was)]
+  })
+  const isLent = (page: Panel) => page.kind === 'session' && isBorrowed(page)
+  // One of the group's sessions that is also put beside another stands by itself, with its own pages.
+  const own = new Set(each.filter((page) => page.kind === 'session' && !isLent(page)).map(({ key }) => key))
+  const seen = new Set<string>()
+  const pages = each.filter((page) => {
+    if (seen.has(page.key) || (isLent(page) && own.has(page.key))) return false
+    seen.add(page.key)
+    return true
+  })
   const byThread = threadsOf(pages.flatMap((page) => (page.kind === 'session' && page.session ? [page.session] : [])))
   const topOf = (maker: HostSession | null) => pages.find(({ key }) => maker !== null && key === sessionKey(maker.id))?.top ?? null
   const loose: Panel[] = []
