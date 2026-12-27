@@ -23,7 +23,7 @@ import { CodeIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
 export interface FileViewProps {
   /** The file as last read, or null while the first read is in flight. */
   view: FileViewData | null
-  /** The read itself failed - the folder is not one Floti knows, or main threw. */
+  /** The read itself failed: Floti does not open the file, or its host could not be asked. */
   error: string | null
   wrap: boolean
   onWrapChange: (wrap: boolean) => void

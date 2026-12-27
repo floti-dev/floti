@@ -310,7 +310,7 @@ import {
 } from "./DocumentTab";
 import { FilesPane } from "./files/FilesPane";
 import { openFolder } from "./files/openFolders";
-import { fileKey, joinRoot } from "./files/paths";
+import { fileKey, isWhole, joinRoot } from "./files/paths";
 import { useFiles, type FilesRoot } from "./files/useFiles";
 import { openForAgent, type DesktopOpenWindow } from "./desktopOpen";
 import {
@@ -4444,6 +4444,10 @@ export function App(): JSX.Element {
       return view && { ...view, icon: browsers.icons.get(page) ?? null };
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
+    loosePathOf: (ref) => {
+      const shown = files.tabs.get(fileKey(ref.path, hostOf(ref)))?.view?.relPath;
+      return shown !== undefined && isWhole(shown) ? shown : null;
+    },
     changesOf: (ref) => {
       const changes = files.tabs.get(fileKey(ref.path, hostOf(ref)))?.view?.changes;
       if (changes === undefined) return null;

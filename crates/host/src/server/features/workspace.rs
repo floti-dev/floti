@@ -29,9 +29,10 @@ use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::agent_config::AgentConfigFolders;
 use crate::agent_config::time::now_iso;
-use crate::platform::folders::Folders;
+use crate::platform::folders::{Folders, UserEnv};
 use crate::server::HostRun;
 use crate::server::hosted::Hosted;
+use crate::workspace::reading::Readable;
 use crate::workspace::roots::KnownRoots;
 use crate::workspace::settings::SettingsService;
 use crate::workspace::{app, setup};
@@ -40,6 +41,8 @@ use crate::workspace::{app, setup};
 pub(crate) struct WorkspaceContext {
     pub settings: Arc<SettingsService>,
     pub roots: Arc<KnownRoots>,
+    /// Which files are opened to show.
+    pub reading: Arc<Readable>,
     /// Every agent's config on the host, which nothing writes.
     pub agent_config: Arc<AgentConfigFolders>,
     pub folders: Folders,
@@ -75,9 +78,19 @@ impl WorkspaceContext {
                 .map(|records| records.into_iter().map(|record| record.cwd).collect())
                 .unwrap_or_default()
         }));
+        let reading = Arc::new(Readable::of(
+            Arc::clone(&roots),
+            hosted.backends().to_vec(),
+            folders.data.clone(),
+            UserEnv {
+                home: run.home.clone(),
+                ..UserEnv::from_process()
+            },
+        ));
         Ok(Self {
             settings,
             roots,
+            reading,
             agent_config: Arc::new(AgentConfigFolders::of(hosted.backends())),
             folders,
             run,

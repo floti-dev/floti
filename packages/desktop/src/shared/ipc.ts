@@ -1899,7 +1899,7 @@ export interface IpcRequests {
   /**
    * Opens a file in VS Code, at a line when there is one, through its own
    * `vscode://` handler - no process spawned by the desktop, no `code` on the PATH
-   * needed. A path outside every folder the desktop knows is refused.
+   * needed.
    */
   'files:openInEditor': {
     request: { path: string; line: number | null }

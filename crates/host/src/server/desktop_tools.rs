@@ -26,13 +26,12 @@
 //! as it is.
 //!
 //! **Paths are the host's to judge.** Before anything is relayed, a relative
-//! path is resolved against the caller's folder, folded, and must sit under a
-//! folder the host knows (`KnownRoots::holding`), as a file where a file is
-//! asked for, as a folder where a folder is, and as either for a project. A
-//! path that fails is refused
-//! with the sentence saying why, and the window is never asked: nothing
-//! opens. The window is told the known folder holding the path and the path,
-//! as a [`DesktopOpen`].
+//! path is resolved against the caller's folder and folded. A file may be
+//! anywhere but where a credential is ([`Readable`]); a folder or a project must
+//! be under a folder the host knows (`KnownRoots::holding`). A path that fails
+//! is refused with the sentence saying why, and the window is never asked:
+//! nothing opens. The window is told the folder the path is read as part of
+//! and the path, as a [`DesktopOpen`].
 //!
 //! **No window, no family.** It is on while the `desktopMcp` setting is, and
 //! a launch is given it only while a window that takes its calls is
@@ -61,6 +60,7 @@ use crate::platform::folders::Folders;
 use crate::plugins::WeakRegistry;
 use crate::session::SessionId;
 use crate::status::{self, HostStatus, StatusFolders, StatusParts, ToolFamiliesStatus};
+use crate::workspace::reading::{Place, Readable};
 use crate::workspace::roots::{KnownRoot, KnownRoots};
 use crate::workspace::settings::SettingsService;
 use crate::workspace::setup::setup_status;
@@ -151,6 +151,10 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// session the host has no record of, or the sentence saying why it
     /// cannot look (the host is stopping). Blocking: it reads the store.
     fn session(&self, id: u64) -> Result<Option<SessionFacts>, String>;
+
+    /// The file at `path` as Floti reads it, or the sentence saying why it
+    /// does not. Blocking: it reads the store.
+    fn place(&self, path: &Path) -> Result<Place, String>;
 
     /// The deepest known folder holding `path`, or the sentence naming the
     /// rule. Blocking: it reads the store.
@@ -650,7 +654,7 @@ fn resolve_open(
                         })?,
                 ),
             };
-            let root = world.holding(&path)?;
+            let place = world.place(&path)?;
             match std::fs::metadata(&path) {
                 Ok(meta) if meta.is_file() => {}
                 Ok(_) => {
@@ -662,7 +666,7 @@ fn resolve_open(
                 Err(_) => return Err(format!("There is no file at {}.", path.display())),
             }
             Ok(DesktopOpen::File {
-                root: root.path.display().to_string(),
+                root: place.root.display().to_string(),
                 path: path.display().to_string(),
                 line,
             })
@@ -816,6 +820,7 @@ fn problem(body: &str) -> CallToolResult {
 pub(crate) struct HostDesktopWorld {
     pub hosted: Weak<Hosted>,
     pub roots: Weak<KnownRoots>,
+    pub reading: Weak<Readable>,
     pub settings: Weak<SettingsService>,
     pub plugins: WeakRegistry,
     pub folders: Folders,
@@ -841,6 +846,13 @@ impl DesktopWorld for HostDesktopWorld {
             parent: record.parent_id,
             starter: hosted.starter_of(id),
         }))
+    }
+
+    fn place(&self, path: &Path) -> Result<Place, String> {
+        self.reading
+            .upgrade()
+            .ok_or_else(|| STOPPING.to_owned())?
+            .find(path)
     }
 
     fn holding(&self, path: &Path) -> Result<KnownRoot, String> {
@@ -938,6 +950,18 @@ mod tests {
             Ok(self.sessions.get(&id).cloned())
         }
 
+        fn place(&self, path: &Path) -> Result<Place, String> {
+            if path.ends_with("auth.json") {
+                return Err("a sign-in".to_owned());
+            }
+            let known = self.root(path, |_| true);
+            Ok(Place {
+                is_known: known.is_some(),
+                root: known.map_or_else(|| path.parent().unwrap().to_owned(), |root| root.path),
+                path: path.to_owned(),
+            })
+        }
+
         fn holding(&self, path: &Path) -> Result<KnownRoot, String> {
             self.root(path, |_| true)
                 .ok_or_else(|| outside_refusal(path))
@@ -1029,7 +1053,7 @@ mod tests {
         let outside = normalize(&dirs.folder("not known"));
         std::fs::create_dir_all(project.join("src dir")).unwrap();
         std::fs::write(project.join("src dir").join("main.rs"), "fn main() {}\n").unwrap();
-        std::fs::write(outside.join("secret.txt"), "no\n").unwrap();
+        std::fs::write(outside.join("note.txt"), "yes\n").unwrap();
         let world = World {
             sessions: HashMap::from([(4, facts(&project, None, Some("laptop")))]),
             known: vec![(project.clone(), RootKind::Project)],
@@ -1338,20 +1362,32 @@ mod tests {
     }
 
     #[test]
-    fn a_path_outside_every_known_folder_is_refused_naming_the_rule_even_by_climbing() {
+    fn a_file_outside_every_known_folder_opens_from_its_own_and_a_folder_there_is_refused() {
         let fixture = fixture();
-        let secret = fixture.outside.join("secret.txt");
+        let note = fixture.outside.join("note.txt");
         for path in [
-            secret.display().to_string(),
+            note.display().to_string(),
             format!(
-                "..{}not known{}secret.txt",
+                "..{}not known{}note.txt",
                 std::path::MAIN_SEPARATOR,
                 std::path::MAIN_SEPARATOR
             ),
         ] {
-            let refused = open(&fixture, json!({ "view": "file", "path": path })).unwrap_err();
-            assert_eq!(refused, outside_refusal(&secret), "{path}");
+            assert_eq!(
+                open(&fixture, json!({ "view": "file", "path": path })),
+                Ok(DesktopOpen::File {
+                    root: fixture.outside.display().to_string(),
+                    path: note.display().to_string(),
+                    line: None,
+                }),
+                "{path}"
+            );
         }
+        let sign_in = fixture.outside.join("auth.json");
+        assert_eq!(
+            open(&fixture, json!({ "view": "file", "path": sign_in })),
+            Err("a sign-in".to_owned())
+        );
         let refused = open(
             &fixture,
             json!({ "view": "folder", "path": fixture.outside }),

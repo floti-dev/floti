@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
 use floti_protocol::channels::workspace::{
-    ConfigScopeKind, ConfigWriteReason, ContentFileKind, Project, ProjectKind, WriteConfigRequest,
-    WriteConfigResult,
+    ConfigScopeKind, ConfigWriteReason, ContentFileKind, FileChangeState, Project, ProjectKind,
+    WriteConfigRequest, WriteConfigResult,
 };
 use serde_json::{Value, json};
 
@@ -24,6 +24,7 @@ use crate::store::projects::{EMPTY_INVENTORY, cache_projects};
 use crate::testkit::{TestDirs, link_file, link_folder};
 use crate::workspace::content::testing::{fixture, put};
 use crate::workspace::files::FilesService;
+use crate::workspace::reading::Readable;
 use crate::workspace::roots::KnownRoots;
 
 // ---------------------------------------------------------------------------
@@ -68,12 +69,18 @@ impl World {
         let roots = Arc::new(KnownRoots::new(Arc::clone(&store), move || {
             seen.read().unwrap().clone()
         }));
+        let reading = Arc::new(Readable::of(
+            roots,
+            backends(&env, ClaudeCodeSettings::from_env(&env)),
+            dirs.data.clone(),
+            env,
+        ));
         let content = ContentService::new(
             Arc::clone(&store),
-            Arc::clone(&roots),
+            Arc::clone(&reading),
             Arc::clone(&agent_config),
         );
-        let files = FilesService::new(roots, agent_config, |_, _| {});
+        let files = FilesService::new(reading, agent_config, |_, _| {});
         Self {
             store,
             sessions,
@@ -423,14 +430,23 @@ fn an_artifact_refuses_a_path_out_of_its_folder_encoded_or_not_and_leaks_no_byte
         400
     );
 
-    // Only a folder the host knows can be pinned.
-    let stranger = world.dirs.folder("stranger");
-    put(&stranger.join("page.html"), "<p>x</p>");
-    let refused = world
+    // A page anywhere opens, and serves no sign-in that is beside it.
+    let config = normalize(&world.dirs.home).join(".claude");
+    put(&config.join("page.html"), "<p>x</p>");
+    put(&config.join(".credentials.json"), SECRET);
+    let link = world
         .content
-        .artifact(&shown(&stranger), &shown(&stranger.join("page.html")))
-        .unwrap_err();
-    assert!(refused.contains("is not a folder Floti knows"), "{refused}");
+        .artifact(&shown(&config), &shown(&config.join("page.html")))
+        .unwrap();
+    let base = &link.url[..link.url.rfind('/').unwrap()];
+    assert_eq!(world.content.serve_artifact(&link.url).status, 200);
+    assert_eq!(
+        world
+            .content
+            .serve_artifact(&format!("{base}/.credentials.json"))
+            .status,
+        403
+    );
 }
 
 #[test]
@@ -957,7 +973,61 @@ fn a_save_to_a_scope_that_is_neither_a_content_scope_nor_a_known_root_is_refused
         world
             .content
             .snapshots(&shown(&stranger), &shown(&note))
-            .is_err()
+            .unwrap()
+            .is_empty()
     );
     assert!(world.content.search(&shown(&stranger), "mine").is_err());
+}
+
+#[test]
+fn a_note_in_no_known_folder_reads_with_nothing_round_it_and_has_no_edit() {
+    let world = World::new();
+    let scope = world.scanned("my workspace", ProjectKind::Workspace);
+    let stranger = normalize(&world.dirs.folder("stranger"));
+    let note = stranger.join("note.md");
+    put(&note, "# Mine\n\nSee [[other]].\n");
+    put(&stranger.join("other.md"), "# Other\n");
+
+    for asked in [&stranger, &scope] {
+        let document = world
+            .content
+            .document(&shown(asked), &shown(&note))
+            .unwrap();
+        assert_eq!(document.file.rel_path, shown(&note));
+        let rendered = document.rendered.unwrap();
+        assert_eq!(
+            rendered.counts.broken_wikilinks, 1,
+            "the folder is not walked"
+        );
+        let view = world.files.read(&shown(asked), &shown(&note)).unwrap();
+        assert_eq!((view.root, view.rel_path), (shown(&stranger), shown(&note)));
+        assert_eq!(view.changes, FileChangeState::Outside);
+        assert!(
+            view.read_only
+                .unwrap()
+                .contains("only in the folders it knows")
+        );
+    }
+
+    // In a known folder, where a save is refused there is no Edit either.
+    let built = scope.join("build").join("a.md");
+    put(&built, "# Built\n");
+    let view = world.files.read(&shown(&scope), &shown(&built)).unwrap();
+    assert!(view.read_only.unwrap().ends_with("build is not content."));
+
+    let credentials = normalize(&world.dirs.home)
+        .join(".claude")
+        .join(".credentials.json");
+    put(&credentials, "{}");
+    world.session_in(&world.dirs.home);
+    let home = shown(&world.dirs.home);
+    for refused in [
+        world.files.read(&home, &shown(&credentials)).unwrap_err(),
+        world
+            .content
+            .document(&home, &shown(&credentials))
+            .unwrap_err(),
+    ] {
+        assert!(refused.contains("holds a sign-in or a key"), "{refused}");
+    }
 }

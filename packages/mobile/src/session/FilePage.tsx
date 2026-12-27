@@ -94,7 +94,7 @@ function useFile(host: HostRuntime, path: string, online: boolean, showing: bool
 }
 
 async function read(host: HostRuntime, path: string): Promise<File> {
-  // The host reads only in a folder it knows. A session's is one.
+  // Of the folders the host knows, the one it is in: git compares it with that one. A session's is one.
   const known = folderHolding(host.sessions.get().list.map(({ folder }) => folder), path)
   const root = known ?? folderHolding((await host.request('content:scopes', null)).map((scope) => scope.path), path) ?? parentOf(path)
   const file = await host.request('files:read', { root, path })

@@ -160,6 +160,16 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
     for (const file of shownRef.current) readFile(hostOfRoot(file), file.root, file.path)
   }, [shownKey, readFile])
 
+  /** Each file on show with the folder its host reads it as part of, which is not the panel's where the host knows another. */
+  const placed = useMemo(
+    () => shown.map((file) => ({ ...file, root: tabs.get(fileKey(file.path, hostOfRoot(file)))?.view?.root ?? file.root })),
+    [shown, tabs]
+  )
+  const placedRef = useRef(placed)
+  useEffect(() => {
+    placedRef.current = placed
+  }, [placed])
+
   // -------------------------------------------------------------------------
   // Watching
   // -------------------------------------------------------------------------
@@ -167,7 +177,7 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
   /** What each host is to watch: the project of each file and tree on show there. */
   const watchedKey = useMemo(() => {
     const byHost = new Map<string, Map<string, string>>()
-    for (const at of [...shown, ...trees]) {
+    for (const at of [...placed, ...trees]) {
       const set = byHost.get(hostOfRoot(at)) ?? new Map<string, string>()
       byHost.set(hostOfRoot(at), set.set(keyOf(at.root), at.root))
     }
@@ -176,7 +186,7 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
         .map(([on, set]): [string, string[]] => [on, [...set.values()].sort()])
         .sort(([a], [b]) => a.localeCompare(b))
     )
-  }, [shown, trees])
+  }, [placed, trees])
 
   /** The hosts told to watch something, each told to stop once it has nothing left. */
   const watchingOn = useRef(new Set<string>())
@@ -209,7 +219,7 @@ export function useFiles({ front, shown, trees, hosts, revision }: FilesOptions)
         const named = paths === null ? null : new Set(paths.map((path) => path.toLowerCase()))
         // The files on screen on this host: re-read one that changed, and
         // every one when the repository itself moved - a commit clears the marks.
-        for (const file of shownRef.current) {
+        for (const file of placedRef.current) {
           if (hostOfRoot(file) !== on || keyOf(file.root) !== keyOf(changed)) continue
           const rel = relativeTo(file.root, file.path).toLowerCase()
           if (named === null || named.has(rel) || named.has('.git')) readFile(on, file.root, file.path)

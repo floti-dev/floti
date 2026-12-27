@@ -66,6 +66,16 @@ it('has an address as a row of its own, first where it can be nothing else', () 
   expect(first('README.md')?.name).toBe('README.md')
 })
 
+it('has the file a whole path names, wherever it is', () => {
+  const first = (typed: string, more: Partial<PickerWindow> = {}) => findChoices(typed, window(more))[0]?.items.map(({ name, detail, target }) => ({ name, detail, target }))
+  expect(first('"C:\\Down loads\\a.txt"')).toEqual([
+    { name: 'a.txt', detail: 'C:\\Down loads', target: { to: 'panel', ref: { kind: 'file', root: 'C:\\Down loads', path: 'C:\\Down loads\\a.txt' } } }
+  ])
+  expect(first('c:/work/floti/src/new.ts')?.[0]?.target).toMatchObject({ ref: { root: ROOT, path: 'c:\\work\\floti\\src\\new.ts' } })
+  expect(first('/etc/hosts', { host: 'box', projects: [], folder: null })?.[0]?.target).toEqual({ to: 'panel', ref: { kind: 'file', root: '/etc', path: '/etc/hosts', host: 'box' } })
+  expect(first('C:\\')).toEqual([])
+})
+
 it('names a file’s project and host in what it opens, and has no row twice', () => {
   const on = window({ host: 'box', project: { path: '/srv/app', name: 'app' }, files: ['src/a.ts'], recent: [{ kind: 'file', root: '/srv/app', path: '/srv/app/src/a.ts', host: 'box' }] })
   const files = findChoices('a.ts', on).flatMap(({ items }) => items.filter(({ kind }) => kind === 'File'))

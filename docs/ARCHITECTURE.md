@@ -1936,11 +1936,18 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   hash conflict, scoped to the deepest folder Floti knows that holds the file.
   `ContentGuard` (`workspace/content/guard.rs`) refuses a relative path, a
   binary file, an agent's config and anything under `repos`, `.git`,
-  `node_modules`, build output and the rest of its list. Everything else in
-  it is read-only, and
-  every `files:*` call names a root the host checks it knows
-  (`workspace/roots.rs`: a scanned project, a profile's folder, a hosted
-  session's working directory). Changed lines are the working tree against `HEAD`, said
+  `node_modules`, build output and the rest of its list. `files:read` says
+  why in `readOnly` where a save would be refused, and Edit is not offered
+  there. Everything else in the view is read-only.
+- One file is read wherever it is on the host's computer
+  (`workspace/reading.rs`), but for one that holds an agent's or GitHub's
+  credential or a key of Floti's. It is read as part of the deepest folder the
+  host knows that it is in (`workspace/roots.rs`: a scanned project, a profile's folder, a hosted
+  session's working directory): what its path is told from and git compares
+  it with. One in none of them is read as part of the folder it stands in: it
+  shows its full path, has no git marks and no Edit, and that folder is not
+  walked, and is watched for the files in it and not below. A folder is listed
+  and searched only where the host knows it. Changed lines are the working tree against `HEAD`, said
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
   the whole set (`files:watch`).

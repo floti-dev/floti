@@ -160,51 +160,45 @@ async fn every_content_channel_is_served_from_the_content_feature() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_scope_that_is_neither_a_content_scope_nor_a_known_root_is_refused() {
+async fn a_folder_nobody_knows_is_not_searched_or_written_and_a_file_in_it_is_read() {
     let world = World::new();
     let known = world.project("alpha");
-    let stranger = world.dirs.folder("stranger");
-    std::fs::write(stranger.join("note.md"), "# Private\n").unwrap();
-    let stranger_scope = stranger.display().to_string();
-    let refusal = format!("{stranger_scope} is not a folder Floti knows.");
-
+    let stranger = normalize(&world.dirs.folder("stranger"));
     let note = stranger.join("note.md");
-    assert_eq!(
-        world.ask::<ReadContentDocument>(&file(&stranger_scope, &note)),
-        Err(refusal.clone())
-    );
+    std::fs::write(&note, "# Mine\n").unwrap();
+    let scope = stranger.display().to_string();
+    let refusal = format!("{scope} is not a folder Floti knows.");
+
     assert_eq!(
         world.ask::<SearchContent>(&ContentSearchRequest {
-            scope_path: stranger_scope.clone(),
-            query: "private".to_owned(),
+            scope_path: scope.clone(),
+            query: "mine".to_owned(),
         }),
         Err(refusal.clone())
     );
     assert_eq!(
         world.ask::<WriteContent>(&WriteConfigRequest {
-            scope_path: stranger_scope.clone(),
+            scope_path: scope.clone(),
             path: note.display().to_string(),
             content: "overwritten".to_owned(),
-            expected_hash: Some(hash_content("# Private\n")),
+            expected_hash: Some(hash_content("# Mine\n")),
             reason: ConfigWriteReason::Edit,
         }),
-        Err(refusal.clone())
-    );
-    assert_eq!(std::fs::read_to_string(&note).unwrap(), "# Private\n");
-    assert_eq!(
-        world.ask::<OpenArtifact>(&file(&stranger_scope, &note)),
-        Err(refusal.clone())
-    );
-    assert_eq!(
-        world.ask::<ListContentSnapshots>(&file(&stranger_scope, &note)),
         Err(refusal)
     );
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "# Mine\n");
 
-    // A known scope does not lend its standing to a path outside it.
-    let outside = world
-        .ask::<ReadContentDocument>(&file(&known, &note))
-        .unwrap_err();
-    assert!(outside.contains("is not inside"), "{outside}");
+    for asked in [&scope, &known] {
+        let document = world
+            .ask::<ReadContentDocument>(&file(asked, &note))
+            .unwrap();
+        assert_eq!(document.content.content, "# Mine\n");
+        assert!(world.ask::<OpenArtifact>(&file(asked, &note)).is_ok());
+        assert_eq!(
+            world.ask::<ListContentSnapshots>(&file(asked, &note)),
+            Ok(Vec::new())
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

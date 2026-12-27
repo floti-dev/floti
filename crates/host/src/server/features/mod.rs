@@ -127,6 +127,7 @@ pub use shares::{TailscaleAt, TailscaleProgram};
 pub(crate) use update::Updates;
 pub(crate) use workspace::WorkspaceContext;
 
+use crate::workspace::reading::Readable;
 use crate::workspace::roots::KnownRoots;
 use crate::workspace::settings::SettingsService;
 
@@ -316,6 +317,7 @@ pub(crate) struct Features {
     browser: Arc<BrowserRelay>,
     desktop: Arc<DesktopRelay>,
     roots: Arc<KnownRoots>,
+    reading: Arc<Readable>,
     host_plugin_tools: Arc<HostPluginTools>,
     updates: Updates,
     route: Route,
@@ -429,6 +431,7 @@ impl Features {
             browser,
             desktop,
             roots: Arc::clone(&context.workspace.roots),
+            reading: Arc::clone(&context.workspace.reading),
             host_plugin_tools,
             updates,
             route,
@@ -478,6 +481,11 @@ impl Features {
     /// The folders the host knows, for what checks a path is under one.
     pub fn roots(&self) -> &Arc<KnownRoots> {
         &self.roots
+    }
+
+    /// Which files are opened to show.
+    pub fn reading(&self) -> &Arc<Readable> {
+        &self.reading
     }
 
     /// The plugins' tool servers, for the families the host answers

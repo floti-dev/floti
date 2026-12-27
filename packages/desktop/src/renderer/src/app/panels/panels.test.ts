@@ -85,6 +85,7 @@ describe('what a panel’s header says', () => {
       sharedWith: page === 1 ? null : { name: 'api' }
     }),
     isUnsaved: ({ path }) => path.endsWith('b.ts'),
+    loosePathOf: ({ path }) => (path.startsWith('/etc') ? path : null),
     changesOf: ({ path }) => (path.endsWith('b.ts') ? '2 changed' : null)
   }
   const said = (ref: PanelRef, maker = 1) => {
@@ -95,6 +96,7 @@ describe('what a panel’s header says', () => {
   it.each<[PanelRef, unknown[]]>([
     [{ kind: 'file', root: '/work', path: '/work/src/b.ts' }, ['b.ts', 'Clip editor', 'Not saved', 'floti', 'src', '2 changed']],
     [{ kind: 'file', root: 'C:\\work', path: 'C:\\work\\a.ts', host: 'h' }, ['a.ts', 'Clip editor', 'floti', 'build-box']],
+    [{ kind: 'file', root: '/etc', path: '/etc/hosts' }, ['hosts', 'Clip editor', '/etc/hosts']],
     [{ kind: 'artifact', artifact: 'x' }, ['Costs', 'Clip editor', 'Artifact']],
     [{ kind: 'project', path: '/work', host: 'h' }, ['floti', 'Clip editor', 'build-box', '/work']],
     [{ kind: 'settings' }, ['Settings', 'Clip editor']],
