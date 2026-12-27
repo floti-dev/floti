@@ -365,7 +365,7 @@ export function NewSessionPopover({
       </div>
 
       {selected === null ? (
-        <p className="mb-3 text-secondary text-fg-muted">No folders yet. Add one to scan from the sidebar.</p>
+        <p className="mb-3 text-secondary text-fg-muted">No folders yet. Add one in New session.</p>
       ) : (
         <>
           <label htmlFor={`${ids}-folder`} className={cn(LABEL, 'mb-[5px] block')}>

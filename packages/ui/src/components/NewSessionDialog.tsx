@@ -5,6 +5,7 @@ import {
   CLAUDE_CODE_BACKEND,
   DEFAULT_SETTINGS,
   historyTitle,
+  isProjectPinned,
   liveSessionsIn,
   type EffortLevel,
   type HistorySession,
@@ -40,7 +41,9 @@ import { ROW_SELECTED } from '../lib/rows'
 import { formatAge, formatMoment } from '../lib/time'
 import { AgentPicker } from './AgentPicker'
 import { Button } from './Button'
-import { BackendIcon, HistoryIcon, LayersIcon, TerminalIcon } from './icons'
+import { IconButton } from './IconButton'
+import { BackendIcon, FolderPlusIcon, GlobeIcon, HistoryIcon, LayersIcon, RefreshIcon, TerminalIcon, WorkspaceIcon } from './icons'
+import { MissingPin, ProjectActions, type LauncherProjectActions } from './LauncherProjects'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
 import { KeyButton } from './KeyButton'
 import { Overlay } from './Overlay'
@@ -110,11 +113,27 @@ export interface NewSessionDialogProps {
    * they could not be, which offers No agent alone.
    */
   agents?: LaunchAgents | null | undefined
+  /** What can be done with a project besides starting there with the pickers. */
+  projectActions?: LauncherProjectActions | undefined
+  /** The folders the host scans: how the scan stands, and what adds to it. */
+  folders?: LauncherFolders | undefined
+  /** Opens a web page in place of a session. */
+  onBrowser?: (() => void) | undefined
   /**
    * The default agent CLI (the `defaultBackend` setting): the backend it
    * starts on until one is picked, where the host has it.
    */
   defaultBackend?: string | undefined
+}
+
+export interface LauncherFolders {
+  scanning: boolean
+  /** Why they could not be read. */
+  error?: string | undefined
+  onRescan: () => void
+  /** Adds a folder to scan. Absent where one cannot be picked from here. */
+  onAdd?: (() => void) | undefined
+  onNewWorkspace: () => void
 }
 
 /** A host the launcher can start a session on. */
@@ -125,12 +144,8 @@ export interface LauncherHost {
   remote: boolean
 }
 
-/**
- * Folders listed at once. A launcher is typed into: past a handful, the next
- * keystroke is quicker than the arrow keys, and a list that stays short keeps
- * the field, the folders and the footer in one glance.
- */
-const SHOWN = 6
+/** The folders whose conversations are read before the highlight reaches them. */
+const READ_AHEAD = 6
 /** Conversations offered under the highlighted folder. */
 const RESUMES = 3
 
@@ -197,6 +212,9 @@ export function NewSessionDialog({
   host,
   onHostChange,
   agents = null,
+  projectActions,
+  folders,
+  onBrowser,
   defaultBackend = DEFAULT_SETTINGS.defaultBackend
 }: NewSessionDialogProps): JSX.Element {
   const ids = useId()
@@ -222,15 +240,26 @@ export function NewSessionDialog({
     onDismiss()
   }
 
-  const matches = useMemo(() => {
+  const isFiltering = query.trim() !== ''
+  const pinnedPaths = projectActions?.pinned
+  const { pinned, rest } = useMemo(() => {
     const ranked = rankProjects(projects, query, recency)
-    if (query.trim() !== '' || initialPath === null) return ranked
-    // With nothing typed, the folder it was opened on leads.
-    const at = ranked.findIndex((match) => key(match.project.path) === key(initialPath))
-    if (at <= 0) return ranked
-    return [ranked[at]!, ...ranked.slice(0, at), ...ranked.slice(at + 1)]
-  }, [projects, query, recency, initialPath])
-  const shown = matches.slice(0, SHOWN)
+    if (isFiltering) return { pinned: [], rest: ranked }
+    // With nothing typed, the pinned ones lead, by name, and then the folder it was opened on.
+    const isPinned = ({ project }: ProjectMatch): boolean => isProjectPinned(pinnedPaths ?? [], project.path)
+    const isInitial = ({ project }: ProjectMatch): boolean => initialPath !== null && key(project.path) === key(initialPath)
+    const others = ranked.filter((match) => !isPinned(match))
+    return {
+      pinned: ranked.filter(isPinned).sort((a, b) => a.project.name.localeCompare(b.project.name, undefined, { sensitivity: 'base' })),
+      rest: [...others.filter(isInitial), ...others.filter((match) => !isInitial(match))]
+    }
+  }, [projects, query, isFiltering, recency, initialPath, pinnedPaths])
+  const shown = useMemo(() => [...pinned, ...rest], [pinned, rest])
+  /** Pinned folders the scan does not find, once it has looked. */
+  const missing =
+    isFiltering || projects.length === 0
+      ? []
+      : (pinnedPaths ?? []).filter((path) => !projects.some((project) => key(project.path) === key(path)))
 
   const selected =
     shown.find((match) => cursor !== null && key(match.project.path) === key(cursor.path))?.project ??
@@ -263,7 +292,9 @@ export function NewSessionDialog({
     rows.find((row) => row.kind === 'project' && row.match.project === selected) ??
     null
 
-  const shownKey = shown.map((match) => match.project.path).join('\n')
+  const selectedPath = selected?.path
+  const readAhead = shown.slice(0, READ_AHEAD).map((match) => match.project.path)
+  const shownKey = [...new Set([...readAhead, ...(selectedPath === undefined ? [] : [selectedPath])])].join('\n')
   useEffect(() => {
     onShowing(shownKey === '' ? [] : shownKey.split('\n'))
   }, [shownKey, onShowing])
@@ -389,6 +420,40 @@ export function NewSessionDialog({
           backend: resume === null ? launchedOn : resumedOn(resume)
         })
 
+  // The rows of the pinned projects, with their conversations, and then the others'.
+  const firstOther = ((): number => {
+    const at = rest[0] === undefined ? -1 : rows.findIndex((row) => row.kind === 'project' && row.match === rest[0])
+    return at === -1 ? rows.length : at
+  })()
+  const option = (row: Row): JSX.Element =>
+    row.kind === 'project' ? (
+      <ProjectOption
+        key={row.id}
+        id={row.id}
+        match={row.match}
+        home={home}
+        running={liveSessionsIn(live, row.match.project.path).length}
+        highlighted={row === highlighted}
+        actions={
+          projectActions === undefined ? null : (
+            <ProjectActions project={row.match.project} actions={projectActions} backends={agents?.backends ?? []} busy={busy} />
+          )
+        }
+        onPick={() => setCursor({ path: row.match.project.path, resume: null })}
+        onStart={() => start(false)}
+      />
+    ) : (
+      <ResumeOption
+        key={row.id}
+        id={row.id}
+        session={row.session}
+        now={now}
+        highlighted={row === highlighted}
+        onPick={() => setCursor({ path: row.project.path, resume: row.session.sessionId })}
+        onStart={() => start(false)}
+      />
+    )
+
   return (
     <Overlay
       aria-label="New session"
@@ -443,43 +508,26 @@ export function NewSessionDialog({
         // Out of the tab order: Chromium makes a scrolling box focusable when
         // nothing in it is, and Tab is the way to the profile.
         tabIndex={-1}
-        className="min-h-0 overflow-y-auto px-1.5 pt-1.5 pb-1 outline-none"
+        className="max-h-[330px] min-h-0 overflow-y-auto px-1.5 pt-1.5 pb-1 outline-none"
       >
-        <div className={cn(LABEL, 'px-2.5 pt-2 pb-[5px]')}>Projects</div>
-        {rows.map((row) =>
-          row.kind === 'project' ? (
-            <ProjectOption
-              key={row.id}
-              id={row.id}
-              match={row.match}
-              home={home}
-              running={liveSessionsIn(live, row.match.project.path).length}
-              highlighted={row === highlighted}
-              onPick={() => setCursor({ path: row.match.project.path, resume: null })}
-              onStart={() => start(false)}
-            />
-          ) : (
-            <ResumeOption
-              key={row.id}
-              id={row.id}
-              session={row.session}
-              now={now}
-              highlighted={row === highlighted}
-              onPick={() => setCursor({ path: row.project.path, resume: row.session.sessionId })}
-              onStart={() => start(false)}
-            />
-          )
+        {pinned.length + missing.length > 0 && <div className={cn(LABEL, 'px-2.5 pt-2 pb-[5px]')}>Pinned</div>}
+        {rows.slice(0, firstOther).map(option)}
+        {missing.map((path) => (
+          <MissingPin key={path} path={path} onTogglePin={(gone) => projectActions?.onTogglePin(gone)} />
+        ))}
+        {(rows.length > firstOther || rows.length === 0) && (
+          <div className={cn(LABEL, 'px-2.5 pt-2 pb-[5px]')}>Projects</div>
         )}
+        {rows.slice(firstOther).map(option)}
         {rows.length === 0 && (
           <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">
-            {projects.length === 0
-              ? 'No folders yet. Add one to scan from the sidebar.'
+            {folders?.error !== undefined
+              ? `The folders could not be read. ${folders.error}`
+              : projects.length === 0
+              ? folders?.scanning === true
+                ? 'Scanning…'
+                : 'No folders yet.'
               : `No folders match “${query.trim()}”.`}
-          </p>
-        )}
-        {matches.length > shown.length && (
-          <p className="px-2.5 pt-1 pb-2 text-meta text-fg-subtle">
-            {matches.length - shown.length} more
           </p>
         )}
       </div>
@@ -660,6 +708,26 @@ export function NewSessionDialog({
           <span className="font-mono text-fg-muted">Tab</span> Role
         </span>
         <span className="flex-1" />
+        {folders !== undefined && (
+          <>
+            <IconButton size="sm" label="Rescan" disabled={folders.scanning} onClick={folders.onRescan}>
+              <RefreshIcon width={14} height={14} className={cn(folders.scanning && 'animate-spin')} />
+            </IconButton>
+            <IconButton size="sm" label="New workspace" onClick={folders.onNewWorkspace}>
+              <WorkspaceIcon width={14} height={14} />
+            </IconButton>
+            {folders.onAdd !== undefined && (
+              <IconButton size="sm" label="Add folder" onClick={folders.onAdd}>
+                <FolderPlusIcon width={14} height={14} />
+              </IconButton>
+            )}
+          </>
+        )}
+        {onBrowser !== undefined && (
+          <IconButton size="sm" label="Browser" onClick={onBrowser}>
+            <GlobeIcon width={14} height={14} />
+          </IconButton>
+        )}
         <KeyButton keys="Esc" onClick={dismiss}>
           Close
         </KeyButton>
@@ -718,6 +786,7 @@ function ProjectOption({
   home,
   running,
   highlighted,
+  actions,
   onPick,
   onStart
 }: {
@@ -726,6 +795,8 @@ function ProjectOption({
   home: string | null
   running: number
   highlighted: boolean
+  /** Its own actions, drawn while the pointer or the highlight is on it. */
+  actions: JSX.Element | null
   onPick: () => void
   onStart: () => void
 }): JSX.Element {
@@ -742,7 +813,7 @@ function ProjectOption({
       onClick={onPick}
       onDoubleClick={onStart}
       className={cn(
-        'flex h-[38px] items-center gap-2.5 rounded-raised px-2.5 transition-colors',
+        'group/project flex h-[38px] items-center gap-2.5 rounded-raised px-2.5 transition-colors',
         highlighted ? ROW_SELECTED : 'hover:bg-fill-faint'
       )}
     >
@@ -763,6 +834,9 @@ function ProjectOption({
       </span>
       {running > 0 && (
         <span className="shrink-0 text-meta text-fg-muted">{running} running</span>
+      )}
+      {actions !== null && (
+        <span className={highlighted ? 'contents' : 'hidden group-hover/project:contents'}>{actions}</span>
       )}
     </div>
   )

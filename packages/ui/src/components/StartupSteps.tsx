@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from 'react'
 import { cn } from '../lib/cn'
 import { CheckIcon } from './icons'
-import type { LocalStartupStep } from './SessionTree'
+import type { LocalStartupStep } from './sessionList'
 
 /**
  * Where main's link to this PC's host stands, as the start-up view reads it:

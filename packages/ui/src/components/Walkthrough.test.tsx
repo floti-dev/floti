@@ -347,11 +347,11 @@ describe('Step 5, Around the window', () => {
     expect(
       [...document.querySelectorAll('[data-walkthrough-tour]')].map((place) => place.textContent)
     ).toEqual([
-      'SessionsWorkspaces and running sessions',
+      'SessionsGroups and running sessions',
       'ProfilesSaved launches',
       'RolesSaved instructions for a session',
-      'FilesRead notes and documents',
-      'BrowserPages for you and your sessions',
+      'ArtifactsPages your sessions make',
+      'New sessionCtrl+NProjects, files and the browser',
       'PluginsPanels and tools you add',
       'SettingsHosts, themes and this tour',
       'HistoryCtrl+HFind and resume past sessions'

@@ -9,7 +9,7 @@ import {
 } from '@floti/core/types'
 import { agentCliName, type Capsule, type PanelState, type PanelSubject, type TabIndicator } from '@floti/ui'
 import { runAge, shortAge, startedMs } from '../sessionView'
-import { commandWord } from '../treeFamilies'
+import { commandWord } from '../commandWord'
 
 /** What the window knows of a session beside its record. */
 export interface SessionNow {

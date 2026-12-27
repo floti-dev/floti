@@ -429,7 +429,7 @@ describe('SettingsPane', () => {
       const { props } = renderPane({ section: 'workspace', pinnedProjects: pins })
       const workspace = group('Folders')
 
-      expect(within(workspace).queryByText('Star a project in the sidebar to pin it.')).toBeNull()
+      expect(within(workspace).queryByText('Pin a project in New session.')).toBeNull()
       for (const pin of pins) expect(within(workspace).getByText(pin)).toBeTruthy()
 
       await userEvent.click(within(workspace).getByRole('button', { name: 'Unpin E:\\unplugged\\tools' }))
@@ -438,7 +438,7 @@ describe('SettingsPane', () => {
 
     it('says so when nothing is pinned', () => {
       renderPane({ section: 'workspace', pinnedProjects: [] })
-      expect(within(group('Folders')).getByText('Star a project in the sidebar to pin it.')).toBeTruthy()
+      expect(within(group('Folders')).getByText('Pin a project in New session.')).toBeTruthy()
     })
   })
 

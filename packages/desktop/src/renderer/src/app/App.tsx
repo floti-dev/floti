@@ -93,7 +93,6 @@ import {
   BrowserOff,
   browserPageBlank,
   AwayList,
-  type TreeNoticeActions,
   NeedsYouToast,
   AgentList,
   HostSwitch,
@@ -123,7 +122,6 @@ import {
   type StatusPluginItem,
   ConfirmSessionDialog,
   DeleteProfileDialog,
-  DocIcon,
   FileCrumb,
   FilesEmpty,
   FilesRootPicker,
@@ -131,10 +129,7 @@ import {
   FilesTree,
   FileView,
   FolderIcon,
-  FolderPlusIcon,
   GearIcon,
-  GlobeIcon,
-  WorkspaceIcon,
   ArtifactIcon,
   HistoryIcon,
   ImportIcon,
@@ -163,14 +158,13 @@ import {
   DropTarget,
   EmptyState,
   GroupBar,
-  GroupList,
   KeepGroupBar,
-  SessionList,
+  SessionsSidebar,
+  type SessionsSidebarProps,
+  type HostLineProps,
+  type HostPhase,
+  type LauncherProjectActions,
   SplitIcon,
-  SessionTree,
-  matchingGroups,
-  matchingSessions,
-  sessionTreeHostProps,
   SettingsPane,
   SettingsSections,
   Sidebar,
@@ -197,9 +191,6 @@ import {
   type HistoryRunning,
   type SettingsSectionId,
   type TabIndicator,
-  type TreeReveal,
-  type TreeSession,
-  type TreeHost,
   type LauncherHost,
   type HostChoice,
   type HostChoiceHost,
@@ -363,8 +354,6 @@ import { sessionActivityIn } from "./useAgentWorktrees";
 import { useSetup } from "./useSetup";
 import { addHostActions, hostInstall } from "./hostActions";
 import { ShellWalkthrough } from "./setup/ShellWalkthrough";
-import { useWalkthroughHome } from "./setup/useWalkthroughHome";
-import { useWalkthroughReveal } from "./setup/useWalkthroughReveal";
 import { useHostReach } from "./useHostReach";
 import { serversOf, useShares } from "./useShares";
 import { useHostStates } from "./useHostStates";
@@ -380,7 +369,7 @@ import {
   type AskRoute,
 } from "./artifacts";
 import { useHostWorkspaces } from "./useHostWorkspaces";
-import { treeHostPhase } from "./treeHostPhase";
+import { hostPhase } from "./hostPhase";
 import { HostProfiles } from "./HostProfiles";
 import { useTemplates } from "./useTemplates";
 import { useThemes } from "./useThemes";
@@ -561,9 +550,6 @@ type OnHost<T> = T & { host: string };
 const HISTORY_COMMAND = "history";
 /** The command palette's entry for redrawing every terminal, Floti's own as History's is. */
 const REDRAW_COMMAND = "redraw-terminal";
-
-/** The sessions stand over the projects, in a list of their own. */
-const NO_TREE_SESSIONS: ReadonlyMap<string, readonly TreeSession[]> = new Map();
 
 /** `settings` is Settings' Floti host group: Programs through Updates, Plugins and Secrets among them. */
 type HostSurface = "history" | "files" | "settings" | "agents";
@@ -778,8 +764,6 @@ export function App(): JSX.Element {
   /** The rail's current view, pressed again, puts the sidebar away. */
   const [sidebarHidden, setSidebarHidden] = useState(false);
   /** The row the Sessions tree is to bring into view. */
-  const [treeReveal, setTreeReveal] = useState<TreeReveal | null>(null);
-  const revealCount = useRef(0);
   /** The project a session is starting in, from its page or its `+`. */
   const [launchingPath, setLaunchingPath] = useState<string | null>(null);
   /**
@@ -1715,7 +1699,7 @@ export function App(): JSX.Element {
       setSidebarHidden(false);
       openPane({ kind: "settings" });
     },
-    [openPane],
+    [openPane, setSidebarHidden, setSidebarView],
   );
 
   /**
@@ -2504,19 +2488,6 @@ export function App(): JSX.Element {
   /** Nothing is on show: the home screen, in place of the panels. */
   const empty =
     arrangements.settled && arrangements.shown === null && page === null;
-  /** The workspace a finished walkthrough leaves selected on the home screen. */
-  const walkthroughHome = useWalkthroughHome(empty);
-  // The workspace the walkthrough chose is brought into view in the tree as
-  // the shell opens on it, as a click on its panel would.
-  useWalkthroughReveal(
-    settings?.walkthrough?.workspace ?? null,
-    walkthroughShown,
-    (path) => {
-      revealCount.current += 1;
-      setTreeReveal({ seq: revealCount.current, kind: "project", path });
-    },
-  );
-
   /** The sessions a lost session's Restore asked for, ticked when the restore offer opens. */
   const [restoreChosen, setRestoreChosen] = useState<readonly number[] | null>(
     null,
@@ -2655,7 +2626,7 @@ export function App(): JSX.Element {
       setSidebarHidden(false);
       setSidebarView("profiles");
     },
-    [blankProfile, setProfileRequest],
+    [blankProfile, setProfileRequest, setSidebarHidden, setSidebarView],
   );
 
   /**
@@ -3405,7 +3376,7 @@ export function App(): JSX.Element {
       setSidebarView("files");
       setSidebarHidden(false);
     },
-    [filesHost, showHostOn, setFilesRoot],
+    [filesHost, showHostOn, setFilesRoot, setSidebarHidden, setSidebarView],
   );
 
   /**
@@ -3667,7 +3638,7 @@ export function App(): JSX.Element {
       setQuickOpenMode(mode);
       setQuickOpenRoot(filesRoot);
     },
-    [filesRoot, loadListing],
+    [filesRoot, loadListing, setSidebarHidden, setSidebarView],
   );
   /** Ctrl+Shift+F's half: the text of the project Ctrl+P is on. */
   const searchText = useCallback(
@@ -3865,29 +3836,18 @@ export function App(): JSX.Element {
           id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
       },
     );
-  /** Each host on another computer, with its projects, under its name after this PC. */
-  const treeHosts: TreeHost[] = listedHosts.map((host) => {
+  /** How each other computer's host stands, in the order they were added. */
+  const otherHosts = listedHosts.map((host) => {
     const work = hostWork.byHost.get(host.id);
+    const connection = remoteView[host.id]?.connection ?? null;
     return {
       id: host.id,
       name: host.name,
-      phase: treeHostPhase(host, remoteView[host.id]?.connection ?? null, {
+      phase: hostPhase(host, connection, {
         listed: work?.listed ?? false,
         listError: work?.listError,
       }),
-      floti: hostFlotiVerdict(remoteView[host.id]?.connection ?? null),
-      discovery: work?.discovery ?? null,
-      scanning: work?.scanning ?? false,
-      scanError: work?.scanError,
-      pinnedPaths: work?.pinnedProjects ?? [],
-      sessionsByPath: NO_TREE_SESSIONS,
-      elsewhere: [],
-      selectedPath:
-        front?.kind === "project" && hostOf(front) === host.id
-          ? front.path
-          : null,
-      launchingPath,
-      launchBackends: launchBackendsOn(host.id),
+      floti: hostFlotiVerdict(connection),
     };
   });
 
@@ -3943,7 +3903,7 @@ export function App(): JSX.Element {
   );
 
   /** The limit notice under a parent's children: Allow more, Settings › Agents and Dismiss. */
-  const noticeActions: TreeNoticeActions = (() => {
+  const noticeActions: SessionsSidebarProps["noticeActions"] = (() => {
     const find = (key: string) => {
       const at = key.indexOf("\n");
       const host = key.slice(0, at);
@@ -4090,39 +4050,44 @@ export function App(): JSX.Element {
   };
 
   /** What each host's group in the tree asks for, through that host. */
-  const treeHostActions = {
-    onSelect: (host: string, project: Project) =>
-      host === LOCAL_HOST_KEY
-        ? openProject(project)
-        : openPane({ kind: "project", path: project.path, host }),
-    onLaunch: (host: string, project: Project) => void launchOn(host, project),
-    onLaunchOn: (host: string, project: Project, backend: string) =>
-      void launchPicked(host, project, backend),
-    onOpenSession: (host: string, id: string) => {
-      if (host === LOCAL_HOST_KEY) {
-        openTreeSession(id);
-        return;
-      }
-      if (openTreeTerminal(host, id)) return;
-      const there = hostWork.byHost.get(host)?.sessions ?? [];
-      const session = there.find(
-        (each) => paneId(sessionRef(each.id, host)) === id,
-      );
-      if (session !== undefined) openSessionOn(host, session.id);
-    },
-    onTogglePin: (host: string, path: string) =>
-      host === LOCAL_HOST_KEY
-        ? togglePin(path)
-        : hostWork.togglePin(host, path),
-    onNewSession: (host: string) =>
-      showLauncher(host === LOCAL_HOST_KEY ? frontFolder : null, host),
-    onNewWorkspace: (host: string) => setup.openDialog("new", host),
-    onRescan: rescanOn,
-    onReconnect: (host: string) => remoteHostLinks.reconnect(host),
-    onRelist: (host: string) => hostWork.relist(host),
-    onAddHost: () => setAddingHost(true),
-    onUpdateFloti: (host: string) => updateFlotiOn(host),
+  /** A row of the sidebar, pressed. */
+  const openRow = (host: string, id: string): void => {
+    if (host === LOCAL_HOST_KEY) {
+      openTreeSession(id);
+      return;
+    }
+    if (openTreeTerminal(host, id)) return;
+    const session = hostWork.byHost
+      .get(host)
+      ?.sessions.find((each) => paneId(sessionRef(each.id, host)) === id);
+    if (session !== undefined) openSessionOn(host, session.id);
   };
+  const togglePinOn = (host: string, path: string): void =>
+    host === LOCAL_HOST_KEY ? togglePin(path) : hostWork.togglePin(host, path);
+  /** What the launcher does with a project of the host it is on. */
+  const launcherActions = (host: string): LauncherProjectActions => ({
+    pinned:
+      (host === LOCAL_HOST_KEY
+        ? settings?.pinnedProjects
+        : hostWork.byHost.get(host)?.pinnedProjects) ??
+      DEFAULT_SETTINGS.pinnedProjects,
+    onTogglePin: (path) => togglePinOn(host, path),
+    onOpen: (project) => {
+      newSession.hide();
+      if (host === LOCAL_HOST_KEY) openProject(project);
+      else openPane({ kind: "project", path: project.path, host });
+    },
+    onFiles: (project) => {
+      newSession.hide();
+      openFilesAt(project, host);
+    },
+    onLaunch: (project, backend) => {
+      newSession.hide();
+      if (backend !== undefined) void launchPicked(host, project, backend);
+      else if (host === LOCAL_HOST_KEY) void launch(project);
+      else void launchOn(host, project);
+    },
+  });
 
   /** The desktop's live sessions by what they are doing, for the status bar. */
   const running = sessions.filter((session) => session.status === "running");
@@ -4486,7 +4451,7 @@ export function App(): JSX.Element {
       onScreenOn(host),
     );
   };
-  const onOtherComputers = treeHosts.map(
+  const onOtherComputers = otherHosts.map(
     ({ id, name, phase }): HostSessions => ({
       host: id,
       computer: name,
@@ -4577,37 +4542,34 @@ export function App(): JSX.Element {
       ? null
       : { host: arrangements.host, group: arrangements.group },
   );
-  const sessionList = (query: string): JSX.Element => (
-    <>
-    {groupRows.length > 0 && (
-      <GroupList
-        groups={matchingGroups(groupRows, query)}
-        onOpen={groups.show}
-        onAdd={
-          canGroup && sessionsOnShow.length > 0
-            ? () => setNaming(arrangements.shown)
-            : undefined
-        }
-      />
-    )}
-    <SessionList
-      onDragging={(session) => {
-        onPanelDragging(session !== null);
-        setCarried(session);
-      }}
-      sessions={matchingSessions(sidebarRows, query)}
-      onOpen={treeHostActions.onOpenSession}
-      onAnswer={(host, id, answer) => {
-        const asked = sidebarPrompts.find(
-          (each) => each.host === host && each.id === id,
-        );
-        if (asked !== undefined)
-          giveAnswer(host, asked.session, asked.prompt, answer);
-      }}
-      onHistory={openHistory}
-      noticeActions={noticeActions}
-    />
-    </>
+  /** How this PC's host stands until it has listed its sessions. */
+  const localPhase = ((): HostPhase => {
+    if (sessionsListed) return { kind: "live" };
+    if (localHostUpdating) return { kind: "updating" };
+    if (localHostWaiting) return { kind: "waiting" };
+    if (sessionState.listError !== null)
+      return { kind: "unknown", reason: sessionState.listError };
+    const step = startupTreeStep(localStep);
+    if (step === null) return { kind: "loading" };
+    return {
+      kind: "connecting",
+      ...(step === "connecting"
+        ? {}
+        : {
+            note:
+              step === "preparing"
+                ? "Installing the host…"
+                : "Starting the host…",
+          }),
+    };
+  })();
+  const hostLines = otherHosts.map(
+    (host): HostLineProps => ({
+      ...host,
+      onReconnect: () => remoteHostLinks.reconnect(host.id),
+      onRelist: () => hostWork.relist(host.id),
+      onUpdateFloti: () => updateFlotiOn(host.id),
+    }),
   );
 
   /** A file's place in its project and how it stands against the last commit, over its view. */
@@ -5123,7 +5085,7 @@ export function App(): JSX.Element {
         pinnedProjects={kept.pinnedProjects}
         // The same writer the tree's star goes through, so the two surfaces
         // cannot hold different ideas of what is pinned.
-        onUnpinProject={(path) => treeHostActions.onTogglePin(settingsHost, path)}
+        onUnpinProject={(path) => togglePinOn(settingsHost, path)}
         appearance={{
           theme: settings?.theme ?? DEFAULT_SETTINGS.theme,
           themeDark: settings?.themeDark ?? DEFAULT_SETTINGS.themeDark,
@@ -6179,8 +6141,7 @@ change(closePage)
   );
   const railPlugins = pluginRailItems.length === 0 ? [] : [pluginRailItems];
 
-  // Ordered by how often each is reached for (DESIGN.md "The rail"): the
-  // daily three - sessions, profiles and history - then the rest under a rule.
+  // What is not a panel (DESIGN.md "The rail").
   const rail = (
     <Rail
       hidden={new Set<string>(railHidden)}
@@ -6192,17 +6153,6 @@ change(closePage)
             waiting: statusCounts.waiting > 0,
             onToggle: toggleView,
           }),
-        ],
-        [
-          {
-            id: "files",
-            label: "Files",
-            icon: <DocIcon {...RAIL_ICON} />,
-            kind: "view",
-            current: sidebarShown && sidebarView === "files",
-            onSelect: () => toggleView("files"),
-            hooks: { "data-open-files": true },
-          },
           railPage(
             "artifacts",
             "Artifacts",
@@ -6210,14 +6160,6 @@ change(closePage)
             showArtifacts,
             inFront("artifacts", "artifact"),
             "data-open-artifacts",
-          ),
-          railPage(
-            "browser",
-            "Browser",
-            <GlobeIcon {...RAIL_ICON} />,
-            showBrowser,
-            inFront("browser"),
-            "data-open-browser",
           ),
         ],
         ...railPlugins,
@@ -6251,40 +6193,13 @@ change(closePage)
         <Sidebar
           title="Sessions"
           actions={
-            <>
-              <SidebarAction
-                label={`New session (${shortcutLabel("N")})`}
-                onClick={openLauncher}
-                data-new-session
-              >
-                <PlusIcon width={16} height={16} />
-              </SidebarAction>
-              <SidebarAction
-                label="Rescan all folders"
-                onClick={launcher.rescan}
-                disabled={launcher.scanning}
-              >
-                <RefreshIcon
-                  width={16}
-                  height={16}
-                  className={cn(launcher.scanning && "animate-spin")}
-                />
-              </SidebarAction>
-              <SidebarAction
-                label="Create a new workspace"
-                onClick={() => setup.openDialog("new")}
-                data-create-workspace
-              >
-                <WorkspaceIcon width={16} height={16} />
-              </SidebarAction>
-              <SidebarAction
-                label="Add a folder to scan"
-                onClick={launcher.addRoot}
-                data-add-root
-              >
-                <FolderPlusIcon width={16} height={16} />
-              </SidebarAction>
-            </>
+            <SidebarAction
+              label={`New session (${shortcutLabel("N")})`}
+              onClick={openLauncher}
+              data-new-session
+            >
+              <PlusIcon width={16} height={16} />
+            </SidebarAction>
           }
           footer={
             <button
@@ -6305,48 +6220,37 @@ change(closePage)
             </button>
           }
         >
-          <SessionTree
-            discovery={discovery}
-            scanning={launcher.scanning}
-            scanError={launcher.scanError}
-            sessionsListed={sessionsListed}
-            sessionsListError={sessionState.listError}
-            localHostUpdating={localHostUpdating}
-            localHostWaiting={localHostWaiting}
-            localHostStarting={startupTreeStep(localStep)}
-            onRelistSessions={sessionState.relist}
-            selectedPath={
-              walkthroughShown && settings?.walkthrough?.workspace != null
-                ? settings.walkthrough.workspace
-                : front?.kind === "project"
-                  ? front.path
-                  : walkthroughHome.selected
+          <SessionsSidebar
+            groups={groupRows}
+            onOpenGroup={groups.show}
+            onAddGroup={
+              canGroup && sessionsOnShow.length > 0
+                ? () => setNaming(arrangements.shown)
+                : undefined
             }
-            pinnedPaths={
-              settings?.pinnedProjects ?? DEFAULT_SETTINGS.pinnedProjects
-            }
-            onTogglePin={togglePin}
-            sessionsByPath={NO_TREE_SESSIONS}
-            elsewhere={[]}
-            over={sessionList}
-            onSelect={openProject}
-            onLaunch={(project) => void launch(project)}
-            launchBackends={launchBackendsOn(LOCAL_HOST_KEY)}
-            onLaunchOn={(project, backend) =>
-              void launchPicked(LOCAL_HOST_KEY, project, backend)
-            }
-            launchingPath={launchingPath}
-            onOpenSession={openTreeSession}
-            onNewSession={openLocalLauncher}
-            reveal={treeReveal}
-            hostActions={treeHostActions}
-            localName={LOCAL_HOST_LABEL}
-            localKey={LOCAL_HOST_KEY}
+            sessions={sidebarRows}
+            onOpen={openRow}
+            onAnswer={(host, id, answer) => {
+              const asked = sidebarPrompts.find(
+                (each) => each.host === host && each.id === id,
+              );
+              if (asked !== undefined)
+                giveAnswer(host, asked.session, asked.prompt, answer);
+            }}
+            onHistory={openHistory}
+            onDragging={(session) => {
+              onPanelDragging(session !== null);
+              setCarried(session);
+            }}
             noticeActions={noticeActions}
-            {...sessionTreeHostProps({
-              hosts: treeHosts,
-              onAddHost: () => setAddingHost(true),
-            })}
+            local={{
+              name: LOCAL_HOST_LABEL,
+              phase: localPhase,
+              onRelist: sessionState.relist,
+            }}
+            hosts={hostLines}
+            onAddHost={() => setAddingHost(true)}
+            onNewSession={openLocalLauncher}
           />
         </Sidebar>
       </div>
@@ -6758,10 +6662,8 @@ change(closePage)
         ) : walkthroughShown && settings?.walkthrough != null ? (
           <div className="h-full w-full">
             <ShellWalkthrough
-              walkthrough={settings.walkthrough}
               bridge={desktop}
               write={writeSettings}
-              onDone={walkthroughHome.finish}
             />
           </div>
         ) : empty ? (
@@ -7007,6 +6909,31 @@ change(closePage)
             resumable={newSession.resumable}
             agents={newSession.agents}
             defaultBackend={defaultBackendOn(newSession.host)}
+            projectActions={launcherActions(newSession.host)}
+            folders={{
+              scanning:
+                newSession.host === LOCAL_HOST_KEY
+                  ? launcher.scanning || discovery === null
+                  : (hostWork.byHost.get(newSession.host)?.scanning ?? false),
+              error:
+                newSession.host === LOCAL_HOST_KEY
+                  ? launcher.scanError
+                  : hostWork.byHost.get(newSession.host)?.scanError,
+              onRescan: () => rescanOn(newSession.host),
+              // The folder is picked in this PC's own dialog.
+              onAdd:
+                newSession.host === LOCAL_HOST_KEY
+                  ? launcher.addRoot
+                  : undefined,
+              onNewWorkspace: () => {
+                newSession.hide();
+                setup.openDialog("new", newSession.host);
+              },
+            }}
+            onBrowser={() => {
+              newSession.hide();
+              showBrowser();
+            }}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}

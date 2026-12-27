@@ -10,10 +10,11 @@ import {
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
-import type { CapsuleRequest, PanelSubject, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession, TreeSession } from '@floti/ui'
+import type { CapsuleRequest, PanelSubject, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession } from '@floti/ui'
 import type { SessionNow } from '../panels/sessionSubject'
 import { isPlainTab, sessionNote, startedAsAgent, startedMs, statusHint, waitedFor } from '../sessionView'
-import { commandWord } from '../treeFamilies'
+import { commandWord } from '../commandWord'
+import type { TerminalRow } from '../plainTerminals'
 
 /** What one computer has for the sidebar. */
 export interface HostSessions {
@@ -24,8 +25,8 @@ export interface HostSessions {
   away: boolean
   /** Its sessions, each with those it started. */
   families: ReadonlyArray<FamilyRow<SessionRecord>>
-  /** Its plain terminals, each with its folder. */
-  terminals: ReadonlyArray<{ folder: string; row: TreeSession }>
+  /** Its plain terminals. */
+  terminals: readonly TerminalRow[]
   /** What runs there outside Floti. */
   outside: readonly LiveSession[]
 }
@@ -98,20 +99,15 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
   }
 }
 
-const terminalRow = ({ host, computer, away }: HostSessions, folder: string, row: TreeSession, facts: SidebarFacts): SidebarSession => ({
+const terminalRow = ({ host, computer, away }: HostSessions, { folder, ...row }: TerminalRow, facts: SidebarFacts): SidebarSession => ({
+  ...row,
   host,
-  id: row.id,
-  name: row.label,
   project: facts.projectOf(host, folder),
   computer,
   kind: 'terminal',
   backend: null,
-  state: row.state,
-  note: row.note,
-  hint: row.hint,
   outside: false,
   away,
-  shown: row.shown,
   asks: [],
   drag: null
 })
@@ -180,7 +176,7 @@ export function sidebarSessions(hosts: readonly HostSessions[], facts: SidebarFa
   const own = hosts.flatMap((host) => host.families.map((family) => ({ row: sessionRow(host, family, facts), at: startedMs(family.session) ?? 0 })))
   const rows = [
     ...own.sort((a, b) => b.at - a.at).map(({ row }) => row),
-    ...hosts.flatMap((host) => host.terminals.map(({ folder, row }) => terminalRow(host, folder, row, facts))),
+    ...hosts.flatMap((host) => host.terminals.map((terminal) => terminalRow(host, terminal, facts))),
     ...hosts.flatMap((host) => host.outside.map((live) => outsideRow(host, live, facts)))
   ]
   return [...rows.filter(needsUser), ...rows.filter((row) => !needsUser(row))]

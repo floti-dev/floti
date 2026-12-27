@@ -1,5 +1,5 @@
 import { waitsOnLine, waitsOnPhrase, type StandingNotice } from '@floti/core/types'
-import type { AwayRowView, TreeNotice } from '@floti/ui'
+import type { AwayRowView, SidebarNotice } from '@floti/ui'
 import type { NeedsYouToastView } from './needsYou'
 
 /**
@@ -114,7 +114,7 @@ export function limitSentence(notice: StandingNotice): string {
 export function limitNoticesByParent(
   notices: readonly StandingNotice[],
   keyOf: (notice: StandingNotice) => string
-): Map<number, TreeNotice> {
+): Map<number, SidebarNotice> {
   const newest = new Map<number, StandingNotice>()
   for (const notice of notices) {
     if (notice.kind !== 'limit') continue

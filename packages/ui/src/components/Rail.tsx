@@ -61,19 +61,11 @@ export interface RailProps {
 /**
  * The destinations, as a strip of icons down the left edge.
  *
- * Ordered by use rather than alphabetically or by feature: the sessions tree is
- * where the day is spent, the rest are occasional and the rare ones sit apart
- * below. The order is the caller's,
- * because how often each is used is a fact about the person and not about the
- * component.
+ * The order is the caller's.
  *
  * A right-click lists every destination with a tick, as VS Code's activity bar
  * does; unticking one takes it off the rail. A group left with nothing in it
  * takes its space with it, so hiding never leaves two spaces touching.
- *
- * Outside the sidebar's `aside`, deliberately: the drivers reach the first
- * project row with `aside nav button[title]`, and a rail of titled buttons
- * inside that would make every such selector land here instead.
  */
 export function Rail({ groups, footer, hidden, onToggleHidden }: RailProps): JSX.Element {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
