@@ -41,8 +41,7 @@ use crate::history::index::HistoryIndex;
 use crate::history::{Indexed, archive, index_every, read_indexed};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
-use crate::server::records::ExitNotice;
-use crate::store::Store;
+use crate::server::records::{ExitNotice, HeldStore};
 
 /// How often history and the archive are indexed without being asked.
 const PASS_EVERY: Duration = Duration::from_secs(15);
@@ -197,7 +196,7 @@ impl Feature for History {
 }
 
 impl Shared {
-    fn store(&self) -> MutexGuard<'_, Store> {
+    fn store(&self) -> HeldStore<'_> {
         self.hosted.ledger().store()
     }
 

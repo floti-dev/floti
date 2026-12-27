@@ -385,7 +385,10 @@ impl Desk {
         self.standing.send_modify(|changes| *changes += 1);
     }
 
+    /// What is kept of the children. The store may be taken with this held,
+    /// and never this with the store held ([`records::HeldStore`]).
     fn watched(&self) -> MutexGuard<'_, Watched> {
+        records::assert_store_not_held();
         self.watched.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -869,7 +872,8 @@ impl Hosted {
         }
         self.children.pictures.forget(child);
         // What was queued for it is never delivered: no delivered news comes.
-        match super::queue::drop_waiting(&self.ledger.store(), child) {
+        let dropped = super::queue::drop_waiting(&self.ledger.store(), child);
+        match dropped {
             Ok(0) => {}
             Ok(_) => desk.message_settled(),
             Err(err) => log_line!("floti host: {err}"),
@@ -1078,9 +1082,106 @@ mod tests {
     use super::*;
     use floti_protocol::BackendId;
 
+    use std::sync::Arc;
+
+    use floti_protocol::channels::host::HostStopReason;
+    use floti_protocol::channels::sessions::StartSessionRequest;
+
+    use crate::session::ClientId;
     use crate::session::{
         BlockedKind, NewSessionRow, ParentLink, SessionLedger as _, SessionOrigin, StatusReport,
     };
+    use crate::testkit::{OtherAgent, PATIENCE, TestDirs};
+
+    #[test]
+    fn a_delivery_waits_for_a_pass_over_the_children_with_the_store_let_go() {
+        let dirs = TestDirs::new();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let store = Arc::new(Mutex::new(crate::store::Store::open(&dirs.data).unwrap()));
+        let agent = OtherAgent::new(&dirs);
+        let finished = runtime.block_on(async {
+            let hosted = Arc::new(
+                Hosted::new(
+                    store,
+                    dirs.data.clone(),
+                    vec![Arc::new(agent.backend_without_tools())],
+                    std::env::vars_os().collect(),
+                    None,
+                )
+                .unwrap(),
+            );
+            let started = hosted
+                .start(
+                    ClientId(1),
+                    StartSessionRequest {
+                        cwd: dirs.folder("work").display().to_string(),
+                        cols: 80,
+                        rows: 24,
+                        ..StartSessionRequest::default()
+                    },
+                )
+                .unwrap();
+            let child = session_id(started.session.id).unwrap();
+            super::super::queue::push_from_client(
+                &hosted.ledger.store(),
+                child,
+                "go on",
+                &[],
+                None,
+            )
+            .unwrap();
+
+            // A pass holds what is kept of the children, and takes the store
+            // once a delivery is under way.
+            let (begin, begun) = std::sync::mpsc::channel();
+            let pass = tokio::task::spawn_blocking({
+                let hosted = Arc::clone(&hosted);
+                move || {
+                    let watched = hosted.children.news.watched();
+                    begin.send(()).unwrap();
+                    while hosted.children.typing_lock(child).try_lock().is_ok() {
+                        std::thread::yield_now();
+                    }
+                    let link = rows::link_of(&hosted.ledger.store(), child);
+                    drop(watched);
+                    link.unwrap()
+                }
+            });
+            tokio::task::spawn_blocking(move || begun.recv().unwrap())
+                .await
+                .unwrap();
+            let delivery = tokio::spawn({
+                let hosted = Arc::clone(&hosted);
+                async move { hosted.deliver_to(child, None).await }
+            });
+            let finished = tokio::time::timeout(PATIENCE, async {
+                (pass.await.unwrap(), delivery.await.map(drop))
+            })
+            .await;
+            if finished.is_ok() {
+                tokio::task::spawn_blocking(move || hosted.stop(HostStopReason::Stop))
+                    .await
+                    .unwrap();
+            }
+            finished
+        });
+        // Threads that wait for each other are not waited for.
+        runtime.shutdown_background();
+        let (link, delivered) = finished.expect("the pass and the delivery to finish");
+        assert!(link.is_none(), "a plain session is nobody's child");
+        delivered.expect("a delivery that takes its locks in order");
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "takes a lock that comes before it")]
+    fn what_is_kept_of_the_children_is_not_taken_with_the_store_held() {
+        let dirs = TestDirs::new();
+        let store = crate::store::Store::open(&dirs.data).unwrap();
+        let ledger = records::HostLedger::new(Arc::new(Mutex::new(store)));
+        let _held = ledger.store();
+        drop(Desk::new().watched());
+    }
 
     #[test]
     fn a_command_lost_with_the_computer_is_news_to_its_parent_and_an_agent_is_not() {

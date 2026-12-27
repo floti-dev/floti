@@ -8,7 +8,7 @@
 //! History or the archive read tells their subscribers. The host's
 //! log says how many rows each batch merged, never what they hold.
 
-use std::sync::{Arc, MutexGuard};
+use std::sync::Arc;
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::carry::{
@@ -22,7 +22,7 @@ use super::{Caller, Feature, FeatureContext};
 use crate::carry;
 use crate::history::archive;
 use crate::server::hosted::Hosted;
-use crate::store::Store;
+use crate::server::records::HeldStore;
 
 pub(crate) struct Carry {
     state: Arc<CarryState>,
@@ -50,7 +50,7 @@ impl Carry {
 }
 
 impl CarryState {
-    fn store(&self) -> MutexGuard<'_, Store> {
+    fn store(&self) -> HeldStore<'_> {
         self.hosted.ledger().store()
     }
 

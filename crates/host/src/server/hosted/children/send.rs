@@ -914,8 +914,7 @@ impl Hosted {
         if let Some(activity) = self.activity.get() {
             let _ = activity.read_now();
         }
-        let recipient = self.recipient_of(&self.ledger.store(), id);
-        let Some(recipient) = recipient else {
+        let Some(recipient) = self.recipient_of(id) else {
             // It ended while this waited.
             return Ok(false);
         };
@@ -931,8 +930,8 @@ impl Hosted {
 
     /// What child `child`'s queue holds first, and whether it can be typed.
     fn next_delivery(&self, child: SessionId) -> Next {
-        let store = self.ledger.store();
-        let waiting = match queue::waiting(&store, child) {
+        let waiting = queue::waiting(&self.ledger.store(), child);
+        let waiting = match waiting {
             Ok(waiting) => waiting,
             Err(err) => {
                 log_line!("floti host: {err}");
@@ -942,19 +941,23 @@ impl Hosted {
         let Some(first) = waiting.into_iter().next() else {
             return Next::Empty;
         };
-        let Some(recipient) = self.recipient_of(&store, child) else {
-            if self.leaves_running(&store, child) {
-                // What waits goes to the session the next host reopens it as.
-                return Next::Gone;
-            }
-            match queue::drop_waiting(&store, child) {
+        let Some(recipient) = self.recipient_of(child) else {
+            let dropped = {
+                let store = self.ledger.store();
+                if self.leaves_running(&store, child) {
+                    // What waits goes to the session the next host reopens it
+                    // as.
+                    return Next::Gone;
+                }
+                queue::drop_waiting(&store, child)
+            };
+            match dropped {
                 Ok(0) => {}
                 Ok(_) => self.children.news.message_settled(),
                 Err(err) => log_line!("floti host: {err}"),
             }
             return Next::Gone;
         };
-        drop(store);
         let moment = self.moment_of(child, &recipient, first.typed_until);
         match queue::hold(&moment, first.interrupt) {
             Some(hold) => Next::Held(hold),
@@ -962,10 +965,11 @@ impl Hosted {
         }
     }
 
-    /// Session `child`, while it runs and takes typed turns.
-    pub(super) fn recipient_of(&self, store: &Store, child: SessionId) -> Option<Recipient> {
+    /// Session `child`, while it runs and takes typed turns. It takes what is
+    /// kept of the children, so not with the store held.
+    pub(super) fn recipient_of(&self, child: SessionId) -> Option<Recipient> {
         let session = self.sessions.get(child)?;
-        let record = crate::server::records::read_record(store, child).ok()?;
+        let record = crate::server::records::read_record(&self.ledger.store(), child).ok()?;
         let backend = self.find_backend(&record.backend)?;
         let input = backend.input()?;
         let records = backend.status().is_some();
