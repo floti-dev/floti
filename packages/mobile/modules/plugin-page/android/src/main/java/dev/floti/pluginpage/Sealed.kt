@@ -3,7 +3,9 @@ package dev.floti.pluginpage
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.graphics.Color
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -14,6 +16,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -48,6 +51,22 @@ internal fun whenSealed(context: Context, then: () -> Unit) {
   ProxyController.getInstance().setProxyOverride(nowhere, context.mainExecutor) { then() }
 }
 
+/**
+ * `context` as light or dark as the user has the app, which React Native's
+ * `Appearance.setColorScheme` tells AppCompat. A WebView's pages are otherwise
+ * told what the phone is. It is left as it is where the app follows the phone.
+ */
+private fun inLookOfApp(context: Context): Context {
+  val (night, theme) = when (AppCompatDelegate.getDefaultNightMode()) {
+    AppCompatDelegate.MODE_NIGHT_YES -> Configuration.UI_MODE_NIGHT_YES to android.R.style.Theme_Material_NoActionBar
+    AppCompatDelegate.MODE_NIGHT_NO -> Configuration.UI_MODE_NIGHT_NO to android.R.style.Theme_Material_Light_NoActionBar
+    else -> return context
+  }
+  return ContextThemeWrapper(context, theme).apply {
+    applyOverrideConfiguration(Configuration().apply { uiMode = night })
+  }
+}
+
 /** A WebView that keeps to what its client answers. */
 @SuppressLint("SetJavaScriptEnabled")
 internal fun sealedWebView(context: Context): WebView {
@@ -66,7 +85,7 @@ internal fun sealedWebView(context: Context): WebView {
       override fun shouldInterceptRequest(request: WebResourceRequest) = missing()
     })
   }
-  return WebView(context).apply {
+  return WebView(inLookOfApp(context)).apply {
     setBackgroundColor(Color.TRANSPARENT)
     overScrollMode = View.OVER_SCROLL_NEVER
     settings.run {
