@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
+import { paneId, type PaneRef } from '@floti/core/types'
 import { createPluginRelay, type FrameState, type PluginRelay, type RelayHooks, type SurfaceSpec } from '../plugins/relay'
+import { hostFrameKey } from '../../../shared/plugins/origin'
 import { bridgeFor, desktop } from './bridge'
 
 /**
@@ -26,6 +28,15 @@ import { bridgeFor, desktop } from './bridge'
  * key names the host (`hostFrameKey`), so This PC's copy of the same plugin
  * never shares its frame, storage or calls.
  */
+
+/**
+ * The frame key of a plugin tab: its pane id on its host, with the host named
+ * the way every plugin frame names one (`hostFrameKey`).
+ */
+export function pluginTabKey(ref: Extract<PaneRef, { kind: 'plugin' }>): string {
+  const { host, ...here } = ref
+  return hostFrameKey(host, paneId(here))
+}
 
 let relay: PluginRelay | null = null
 let holder: HTMLDivElement | null = null

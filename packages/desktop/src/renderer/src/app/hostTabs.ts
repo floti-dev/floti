@@ -99,9 +99,15 @@ export interface FamilyScope extends FamilyShown {
   sessions: ReadonlyMap<string, readonly FamilyMember[]>
 }
 
-/** The ids of `host`'s sessions this window shows, in order, as one string a memo can compare. */
-const shownIds = (layout: PaneLayout, host: string, family: FamilyScope | null): string =>
-  shownSessionIds(layout, family?.sessions.get(host) ?? [], host, family).join(',')
+/** The ids of `host`'s sessions that `layouts` have open: those with a tab, and the children a family view shows. */
+export const carriedSessionIds = (layouts: readonly PaneLayout[], host: string, family: FamilyScope | null): number[] =>
+  [...new Set(layouts.flatMap((layout) => shownSessionIds(layout, family?.sessions.get(host) ?? [], host, family)))].sort(
+    (a, b) => a - b
+  )
+
+/** The same, as one string a memo can compare. */
+const carriedIds = (layouts: readonly PaneLayout[], host: string, family: FamilyScope | null): string =>
+  carriedSessionIds(layouts, host, family).join(',')
 
 /** Tells one host's connection which of its sessions are shown in this window. */
 export type ShowSessionTabs = (ids: readonly number[], host: string) => void
@@ -109,16 +115,17 @@ export type ShowSessionTabs = (ids: readonly number[], host: string) => void
 /**
  * Which sessions each host's connection carries: those with a tab here, and
  * the running children a parent's tab here shows in its family view (`family`),
- * which count as open here though none has a tab.
+ * which count as open here though none has a tab. `held` is every arrangement
+ * the window holds, so a session in one that is not on show keeps its stream.
  *
- * This PC's is told each time the layout changes. Each host on another
+ * This PC's is told each time they change. Each host on another
  * computer is told while the window is connected to it, and told
  * again each time it is connected again: a tab whose host dropped kept its
  * last screen, and reattaches here on a new stream that starts with the
  * session's screen as it is now.
  */
-export function useShownSessionTabs(
-  layout: PaneLayout,
+export function useCarriedSessions(
+  held: readonly PaneLayout[],
   connected: readonly string[],
   show: ShowSessionTabs,
   family: FamilyScope | null = null
@@ -127,7 +134,7 @@ export function useShownSessionTabs(
   useEffect(() => {
     showRef.current = show
   }, [show])
-  const local = useMemo(() => shownIds(layout, LOCAL_HOST_KEY, family), [layout, family])
+  const local = useMemo(() => carriedIds(held, LOCAL_HOST_KEY, family), [held, family])
   // A host is told when it has something shown, and once more when the last of
   // it goes, so a child that lost its pane's room is let go of.
   const toldLocal = useRef('')
@@ -138,8 +145,8 @@ export function useShownSessionTabs(
     showRef.current(local === '' ? [] : local.split(',').map(Number), LOCAL_HOST_KEY)
   }, [local])
   const remote = useMemo(
-    () => connected.map((host) => `${host}=${shownIds(layout, host, family)}`).join('\n'),
-    [connected, layout, family]
+    () => connected.map((host) => `${host}=${carriedIds(held, host, family)}`).join('\n'),
+    [connected, held, family]
   )
   const toldRemote = useRef(new Map<string, string>())
   useEffect(() => {
@@ -156,7 +163,7 @@ export function useShownSessionTabs(
       if (shown === '' && before === '') continue
       showRef.current(shown === '' ? [] : shown.split(',').map(Number), host)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `remote` is `connected` and the layout, joined
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `remote` is `connected` and what is held, joined
   }, [remote])
 }
 

@@ -665,6 +665,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 
 ## Tabs, panes and families
 
+- A window holds arrangements of panes and has one of them on show
+  (`app/arrangements.ts`, `useArrangements`); it has one now. Whatever is held is
+  open: streams, plugin frames, shells and web pages end by `held`, never by
+  what is drawn. Drawing, focus, sizes and where a tab lands read `onShow`. A
+  group's id is its own across all of them.
 - Every client sees every session in the host, and tabs, panes and splits are
   kept per device: `paneLayout` stays in `desktop.db` and never reaches the host.
   A window gives a tab only to a session its saved layout names or that it
