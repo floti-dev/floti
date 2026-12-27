@@ -23,6 +23,7 @@ export function FileLink({ path, line = null, className, children }: { path: str
       type="button"
       title={path}
       aria-label={`Open ${children}`}
+      data-opens-panel=""
       onClick={() => actions.onOpenFile(path, line)}
       className={cn('relative min-w-0 text-left underline-offset-2 hover:text-fg hover:underline focus-visible:text-fg', className)}
     >

@@ -325,6 +325,15 @@ describe('useBrowsers - the pages', () => {
     expect(back).toBeNull()
   })
 
+  it('brings back a page that was held to an agent’s reach held to it', async () => {
+    bridge.answer('browser:open', () => ({ state: view(20), problem: null }))
+    const { result } = renderHook(() => useBrowsers())
+    act(() => bridge.emit('browser:opened', { ...opened(1), state: { ...view(1), url: 'http://localhost:3000/', held: true } }))
+    act(() => result.current.close(1))
+    await act(async () => void (await result.current.reopen()))
+    expect(bridge.invoked('browser:open')).toEqual([{ url: 'http://localhost:3000/', project: null, forAgent: true }])
+  })
+
   it('adopts what main holds after a reload', async () => {
     bridge.answer('browser:state', () => [view(7), view(8)])
     const { result } = renderHook(() => useBrowsers())

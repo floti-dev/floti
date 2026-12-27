@@ -13,12 +13,13 @@ const PREVIEW: Record<Landing, string> = {
   right: 'top-0 right-0 bottom-0 left-1/2 border-l-2',
   top: 'top-0 right-0 bottom-1/2 left-0 border-b-2',
   bottom: 'top-1/2 right-0 bottom-0 left-0 border-t-2',
+  tab: 'inset-x-0 top-0 border-b-2',
   whole: 'inset-0'
 }
 
 const WORDS: Record<'open' | 'move', Record<Landing, string>> = {
-  open: { left: 'Open on the left', right: 'Open on the right', top: 'Open above', bottom: 'Open below', whole: 'Open here' },
-  move: { left: 'Move to the left', right: 'Move to the right', top: 'Move above', bottom: 'Move below', whole: 'Move here' }
+  open: { left: 'Open on the left', right: 'Open on the right', top: 'Open above', bottom: 'Open below', tab: 'Add as a tab', whole: 'Open here' },
+  move: { left: 'Move to the left', right: 'Move to the right', top: 'Move above', bottom: 'Move below', tab: 'Add as a tab', whole: 'Move here' }
 }
 
 /** The edge nearest to (`x`, `y`), as shares of the panel, among those a drop may take; null when it may take none. */
@@ -41,21 +42,26 @@ export interface DropTargetProps {
   empty?: boolean | undefined
   /** Whether a drop at an edge would change anything. One the panel is too small to share is refused already. */
   allows?: ((edge: PaneEdge) => boolean) | undefined
+  /** On the panel's header it becomes a tab there. */
+  joins?: boolean | undefined
   /** Dropped, with what the drag carries. */
   onDrop: (carried: string, at: Landing) => void
 }
 
 /** Where a dragged panel or session will land on the panel this covers. */
-export function DropTarget({ active, does, empty = false, allows = () => true, onDrop }: DropTargetProps): JSX.Element {
+export function DropTarget({ active, does, empty = false, allows = () => true, joins = false, onDrop }: DropTargetProps): JSX.Element {
   const [landing, setLanding] = useState<Landing | null>(null)
   /** Whether it can be shared side by side and one over the other: measured as a drag comes in, not on each move. */
   const fits = useRef({ beside: true, over: true })
+  /** How tall the header is that makes a tab of it. */
+  const [header, setHeader] = useState(0)
   const carriesPanel = (event: DragEvent): boolean => event.dataTransfer.types.includes(PANEL_MIME)
 
   const landingAt = (event: DragEvent<HTMLElement>): Landing | null => {
     if (empty) return 'whole'
     const box = event.currentTarget.getBoundingClientRect()
     if (box.width === 0 || box.height === 0) return null
+    if (joins && event.clientY - box.top < header) return 'tab'
     return nearestEdge((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, (edge) =>
       (edge === 'left' || edge === 'right' ? fits.current.beside : fits.current.over) && allows(edge)
     )
@@ -70,6 +76,7 @@ export function DropTarget({ active, does, empty = false, allows = () => true, o
         if (!carriesPanel(event)) return
         const { width, height } = event.currentTarget.getBoundingClientRect()
         fits.current = { beside: width >= 2 * PANE_MIN_WIDTH, over: height >= 2 * PANE_MIN_HEIGHT }
+        setHeader(event.currentTarget.parentElement?.querySelector('[data-panel-header]')?.getBoundingClientRect().height ?? 0)
       }}
       onDragOver={(event) => {
         if (!carriesPanel(event)) return
@@ -98,10 +105,14 @@ export function DropTarget({ active, does, empty = false, allows = () => true, o
             data-drop-preview={shown}
             className={cn(
               'pointer-events-none absolute flex flex-col items-center justify-center gap-3 overflow-hidden border-accent bg-surface-raised p-3 text-center text-strong text-fg transition-[top,right,bottom,left] duration-100 ease-out motion-reduce:transition-none',
-              PREVIEW[shown]
+              PREVIEW[shown],
+              shown === 'tab' && 'flex-row p-0'
             )}
+            style={shown === 'tab' ? { height: header } : undefined}
           >
-            <SplitIcon width={28} height={28} strokeWidth={1.1} className={cn('shrink-0', (shown === 'top' || shown === 'bottom') && 'rotate-90')} />
+            {shown !== 'tab' && (
+              <SplitIcon width={28} height={28} strokeWidth={1.1} className={cn('shrink-0', (shown === 'top' || shown === 'bottom') && 'rotate-90')} />
+            )}
             {WORDS[does][shown]}
           </div>
         )}

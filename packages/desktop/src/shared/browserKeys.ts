@@ -33,6 +33,8 @@ export type BrowserCommand =
   | 'devtools'
   | 'stop'
   | 'console'
+  | 'next-tab'
+  | 'previous-tab'
 
 /** A key press, in the shape both Electron's `Input` and a DOM event can give. */
 export interface BrowserKey {
@@ -61,7 +63,9 @@ export const COMMANDS_FOR_THE_WINDOW: ReadonlySet<BrowserCommand> = new Set<Brow
   'close-page',
   'reopen-page',
   'find',
-  'address'
+  'address',
+  'next-tab',
+  'previous-tab'
 ])
 
 /**
@@ -70,9 +74,9 @@ export const COMMANDS_FOR_THE_WINDOW: ReadonlySet<BrowserCommand> = new Set<Brow
  * (`before-input-event`), so a page keeps its own Escape otherwise. In Floti's
  * chrome Escape belongs to the focused field - the address bar puts its
  * address back or stops a load, the find field closes - so the window never
- * takes it as a command.
+ * takes it as a command. Ctrl+Tab is the window's own there, for every panel.
  */
-export const COMMANDS_FOR_THE_PAGE_ONLY: ReadonlySet<BrowserCommand> = new Set<BrowserCommand>(['stop'])
+export const COMMANDS_FOR_THE_PAGE_ONLY: ReadonlySet<BrowserCommand> = new Set<BrowserCommand>(['stop', 'next-tab', 'previous-tab'])
 
 /**
  * The commands a held key repeats. Holding Ctrl+= zooms on; holding Ctrl+W
@@ -82,7 +86,9 @@ export const COMMANDS_THAT_REPEAT: ReadonlySet<BrowserCommand> = new Set<Browser
   'zoom-in',
   'zoom-out',
   'back',
-  'forward'
+  'forward',
+  'next-tab',
+  'previous-tab'
 ])
 
 /**
@@ -95,6 +101,8 @@ export function browserKeyCommand(press: BrowserKey, platform: string): BrowserC
   if (press.key === 'Escape') {
     return press.control || press.shift || press.alt || press.meta ? null : 'stop'
   }
+  // Ctrl on every OS: Cmd+Tab is the system's app switcher.
+  if (press.key === 'Tab') return press.control && !press.alt && !press.meta ? (press.shift ? 'previous-tab' : 'next-tab') : null
   return platform === 'darwin' ? macCommand(press) : windowsCommand(press)
 }
 

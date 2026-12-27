@@ -32,8 +32,8 @@ export interface PanelSubject {
   isPublic?: boolean | undefined
 }
 
-/** Where a panel lands: beside one of a panel's edges, or all of an empty arrangement. */
-export type Landing = PaneEdge | 'whole'
+/** Where a panel lands: beside one of a panel's edges, among its tabs, or all of an empty arrangement. */
+export type Landing = PaneEdge | 'tab' | 'whole'
 
 export type CapsuleAnswer = 'allowOnce' | 'deny'
 

@@ -5,17 +5,21 @@ import {
   dockPanel,
   EMPTY_ARRANGEMENT,
   floatPanel,
+  floatTab,
   focusedPanel,
   focusPanel,
   goBack,
   goForward,
+  joinPanel,
   keepPanel,
   openPanel,
   paneId,
   panelsOf,
   placePanel,
+  placeTab,
   resizePanels,
   sessionRef,
+  tabsOf,
   zoomPanel,
   type Arrangement,
   type PanelRef,
@@ -33,8 +37,11 @@ const READ = [MAIN, NOTES].reduce((now, ref) => openPanel(now, ref, { maker: ses
 /** Session 1 with a file it opened in its reused spot and one that is kept, the keyboard in the session. */
 const ONE = openPanel(openPanel(arrangementOf(sessionRef(1)), MAIN, { maker: sessionRef(1), focus: false, keep: true }), NOTES, {
   maker: sessionRef(1),
-  focus: false
+  focus: false,
+  apart: true
 })
+/** The same with both in one panel, the notes in front. */
+const TABS = openPanel(openPanel(arrangementOf(sessionRef(1)), MAIN, { maker: sessionRef(1), focus: false, keep: true }), NOTES, { maker: sessionRef(1), focus: false })
 const RELEASE = openPanel(arrangementOf(sessionRef(2)), sessionRef(3), { focus: false, keep: true })
 const GROUPS: GroupHere[] = [
   { id: 'g', name: 'Release', arrangement: RELEASE, threads: ['t2', 't3'] },
@@ -100,6 +107,12 @@ describe('a step on panels', () => {
     ['keeps one', { do: 'keep', panel: notes }, (now) => keepPanel(now, notes)],
     ['goes back in one', { do: 'back', panel: notes }, (now) => goBack(now, notes), READ],
     ['goes forward in one', { do: 'forward', panel: main }, (now) => goForward(now, main), goBack(READ, notes)],
+    ['opens a file as a tab', { do: 'open', file: '/work/new.ts', root: '/work', into: main }, (now) => focusPanel(openPanel(now, file('/work/new.ts'), { maker: sessionRef(1), into: main }), 'session:1')],
+    ['makes a tab of one', { do: 'move', panel: notes, into: main }, (now) => focusPanel(joinPanel(now, notes, main), 'session:1')],
+    ['moves one with its tabs', { do: 'move', panel: notes, side: 'left' }, (now) => focusPanel(placePanel(now, NOTES, null, 'left'), 'session:1'), TABS],
+    ['moves a tab out alone', { do: 'move', panel: notes, side: 'left', alone: true }, (now) => focusPanel(placeTab(now, NOTES, null, 'left'), 'session:1'), TABS],
+    ['gives a tab behind a window', { do: 'float', panel: main }, (now) => floatTab(now, main), TABS],
+    ['closes the tab in front', { do: 'close', panel: notes }, (now) => closePanel(now, notes), TABS],
     ['closes one', { do: 'close', panel: main }, (now) => closePanel(now, main)]
   ])('%s as the user does, with the keyboard where it was', (_, step, users, from = ONE) => {
     const now = at(done([step], withOne(from)))
@@ -139,6 +152,25 @@ describe('a step on panels', () => {
     expect(planned([{ do: 'back', panel: 'session:1' }], HERE)).toContain('no way back or forward')
     expect(planned([{ do: 'forward', panel: notes }], withOne(READ))).toContain('nothing to go forward to')
     expect(planned([{ do: 'back', panel: notes }], withOne(focusPanel(READ, notes)))).toContain('the user is in that panel')
+  })
+
+  it('makes no tab of a session, nor in one, and none of a panel in itself', () => {
+    expect(planned([{ do: 'move', panel: 'session:1', into: main }], HERE)).toContain('never tabs')
+    expect(planned([{ do: 'open', panel: 'session:3', into: main }], HERE)).toContain('never tabs')
+    expect(planned([{ do: 'move', panel: main, into: 'session:1' }], HERE)).toContain('never tabs')
+    expect(planned([{ do: 'move', panel: main, into: notes }], withOne(TABS))).toContain('a tab there already')
+  })
+
+  it('opens a tab in a panel that the call opened in a group', () => {
+    const now = planned([{ do: 'open', file: '/work/new.ts', root: '/work', group: 'g', ref: 'new' }, { do: 'open', file: '/work/more.ts', root: '/work', into: 'new' }], HERE) as Planned
+    expect(typeof now === 'string' ? now : tabsOf(at(now, groupKey('local', 'g')), paneId(file('/work/more.ts')))).toHaveLength(2)
+  })
+
+  it('shows a tab that is behind another', () => {
+    expect(focusOf(arrangementOnShow(done([{ do: 'show', panel: main }], withOne(TABS)).window))).toBe(main)
+    const away = done([{ do: 'show', panel: main }], withOne(floatPanel(TABS, notes)))
+    expect(away.raise).toBe(main)
+    expect(at(away).floating.map(({ ref }) => paneId(ref))).toEqual([main])
   })
 
   it('is about another session or a group when it names one, which stays off show', () => {

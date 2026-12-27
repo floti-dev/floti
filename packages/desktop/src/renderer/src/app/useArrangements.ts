@@ -34,6 +34,8 @@ import {
   NO_ARRANGEMENTS,
   openFor,
   openHere,
+  opensOut,
+  panelIsOut,
   panelsOut,
   sessionsReplaced,
   settledWindow,
@@ -245,9 +247,9 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   /** Brings a panel's window to the front, when it is out in one. */
   const raise = useCallback(
     (id: string) => {
-      if (out.some((panel) => panel.id === id)) latest.current.raise?.(id)
+      if (panelIsOut(window, id)) latest.current.raise?.(id)
     },
-    [out]
+    [window]
   )
 
   /** What the last run left open on a host with no session, opened since the tabs went or not. */
@@ -339,10 +341,11 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       const loose = looseLeft(how.host)
       const inFront = latest.current.windowInFront?.() ?? null
       const from = out.find(({ id }) => id === inFront)
+      const isAway = opensOut(window, ref, how.strip) !== undefined
       change((current) => openHere(current, ref, { ...how, loose, from }))
-      if (how.focus !== false) raise(paneId(ref))
+      if (isAway && how.focus !== false) latest.current.raise?.(paneId(ref))
     },
-    [change, looseLeft, out, raise]
+    [change, looseLeft, out, window]
   )
   const openForSession = useCallback(
     (ref: PanelRef, line: readonly SessionRef[]) => {

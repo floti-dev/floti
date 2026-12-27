@@ -130,7 +130,7 @@ describe('the window’s arrangements', () => {
       act(comes)
       expect(marked()).toBe(paneId(ref))
     }
-    expect(result.current.onShow.aside.length).toBeGreaterThan(5)
+    expect(result.current.onShow.aside.length).toBeGreaterThan(4)
     act(() => result.current.openFor(terminal(9), [sessionRef(1)]))
     expect(standingPanels(result.current.onShow).map(paneId)).toContain('terminal:9')
     expect(marked()).toBe('session:3')

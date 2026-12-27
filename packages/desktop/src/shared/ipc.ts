@@ -745,6 +745,7 @@ export interface BrowserLayerKeys {
   panelKey: string
   panel: string
   inWindow?: boolean
+  tabs?: boolean
 }
 
 export type BrowserLayerContent = BrowserLayerMenu | BrowserLayerSuggestions | BrowserLayerKeys

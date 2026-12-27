@@ -1,8 +1,10 @@
 import {
   arrangementOf,
+  bringTab,
   closePanel,
   dropGone,
   EMPTY_ARRANGEMENT,
+  frontOf,
   focusPanel,
   focusStays,
   hasPanel,
@@ -19,6 +21,7 @@ import {
   replaceSessions,
   sessionInFocus,
   sessionRef,
+  tabsOf,
   tiledPanels,
   withOwnPanel,
   type Arrangement,
@@ -108,12 +111,35 @@ export function panelsOut({ all, recent }: Arrangements): OutPanel[] {
   return [...out.values()]
 }
 
-const isOut = (window: Arrangements, id: string): boolean => panelsOut(window).some((panel) => panel.id === id)
+/** The panel out in a window that `id` is a tab of, if there is one. */
+const outWith = (window: Arrangements, id: string): OutPanel | undefined =>
+  panelsOut(window).find((panel) => frontOf(window.all.get(panel.key)!.arrangement, id) === panel.id)
+
+export const panelIsOut = (window: Arrangements, id: string): boolean => outWith(window, id) !== undefined
+
+/** Tab `id` in front in the window of its own that it is in. */
+function bringOut(window: Arrangements, id: string): Arrangements {
+  const out = outWith(window, id)
+  return out === undefined || out.id === id ? window : changeAt(window, out.key, (now) => bringTab(now, id))
+}
+
+/**
+ * The panel out in a window that `ref` opens in, wherever it is asked for: it
+ * is there already, or it is the page of a plugin that keeps its pages there.
+ */
+export function opensOut(window: Arrangements, ref: PanelRef, strip = false): OutPanel | undefined {
+  const there = outWith(window, paneId(ref))
+  if (there !== undefined || !strip || ref.kind !== 'plugin') return there
+  return panelsOut(window).find(({ id, key }) => {
+    const { arrangement } = window.all.get(key)!
+    return tabsOf(arrangement, id).some((tab) => tab.kind === 'plugin' && tab.plugin === ref.plugin && marksOf(arrangement, paneId(tab)).strip)
+  })
+}
 
 /** Whether a panel is seen in its window alone: what else `arrangement` has stands in windows too, and this one stays on what it shows. */
 function isSeenApart(window: Arrangements, id: string, arrangement: Arrangement | undefined): boolean {
   const out = new Set(panelsOut(window).map((panel) => panel.id))
-  return window.shown !== null && out.has(id) && tiledPanels(arrangement ?? EMPTY_ARRANGEMENT).every((ref) => out.has(paneId(ref)))
+  return window.shown !== null && panelIsOut(window, id) && tiledPanels(arrangement ?? EMPTY_ARRANGEMENT).every((ref) => out.has(paneId(ref)))
 }
 
 /** Holds an arrangement that is not on show, as the last run left it. */
@@ -216,7 +242,7 @@ export function besideSession(
  */
 export function showPanelOf(window: Arrangements, session: SessionRef, id: string, kept?: Arrangement): Arrangements {
   const key = paneId(session)
-  if (isSeenApart(window, id, window.all.get(key)?.arrangement ?? kept)) return window
+  if (isSeenApart(window, id, window.all.get(key)?.arrangement ?? kept)) return bringOut(window, id)
   return show(
     window,
     key,
@@ -228,7 +254,8 @@ export function showPanelOf(window: Arrangements, session: SessionRef, id: strin
 /** Shows the arrangement that holds panel `id`, the one on show before any other and then the one used last. */
 export function showHolding(window: Arrangements, id: string): Arrangements {
   const key = window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id))
-  if (key === undefined || isSeenApart(window, id, window.all.get(key)?.arrangement)) return window
+  if (key === undefined) return window
+  if (isSeenApart(window, id, window.all.get(key)?.arrangement)) return bringOut(window, id)
   return show(window, key, () => window.all.get(key)!, (now) => focusPanel(now, id))
 }
 
@@ -257,7 +284,7 @@ export function putBack(window: Arrangements, key: string, held: HeldArrangement
 /** Shows what is open on `host` with no session, as `kept` has it, with the keyboard in panel `id` where one is given. */
 export const showLoose = (window: Arrangements, host: string, kept: Arrangement, id?: string): Arrangements =>
   id !== undefined && isSeenApart(window, id, window.all.get(looseKey(host))?.arrangement ?? kept)
-    ? window
+    ? bringOut(window, id)
     : show(window, looseKey(host), () => ({ session: null, host, arrangement: kept }), (now) => (id === undefined ? now : focusPanel(now, id)))
 
 /** Closes a panel that is open on `host` with no session, on show or not. `kept` is what the last run left there. */
@@ -332,7 +359,7 @@ export function changeAt(window: Arrangements, key: string, op: (arrangement: Ar
 
 /** Shows a child beside the session that started it: a panel of the arrangement on show when either is there, else of `parent`'s own. */
 export function showChild(window: Arrangements, child: SessionRef, parent: SessionRef, kept?: Arrangement): Arrangements {
-  if (isOut(window, paneId(child))) return window
+  if (panelIsOut(window, paneId(child))) return window
   const front = arrangementOnShow(window)
   const isHere = [child, parent].some((ref) => hasPanel(front, paneId(ref)))
   // Its own place, though the parent is in a window: the child stands here.
@@ -356,10 +383,15 @@ export interface OpenHere extends OpenPanel {
 
 /**
  * Opens a panel in the arrangement on show, for the session in focus unless
- * `maker` says whose it is. One in a window of its own stays there.
+ * `maker` says whose it is. One in a window of its own stays there, in front
+ * of the other tabs when it is to take the keyboard.
  */
 export function openHere(window: Arrangements, ref: PanelRef, { host, loose, from, ...how }: OpenHere): Arrangements {
-  if (isOut(window, paneId(ref))) return window
+  const out = opensOut(window, ref, how.strip)
+  if (out !== undefined) {
+    if (how.focus === false && out.id !== paneId(ref) && panelIsOut(window, paneId(ref))) return window
+    return changeAt(window, out.key, (now) => openPanel(now, ref, { maker: marksOf(now, out.id).maker, ...how, at: null }))
+  }
   const makerIn = (now: Arrangement): SessionRef | null =>
     from === undefined ? sessionInFocus(now) : from.ref.kind === 'session' ? from.ref : marksOf(now, from.id).maker
   const open = (now: Arrangement): Arrangement => openPanel(now, ref, { maker: makerIn(now), ...how })
@@ -395,7 +427,7 @@ export const isOnShowFor = (window: Arrangements, line: readonly SessionRef[]): 
 export function openFor(window: Arrangements, ref: PanelRef, line: readonly SessionRef[], kept?: Arrangement): Arrangements {
   const [maker] = line
   const root = line.at(-1)
-  if (maker === undefined || root === undefined || isOut(window, paneId(ref))) return window
+  if (maker === undefined || root === undefined || panelIsOut(window, paneId(ref))) return window
   const key = keyFor(window, line)
   const next = freeId(window.all)
   const held = key === undefined ? undefined : window.all.get(key)

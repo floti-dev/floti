@@ -49,8 +49,8 @@ export type MenuEntry =
       icon?: ReactNode
       /** Quieter text on the right - a path, a shortcut, a state. */
       hint?: string | undefined
-      /** The hint in `danger`: a state that is a fault, such as a host out of reach. In `warn`: one to notice, an artifact that is public. */
-      hintTone?: 'danger' | 'warn' | undefined
+      /** The hint in `danger`: a state that is a fault, such as a host out of reach. In `warn`: one to notice, an artifact that is public. In `accent`: what the others are not. */
+      hintTone?: 'danger' | 'warn' | 'accent' | undefined
       /** The hint is words, not machine data, so it is set in sans: a state such as "connected". Mono otherwise. */
       hintSans?: boolean | undefined
       /** The label is machine data, set in mono: a remote host's name. */
@@ -584,7 +584,7 @@ export function MenuList({
                 className={cn(
                   'ml-3 shrink-0',
                   entry.hintSans === true ? 'text-meta' : 'font-mono text-[11.5px]',
-                  entry.hintTone === 'danger' ? 'text-danger' : entry.hintTone === 'warn' ? 'text-warn' : 'text-fg-subtle'
+                  entry.hintTone === 'danger' ? 'text-danger' : entry.hintTone === 'warn' ? 'text-warn' : entry.hintTone === 'accent' ? 'text-accent-text' : 'text-fg-subtle'
                 )}
               >
                 {entry.hint}

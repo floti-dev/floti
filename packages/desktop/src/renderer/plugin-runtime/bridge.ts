@@ -185,6 +185,17 @@ export function installBridge(win: Window, bootText: string | null): FlotiBridge
   // A desktop shortcut pressed while the page has focus would otherwise never
   // reach the desktop: keys go to the focused frame's own process. Forwarded
   // after the page's own handlers have run, and only if none of them took it.
+  /** The last press was with Ctrl (Cmd on a Mac) or the middle button, or Enter with Ctrl: as in a browser, it asks for a tab. */
+  let asksForTab = false
+  const hasPrimary = (event: MouseEvent | KeyboardEvent): boolean => (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  win.addEventListener('pointerdown', (event) => void (asksForTab = event.button === 1 || (event.button === 0 && hasPrimary(event))), { capture: true })
+  win.addEventListener(
+    'keydown',
+    (event) => {
+      if (!MODIFIER_KEYS.has(event.key)) asksForTab = event.key === 'Enter' && hasPrimary(event)
+    },
+    { capture: true }
+  )
   win.addEventListener('keydown', (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.altKey || event.metaKey) || MODIFIER_KEYS.has(event.key)) return
     // AltGr arrives as Ctrl+Alt and is how many keyboards type @, { and \.
@@ -254,7 +265,8 @@ export function installBridge(win: Window, bootText: string | null): FlotiBridge
 
     tabs: {
       open(tab: string, params?: PluginParams, options?: { title?: string; preview?: boolean }): Promise<void> {
-        return call<void>('tabs.open', [tab, params ?? {}, options ?? {}])
+        // It stays when the press asked for a tab of its own, whatever the page says.
+        return call<void>('tabs.open', [tab, params ?? {}, { ...options, ...(asksForTab && options?.preview === true && { preview: false }) }])
       }
     },
 

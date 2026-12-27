@@ -8,7 +8,9 @@ import { NOTHING_TILED, tiledPlace, tileAt, type Tiled } from './tiles'
  * It is a tree of places with a panel in each (`tiles.ts`), and the panels
  * that are out in windows of their own. A panel is one thing on show - a
  * session, a file, a web page, an artifact, a command or a terminal - and
- * stands in an arrangement once: opening it again focuses it.
+ * stands in an arrangement once: opening it again focuses it. Several that are
+ * read may share one place as **tabs**, one of them in front: each is a panel
+ * by its own `paneId`, with its own marks and trail, wherever it stands.
  *
  * Who an arrangement belongs to is its **owner**, a string its caller gives
  * and nothing here reads. The rules are pure: each takes an arrangement and
@@ -25,6 +27,8 @@ export interface Arrangement {
    * show last first. They belong here as the others do, and stand as capsules.
    */
   readonly aside: readonly PanelRef[]
+  /** The tabs behind a panel, by the `paneId` of the one in front, which `tiled`, `floating` or `aside` has. None for a panel by itself. */
+  readonly tabs: Readonly<Record<string, TabsBehind>>
   /** The panels that had the keyboard, by their `paneId`, the one that has it first. It is not written down. */
   readonly used: readonly string[]
   /** The panel filling the whole arrangement, by its `paneId`, or null. */
@@ -32,6 +36,15 @@ export interface Arrangement {
   /** What is known of each panel, by its `paneId`. */
   readonly marks: Readonly<Record<string, PanelMarks>>
 }
+
+/** The tabs on either side of the one in front, in their order. */
+export interface TabsBehind {
+  readonly before: readonly PanelRef[]
+  readonly after: readonly PanelRef[]
+}
+
+/** The most tabs one panel holds. More is a runaway loop, and the oldest makes room. */
+export const TABS_MAX = 50
 
 /** What belongs to no session. Opened by a person, it is a page over the arrangement. */
 export type PageKind = 'artifacts' | 'project' | 'settings' | 'agent' | 'agent-draft' | 'conversation' | 'restore'
@@ -62,7 +75,9 @@ export interface PanelMarks {
   readonly maker: SessionRef | null
   /** Whether it stands in its maker's reused spot, where the next thing opened takes its place. */
   readonly spot: boolean
-  /** Whether a person put it where it is: no panel that opens takes room from it but its own. */
+  /** Whether it is a page of a plugin that keeps them in one panel of its own (`pageStrip`): the next one opens there. */
+  readonly strip: boolean
+  /** Whether a person put it where it is: no panel that opens takes room from it but its own. The same for every tab of a panel. */
   readonly placed: boolean
   /** Whether the host has listed it, so its going from the list means it was closed (`settleListed`). */
   readonly listed: boolean
@@ -73,9 +88,8 @@ export interface PanelMarks {
 /**
  * What a place showed before what it shows now, and what is ahead again after
  * Back, the nearest first in each. It belongs to what stands there now, so it
- * goes with that wherever it is put, and several things in one place would each
- * have their own. Nothing in it is kept open. A page of a plugin's strip is in
- * it as a strip with that page alone.
+ * goes with that wherever it is put, and each tab of a panel has its own.
+ * Nothing in it is kept open.
  */
 export interface Trail {
   readonly behind: readonly PanelRef[]
@@ -87,10 +101,14 @@ export const NO_TRAIL: Trail = { behind: [], ahead: [] }
 /** The most a trail holds, both ways together. */
 export const TRAIL_MAX = 30
 
-export const PLAIN_MARKS: PanelMarks = { maker: null, spot: false, placed: false, listed: false, trail: NO_TRAIL }
+export const PLAIN_MARKS: PanelMarks = { maker: null, spot: false, strip: false, placed: false, listed: false, trail: NO_TRAIL }
 
-/** Whether a panel's contents are replaced as somebody reads on, so that it has a way back. A session and a terminal run something. */
-export const hasTrail = (ref: PanelRef): boolean => ref.kind !== 'session' && ref.kind !== 'terminal'
+/**
+ * Whether a panel of this kind is read, one thing after another: it opens where
+ * the last one did, has a way back, and may be a tab. A session and a terminal
+ * run something, so each has a panel of its own.
+ */
+export const isRead = (ref: PanelRef): boolean => ref.kind !== 'session' && ref.kind !== 'terminal'
 
 export interface FloatingPanel {
   readonly ref: PanelRef
@@ -113,6 +131,7 @@ export const EMPTY_ARRANGEMENT: Arrangement = {
   tiled: NOTHING_TILED,
   floating: [],
   aside: [],
+  tabs: {},
   used: [],
   zoomed: null,
   marks: {}
@@ -135,8 +154,30 @@ export const standingPanels = (arrangement: Arrangement): PanelRef[] => [
   ...arrangement.floating.map((panel) => panel.ref)
 ]
 
-/** Every panel, those set aside last. What is held is read from this. */
-export const panelsOf = (arrangement: Arrangement): PanelRef[] => [...standingPanels(arrangement), ...arrangement.aside]
+/** Every panel, each with its tabs in their order, those set aside last. What is held is read from this. */
+export const panelsOf = (arrangement: Arrangement): PanelRef[] =>
+  [...standingPanels(arrangement), ...arrangement.aside].flatMap((ref) => {
+    const { before, after } = arrangement.tabs[paneId(ref)] ?? NONE_BEHIND
+    return [...before, ref, ...after]
+  })
+
+const NONE_BEHIND: TabsBehind = { before: [], after: [] }
+
+/** The tab in front of the panel that holds tab `id`, which is `id` itself for one by itself, or null when it is not here. */
+export function frontOf(arrangement: Arrangement, id: string): string | null {
+  if (hasPanel(arrangement, id) || isAside(arrangement, id)) return id
+  const isId = (ref: PanelRef): boolean => paneId(ref) === id
+  return Object.entries(arrangement.tabs).find(([, { before, after }]) => before.some(isId) || after.some(isId))?.[0] ?? null
+}
+
+/** The tabs of the panel that holds tab `id`, in their order: the one alone for a panel by itself, and none when it is not here. */
+export function tabsOf(arrangement: Arrangement, id: string): PanelRef[] {
+  const front = frontOf(arrangement, id)
+  const ref = [...standingPanels(arrangement), ...arrangement.aside].find((each) => paneId(each) === front)
+  if (front === null || ref === undefined) return []
+  const { before, after } = arrangement.tabs[front] ?? NONE_BEHIND
+  return [...before, ref, ...after]
+}
 
 /** The panels drawn in the arrangement: the tiled ones, or the zoomed one alone. */
 export function drawnPanels(arrangement: Arrangement): PanelRef[] {
@@ -174,13 +215,13 @@ export function panelIdOf(arrangement: Arrangement, ref: PaneRef): string | null
   return found === undefined ? null : paneId(found)
 }
 
-/** Whether the panel has a place here. One set aside has none (`isAside`). */
+/** Whether the panel has a place here. One set aside has none (`isAside`), nor has a tab behind another. */
 export const hasPanel = (arrangement: Arrangement, id: string): boolean => isTiled(arrangement, id) || isFloating(arrangement, id)
 
 export const isAside = (arrangement: Arrangement, id: string): boolean => arrangement.aside.some((ref) => paneId(ref) === id)
 
-/** Whether the panel belongs here, with a place or set aside. */
-export const holdsPanel = (arrangement: Arrangement, id: string): boolean => hasPanel(arrangement, id) || isAside(arrangement, id)
+/** Whether the panel belongs here: with a place, set aside or behind another as a tab. */
+export const holdsPanel = (arrangement: Arrangement, id: string): boolean => frontOf(arrangement, id) !== null
 
 export const isTiled = ({ tiled }: Arrangement, id: string): boolean => tiledPlace(tiled, id) !== undefined
 
@@ -207,8 +248,9 @@ export const isSameSession = (a: SessionRef | null, b: SessionRef | null): boole
 
 /**
  * The one shape every rule returns: marks for the panels there are and no
- * others, a panel in one place only, and nothing set aside from an empty
- * arrangement: the one set aside last fills it.
+ * others, a panel in one place only, tabs behind a panel that is read and no
+ * others, and nothing set aside from an empty arrangement: the one set aside
+ * last fills it.
  */
 export function settled(arrangement: Arrangement): Arrangement {
   let { tiled } = arrangement
@@ -230,14 +272,35 @@ export function settled(arrangement: Arrangement): Arrangement {
     tiled = tileAt(tiled, last, null, 'right')
     aside = aside.slice(1)
   }
+  const tabs: Record<string, TabsBehind> = {}
+  const placed: Record<string, boolean> = {}
+  for (const ref of [...tiled.places.map((place) => place.ref), ...floating.map((panel) => panel.ref), ...aside]) {
+    const front = paneId(ref)
+    const behind = arrangement.tabs[front]
+    if (behind === undefined || !isRead(ref)) continue
+    const taken = (tab: PanelRef): boolean => {
+      const id = paneId(tab)
+      if (seen.has(id) || !isRead(tab)) return false
+      seen.add(id)
+      placed[id] = marksOf(arrangement, front).placed
+      return true
+    }
+    const [before, after] = [behind.before.filter(taken), behind.after.filter(taken)]
+    if (before.length + after.length > 0) tabs[front] = { before, after }
+  }
+  const marks = (id: string): PanelMarks => {
+    const mark = marksOf(arrangement, id)
+    return placed[id] === undefined || placed[id] === mark.placed ? mark : { ...mark, placed: placed[id] }
+  }
   const { zoomed } = arrangement
   return {
     tiled,
     floating,
     aside,
+    tabs,
     used: arrangement.used.filter((id) => seen.has(id)),
     zoomed: zoomed !== null && tiledPlace(tiled, zoomed) !== undefined ? zoomed : null,
-    marks: Object.fromEntries([...seen].map((id) => [id, marksOf(arrangement, id)]))
+    marks: Object.fromEntries([...seen].map((id) => [id, marks(id)]))
   }
 }
 

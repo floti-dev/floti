@@ -775,17 +775,22 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   the restore offer keeps its place until the offer is answered, and one that
   comes back in another row stands where it stood, and the row it ended in goes
   (`wentOnAs`, by `thread`).
-- What is read one after another opens in its session's one reused spot; a
-  session, a command and a terminal have a panel each. What an agent opens goes
+- What is read one after another opens in its session's one reused spot, and
+  what is kept stays beside it: they are **tabs** of one panel. A session, a
+  command, a terminal and a kept Files tree have a panel each, and nothing is
+  opened over them. A tab is a panel's ref with its own marks, which the
+  arrangement holds before or after the one in front (`Arrangement.tabs`); only
+  the one in front has a place and a body that is drawn. A plugin with
+  `pageStrip` has a panel for its own pages, by the mark `strip`. A web page is
+  not saved, as a tab or alone. What an agent opens goes
   in that agent's session's arrangement, on show or not, and never takes the
   keyboard (`openFor`). A session already on show is focused and never drawn
   twice.
 - What a panel showed before is its **trail** (`Trail`), which Back and Forward
   go along: the refs behind and ahead, 30 at most, kept by what stands in the
   place now, as its other marks are. So it goes with a panel that is moved, and
-  things sharing a place would each have their own. Replacing, back and forward are
-  one function each (`replacePanel`, `goBack`, `goForward`). A plugin's strip has
-  a step for each page that came in front. A step is a ref and nothing more: what
+  each tab has its own. Replacing, back and forward are one function each
+  (`replacePanel`, `goBack`, `goForward`). A step is a ref and nothing more: what
   leaves a panel is let go as if it were closed, and is opened again by going
   back. The trail is in `desktop.db` with the arrangement, without the web pages in
   it: those are in the window's memory alone, and Clear browsing history takes
