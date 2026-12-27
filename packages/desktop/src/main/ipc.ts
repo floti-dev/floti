@@ -32,6 +32,7 @@ import { appMode, dataDir, dbFile } from './paths'
 import type { PluginHost } from './plugins/host'
 import { capturePart } from './artifacts/picture'
 import { pressedAgo } from './artifacts/presses'
+import { scrollFrame } from './artifacts/scroll'
 import type { OwnDataCopy } from './host/own-data'
 import { activePty, windowsBuildNumber } from './pty'
 import { createClipboardText, desktopClipboard } from './clipboard'
@@ -362,6 +363,7 @@ export function registerIpc(ctx: IpcContext): void {
     'artifactView:capture': ({ window, ...part }, event) =>
       capturePart(window === undefined ? windowOf(event.sender, null) : ctx.panelWindows.find(window), part),
     'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
+    'artifactView:scroll': (asked, event) => scrollFrame([event.sender, ...ctx.panelWindows.all().map(({ webContents }) => webContents)], asked),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
     'ownArrangements:read': () => {
@@ -569,8 +571,8 @@ export function registerIpc(ctx: IpcContext): void {
     },
     'browser:focus': ({ id }) => ctx.browsers.focus(id),
     'panelKeys:leave': () => ctx.panelKeys.leave(),
-    'panelKeys:usable': (isUsable) => ctx.panelKeys.usable(isUsable),
-    'panelWindow:show': ({ name }) => ctx.panelWindows.show(name),
+    'panelKeys:usable': (usable) => ctx.panelKeys.usable(usable),
+    'panelWindow:show': ({ name, quiet }) => ctx.panelWindows.show(name, quiet === true),
     'panelWindow:close': ({ name }) => ctx.panelWindows.close(name),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)

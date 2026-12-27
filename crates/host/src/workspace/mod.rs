@@ -5,13 +5,13 @@
 //! - [`settings`]: the host's settings, typed over `app_settings`.
 //! - [`app`]: the host's identity, `app:info`.
 //! - [`setup`]: each backend's executable, version and sign-in.
-//! - [`roots`]: the folders the host knows, which every Files and content
-//!   request must name.
+//! - [`roots`]: the folders the host knows.
+//! - [`reading`]: which files are opened to show, and as part of which folder.
 //! - [`discovery`]: scanning roots for projects and workspaces, and their git
 //!   state.
 //! - [`profiles`]: saved launch profiles.
 //! - [`templates`]: workspace templates in the user's templates folder.
-//! - [`content`]: notes and documents in a known scope, and the note write.
+//! - [`content`]: notes and documents, and the note write.
 //! - [`render`]: markdown and code rendered to sanitised HTML.
 //! - [`files`]: the Files view's listing, reading, git status and watching.
 //! - [`worktrees`]: the git worktrees Floti makes for agents.
@@ -21,6 +21,7 @@ pub mod content;
 pub mod discovery;
 pub mod files;
 pub mod profiles;
+pub mod reading;
 pub mod render;
 pub mod roots;
 pub mod settings;

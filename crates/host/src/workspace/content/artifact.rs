@@ -6,7 +6,8 @@
 //! `floti-artifact://<token>/<name>`. Two gates, both necessary. The token
 //! decides which folder is addressable at all, and the containment check then
 //! decides which files inside it are, so `..%2f..%2fsecret` resolves, fails
-//! the check and is refused rather than read.
+//! the check and is refused rather than read. A credential or a key in the
+//! folder ([`Reading`]) is refused the same way.
 //!
 //! The policy names no `http:` anywhere: remote content is not blocked by a
 //! rule, it has nowhere to be requested from. Inline script and style are
@@ -21,12 +22,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use floti_protocol::channels::workspace::ArtifactLink;
 
 use super::guard::segments_below;
 use crate::agent_config::normalize;
+use crate::workspace::reading::Reading;
 use crate::workspace::render::wikilinks::{WikiIndex, find_wikilinks, parse_wikilink};
 
 /// The scheme an artifact address uses.
@@ -115,12 +117,19 @@ impl ArtifactResponse {
 }
 
 /// The folders artifacts may be served from, keyed by an unguessable token.
-#[derive(Default)]
 pub struct Artifacts {
     open: Mutex<(HashMap<String, Pinned>, VecDeque<String>)>,
+    reading: Arc<Reading>,
 }
 
 impl Artifacts {
+    pub fn new(reading: Arc<Reading>) -> Self {
+        Self {
+            open: Mutex::default(),
+            reading,
+        }
+    }
+
     /// Mints an address for `file`, pinned to its folder. Minted per open
     /// rather than remembered, so a token never outlives the document it was
     /// issued for.
@@ -155,7 +164,7 @@ impl Artifacts {
 
     /// The bytes `url` addresses, under the artifact policy, or the refusal:
     /// 400 for an address that is not one, 404 for a token or file that is
-    /// not there, 403 for a path out of the pinned folder.
+    /// not there, 403 for a path out of the pinned folder or a secret in it.
     pub fn serve(&self, url: &str) -> ArtifactResponse {
         match self.resolve(url) {
             Ok(found) => match found.whole() {
@@ -226,7 +235,7 @@ impl Artifacts {
                     .fold(entry.dir.clone(), |path, part| path.join(part)),
             )
         };
-        if segments_below(&entry.dir, &target).is_none() {
+        if segments_below(&entry.dir, &target).is_none() || self.reading.is_secret(&target) {
             return Err(ArtifactResponse::plain(403, "Forbidden"));
         }
         if !std::fs::metadata(&target).is_ok_and(|meta| meta.is_file()) {

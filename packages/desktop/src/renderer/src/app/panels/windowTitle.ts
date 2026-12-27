@@ -18,13 +18,10 @@ export function titleParts({ group, session, zoomed }: OnShow): string[] {
 }
 
 /** Where each panel of an arrangement stands, for the small map of it. */
-export function layoutMap({ tiled, floating, zoomed }: Arrangement): MappedPanel[] {
+export function layoutMap({ tiled, zoomed }: Arrangement): MappedPanel[] {
   const rects = paneRects(tiled)
-  return [
-    ...tiled.groups.flatMap(({ id, tabs: [ref] }) => {
-      const at = rects.get(id)
-      return ref === undefined || at === undefined ? [] : [{ at, zoomed: paneId(ref) === zoomed, floats: false }]
-    }),
-    ...floating.map(({ ref, at }) => ({ at, zoomed: paneId(ref) === zoomed, floats: true }))
-  ]
+  return tiled.groups.flatMap(({ id, tabs: [ref] }) => {
+    const at = rects.get(id)
+    return ref === undefined || at === undefined ? [] : [{ at, zoomed: paneId(ref) === zoomed }]
+  })
 }

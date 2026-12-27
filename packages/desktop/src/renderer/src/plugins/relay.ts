@@ -130,6 +130,8 @@ interface Frame {
 
 export interface PluginRelayOptions {
   win: Window
+  /** Does something in every window a frame can stand in, now and as they open, and returns what undoes it. `win` alone without it. */
+  eachWindow?: (attach: (view: Window) => () => void) => () => void
   /** This PC's bridge: its plugins' calls, and what main says to every frame (the theme). */
   ipc: Ipc
   /**
@@ -141,7 +143,7 @@ export interface PluginRelayOptions {
 }
 
 export function createPluginRelay(options: PluginRelayOptions): PluginRelay {
-  const { win, ipc } = options
+  const { win, ipc, eachWindow = (attach) => attach(win) } = options
   let hooks: RelayHooks = options.hooks ?? {}
   const frames = new Map<string, Frame>()
   const listeners = new Set<() => void>()
@@ -252,11 +254,12 @@ export function createPluginRelay(options: PluginRelayOptions): PluginRelay {
         frame = candidate
       }
     }
-    if (frame === undefined || event.source === null) return
-    connect(frame, event.source as Window, event.origin)
+    const [answer] = event.ports
+    if (frame === undefined || answer === undefined) return
+    connect(frame, answer)
   }
 
-  const connect = (frame: Frame, source: Window, origin: string): void => {
+  const connect = (frame: Frame, answer: MessagePort): void => {
     disconnect(frame)
     clearTimer(frame)
     frame.hellos += 1
@@ -286,7 +289,7 @@ export function createPluginRelay(options: PluginRelayOptions): PluginRelay {
       visible: frame.visible,
       mac: isMac()
     }
-    source.postMessage(message, origin, [channel.port2])
+    answer.postMessage(message, [channel.port2])
     for (const queued of frame.queue.splice(0)) port.postMessage(queued)
     if (frame.state.kind !== 'ready') setState(frame, { kind: 'ready' })
   }
@@ -366,7 +369,7 @@ export function createPluginRelay(options: PluginRelayOptions): PluginRelay {
   const call = (frame: Frame, connection: number, id: number, method: string, args: unknown[]): void => {
     // Already running under this id: a page reusing one gets nothing for it.
     if (frame.calls.has(id)) return
-    if (NEEDS_ACTIVATION.has(method) && win.navigator.userActivation?.isActive !== true) {
+    if (NEEDS_ACTIVATION.has(method) && frame.element.ownerDocument.defaultView?.navigator.userActivation?.isActive !== true) {
       post(frame, {
         t: 'result',
         id,
@@ -431,7 +434,10 @@ export function createPluginRelay(options: PluginRelayOptions): PluginRelay {
     () => undefined
   )
 
-  win.addEventListener('message', onWindowMessage)
+  const stopHearing = eachWindow((view) => {
+    view.addEventListener('message', onWindowMessage)
+    return () => view.removeEventListener('message', onWindowMessage)
+  })
 
   // ---------------------------------------------------------------------------
 
@@ -564,7 +570,7 @@ export function createPluginRelay(options: PluginRelayOptions): PluginRelay {
     destroy() {
       if (destroyed) return
       destroyed = true
-      win.removeEventListener('message', onWindowMessage)
+      stopHearing()
       offTheme()
       offDeliver()
       for (const off of hostDeliveries.values()) off()

@@ -2,7 +2,6 @@ import type { JSX } from 'react'
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { BrowserSuggestion, BrowserSuggestions as Suggestions } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import type { Box } from '../lib/floating'
 import { useOwnWindow, windowOf } from '../lib/ownWindow'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { isMac, shortcutLabel } from '../lib/platform'
@@ -87,7 +86,11 @@ export const browserBarFits = (width: number): { moves: boolean; actions: boolea
 })
 
 /** Where a page's view goes: the box of its placeholder, and how round that is. */
-export interface PageHole extends Box {
+export interface PageHole {
+  x: number
+  y: number
+  width: number
+  height: number
   radius: number
 }
 

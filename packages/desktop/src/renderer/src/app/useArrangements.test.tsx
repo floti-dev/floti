@@ -5,8 +5,10 @@ import {
   arrangementOf,
   EMPTY_LAYOUT,
   focusedPanel,
+  floatPanel,
   focusPanel,
   openPanel,
+  marksOf,
   openTab,
   paneId,
   panelsOf,
@@ -152,7 +154,7 @@ describe('the window’s arrangements', () => {
     await waitFor(() => expect(result.current.shown).toBe('session:2'))
     act(() => result.current.show(sessionRef(1)))
     expect(idsOf(result.current.onShow)).toEqual(['session:1', paneId(FILE)])
-    expect(result.current.notShown).toEqual([session(2)])
+    expect(result.current.held.map(paneId)).toContain('session:2')
   })
 
   it('show a session on another computer in what was kept under its row, once that computer says its conversation', async () => {
@@ -164,6 +166,70 @@ describe('the window’s arrangements', () => {
     act(() => result.current.show(sessionRef(7, 'build-box')))
     expect(idsOf(result.current.onShow)).toEqual([paneId(sessionRef(7, 'build-box')), paneId(FILE)])
     expect(bridge.invoked('ownArrangements:rename')).toEqual([{ host: 'build-box', from: 'row-7', to: 'c7' }])
+  })
+
+  it('have the panels that were out in windows, behind what is on show, once their session is there', async () => {
+    const at = { x: 10, y: 20, width: 800, height: 600, state: 'normal' } as const
+    const both = openPanel(arrangementOf(session(1)), FILE, { maker: sessionRef(1) })
+    const kept = [
+      { owner: 'c2', arrangement: arrangementOf(session(2)) },
+      { owner: 'c1', arrangement: floatPanel(both, paneId(FILE), at) },
+      { owner: 'c3', arrangement: floatPanel(arrangementOf(session(3)), 'session:3', at) }
+    ]
+    const listed = [1, 2]
+    const { result, rerender } = start(kept, listed)
+    await waitFor(() => expect(result.current.out).toEqual([{ id: paneId(FILE), ref: FILE, window: at, key: 'session:1' }]))
+    expect(result.current.shown).toBe('session:2')
+    listed.push(3)
+    rerender({
+      exists: (ref) => ref.kind !== 'session' || listed.includes(ref.id),
+      ownerOf: ({ id }) => `c${String(id)}`,
+      sessionOf: (_, owner) => listed.filter((id) => `c${String(id)}` === owner).map((id) => sessionRef(id))[0] ?? null,
+      earlier: NONE_BEFORE
+    })
+    await waitFor(() => expect(result.current.out.map(({ id }) => id)).toEqual([paneId(FILE), 'session:3']))
+    expect(result.current.shown).toBe('session:2')
+  })
+
+  it('have the session used last again when every panel of it is out', async () => {
+    const at = { x: 10, y: 20, width: 800, height: 600, state: 'normal' } as const
+    const both = openPanel(arrangementOf(session(1)), FILE, { maker: sessionRef(1) })
+    const all = floatPanel(floatPanel(both, 'session:1', at), paneId(FILE), at)
+    const { result } = start([{ owner: 'c1', arrangement: all }], [1])
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(result.current.shown).toBe('session:1')
+    expect(result.current.out.map(({ id }) => id)).toEqual(['session:1', paneId(FILE)])
+    expect(bridge.invoked('ownArrangements:remove')).toEqual([])
+  })
+
+  it('bring the window of a panel that is out to the front, and open what is asked for from it in its arrangement', async () => {
+    const raise = vi.fn()
+    let inFront: string | null = null
+    const both = openPanel(arrangementOf(session(1)), FILE, { maker: sessionRef(1) })
+    const kept = [{ owner: 'c2', arrangement: arrangementOf(session(2)) }, { owner: 'c1', arrangement: floatPanel(both, 'session:1') }]
+    const { result } = start(kept, [1, 2], { raise, windowInFront: () => inFront })
+    await waitFor(() => expect(result.current.out).toHaveLength(1))
+    act(() => result.current.show(sessionRef(1)))
+    expect(raise).toHaveBeenLastCalledWith('session:1')
+    act(() => result.current.show(sessionRef(2)))
+    inFront = 'session:1'
+    act(() => result.current.open(BROWSER, { host: 'local' }))
+    expect(result.current.shown).toBe('session:1')
+    expect(idsOf(result.current.onShow)).toContain(paneId(BROWSER))
+    expect(marksOf(result.current.onShow, paneId(BROWSER)).maker).toEqual(sessionRef(1))
+  })
+
+  it('close a panel in the arrangement it belongs to, and say whether another has it', async () => {
+    const both = (id: number): Arrangement => openPanel(arrangementOf(session(id)), FILE, { maker: sessionRef(id) })
+    const { result } = start([{ owner: 'c2', arrangement: both(2) }, { owner: 'c1', arrangement: both(1) }], [1, 2])
+    await waitFor(() => expect(result.current.shown).toBe('session:2'))
+    act(() => result.current.show(sessionRef(1)))
+    const said: boolean[] = []
+    act(() => void said.push(result.current.closeAt('session:2', paneId(FILE))))
+    expect(idsOf(result.current.at('session:2'))).toEqual(['session:2'])
+    act(() => void said.push(result.current.closeAt('session:1', paneId(FILE))))
+    expect(said).toEqual([false, true])
+    expect(result.current.held.map(paneId)).not.toContain(paneId(FILE))
   })
 
   it('compose two changes in one event, and say whether a panel could be brought forward', async () => {

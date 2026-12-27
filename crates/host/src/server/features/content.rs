@@ -1,7 +1,7 @@
 //! Notes and documents: `content:*` and `editor:highlight`.
 //!
-//! Every `content:*` request names a scope the host knows and a path inside
-//! it ([`ContentService`]); rendering and highlighting read nothing from disk
+//! Every `content:*` request names a scope and a path, and one file is read
+//! wherever it is ([`ContentService`]); rendering and highlighting read nothing from disk
 //! but what the request names. Walking a scope, reading a corpus and
 //! highlighting a file are disk and CPU work, so each runs off the
 //! connection's task; writes and restores take effect in the order they
@@ -40,7 +40,7 @@ impl Content {
         Ok(Self {
             service: Arc::new(ContentService::new(
                 context.hosted.ledger().shared_store(),
-                Arc::clone(&context.workspace.roots),
+                Arc::clone(&context.workspace.reading),
                 Arc::clone(&context.workspace.agent_config),
             )),
             changes: Ordered::default(),

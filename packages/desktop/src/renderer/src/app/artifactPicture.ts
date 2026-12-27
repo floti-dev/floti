@@ -1,6 +1,6 @@
 import { overlayOpen, windowOf } from '@floti/ui'
 import type { DesktopBridge } from '../../../shared/ipc'
-import { panelWindowName } from './panels/panelWindowNames'
+import { panelWindowName } from './panels/flotiWindows'
 
 /** A page draws its charts and settles after it has loaded. */
 export const PICTURE_SETTLE_MS = 1200

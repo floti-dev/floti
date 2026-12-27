@@ -13,12 +13,12 @@ const SESSION = 'session:1'
 const two = focusPanel(openPanel(arrangementOf(sessionRef(1)), FILE, { maker: sessionRef(1) }), SESSION)
 
 function show(start: Arrangement, covered = false) {
-  const did = { close: vi.fn(), keyboardToPanel: vi.fn(), onSplit: vi.fn() }
+  const did = { close: vi.fn(), float: vi.fn(), keyboardToPanel: vi.fn(), onSplit: vi.fn() }
   const { result } = renderHook(() => {
     const [now, commit] = useState(start)
     return { now, keys: usePanelKeys({ onShow: now, covered, commit, gap: 0, ...did }) }
   })
-  const press = (command: PanelCommand | null, on = false): void => act(() => bridge.emit('panelKeys:state', { on, command }))
+  const press = (command: PanelCommand | null, on = false, window?: string): void => act(() => bridge.emit('panelKeys:state', { on, command, ...(window === undefined ? {} : { window }) }))
   return { ...did, press, now: () => result.current.now, keys: () => result.current.keys }
 }
 const inFocus = (now: Arrangement): string => paneId(focusedPanel(now)!)
@@ -60,29 +60,20 @@ it('gives the panels their places back on Escape, and changes nothing while none
   expect(inFocus(now())).toBe(SESSION)
 })
 
-it('floats the panel in focus, moves and sizes it by a step, and sets it back', () => {
-  const { press, now } = show(two)
+it('gives the panel in focus a window of its own, one alone too, and hears nothing of another window', () => {
+  const { press, float, close, keys } = show(arrangementOf(sessionRef(1)))
   press({ do: 'float' })
-  expect(now().floating.map(({ ref }) => paneId(ref))).toEqual([SESSION])
-  press({ do: 'move', edge: 'right' })
-  press({ do: 'move', edge: 'top' })
-  press({ do: 'size', edge: 'left' })
-  press({ do: 'size', edge: 'bottom' })
-  const { x, y, width, height } = now().floating[0]!.at
-  // Of 1000 by 800: 200, 120, 600 and 560 before.
-  expect([x * 1000, y * 800, width * 1000, height * 800].map(Math.round)).toEqual([240, 80, 560, 600])
-  press({ do: 'go', edge: 'left' })
-  expect(inFocus(now())).toBe(paneId(FILE))
-  press({ do: 'go', edge: 'left' })
-  press({ do: 'float' })
-  expect(now().floating).toEqual([])
-  expect(panelsOf(now())).toHaveLength(2)
+  expect(float).toHaveBeenCalledExactlyOnceWith(SESSION)
+  press({ do: 'close' }, false, 'floti-panel-1')
+  press(null, true, 'floti-panel-1')
+  expect(close).not.toHaveBeenCalled()
+  expect(keys().on).toBe(false)
 })
 
 it('leaves a panel alone as it is', () => {
   const alone = arrangementOf(sessionRef(1))
   const { press, now } = show(alone)
-  for (const command of [{ do: 'zoom' }, { do: 'float' }, { do: 'move', edge: 'left' }, { do: 'size', edge: 'left' }, { do: 'go', edge: 'left' }] as const) press(command)
+  for (const command of [{ do: 'zoom' }, { do: 'move', edge: 'left' }, { do: 'size', edge: 'left' }, { do: 'go', edge: 'left' }] as const) press(command)
   expect(now()).toBe(alone)
 })
 
@@ -100,12 +91,12 @@ it('is on until main says it is not, and main hears that there is nothing to act
   expect(keys().on).toBe(true)
   press(null)
   expect(keys().on).toBe(false)
-  expect(bridge.sent('panelKeys:usable')).toEqual([true])
+  expect(bridge.sent('panelKeys:usable')).toEqual([{ isUsable: true }])
   bridge.clearRecords()
   const covered = show(two, true)
   covered.press(null, true)
   expect(covered.keys().on).toBe(false)
   covered.press({ do: 'close' })
   expect(covered.close).not.toHaveBeenCalled()
-  expect(bridge.sent('panelKeys:usable')).toEqual([false])
+  expect(bridge.sent('panelKeys:usable')).toEqual([{ isUsable: false }])
 })

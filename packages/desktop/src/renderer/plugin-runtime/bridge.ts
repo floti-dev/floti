@@ -157,10 +157,13 @@ export function installBridge(win: Window, bootText: string | null): FlotiBridge
         })
       : null
 
-  win.addEventListener('message', (event: MessageEvent) => {
-    // Only the frame's own parent hands out the port, and only once: a second
-    // CONNECT is a page Floti reloaded underneath, which starts a new bridge.
-    if (port !== null || event.source !== win.parent || event.ports.length === 0) return
+  // Answered over a port only the frame's own parent is given: a window that
+  // holds a panel is drawn from Floti's, so what is posted there does not say
+  // it comes from the parent.
+  const hello = new MessageChannel()
+  hello.port1.onmessage = (event: MessageEvent) => {
+    // Taken once: a page Floti reloads underneath starts a new bridge.
+    if (port !== null || event.ports.length === 0) return
     const data = event.data as Partial<ConnectMessage> | null
     if (data?.type !== CONNECT) return
     const given = event.ports[0]!
@@ -177,7 +180,7 @@ export function installBridge(win: Window, bootText: string | null): FlotiBridge
     visible = data.visible === true
     for (const message of queue.splice(0)) given.postMessage(message)
     if (visible !== wasVisible) emit('visibility', visible)
-  })
+  }
 
   // A desktop shortcut pressed while the page has focus would otherwise never
   // reach the desktop: keys go to the focused frame's own process. Forwarded
@@ -315,7 +318,7 @@ export function installBridge(win: Window, bootText: string | null): FlotiBridge
   }
 
   Object.defineProperty(win, 'floti', { value: Object.freeze(bridge), enumerable: true, configurable: false, writable: false })
-  if (win.parent !== win) win.parent.postMessage({ type: HELLO }, '*')
+  if (win.parent !== win) win.parent.postMessage({ type: HELLO }, '*', [hello.port2])
   return bridge
 }
 

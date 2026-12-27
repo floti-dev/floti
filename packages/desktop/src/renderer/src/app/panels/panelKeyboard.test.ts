@@ -1,4 +1,4 @@
-import { floatAt, overlayMounted } from '@floti/ui'
+import { overlayMounted } from '@floti/ui'
 import { expect, it, vi } from 'vitest'
 import { keyboardToPanel } from './panelKeyboard'
 
@@ -42,15 +42,4 @@ it('leaves it in what the panel shows, and with a dialog', () => {
   keyboardToPanel(() => false)
   gone()
   expect(focused()).toBe('rail')
-})
-
-it('stays off a web page something floats over, which is a still', () => {
-  drawn('browser:3', '')
-  document.querySelector('[data-panel]')!.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100)
-  const over = floatAt({ x: 50, y: 50, width: 100, height: 100 })
-  const focusPage = vi.fn(() => true)
-  keyboardToPanel(focusPage)
-  over.remove()
-  expect(focusPage).not.toHaveBeenCalled()
-  expect(document.activeElement).toBe(document.querySelector('[data-panel]'))
 })

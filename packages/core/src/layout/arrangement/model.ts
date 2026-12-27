@@ -9,7 +9,6 @@ import {
   type PaneEdge,
   type PaneLayout,
   type PaneNode,
-  type PaneRect,
   type PaneRef,
   type SessionRef
 } from '../panes'
@@ -18,7 +17,7 @@ import {
  * An arrangement: the panels of one session or group, and where each stands.
  *
  * It is the split tree of `panes.ts` with one panel in each leaf, and the
- * panels floating over it. A panel is one thing on show - a session, a file, a
+ * panels that are out in windows of their own. A panel is one thing on show - a session, a file, a
  * web page, an artifact, a command or a terminal - and stands in an
  * arrangement once: opening it again focuses it.
  *
@@ -30,10 +29,8 @@ import {
 export interface Arrangement {
   /** The panels side by side: one tab in every group, and no families. */
   readonly tiled: PaneLayout
-  /** The panels over them, the topmost last. Empty when nothing is tiled. */
+  /** The panels out in a window each, the one that went last at the end. Which window has the keyboard is the system's to say. */
   readonly floating: readonly FloatingPanel[]
-  /** The floating panel with the keyboard, by its `paneId`, or null when the tiled one in focus has it. */
-  readonly floatFocused: string | null
   /**
    * The panels set aside while there is no room for them, the one that was on
    * show last first. They belong here as the others do, and stand as capsules.
@@ -85,22 +82,25 @@ export interface PanelMarks {
 export const PLAIN_MARKS: PanelMarks = { maker: null, spot: false, placed: false, listed: false }
 
 export interface FloatingPanel {
-  /** Numbered with the tiled groups, so the two never share one. */
-  readonly id: number
   readonly ref: PanelRef
-  /** Its place as fractions of the arrangement. */
-  readonly at: PaneRect
+  /** Where its window is, or null until it has been somewhere. */
+  readonly window: FloatingWindow | null
   /** The panel it stood on an edge of, where it goes back to. */
   readonly home: { readonly beside: string; readonly edge: PaneEdge } | null
 }
 
-/** Where a panel floats until it is moved. */
-export const FLOATING_AT: PaneRect = { x: 0.2, y: 0.15, width: 0.6, height: 0.7 }
+/** Where a panel's window is on the screens, in the system's scaled points: its place while it fills no screen, and whether it does. */
+export interface FloatingWindow {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly state: 'normal' | 'maximized' | 'fullscreen'
+}
 
 export const EMPTY_ARRANGEMENT: Arrangement = {
   tiled: EMPTY_LAYOUT,
   floating: [],
-  floatFocused: null,
   aside: [],
   used: [],
   zoomed: null,
@@ -119,7 +119,7 @@ export const arrangementOf = (ref: PanelRef): Arrangement =>
 export const tiledPanels = (arrangement: Arrangement): PanelRef[] =>
   arrangement.tiled.groups.flatMap((group) => group.tabs).filter(isPanel)
 
-/** The panels with a place: the tiled ones in reading order, then the floating ones. */
+/** The panels with a place: the tiled ones in reading order, then those in windows of their own. */
 export const standingPanels = (arrangement: Arrangement): PanelRef[] => [
   ...tiledPanels(arrangement),
   ...arrangement.floating.map((panel) => panel.ref)
@@ -128,16 +128,14 @@ export const standingPanels = (arrangement: Arrangement): PanelRef[] => [
 /** Every panel, those set aside last. What is held is read from this. */
 export const panelsOf = (arrangement: Arrangement): PanelRef[] => [...standingPanels(arrangement), ...arrangement.aside]
 
-/** The panels that are drawn: every one with a place, or the zoomed one alone. */
+/** The panels drawn in the arrangement: the tiled ones, or the zoomed one alone. */
 export function drawnPanels(arrangement: Arrangement): PanelRef[] {
-  const panels = standingPanels(arrangement)
+  const panels = tiledPanels(arrangement)
   return arrangement.zoomed === null ? panels : panels.filter((ref) => paneId(ref) === arrangement.zoomed)
 }
 
-/** The panel with the keyboard, or null in an empty arrangement. */
+/** The tiled panel with the keyboard, or null while nothing is tiled. */
 export function focusedPanel(arrangement: Arrangement): PanelRef | null {
-  const floating = arrangement.floating.find((panel) => paneId(panel.ref) === arrangement.floatFocused)
-  if (floating !== undefined) return floating.ref
   const ref = activeRef(focusedGroup(arrangement.tiled))
   return ref !== null && isPanel(ref) ? ref : null
 }
@@ -201,24 +199,18 @@ export const isSameSession = (a: SessionRef | null, b: SessionRef | null): boole
 
 /**
  * The one shape every rule returns: marks for the panels there are and no
- * others, a panel in one place only, and nothing floating over an empty
- * arrangement or set aside from one - the topmost, or the one set aside last,
- * fills it.
+ * others, a panel in one place only, and nothing set aside from an empty
+ * arrangement: the one set aside last fills it.
  */
 export function settled(arrangement: Arrangement): Arrangement {
   let { tiled } = arrangement
   const seen = new Set(tiled.groups.flatMap((group) => group.tabs.map(paneId)))
-  let floating = arrangement.floating.filter((panel) => {
+  const floating = arrangement.floating.filter((panel) => {
     const id = paneId(panel.ref)
     if (seen.has(id)) return false
     seen.add(id)
     return true
   })
-  const top = floating.at(-1)
-  if (top !== undefined && tiled.groups.every((group) => group.tabs.length === 0)) {
-    tiled = openTab(tiled, top.ref)
-    floating = floating.slice(0, -1)
-  }
   let aside = arrangement.aside.filter((ref) => {
     const id = paneId(ref)
     if (seen.has(id)) return false
@@ -230,15 +222,13 @@ export function settled(arrangement: Arrangement): Arrangement {
     tiled = openTab(tiled, last)
     aside = aside.slice(1)
   }
-  const { floatFocused, zoomed } = arrangement
-  const isDrawn = (id: string): boolean => seen.has(id) && !aside.some((ref) => paneId(ref) === id)
+  const { zoomed } = arrangement
   return {
     tiled,
     floating,
-    floatFocused: floating.some((panel) => paneId(panel.ref) === floatFocused) ? floatFocused : null,
     aside,
     used: arrangement.used.filter((id) => seen.has(id)),
-    zoomed: zoomed !== null && isDrawn(zoomed) ? zoomed : null,
+    zoomed: zoomed !== null && findTab(tiled, zoomed) !== null ? zoomed : null,
     marks: Object.fromEntries([...seen].map((id) => [id, marksOf(arrangement, id)]))
   }
 }
@@ -253,11 +243,10 @@ export const withMarks = (arrangement: Arrangement, id: string, marks: Partial<P
  * measured by its number, so no two arrangements a window holds may share one.
  */
 export function renumbered(arrangement: Arrangement, first: number): Arrangement {
-  const { tiled, floating } = arrangement
+  const { tiled } = arrangement
   const ids = new Map(tiled.groups.map((group, at) => [group.id, first + at]))
   const node = (at: PaneNode): PaneNode =>
     isSplit(at) ? { ...at, children: at.children.map(node) } : { group: ids.get(at.group)! }
-  const next = first + tiled.groups.length
   return {
     ...arrangement,
     tiled: {
@@ -265,9 +254,8 @@ export function renumbered(arrangement: Arrangement, first: number): Arrangement
       root: node(tiled.root),
       groups: tiled.groups.map((group) => ({ ...group, id: ids.get(group.id)! })),
       focused: ids.get(tiled.focused)!,
-      nextId: next + floating.length
-    },
-    floating: floating.map((panel, at) => ({ ...panel, id: next + at }))
+      nextId: first + tiled.groups.length
+    }
   }
 }
 

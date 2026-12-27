@@ -10,8 +10,9 @@ use std::path::Path;
 use floti_protocol::channels::workspace::{FileChangeState, FileView, LineEnding, Millis};
 
 use super::changes::read_file_changes;
-use super::paths::{is_inside_root, relative_slashed};
-use crate::agent_config::{mtime_ms, normalize, read_file};
+use super::paths::relative_slashed;
+use crate::agent_config::{mtime_ms, read_file};
+use crate::workspace::reading::Place;
 
 /// Past this a file is not read at all: the view says how large it is
 /// instead of freezing on a 40 MB log.
@@ -29,14 +30,28 @@ fn line_endings(text: &str) -> Option<LineEnding> {
     }
 }
 
-/// `path` under `root`, read for the view.
-pub fn read_file_view(root: &Path, path: &Path) -> FileView {
-    let base = normalize(root);
-    let absolute = normalize(path);
+/// How `place`'s file stands against the last commit. One in no known folder
+/// is not asked about: git would walk a repository nobody opened.
+fn changes_of(place: &Place) -> FileChangeState {
+    if place.is_known {
+        read_file_changes(&place.path)
+    } else {
+        FileChangeState::Outside
+    }
+}
+
+/// The file at `place`, read for the view. One in no known folder is told by
+/// its full path.
+pub fn read_file_view(place: &Place) -> FileView {
+    let absolute: &Path = &place.path;
     let empty = FileView {
-        root: base.display().to_string(),
+        root: place.root.display().to_string(),
         path: absolute.display().to_string(),
-        rel_path: relative_slashed(&base, &absolute),
+        rel_path: if place.is_known {
+            relative_slashed(&place.root, absolute)
+        } else {
+            absolute.display().to_string()
+        },
         exists: false,
         size: 0,
         mtime_ms: Millis(0.0),
@@ -51,23 +66,12 @@ pub fn read_file_view(root: &Path, path: &Path) -> FileView {
         read_only: None,
     };
 
-    if !is_inside_root(&base, &absolute) {
-        return FileView {
-            error: Some(format!(
-                "{} is not inside {}.",
-                absolute.display(),
-                base.display()
-            )),
-            ..empty
-        };
-    }
-
-    let Ok(meta) = std::fs::metadata(&absolute) else {
+    let Ok(meta) = std::fs::metadata(absolute) else {
         // Gone: deleted by the session, or renamed under the tab. Said, not
         // refused, because the tab outlives the file and has to show
         // something.
         return FileView {
-            changes: read_file_changes(&absolute),
+            changes: changes_of(place),
             ..empty
         };
     };
@@ -78,8 +82,16 @@ pub fn read_file_view(root: &Path, path: &Path) -> FileView {
             ..empty
         };
     }
+    // Opening a pipe can wait for ever.
+    if !meta.is_file() {
+        return FileView {
+            exists: true,
+            error: Some("That is not a file.".to_owned()),
+            ..empty
+        };
+    }
 
-    let changes = read_file_changes(&absolute);
+    let changes = changes_of(place);
     if meta.len() > FILE_VIEW_MAX_BYTES {
         return FileView {
             exists: true,
@@ -91,7 +103,7 @@ pub fn read_file_view(root: &Path, path: &Path) -> FileView {
         };
     }
 
-    let read = read_file(&absolute);
+    let read = read_file(absolute);
     // Line feeds only: a text area turns CRLF into LF in its value, so text
     // handed over with carriage returns would put every offset the editor
     // works out one character further out per line above it. What the file

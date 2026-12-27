@@ -582,7 +582,7 @@ screen. What agents read is written for them and is not held to this.
   where there are several (a note's Preview, Source and Edit, a `Segmented`;
   below 480px a menu, below 190px rows of the panel's menu), then what every
   panel has: Keep,
-  while it stands in the reused spot, **Open beside** (the picker below), Float and Zoom while there is
+  while it stands in the reused spot, **Open beside** (the picker below), Float, Zoom while there is
   another panel, a menu with what only its kind does, and the cross.
 
   The panel with the keyboard has its header on `fill-faint`, its icons in `fg`
@@ -1181,24 +1181,22 @@ screen. What agents read is written for them and is not held to this.
   panels' key gives the others their place back, and so does asking the rail for
   a view.
 
-  **A panel can float over the others**: **Float** in its header, or F after the
-  panels' key; the same again (**Stop floating**) sets it back where it stood.
-  It is drawn as a panel, in `surface`, with one line, `popup`'s corners and the
-  one shadow, whatever the space between panels; one that shows a web page is
-  square at its foot, where the page is drawn by the system. Dragging its header
-  moves it, any edge or corner sizes it, and Shift or Alt and an arrow after the
-  panels' key do both, 40px at a time; it stays inside the panels' area and
-  above a panel's least size. The one in focus is on top. A web page it lies
-  over is a still of itself for as long as it does, and one in it runs. An arrow
-  goes to a floating panel when it is the nearer one that way, or when nothing
-  else is. The last tiled panel cannot float.
+  **A panel can have a window of its own**: **Float** in its header, F after the
+  panels' key, or its header dragged out of the window. Its place closes up. The
+  window is the panel's header and its card on the canvas, with the system's
+  window buttons, and the panel's name for its title. **Return** in the header,
+  F or X after the panels' key, or closing the window puts the panel back; Z
+  maximizes it and an arrow goes to Floti's window. The sidebar and the capsules
+  show it as before, and a click there brings its window forward. Where nothing
+  else is left to show, its place says "In its own window", with **Show** and
+  **Return**.
 
   **Every panel is reached from the keyboard** by one key, Ctrl+Space (on a Mac
   Ctrl+Shift+Space) unless
   Settings has another (**Panel key**, General), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** picker, for what
-  goes at the right or below), Z zooms it, F floats it, X closes it and Escape restores the panels
+  goes at the right or below), Z zooms it, F gives it its own window, X closes it and Escape restores the panels
   while one is zoomed, and else only leaves. It works
   whatever has the keyboard. Moving and sizing stay on for the next arrow;
   anything else ends it, and a key that means nothing types nothing. Pressed

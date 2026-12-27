@@ -1,6 +1,6 @@
 import type { Input, WebContents } from 'electron'
 import { isModifierPress, panelKeyOf } from '@floti/core/types'
-import { panelCommand, staysOn, type PanelKeysState } from '../shared/panelKeys'
+import { panelCommand, staysOn, type PanelKeysState, type PanelKeysUsable } from '../shared/panelKeys'
 
 /**
  * The panels' key (`panelKey`, Ctrl+Space unless it is changed) and the keys
@@ -11,12 +11,16 @@ import { panelCommand, staysOn, type PanelKeysState } from '../shared/panelKeys'
  * Pressed twice, the second press is let through as it came, so the program
  * under it gets the key itself. Any other key is Floti's: one it does not
  * know only ends it.
+ *
+ * In a panel's own window there is one panel, and no place for another: F and
+ * X put it back, Z fills the screen, an arrow goes to Floti's window, and the
+ * others do nothing.
  */
 export interface PanelKeys {
   /** Reads a key on its way to `contents`. True when it was taken and is nobody else's. */
   press(contents: WebContents, event: { preventDefault: () => void }, input: Input): boolean
-  /** Whether the window has a panel for the keys to act on. While it has none, the panels' key is the program's. */
-  usable(isUsable: boolean): void
+  /** Whether a window has a panel for the keys to act on. While it has none, the panels' key is the program's. */
+  usable(usable: PanelKeysUsable): void
   /** Ends what is on: somebody pressed the mouse in the window, which says itself whether that gives up a new key. */
   pressed(): void
   /** Ends what is on and gives up a new key: somebody left the window or went to a page. */
@@ -30,12 +34,21 @@ export interface PanelKeysDeps {
   panelKey: () => string
   /** Floti's window, or null while there is none. */
   window: () => WebContents | null
+  /** The panel window that `contents` are in, by its name, or null for Floti's. */
+  panelWindow: (contents: WebContents) => string | null
+  /** Fills the screen with a panel window, or gives it its size back. */
+  zoom: (name: string) => void
+  /** Brings Floti's window to the front. */
+  goHome: () => void
   tell: (state: PanelKeysState) => void
 }
 
-export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): PanelKeys {
-  let on = false
+export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, tell }: PanelKeysDeps): PanelKeys {
+  /** The window the next key is the panels' in: a panel window's name, null for Floti's, or false while it is not. */
+  let on: string | null | false = false
   let hasPanel = false
+  /** The panel windows with something drawn over their panel. */
+  const covered = new Set<string>()
   let recording: ((key: string | null) => void) | null = null
   /** The key taken last: held down, it repeats, and none of that is for the program either. */
   let taken: string | null = null
@@ -45,10 +58,14 @@ export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): Pane
     recording = null
   }
 
+  const say = (at: string | null, isOn: boolean, command: PanelKeysState['command'] = null): void =>
+    tell({ on: isOn, command, ...(at === null ? {} : { window: at }) })
+
   const end = (): void => {
-    if (!on) return
+    if (on === false) return
+    const at = on
     on = false
-    tell({ on, command: null })
+    say(at, false)
   }
 
   return {
@@ -68,34 +85,44 @@ export function createPanelKeys({ panelKey, window, tell }: PanelKeysDeps): Pane
         return take()
       }
       const isPanels = pressed === panelKey()
-      if (!on) {
+      const at = panelWindow(contents)
+      if (on !== at) end()
+      if (on === false) {
         if (isHeld) return take()
         taken = null
-        if (!isPanels || !hasPanel || input.isAutoRepeat) return false
-        on = true
-        tell({ on, command: null })
+        if (!isPanels || (at === null ? !hasPanel : covered.has(at)) || input.isAutoRepeat) return false
+        on = at
+        say(at, true)
         return take()
       }
       if (isPanels) {
         if (isHeld) return take()
-        on = false
+        end()
         taken = null
-        tell({ on, command: null })
         return false
       }
       const command = panelCommand(input)
+      if (at !== null) {
+        end()
+        if (command?.do === 'zoom') zoom(at)
+        else if (command?.do === 'go') goHome()
+        else if (command?.do === 'float' || command?.do === 'close') say(at, false, command)
+        return take()
+      }
       if (isHeld && !staysOn(command)) return take()
-      on = staysOn(command)
+      on = staysOn(command) ? at : false
       // The window gives the keyboard to the panel it lands in, which a page of its own would keep.
       const own = window()
       if (command !== null && command.do !== 'restore' && own !== null && own !== contents) own.focus()
-      tell({ on, command })
+      say(at, on !== false, command)
       return take()
     },
 
-    usable(isUsable) {
-      hasPanel = isUsable
-      if (!isUsable) end()
+    usable({ isUsable, window: name }) {
+      if (name === undefined) hasPanel = isUsable
+      else if (isUsable) covered.delete(name)
+      else covered.add(name)
+      if (!isUsable && on === (name ?? null)) end()
     },
 
     pressed: end,

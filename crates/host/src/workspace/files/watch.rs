@@ -40,6 +40,8 @@ pub struct WatchedRoot {
     pub root: PathBuf,
     /// The root's key, which a request names it by.
     pub key: String,
+    /// Whether what is below its folders is watched too.
+    pub is_deep: bool,
 }
 
 /// What one watch gathers between tellings.
@@ -55,6 +57,7 @@ struct Burst {
 
 struct Watch {
     burst: Arc<Mutex<Burst>>,
+    is_deep: bool,
     /// Held for its handle; dropping it stops the OS's watch.
     _watcher: RecommendedWatcher,
 }
@@ -84,19 +87,24 @@ impl FileWatches {
     pub fn set(&self, client: ClientId, roots: Vec<WatchedRoot>) {
         let mut by_client = lock(&self.by_client);
         let watches = by_client.entry(client).or_default();
-        let wanted: HashMap<String, PathBuf> = roots
+        let wanted: HashMap<String, (PathBuf, bool)> = roots
             .into_iter()
-            .map(|root| (root.key, root.root))
+            .map(|root| (root.key, (root.root, root.is_deep)))
             .collect();
-        watches.retain(|key, _| wanted.contains_key(key));
-        for (key, root) in wanted {
+        // One whose folder became known, or is no longer, is watched anew.
+        watches.retain(|key, watch| {
+            wanted
+                .get(key)
+                .is_some_and(|(_, is_deep)| *is_deep == watch.is_deep)
+        });
+        for (key, (root, is_deep)) in wanted {
             if watches.contains_key(&key) {
                 continue;
             }
             // A root that cannot be watched (gone, or on a filesystem that
             // does not report changes) is still readable: the view works,
             // it just does not update by itself.
-            if let Some(watch) = arm(client, &key, &root, Arc::clone(&self.sink)) {
+            if let Some(watch) = arm(client, &key, &root, is_deep, Arc::clone(&self.sink)) {
                 watches.insert(key, watch);
             }
         }
@@ -122,8 +130,15 @@ impl FileWatches {
     }
 }
 
-/// Starts the OS's recursive watch on `root` for `client`.
-fn arm(client: ClientId, key: &str, root: &Path, sink: FilesSink) -> Option<Watch> {
+/// Starts the OS's watch on `root` for `client`, with all that is below it
+/// where it `is_deep`.
+fn arm(
+    client: ClientId,
+    key: &str,
+    root: &Path,
+    is_deep: bool,
+    sink: FilesSink,
+) -> Option<Watch> {
     let burst = Arc::new(Mutex::new(Burst {
         live: true,
         ..Burst::default()
@@ -162,9 +177,15 @@ fn arm(client: ClientId, key: &str, root: &Path, sink: FilesSink) -> Option<Watc
         });
     })
     .ok()?;
-    watcher.watch(root, RecursiveMode::Recursive).ok()?;
+    let mode = if is_deep {
+        RecursiveMode::Recursive
+    } else {
+        RecursiveMode::NonRecursive
+    };
+    watcher.watch(root, mode).ok()?;
     Some(Watch {
         burst,
+        is_deep,
         _watcher: watcher,
     })
 }

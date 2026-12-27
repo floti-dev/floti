@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   closePanel,
   EMPTY_ARRANGEMENT,
+  floatPanel,
   focusedPanel,
   hasPanel,
   marksOf,
@@ -14,6 +15,7 @@ import {
 } from '@floti/core/types'
 import {
   arrangementOnShow,
+  changeAt,
   changeHeld,
   changeOnShow,
   closeEverywhere,
@@ -21,6 +23,7 @@ import {
   groupKey,
   groupMade,
   heldPanels,
+  hold,
   isOnShowFor,
   KEPT_LIVE,
   livePanels,
@@ -30,6 +33,7 @@ import {
   openFromPage,
   openHere,
   openPage,
+  panelsOut,
   sessionsReplaced,
   settledWindow,
   showChild,
@@ -230,5 +234,50 @@ describe('a group', () => {
     const removed = settledWindow(made, () => true, () => false)
     expect(removed.shown).toBe('session:2')
     expect(removed.all.has('session:1')).toBe(true)
+  })
+})
+
+describe('a panel in a window of its own', () => {
+  const A = file('/work/a.ts')
+  /** Session 1's file is out, and then session 1 too; 2 is on show. */
+  const fileOut = changeAt(two, 'session:1', (now) => floatPanel(now, paneId(A)))
+  const bothOut = changeAt(fileOut, 'session:1', (now) => floatPanel(now, 'session:1'))
+
+  it('is out once, whatever is on show, and stays live', () => {
+    const twice = changeAt(openHere(fileOut, A, HERE), 'session:2', (now) => floatPanel(openPanel(now, A, {}), paneId(A)))
+    expect(panelsOut(twice).map(({ id, key }) => [id, key])).toEqual([[paneId(A), 'session:2']])
+    const many = Array.from({ length: KEPT_LIVE + 2 }, (_, at) => at + 10).reduce((window, id) => showSession(window, sessionRef(id)), fileOut)
+    expect(livePanels(many).map(paneId)).toContain(paneId(A))
+  })
+
+  it('is not brought here by a click where nothing else of its arrangement is', () => {
+    expect(showSession(bothOut, sessionRef(1))).toBe(bothOut)
+    expect(showHolding(bothOut, paneId(A))).toBe(bothOut)
+    expect(showSession(fileOut, sessionRef(1)).shown).toBe('session:1')
+  })
+
+  it('stays in it when it is opened again', () => {
+    expect(openHere(fileOut, A, HERE)).toBe(fileOut)
+    expect(openFor(fileOut, A, [sessionRef(1)])).toBe(fileOut)
+    expect(showChild(bothOut, sessionRef(1), sessionRef(2))).toBe(bothOut)
+  })
+
+  it('has a child, and what is opened from it, in its arrangement here', () => {
+    const child = showChild(bothOut, sessionRef(3), sessionRef(1))
+    expect([child.shown, focusOf(child)]).toEqual(['session:1', 'session:3'])
+    expect(panelsOut(child)).toHaveLength(2)
+    const from = panelsOut(bothOut).find(({ id }) => id === 'session:1')!
+    const opened = openHere(bothOut, file('/work/c.ts'), { ...HERE, from })
+    expect(opened.shown).toBe('session:1')
+    expect(marksOf(arrangementOnShow(opened), paneId(file('/work/c.ts'))).maker).toEqual(sessionRef(1))
+  })
+
+  it('of the last run is held behind what is on show, and not over what is held already', () => {
+    const { arrangement } = fileOut.all.get('session:1')!
+    const held = hold(showSession(NO_ARRANGEMENTS, sessionRef(2)), 'session:1', { session: sessionRef(1), host: 'local', arrangement })
+    expect([held.shown, held.recent]).toEqual(['session:2', ['session:2', 'session:1']])
+    expect(panelsOut(held)).toHaveLength(1)
+    expect(new Set(numbers(held)).size).toBe(numbers(held).length)
+    expect(hold(held, 'session:2', { session: sessionRef(2), host: 'local', arrangement })).toBe(held)
   })
 })

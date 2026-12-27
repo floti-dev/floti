@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { focusedPanel, paneId, standingPanels, toggleFloat, zoomPanel, type Arrangement } from '@floti/core/types'
+import { focusedPanel, paneId, tiledPanels, zoomPanel, type Arrangement } from '@floti/core/types'
 import { overlayOpen, useOverlayOpen } from '@floti/ui'
 import type { PanelCommand } from '../../../../shared/panelKeys'
 import { desktop } from '../bridge'
@@ -12,6 +12,8 @@ export interface PanelKeysDeps {
   covered: boolean
   commit: (op: (arrangement: Arrangement) => Arrangement) => void
   close: (id: string) => void
+  /** Gives a panel a window of its own. */
+  float: (id: string) => void
   /** Gives the keyboard to the panel in focus, once what changed with it is drawn. */
   keyboardToPanel: () => void
   /** Asks what to open on a side of the panel in focus. */
@@ -30,11 +32,15 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
   const [on, setOn] = useState(false)
 
   const run = (command: PanelCommand): void => {
-    const { onShow, commit, close, keyboardToPanel, onSplit, gap } = deps
+    const { onShow, commit, close, float, keyboardToPanel, onSplit, gap } = deps
     const inFocus = focusedPanel(onShow)
     if (inFocus === null) return
     if (command.do === 'split') {
       onSplit(command.edge)
+      return
+    }
+    if (command.do === 'float') {
+      float(paneId(inFocus))
       return
     }
     if (command.do === 'restore') {
@@ -52,13 +58,11 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
           case 'go':
             return wentToward(now, id, command.edge)
           case 'move':
-            return standingPanels(now).length === 1 ? now : movedToward(now, ref, command.edge)
+            return tiledPanels(now).length === 1 ? now : movedToward(now, ref, command.edge)
           case 'size':
             return sizedToward(now, id, command.edge, gap)
           case 'zoom':
-            return standingPanels(now).length === 1 ? now : zoomPanel(now, id)
-          case 'float':
-            return toggleFloat(now, id)
+            return tiledPanels(now).length === 1 ? now : zoomPanel(now, id)
         }
       })
     keyboardToPanel()
@@ -67,7 +71,7 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
   // Told beforehand: while there is nothing to act on, main leaves the key to whatever has the keyboard.
   const isOverlaid = useOverlayOpen()
   const isUsable = !deps.covered && !isOverlaid && focusedPanel(deps.onShow) !== null
-  useEffect(() => desktop.send('panelKeys:usable', isUsable), [isUsable])
+  useEffect(() => desktop.send('panelKeys:usable', { isUsable }), [isUsable])
 
   const hear = useRef<(command: PanelCommand | null, isOn: boolean) => void>(() => undefined)
   useLayoutEffect(() => {
@@ -80,7 +84,14 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
       })
     }
   })
-  useEffect(() => desktop.on('panelKeys:state', ({ on: isOn, command }) => hear.current(command, isOn)), [])
+  useEffect(
+    () =>
+      desktop.on('panelKeys:state', ({ on: isOn, command, window }) => {
+        // A panel's own window hears of its own (`PanelApart.tsx`).
+        if (window === undefined) hear.current(command, isOn)
+      }),
+    []
+  )
 
   return { on }
 }

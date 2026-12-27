@@ -93,7 +93,7 @@ import type {
   WalkthroughStep,
   WslDistroList
 } from '@floti/core/types'
-import type { PanelKeysState } from './panelKeys'
+import type { PanelKeysState, PanelKeysUsable } from './panelKeys'
 import type { PanelWindowMoved, PanelWindowPlace } from './panelWindows'
 
 export type { LocalHostRestartOffer }
@@ -676,6 +676,8 @@ export interface BrowserCommandEvent {
 export interface BrowserPointerCommandEvent {
   command: BrowserCommand
   at: { x: number; y: number }
+  /** The panel window it is in, by its name. Absent for Floti's. */
+  window?: string
 }
 
 export interface BrowserBounds {
@@ -739,6 +741,7 @@ export interface BrowserLayerKeys {
   kind: 'keys'
   panelKey: string
   panel: string
+  inWindow?: boolean
 }
 
 export type BrowserLayerContent = BrowserLayerMenu | BrowserLayerSuggestions | BrowserLayerKeys
@@ -843,6 +846,13 @@ export interface BrowserOpened {
 
 /** How many web pages may be open at once. `window.open` is capped by it. */
 export const BROWSER_TABS_MAX = 10
+
+/** An element of an artifact's page that is scrolled, by its place among all of the page's. */
+export interface ScrolledPart {
+  at: number
+  top: number
+  left: number
+}
 
 /** How often it is said that Floti is used in the window (`window:used`), and how long that holds for a host that connects. */
 export const USED_EVERY_MS = 60_000
@@ -1719,6 +1729,8 @@ export interface IpcRequests {
   }
   /** How many ms ago somebody pressed a button in the window, its frames included; null when nobody has. */
   'artifactView:pressedAgo': { request: void; response: number | null }
+  /** Where the page of an artifact's frame is scrolled to, which its window cannot read, or puts it at `to`. Null when there is no such frame. */
+  'artifactView:scroll': { request: { url: string; to?: ScrolledPart[] }; response: ScrolledPart[] | null }
 
   /**
    * A draft, tokenised for an editor's underlay.
@@ -2313,9 +2325,12 @@ export interface IpcSends {
   /** A new key for the panels is no longer asked for. */
   'panelKeys:leave': void
   /** Whether there is a panel for the panels' keys to act on: while there is none, they go to whatever has the keyboard. */
-  'panelKeys:usable': boolean
-  /** The panel is drawn in its window, which can come on screen. */
-  'panelWindow:show': { name: string }
+  'panelKeys:usable': PanelKeysUsable
+  /**
+   * The panel is drawn in its window, which comes on screen, and to the front when it is there already.
+   * Null brings Floti's own. A `quiet` one leaves the keyboard where it is.
+   */
+  'panelWindow:show': { name: string | null; quiet?: boolean }
   /** The panel is out of its window, which can go. */
   'panelWindow:close': { name: string }
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
@@ -2763,6 +2778,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'artifacts:share': true,
   'artifactView:capture': true,
   'artifactView:pressedAgo': true,
+  'artifactView:scroll': true,
   'editor:highlight': true,
   'config:scopes': true,
   'config:tree': true,

@@ -117,9 +117,11 @@ describe('the toasts for children that need a person', () => {
   })
 })
 
+const nobody = (): boolean => false
+
 describe('the OS notification for a child that begins to need a person', () => {
   it('S12: names the child, what it waits on and who started it, for the child to show on its host', () => {
-    expect(needsYouAlerts([hostOf([waiting(3)])], new Set(), false)).toEqual([
+    expect(needsYouAlerts([hostOf([waiting(3)])], new Set(), nobody)).toEqual([
       {
         key: `${LOCAL_HOST_KEY}\nneeds-you-3\n2026-11-06T10:00:00Z`,
         host: LOCAL_HOST_KEY,
@@ -130,28 +132,28 @@ describe('the OS notification for a child that begins to need a person', () => {
     ])
   })
 
-  it('S12: shows nothing while the window is in front', () => {
-    expect(needsYouAlerts([hostOf([waiting(3)])], new Set(), true)).toEqual([])
+  it('S12: shows nothing of a child that somebody sees', () => {
+    expect(needsYouAlerts([hostOf([waiting(2), waiting(3)])], new Set(), (_, child) => child.id === 3).map(({ id }) => id)).toEqual([2])
   })
 
   it('does not tell again of what it already told, and tells of the same child waiting again', () => {
     const first = waiting(3)
-    const [alert] = needsYouAlerts([hostOf([first])], new Set(), false)
-    expect(needsYouAlerts([hostOf([first])], new Set([alert!.key]), false)).toEqual([])
+    const [alert] = needsYouAlerts([hostOf([first])], new Set(), nobody)
+    expect(needsYouAlerts([hostOf([first])], new Set([alert!.key]), nobody)).toEqual([])
     const again = waiting(3, { since: '2026-11-06T12:00:00Z' })
-    expect(needsYouAlerts([hostOf([again])], new Set([alert!.key]), false)).toHaveLength(1)
+    expect(needsYouAlerts([hostOf([again])], new Set([alert!.key]), nobody)).toHaveLength(1)
   })
 
   it('leaves what stood when the connection opened to While you were away', () => {
     const before = waiting(3)
     const after = waiting(2, { since: '2026-11-06T10:30:00Z' })
-    const alerts = needsYouAlerts([hostOf([before, after], [before])], new Set(), false)
+    const alerts = needsYouAlerts([hostOf([before, after], [before])], new Set(), nobody)
     expect(alerts.map((alert) => alert.id)).toEqual([2])
   })
 
   it('tells nothing of a limit notice or an error notice', () => {
     const limit = waiting(3, { id: 'notice-1', kind: 'limit' })
-    expect(needsYouAlerts([hostOf([limit])], new Set(), false)).toEqual([])
+    expect(needsYouAlerts([hostOf([limit])], new Set(), nobody)).toEqual([])
     expect(needsYouKeys([hostOf([limit, waiting(2)])])).toEqual([`${LOCAL_HOST_KEY}\nneeds-you-2\n2026-11-06T10:00:00Z`])
   })
 })

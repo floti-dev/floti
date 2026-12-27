@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FlotiBridge, FlotiContext, FlotiError, FlotiTheme } from '@floti-dev/plugin-sdk'
 import { BUILTIN_THEMES, PALETTE_HUES, pluginThemeOf, resolveTheme, type ThemeKind } from '@floti/core/types'
 import type { PluginFetchRequest, PluginFetchResponse } from '../../shared/ipc'
@@ -32,6 +32,21 @@ class FakePort {
   close(): void {}
 }
 
+/** What the page made to be answered on, by its window. */
+const answers = new Map<Window, FakePort>()
+let hellosSent: FakePort[] = []
+class FakeChannel {
+  port1 = new FakePort()
+  port2 = new FakePort()
+  constructor() {
+    hellosSent.push(this.port1)
+  }
+}
+beforeEach(() => {
+  hellosSent = []
+  vi.stubGlobal('MessageChannel', FakeChannel)
+})
+
 function channel(): { desktopSide: FakePort; pageSide: FakePort } {
   const desktopSide = new FakePort()
   const pageSide = new FakePort()
@@ -60,6 +75,7 @@ interface Page {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   document.body.replaceChildren()
 })
 
@@ -72,6 +88,7 @@ function page(context: FlotiContext | null = PANEL, boot: string | null = JSON.s
   const parentPost = vi.spyOn(win.parent, 'postMessage').mockImplementation(() => undefined)
   const floti = installBridge(win, boot)
   const hellos = parentPost.mock.calls.map((call) => call[0])
+  answers.set(win, hellosSent.at(-1)!)
   return { win, floti, hellos }
 }
 
@@ -87,16 +104,17 @@ function message(win: Window, init: { data: unknown; source: unknown; ports?: un
   return event
 }
 
-/** Floti answering HELLO: CONNECT, from the parent, with the page's port. */
+/** Floti answering a page's HELLO, over the port that came with it. */
+function answerHello(win: Window, data: unknown, ports: unknown[]): void {
+  const event = new MessageEvent('message', { data })
+  Object.defineProperty(event, 'ports', { value: ports })
+  answers.get(win)!.onmessage?.(event)
+}
+
+/** CONNECT, with the page's port. */
 function connect(win: Window, extra: Partial<{ context: FlotiContext; theme: FlotiTheme | null; visible: boolean; mac: boolean }> = {}): FakePort {
   const { desktopSide, pageSide } = channel()
-  win.dispatchEvent(
-    message(win, {
-      data: { type: CONNECT, context: PANEL, theme: null, visible: false, ...extra },
-      source: win.parent,
-      ports: [pageSide]
-    })
-  )
+  answerHello(win, { type: CONNECT, context: PANEL, theme: null, visible: false, ...extra }, [pageSide])
   return desktopSide
 }
 
@@ -197,13 +215,13 @@ describe('the port', () => {
     ])
   })
 
-  it('is taken only from the parent, only with a port, and only once', () => {
+  it('is taken only over what came with HELLO, only with a port, and only once', () => {
     const { win, floti } = page()
-    // Not from the parent.
+    // To the window, the parent's word too.
     const stranger = channel()
-    win.dispatchEvent(message(win, { data: { type: CONNECT, context: PANEL, theme: null, visible: false }, source: win, ports: [stranger.pageSide] }))
+    win.dispatchEvent(message(win, { data: { type: CONNECT, context: PANEL, theme: null, visible: false }, source: win.parent, ports: [stranger.pageSide] }))
     // No port.
-    win.dispatchEvent(message(win, { data: { type: CONNECT, context: PANEL, theme: null, visible: false }, source: win.parent }))
+    answerHello(win, { type: CONNECT, context: PANEL, theme: null, visible: false }, [])
     void floti.settings.get()
     expect(stranger.desktopSide.received).toEqual([])
     const first = connect(win)

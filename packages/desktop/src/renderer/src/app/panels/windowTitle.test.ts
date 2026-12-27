@@ -12,14 +12,12 @@ it('names a session in its project, a group, and the panel that is zoomed', () =
   expect(titleParts({ group: null, session: null, zoomed: null })).toEqual([])
 })
 
-it('maps each panel where it stands, the one that floats last', () => {
+it('maps each panel where it stands, without the one in a window of its own', () => {
   const file: PanelRef = { kind: 'file', root: '/work', path: '/work/a.ts' }
   const page: PanelRef = { kind: 'browser', page: 1 }
   const maker = sessionRef(1)
   const three = openPanel(openPanel(arrangementOf(maker), file, { maker, keep: true }), page, { maker, keep: true })
-  const at = { x: 0.2, y: 0.2, width: 0.5, height: 0.5 }
-  const map = layoutMap(zoomPanel(floatPanel(three, paneId(page), at), paneId(file)))
-  expect(map.map(({ zoomed, floats }) => [zoomed, floats])).toEqual([[false, false], [true, false], [false, true]])
+  const map = layoutMap(zoomPanel(floatPanel(three, paneId(page)), paneId(file)))
+  expect(map.map(({ zoomed }) => zoomed)).toEqual([false, true])
   expect(map[1]!.at).toEqual({ x: 0.5, y: 0, width: 0.5, height: 1 })
-  expect(map[2]!.at).toEqual(at)
 })

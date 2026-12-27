@@ -4,9 +4,9 @@ import type { FlotiContext, FlotiErrorCode, FlotiTheme } from '@floti-dev/plugin
  * The messages between a plugin page's bridge and the desktop page framing it.
  *
  * Two phases. A page announces itself with `HELLO` on `window.parent`, which
- * is the only thing it ever sends that way; Floti checks the message's origin
- * and source against the frames it made, and answers with `CONNECT` and a
- * `MessagePort` of the page's own. Everything after that goes over the port,
+ * is the only thing it ever sends that way, with a port to be answered on;
+ * Floti checks the message's origin and source against the frames it made, and
+ * answers over that with `CONNECT` and a `MessagePort` of the page's own. Everything after that goes over the port,
  * so no later message has to be told apart from anything else on the window,
  * and a page that is not one Floti framed never gets a port at all.
  */

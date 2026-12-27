@@ -1,5 +1,6 @@
-//! The folders the host knows: every Files and content request names one,
-//! and nothing under any other folder is listed, read, watched or written.
+//! The folders the host knows: nothing under any other folder is listed,
+//! walked or written. One file is opened wherever it is
+//! ([`reading`](super::reading)).
 //!
 //! A folder is known while one of these holds it, read afresh on every call
 //! so it is known as soon as a scan, a profile save or a session start makes
@@ -18,6 +19,7 @@ use rusqlite::Connection;
 use crate::agent_config::normalize;
 use crate::store::Store;
 use crate::store::projects::read_cached_projects;
+use crate::workspace::content::guard::segments_below;
 use crate::workspace::files::paths::is_inside_root;
 use crate::{Error, Result};
 
@@ -133,16 +135,28 @@ impl KnownRoots {
     /// after links are resolved, so a link out of a known folder is outside
     /// it. Or the sentence naming the rule.
     pub fn holding(&self, path: &Path) -> std::result::Result<KnownRoot, String> {
-        self.deepest(path, |_| true)?
-            .ok_or_else(|| outside_refusal(path))
+        self.inside(path)?.ok_or_else(|| outside_refusal(path))
+    }
+
+    /// The same folder, or `None` when `path` is in none.
+    pub fn inside(&self, path: &Path) -> std::result::Result<Option<KnownRoot>, String> {
+        self.deepest(path, |_| true, is_inside_root)
+    }
+
+    /// The deepest known folder `path` is spelled under, wherever its links
+    /// lead: the one a save of it is filed under.
+    pub fn spelled(&self, path: &Path) -> std::result::Result<Option<KnownRoot>, String> {
+        self.deepest(path, |_| true, |root, path| segments_below(root, path).is_some())
     }
 
     /// The deepest workspace or project discovery found that holds `path`,
     /// or the sentence saying there is none.
     pub fn project_holding(&self, path: &Path) -> std::result::Result<KnownRoot, String> {
-        self.deepest(path, |kind| {
-            matches!(kind, RootKind::Workspace | RootKind::Project)
-        })?
+        self.deepest(
+            path,
+            |kind| matches!(kind, RootKind::Workspace | RootKind::Project),
+            is_inside_root,
+        )?
         .ok_or_else(|| {
             format!(
                 "{} is not in a project or workspace Floti found.",
@@ -151,18 +165,19 @@ impl KnownRoots {
         })
     }
 
-    /// The known folder of a kind `wanted` takes holding `path` with the most
-    /// folders to its name.
+    /// The known folder of a kind `wanted` takes that `holds` `path`, with the
+    /// most folders to its name.
     fn deepest(
         &self,
         path: &Path,
         wanted: impl Fn(RootKind) -> bool,
+        holds: impl Fn(&Path, &Path) -> bool,
     ) -> std::result::Result<Option<KnownRoot>, String> {
         let path = normalize(path);
         let all = self.all().map_err(|err| err.to_string())?;
         Ok(all
             .into_iter()
-            .filter(|root| wanted(root.kind) && is_inside_root(&root.path, &path))
+            .filter(|root| wanted(root.kind) && holds(&root.path, &path))
             .max_by_key(|root| root.path.components().count()))
     }
 }
