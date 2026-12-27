@@ -587,7 +587,7 @@ fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
             number => {
                 break number.parse::<u64>().map_err(|_| {
                     format!(
-                        "`{number}` is not a session number: give the number sessions_list shows after \"in Floti tab\"."
+                        "`{number}` is not a session number: give the number sessions_list shows after \"session number\"."
                     )
                 })?;
             }

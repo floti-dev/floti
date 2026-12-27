@@ -1,11 +1,11 @@
 {
   "name": "floti-browser",
   "path": "/mcp",
-  "instructions": "These tools drive the browser pane inside Floti, the app hosting this session. Tabs you open appear in the user's Browser tab, behind the page they are looking at, labelled with this session's name, and stay there when the session ends. The user can also share one of their own tabs with this session: browser_tabs lists it as shared with you, and you may read and drive it but not close it. Read a page with browser_snapshot or browser_text before clicking anything.",
+  "instructions": "These tools drive the browser pane inside Floti, the app hosting this session. Each page you open is a panel beside this session, opened without taking the keyboard, and stays there when the session ends. The user can also share one of their own pages with this session: browser_tabs lists it as shared with you, and you may read and drive it but not close it. Read a page with browser_snapshot or browser_text before clicking anything.",
   "tools": [
     {
       "name": "browser_open",
-      "description": "Open a URL in a new tab of Floti's browser. Returns the tab id, the URL it landed on and the page title. A bare port number means a dev server on this machine. To move a tab you already have, use browser_navigate.",
+      "description": "Open a URL as a new page in Floti's browser. Returns the page's id, the URL it landed on and the page title. A bare port number means a dev server on this machine. To move a page you already have, use browser_navigate.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -15,7 +15,7 @@
           },
           "tab": {
             "type": "number",
-            "description": "Navigate this tab instead of opening a new one. The same as browser_navigate."
+            "description": "Navigate this page instead of opening a new one. The same as browser_navigate."
           }
         },
         "required": [
@@ -26,13 +26,13 @@
     },
     {
       "name": "browser_navigate",
-      "description": "Send a tab you may drive to a URL, or go back, forward or reload it. Answers with where it landed and the page title. A new tab is browser_open.",
+      "description": "Send a page you may drive to a URL, or go back, forward or reload it. Answers with where it landed and the page title. A new page is browser_open.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "url": {
             "type": "string",
@@ -53,7 +53,7 @@
     },
     {
       "name": "browser_tabs",
-      "description": "Every tab open in Floti's browser: id, URL, title, whether it is loading, and whose it is. You may drive your own tabs and the ones the user shares with you; the rest are listed so you can see them, not drive them.",
+      "description": "Every page open in Floti's browser: id, URL, title, whether it is loading, and whose it is. You may drive your own pages and the ones the user shares with you; the rest are listed so you can see them, not drive them.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -68,7 +68,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "maxNodes": {
             "type": "number",
@@ -86,7 +86,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "ref": {
             "type": "string",
@@ -116,7 +116,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           }
         },
         "additionalProperties": false
@@ -130,7 +130,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "cursor": {
             "type": "number",
@@ -148,7 +148,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "ref": {
             "type": "string",
@@ -190,7 +190,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "ref": {
             "type": "string",
@@ -220,7 +220,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "text": {
             "type": "string"
@@ -255,7 +255,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "key": {
             "type": "string"
@@ -281,7 +281,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "ref": {
             "type": "string",
@@ -313,7 +313,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "dy": {
             "type": "number",
@@ -350,7 +350,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "text": {
             "type": "string",
@@ -384,7 +384,7 @@
         "properties": {
           "tab": {
             "type": "number",
-            "description": "The tab id from browser_open or browser_tabs. Defaults to the last tab this session used."
+            "description": "The page's id from browser_open or browser_tabs. Defaults to the last page this session used."
           },
           "expression": {
             "type": "string",
@@ -399,7 +399,7 @@
     },
     {
       "name": "browser_close",
-      "description": "Close a tab this session opened. Tabs the user opened are theirs to close, shared with you or not. Your own tabs also stay when this session ends - the page is the user's then.",
+      "description": "Close a page this session opened. Pages the user opened are theirs to close, shared with you or not. Your own pages also stay when this session ends - the page is the user's then.",
       "inputSchema": {
         "type": "object",
         "properties": {

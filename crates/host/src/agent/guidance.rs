@@ -58,7 +58,7 @@ const TITLE_FROM_SHELL: &str =
 const AGENTS_FROM_SHELL: &str = " `floti agent` in your shell (start, send, wait, read, stop, and `run --name <name> -- <command>`) does what the tools do; use it only for what a tool cannot do, such as a wait as a background command, or where you cannot call the tools.";
 
 /// What a session is told of its title once it knows how to give it one.
-const TITLE_RULES: &str = "Give it a new one whenever the work changes. The user sees it on the session's tab, and beside the session's name in the sessions list and in History, so say what is being done, such as \"Agents page: edit and delete agents\", and never the folder's name. One line, at most 60 characters.\n";
+const TITLE_RULES: &str = "Give it a new one whenever the work changes. The user sees it on the session's panel, in the sidebar and in History, so say what is being done, such as \"Agents page: edit and delete agents\", and never the folder's name. One line, at most 60 characters.\n";
 
 /// What Floti's instructions say in the words of one agent.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -427,7 +427,7 @@ mod tests {
         assert!(text.contains("never the folder's name"), "{text}");
         assert!(text.contains("at most 60 characters"), "{text}");
         assert!(
-            text.contains("sees it on the session's tab, and beside the session's name"),
+            text.contains("sees it on the session's panel, in the sidebar and in History"),
             "{text}"
         );
         assert!(!text.contains("floti agent"), "no guide without the family");

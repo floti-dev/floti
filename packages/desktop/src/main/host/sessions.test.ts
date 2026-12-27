@@ -382,7 +382,7 @@ describe('sessions through the local host', () => {
     expect(w.asked).toEqual([
       expect.objectContaining({
         kind: 'close-session',
-        detail: 'Closing the tab ends the Claude Code session in /work/app.',
+        detail: 'Ending it stops the Claude Code session in /work/app.',
         folder: '/work/app',
         confirmLabel: 'End session'
       })

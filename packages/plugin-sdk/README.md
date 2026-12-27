@@ -133,7 +133,7 @@ under `__floti/`, where Floti serves its runtime.
 | `rail` | `{ "title", "panel" }`: a rail button with that tooltip, opening that panel in the sidebar. |
 | `panels` | Sidebar panels by name: `{ "title", "entry", "actions"?, "mobile"? }`. |
 | `tabs` | Pages that open as panels, by name: `{ "title", "entry", "mobile"? }`. `"mobile": true` on either says that page works on a phone. See [On a phone](#on-a-phone). |
-| `pageStrip` | `true` opens the tabs as pages in one panel of the plugin's own. See [Tabs](#tabs). |
+| `pageStrip` | `true` opens the pages in `tabs` in one panel of the plugin's own. See [Tabs](#tabs). |
 | `background` | Code that runs whenever the plugin is on: a `.js` or `.mjs` module. See [Background](#background). |
 | `commands` | Entries in the command palette: `{ "id", "title", "tab"? }`. |
 | `settings` | A settings page Floti draws: see [Settings](#settings). |
@@ -193,17 +193,17 @@ The icons are Floti's: `refresh`, `plus`, `search`, `list`, `settings`,
 
 ### Tabs
 
-A tab is a page of the plugin's that opens as a panel, beside the session on
+Each entry of `tabs` is a page that opens as a panel, beside the session on
 show. It moves, floats and fills the window like Floti's own panels, keeps its
 state while it does, and is reopened when Floti starts again.
 
-A plugin opens its tabs itself:
+A plugin opens these pages itself:
 
 ```js
 await floti.tabs.open('run', { id: 42 }, { title: 'Run 42' })
 ```
 
-The parameters are part of the tab's identity: the same tab with the same
+The parameters are part of the page's identity: the same page with the same
 parameters is brought forward, and other parameters open another panel. They are
 up to 16 keys of strings, numbers and booleans (a string up to 512 characters),
 and the page reads them from `floti.context.params`. `title` names the panel until its page names it:
@@ -221,7 +221,7 @@ the page in that menu. A page closes from it, or with Ctrl+W (Cmd+W on macOS), a
 the last one closes the panel. Without it, each tab is a panel of its own.
 
 A list that opens an item on a click can open it as a preview, the way a click
-on a file in Floti does: the next tab opened as a preview takes its place, so
+on a file in Floti does: the next page opened as a preview takes its place, so
 clicking down a list does not leave a panel per item. It stays once the user
 presses **Keep** in its header, or **Keep page** in the menu of a `pageStrip`, or
 when it is opened to stay:
@@ -239,7 +239,7 @@ input.oninput = () => floti.surface.keep()
 ```
 
 With `pageStrip`, the preview is one of the plugin's pages and replaces only
-another of its pages. Without it, a tab shares the session's one preview with
+another of its pages. Without it, a page shares the session's one preview with
 Floti's files.
 
 ### On a phone
@@ -251,8 +251,8 @@ Floti on a phone draws a plugin's pages too, the ones the manifest marks:
 "tabs": { "run": { "title": "Run", "entry": "dist/tabs/run.html", "mobile": true } }
 ```
 
-`mobile` is `false` when it is left out, and goes on a panel or a tab only. Mark
-each page the marked ones open: a tab without it does not open on a phone.
+`mobile` is `false` when it is left out, and goes on an entry of `panels` or `tabs` only. Mark
+each page the marked ones open: one without it does not open on a phone.
 Floti 3.5.0 is the first that reads it. An older one ignores it and loads the
 plugin all the same.
 
@@ -300,7 +300,7 @@ stylesheet, and `env()` stands in on a page without it.
 
 What differs there:
 
-- **A tab is a page pushed over the last one.** Nothing stands side by side and
+- **A page of `tabs` is pushed over the last one.** Nothing stands side by side and
   there are no previews: `floti.tabs.open` shows the page, and Back returns.
 - **Nothing hovers.** A control shown on hover is invisible and can still be
   tapped, so show it always, or leave it out. Put hover styles under
@@ -326,8 +326,8 @@ before you publish: it would give the desktop the phone's sizes.
 ### Background
 
 `background` is the plugin's code with no surface. It starts when the plugin
-is turned on and runs until it is turned off, whether or not any of its panels
-or tabs are open - the place to poll, to keep a badge current, to answer
+is turned on and runs until it is turned off, whether or not any of its
+pages are open - the place to poll, to keep a badge current, to answer
 commands and to answer its [tools](#tools-for-sessions).
 
 It is a module, `.js` or `.mjs`, and the host runs it on the
@@ -402,10 +402,10 @@ keep showing what stopped code said.
 ```
 
 Each appears in the command palette (Ctrl+Shift+P, or Cmd+Shift+P on macOS)
-under the plugin's name. A command with a `tab` opens that tab. One without
+under the plugin's name. A command with a `tab` opens that page. One without
 arrives as the `command` event: at the background when there is one, and
 otherwise at the rail panel, which Floti opens first. A command with neither a
-tab nor a background or rail panel to receive it is refused.
+`tab` nor a background or rail panel to receive it is refused.
 
 ```js
 floti.on('command', ({ id }) => {
@@ -457,16 +457,16 @@ too, less what needs a window: see [Background](#background).
 | member | what it does |
 | --- | --- |
 | `apiVersion` | `2`. |
-| `context` | `{ plugin, surface, name, params }`: where this page is running. `surface` is `panel`, `tab` or `background`; `name` is the panel's or tab's key. It never changes for the life of the page. |
+| `context` | `{ plugin, surface, name, params }`: where this page is running. `surface` is `panel`, `tab` or `background`; `name` is its key in `panels` or `tabs`. It never changes for the life of the page. |
 | `theme` | The current theme. See [Theme and styling](#theme-and-styling). |
 | `visible` | Whether the surface is on screen. Always false for the background. |
 | `onHostComputer` | Whether this page is drawn on the computer the plugin runs on. See [Where a page runs](#where-a-page-runs). |
 | `fetch(input, init?)` | `fetch`, sent by Floti. See [Network](#network). |
 | `exec(name, args?, options?)` | Runs a program from `exec`. See [Programs](#programs). |
 | `open(url)` | Opens an `https` address as a web page in Floti, from a click. See [Opening a link](#opening-a-link). |
-| `tabs.open(tab, params?, options?)` | Opens one of the plugin's tabs. `options`: `title`, and `preview` to open it as the preview the next one replaces. |
-| `surface.setTitle(title)` | Names the tab's panel, or its page in the menu; null puts back the manifest's. No effect outside a tab. |
-| `surface.keep()` | Keeps a tab opened as a preview. No effect on a tab that stays, or outside a tab. |
+| `tabs.open(tab, params?, options?)` | Opens one of the pages in `tabs`. `options`: `title`, and `preview` to open it as the preview the next one replaces. |
+| `surface.setTitle(title)` | Names a page of `tabs`; null puts back the manifest's. No effect in a sidebar panel. |
+| `surface.keep()` | Keeps a page opened as a preview. No effect on one that stays, or in a sidebar panel. |
 | `status.set(item)` | The status bar item, or null. |
 | `badge.set(count)` | The rail badge, or null. |
 | `settings.get()` | Every setting's value. |
@@ -485,7 +485,7 @@ Events:
 | `visibility` | Whether the surface is now on screen. |
 | `settings` | Every setting's value, after the user changed one. |
 | `secrets` | Every declared key's state, after one was stored, permitted or removed. |
-| `command` | `{ id }`: a command with no tab was chosen. |
+| `command` | `{ id }`: a command with no `tab` was chosen. |
 | `action` | `{ id }`: a panel header action was pressed. Panels only. |
 | `sessions` | Every session, as `sessions.list()` answers, after one started, ended, was renamed or changed what it is doing. Needs `"list"` in `sessions`. |
 
@@ -493,7 +493,7 @@ Events:
 
 A plugin runs on one computer: its [service](#services), its
 [programs](#programs) and its background run there, and its data lives
-there. Its panels and tabs can be drawn on another. `floti.onHostComputer` says
+there. Its pages can be drawn on another. `floti.onHostComputer` says
 whether this page is drawn on the plugin's computer. It is `true` in Floti on
 that computer, is there from the page's first script, and never changes for
 the life of the page.
@@ -517,7 +517,7 @@ A call that fails rejects with an `Error` whose `code` says why:
 
 | `code` | meaning |
 | --- | --- |
-| `not-declared` | The URL, program, tab or secret is not in the manifest. |
+| `not-declared` | The URL, program, page or secret is not in the manifest. |
 | `secret` | A `{{key}}` is not stored, not permitted for this plugin, or not bound to the request's host. |
 | `network` | The request could not be made or did not complete. |
 | `timeout` | No answer in time. |
@@ -801,7 +801,7 @@ button.addEventListener('click', async () => {
 })
 ```
 
-- Only from a click or key press the user just made in a panel or tab: call it
+- Only from a click or key press the user just made in one of its pages: call it
   from the handler. Anything else rejects with `not-allowed`, and the
   background cannot ask at all.
 - Floti shows the folder, the message and the command it will run, and the user
@@ -861,7 +861,7 @@ link.addEventListener('click', (event) => {
 })
 ```
 
-- Only from a click or key press the user just made in a panel or tab: call it
+- Only from a click or key press the user just made in one of its pages: call it
   from the handler. Anything else rejects with `not-allowed`.
 - `https` addresses only, with no user name or password in them, up to 2048
   characters. Anything else rejects with `invalid`.
@@ -1098,7 +1098,7 @@ as Option+E for an accent, is the page's too.
   background module that is missing because the plugin is not built. Its
   surfaces do not appear.
 - **A page does not start** (it is missing, or is not a page Floti served):
-  its panel or tab shows that, in its own place, with **Reload**.
+  its panel shows that, in its own place, with **Reload**.
 - **A page crashes**: every surface of the plugin that shared its process
   shows that it stopped, with **Reload** and a link to the plugin's Settings.
   Floti and other plugins are unaffected.

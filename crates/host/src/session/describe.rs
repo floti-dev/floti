@@ -427,9 +427,9 @@ pub fn describe_session_listing(
             let is_caller =
                 caller_host_session_id.is_some() && session.host_session_id == caller_host_session_id;
             let hosted = match (session.host_session_id, &session.background) {
-                (Some(id), _) => format!("yes, in Floti tab {id}"),
+                (Some(id), _) => format!("yes, session number {id}"),
                 (None, Some(job)) => format!(
-                    "no - Background: its agent runs it, {}, and the person can open it in a panel or stop it from its Details in Floti",
+                    "no - Background: its agent runs it, {}, and the person can open it in a terminal or stop it in Floti",
                     shown_in(job.attached)
                 ),
                 (None, None) => "no - started somewhere else on this machine, so Floti knows only what its agent publishes about it".to_owned(),
@@ -460,7 +460,7 @@ pub fn describe_session_listing(
         // to parse.
         blocks.join("\n\n"),
         String::new(),
-        "session_detail takes one of the sessions above, or a pid that is one session's own; sessions_send takes the number of a session in a Floti tab.".to_owned(),
+        "session_detail takes one of the sessions above, or a pid that is one session's own; sessions_send takes the session number of one Floti hosts.".to_owned(),
     ]
     .join("\n")
 }
@@ -623,7 +623,7 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
         Some(at) => format!("{} ago", elapsed(read_at_ms, at)),
     };
 
-    lines.push(format!("Floti tab     {}", hosted.host_session_id));
+    lines.push(format!("session number {}", hosted.host_session_id));
     lines.push(format!("branch       {branch}"));
     lines.push(format!(
         "profile      {}",

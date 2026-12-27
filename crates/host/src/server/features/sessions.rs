@@ -941,7 +941,7 @@ fn close_button(ending: usize) -> String {
 /// running are named by the client from the ids the question carries.
 fn close_detail(agent: &str, cwd: &str, closing: &Closing) -> String {
     match closing.ending.len() {
-        0 => format!("Closing the tab ends the {agent} session in {cwd}."),
+        0 => format!("Ending it stops the {agent} session in {cwd}."),
         // The sessions follow as a list, which the client draws from the ids.
         1 => format!(
             "Ending it stops the {agent} session in {cwd}. It also ends the session it started:"
@@ -967,7 +967,7 @@ mod tests {
         let alone = Closing::default();
         assert_eq!(
             close_detail("Claude Code", "C:/work", &alone),
-            "Closing the tab ends the Claude Code session in C:/work."
+            "Ending it stops the Claude Code session in C:/work."
         );
         let family = Closing {
             ending: vec![(2, "worker".into()), (3, "helper".into())],

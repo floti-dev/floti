@@ -1,6 +1,6 @@
 # Sample plugin
 
-Items from a small API, in a panel, a tab and the status bar. It uses every
+Items from a small API, in a sidebar panel, a page beside the session and the status bar. It uses every
 part a Floti plugin can have, and it is the plugin Floti's end-to-end tests drive
 (`packages/desktop/e2e/plugins.spec.ts`). To write a plugin of your own, start
 from `floti-plugin create` and the authoring guide in
@@ -21,7 +21,7 @@ sample-plugin/
 │   │                         and Floti's sessions (`floti.sessions.list`, the `sessions` event)
 │   ├── tabs/item.*           one item, or a form for a new one; runs the `echo` program
 │   │                         and asks to start a session about the item (`floti.sessions.start`);
-│   │                         opens an address in the Browser tab (`floti.open`)
+│   │                         opens an address as a web page (`floti.open`)
 │   ├── background/main.ts    the background module: polls the server, sets the badge and the
 │   │                         status bar item, and answers the sessions' list_items and create_item
 │   └── lib/api.ts            the server's API, through floti.fetch with {{sample-token}},
