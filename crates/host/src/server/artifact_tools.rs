@@ -16,6 +16,9 @@
 //! sessions open views at all. The agent does not wait for the window, and is
 //! not told when there is none.
 //!
+//! `artifact_publish` takes no file the session's rules deny it to read: what
+//! is published can be read by every session.
+//!
 //! `artifact_edit` writes into the session's folder, so it is refused where
 //! the session's mode or its rules forbid a write there. The mode is the one
 //! the agent last said it runs in, or else the one it was launched in.
@@ -46,12 +49,13 @@ use super::hosted::{Hosted, session_id};
 use crate::agent::hook::Rules;
 use crate::agent::launch_folder::read_status;
 use crate::agent::live::{ARTIFACT_PUBLISH, published};
-use crate::agent::rules::{Action, Decision};
+use crate::agent::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE};
 use crate::agent::transcript::parse_instant;
 use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolAnnotations, ToolFamily, ToolFuture,
 };
 use crate::session::epoch_ms;
+use crate::workspace::files::paths::real_path;
 use crate::workspace::worktrees::{FLOTI_FOLDER, hide_floti_folder};
 
 #[derive(Debug, Deserialize)]
@@ -106,6 +110,64 @@ pub(crate) trait ArtifactWorld: Send + Sync + 'static {
     /// Whether session `id`'s mode and rules let it write `path`, asked about
     /// or not. Blocking: it reads the session's launch folder.
     fn may_write(&self, id: u64, path: &Path) -> bool;
+
+    /// What the rules of session `id`, which runs in `folder`, keep it from
+    /// reading, or the sentence saying why the host cannot tell. Blocking: it
+    /// reads the session's launch folder.
+    fn unread(&self, id: u64, folder: &Path) -> Result<Unread, String>;
+}
+
+/// What a session's rules keep it from reading, whatever its mode: the mode
+/// decides what is asked about, and a rule what is not read at all.
+pub(crate) struct Unread {
+    /// `None` for a session whose agent Floti's hook applies no rules to.
+    rules: Option<Box<LaunchRules>>,
+    /// The session's folder, as spelled and as resolved.
+    folder: PathBuf,
+    real_folder: PathBuf,
+}
+
+impl Unread {
+    fn new(rules: Option<Box<LaunchRules>>, folder: &Path) -> Self {
+        Self {
+            rules,
+            folder: folder.to_path_buf(),
+            real_folder: real_path(folder),
+        }
+    }
+
+    /// Why the file at `path`, which resolves to `real`, is not read. Each is
+    /// judged, and what is in the session's folder from there: a rule is
+    /// about a path as written, and a link or a short name writes another.
+    fn refuses(&self, path: &Path, real: &Path) -> Option<String> {
+        let rules = self.rules.as_deref()?;
+        let below = |path: &Path, folder: &Path| {
+            // After `./`, a name that starts with `~` is not the home folder.
+            let below = path.strip_prefix(folder).ok()?;
+            Some(Path::new(".").join(below))
+        };
+        [
+            Some(path.to_path_buf()),
+            Some(real.to_path_buf()),
+            below(path, &self.folder),
+            below(real, &self.real_folder),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|spelled| {
+            let action = Action::Read {
+                path: spelled.display().to_string(),
+            };
+            let verdict = rules.judge_by_rules(&action);
+            match verdict.reason?.cause {
+                Cause::Rule(rule) if verdict.decision == Decision::Deny => Some(format!(
+                    "{} was not published: this session's rule {rule} denies reading it.",
+                    path.display()
+                )),
+                _ => None,
+            }
+        })
+    }
 }
 
 /// The family: its switch, the relay a published artifact is opened through,
@@ -219,12 +281,16 @@ impl ArtifactTools {
 
     async fn publish(&self, session: u64, arguments: JsonObject) -> Result<String, String> {
         let asked: PublishArguments = read_arguments(ARTIFACT_PUBLISH, arguments)?;
+        if asked.from.is_some() && asked.id.is_none() {
+            return Err("from goes with the id of the artifact it is a version of.".to_owned());
+        }
         let opens = self.opens.load(Ordering::SeqCst) && self.relay.has_window();
         let (made, window) = self
             .ask_world(move |world| {
                 let (folder, by) = world.session(session)?;
                 let path = path_from(asked.path.trim(), &folder);
-                let made = world.book()?.publish(&Publish {
+                let unread = world.unread(session, &folder)?;
+                let publish = Publish {
                     path: &path,
                     title: asked.title.as_deref(),
                     summary: asked.summary.as_deref(),
@@ -235,7 +301,10 @@ impl ArtifactTools {
                         .filter(|id| !id.is_empty()),
                     from: asked.from,
                     by,
-                })?;
+                };
+                let made = world
+                    .book()?
+                    .publish(&publish, &|path, real| unread.refuses(path, real))?;
                 if path.starts_with(folder.join(FLOTI_FOLDER)) {
                     // The page is published whether or not git could be told.
                     let _ = hide_floti_folder(&folder);
@@ -326,9 +395,9 @@ impl ToolFamily for ArtifactTools {
     }
 
     /// Every tool is allowed at launch, each named on its own: a publish
-    /// changes only what Floti keeps, where every version stays, and an edit
-    /// writes only its own folder in the session's, and not where the mode or
-    /// a rule forbids it.
+    /// changes only what Floti keeps, where every version stays, and takes
+    /// nothing a rule denies reading; an edit writes only its own folder in
+    /// the session's, and not where the mode or a rule forbids it.
     fn allowed_tools(&self) -> Vec<String> {
         [
             ARTIFACT_FIND,
@@ -562,6 +631,23 @@ impl ArtifactWorld for HostArtifactWorld {
         let now = folder.and_then(read_status).and_then(|status| status.mode);
         let launched = || hosted.record(id).ok()?.permission_mode;
         writes(Rules::read(folder), now, launched, path)
+    }
+
+    fn unread(&self, id: u64, folder: &Path) -> Result<Unread, String> {
+        let hosted = self.hosted()?;
+        let session = session_id(id).and_then(|id| hosted.sessions().get(id));
+        let launch = session.as_ref().and_then(|session| session.launch_folder());
+        let rules = match Rules::read(launch) {
+            Rules::Read(rules) => Some(rules),
+            Rules::Unreadable { .. } if launch.is_some_and(|at| at.join(RULES_FILE).exists()) => {
+                return Err(
+                    "This session's rules could not be read, so nothing was published.".to_owned(),
+                );
+            }
+            // A launch whose agent has no hook writes none.
+            Rules::Unreadable { .. } => None,
+        };
+        Ok(Unread::new(rules, folder))
     }
 }
 

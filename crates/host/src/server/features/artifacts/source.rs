@@ -2,8 +2,10 @@
 //! a copy of its files, hashed as they are copied.
 //!
 //! A page is one file with the files it loads, followed through its style
-//! sheets, or a whole folder with an `index.html`. Nothing is taken from outside the page's folder, through a
-//! link or by its spelling, nor from an agent's config.
+//! sheets, or a whole folder with an `index.html`. Nothing is taken from
+//! outside the page's folder, through a link or by its spelling, nor from an
+//! agent's, GitHub's or Floti's own folders, nor what the session's rules keep
+//! it from reading ([`Refuses`]).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Read as _;
@@ -35,6 +37,10 @@ const MARKDOWN_STYLE: &str = "\
 .md-table-scroll { overflow-x: auto; }\
 @media (prefers-color-scheme: dark) { .shiki, .shiki span { color: var(--shiki-dark); } }";
 
+/// Why the publishing session may not read a file, by its path as spelled and
+/// as resolved, or `None` when it may.
+pub type Refuses<'a> = dyn Fn(&Path, &Path) -> Option<String> + 'a;
+
 type Protected = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
 
 /// What decides whether a path may be published.
@@ -56,7 +62,7 @@ impl Kept {
 
 impl Reach {
     /// Pages under a folder `roots` knows, but at or under none of the paths
-    /// `protected` answers: each agent's config and credentials.
+    /// `protected` answers: configs, credentials and Floti's own data.
     pub fn new(
         roots: Arc<KnownRoots>,
         protected: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static,
@@ -68,7 +74,7 @@ impl Reach {
     }
 
     /// The page at `path`, or why it is not one Floti publishes.
-    fn open(&self, path: &Path) -> Result<Opened, String> {
+    fn open(&self, path: &Path, refuses: &Refuses<'_>) -> Result<Opened, String> {
         if !path.is_absolute() {
             return Err(format!("{} is not a full path.", path.display()));
         }
@@ -83,7 +89,10 @@ impl Reach {
         let real = std::fs::canonicalize(&path)
             .map_err(|err| format!("{} could not be read: {err}", path.display()))?;
         if kept.holds(&path, &real) {
-            return Err(agents_own(&path));
+            return Err(never_published(&path));
+        }
+        if let Some(why) = refuses(&path, &real) {
+            return Err(why);
         }
         if real.is_dir() {
             if !real.join(FOLDER_ENTRY).is_file() {
@@ -91,6 +100,7 @@ impl Reach {
             }
             return Ok(Opened {
                 root: real,
+                folder: path,
                 entry: FOLDER_ENTRY.to_owned(),
                 kind: Kind::Folder,
                 kept,
@@ -123,6 +133,7 @@ impl Reach {
             .map_err(|err| format!("{} could not be read: {err}", folder.display()))?;
         Ok(Opened {
             root,
+            folder: folder.to_path_buf(),
             entry: entry.to_owned(),
             kind,
             kept,
@@ -130,9 +141,9 @@ impl Reach {
     }
 }
 
-fn agents_own(path: &Path) -> String {
+fn never_published(path: &Path) -> String {
     format!(
-        "{} belongs to an agent's own config or sign-in, which Floti never publishes.",
+        "{} belongs to an agent's, GitHub's or Floti's own config, sign-in or data, which Floti never publishes.",
         path.display()
     )
 }
@@ -148,6 +159,8 @@ enum Kind {
 struct Opened {
     /// Its folder, resolved.
     root: PathBuf,
+    /// Its folder, as the publish spelled it.
+    folder: PathBuf,
     entry: String,
     kind: Kind,
     kept: Kept,
@@ -179,15 +192,22 @@ pub struct Taken {
     pub problems: Problems,
 }
 
-/// Copies the page at `path` into the folder `into`, which is empty.
+/// Copies the page at `path` into the folder `into`, which is empty. A file
+/// `refuses` gives a reason for is not left out: the page is refused.
 ///
 /// # Errors
 ///
 /// Why it is not published, as one sentence.
-pub fn take(reach: &Reach, path: &Path, into: &Path) -> Result<Taken, String> {
-    let opened = reach.open(path)?;
+pub fn take(
+    reach: &Reach,
+    path: &Path,
+    refuses: &Refuses<'_>,
+    into: &Path,
+) -> Result<Taken, String> {
+    let opened = reach.open(path, refuses)?;
     let mut taking = Taking {
         opened: &opened,
+        refuses,
         into,
         files: BTreeMap::new(),
         bytes: 0,
@@ -231,6 +251,7 @@ struct Named {
 
 struct Taking<'a> {
     opened: &'a Opened,
+    refuses: &'a Refuses<'a>,
     into: &'a Path,
     files: BTreeMap<String, ArtifactFileEntry>,
     bytes: u64,
@@ -424,10 +445,13 @@ impl Taking<'_> {
             Inside::Missing => return Ok(None),
         };
         if self.opened.kept.holds(&real, &real) {
-            return Err(agents_own(&under(&self.opened.root, rel)));
+            return Err(never_published(&under(&self.opened.folder, rel)));
         }
         if self.below_root(&real, hidden) {
             return Ok(None);
+        }
+        if let Some(why) = (self.refuses)(&under(&self.opened.folder, rel), &real) {
+            return Err(why);
         }
         let left = BYTES_MAX - self.bytes;
         let mut content = Vec::new();

@@ -5,10 +5,11 @@ use serde_json::json;
 
 use super::*;
 use crate::agent::rules::{LaunchRules, PathStyle, RuleSet, SessionFolders};
+use crate::platform::path_style::{Native as NativePaths, PathSpelling as _};
 use crate::server::events::Events;
 use crate::server::features::Reach;
 use crate::store::Store;
-use crate::testkit::TestDirs;
+use crate::testkit::{TestDirs, link_folder};
 use crate::workspace::roots::KnownRoots;
 
 /// Session 3, which runs in `folder`, over a book of its own.
@@ -16,6 +17,7 @@ struct OneSession {
     folder: PathBuf,
     book: Arc<ArtifactBook>,
     writes: bool,
+    rules: Option<Box<LaunchRules>>,
 }
 
 impl ArtifactWorld for OneSession {
@@ -41,6 +43,10 @@ impl ArtifactWorld for OneSession {
         assert!(path.starts_with(self.folder.join(".floti").join("artifacts")));
         self.writes
     }
+
+    fn unread(&self, _id: u64, folder: &Path) -> Result<Unread, String> {
+        Ok(Unread::new(self.rules.clone(), folder))
+    }
 }
 
 struct Fixture {
@@ -51,6 +57,12 @@ struct Fixture {
 }
 
 fn fixture(writes: bool) -> Fixture {
+    ruled(writes, None)
+}
+
+/// A session with `rules`, in Floti's grammar, in a mode that allows only
+/// what a rule does.
+fn ruled(writes: bool, rules: Option<&str>) -> Fixture {
     let dirs = TestDirs::new();
     let folder = dirs.folder("a project");
     let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
@@ -68,6 +80,15 @@ fn fixture(writes: bool) -> Fixture {
         folder: folder.clone(),
         book: Arc::new(book),
         writes,
+        rules: rules.map(|text| {
+            let (working, home) = (folder.to_str().unwrap(), dirs.home.to_str().unwrap());
+            Box::new(LaunchRules {
+                mode: PermissionMode::DontAsk,
+                folders: SessionFolders::new(NativePaths.style(), working, Vec::new(), home)
+                    .unwrap(),
+                rules: RuleSet::parse(text).unwrap(),
+            })
+        }),
     }));
     Fixture {
         tools,
@@ -258,6 +279,38 @@ async fn a_publish_says_what_is_wrong_with_the_page_a_line_a_kind() {
 }
 
 #[tokio::test]
+async fn a_publish_takes_no_file_a_rule_denies_the_session_to_read() {
+    let fixture = ruled(true, Some("deny: read(secret/**)"));
+    let secret = fixture.folder.join("secret");
+    std::fs::create_dir(&secret).unwrap();
+    std::fs::write(secret.join("notes.md"), "# Notes").unwrap();
+    std::fs::write(secret.join("x.png"), "x").unwrap();
+    link_folder(&secret, &fixture.folder.join("shown"));
+    fixture.write("names.html", "<img src='secret/x.png'>");
+    fixture.write("links.html", "<img src='shown/x.png'>");
+    for (path, denied) in [
+        ("secret/notes.md", secret.join("notes.md")),
+        ("shown/notes.md", fixture.folder.join("shown/notes.md")),
+        ("names.html", secret.join("x.png")),
+        ("links.html", fixture.folder.join("shown").join("x.png")),
+    ] {
+        let refused = fixture.publish(json!({ "path": path })).await.unwrap_err();
+        assert!(refused.contains("read(secret/**)"), "{path}: {refused}");
+        let named = refused.split(" was not published").next().unwrap();
+        assert_eq!(Path::new(named), denied, "{path}");
+    }
+    let none = fixture.tools.find(JsonObject::new()).await;
+    assert_eq!(none.unwrap(), "No artifact found.");
+
+    // What no rule names is published in any mode.
+    fixture.write("plain.md", "# Plain");
+    fixture
+        .publish(json!({ "path": "plain.md" }))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn an_edit_gives_a_copy_and_its_version_and_none_where_nothing_may_be_written() {
     let writes = fixture(true);
     writes.write("a.md", "# Plan\n");
@@ -286,6 +339,8 @@ async fn a_call_is_refused_for_its_shape_naming_what_is_wrong() {
     assert!(unknown.unwrap_err().contains("`name`"));
     let nothing = fixture.publish(json!({})).await;
     assert!(nothing.unwrap_err().contains("`path`"));
+    let of_none = fixture.publish(json!({ "path": "a.md", "from": 1 })).await;
+    assert!(of_none.unwrap_err().contains("id"));
     let section = fixture.read(json!({ "id": "a", "section": [1] })).await;
     assert!(section.unwrap_err().contains("section"));
     let gone = fixture.read(json!({ "id": "a" })).await;

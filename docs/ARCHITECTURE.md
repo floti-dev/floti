@@ -563,7 +563,9 @@ view and have nothing to do with it.
 - A publish takes an `.html` or `.md` file and the files it loads, followed through
   its style sheets, or a folder with an `index.html` without its dotfiles and
   `node_modules`: at most 2,000 files and 64 MB. It refuses a path under no folder the
-  host knows, an agent's config and credentials, a link out of the page's folder
+  host knows, an agent's config and credentials, GitHub's sign-in, Floti's own data
+  and config folders, what the session's rules deny reading, a link out of the page's
+  folder
   and a folder with a `.git`. What the page names and does not have, loads from
   outside or is not given is answered with the version, which is kept all the same.
 - Markdown is made into a page when it is published, with its source beside it, so

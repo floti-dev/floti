@@ -347,8 +347,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   or its source in parts; `artifact_publish` the id, the version and what is
   wrong with the page; `artifact_edit` the path and version of a copy.
 - A publish with `from` is refused when there is a newer version, naming it.
+- A publish is refused, naming the file, when a rule of the session's denies
+  reading the page or a file it takes, by its path or by where a link leads.
 - `artifact_edit` copies into `.floti/artifacts/<id>` of the session's folder.
-  It, and a publish from under `.floti/`, add `/.floti/` to the repository's
+  It, and a publish from under `.floti/`, add `.floti/` to the repository's
   `info/exclude`, as making a worktree does.
   It is refused where the session's rules or mode deny a write there. The mode
   is the one the agent's last hook event named (`status.json`), for an agent
@@ -679,7 +681,7 @@ The queue below also carries the peer messages of `sessions_send`
   parent's, unless the start names one) has checked out, under the
   repository's main working tree even when the parent is itself in an agent
   worktree; the name is made unique among those folders and `agent/*` branches
-  (`name-2`), so no two children share a checkout. `/.floti/` is added to the
+  (`name-2`), so no two children share a checkout. `.floti/` is added to the
   repository's `info/exclude` once, keeping its other lines. A start is
   refused when its folder is not in a git repository, or is inside an agent
   worktree that a running session other than the caller works in (naming it).
