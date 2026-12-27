@@ -502,7 +502,7 @@ const truncate = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 
 /**
- * The folder a tab is about, for a launcher to open on: a project tab's, a
+ * The folder a panel is about, for a launcher to open on: a project panel's, a
  * file's root, or a session's project - or its folder, for a session no project
  * was recorded against, such as a profile's at a workspace root.
  */
@@ -594,8 +594,6 @@ function railPanelSpec(
   };
 }
 
-/** What a page in a plugin's strip is called: the title it was given, or its tab's in the manifest. */
-/** The second line of a preview tab's hover text. */
 const sendTurn = (
   host: string,
   session: number,
@@ -638,7 +636,7 @@ function pluginPageTitle(
 /** The session id inside a `session:12` tab id. */
 const sessionIdOf = (id: string): number => Number(id.slice("session:".length));
 
-/** Every host's bridge, for the question a host asks before a running session's tab closes. */
+/** Every host's bridge, for the question a host asks before a running session's panel closes. */
 const HOST_BRIDGES = { each: eachHostBridge, bridgeFor };
 
 /** What a host with nothing heard from it yet has standing. */
@@ -703,14 +701,14 @@ export function App(): JSX.Element {
   const [quickOpenMode, setQuickOpenMode] = useState<QuickOpenMode>("files");
   /**
    * A note's Preview / Source / Edit, by file key. Absent is Preview. Kept per
-   * file rather than per tab, so a note closed in Source opens in Source.
+   * file rather than per panel, so a note closed in Source opens in Source.
    */
   const [docModes, setDocModes] = useState<ReadonlyMap<string, DocumentMode>>(
     new Map(),
   );
   /** Notes with a draft that is not on disk - its panel's dot. */
   const [docDirty, setDocDirty] = useState<ReadonlySet<string>>(new Set());
-  /** Agent pages whose file the host cannot load (Not loaded): the tab's warn glyph. */
+  /** Agent pages whose file the host cannot load (Not loaded): the page's warn glyph. */
   const [badAgentTabs, setBadAgentTabs] = useState<ReadonlySet<string>>(
     new Set(),
   );
@@ -725,7 +723,7 @@ export function App(): JSX.Element {
   const [fileReveals, setFileReveals] = useState<
     ReadonlyMap<string, QuickOpenAt | { line: number; term: null; focus: false }>
   >(new Map());
-  /** The section of Settings in the pane; the sidebar lists the rest. */
+  /** The section of Settings in the panel; the sidebar lists the rest. */
   const [settingsSection, setSettingsSection] =
     useState<SettingsSectionId>("general");
   /** A host whose floti the sidebar asked to update, which Settings > Hosts starts on. */
@@ -735,7 +733,7 @@ export function App(): JSX.Element {
   } | null>(null);
   /** Whether the add-a-host dialog is open, from Settings > Hosts or the sidebar. */
   const [addingHost, setAddingHost] = useState(false);
-  /** Where each file tab's caret is, so VS Code opens at the same line. */
+  /** Where each file panel's caret is, so VS Code opens at the same line. */
   const fileCarets = useRef(new Map<string, number>());
   const [sidebarView, setSidebarView] = useState<SidebarView>("sessions");
   const pluginState = usePlugins();
@@ -773,9 +771,9 @@ export function App(): JSX.Element {
   const [launchingPath, setLaunchingPath] = useState<string | null>(null);
   /**
    * The row the sessions pane has open, by pid - the one key a session the desktop
-   * does not host also has. Held here rather than in the pane because a pane
+   * does not host also has. Held here rather than in the panel because a panel
    * can be thrown away and rebuilt at will, and a selection that unmounted with
-   * it would drop whenever somebody looked at another tab.
+   * it would drop whenever somebody looked at another panel.
    */
   const [selectedLiveId, setSelectedLiveId] = useState<string | null>(null);
   /** The room a panel alone has, measured to open a pty at roughly the right grid. */
@@ -904,7 +902,7 @@ export function App(): JSX.Element {
     restore: restoreLost,
     dismiss: dismissRestore,
   } = restoreState;
-  /** Whether the Restore tab stays: it has something to show, or waits for the host (`restoreTabKept`). */
+  /** Whether the restore offer stays: it has something to show, or waits for the host (`restoreTabKept`). */
   const restoreTabShown = restoreTabKept({
     offer: restoreOffer,
     unread: restoreUnread,
@@ -999,7 +997,7 @@ export function App(): JSX.Element {
   /*
    * Every live session on the machine, and what the desktop's own are holding. Held
    * here rather than inside the sessions pane because the tree and the launch
-   * warning need it whether or not that pane has ever been opened.
+   * warning need it whether or not that panel has ever been opened.
    */
   const machineSessions = useLiveSessions();
   /**
@@ -1015,7 +1013,7 @@ export function App(): JSX.Element {
       ? { latest: check.view.newest }
       : null;
   /** Late-bound for the reason `focusSessionRef` is: starting a session needs
-   * the panes, and setup is read before they exist. */
+   * the panels, and setup is read before they exist. */
   const workspaceCreatedRef = useRef<(path: string, host: string) => void>(
     () => undefined,
   );
@@ -1156,7 +1154,7 @@ export function App(): JSX.Element {
   }, [discovery]);
 
   // ---------------------------------------------------------------------------
-  // The panes
+  // The panels
   // ---------------------------------------------------------------------------
 
   /** Late-bound so the sessions hook can bring a session forward on a
@@ -1212,7 +1210,7 @@ export function App(): JSX.Element {
     hostWork.byHost
       .get(host)
       ?.discovery?.projects.find((project) => project.path === path);
-  /** A session tab's record and what it is doing, on whichever host it runs. */
+  /** A session panel's record and what it is doing, on whichever host it runs. */
   const sessionAt = (ref: {
     id: number;
     host?: string;
@@ -1245,13 +1243,13 @@ export function App(): JSX.Element {
   };
 
   /**
-   * Whether a tab's thing still exists. A rescan that no longer sees a project
-   * closes its tab; a view main has dropped takes its tab; a session main no
-   * longer hosts takes its tab.
+   * Whether a panel's thing still exists. A rescan that no longer sees a project
+   * closes its panel; a view main has dropped takes its panel; a session main no
+   * longer hosts takes its panel.
    */
   const exists = useCallback(
     (ref: PaneRef): boolean => {
-      // Another host's folder, session or plugin tab: kept while that host is
+      // Another host's folder, session or plugin panel: kept while that host is
       // away, until its own word says its thing is gone (`hostTabs.ts`).
       const remote = keepRemoteTab(ref, {
         settingsLoaded,
@@ -1290,13 +1288,13 @@ export function App(): JSX.Element {
           ? !browserAvailable
           : browserViews.has(ref.page);
       // Until the first list, nothing has said which sessions there are: a
-      // saved tab is kept rather than taken for a session that has gone.
+      // saved panel is kept rather than taken for a session that has gone.
       if (ref.kind === "session")
         return !sessionsListed || sessionsById.has(ref.id);
       // Answered, it has nothing left to show; a read that failed says so,
       // and one that waits for the host says that.
       if (ref.kind === "restore") return restoreTabShown;
-      // Kept while the list is still being read, so a restored tab is not
+      // Kept while the list is still being read, so a restored panel is not
       // dropped before its plugin has had a chance to load.
       if (ref.kind === "plugin") {
         return (
@@ -1304,7 +1302,7 @@ export function App(): JSX.Element {
           plugins.get(ref.plugin)?.tabs[ref.tab] !== undefined
         );
       }
-      // The same for a plugin's pages tab, kept while any page in it is one
+      // The same for a plugin's pages panel, kept while any page in it is one
       // the plugin still declares.
       if (ref.kind === "plugin-pages") {
         if (pluginState.list === null) return true;
@@ -1514,7 +1512,7 @@ export function App(): JSX.Element {
       asPreview: boolean,
       host: string = LOCAL_HOST_KEY,
     ) => {
-      // A remote host's plugin opens each of its tabs as a tab of its own,
+      // A remote host's plugin opens each of its tabs as a panel of its own,
       // naming the host; the page strip is this PC's plugins' only.
       if (host === LOCAL_HOST_KEY && plugins.get(plugin)?.pageStrip === true) {
         const opened = { tab, params, title };
@@ -1594,7 +1592,7 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (!sessionsPaneOpen) return undefined;
     watchResources(true);
-    // Each connected host on another computer runs its own pass while the pane looks.
+    // Each connected host on another computer runs its own pass while the panel looks.
     remoteHostLinks.watch(true);
     return () => {
       watchResources(false);
@@ -1635,7 +1633,7 @@ export function App(): JSX.Element {
   }, [visibleSessionKey]);
 
   /**
-   * The project the focused pane is about, for a browser tab opened beside it.
+   * The project the focused panel is about, for a web page opened beside it.
    *
    * Derived from `open` inside a memo rather than from `front` in the render
    * body: `front` is an object handed on to helpers further down, and the
@@ -1683,8 +1681,7 @@ export function App(): JSX.Element {
     if (giveBack && back !== null) requestAnimationFrame(() => back.focus());
   }, []);
   /**
-   * Settings is a tab like any other rather than a modal: it is a place, worth
-   * leaving open beside a session, and a dialog over the window would be one
+   * Settings is a page like any other rather than a modal: it is a place, and a dialog over the window would be one
    * more thing to dismiss before looking at what a setting changed. Its
    * sections are a sidebar view, which opens with it.
    */
@@ -1814,7 +1811,7 @@ export function App(): JSX.Element {
     useForwardedPorts(openBrowser);
 
   /**
-   * What a plugin asked main for that needs the window: a tab of its own
+   * What a plugin asked main for that needs the window: a panel of its own
    * opened, a secret it is missing typed in, a session started or a link
    * opened. Main has checked that the tab and the key are ones the plugin
    * declares, and that a link is an `https` address.
@@ -1845,7 +1842,7 @@ export function App(): JSX.Element {
           }
           if (request.kind === "link") {
             // A project of null: a plugin's link is not the address a project's
-            // Browser tab should come back to.
+            // web page should come back to.
             openBrowser({ url: request.url, project: null });
             return;
           }
@@ -1937,7 +1934,7 @@ export function App(): JSX.Element {
       ),
     [commitHeld],
   );
-  // What a tab is saved by, once its host has listed the terminal it shows.
+  // What a panel is saved by, once its host has listed the terminal it shows.
   useLearnStarts(held, commitHeld, plainTerminals);
   const openTerminal = useCallback(
     (
@@ -1991,7 +1988,7 @@ export function App(): JSX.Element {
 
   /**
    * A project's `+` or Start on a host on another computer: started there
-   * through its own bridge, and given a tab here like any launch.
+   * through its own bridge, and given a panel here like any launch.
    */
   const { adopt: adoptThere, forget: forgetThere } = hostWork;
   const launchOn = useCallback(
@@ -2031,7 +2028,7 @@ export function App(): JSX.Element {
 
   /**
    * A project's `+` menu or its page's chevron: a session there on the agent
-   * CLI picked, named in the request. A failure is said over the panes, and
+   * CLI picked, named in the request. A failure is said over the panels, and
    * on the project's page, as a plain start's is.
    */
   const launchPicked = useCallback(
@@ -2073,7 +2070,7 @@ export function App(): JSX.Element {
   /**
    * The user's answer to the front session request. Main launches what it
    * holds for the request; the window sends only the answer and the grid of
-   * the pane the session lands in, and places what comes back like any launch.
+   * the panel the session lands in, and places what comes back like any launch.
    */
   const frontSessionAsk = sessionAsks[0] ?? null;
   const answerSessionAsk = useCallback(
@@ -2167,7 +2164,7 @@ export function App(): JSX.Element {
 
   /**
    * A conversation from History resumed on host `on`, in the folder it ran in:
-   * a session like any other once it exists, placed in a new tab. The host
+   * a session like any other once it exists, placed in a new panel. The host
    * decided whether it could be reopened and built its `--resume`. Resolves
    * to the sentence a refusal gave, or null.
    */
@@ -2185,7 +2182,7 @@ export function App(): JSX.Element {
   );
   /**
    * A background session's Open and Stop, from the Sessions page. Open shows
-   * it in a new tab running its agent's own attach, placed like a resume;
+   * it in a new panel running its agent's own attach, placed like a resume;
    * Stop ends it through its agent's own stop, and its row leaves the lists
    * on the next pass. Each rejects with a readable sentence.
    */
@@ -2221,7 +2218,7 @@ export function App(): JSX.Element {
       throw new Error(readable(err), { cause: err });
     }
   }, []);
-  /** One resume at a time, from the palette, its Stopped group or a conversation tab. */
+  /** One resume at a time, from the palette, its Stopped group or a conversation page. */
   const historyResume = useConversationResume({
     grid: historyGrid,
     adopt: adoptResumed,
@@ -2315,7 +2312,7 @@ export function App(): JSX.Element {
     dismissRestore();
   }, [restoreOffer, dismissRestore, keepStopped]);
 
-  /** A conversation read-only in a tab, at `at` when a matched line was chosen. */
+  /** A conversation read-only in a page, at `at` when a matched line was chosen. */
   const openConversation = useCallback(
     (session: HistorySession, at: HistoryMatchLine | null) => {
       const find = history.query.trim();
@@ -2374,7 +2371,7 @@ export function App(): JSX.Element {
       conversationRecord(tab, conversationId) !== undefined,
     [conversationRecord],
   );
-  /** A conversation tab's Show: the session running its conversation, in its tab here or a new one. */
+  /** A conversation page's Show: the session running its conversation, where it is, or in its own arrangement. */
   const showConversation = useCallback(
     (tab: ConversationRef) => {
       const id = conversationRecord(tab, tab.sessionId);
@@ -2384,7 +2381,7 @@ export function App(): JSX.Element {
     [conversationRecord, openSessionOn],
   );
 
-  /** A conversation tab's Rename: named on its host, and the tab takes the name. Resolves to the sentence a refusal gave, or null. */
+  /** A conversation page's Rename: named on its host, and the page takes the name. Resolves to the sentence a refusal gave, or null. */
   const renameConversation = useCallback(
     (tab: ConversationRef, name: string | null): Promise<string | null> =>
       bridgeFor(hostOf(tab))
@@ -2483,7 +2480,7 @@ export function App(): JSX.Element {
   /** The workspace a finished walkthrough leaves selected on the home screen. */
   const walkthroughHome = useWalkthroughHome(empty);
   // The workspace the walkthrough chose is brought into view in the tree as
-  // the shell opens on it, as a click on its tab would.
+  // the shell opens on it, as a click on its panel would.
   useWalkthroughReveal(
     settings?.walkthrough?.workspace ?? null,
     walkthroughShown,
@@ -2493,7 +2490,7 @@ export function App(): JSX.Element {
     },
   );
 
-  /** The sessions a lost tab's Restore asked for, ticked when the Restore sessions tab opens. */
+  /** The sessions a lost session's Restore asked for, ticked when the restore offer opens. */
   const [restoreChosen, setRestoreChosen] = useState<readonly number[] | null>(
     null,
   );
@@ -2560,7 +2557,7 @@ export function App(): JSX.Element {
   const actedOn = useRef<RestoreOffer | null>(null);
 
   /**
-   * A lost tab's Restore: the Restore sessions tab, with only that session
+   * A lost session's Restore: the restore offer, with only that session
    * ticked, through the one restore path there is.
    */
   const restoreSession = useCallback(
@@ -2586,10 +2583,10 @@ export function App(): JSX.Element {
     else openPane({ kind: "restore" });
   }, [restoreOffer, restoreUnasked, resumeLost, openPane]);
   /*
-   * A read of the offer that failed opens the same tab, saying so, whatever
+   * A read of the offer that failed opens the same page, saying so, whatever
    * `restoreWithoutAsking` says: nothing can be reopened unasked from an
    * offer nobody could read. Once per failure: a Try again that fails again
-   * leaves the tab where it is, or closed if it was set aside.
+   * leaves the page where it is, or closed if it was set aside.
    */
   const openRestoreTab = useCallback(
     () => openPane({ kind: "restore" }),
@@ -2687,8 +2684,8 @@ export function App(): JSX.Element {
   // ---------------------------------------------------------------------------
 
   /**
-   * A session's tab. The process gets a say: main confirms before ending a live
-   * session, and the tab stays if the answer is no.
+   * A session's panel. The process gets a say: main confirms before ending a live
+   * session, and the panel stays if the answer is no.
    */
   const closeSession = useCallback(
     (id: number) => {
@@ -2713,8 +2710,8 @@ export function App(): JSX.Element {
   );
 
   /**
-   * A session's tab on a host on another computer. That host asks first,
-   * naming itself, through the window's confirmation; the tab stays if the
+   * A session's panel on a host on another computer. That host asks first,
+   * naming itself, through the window's confirmation; the panel stays if the
    * answer is no.
    */
   const closeRemoteSession = useCallback(
@@ -2729,7 +2726,7 @@ export function App(): JSX.Element {
     [endRemoteSession, change],
   );
 
-  /** The version picked in each open artifact that does not show its newest, by tab. */
+  /** The version picked in each open artifact that does not show its newest, by panel. */
   const [pickedVersions, setPickedVersions] = useState<
     ReadonlyMap<string, number>
   >(new Map());
@@ -2758,7 +2755,7 @@ export function App(): JSX.Element {
   const [resumeWarning, setResumeWarning] = useState<string | null>(null);
   /**
    * Resume in the bar of a session that ended: its conversation goes on in a
-   * new session in the same tab, sized for its pane, and the ended one is
+   * new session in the same panel, sized for it, and the ended one is
    * closed. The sentence a refusal gave, or null; null itself while another
    * resume is in flight.
    */
@@ -2800,14 +2797,14 @@ export function App(): JSX.Element {
       setResumeWarning,
     ],
   );
-  /** What an ended session's pane is given for its Resume: nothing where there is no conversation to resume. */
+  /** What an ended session's panel is given for its Resume: nothing where there is no conversation to resume. */
   const resumeOf = (host: string, session: SessionRecord) => {
     const conversation = endedConversation(session);
     if (conversation === null) return {};
     return { onResume: () => resumeEnded(host, session, conversation) };
   };
 
-  /** The session a tab ref names, as this window has it. */
+  /** The session a panel ref names, as this window has it. */
   const sessionOfRef = useCallback(
     (ref: { id: number; host: string }): SessionRecord | undefined =>
       ref.host === LOCAL_HOST_KEY
@@ -3015,7 +3012,7 @@ export function App(): JSX.Element {
   );
 
   /**
-   * A pane divider held or let go. A native view takes the mouse at the OS
+   * A panel divider held or let go. A native view takes the mouse at the OS
    * level, before any pointer capture in this window, so a divider dragged
    * toward a page stopped where the pointer reached it. The views stand down
    * for the gesture and the pointer stays with the window.
@@ -3303,7 +3300,7 @@ export function App(): JSX.Element {
   // Files
   // ---------------------------------------------------------------------------
 
-  /** The file tabs on screen: the ones read, re-read and watched. */
+  /** The file panels on screen: the ones read, re-read and watched. */
   const shownFiles = useMemo(
     () =>
       visible.flatMap((ref) =>
@@ -3416,7 +3413,7 @@ export function App(): JSX.Element {
       at?: QuickOpenAt,
       host: string = filesShownHost,
     ) => {
-      // A file of another host's carries it, so its tab reads and writes there.
+      // A file of another host's carries it, so its panel reads and writes there.
       const ref: FileRef =
         host === LOCAL_HOST_KEY
           ? { kind: "file", root, path }
@@ -3610,7 +3607,7 @@ export function App(): JSX.Element {
 
   /**
    * Ctrl+P: a file in the project the Files view is on, which follows the
-   * pane in front. With nothing to search yet, the Files view opens instead,
+   * panel in front. With nothing to search yet, the Files view opens instead,
    * and picks a project.
    */
   const filesRoot = files.root;
@@ -3645,7 +3642,7 @@ export function App(): JSX.Element {
    * arrow keys say the same thing there. Not over another dialog, and not
    * during first run.
    *
-   * A browser tab's page is the exception: keys typed into it go to that page's
+   * A web page is the exception: keys typed into it go to that page's
    * own process, not this window, so Ctrl+N there is the page's.
    */
   useEffect(() => {
@@ -3788,7 +3785,7 @@ export function App(): JSX.Element {
    * The tree's sessions, under the project each is running in.
    *
    * The desktop's own are matched on the project they were launched against, falling
-   * back to their working directory; ended ones stay, because their tab does -
+   * back to their working directory; ended ones stay, because their panel does -
    * the scrollback is the record of what happened. Sessions the desktop did not start
    * are matched with core's `liveSessionsIn`, the comparison the launch warning
    * uses, so the tree and the warning cannot disagree about whether two paths
@@ -3810,7 +3807,7 @@ export function App(): JSX.Element {
 
   const visibleIds = new Set(visible.map(paneId));
   /**
-   * The sessions on `host` whose tab is in front on screen: one that ended
+   * The sessions on `host` whose panel is in front on screen: one that ended
    * keeps its row in the tree while it is, so the end is seen.
    */
   const onScreenOn = (host: string): Set<number> =>
@@ -3878,7 +3875,7 @@ export function App(): JSX.Element {
 
     // A child is drawn under its parent whatever folder it runs in; every
     // other session is listed under the folder it runs in. One that ended is
-    // listed while its tab is in front on screen, and a lost one stays as the
+    // listed while its panel is in front on screen, and a lost one stays as the
     // restore offer (`inSessionTree`).
     for (const { session, row } of treeEntries(
       sessions,
@@ -3928,9 +3925,9 @@ export function App(): JSX.Element {
   /**
    * Each host on another computer, under its name after this PC: its folders
    * as its own scan found them, and its sessions under the folder each runs
-   * in. One running there is listed whether or not it has a tab here; one that
-   * exited is listed while its tab is in front on screen here, and one lost is
-   * listed while it has a tab here or its parent runs.
+   * in. One running there is listed whether or not it has a panel here; one that
+   * exited is listed while its panel is in front on screen here, and one lost is
+   * listed while it has a panel here or its parent runs.
    */
   const treeHosts: TreeHost[] = listedHosts.map((host) => {
     const work = hostWork.byHost.get(host.id);
@@ -3942,8 +3939,8 @@ export function App(): JSX.Element {
       ),
     );
     const tabbed = tabbedOn(host.id);
-    // Listed: running, or exited while its tab is in front on screen here
-    // (`inSessionTree`, in `treeEntries`), or lost with a tab here or a parent
+    // Listed: running, or exited while its panel is in front on screen here
+    // (`inSessionTree`, in `treeEntries`), or lost with a panel here or a parent
     // that runs. A child whose parent is not among them stands on its own,
     // naming the parent.
     const hosted = work?.sessions ?? [];
@@ -4431,7 +4428,7 @@ export function App(): JSX.Element {
     if (left === undefined) agentDraftSeq.current += 1;
     openPane(left ?? pageOf(agentDraftSeq.current));
   };
-  /** What a page's save, rename, delete or reload does to its tab, and the toast it leaves. */
+  /** What a page's save, rename, delete or reload does to it, and the toast it leaves. */
   const agentOutcome = (id: string, host: string) =>
     agentOutcomeIn(
       {
@@ -4822,7 +4819,7 @@ export function App(): JSX.Element {
                 onRemoveRoot: (p: Project) => {
                   // The shell goes with the page, exactly as it does on close:
                   // removing a folder takes it out of discovery, which drops its
-                  // tab without going through the close button, and nothing
+                  // page without going through the close button, and nothing
                   // else would end the pty.
                   void disposeShell(p.path);
                   launcher.removeRoot(p.path);
@@ -4973,7 +4970,7 @@ export function App(): JSX.Element {
   /**
    * Every other section. The Floti host group's values are the host Settings
    * shows (`settingsHostValues`, written with `writeHostSettings`); this
-   * desktop's own are `settings`. While the host's are Unknown, the pane draws
+   * desktop's own are `settings`. While the host's are Unknown, the panel draws
    * Unknown in their place, so the defaults laid under here are never shown.
    */
   const renderFlotiSettings = (): JSX.Element => {
@@ -5211,8 +5208,8 @@ export function App(): JSX.Element {
   };
 
   /**
-   * A plugin's one tab: its strip of pages, and the page in front under it.
-   * Pages behind keep running, parked by `pluginFrames.ts` as a tab behind
+   * A plugin's one panel: its strip of pages, and the page in front under it.
+   * Pages behind keep running, parked by `pluginFrames.ts` as a panel behind
    * another does. A page whose tab the plugin no longer declares is not drawn.
    */
   const renderPluginPages = (ref: PluginPagesRef): ReactNode => {
@@ -5385,8 +5382,8 @@ export function App(): JSX.Element {
               setSelectedLiveId(session === null ? null : liveSessionId(session))
             }
             // Bringing the terminal forward, or opening one here for a session
-            // not open here, is what this pane does *to* a session, besides
-            // ending one not open here: the pane is for looking, the tab is
+            // not open here, is what this page does *to* a session, besides
+            // ending one not open here: the page is for looking, the panel is
             // for working.
             onOpenSession={openSession}
             notOpenHere={notOpen}
@@ -5514,7 +5511,7 @@ change(closePage)
           );
         return (
           <RestorePane
-            // Opened again with what a lost tab asked for ticked.
+            // Opened again with what a lost session asked for ticked.
             key={restoreChosen === null ? "every" : restoreChosen.join(",")}
             {...(restoreChosen === null ? {} : { preselected: restoreChosen })}
             lostWith={LOCAL_HOST_NAME}
@@ -5541,7 +5538,7 @@ change(closePage)
   };
 
   /**
-   * A file's view: the code on the pane itself, no page gutter around it -
+   * A file's view: the code on the panel itself, no page gutter around it -
    * or, for a note or an artifact, the document, with the code as its Source.
    */
   const renderFile = (ref: FileRef): JSX.Element => {
@@ -5945,7 +5942,7 @@ change(closePage)
   ];
 
   /**
-   * A command chosen in the palette. One with a tab opens it; one without is
+   * A command chosen in the palette. One with a panel opens it; one without is
    * an event for the plugin's background page when it has one, and otherwise
    * for its rail panel, which comes up to take it.
    */
@@ -6097,7 +6094,7 @@ change(closePage)
           icon: <GearIcon {...RAIL_ICON} />,
           kind: "view",
           // A view, because its sections are: the sidebar lists them and the
-          // pane shows the one picked. Pressed again it puts the sidebar away
+          // panel shows the one picked. Pressed again it puts the sidebar away
           // and leaves the page open, as every view does.
           current: sidebarShown && sidebarView === "settings",
           hideable: false,
@@ -6499,7 +6496,7 @@ change(closePage)
     </>
   );
 
-  /** The start-up steps, or a wait for a host that cannot be used, in place of the panes (`startupView`). */
+  /** The start-up steps, or a wait for a host that cannot be used, in place of the panels (`startupView`). */
   const startup = startupView(localStep, {
     layoutArrived: settingsLoaded,
     layoutEmpty: empty,
@@ -6507,7 +6504,7 @@ change(closePage)
   });
 
   /**
-   * One line over the panes, for what a launch composed and anything that went
+   * One line over the panels, for what a launch composed and anything that went
    * wrong doing it, first failure first. A launcher error is said in the
    * launcher while it is open; this is for a launch with nowhere else to say it
    * - a new workspace's first session, a profile from the sidebar.
@@ -6613,7 +6610,7 @@ change(closePage)
       }
     >
       <div className="relative h-full w-full">
-        {/* From the first frame until the layout arrives: what Floti is doing, never empty panes. */}
+        {/* From the first frame until the layout arrives: what Floti is doing, never empty panels. */}
         {startup === "steps" ? (
           <div className="h-full w-full">
             <StartupSteps step={localStep} />
@@ -6942,9 +6939,9 @@ change(closePage)
             sidebar and whatever is on screen at the time is unrelated - and at
             the top, because a hosted TUI's composer lives along the bottom.
 
-            A browser refusal that produced no tab shares it: there is no pane
-            to say it in. Anything that *did* produce a tab says so on that
-            tab's own problem line instead. */}
+            A browser refusal that produced no panel shares it: there is none
+            to say it in. Anything that *did* produce a panel says so on that
+            panel's own problem line instead. */}
         {toast !== null && (
           <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex justify-center p-3">
             <div
