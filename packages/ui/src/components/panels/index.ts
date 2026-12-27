@@ -8,14 +8,12 @@ export type { EndedSession } from './groupWords'
 export { PageHeader, type PageHeaderProps } from './PageHeader'
 export { PanelHeader, type PanelAction, type PanelHeaderProps, type PanelModes, type PanelPopup } from './PanelHeader'
 export { PanelKeyList, type PanelKeyListProps } from './PanelKeyList'
-export { PanelMenu, type PanelMenuProps } from './PanelMenu'
+export { OpenPicker, type OpenPickerProps, type PickerItem, type PickerSection } from './OpenPicker'
 export { panelName } from './panelState'
 export { PANEL_MIME, usePanelDrag, type PanelDragProps } from './usePanelDrag'
 export { TitlePath, type TitlePathProps } from './TitlePath'
 export { ZoomTitle, type MappedPanel, type ZoomTitleProps } from './ZoomTitle'
 export type {
-  BesideEntry,
-  BesideKind,
   Capsule,
   CapsuleAnswer,
   CapsuleRequest,

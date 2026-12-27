@@ -1,12 +1,12 @@
 import type { ServerShare, SessionRecord } from '@floti/core/types'
 import { RENAME_ROW, type MenuEntry, type SidebarSession } from '@floti/ui'
 import { TERMINAL_MENU } from '../plainTerminals'
-import { sessionTabMenu } from '../sessionTabMenu'
+import { SESSION_DETAILS, sessionTabMenu } from '../sessionTabMenu'
 
 /** What a row's menu has beside its panel's own. */
 export type RowAct = 'open' | 'beside' | 'resume' | 'close'
 
-const row = (id: RowAct | typeof RENAME_ROW, label: string): MenuEntry => ({ kind: 'item', id, label })
+const row = (id: RowAct | typeof RENAME_ROW | typeof SESSION_DETAILS, label: string): MenuEntry => ({ kind: 'item', id, label })
 
 export interface RowFacts {
   kind: SidebarSession['kind']
@@ -22,11 +22,13 @@ export interface RowFacts {
 
 /** What a right-click on a row of the sidebar offers: to open it, and what its panel's menu does. */
 export function rowMenu({ kind, record, servers, canStandBeside, canResume }: RowFacts): MenuEntry[] {
+  // One outside Floti has no panel, so a press opens its Details too.
+  if (kind === 'agent' && record === undefined) return [row(SESSION_DETAILS, 'Details')]
   const entries = [row('open', 'Open'), ...(canStandBeside ? [row('beside', 'Open beside')] : [])]
   if (record !== undefined) {
     entries.push(row(RENAME_ROW, 'Rename'))
     if (record.status === 'running') return [...entries, ...sessionTabMenu(record, servers)]
-    return [...entries, ...(canResume ? [row('resume', 'Resume')] : []), row('close', 'Close')]
+    return [...entries, ...(canResume ? [row('resume', 'Resume')] : []), row(SESSION_DETAILS, 'Details'), row('close', 'Close')]
   }
   if (kind === 'terminal') return [...entries, ...TERMINAL_MENU]
   return kind === 'panel' ? [...entries, row('close', 'Close')] : entries

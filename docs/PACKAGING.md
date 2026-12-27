@@ -218,8 +218,7 @@ computer, nothing is offered. Then the app runs `<path> setup` there and keeps
 the installed path, which the host's bridge is given with `--floti`.
 
 An added host whose floti is older than this desktop's gets the same Update
-floti, in Settings > Hosts, on its sidebar header and on its Sessions page
-row, whether or not this desktop can still talk to it (`checkUpdate` in
+floti, in Settings > Hosts and on its line in the sidebar, whether or not this desktop can still talk to it (`checkUpdate` in
 `packages/desktop/src/main/host/remote-install.ts`). Where the floti there
 has `floti update` (protocol 3.1 and later, `hasFlotiUpdate`), the update is
 that rather than an install, so it stops nothing first, and Update floti

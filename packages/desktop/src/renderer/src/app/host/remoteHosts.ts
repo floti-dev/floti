@@ -81,11 +81,11 @@ export interface RemoteHostsStore {
    */
   reconnect(id: string): void
   /**
-   * Whether something in the window is looking at the hosts' processes and
-   * ports (the sessions pane): each connected host runs its pass only while
-   * it is told so.
+   * Whether something in the window is looking at the processes and ports of
+   * that host's sessions: it runs its pass only while it is told so, and again
+   * by itself once it is back.
    */
-  watch(on: boolean): void
+  watch(id: string, on: boolean): void
 }
 
 export interface RemoteHostsDeps {
@@ -144,7 +144,8 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
   let states: RemoteHostStates = NO_STATES
   let view: Readonly<Record<string, RemoteHostView>> = {}
   let started = false
-  let watching = false
+  /** The hosts somebody is looking at, connected or not. */
+  const watching = new Set<string>()
 
   const makeLink = deps.pageLink
   const now = deps.now ?? (() => performance.now())
@@ -288,7 +289,7 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
       },
       log: deps.log
     })
-    if (watching) {
+    if (watching.has(id)) {
       host.watched = true
       host.pass.watch(true)
     }
@@ -368,13 +369,13 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
       host.wait = RECONNECT_FIRST_MS
       connect(id, host)
     },
-    watch(on) {
-      watching = on
-      for (const host of hosts.values()) {
-        if (host.watched === on) continue
-        host.watched = on
-        host.pass.watch(on)
-      }
+    watch(id, on) {
+      if (on) watching.add(id)
+      else watching.delete(id)
+      const host = hosts.get(id)
+      if (host === undefined || host.watched === on) return
+      host.watched = on
+      host.pass.watch(on)
     },
     subscribe(listener) {
       listeners.add(listener)

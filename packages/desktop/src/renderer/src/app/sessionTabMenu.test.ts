@@ -1,6 +1,6 @@
 import type { PublicLink, ServerShare, SessionNotifyLevel, SessionRecord } from '@floti/core'
 import { describe, expect, it } from 'vitest'
-import { END_SESSION, notifyChoice, serverChoice, sessionTabMenu } from './sessionTabMenu'
+import { END_SESSION, notifyChoice, serverChoice, SESSION_DETAILS, sessionTabMenu } from './sessionTabMenu'
 
 const running = (notify?: SessionNotifyLevel): SessionRecord =>
   ({ id: 7, status: 'running', ...(notify === undefined ? {} : { notify }) }) as SessionRecord
@@ -21,9 +21,9 @@ describe('a session’s own menu', () => {
     ])
   })
 
-  it('offers no levels where the host does not say one, and nothing once the session has ended', () => {
-    expect(sessionTabMenu(running()).map((entry) => entry.id)).toEqual(['end-separator', END_SESSION])
-    expect(sessionTabMenu({ ...running(), status: 'exited' })).toEqual([])
+  it('offers no levels where the host does not say one, and only its Details once the session has ended', () => {
+    expect(sessionTabMenu(running()).map((entry) => entry.id)).toEqual(['end-separator', SESSION_DETAILS, END_SESSION])
+    expect(sessionTabMenu({ ...running(), status: 'exited' }).map((entry) => entry.id)).toEqual([SESSION_DETAILS])
     expect(sessionTabMenu(undefined)).toEqual([])
   })
 
@@ -54,6 +54,7 @@ describe('a session’s own menu', () => {
       ['server:share:9:8080', 'Share port 8080', undefined, false],
       ['server:share:9:8081', 'Share port 8081', 'Refuses its link', false],
       ['server:share:9:8082', 'Share port 8082', 'Sharing…', true],
+      [SESSION_DETAILS, 'Details', undefined, false],
       [END_SESSION, 'End session', undefined, false]
     ])
     expect(serverChoice('server:stop:9:5173')).toEqual({ act: 'stop', isPublic: false, session: 9, port: 5173 })
@@ -86,6 +87,7 @@ describe('a session’s own menu', () => {
       'Allow public links in Tailscale',
       'Share port 8080',
       'Share port 8080 publicly',
+      'Details',
       'End session'
     ])
     expect(serverChoice('public:stop:9:5173')).toEqual({ act: 'stop', isPublic: true, session: 9, port: 5173 })

@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import { PROJECT_KIND_ICON } from '../../lib/projectIcons'
-import { ArtifactIcon, BackendIcon, CommandChildIcon, DocIcon, GearIcon, GlobeIcon, TerminalIcon } from '../icons'
+import { ArtifactIcon, BackendIcon, CommandChildIcon, DocIcon, FolderIcon, GearIcon, GlobeIcon, TerminalIcon } from '../icons'
 import { PluginIcon } from '../PluginIcon'
 import type { PanelIcon } from './types'
 
@@ -16,6 +16,8 @@ export function PanelIconView({ icon, size = 16 }: { icon: PanelIcon; size?: num
       return <TerminalIcon {...box} />
     case 'file':
       return <DocIcon {...box} />
+    case 'files':
+      return <FolderIcon {...box} />
     case 'artifact':
       return <ArtifactIcon {...box} />
     case 'settings':

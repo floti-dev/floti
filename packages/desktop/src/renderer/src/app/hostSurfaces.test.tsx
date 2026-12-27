@@ -5,7 +5,8 @@ import type { PluginInfo } from '../../../shared/ipc'
 import { bridge, remoteBridge, type Invocation } from './bridge.testkit'
 import { noteDocument } from './document.testkit'
 import { useDocument } from './useDocument'
-import { fileKey, useFiles } from './useFiles'
+import { fileKey } from './files/paths'
+import { useFiles } from './files/useFiles'
 import { useHistoryPalette } from './useHistoryPalette'
 import { useHostPlugins, usePlugins } from './usePlugins'
 import { usePluginSettings } from './usePluginSettings'
@@ -80,26 +81,25 @@ describe('Files and a note on build-box', () => {
   const NOTE = '/home/you/work/infra/notes/plan.md'
   const view = { path: NOTE, relPath: 'notes/plan.md', exists: true } as unknown as FileView
 
-  it('lists build-box’s folders and reads its file tabs there', async () => {
+  it('lists build-box’s folders and reads its files there', async () => {
     buildBox.answer('content:scopes', () => [INFRA])
     buildBox.answer('files:read', () => view)
     buildBox.answer('files:watch', () => undefined)
+    const shown = [{ root: INFRA.path, path: NOTE, host: BUILD_BOX }]
     const { result } = renderHook(() =>
       useFiles({
-        host: BUILD_BOX,
-        active: true,
-        follow: null,
-        shown: [{ root: INFRA.path, path: NOTE, host: BUILD_BOX }]
+        front: null,
+        shown,
+        trees: [],
+        hosts: [BUILD_BOX]
       })
     )
-    await waitFor(() => expect(result.current.roots).toEqual([INFRA]))
-    await waitFor(() => expect(result.current.root).toBe(INFRA.path))
+    await waitFor(() => expect(result.current.scopes.get(BUILD_BOX)).toEqual([INFRA]))
     await waitFor(() => expect(result.current.tabs.get(fileKey(NOTE, BUILD_BOX))?.view).toBe(view))
     expect(buildBox.invoked('files:read')).toEqual([{ root: INFRA.path, path: NOTE }])
     expect(buildBox.invoked('files:watch').at(-1)).toEqual({ roots: [INFRA.path] })
     // This PC is only told it watches nothing, and asked what its editor is.
     expect(askedHere()).toEqual([])
-    expect(result.current.host).toBe(BUILD_BOX)
   })
 
   it('saves a note on build-box only', async () => {

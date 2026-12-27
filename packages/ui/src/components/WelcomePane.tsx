@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { shortcutLabel } from '../lib/platform'
 import { Button } from './Button'
-import { FolderIcon, TerminalIcon } from './icons'
+import { FolderIcon, PlusIcon, TerminalIcon } from './icons'
 
 export interface WelcomePaneProps {
   roots: string[]
@@ -11,6 +11,8 @@ export interface WelcomePaneProps {
   onCreateWorkspace?: (() => void) | undefined
   /** Open the new-session launcher - what an empty workspace is usually for. */
   onNewSession?: (() => void) | undefined
+  /** Asks what to open, as an empty group does. */
+  onAddPanel: () => void
 }
 
 /**
@@ -18,7 +20,7 @@ export interface WelcomePaneProps {
  * the folders being scanned, so that finding no projects is explained without
  * opening settings.
  */
-export function WelcomePane({ roots, projectCount, onAddRoot, onCreateWorkspace, onNewSession }: WelcomePaneProps): JSX.Element {
+export function WelcomePane({ roots, projectCount, onAddRoot, onCreateWorkspace, onNewSession, onAddPanel }: WelcomePaneProps): JSX.Element {
   const canStart = projectCount > 0 && onNewSession !== undefined
   return (
     <div data-welcome-pane className="flex h-full overflow-y-auto px-8 py-6">
@@ -31,12 +33,22 @@ export function WelcomePane({ roots, projectCount, onAddRoot, onCreateWorkspace,
               <span className="font-mono text-[11.5px] font-normal opacity-60">{shortcutLabel('N')}</span>
             </Button>
           )}
+          {canStart && (
+            <Button kind="quiet" icon={<PlusIcon width={14} height={14} />} onClick={onAddPanel}>
+              Add panel
+            </Button>
+          )}
           <Button kind={canStart ? 'quiet' : 'main'} onClick={onAddRoot}>
             Add a folder
           </Button>
           {onCreateWorkspace && (
             <Button kind="quiet" data-welcome-create-workspace onClick={onCreateWorkspace}>
               Create a workspace
+            </Button>
+          )}
+          {!canStart && (
+            <Button kind="quiet" icon={<PlusIcon width={14} height={14} />} onClick={onAddPanel}>
+              Add panel
             </Button>
           )}
         </div>

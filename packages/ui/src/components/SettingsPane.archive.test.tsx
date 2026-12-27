@@ -75,8 +75,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
       terminalTextSmoothing: s.terminalTextSmoothing,
       terminalCursorStyle: s.terminalCursorStyle,
       terminalCursorBlink: s.terminalCursorBlink,
-      terminalScrollback: s.terminalScrollback,
-      projectShellHeightPct: s.projectShellHeightPct
+      terminalScrollback: s.terminalScrollback
     },
     terminalShell: s.terminalShell,
     onTerminalShellChange: vi.fn(),

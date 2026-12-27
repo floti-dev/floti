@@ -15,9 +15,8 @@ import {
   keptArrangements,
   launchDesktop,
   mainPid,
-  openBeside,
-  openSessions,
   page,
+  pickBeside,
   panel,
   processAlive,
   sessionIdOf,
@@ -57,9 +56,9 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
 
   // beta's panel closed, which leaves it running, and a file beside alpha.
   await closePanel(window, 'beta')
-  await openBeside(panel(window, 'alpha'), 'File')
-  await window.getByRole('combobox', { name: 'File name' }).fill('README')
-  await window.getByRole('option', { name: 'README.md' }).click()
+  const picker = await pickBeside(panel(window, 'alpha'))
+  await picker.getByRole('combobox', { name: 'Open beside' }).fill('README')
+  await picker.getByRole('option', { name: /^README\.md, File/ }).click()
   await expectPanels(window, ['alpha', 'README.md'])
 
   // Kept on this device: alpha's panel and the one beside it, and none for beta.
@@ -102,10 +101,6 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   await expect.poll(() => terminalText(window, alpha)).toContain('You said: add the indexes')
 
   await expect(sessionRow(window, 'beta', 'idle')).toBeVisible()
-  await openSessions(window)
-  await expect(
-    window.getByRole('region', { name: 'Not open here' }).locator(`[data-not-open-here="${String(beta)}"]`)
-  ).toContainText('beta')
   expect(runs.every(processAlive)).toBe(true)
 
   // Reattached to the host it left running, and the answer was for that quit only.

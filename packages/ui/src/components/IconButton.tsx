@@ -3,16 +3,15 @@ import { cn } from '../lib/cn'
 
 /**
  * 32px; 28px in a strip or the sidebar's header; 24px in a row or a bar; 20px
- * in a tree's row or a file's footer; 18px to close a tab.
+ * in a tree's row or a file's footer.
  */
-export type IconButtonSize = 'md' | 'sm' | 'row' | 'xs' | 'tab'
+export type IconButtonSize = 'md' | 'sm' | 'row' | 'xs'
 
 const SIZE: Record<IconButtonSize, string> = {
   md: 'size-8 rounded-well',
   sm: 'size-7 rounded-raised',
   row: 'size-6 rounded-small',
-  xs: 'size-5 rounded-small',
-  tab: 'size-[18px] rounded-mark'
+  xs: 'size-5 rounded-small'
 }
 
 export function iconButtonClass(size: IconButtonSize = 'md'): string {

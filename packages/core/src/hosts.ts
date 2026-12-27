@@ -152,8 +152,8 @@ export type RemoteHostConnection =
   | { state: 'startsAtSignIn' }
 
 /**
- * A host whose floti is not this desktop's, as the sidebar and the Sessions page
- * say it beside its name: `tooOld` and `newer` name both protocol versions,
+ * A host whose floti is not this desktop's, as the sidebar
+ * says it beside its name: `tooOld` and `newer` name both protocol versions,
  * `older` (connected, on an older floti) both floti versions; `host` is the
  * host's and `client` this desktop's.
  */

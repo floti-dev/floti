@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContentDirEntry, ContentDirListing, FilesStatus } from '@floti/core'
-import { FilesEmpty, FilesRootPicker, FilesStatusNote, FilesTree, type FilesTreeProps } from './FilesTree'
+import { FilesStatusNote, FilesTree, type FilesTreeProps } from './FilesTree'
 import { COPY_REFUSED } from '../lib/copyFeedback'
 import { showInFileManager } from '../lib/platform'
 
@@ -207,88 +207,5 @@ describe('FilesStatusNote', () => {
     expect(container.textContent).toBe('Not a Git repository')
     rerender(<FilesStatusNote status={STATUS} />)
     expect(container.textContent).toBe('')
-  })
-})
-
-describe('FilesRootPicker', () => {
-  it('shows the project on screen, even one no scan listed', () => {
-    const onChange = vi.fn()
-    render(
-      <FilesRootPicker
-        roots={[{ kind: 'project', path: 'C:\\a', label: 'a' }]}
-        value={'C:\\work\\elsewhere'}
-        onChange={onChange}
-      />
-    )
-    const picker = screen.getByRole('button', { name: 'Project' })
-    expect(picker.textContent).toBe('elsewhere')
-    fireEvent.click(picker)
-    const options = within(screen.getByRole('listbox', { name: 'Projects' })).getAllByRole('option')
-    expect(options.map((option) => option.textContent)).toEqual(['elsewhere', 'a'])
-    expect(options[0]?.getAttribute('aria-selected')).toBe('true')
-    fireEvent.click(options[1]!)
-    expect(onChange).toHaveBeenCalledWith('C:\\a')
-    // A pick closes the list.
-    expect(screen.queryByRole('listbox', { name: 'Projects' })).toBeNull()
-  })
-
-  it('is driven from the keyboard: down opens it on the current project, letters jump, Enter picks, Escape closes', () => {
-    const onChange = vi.fn()
-    render(
-      <FilesRootPicker
-        roots={[
-          { kind: 'workspace', path: 'C:\\dev', label: 'dev' },
-          { kind: 'project', path: 'C:\\dev\\repos\\floti', label: 'floti' },
-          { kind: 'project', path: 'C:\\dev\\repos\\hub', label: 'hub' }
-        ]}
-        value={'C:\\dev\\repos\\floti'}
-        onChange={onChange}
-      />
-    )
-    const picker = screen.getByRole('button', { name: 'Project' })
-    picker.focus()
-    fireEvent.keyDown(picker, { key: 'ArrowDown' })
-    const list = screen.getByRole('listbox', { name: 'Projects' })
-    // The keys go to the list, not the button that opened it.
-    expect(document.activeElement).toBe(list)
-    const active = (): string | null =>
-      document.getElementById(list.getAttribute('aria-activedescendant') ?? '')?.textContent ?? null
-    expect(active()).toBe('floti')
-    fireEvent.keyDown(list, { key: 'ArrowDown' })
-    expect(active()).toBe('hub')
-    fireEvent.keyDown(list, { key: 'd' })
-    expect(active()).toBe('dev')
-    fireEvent.keyDown(list, { key: 'Escape' })
-    expect(screen.queryByRole('listbox')).toBeNull()
-    expect(onChange).not.toHaveBeenCalled()
-    // And back to the button once it closes.
-    expect(document.activeElement).toBe(picker)
-
-    fireEvent.keyDown(picker, { key: 'ArrowDown' })
-    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowUp' })
-    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Enter' })
-    expect(onChange).toHaveBeenCalledWith('C:\\dev')
-  })
-})
-
-describe('FilesEmpty', () => {
-  it('with no workspaces, says No workspaces yet and offers New workspace', () => {
-    const onNewWorkspace = vi.fn()
-    render(<FilesEmpty roots={[]} onNewWorkspace={onNewWorkspace} />)
-    const empty = document.querySelector<HTMLElement>('[data-empty-state="files"]')!
-    expect(within(empty).getByText('No workspaces yet')).toBeTruthy()
-    fireEvent.click(within(empty).getByRole('button', { name: 'New workspace' }))
-    expect(onNewWorkspace).toHaveBeenCalledOnce()
-  })
-
-  it('says nothing before its folders are listed or where they could not be read, never No workspaces yet', () => {
-    const { container } = render(<FilesEmpty roots={null} onNewWorkspace={vi.fn()} />)
-    expect(container.textContent).toBe('')
-  })
-
-  it('points at the picker while there are folders to pick from', () => {
-    render(<FilesEmpty roots={[{ kind: 'project', path: '/work/a', label: 'a' }]} onNewWorkspace={vi.fn()} />)
-    expect(screen.getByText('Choose a project above to see its files.')).toBeTruthy()
-    expect(document.querySelector('[data-empty-state]')).toBeNull()
   })
 })

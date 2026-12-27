@@ -1446,41 +1446,6 @@ describe('plain terminals over the window’s own connection', () => {
     expect(after.connection.streamsFor('pterm:data', 20)).toHaveLength(1)
   })
 
-  it('has the shell of a project’s page for that page after a restart of the app, and never as a terminal of nobody here', async () => {
-    let next = 20
-    const opening = () => new FakeConnection().answer('pterm:open', () => ({ id: next++, shell: 'bash', requested: null, problem: null }))
-    const lasting: Shelf = { text: null }
-    const started = () => {
-      const connection = opening()
-      const adapters = sessionsAdapters({
-        link: fakeReach(connection.answer('session:list', () => []), UNREACHABLE),
-        own: ownBridge().own,
-        front: { focused: () => true, onChange: () => undefined },
-        shelf: { read: () => null, write: () => undefined, lasting: { read: () => lasting.text, write: (text) => (lasting.text = text) } }
-      })
-      return { connection, adapters }
-    }
-    const page = { path: '/work dir/app', cols: 80, rows: 24 }
-    const before = started()
-    await ask(before.adapters, 'pterm:open', page)
-    await ask(before.adapters, 'pterm:open', { ...page, separate: true })
-    before.connection.snapshot('pterm:list', [listed(20), listed(21)])
-
-    const after = started()
-    await ask(after.adapters, 'session:list')
-    after.connection.snapshot('pterm:list', [listed(20), listed(21)])
-    // The panel's terminal is found by its panel, which the page's has not.
-    expect([...after.adapters.terminals().here]).toEqual([20])
-    expect((await ask(after.adapters, 'pterm:open', page)).id).toBe(20)
-    expect([...after.adapters.terminals().here]).toEqual([20])
-
-    // Its number is another terminal's once the host started anew.
-    const anew = started()
-    await ask(anew.adapters, 'session:list')
-    anew.connection.snapshot('pterm:list', [listed(20, { startedAtMs: 9000 })])
-    expect([...anew.adapters.terminals().here]).toEqual([])
-  })
-
   it('gives a page no shell that has its last one’s number after the host started anew', async () => {
     const opening = (id: number) => new FakeConnection().answer('pterm:open', () => ({ id, shell: 'bash', requested: null, problem: null }))
     const shelf: Shelf = { text: null }
@@ -1542,7 +1507,7 @@ describe('plain terminals over the window’s own connection', () => {
     expect(connection.streamsFor('pterm:data', 9)).toHaveLength(0)
   })
 
-  it('gives the project’s page a shell this window opened for it, never the one a phone has in the folder', async () => {
+  it('gives a folder a shell this window opened for it, never the one a phone has in the folder', async () => {
     const { adapters, connection } = world()
     // Asked for the folder's, a host answers whichever shell is open there.
     connection.answer('pterm:open', ({ separate }) => ({ id: separate ? 10 : 9, shell: 'bash', requested: null, problem: null }))

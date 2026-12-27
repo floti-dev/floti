@@ -9,7 +9,7 @@ const labels = (facts: Partial<RowFacts>) =>
     entry.kind === 'item' ? [entry.label] : []
   )
 
-it('has what a running session’s panel does after what its row does', () => {
+it('has what a running sessionâ€™s panel does after what its row does', () => {
   const record = session('running')
   const entries = rowMenu({ kind: 'agent', record, servers: [], canStandBeside: true, canResume: false })
   expect(entries.slice(3)).toEqual(sessionTabMenu(record, []))
@@ -17,12 +17,12 @@ it('has what a running session’s panel does after what its row does', () => {
 })
 
 it('offers what has ended to resume where it can be, and to close', () => {
-  expect(labels({ record: session('exited'), canResume: true })).toEqual(['Open', 'Rename', 'Resume', 'Close'])
-  expect(labels({ record: session('exited') })).toEqual(['Open', 'Rename', 'Close'])
+  expect(labels({ record: session('exited'), canResume: true })).toEqual(['Open', 'Rename', 'Resume', 'Details', 'Close'])
+  expect(labels({ record: session('exited') })).toEqual(['Open', 'Rename', 'Details', 'Close'])
 })
 
-it('ends a terminal, closes another panel, and only opens what runs outside Floti', () => {
+it('ends a terminal, closes another panel, and has the Details of what runs outside Floti', () => {
   expect(labels({ kind: 'terminal' })).toEqual(['Open', 'End terminal'])
   expect(labels({ kind: 'panel' })).toEqual(['Open', 'Close'])
-  expect(labels({})).toEqual(['Open'])
+  expect(labels({})).toEqual(['Details'])
 })

@@ -18,7 +18,7 @@ function show(over: Partial<SessionsSidebarProps> = {}): SessionsSidebarProps {
     groups: [group], onOpenGroup: vi.fn(), onAddGroup: vi.fn(), groupMenus: { onRename: vi.fn(), onResume: vi.fn(), onRemove: vi.fn() },
     menus: { entriesOf: () => [{ kind: 'item', id: 'rename', label: 'Rename' }, { kind: 'item', id: 'end-session', label: 'End session' }], onSelect: vi.fn(), onRename: vi.fn() }, sessions: [session()], onOpen: vi.fn(), onAnswer: vi.fn(),
     onClose: vi.fn(), onHistory: vi.fn(), onDragging: vi.fn(), noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() },
-    local: { name: 'This PC', phase: { kind: 'live' }, onRelist: vi.fn() }, hosts: [], onAddHost: vi.fn(), onNewSession: vi.fn(), ...over
+    local: { name: 'This PC', phase: { kind: 'live' }, onRelist: vi.fn() }, outsideUnread: null, hosts: [], onAddHost: vi.fn(), onNewSession: vi.fn(), ...over
   }
   render(<SessionsSidebar {...props} />)
   return props
@@ -35,6 +35,16 @@ describe('SessionsSidebar', () => {
     expect(screen.getByText('payroll')).toBeTruthy()
     await userEvent.type(filter, 'x')
     expect(screen.getByText('No match.')).toBeTruthy()
+  })
+
+  it('says Unknown of the sessions outside Floti while they cannot be read, and reads them again', async () => {
+    const onRetry = vi.fn()
+    show({ sessions: [], outsideUnread: { reason: 'It is locked.', onRetry } })
+    const outside = within(screen.getByRole('region', { name: 'Outside Floti' }))
+    expect(outside.getByText('Unknown').title).toContain('It is locked.')
+    expect(screen.queryByText('No sessions yet')).toBeNull()
+    await userEvent.click(outside.getByRole('button', { name: 'Try again' }))
+    expect(onRetry).toHaveBeenCalledOnce()
   })
 
   it('has Groups with its + while there is no group, and makes one by its name', async () => {

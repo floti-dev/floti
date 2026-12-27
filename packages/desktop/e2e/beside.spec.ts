@@ -1,10 +1,10 @@
-import { fakeClaudeLogs, seedProfile } from '../test/world'
-import { claudeRunIn, expect, expectPanels, openBeside, panel, sessionRow, startSession, test as base } from './desktop'
+import { seedProfile } from '../test/world'
+import { claudeRunIn, expect, openBeside, panel, panels, pickBeside, startSession, test as base } from './desktop'
 
 /**
- * Open beside, in a panel's header: what kind of thing first, then that thing,
- * next to the panel. The world gets a profile rooted at beta before the app
- * starts, so there is one to start from the menu.
+ * Open beside, in a panel's header, and V and H after the panel key: one picker
+ * for what stands next to the panel. The world gets a profile rooted at beta
+ * before the app starts, so there is one to start.
  */
 const test = base.extend({
   world: async ({ world }, use) => {
@@ -25,7 +25,7 @@ const test = base.extend({
   }
 })
 
-test('Open beside puts a session, a profile’s session or a web page next to the panel it was asked from', async ({
+test('the picker puts a session, a file or a web page next to the panel it was asked from, and Escape gives the keyboard back', async ({
   desktop,
   world
 }) => {
@@ -33,37 +33,34 @@ test('Open beside puts a session, a profile’s session or a web page next to th
   await startSession(window, 'alpha')
   const alpha = panel(window, 'alpha')
 
+  // Session is the launcher, on the folder in front, and its session goes beside.
   await openBeside(alpha, 'Session')
-  await window.getByRole('menu', { name: 'Session beside' }).getByRole('menuitem', { name: /^Claude Code/ }).click()
-  const popover = window.getByRole('dialog', { name: 'New session' })
-  const folder = popover.getByRole('combobox', { name: 'Folder' })
-  await expect(folder).toBeFocused()
-  // On the folder the panel is about, until another is chosen.
-  await expect(folder).toHaveValue(world.projects.alpha)
-  await folder.selectOption({ label: 'beta' })
-  // The profile follows the folder until one is chosen.
-  await expect(popover.locator('[data-launch-sentence]')).toContainText('with the betakit profile')
-  await popover.getByRole('combobox', { name: 'Profile' }).selectOption({ label: 'No profile' })
-  await expect(popover.locator('[data-launch-sentence]')).not.toContainText('profile')
-  await popover.getByRole('button', { name: 'Start session' }).click()
-
-  await expect(popover).toBeHidden()
-  await expectPanels(window, ['alpha', 'beta'])
-  await expect(sessionRow(window, 'beta', 'idle')).toBeVisible()
+  const launcher = window.getByRole('dialog', { name: 'New session' })
+  await launcher.getByRole('combobox', { name: 'Folder' }).fill('beta')
+  await expect(launcher.locator('[data-launch-sentence]')).toContainText('with the betakit profile')
+  await window.keyboard.press('Enter')
+  await expect(launcher).toBeHidden()
+  await expect(panels(window)).toHaveCount(2)
   await claudeRunIn(world, world.projects.beta)
 
-  // A profile, one click: it runs in its own folder.
-  await openBeside(alpha, 'Session')
-  await window.getByRole('menu', { name: 'Session beside' }).getByRole('menuitem', { name: 'Profile session' }).click()
-  await window.getByRole('menu', { name: 'Start a profile' }).getByRole('menuitem', { name: /^betakit/ }).click()
-  await expectPanels(window, ['alpha', 'beta', 'betakit'])
-  await expect(sessionRow(window, 'betakit', 'idle')).toBeVisible()
-  await expect
-    .poll(() => fakeClaudeLogs(world).filter((log) => log.cwd.toLowerCase() === world.projects.beta.toLowerCase()).length)
-    .toBe(2)
+  // A few letters and Enter, after the panel key and V.
+  await alpha.getByRole('textbox', { name: 'Terminal input' }).focus()
+  await window.keyboard.press('Control+Space')
+  await window.keyboard.press('v')
+  const picker = window.getByRole('dialog', { name: 'Open beside' })
+  await picker.getByRole('combobox', { name: 'Open beside' }).fill('README')
+  await expect(picker.getByRole('option', { name: /^README\.md, File/ })).toHaveAttribute('aria-selected', 'true')
+  await window.keyboard.press('Enter')
+  await expect(panel(window, 'README.md')).toBeVisible()
+
+  // Escape opens nothing.
+  await alpha.getByRole('textbox', { name: 'Terminal input' }).focus()
+  await pickBeside(alpha)
+  await window.keyboard.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(panels(window)).toHaveCount(3)
 
   // A web page is an empty one with the caret in its address bar.
   await openBeside(alpha, 'Web page')
-  await expectPanels(window, ['alpha', 'beta', 'betakit', 'New page'])
   await expect(panel(window, 'New page').getByRole('combobox', { name: 'Address' })).toBeFocused()
 })

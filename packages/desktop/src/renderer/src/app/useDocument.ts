@@ -4,7 +4,7 @@ import { LOCAL_HOST_KEY } from '@floti/core/types'
 import type { ArtifactConsoleEntry } from '@floti/ui'
 import { bridgeFor } from './bridge'
 import { readable } from './errors'
-import { relativeTo } from './useFiles'
+import { relativeTo } from './files/paths'
 
 /**
  * One note or artifact open in a file tab: what it says, how it renders, and
@@ -20,7 +20,7 @@ import { relativeTo } from './useFiles'
  * is saved, snapshotted and wikilinked as part of `app` rather than refused
  * as "not content" by the workspace's guard (`assertContentWritable`).
  *
- * A change on disk arrives through the Files view's own watch (`files:changed`)
+ * A change on disk arrives through the window's own watch (`files:changed`)
  * rather than a watch of its own: a document nobody is editing follows it, the
  * way a file read beside a session does; one with unsaved changes is told,
  * and saving is blocked until somebody decides.

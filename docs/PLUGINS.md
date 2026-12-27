@@ -64,7 +64,8 @@ folder: run through npx, that folder is a cache.
 - A plugin's failure shows in its own surface (`PluginFrame`), never in Floti's
   chrome, and never takes Floti down.
 - A plugin with `pageStrip` has one `plugin-pages` panel whose ref holds
-  its pages (`core/layout/pluginPages.ts`), never a panel per page. A page's frame
+  its pages (`core/layout/pluginPages.ts`), never a panel per page; the panel's name
+  is a menu of them. A page's frame
   key is its `pluginPageId`, never shaped like the key of a plugin's own panel, and a
   page's frame ends once no arrangement holds it, whatever removed it
   (`useHeldFrames.ts`).

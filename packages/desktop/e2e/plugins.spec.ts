@@ -512,8 +512,8 @@ test("a session calls the plugin's tools, its background module answers, and tur
   expect((await rpc(browser.url, token, 'tools/list')).status).toBe(200)
 })
 
-/** The sample as a plugin that declares `pageStrip`: its pages open in a strip in one panel of its own. */
-const stripTest = test.extend({
+/** The sample as a plugin that declares `pageStrip`: its pages open in one panel of its own. */
+const pagesTest = test.extend({
   world: async ({ world, sample }, use) => {
     const file = join(sample.dir, 'floti-plugin.json')
     const manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
@@ -522,7 +522,7 @@ const stripTest = test.extend({
   }
 })
 
-stripTest('a plugin with a page strip opens its pages in one panel, which Ctrl+W closes page by page', async ({
+pagesTest('a plugin with `pageStrip` opens its pages in one panel, listed in the menu on its name, which Ctrl+W closes page by page', async ({
   desktop,
   sample,
   relaunch
@@ -531,12 +531,18 @@ stripTest('a plugin with a page strip opens its pages in one panel, which Ctrl+W
   await storeToken(ui, sample.server.url)
   const panel = await openPanel(ui)
   await expect(panel.locator('[data-sample-item]')).toHaveCount(3)
-  const pages = (page: Page): Locator => page.getByRole('tablist', { name: 'Sample pages' })
+  /** The pages the menu on the panel's name lists, the one in front ticked. */
+  const expectPages = async (page: Page, front: string, names: string[]): Promise<void> => {
+    await expectPanels(page, [front])
+    await panelNamed(page, front).getByRole('button', { name: front, exact: true }).click()
+    await expect(page.getByRole('menuitemcheckbox')).toHaveText(names)
+    await expect(page.getByRole('menuitemcheckbox', { name: front })).toBeChecked()
+    await page.keyboard.press('Escape')
+  }
 
   // The first page opens the plugin's one panel, named for the page in front. Double
   // clicks, so each page stays rather than standing as the preview.
   await panel.locator('[data-sample-item="2"]').dblclick()
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Second item'])
   await expectPanels(ui, ['Second item'])
   await expect(panelNamed(ui, 'Second item').getByText('Sample', { exact: true })).toBeVisible()
   const second = await pluginFrame(ui, 'dist/tabs/item.html')
@@ -546,40 +552,29 @@ stripTest('a plugin with a page strip opens its pages in one panel, which Ctrl+W
     ;(window as unknown as { marker: string }).marker = 'kept'
     ;(window as unknown as PluginWindow).floti.surface.setTitle('Second, renamed')
   })
-  // setTitle names the page in the strip, and the panel by it.
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Second, renamed'])
+  // setTitle names the page, and the panel by it.
   await expectPanels(ui, ['Second, renamed'])
 
-  // A second page joins the strip rather than opening a panel.
+  // A second page joins the first rather than opening a panel.
   await panel.locator('[data-sample-item="1"]').dblclick()
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Second, renamed', 'Welcome'])
-  await expectPanels(ui, ['Welcome'])
-  await expect(pages(ui).getByRole('tab', { name: /Welcome/ })).toHaveAttribute('aria-selected', 'true')
+  await expectPages(ui, 'Welcome', ['Second, renamed', 'Welcome'])
 
   // The same item again brings its page forward, with the title asked for, and
   // the page behind kept running all along.
   await panel.locator('[data-sample-item="2"]').click()
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Second item', 'Welcome'])
-  await expect(pages(ui).getByRole('tab', { name: /Second item/ })).toHaveAttribute('aria-selected', 'true')
+  await expectPages(ui, 'Second item', ['Second item', 'Welcome'])
   expect(await second.evaluate(() => (window as unknown as { marker?: string }).marker)).toBe('kept')
-
-  // Reordered with the keyboard.
-  await pages(ui).getByRole('tab', { name: /Second item/ }).press('ControlOrMeta+Shift+ArrowRight')
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Welcome', 'Second item'])
 
   // Written down with the arrangement, and back after a restart.
   const saved = async (): Promise<string> => JSON.stringify(await keptArrangements(ui))
-  await expect.poll(saved).toMatch(/"kind":"plugin-pages".*"params":\{"id":"1"\}.*"params":\{"id":"2"\}/)
+  await expect.poll(saved).toMatch(/"kind":"plugin-pages".*"params":\{"id":"2"\}.*"params":\{"id":"1"\}/)
   ui = (await relaunch()).window
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Welcome', 'Second item'])
-  await expect(pages(ui).getByRole('tab', { name: /Second item/ })).toHaveAttribute('aria-selected', 'true')
+  await expectPages(ui, 'Second item', ['Second item', 'Welcome'])
 
   // Ctrl+W closes the page in front, and the last page takes the panel with it.
-  await pages(ui).getByRole('tab', { name: /Second item/ }).click()
   await ui.keyboard.press('ControlOrMeta+w')
-  await expect(pages(ui).getByRole('tab')).toHaveText(['Welcome'])
+  await expectPanels(ui, ['Welcome'])
   await ui.keyboard.press('ControlOrMeta+w')
-  await expect(pages(ui)).toHaveCount(0)
   await expect(panels(ui)).toHaveCount(0)
 })
 

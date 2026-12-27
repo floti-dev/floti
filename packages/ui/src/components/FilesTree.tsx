@@ -1,20 +1,16 @@
 import type { JSX } from 'react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { ContentDirEntry, ContentDirListing, ContentScope, FilesStatus, GitFileState } from '@floti/core'
+import { Fragment, useEffect, useMemo, useRef } from 'react'
+import type { ContentDirEntry, ContentDirListing, FilesStatus, GitFileState } from '@floti/core'
 import { changedDirectories, GIT_STATE_LABEL, GIT_STATE_LETTER } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { copyPathLabel, useCopyFeedback } from '../lib/copyFeedback'
 import { shortcutLabel, showInFileManager } from '../lib/platform'
 import { ROW_SELECTED_GROUP } from '../lib/rows'
-import { CaretIcon, CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WorkspaceIcon, LinkIcon, SearchIcon, WarnIcon } from './icons'
-import { buttonClass } from './Button'
-import { EmptyState } from './EmptyState'
-import { HostSwitch, type HostChoice } from './HostSwitch'
+import { CaretIcon, CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, LinkIcon, SearchIcon, WarnIcon } from './icons'
 import { IconButton } from './IconButton'
-import { Menu } from './Menu'
 
 /**
- * A project's files, in the sidebar, with git's letters on them.
+ * A project's files, with git's letters on them.
  *
  * The content viewer's tree with one judgement added: what changed. Read the
  * same lazy way - a directory is listed when it is opened and not before - and
@@ -22,7 +18,7 @@ import { Menu } from './Menu'
  * nobody opened costs nothing.
  *
  * Every row carries its own hand-offs on hover - VS Code, Explorer, the path -
- * because "open this somewhere better" is half of what the view is for, and a
+ * because "open this somewhere better" is half of what the tree is for, and a
  * file you have to open in a panel before you can send it elsewhere is a click
  * spent on nothing.
  */
@@ -35,7 +31,7 @@ export interface FilesTreeProps {
   expanded: ReadonlySet<string>
   loading: ReadonlySet<string>
   status: FilesStatus | null
-  /** The file in front of the focused pane, absolute, or null. */
+  /** The file in front, absolute, or null. */
   selectedPath: string | null
   /**
    * Changed to scroll `selectedPath`'s row into view, once it is drawn - its
@@ -118,125 +114,6 @@ export function FilesTree(props: FilesTreeProps): JSX.Element {
         )}
       </div>
     </div>
-  )
-}
-
-/**
- * Which project the tree shows, beside the view's title: a control as wide as
- * the project's name, and a list Floti draws itself (`Menu`). The native
- * `<select>` it replaces opened a white list with the theme's light text on
- * it, in every theme.
- *
- * A folder that is not in the list (a session's working directory no scan
- * reached) is added to it, so the picker never claims to show something other
- * than what the tree does.
- */
-export function FilesRootPicker({
-  roots,
-  value,
-  onChange,
-  hostChoice
-}: {
-  roots: readonly ContentScope[]
-  value: string | null
-  onChange: (root: string) => void
-  /**
-   * Which host's folders these are, and the others to switch to, while more
-   * than one host is connected. Absent, it names no host: there is only this
-   * PC.
-   */
-  hostChoice?: HostChoice | undefined
-}): JSX.Element {
-  const [open, setOpen] = useState<DOMRect | null>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
-  const key = value?.toLowerCase() ?? ''
-  const listed = roots.some((scope) => scope.path.toLowerCase() === key)
-  const options =
-    value === null || listed
-      ? roots
-      : [{ kind: 'project' as const, path: value, label: value.split(/[\\/]/).filter(Boolean).at(-1) ?? value }, ...roots]
-  const current = options.find((scope) => scope.path.toLowerCase() === key)
-  const show = (): void => {
-    const rect = buttonRef.current?.getBoundingClientRect()
-    if (rect !== undefined) setOpen(rect)
-  }
-  return (
-    <>
-      <HostSwitch surface="Files" {...hostChoice} className="mr-1.5" />
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-label="Project"
-        aria-haspopup="listbox"
-        aria-expanded={open !== null}
-        title={current?.path}
-        data-files-root-picker
-        onClick={() => (open === null ? show() : setOpen(null))}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && open === null) {
-            event.preventDefault()
-            show()
-          }
-        }}
-        className={cn(buttonClass('quiet', 'sm'), 'max-w-full min-w-0 shrink text-fg aria-expanded:bg-fill')}
-      >
-        <span className="min-w-0 truncate">{current?.label ?? 'Choose a project'}</span>
-        <CaretIcon width={10} height={10} className="shrink-0 rotate-90 text-fg-subtle" />
-      </button>
-      {open !== null && (
-        <Menu
-          label="Projects"
-          role="listbox"
-          at={{ below: open }}
-          anchorRef={buttonRef}
-          minWidth={Math.max(220, open.width)}
-          entries={options.map((scope) => ({
-            kind: 'item' as const,
-            id: scope.path,
-            label: scope.label,
-            checked: scope.path.toLowerCase() === key,
-            title: scope.path,
-            icon:
-              scope.kind === 'workspace' ? (
-                <WorkspaceIcon width={16} height={16} />
-              ) : (
-                <FolderIcon width={16} height={16} />
-              )
-          }))}
-          onSelect={onChange}
-          onDismiss={() => setOpen(null)}
-        />
-      )}
-    </>
-  )
-}
-
-/**
- * The Files view with no project to show. Once its host has listed its
- * folders and holds none, the empty-state pattern, offering New workspace;
- * with folders to pick from, a line pointing at the picker. Before the list
- * has answered, or where it could not be read (`roots` null), nothing: the
- * view says why above, never that there are none.
- */
-export function FilesEmpty({
-  roots,
-  onNewWorkspace
-}: {
-  roots: readonly ContentScope[] | null
-  onNewWorkspace: () => void
-}): JSX.Element | null {
-  if (roots === null) return null
-  if (roots.length > 0) {
-    return <p className="px-3.5 py-6 text-secondary text-fg-subtle">Choose a project above to see its files.</p>
-  }
-  return (
-    <EmptyState
-      size="list"
-      name="files"
-      icon={<DocIcon width={18} height={18} />}
-      title="No workspaces yet"
-      action={{ label: 'New workspace', onClick: onNewWorkspace }}
-    />
   )
 }
 

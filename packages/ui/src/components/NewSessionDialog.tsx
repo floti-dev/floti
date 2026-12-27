@@ -42,7 +42,7 @@ import { formatAge, formatMoment } from '../lib/time'
 import { AgentPicker } from './AgentPicker'
 import { Button } from './Button'
 import { IconButton } from './IconButton'
-import { BackendIcon, FolderPlusIcon, GlobeIcon, HistoryIcon, LayersIcon, RefreshIcon, TerminalIcon, WorkspaceIcon } from './icons'
+import { BackendIcon, FolderPlusIcon, HistoryIcon, LayersIcon, RefreshIcon, TerminalIcon, WorkspaceIcon } from './icons'
 import { MissingPin, ProjectActions, type LauncherProjectActions } from './LauncherProjects'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
 import { KeyButton } from './KeyButton'
@@ -117,8 +117,6 @@ export interface NewSessionDialogProps {
   projectActions?: LauncherProjectActions | undefined
   /** The folders the host scans: how the scan stands, and what adds to it. */
   folders?: LauncherFolders | undefined
-  /** Opens a web page in place of a session. */
-  onBrowser?: (() => void) | undefined
   /**
    * The default agent CLI (the `defaultBackend` setting): the backend it
    * starts on until one is picked, where the host has it.
@@ -214,7 +212,6 @@ export function NewSessionDialog({
   agents = null,
   projectActions,
   folders,
-  onBrowser,
   defaultBackend = DEFAULT_SETTINGS.defaultBackend
 }: NewSessionDialogProps): JSX.Element {
   const ids = useId()
@@ -479,11 +476,6 @@ export function NewSessionDialog({
                 </IconButton>
               )}
             </>
-          )}
-          {onBrowser !== undefined && (
-            <IconButton size="sm" label="Browser" onClick={onBrowser}>
-              <GlobeIcon width={14} height={14} />
-            </IconButton>
           )}
         </span>
         <TerminalIcon width={17} height={17} className="shrink-0 text-fg-muted" />

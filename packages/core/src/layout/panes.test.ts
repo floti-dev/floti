@@ -38,7 +38,7 @@ const HISTORY: PaneRef = { kind: 'agent', name: 'history' }
 const ALPHA_DIR = 'C:\\work\\alpha'
 const SETTINGS: PaneRef = { kind: 'settings' }
 const PLANS: PaneRef = project('plans')
-const SESSIONS: PaneRef = { kind: 'sessions' }
+const LEAD: PaneRef = { kind: 'agent', name: 'lead' }
 const plugin = (tab: string, params: Record<string, string | number | boolean> = {}, title: string | null = null): PaneRef => ({
   kind: 'plugin',
   plugin: 'sample',
@@ -399,7 +399,7 @@ describe('toSaved and fromSaved', () => {
 
   it('reads back what it wrote, and writes that again unchanged', () => {
     const layout = layoutOf(
-      row([g(HISTORY, SESSIONS), column([g(SETTINGS), row([g(PLANS), g(project('C:\\b'))], [0.3, 0.7])], [0.45, 0.55])], [0.37, 0.63]),
+      row([g(HISTORY, LEAD), column([g(SETTINGS), row([g(PLANS), g(project('C:\\b'))], [0.3, 0.7])], [0.45, 0.55])], [0.37, 0.63]),
       3
     )
     const saved = toSaved(layout)
@@ -436,7 +436,8 @@ describe('toSaved and fromSaved', () => {
     const retired = [
       { kind: 'content' },
       { kind: 'pulls' },
-      { kind: 'pr', repoPath: 'C:\\r', number: 7 }
+      { kind: 'pr', repoPath: 'C:\\r', number: 7 },
+      { kind: 'sessions' }
     ] as unknown as SavedPane[]
     const layout = fromSaved({
       root: { panes: [HISTORY, ...retired, SETTINGS], activeId: 'pulls' },
@@ -467,6 +468,21 @@ describe('toSaved and fromSaved', () => {
     expect(validateSetting('paneLayout', bad({ kind: 'content', shows: 'artifact' }))).toContain("an artifact's id")
     expect(validateSetting('paneLayout', bad({ kind: 'content', shows: 'other' }))).toContain('what a content tab shows')
     expect(shape(fromSaved(written))).toEqual(['>settings artifacts artifact:ab12 *host:build-box/artifact:ab12'])
+  })
+
+  it('stores a project’s Files under a kind an older build accepts and drops, and reads it back', () => {
+    const here: PaneRef = { kind: 'files', root: ALPHA_DIR }
+    const there: PaneRef = { kind: 'files', root: '/srv/app', host: 'build-box' }
+    const written = toSaved(layoutOf(row([g(here), g(there)]), 0))
+    expect(written.root).toMatchObject({
+      children: [
+        { panes: [{ kind: 'content', files: ALPHA_DIR }], activeId: `files:${ALPHA_DIR}` },
+        { panes: [{ kind: 'content', files: '/srv/app', on: 'build-box' }], activeId: 'host:build-box/files:/srv/app' }
+      ]
+    })
+    expect(validateSetting('paneLayout', written)).toBeNull()
+    expect(validateSetting('paneLayout', { root: { panes: [{ kind: 'content', files: ' ' }], activeId: null }, focused: 0 })).toContain("a project's folder")
+    expect(fromSaved(written).groups.map((group) => group.tabs)).toEqual([[here], [there]])
   })
 
   it('opens a layout that had a History tab without it: History is a palette now', () => {

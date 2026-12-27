@@ -10,7 +10,7 @@ import {
   type SessionActivityState,
   type SessionRecord
 } from '@floti/core/types'
-import type { TabIndicator } from '@floti/ui'
+import type { SessionState } from '@floti/ui'
 
 /**
  * What a session's dot says.
@@ -33,7 +33,7 @@ export function indicatorOf(
   session: SessionRecord,
   activity: SessionActivityState | undefined,
   pending = false
-): TabIndicator {
+): SessionState {
   // A command shows only what its program reports: it waits on no work of its own.
   if (isCommandChild(session)) return commandState(session, activity?.activity)
   // An agent the host ended (Stop, End, its parent ending) did not fail, whatever code the system gave its end.
@@ -74,7 +74,7 @@ export function shortAge(ms: number): string {
  * says `stopped` and one that exited by itself `ended`.
  */
 export function sessionNote(
-  state: TabIndicator,
+  state: SessionState,
   since: number | null,
   now: number,
   how: { stopped?: boolean | undefined } = {}
@@ -104,7 +104,7 @@ export function sessionNote(
  * its word where there is room. Undefined for one that does not, under a
  * minute, and where nothing says since when.
  */
-export function waitedFor(state: TabIndicator, since: number | null, now: number): string | undefined {
+export function waitedFor(state: SessionState, since: number | null, now: number): string | undefined {
   return state !== 'pending' || since === null || now - since < 60_000 ? undefined : shortAge(now - since)
 }
 
@@ -151,11 +151,11 @@ export interface StatusCounts {
 /** Counts the running sessions by the state each paints, and `terminals` by what each one's program reports. */
 export function statusCounts(
   sessions: readonly SessionRecord[],
-  stateOf: (session: SessionRecord) => TabIndicator,
+  stateOf: (session: SessionRecord) => SessionState,
   terminals: readonly ReportedState[] = []
 ): StatusCounts {
   const counts: StatusCounts = { working: 0, waiting: 0, error: 0, running: 0, pending: 0, idle: 0 }
-  const count = (state: TabIndicator): void => {
+  const count = (state: SessionState): void => {
     if (state === 'busy') counts.working += 1
     else if (state === 'waiting') counts.waiting += 1
     else if (state === 'error') counts.error += 1

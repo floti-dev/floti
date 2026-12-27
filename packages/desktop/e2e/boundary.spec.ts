@@ -115,7 +115,7 @@ test('history comes over the window’s own connection', async ({ desktop }) => 
   await expectOnlyClientChannels(desktop)
 })
 
-test('the Files view, a note and the profile form use only client channels', async ({ desktop }) => {
+test('Files, a note and the profile form use only client channels', async ({ desktop }) => {
   const { window } = desktop
   const files = await openFiles(window, 'alpha')
   await files.getByRole('button', { name: /^notes\b/ }).click()

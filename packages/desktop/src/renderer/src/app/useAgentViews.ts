@@ -8,7 +8,7 @@ export type AgentView =
   | { view: 'line'; host: string; path: string; line: number }
   /** The artifact shows its newest version, whichever was picked. */
   | { view: 'newest'; ref: ArtifactRef }
-  /** Files shows the project at `root`, with the folder `path` opened. */
+  /** The folder `path` is open in the tree of the project at `root`. */
   | { view: 'folder'; host: string; root: string; path: string }
   /** The user is offered History, with `search` typed in. */
   | { view: 'history'; host: string; session: number; search: string }

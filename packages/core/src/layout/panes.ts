@@ -52,6 +52,7 @@ export type PaneRef =
   | ConversationRef
   | ArtifactsRef
   | ArtifactRef
+  | FilesRef
   | { kind: 'restore' }
 
 /**
@@ -87,8 +88,15 @@ export interface ArtifactRef {
   host?: string
 }
 
+/** A project's folder tree (`root`) on its host, the host by its id, absent for this PC's. */
+export interface FilesRef {
+  kind: 'files'
+  root: string
+  host?: string
+}
+
 /**
- * An artifact's tab, or the one of them all, as it is stored: under a kind
+ * An artifact's panel, or the one of them all, as it is stored: under a kind
  * every earlier build accepts and opens nothing for. One it did not know would
  * have it refuse the whole layout. `on` is the artifact's host, as `host` is
  * refused on that kind.
@@ -96,6 +104,13 @@ export interface ArtifactRef {
 export type StoredArtifact =
   | { kind: 'content'; shows: 'artifacts' }
   | { kind: 'content'; shows: 'artifact'; artifact: string; on?: string }
+
+/** A project's folder tree as it is stored, under the same kind and for the same reason: `files` is its folder. */
+export interface StoredFiles {
+  kind: 'content'
+  files: string
+  on?: string
+}
 
 /**
  * A new agent's page, not written yet: blank, or a copy of `copyOf`, on the
@@ -149,14 +164,15 @@ export interface SessionRef {
  * drawn. The browser is not written down at all, because nothing could put
  * the pages it was showing back.
  */
-export type SavedPane = WorkspaceTab | SessionRef | TerminalRef | StoredArtifact
+export type SavedPane = WorkspaceTab | SessionRef | TerminalRef | StoredArtifact | StoredFiles
 
 /** A tab that is written down, as the window holds it. */
-export type KeptPane = Exclude<SavedPane, StoredArtifact> | ArtifactsRef | ArtifactRef
+export type KeptPane = Exclude<SavedPane, StoredArtifact | StoredFiles> | ArtifactsRef | ArtifactRef | FilesRef
 
 /** A tab as it is written down. */
 export const storedPane = (ref: KeptPane): SavedPane => {
   if (ref.kind === 'artifacts') return { kind: 'content', shows: 'artifacts' }
+  if (ref.kind === 'files') return { kind: 'content', files: ref.root, ...(ref.host === undefined ? {} : { on: ref.host }) }
   if (ref.kind !== 'artifact') return ref
   const { artifact, host } = ref
   return { kind: 'content', shows: 'artifact', artifact, ...(host === undefined ? {} : { on: host }) }
@@ -165,10 +181,12 @@ export const storedPane = (ref: KeptPane): SavedPane => {
 /** What a stored tab opens, or nothing for a kind that opens nothing now. */
 export const reopenedPanes = (pane: SavedPane): KeptPane[] => {
   if (pane.kind !== 'content') return RETIRED_TAB_KINDS.has(pane.kind) ? [] : [pane]
+  const host = 'on' in pane && typeof pane.on === 'string' ? { host: pane.on } : {}
+  if ('files' in pane) return [{ kind: 'files', root: pane.files, ...host }]
   if (pane.shows === 'artifacts') return [{ kind: 'artifacts' }]
   // Layouts of older builds hold this kind with neither.
   if (pane.shows !== 'artifact' || typeof pane.artifact !== 'string') return []
-  return [{ kind: 'artifact', artifact: pane.artifact, ...(typeof pane.on === 'string' ? { host: pane.on } : {}) }]
+  return [{ kind: 'artifact', artifact: pane.artifact, ...host }]
 }
 
 /** The tab kinds that belong to one host and carry `host` when it is not this PC. */
@@ -310,6 +328,8 @@ function hostlessPaneId(ref: PaneRef): string {
       return `conversation:${ref.sessionId.toLowerCase()}`
     case 'artifact':
       return `artifact:${ref.artifact}`
+    case 'files':
+      return `files:${ref.root}`
     case 'plugin':
       return pluginTabId(ref.plugin, ref.tab, ref.params)
     case 'plugin-pages':
@@ -318,7 +338,7 @@ function hostlessPaneId(ref: PaneRef): string {
     case 'browser':
       return ref.page === undefined ? 'browser' : `browser:${String(ref.page)}`
     default:
-      // sessions, settings, artifacts: one of each, so
+      // settings, artifacts: one of each, so
       // the kind is the identity.
       return ref.kind
   }
@@ -852,12 +872,13 @@ export function savedGroups(saved: SavedPaneLayout | null): KeptPaneGroup[] {
  * Tab kinds an older build wrote down that open nothing now. The content
  * viewer's tab went when it merged into Files, the pull request list and its
  * per-PR tabs went when pull requests became a plugin, Config's tab
- * went when its page did, the agent's own commands editing its config, and
- * History's went when it became a palette (Ctrl+H): a layout naming any of
- * them still loads, without them. `content` is also the kind an artifact's tab
- * is stored under (`StoredArtifact`).
+ * went when its page did, the agent's own commands editing its config,
+ * History's went when it became a palette (Ctrl+H), and the Sessions page
+ * went when a session's Details took its place: a layout naming any of
+ * them still loads, without them. `content` is also the kind an artifact's
+ * panel and a project's Files are stored under (`StoredArtifact`, `StoredFiles`).
  */
-export const RETIRED_TAB_KINDS: ReadonlySet<string> = new Set(['content', 'pulls', 'pr', 'config', 'history'])
+export const RETIRED_TAB_KINDS: ReadonlySet<string> = new Set(['content', 'pulls', 'pr', 'config', 'history', 'sessions'])
 
 /**
  * The saved layout as a live one, its groups numbered in reading order. A

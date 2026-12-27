@@ -192,10 +192,18 @@ export async function keepAsGroup(window: Page, name: string): Promise<void> {
   await expect(groupBar(window, name)).toBeVisible()
 }
 
-/** Picks what to open beside `panel` from its header. */
-export async function openBeside(panel: Locator, what: 'File' | 'Web page' | 'Artifact' | 'Terminal' | 'Session'): Promise<void> {
+/** The picker of what opens beside `panel`, from its header, once its field has the keyboard. */
+export async function pickBeside(panel: Locator): Promise<Locator> {
   await panel.getByRole('button', { name: 'Open beside' }).click()
-  await panel.page().getByRole('menu', { name: 'Open beside' }).getByRole('menuitem', { name: what, exact: true }).click()
+  const picker = panel.page().getByRole('dialog', { name: 'Open beside' })
+  await expect(picker.getByRole('combobox', { name: 'Open beside' })).toBeFocused()
+  return picker
+}
+
+/** Opens something new beside `panel`. */
+export async function openBeside(panel: Locator, what: 'Terminal' | 'Session' | 'Web page' | 'Files'): Promise<void> {
+  const picker = await pickBeside(panel)
+  await picker.getByRole('group', { name: 'New' }).getByRole('option', { name: named(what) }).click()
 }
 
 /** Picks an entry of `panel`'s own menu, behind its three dots. */
@@ -301,26 +309,33 @@ export async function openProject(window: Page, project: string): Promise<Locato
   return page(window, project)
 }
 
-/** Opens the sidebar's Files view on a project, from its row in the launcher, and returns its tree. */
+/** Opens Files on a project, from its row in the launcher, and returns its tree. */
 export async function openFiles(window: Page, project: string): Promise<Locator> {
   const { row } = await findProject(window, project)
   await row.getByRole('button', { name: `Files of ${project}`, exact: true }).click()
-  await expect(window.getByRole('button', { name: 'Project', exact: true })).toHaveText(project)
-  return window.getByRole('group', { name: 'Project files' })
+  await expect(panel(window, 'Files')).toContainText(project)
+  return panel(window, 'Files').getByRole('group', { name: 'Project files' })
 }
 
-/** Opens a web page from the launcher: the one opened already, or an empty one. */
+/** Shows a web page: the one on show, or an empty one, beside what is on show where something is. */
 export async function openBrowser(window: Page): Promise<void> {
-  const launcher = await openLauncher(window)
-  await launcher.getByRole('button', { name: 'Browser', exact: true }).click()
-  await expect(launcher).toBeHidden()
+  if ((await window.getByRole('combobox', { name: 'Address' }).count()) > 0) return
+  const beside = panels(window).getByRole('button', { name: 'Open beside' })
+  if ((await beside.count()) > 0) return openBeside(panels(window).first(), 'Web page')
+  await window.getByRole('button', { name: 'Add panel' }).first().click()
+  await window
+    .getByRole('dialog', { name: 'Add panel' })
+    .getByRole('option', { name: named('Web page') })
+    .click()
 }
 
-/** Opens the page of every session on this PC, from the line under the sidebar's list. */
-export async function openSessions(window: Page): Promise<Locator> {
-  await window.getByRole('contentinfo').getByRole('button', { name: /^Sessions, / }).click()
-  await expect(page(window, 'Sessions')).toBeVisible()
-  return page(window, 'Sessions')
+/** Opens a session's Details from its row in the sidebar. */
+export async function openDetails(window: Page, name: string): Promise<Locator> {
+  await sessionRow(window, name).click({ button: 'right' })
+  await window.getByRole('menuitem', { name: 'Details', exact: true }).click()
+  const details = window.getByRole('dialog', { name: `Details of ${name}` })
+  await expect(details).toBeVisible()
+  return details
 }
 
 /**

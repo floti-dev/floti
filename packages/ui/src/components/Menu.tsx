@@ -16,7 +16,7 @@ import type {
 
 /**
  * A list that drops from a control or opens at the pointer: a choice of one
- * (the Files view's project), or a set of ticks (which destinations the rail
+ * (a panel's way of showing its thing), or a set of ticks (which destinations the rail
  * shows).
  *
  * Drawn by Floti rather than left to the platform, which is what the native
