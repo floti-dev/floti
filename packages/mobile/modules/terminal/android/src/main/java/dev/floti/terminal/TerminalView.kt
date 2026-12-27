@@ -415,6 +415,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   override fun onFocusChanged(gains: Boolean, direction: Int, from: Rect?) {
     super.onFocusChanged(gains, direction, from)
+    if (!gains) keyboard.left()
     invalidate()
   }
 

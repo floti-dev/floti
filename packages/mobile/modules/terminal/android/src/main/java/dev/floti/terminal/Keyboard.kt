@@ -61,6 +61,21 @@ internal class Keyboard(private val view: View, private val press: (Stroke) -> U
     line.clear()
   }
 
+  /**
+   * The view lost the focus. What takes it, such as an artifact on the next
+   * page, would have the open keyboard too, and only what is typed in may.
+   */
+  fun left() {
+    val root = view.rootView
+    val window = view.windowToken ?: return
+    line.clear()
+    // The next has the focus only after this.
+    root.post {
+      val next = root.findFocus()
+      if (next !== view && next?.onCheckIsTextEditor() != true) methods?.hideSoftInputFromWindow(window, 0)
+    }
+  }
+
   /** Whether what is typed goes to the view: the phone's keyboard is up for it, or another is plugged in. */
   fun isOn(): Boolean {
     if (!view.isFocused) return false
