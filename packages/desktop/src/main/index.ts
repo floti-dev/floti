@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeTheme,
@@ -66,6 +67,7 @@ import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
 import { createLastUse, followInput } from './lastUse'
 import { createMenuLayers } from './menuLayer'
 import { createPanelKeys } from './panelKeys'
+import { createPanelDrag } from './panelDrag'
 import { createPanelWindows, type PanelWindows } from './panelWindows'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
@@ -478,20 +480,27 @@ function startApp(options: AppOptions = {}): void {
         icon: windowIcon()
       }
     },
+    windowOf: (contents) => BrowserWindow.fromWebContents(contents),
     screens: () => ({
       all: screen.getAllDisplays().map(({ workArea }) => workArea),
       home: (win === null || win.isDestroyed() ? screen.getPrimaryDisplay() : screen.getDisplayMatching(win.getBounds())).workArea
     }),
-    onMade: (made) => {
+    onMade: (made, name) => {
+      const { webContents } = made
       void requestSmallCorners(made)
       attachArtifactConsole(made, (entry) => emit(win, 'content:artifactConsole', entry))
-      if (win !== null) followPresses(made.webContents, undefined, win.webContents)
+      if (win !== null) followPresses(webContents, undefined, win.webContents)
+      followInput(webContents, (type) => lastUse.input(type))
+      followPanelKeys(made)
+      followMouseButtons(made, name)
+      made.on('focus', () => lastUse.front())
     },
     onLeaving: (name) => browsers.leaveWindow(name),
     onClosing: (name) => emit(win, 'panelWindow:closing', { name }),
     onClosed: (name) => emit(win, 'panelWindow:closed', { name }),
     onMoved: (moved) => emit(win, 'panelWindow:moved', moved)
   })
+  const panelDrag = createPanelDrag(globalShortcut)
   panelWindowOpen = (id, details) => panelWindows.windowOpen(id, details)
 
   /**
@@ -695,14 +704,42 @@ function startApp(options: AppOptions = {}): void {
   const panelKeys = createPanelKeys({
     panelKey: () => panelKeyIn(services.settings.panelKey, process.platform === 'darwin'),
     window: () => (win === null || win.isDestroyed() ? null : win.webContents),
+    panelWindow: (contents) => panelWindows.nameOf(contents),
+    zoom: (name) => panelWindows.zoom(name),
+    goHome: () => panelWindows.show(null),
     tell: (state) => emit(win, 'panelKeys:state', state),
     log: (line) => console.log(line)
   })
+  /**
+   * The mouse's back and forward buttons arrive as an `app-command` on Windows
+   * and Linux (macOS has none; the window reads the buttons itself). Main only
+   * says where the pointer was: which page is under it is the renderer's to know.
+   */
+  const followMouseButtons = (window: BrowserWindow, name?: string): void => {
+    window.on('app-command', (_event, appCommand) => {
+      const command = appCommandBrowserCommand(appCommand)
+      if (command === null) return
+      const pointer = screen.getCursorScreenPoint()
+      const content = window.getContentBounds()
+      if (content === undefined) return
+      const at = { x: pointer.x - content.x, y: pointer.y - content.y }
+      emit(win, 'browser:pointerCommand', { command, at, ...(name === undefined ? {} : { window: name }) })
+    })
+  }
+  /** The panels' key in a window of Floti's, and what ends it there. */
+  const followPanelKeys = (window: BrowserWindow): void => {
+    const { webContents } = window
+    webContents.on('before-input-event', (event, input) => panelKeys.press(webContents, event, input))
+    webContents.on('before-mouse-event', (_event, mouse) => {
+      if (mouse.type === 'mouseDown') panelKeys.pressed()
+    })
+    window.on('blur', () => panelKeys.leave('the window lost the keyboard'))
+  }
 
-  /** Whether somebody is at this window, which it tells every host it reaches. */
+  /** Whether somebody is at one of these windows, which Floti's tells every host it reaches. */
   const lastUse = createLastUse({
     now: () => Date.now(),
-    inFront: () => win !== null && !win.isDestroyed() && win.isFocused(),
+    inFront: () => [win, ...panelWindows.all()].some((each) => each !== null && !each.isDestroyed() && each.isFocused()),
     used: () => emit(win, 'window:used', null)
   })
 
@@ -773,6 +810,7 @@ function startApp(options: AppOptions = {}): void {
     menuLayer,
     panelKeys,
     panelWindows,
+    panelDrag,
     browserMcp,
     // The folders the window's picker chose go to the host's scan roots.
     workspace: desktopHost.workspace,
@@ -862,27 +900,12 @@ function startApp(options: AppOptions = {}): void {
     win = shellWindow
     attachArtifactConsole(shellWindow, (entry) => emit(shellWindow, 'content:artifactConsole', entry))
 
-    // The mouse's back and forward buttons arrive as an `app-command` on Windows
-    // and Linux (macOS has none; the window reads the buttons itself). Main only
-    // says where the pointer was: which page is in front, and whether the pointer
-    // is over the browser, is the window's.
-    shellWindow.on('app-command', (_event, appCommand) => {
-      const command = appCommandBrowserCommand(appCommand)
-      if (command === null) return
-      const pointer = screen.getCursorScreenPoint()
-      const content = shellWindow.getContentBounds()
-      if (content === undefined) return
-      emit(win, 'browser:pointerCommand', { command, at: { x: pointer.x - content.x, y: pointer.y - content.y } })
-    })
+    followMouseButtons(shellWindow)
     shellWindow.on('focus', () => lastUse.front())
     followInput(shellWindow.webContents, (type) => lastUse.input(type))
     followPresses(shellWindow.webContents)
     panelWindows.follow(shellWindow)
-    shellWindow.webContents.on('before-input-event', (event, input) => panelKeys.press(shellWindow.webContents, event, input))
-    shellWindow.webContents.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type === 'mouseDown') panelKeys.pressed()
-    })
-    shellWindow.on('blur', () => panelKeys.leave('the window lost the keyboard'))
+    followPanelKeys(shellWindow)
 
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)

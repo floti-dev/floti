@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { hostTakesPictures, offersStop, readCommands, stateOf, type Command, type Published, type Store } from '@floti/core/chat'
 import { LOCAL_HOST_KEY, sessionLabel, stoppedText, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
-import type { ChatActions, ChatProps } from '@floti/ui'
+import { useOwnWindow, type ChatActions, type ChatProps } from '@floti/ui'
 import { desktop, hostChats } from '../bridge'
 import { SessionChats, type SessionChat } from './sessionChat'
 
@@ -50,11 +50,12 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
   const commands = useCommands(chat, folder, backend, live && outbox.draft.startsWith('/'))
   const does = running ? (activity?.activity ?? null) : null
 
+  const view = useOwnWindow()
   useEffect(() => chat.tell(running, online), [chat, running, online])
   useEffect(() => {
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const motion = view.matchMedia('(prefers-reduced-motion: reduce)')
     return chat.look(motion.matches)
-  }, [chat])
+  }, [chat, view])
   // Told of each change in what the session does.
   useEffect(() => () => chat.stop.turned(), [chat, does, since])
 

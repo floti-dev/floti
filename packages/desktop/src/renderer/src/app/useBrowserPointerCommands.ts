@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { BrowserCommand } from '../../../shared/browserKeys'
 import { desktop } from './bridge'
+import { windowNamed } from './panels/flotiWindows'
 
 /** On the element that holds a page's view and its bar: the page's id. */
 export const BROWSER_PAGE_ATTRIBUTE = 'data-browser-page'
@@ -25,8 +26,8 @@ export function useBrowserPointerCommands(
 ): void {
   useEffect(
     () =>
-      desktop.on('browser:pointerCommand', ({ command, at }) => {
-        for (const element of document.querySelectorAll(`[${BROWSER_PAGE_ATTRIBUTE}]`)) {
+      desktop.on('browser:pointerCommand', ({ command, at, window }) => {
+        for (const element of windowNamed(window)?.document.querySelectorAll(`[${BROWSER_PAGE_ATTRIBUTE}]`) ?? []) {
           const page = Number(element.getAttribute(BROWSER_PAGE_ATTRIBUTE))
           const box = element.getBoundingClientRect()
           if (!onShow.has(page) || at.x < box.left || at.x >= box.right || at.y < box.top || at.y >= box.bottom) continue

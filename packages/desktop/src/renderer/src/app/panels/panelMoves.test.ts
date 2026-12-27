@@ -4,16 +4,11 @@ import { panelAfter } from './panelMoves'
 
 const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
 
-it('goes round every panel, the floating ones last and in one order whichever is on top', () => {
+it('goes round the panels in reading order, past the one in a window of its own', () => {
   const [a, b] = [file('/work/a.ts'), file('/work/b.ts')]
-  let now = openPanel(openPanel(arrangementOf(sessionRef(1)), a, { keep: true }), b, { keep: true })
-  now = floatPanel(floatPanel(now, paneId(a)), paneId(b))
-  now = focusPanel(now, 'session:1')
-  const seen: string[] = []
-  for (let step = 0; step < 3; step++) {
-    now = focusPanel(now, panelAfter(now, 1)!)
-    seen.push(paneId([...now.floating.map(({ ref }) => ref)].find((ref) => paneId(ref) === now.floatFocused) ?? sessionRef(1)))
-  }
-  expect(seen).toEqual([paneId(a), paneId(b), 'session:1'])
+  const three = openPanel(openPanel(arrangementOf(sessionRef(1)), a, { keep: true }), b, { keep: true })
+  const now = focusPanel(floatPanel(three, paneId(a)), 'session:1')
+  expect(panelAfter(now, 1)).toBe(paneId(b))
+  expect(panelAfter(focusPanel(now, paneId(b)), 1)).toBe('session:1')
   expect(panelAfter(arrangementOf(sessionRef(1)), 1)).toBeNull()
 })

@@ -72,6 +72,7 @@ export interface LayerKeys {
   kind: 'keys'
   panelKey: string
   panel: string
+  inWindow?: boolean
 }
 
 /**

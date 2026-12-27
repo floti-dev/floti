@@ -1,5 +1,5 @@
-import { panelWindowName } from './panels/panelWindowNames'
-import { floatsOver, overlayOpen, subscribeFloating, subscribeOverlay, type PageHole } from '@floti/ui'
+import { panelWindowName } from './panels/flotiWindows'
+import { overlayOpen, subscribeOverlay, type PageHole } from '@floti/ui'
 
 /**
  * Whether each web page's native view paints, and what is in its place while
@@ -7,9 +7,8 @@ import { floatsOver, overlayOpen, subscribeFloating, subscribeOverlay, type Page
  *
  * A page's pane says where its hole is (`place`) and the window says whether
  * the page is on show (`show`). A view paints over all of the window's DOM, so
- * a page on show stands down while anything is over it: a dialog or a menu
- * (`overlay.ts`) or a drag (`suppress`) covers every page, and something
- * floating (`floating.ts`) the pages it lies over. The others run on.
+ * a page on show stands down while a dialog or a menu is up in its window
+ * (`overlay.ts`), something is dragged or a notice stands there (`suppress`).
  *
  * **A view that stands down leaves a still of itself behind.** The page is
  * captured, the picture is painted in the hole, and only then does the view
@@ -29,10 +28,11 @@ export type Stills = ReadonlyMap<number, string>
 export const NO_STILLS: Stills = new Map()
 
 /**
- * Why every view is off the screen: a panel being dragged, or a pane divider
- * being dragged.
+ * Why every view is off the screen: a panel being dragged, a pane divider
+ * being dragged, or a notice standing over the panes, which is no overlay: it
+ * waits, and the window's keys go on.
  */
-export type SuppressReason = 'tab-drag' | 'pane-resize'
+export type SuppressReason = 'tab-drag' | 'pane-resize' | 'notice'
 
 export interface PageCoversDeps {
   send: (bounds: PageHole & { id: number; visible: boolean; window?: string }) => void
@@ -120,11 +120,9 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     })
   }
 
-  /** A drag is of Floti's own window. */
-  const covered = (id: number, page: Page): boolean =>
-    (suppressed.size > 0 && panelWindowName(page.within) === undefined) ||
-    overlayOpen(page.within) ||
-    floatsOver(page.rect, id, page.within)
+  /** A drag or a notice is of Floti's own window. */
+  const covered = (page: Page): boolean =>
+    (suppressed.size > 0 && panelWindowName(page.within) === undefined) || overlayOpen(page.within)
 
   /** Paints the page's still, and says whether the cover it was taken for still holds. */
   const paint = async (id: number, page: Page, turn: number): Promise<boolean> => {
@@ -168,7 +166,7 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
   }
 
   const settle = (id: number, page: Page): void => {
-    if (covered(id, page)) {
+    if (covered(page)) {
       if (page.view !== 'up') return
       if (page.showing) standDown(id, page)
       else page.view = 'down'
@@ -195,12 +193,11 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
     page.within = within
     page.showing = showing
     if (isResized) retake(id, page)
-    if (appears && covered(id, page)) {
+    if (appears && covered(page)) {
       appearUnder(id, page)
       return
     }
     push(id, page)
-    // What floats stays where it is while a page moves under it, or out.
     settle(id, page)
   }
 
@@ -223,9 +220,9 @@ export function createPageCovers({ send, capture, onStills }: PageCoversDeps): P
       setStill(id, null)
     },
     follow: () => {
-      const offs = [subscribeOverlay(settleAll), subscribeFloating(settleAll)]
+      const off = subscribeOverlay(settleAll)
       return () => {
-        for (const off of offs) off()
+        off()
         for (const timer of timers) clearTimeout(timer)
         timers.clear()
         for (const page of pages.values()) {

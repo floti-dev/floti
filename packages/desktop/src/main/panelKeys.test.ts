@@ -9,7 +9,18 @@ function world() {
   const logged: string[] = []
   const window = { focus: () => (state.focused += 1) } as unknown as WebContents
   const page = {} as WebContents
-  const keys = createPanelKeys({ panelKey: () => state.key, window: () => window, tell: (each) => told.push(each), log: (line) => logged.push(line), now: () => state.now })
+  const apart = {} as WebContents
+  const did: string[] = []
+  const keys = createPanelKeys({
+    panelKey: () => state.key,
+    window: () => window,
+    panelWindow: (contents) => (contents === apart ? 'apart' : null),
+    zoom: (name) => did.push(`zoom ${name}`),
+    goHome: () => did.push('home'),
+    tell: (each) => told.push(each),
+    log: (line) => logged.push(line),
+    now: () => state.now
+  })
   keys.usable({ isUsable: true })
   /** Presses a key, and says whether the program under it got it. */
   const press = (code: string, more: Partial<Input> = {}, at = window): boolean => {
@@ -20,7 +31,7 @@ function world() {
     return reached
   }
   const prefix = (more: Partial<Input> = {}, at = window): boolean => press('Space', { control: true, ...more }, at)
-  return { state, told, logged, keys, press, prefix, page }
+  return { state, told, logged, did, keys, press, prefix, page, apart }
 }
 
 const go = { do: 'go', edge: 'left' }
@@ -217,5 +228,44 @@ describe('the panels’ key', () => {
     await expect(left).resolves.toBeNull()
     keys.leave('it was')
     await expect(again).resolves.toBeNull()
+  })
+})
+
+describe('the panels’ key in a panel’s own window', () => {
+  it.each([
+    ['KeyF', { do: 'float' }],
+    ['KeyX', { do: 'close' }]
+  ])('puts the panel back with %s', (code, command) => {
+    const { told, press, prefix, apart } = world()
+    prefix({}, apart)
+    expect(press(code, {}, apart)).toBe(false)
+    expect(told).toEqual([
+      { on: true, command: null, window: 'apart' },
+      { on: false, command: null, window: 'apart' },
+      { on: false, command, window: 'apart' }
+    ])
+  })
+
+  it('zooms the window, goes to Floti’s with an arrow, and does nothing else', () => {
+    const { told, did, press, prefix, apart } = world()
+    for (const code of ['KeyZ', 'ArrowLeft', 'KeyV', 'Escape']) {
+      prefix({}, apart)
+      expect(press(code, {}, apart)).toBe(false)
+    }
+    expect(did).toEqual(['zoom apart', 'home'])
+    expect(told.every(({ command }) => command === null)).toBe(true)
+    expect(told.at(-1)).toMatchObject({ on: false })
+  })
+
+  it('is each window’s own: one goes on in no other, and only what covers the panel there gives the key up', () => {
+    const { told, keys, press, prefix, apart } = world()
+    prefix()
+    expect(press('KeyX', {}, apart)).toBe(true)
+    expect(told).toEqual([{ on: true, command: null }, { on: false, command: null }])
+    keys.usable({ isUsable: false })
+    expect(prefix({}, apart)).toBe(false)
+    keys.usable({ isUsable: false, window: 'apart' })
+    expect(told.at(-1)).toEqual({ on: false, command: null, window: 'apart' })
+    expect(prefix({}, apart)).toBe(true)
   })
 })

@@ -10,7 +10,6 @@ import {
   neighbourAt,
   openTab,
   paneId,
-  paneRects,
   reconcile,
   replaceTab,
   resizeSplit,
@@ -19,13 +18,11 @@ import {
   type PaneEdge,
   type PaneLayout,
   type PaneNode,
-  type PaneRect,
   type PaneSplit,
   type SessionRef
 } from '../panes'
 import { LOCAL_HOST_KEY } from '../../hosts'
 import {
-  FLOATING_AT,
   focusedPanel,
   hasPanel,
   holdsPanel,
@@ -40,9 +37,11 @@ import {
   PLAIN_MARKS,
   settled,
   standingPanels,
+  tiledPanels,
   withMarks,
   type Arrangement,
   type FloatingPanel,
+  type FloatingWindow,
   type PanelMarks,
   type PanelRef
 } from './model'
@@ -132,7 +131,6 @@ function replacePanel(arrangement: Arrangement, id: string, ref: PanelRef, marks
     ...arrangement,
     tiled: replaceTab(arrangement.tiled, id, ref),
     floating: arrangement.floating.map((panel) => (paneId(panel.ref) === id ? { ...panel, ref } : panel)),
-    floatFocused: renamed(arrangement.floatFocused),
     zoomed: renamed(arrangement.zoomed),
     marks: { ...arrangement.marks, [next]: marks }
   })
@@ -254,16 +252,15 @@ function parentOf(
  * set aside goes to `instead`.
  */
 export function setAside(arrangement: Arrangement, id: string, instead: string | null = null): Arrangement {
-  const ref = standingPanels(arrangement).find((each) => paneId(each) === id)
-  if (ref === undefined || standingPanels(arrangement).length < 2) return arrangement
-  const next = standingPanels(arrangement).find((each) => paneId(each) === instead)
+  const ref = tiledPanels(arrangement).find((each) => paneId(each) === id)
+  if (ref === undefined || tiledPanels(arrangement).length < 2) return arrangement
+  const next = tiledPanels(arrangement).find((each) => paneId(each) === instead)
   const without =
     next === undefined || instead === null
       ? { ...arrangement, tiled: untile(arrangement, id) }
       : replacePanel({ ...arrangement, tiled: untile(arrangement, instead) }, id, next, marksOf(arrangement, instead))
   const aside = settled({
     ...without,
-    floating: without.floating.filter((panel) => paneId(panel.ref) !== id),
     aside: [ref, ...without.aside],
     marks: { ...without.marks, [id]: { ...marksOf(arrangement, id), spot: false } }
   })
@@ -287,7 +284,7 @@ export function keepPanel(arrangement: Arrangement, id: string): Arrangement {
 export function withOwnPanel(arrangement: Arrangement, ref: PanelRef): Arrangement {
   if (standingPanels(arrangement).some((each) => paneId(each) === paneId(ref))) return arrangement
   const { tiled } = arrangement
-  if (standingPanels(arrangement).length === 0) return settled({ ...arrangement, tiled: openTab(tiled, ref) })
+  if (tiledPanels(arrangement).length === 0) return settled({ ...arrangement, tiled: openTab(tiled, ref) })
   return focusPanel(settled({ ...arrangement, tiled: tileAtSide(tiled, ref, 'left') }), paneId(ref))
 }
 
@@ -355,10 +352,10 @@ export function resizePanels(arrangement: Arrangement, path: readonly number[], 
   return tiled === arrangement.tiled ? arrangement : { ...arrangement, tiled }
 }
 
-/** Gives a panel the keyboard, on top when it floats and with a place again when it was set aside. Another panel's zoom ends. */
+/** Gives a tiled panel the keyboard, and a place again when it was set aside. Another panel's zoom ends. One in a window of its own has no part in it. */
 export function focusPanel(arrangement: Arrangement, id: string): Arrangement {
   const focused = withFocus(arrangement, id)
-  return focused.used[0] === id || !hasPanel(focused, id)
+  return focused.used[0] === id || !isTiled(focused, id)
     ? focused
     : { ...focused, used: [id, ...focused.used.filter((each) => each !== id)] }
 }
@@ -369,67 +366,17 @@ function withFocus(arrangement: Arrangement, id: string): Arrangement {
     const rest = { ...arrangement, aside: arrangement.aside.filter((ref) => ref !== away) }
     return withFocus(settled({ ...rest, tiled: tileNextTo(rest, away, marksOf(arrangement, id).maker) }), id)
   }
+  if (!isTiled(arrangement, id)) return arrangement
   const zoomed = arrangement.zoomed === id ? id : null
-  if (isTiled(arrangement, id)) {
-    const tiled = activateTab(arrangement.tiled, id)
-    if (tiled === arrangement.tiled && arrangement.floatFocused === null && zoomed === arrangement.zoomed) return arrangement
-    return { ...arrangement, tiled, floatFocused: null, zoomed }
-  }
-  const panel = arrangement.floating.find((each) => paneId(each.ref) === id)
-  if (panel === undefined) return arrangement
-  if (arrangement.floatFocused === id && arrangement.floating.at(-1) === panel && zoomed === arrangement.zoomed) {
-    return arrangement
-  }
-  return {
-    ...arrangement,
-    floating: [...arrangement.floating.filter((each) => each !== panel), panel],
-    floatFocused: id,
-    zoomed
-  }
+  const tiled = activateTab(arrangement.tiled, id)
+  return tiled === arrangement.tiled && zoomed === arrangement.zoomed ? arrangement : { ...arrangement, tiled, zoomed }
 }
 
-/** How far off a panel has to stand to be on a side of another, of the arrangement's own size. */
-const ASIDE = 0.01
-/** Two as near as this are as good as each other. */
-const AS_NEAR = 3 * ASIDE
-
-/**
- * The panel an arrow goes to from panel `id`, by where their middles are: the
- * tiled one beside it or one that floats and is nearer, and from one that
- * floats the next floating one, or else the tiled one beside the one it was
- * come to from. Of two as near it is the lower one, which comes to the front by
- * it. Where nothing stands on that side it goes through the floating ones in
- * the order they were made and back to the tiled one, so that one right under
- * another is reached too. Null for nowhere.
- */
-export function panelToward(arrangement: Arrangement, id: string, edge: PaneEdge): string | null {
-  const { tiled, floating } = arrangement
-  const rects = paneRects(tiled)
-  const tiles = tiled.groups.flatMap(({ id: group, activeId }) =>
-    activeId === null ? [] : [{ id: activeId, group, at: rects.get(group)!, floats: false }]
-  )
-  const floats = floating.map(({ id: group, ref, at }) => ({ id: paneId(ref), group, at, floats: true }))
-  const me = [...tiles, ...floats].find((each) => each.id === id)
-  if (me === undefined) return null
-  const besideGroup = neighbourAt(tiled, me.floats ? tiled.focused : me.group, edge)
-  const beside = tiles.find((each) => each.group === besideGroup)
-  const isAcross = edge === 'left' || edge === 'right'
-  const way = edge === 'right' || edge === 'bottom' ? 1 : -1
-  let nearest: { id: string; far: number } | null = null
-  for (const each of me.floats || beside === undefined ? floats : [beside, ...floats]) {
-    if (each === me) continue
-    const across = each.at.x + each.at.width / 2 - (me.at.x + me.at.width / 2)
-    const down = each.at.y + each.at.height / 2 - (me.at.y + me.at.height / 2)
-    const ahead = way * (isAcross ? across : down)
-    // One off to the side is farther than one straight ahead.
-    const far = ahead + 2 * Math.abs(isAcross ? down : across)
-    if (ahead > ASIDE && (nearest === null || far < nearest.far - AS_NEAR)) nearest = { id: each.id, far }
-  }
-  const found = nearest ?? beside
-  if (found !== undefined) return found.id
-  const made = floats.sort((a, b) => a.group - b.group)
-  if (!me.floats) return made[0]?.id ?? null
-  return (made.find((each) => each.group > me.group) ?? tiles.find((each) => each.group === tiled.focused))?.id ?? null
+/** The panel an arrow goes to from panel `id`: the tiled one beside it on that side, or null for nowhere. */
+export function panelToward({ tiled }: Arrangement, id: string, edge: PaneEdge): string | null {
+  const group = findTab(tiled, id)?.group
+  const beside = group === undefined ? null : neighbourAt(tiled, group, edge)
+  return beside === null ? null : groupById(tiled, beside)!.activeId
 }
 
 /** Takes a panel out of the arrangement. What it showed goes on: a closed panel ends nothing. */
@@ -446,58 +393,25 @@ export function closePanel(arrangement: Arrangement, id: string): Arrangement {
 /** Fills the arrangement with one panel, or puts them all back when it does already. */
 export function zoomPanel(arrangement: Arrangement, id: string): Arrangement {
   if (arrangement.zoomed === id) return { ...arrangement, zoomed: null }
-  return hasPanel(arrangement, id) ? { ...focusPanel(arrangement, id), zoomed: id } : arrangement
-}
-
-/** A floating place kept inside the arrangement, whatever a drag asked for. */
-function inside({ x, y, width, height }: PaneRect): PaneRect {
-  const bounded = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, value))
-  const wide = bounded(width, 0.1, 1)
-  const high = bounded(height, 0.1, 1)
-  return { x: bounded(x, 0, 1 - wide), y: bounded(y, 0, 1 - high), width: wide, height: high }
-}
-
-/** How far a panel that floats is set off from one under it: enough for the lower one's name to show. */
-const SET_OFF = { x: 0.05, y: 0.08 }
-
-/** Where a panel that begins to float goes: in the middle, or set off from there until it covers none of the others whole. */
-function floatingPlace(floating: readonly FloatingPanel[]): PaneRect {
-  const { x, y, width, height } = FLOATING_AT
-  const place = (step: number): PaneRect => ({
-    x: (x + step * SET_OFF.x) % (1 - width),
-    y: (y + step * SET_OFF.y) % (1 - height),
-    width,
-    height
-  })
-  const covers = (at: PaneRect): boolean =>
-    floating.some(
-      ({ at: under }) =>
-        under.x > at.x - ASIDE &&
-        under.y > at.y - ASIDE &&
-        under.x + under.width < at.x + at.width + ASIDE &&
-        under.y + under.height < at.y + at.height + ASIDE
-    )
-  // A small one in the middle is covered from everywhere: then only one of the same place is avoided.
-  const steps = Array.from({ length: 24 }, (_, step) => step)
-  return place(steps.find((step) => !covers(place(step))) ?? floating.length)
+  return isTiled(arrangement, id) ? { ...focusPanel(arrangement, id), zoomed: id } : arrangement
 }
 
 const OPPOSITE: Record<PaneEdge, PaneEdge> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }
 
 /**
- * Lifts a panel over the others, or moves one that floats to `at`. The last
- * tiled panel stays: there is nothing for it to float over.
+ * Takes a panel out into a window of its own, at `window` or wherever that
+ * opens, or says where the window of one that is out has got to. What stood
+ * beside it closes up, and says where it goes back to.
  */
-export function floatPanel(arrangement: Arrangement, id: string, at?: PaneRect): Arrangement {
+export function floatPanel(arrangement: Arrangement, id: string, window: FloatingWindow | null = null): Arrangement {
   if (isFloating(arrangement, id)) {
-    const focused = focusPanel(arrangement, id)
-    if (at === undefined) return focused
-    const floating = focused.floating.map((panel) => (paneId(panel.ref) === id ? { ...panel, at: inside(at) } : panel))
-    return { ...focused, floating }
+    if (window === null) return arrangement
+    const floating = arrangement.floating.map((panel) => (paneId(panel.ref) === id ? { ...panel, window } : panel))
+    return { ...arrangement, floating }
   }
   const { tiled } = arrangement
   const found = findTab(tiled, id)
-  if (found === null || tiled.groups.length < 2) return arrangement
+  if (found === null) return arrangement
   const ref = groupById(tiled, found.group)!.tabs[found.index]!
   if (!isPanel(ref)) return arrangement
 
@@ -510,20 +424,19 @@ export function floatPanel(arrangement: Arrangement, id: string, at?: PaneRect):
   }
   return settled(
     withMarks(
-      {
-        ...arrangement,
-        tiled: untile(arrangement, id),
-        floating: [...arrangement.floating, { id: found.group, ref, at: inside(at ?? floatingPlace(arrangement.floating)), home }],
-        floatFocused: id,
-        zoomed: null
-      },
+      { ...arrangement, tiled: untile(arrangement, id), floating: [...arrangement.floating, { ref, window, home }], zoomed: null },
       id,
       { spot: false, placed: true }
     )
   )
 }
 
-/** Sets a floating panel back among the tiled ones: where it stood, else next to its maker. */
+/**
+ * Puts a panel that is out in a window back among the tiled ones: where it
+ * stood, or next to its maker when what it stood beside has gone. One that
+ * left the arrangement empty was all of it, and stands on the left of what was
+ * opened since.
+ */
 export function dockPanel(arrangement: Arrangement, id: string): Arrangement {
   const panel = arrangement.floating.find((each) => paneId(each.ref) === id)
   if (panel === undefined) return arrangement
@@ -532,16 +445,14 @@ export function dockPanel(arrangement: Arrangement, id: string): Arrangement {
   const tiled =
     home !== null && beside !== null
       ? tileAt(arrangement.tiled, ref, beside.group, home.edge)
-      : tileNextTo(arrangement, ref, marksOf(arrangement, id).maker)
+      : home === null && tiledPanels(arrangement).length > 0
+        ? tileAtSide(arrangement.tiled, ref, 'left')
+        : tileNextTo(arrangement, ref, marksOf(arrangement, id).maker)
   return focusPanel(
     settled({ ...arrangement, tiled, floating: arrangement.floating.filter((each) => each !== panel) }),
     id
   )
 }
-
-/** Lifts a panel over the others, or sets it back among them when it floats already. */
-export const toggleFloat = (arrangement: Arrangement, id: string): Arrangement =>
-  isFloating(arrangement, id) ? dockPanel(arrangement, id) : floatPanel(arrangement, id)
 
 // ---------------------------------------------------------------------------
 // As the things on show change
@@ -613,7 +524,6 @@ export function replaceSessions(
         ref: panel.ref.kind === 'session' ? swapped(panel.ref) : panel.ref,
         home: panel.home === null ? null : { ...panel.home, beside: named(panel.home.beside) }
       })),
-    floatFocused: named(arrangement.floatFocused),
     aside: arrangement.aside
       .filter((ref) => names.has(paneId(ref)) || !taken.has(paneId(ref)))
       .map((ref) => (ref.kind === 'session' ? swapped(ref) : ref)),

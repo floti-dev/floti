@@ -19,6 +19,7 @@ import { createLocalHostStep, type LocalHostStepStore } from './host/localHostSt
 import { createLocalHostUsable, usabilityOf, type LocalHostUsableStore } from './host/localHostUsable'
 import { WINDOW_CAPABILITIES, createPageLink } from './host/link'
 import { createRemoteHosts, type RemoteHostsStore } from './host/remoteHosts'
+import { onWindowInFront, windowInFront } from './panels/flotiWindows'
 import type { HostAdapter } from './host/router'
 
 declare global {
@@ -79,11 +80,8 @@ const hostBridges = createHostBridges({
   own: window.desktop,
   localLink: link,
   front: {
-    focused: () => document.hasFocus(),
-    onChange: (listener) => {
-      window.addEventListener('focus', listener)
-      window.addEventListener('blur', listener)
-    }
+    focused: () => windowInFront() !== null,
+    onChange: onWindowInFront
   },
   storage: sessionStorage,
   onFocus: (listener) => window.addEventListener('focus', listener),

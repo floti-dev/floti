@@ -32,6 +32,14 @@ const isName = (value: unknown): boolean => value === null || typeof value === '
 const isShare = (value: unknown): boolean => typeof value === 'number' && value >= 0 && value <= 1
 const EDGES: readonly unknown[] = ['left', 'right', 'top', 'bottom']
 
+/** Whether `value` is a place on the screens that a window can have. */
+const isWindow = (value: unknown): boolean =>
+  isRecord(value) &&
+  [value.x, value.y, value.width, value.height].every(Number.isFinite) &&
+  (value.width as number) > 0 &&
+  (value.height as number) > 0 &&
+  ['normal', 'maximized', 'fullscreen'].includes(value.state as string)
+
 /** Why `value` is not an arrangement of this build's form, or null when it is. */
 function arrangementProblem(value: unknown): string | null {
   if (!isRecord(value)) return 'expected an arrangement'
@@ -45,7 +53,7 @@ function arrangementProblem(value: unknown): string | null {
   if (!Array.isArray(floating)) return 'expected the floating panels'
   for (const panel of floating as unknown[]) {
     if (!isRecord(panel)) return 'expected a floating panel'
-    const { pane, at, home } = panel
+    const { pane, at, home, window = null } = panel
     const floats = paneProblem(pane)
     if (floats !== null) return floats
     if (!isRecord(at) || ![at.x, at.y, at.width, at.height].every(isShare) || at.width === 0 || at.height === 0) {
@@ -54,6 +62,7 @@ function arrangementProblem(value: unknown): string | null {
     if (home !== null && !(isRecord(home) && typeof home.beside === 'string' && EDGES.includes(home.edge))) {
       return 'expected where a floating panel goes back to'
     }
+    if (window !== null && !isWindow(window)) return "expected where a panel's window is"
   }
   if (!Array.isArray(aside)) return 'expected the panels set aside'
   for (const pane of aside as unknown[]) {

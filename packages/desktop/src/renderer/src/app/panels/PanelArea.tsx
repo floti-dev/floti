@@ -1,31 +1,33 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import {
-  floatPanel,
   focusedPanel,
-  isFloating,
   isPanel,
   marksOf,
   paneId,
   panelsOf,
   placePanel,
-  standingPanels,
+  tiledPanels,
   type Arrangement,
   type PaneEdge,
   type PanelRef
 } from '@floti/core/types'
 import {
+  Button,
   cn,
   DropTarget,
+  EmptyState,
+  ExternalIcon,
   FOCUS_RING_ROOM,
   PaneGrid,
   PanelHeader,
+  PanelIconView,
   panelName,
   type PanelHeaderProps,
-  type PanelSubject
+  type PanelSubject,
+  type ScreenPoint
 } from '@floti/ui'
-import { createPanelBodies, PanelBody, PanelSlot } from './panelBody'
+import { PanelSlot, type PanelBodies } from './panelBody'
 import { movedToward } from './panelMoves'
-import { installPanelWindowCommand } from './panelWindowCommand'
 
 /** What the window draws of one panel. */
 export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 'pages' | 'menu' | 'onRename'> {
@@ -35,8 +37,16 @@ export interface PanelView extends Pick<PanelHeaderProps, 'actions' | 'modes' | 
 
 export interface PanelAreaProps {
   arrangement: Arrangement
-  /** What a panel shows, or null while the window cannot say yet. */
-  viewOf: (ref: PanelRef, at: { focused: boolean; alone: boolean }) => PanelView | null
+  /** What each panel shows, by its `paneId`: none while the window cannot say yet. */
+  views: ReadonlyMap<string, PanelView>
+  /** Where what they show is drawn. */
+  bodies: PanelBodies
+  /** The panels that are drawn in a window of their own, wherever else they have a place. */
+  out: ReadonlySet<string>
+  /** Brings a panel's own window to the front. */
+  onShowWindow: (id: string) => void
+  /** Puts a panel back from its own window. */
+  onReturn: (id: string) => void
   /** Asks what to open beside the panel in focus. */
   onBeside: () => void
   /** Changes the arrangement. */
@@ -44,8 +54,8 @@ export interface PanelAreaProps {
   onFocus: (id: string) => void
   onKeep: (id: string) => void
   onZoom: (id: string) => void
-  /** Lifts a panel over the others, or sets it back among them. */
-  onFloat: (id: string) => void
+  /** Gives a panel a window of its own, where it was let go if it was dragged out. */
+  onFloat: (id: string, at?: ScreenPoint) => void
   onClose: (id: string) => void
   onResize: (path: readonly number[], sizes: readonly number[]) => void
   onResizing: (resizing: boolean) => void
@@ -59,15 +69,14 @@ export interface PanelAreaProps {
 
 /** The panels of an arrangement, each under its header, on a card each. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
-  const { arrangement, viewOf, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
+  const { arrangement, views, bodies, out, onShowWindow, onReturn, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
   const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
   const [dragged, setDragged] = useState<string | null>(null)
   const area = useRef<HTMLDivElement>(null)
-  const [bodies] = useState(createPanelBodies)
-  const { tiled, floating, zoomed } = arrangement
+  const { tiled, zoomed } = arrangement
   const focused = focusedPanel(arrangement)
   const focusedId = focused === null ? null : paneId(focused)
-  const isAlone = zoomed !== null || standingPanels(arrangement).length === 1
+  const isAlone = zoomed !== null || tiledPanels(arrangement).length === 1
 
   // The keyboard follows the focus out of another panel, and is never taken
   // from what is outside them. A terminal takes it by itself.
@@ -79,13 +88,11 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     if (active === document.body || area.current?.contains(active) === true) panel.focus({ preventScroll: true })
   }, [focusedId])
 
-  const draw = (ref: PanelRef, view: PanelView | null): JSX.Element | null => {
+  const draw = (ref: PanelRef, view: PanelView | undefined): JSX.Element | null => {
     const id = paneId(ref)
     const isFocused = id === focusedId
-    const floats = isFloating(arrangement, id)
-    // Zoomed, it fills the area as a tiled one would.
-    const isOver = floats && zoomed === null
-    if (view === null) return null
+    const isOut = out.has(id)
+    if (view === undefined) return null
     const { subject, body: _body, ...own } = view
     return (
       <section
@@ -98,13 +105,7 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
         tabIndex={-1}
         // Before anything in it sees the press, so that none of it has to know there are panels.
         onPointerDownCapture={isFocused ? undefined : () => onFocus(id)}
-        className={cn(
-          'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip outline-none',
-          isOver ? 'rounded-popup border border-border bg-surface shadow-(--floti-shadow)' : 'card',
-          // A web page is drawn by the system, square, over any corner.
-          isOver && ref.kind === 'browser' && 'rounded-b-none',
-          FOCUS_RING_ROOM
-        )}
+        className={cn('card relative flex min-h-0 min-w-0 flex-1 flex-col overflow-clip outline-none', FOCUS_RING_ROOM)}
       >
         <PanelHeader
           subject={subject}
@@ -118,8 +119,7 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           }}
           onZoom={isAlone && zoomed === null ? undefined : () => onZoom(id)}
           zoomed={zoomed === id}
-          onFloat={floats || tiled.groups.length > 1 ? () => onFloat(id) : undefined}
-          floating={floats}
+          onFloat={isOut ? undefined : (at) => onFloat(id, at)}
           onClose={() => onClose(id)}
           onMove={(edge) => {
             change((current) => movedToward(current, ref, edge))
@@ -135,11 +135,10 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           }}
         />
         <div ref={(element) => bodyRef(id, element)} className={cn('pane-body relative min-h-0 flex-1 overflow-clip', FOCUS_RING_ROOM)}>
-          <PanelSlot id={id} bodies={bodies} />
+          {isOut ? <InOwnWindow subject={subject} onShow={() => onShowWindow(id)} onReturn={() => onReturn(id)} /> : <PanelSlot id={id} bodies={bodies} />}
         </div>
         <DropTarget
-          // One that floats has no sides to stand on.
-          active={!floats && (dragged === null ? onDropIn !== undefined : dragged !== id)}
+          active={dragged === null ? onDropIn !== undefined : dragged !== id}
           does={dragged === null ? 'open' : 'move'}
           onDrop={(carried, at) => {
             if (dragged === null) {
@@ -155,17 +154,8 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
   }
 
   const tiles = tiled.groups.flatMap(({ id, tabs: [ref] }) => (ref !== undefined && isPanel(ref) ? [{ id, ref }] : []))
-  const all = [...tiles, ...floating]
-  const filling = zoomed === null ? undefined : all.find(({ ref }) => paneId(ref) === zoomed)
-  const drawn = (filling === undefined ? all : [filling]).map(({ id, ref }) => ({
-    id,
-    ref,
-    view: viewOf(ref, { focused: paneId(ref) === focusedId, alone: isAlone })
-  }))
-  const bodied = drawn.flatMap(({ ref, view }) => (view === null ? [] : [{ id: paneId(ref), body: view.body }]))
-  const kept = JSON.stringify(bodied.map(({ id }) => id))
-  useEffect(() => bodies.keep(JSON.parse(kept) as string[]), [bodies, kept])
-  useEffect(() => (import.meta.env.DEV ? installPanelWindowCommand(bodies) : undefined), [bodies])
+  const filling = zoomed === null ? undefined : tiles.find(({ ref }) => paneId(ref) === zoomed)
+  const drawn = (filling === undefined ? tiles : [filling]).map(({ id, ref }) => ({ id, ref, view: views.get(paneId(ref)) }))
 
   return (
     <div ref={area} className="absolute inset-0">
@@ -173,22 +163,37 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
         root={tiled.root}
         maximized={filling?.id ?? null}
         gap={gap}
-        names={new Map(drawn.flatMap(({ id, view }) => (view === null ? [] : [[id, view.subject.name]])))}
+        names={new Map(drawn.flatMap(({ id, view }) => (view === undefined ? [] : [[id, view.subject.name]])))}
         panes={new Map(drawn.map(({ id, ref, view }) => [id, draw(ref, view)]))}
-        floating={floating.map(({ id, ref, at }) => ({ id, at, page: ref.kind === 'browser' ? (ref.page ?? null) : null }))}
-        onFloated={(group, at) => {
-          const moved = floating.find(({ id }) => id === group)
-          if (moved !== undefined) change((current) => (isFloating(current, paneId(moved.ref)) ? floatPanel(current, paneId(moved.ref), at) : current))
-        }}
         onResize={onResize}
         onResizing={onResizing}
       />
-      {/* Beside the grid, so that a panel drawn anew in another place of it keeps what it shows. */}
-      {bodied.map(({ id, body }) => (
-        <PanelBody key={id} id={id} bodies={bodies} onPress={id === focusedId ? undefined : () => onFocus(id)}>
-          {body}
-        </PanelBody>
-      ))}
     </div>
+  )
+}
+
+export interface InOwnWindowProps {
+  subject: PanelSubject
+  onShow: () => void
+  onReturn: () => void
+}
+
+/** What stands in the place of a panel that is in a window of its own. */
+export function InOwnWindow({ subject, onShow, onReturn }: InOwnWindowProps): JSX.Element {
+  return (
+    <EmptyState
+      icon={<PanelIconView icon={subject.icon} />}
+      title="In its own window"
+      actions={
+        <>
+          <Button kind="plain" icon={<ExternalIcon width={13} height={13} />} onClick={onShow}>
+            Show
+          </Button>
+          <Button kind="plain" onClick={onReturn}>
+            Return
+          </Button>
+        </>
+      }
+    />
   )
 }

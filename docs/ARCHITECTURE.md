@@ -720,13 +720,15 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 
 - A window shows one session at a time as its **arrangement**: the session's
   panel and the panels opened beside it (`core/layout/arrangement`), side by side
-  (`tiled`) or floating over those (`floating`). It holds the
+  (`tiled`), or out in a window of its own (`floating`). It holds the
   arrangement of every session it has shown since it started, and one a host for
   what was opened with no session on show (`app/arrangements.ts`,
   `useArrangements`), and has one of them on show. Whatever is held is open:
   plugin frames, shells and web pages end by `held`, never by what is drawn.
   Terminals and streams are carried for the one on show and the eight used last
   (`KEPT_LIVE`); one that comes back after that is drawn from the host's screen.
+  A panel that is out is drawn from what is held (`panelsOut`), so another
+  session, a group or a page in Floti's window leaves it as it is.
   Drawing, focus and sizes read `onShow`. A panel's number is its own across all
   of them.
 - No panel is drawn under its least size while another can be set aside
@@ -1008,6 +1010,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - A view can lose its web contents (a page that called `window.close()`). Reach
   them only through `contentsOf` in `browser.ts`. `registerIpc` wraps every
   send handler, because a throw there is an uncaught main-process exception.
+- A panel's own window is `about:blank`, opened by a name main gives out once
+  (`main/panelWindows.ts`) and drawn by Floti's renderer with portals: it has no
+  `window.desktop` and no connection to a host. What a panel shows has an element
+  of its own (`app/panels/panelBody.tsx`), and that element is what moves, so a
+  draft, a terminal and a web page go with it. A frame cannot: an artifact and a
+  plugin's page load once more, the artifact where it was scrolled to.
+  `panelWindowKeeper.ts` keeps one window for each panel that is out. Closing
+  one, or Return, puts its panel back and ends nothing. Quitting closes them
+  all, and the next start opens each where it was, once what it shows is known,
+  or on the main screen when its own is gone.
 - A page belongs to the window its panel is in: `browser:bounds` names a panel
   window, and `leaveWindow` brings its pages back to Floti's before it goes. Each
   window has a menu layer of its own, with one menu open in all of them together.
@@ -1017,13 +1029,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - A native view paints over all DOM, so it hides while anything is drawn over
   it and leaves a still of the page in its place (`browser:snapshot`).
   `pageCovers.ts` decides it for each page: a dialog or a menu
-  (`ui/src/lib/overlay.ts`), a panel being dragged or a divider drag covers every page;
-  something floating over the panels says its rectangle
-  (`ui/src/lib/floating.ts`) and covers the pages it lies over, while the
-  others run on. A floating panel says its level and the page it shows as well,
-  so that page stands down only for what is above it. `PaneGrid` draws a
-  floating panel in the same kind of slot as a tiled one and under the same
-  number, so lifting it mounts nothing anew. The attention toasts (needs you, While you were away)
+  (`ui/src/lib/overlay.ts`) covers the pages of the window it is in, and a panel
+  being dragged or a divider drag those of Floti's window. The attention toasts (needs you, While you were away)
   are drawn clear of the view while the sidebar shows, and hide it as a dialog
   does while the sidebar is hidden. The view never enters the top 36px, where
   Windows draws the window controls, except in fullscreen, when the page has

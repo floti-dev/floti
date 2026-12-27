@@ -12,13 +12,17 @@ import { panelCommand, staysOn, type PanelKeysState, type PanelKeysUsable } from
  * under it gets the key itself. Any other key is Floti's: one it does not
  * know only ends it.
  *
+ * In a panel's own window there is one panel, and no place for another: F and
+ * X put it back, Z fills the screen, an arrow goes to Floti's window, and the
+ * others do nothing.
+ *
  * Each time the keys are given up with nothing done, the log says why and never
  * which key it was.
  */
 export interface PanelKeys {
   /** Reads a key on its way to `contents`. True when it was taken and is nobody else's. */
   press(contents: WebContents, event: { preventDefault: () => void }, input: Input): boolean
-  /** Whether the window has a panel for the keys to act on. While it has none, the panels' key is the program's. */
+  /** Whether a window has a panel for the keys to act on. While it has none, the panels' key is the program's. */
   usable(usable: PanelKeysUsable): void
   /** Ends what is on: somebody pressed the mouse in the window, which says itself whether that gives up a new key. */
   pressed(): void
@@ -33,6 +37,12 @@ export interface PanelKeysDeps {
   panelKey: () => string
   /** Floti's window, or null while there is none. */
   window: () => WebContents | null
+  /** The panel window that `contents` are in, by its name, or null for Floti's. */
+  panelWindow: (contents: WebContents) => string | null
+  /** Fills the screen with a panel window, or gives it its size back. */
+  zoom: (name: string) => void
+  /** Brings Floti's window to the front. */
+  goHome: () => void
   tell: (state: PanelKeysState) => void
   log: (line: string) => void
   now?: () => number
@@ -47,10 +57,11 @@ const WHY_NOT: Readonly<Record<NonNullable<PanelKeysUsable['why']>, string>> = {
   'no-panel': 'no panel is in focus'
 }
 
-export function createPanelKeys({ panelKey, window, tell, log, now = Date.now }: PanelKeysDeps): PanelKeys {
-  let on = false
-  /** Why there is nothing to act on, or null while there is something. */
-  let whyNot: string | null = 'the window has not said what is in focus'
+export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, tell, log, now = Date.now }: PanelKeysDeps): PanelKeys {
+  /** The window the next key is the panels' in: a panel window's name, null for Floti's, or false while it is not. */
+  let on: string | null | false = false
+  /** Why there is nothing to act on in a window, by its name, null for Floti's. One with something is not in it. */
+  const whyNot = new Map<string | null, string>([[null, 'the window has not said what is in focus']])
   let recording: ((key: string | null) => void) | null = null
   /** The key taken last: held down, it repeats, and none of that is for the program either. */
   let taken: string | null = null
@@ -66,11 +77,16 @@ export function createPanelKeys({ panelKey, window, tell, log, now = Date.now }:
 
   const givenUp = (why: string): void => log(`panels' key: given up, as ${why}`)
 
-  const end = (why: string): void => {
-    if (!on) return
+  const say = (at: string | null, isOn: boolean, command: PanelKeysState['command'] = null): void =>
+    tell({ on: isOn, command, ...(at === null ? {} : { window: at }) })
+
+  /** Ends what is on, and says why in the log where nothing was done. */
+  const end = (why: string | null): void => {
+    if (on === false) return
+    const at = on
     on = false
-    givenUp(why)
-    tell({ on, command: null })
+    if (why !== null) givenUp(why)
+    say(at, false)
   }
 
   return {
@@ -101,7 +117,9 @@ export function createPanelKeys({ panelKey, window, tell, log, now = Date.now }:
         return take()
       }
       const isPanels = pressed === panelKey()
-      if (!on) {
+      const at = panelWindow(contents)
+      if (on !== at) end('a key was pressed in another window')
+      if (on === false) {
         if (isHeld) return take()
         taken = null
         if (isRepeat) return false
@@ -110,37 +128,47 @@ export function createPanelKeys({ panelKey, window, tell, log, now = Date.now }:
           if (isAlmost) givenUp('Alt or the Windows key is down too')
           return false
         }
-        if (whyNot !== null) {
-          givenUp(whyNot)
+        const nothing = whyNot.get(at)
+        if (nothing !== undefined) {
+          givenUp(nothing)
           // The window answers with what it has now, so nothing it said and main missed keeps the key off.
-          tell({ on, command: null })
+          say(at, false)
           return false
         }
-        on = true
-        tell({ on, command: null })
+        on = at
+        say(at, true)
         return take()
       }
       if (isPanels) {
         if (isHeld) return take()
-        on = false
+        end(null)
         taken = null
-        tell({ on, command: null })
         return false
       }
       const command = panelCommand(input)
+      if (at !== null) {
+        end(command === null ? 'the next key is none of the panels’' : null)
+        if (command?.do === 'zoom') zoom(at)
+        else if (command?.do === 'go') goHome()
+        else if (command?.do === 'float' || command?.do === 'close') say(at, false, command)
+        return take()
+      }
       if (isHeld && !staysOn(command)) return take()
-      on = staysOn(command)
+      on = staysOn(command) ? at : false
       if (command === null) givenUp('the next key is none of the panels’')
       // The window gives the keyboard to the panel it lands in, which a page of its own would keep.
       const own = window()
       if (command !== null && command.do !== 'restore' && own !== null && own !== contents) own.focus()
-      tell({ on, command })
+      say(at, on !== false, command)
       return take()
     },
 
-    usable({ isUsable, why = 'no-panel' }) {
-      whyNot = isUsable ? null : WHY_NOT[why]
-      if (whyNot !== null) end(whyNot)
+    usable({ isUsable, why = 'no-panel', window: name = null }) {
+      if (isUsable) whyNot.delete(name)
+      else {
+        whyNot.set(name, WHY_NOT[why])
+        if (on === name) end(WHY_NOT[why])
+      }
     },
 
     pressed: () => end('the mouse was pressed'),

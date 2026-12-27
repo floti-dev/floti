@@ -1,7 +1,7 @@
 import { useCallback, useMemo, type JSX } from 'react'
 import { BrowserPane, browserPageBlank, useOwnWindow, type ConsoleEntry, type PageHole } from '@floti/ui'
 import type { BrowserState } from '../../../shared/ipc'
-import { panelWindowName } from './panels/panelWindowNames'
+import { panelWindowName } from './panels/flotiWindows'
 import type { BrowserPanesState } from './useBrowsers'
 
 const NO_ENTRIES: ConsoleEntry[] = []

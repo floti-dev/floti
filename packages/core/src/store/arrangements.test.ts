@@ -37,7 +37,11 @@ const CHAT = sessionRef(1)
 const FILE = { kind: 'file', root: 'C:\\my work', path: 'C:\\my work\\a.ts' } as const
 const ARTIFACT = { kind: 'artifact', artifact: 'k3', host: 'h-build' } as const
 const full = zoomPanel(
-  floatPanel(openPanel(openPanel(arrangementOf(CHAT), FILE, { maker: CHAT }), ARTIFACT, { maker: CHAT, keep: true }), paneId(ARTIFACT)),
+  floatPanel(
+    floatPanel(openPanel(openPanel(arrangementOf(CHAT), FILE, { maker: CHAT }), ARTIFACT, { maker: CHAT, keep: true }), paneId(ARTIFACT)),
+    paneId(ARTIFACT),
+    { x: -900, y: 20.5, width: 800, height: 600, state: 'fullscreen' }
+  ),
   paneId(FILE)
 )
 const one = toSavedArrangement(arrangementOf(CHAT))
@@ -47,11 +51,19 @@ const put = (owner: string, layout: string): void => {
 }
 
 describe('arrangements kept', () => {
-  it('come back as they were left: split, floating, zoom and marks', () => {
+  it('come back as they were left: split, windows, zoom and marks', () => {
     writeArrangement(store, kept('a', toSavedArrangement(full)))
     const back = fromSavedArrangement(readArrangement(store, 'local', 'a')!)
     expect(toSavedArrangement(back)).toEqual(toSavedArrangement(full))
     expect(back.marks).toEqual(full.marks)
+  })
+
+  it('are read with every panel out in a window, and in the form an older build reads', () => {
+    writeArrangement(store, kept('a', toSavedArrangement(floatPanel(arrangementOf(CHAT), paneId(CHAT)))))
+    const read = readArrangement(store, 'local', 'a')!
+    expect(fromSavedArrangement(read).floating.map(({ ref }) => ref)).toEqual([CHAT])
+    // What it refuses a row without.
+    expect(read).toMatchObject({ format: 1, floatFocused: null, floating: [{ at: { x: 0.2, y: 0.15, width: 0.6, height: 0.7 }, home: null }] })
   })
 
   it('leave out the Browser and what named it', () => {
@@ -68,6 +80,7 @@ describe('arrangements kept', () => {
     put('broken', '{')
     put('newer', JSON.stringify({ ...one, format: 2 }))
     put('odd', JSON.stringify({ ...one, marks: { x: { maker: { kind: 'file' } } } }))
+    put('window', JSON.stringify({ ...one, floating: [{ ...toSavedArrangement(full).floating[0], window: { x: 1 } }] }))
     put('two', JSON.stringify({ ...one, tiled: { root: { panes: [CHAT, FILE], activeId: null }, focused: 0 } }))
     expect(readArrangements(store).map(({ host, owner }) => `${host}/${owner}`)).toEqual(['local/a', 'h-build/a', 'local/b'])
     expect(readArrangement(store, 'local', 'newer')).toBeNull()

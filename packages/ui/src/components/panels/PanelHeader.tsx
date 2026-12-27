@@ -3,7 +3,7 @@ import type { PaneEdge } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
-import { CaretIcon, CloseIcon, GripIcon, LayersIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
+import { CaretIcon, CloseIcon, ExternalIcon, GripIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
 import { Menu, type MenuEntry } from '../Menu'
 import { Segmented } from '../Segmented'
 import { StateMark } from '../StateMark'
@@ -11,7 +11,8 @@ import { PanelIconView } from './PanelIconView'
 import { saidOnce, spokenState, stateWord } from './panelState'
 import { RenameField } from './RenameField'
 import type { PanelSubject } from './types'
-import { usePanelDrag } from './usePanelDrag'
+import { isMac } from '../../lib/platform'
+import { usePanelDrag, type PanelDragProps, type ScreenPoint } from './usePanelDrag'
 
 /** Where what a panel's action opens hangs from, and how it is closed. */
 export interface PanelPopup {
@@ -57,9 +58,8 @@ export interface PanelHeaderProps {
   /** Fills the arrangement with it, or (`zoomed`) gives the others their place back. Absent, there is nothing to fill. */
   onZoom?: (() => void) | undefined
   zoomed?: boolean | undefined
-  /** Lifts it over the others, or (`floating`) puts it back among them. Absent, it cannot float. */
-  onFloat?: (() => void) | undefined
-  floating?: boolean | undefined
+  /** Gives it a window of its own, where it was dragged to, if it was. */
+  onFloat?: ((at?: ScreenPoint) => void) | undefined
   onClose: () => void
   /** Moves it toward an edge: an arrow key on its handle. */
   onMove: (edge: PaneEdge) => void
@@ -67,6 +67,23 @@ export interface PanelHeaderProps {
   carries: string
   onDragging: (dragging: boolean) => void
 }
+
+/** The header of a panel in a window of its own, which is that window's title bar. */
+export interface PanelWindowHeaderProps extends Pick<PanelHeaderProps, 'subject' | 'actions' | 'modes' | 'menu' | 'onRename' | 'pages'> {
+  /** Puts it back where it was. */
+  onReturn: () => void
+}
+
+export const PanelWindowHeader = (props: PanelWindowHeaderProps): JSX.Element => <Header {...props} />
+
+export function PanelHeader(props: PanelHeaderProps): JSX.Element {
+  const { subject, carries, onDragging, onFloat } = props
+  const { drag, ghost } = usePanelDrag(subject, carries, onDragging, onFloat)
+  return <Header {...props} drag={drag} ghost={ghost} />
+}
+
+type HeaderProps = Pick<PanelHeaderProps, 'subject'> &
+  Partial<PanelHeaderProps & PanelWindowHeaderProps> & { drag?: PanelDragProps; ghost?: ReactNode }
 
 type OpenMenu = 'own' | 'more' | 'all' | 'modes' | 'pages'
 
@@ -89,11 +106,11 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  * and under its least width, as in a window taken in, its own actions too, and
  * the grip and the icon go: the name, the menu and the cross are left.
  */
-export function PanelHeader(props: PanelHeaderProps): JSX.Element {
-  const { subject, focused, alone = false, actions = [], onKeep, onBeside, onZoom, zoomed = false, onFloat, floating = false } = props
-  const { modes, pages, menu: own, onRename, onClose, onMove, carries, onDragging } = props
+function Header(props: HeaderProps): JSX.Element {
+  const { subject, focused = false, alone = false, actions = [], onKeep, onBeside, onZoom, zoomed = false, onFloat, onReturn } = props
+  const { modes, pages, menu: own, onRename, onClose, onMove, drag, ghost } = props
+  const inWindow = onReturn !== undefined
   const { name, icon, state, owner, facts, isPublic = false } = subject
-  const { drag, ghost } = usePanelDrag(subject, carries, onDragging)
   const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
   const [isRenaming, setIsRenaming] = useState(false)
   const ownRef = useRef<HTMLButtonElement>(null)
@@ -117,7 +134,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
       run: onZoom,
       icon: zoomed ? <UnmaximizeIcon width={14} height={14} /> : <MaximizeIcon width={14} height={14} />
     },
-    float: { label: floating ? 'Stop floating' : 'Float', run: onFloat, icon: <LayersIcon width={14} height={14} /> }
+    float: { label: 'Float', run: onFloat && (() => onFloat()), icon: <ExternalIcon width={14} height={14} /> }
   }
   const ownRows: MenuEntry[] = [
     ...(onRename === undefined ? [] : [{ kind: 'item', id: RENAME, label: 'Rename' } as const]),
@@ -165,7 +182,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
     const edge = ARROWS[event.key]
     if (edge === undefined || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
     event.preventDefault()
-    onMove(edge)
+    onMove?.(edge)
   }
 
   return (
@@ -173,14 +190,21 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
       data-panel-header
       data-focused={focused || undefined}
       className={cn(
-        '@container relative shrink-0 rounded-t-card-in border-b border-border text-fg-muted',
+        '@container relative shrink-0 text-fg-muted',
+        inWindow ? 'app-drag' : 'rounded-t-card-in border-b border-border',
         focused && 'bg-fill-faint [&_button:not(:disabled)]:text-fg'
       )}
     >
       {focused && !alone && <span aria-hidden data-panel-mark className="absolute inset-y-[13px] left-0 w-[3px] rounded-r-mark bg-accent" />}
-      <div className="flex h-[calc(var(--floti-strip)+12px)] items-center gap-1 pr-2 pl-2">
-        <div {...(floating ? { 'data-float-handle': true } : drag)} className="flex min-w-0 flex-1 cursor-grab items-center self-stretch active:cursor-grabbing">
-          <button
+      <div
+        className={cn(
+          'flex h-[calc(var(--floti-strip)+12px)] items-center gap-1',
+          // The system draws the window's buttons over it.
+          !inWindow ? 'pr-2 pl-2' : isMac() ? 'pr-2 pl-20' : 'pr-36 pl-2'
+        )}
+      >
+        <div {...drag} className={cn('flex min-w-0 flex-1 items-center self-stretch', !inWindow && 'cursor-grab active:cursor-grabbing')}>
+          {!inWindow && (<button
             type="button"
             data-panel-grip
             aria-label={`Move ${name}`}
@@ -189,7 +213,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             className="hidden h-7 w-5 shrink-0 cursor-grab place-items-center rounded-small text-fg-subtle hover:text-fg active:cursor-grabbing @[190px]:grid"
           >
             <GripIcon width={14} height={14} />
-          </button>
+          </button>)}
           <span className={cn('mr-2.5 ml-1.5 hidden shrink-0 @[190px]:block', focused && 'text-fg')}>
             <PanelIconView icon={icon} />
           </span>
@@ -284,7 +308,7 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             </IconButton>
           )}
           {onFloat !== undefined && (
-            <IconButton label={does.float.label} size="sm" onClick={onFloat}>
+            <IconButton label={does.float.label} size="sm" onClick={() => onFloat()}>
               {does.float.icon}
             </IconButton>
           )}
@@ -334,9 +358,16 @@ export function PanelHeader(props: PanelHeaderProps): JSX.Element {
             </IconButton>
           </span>
         )}
-        <IconButton label={`Close ${name}`} title="Close panel" size="sm" onClick={onClose}>
-          <CloseIcon width={14} height={14} />
-        </IconButton>
+        {onClose !== undefined && (
+          <IconButton label={`Close ${name}`} title="Close panel" size="sm" onClick={onClose}>
+            <CloseIcon width={14} height={14} />
+          </IconButton>
+        )}
+        {inWindow && (
+          <Button kind="quiet" size="sm" onClick={onReturn} className="shrink-0">
+            Return
+          </Button>
+        )}
       </div>
       {menu?.of === 'pages' && pages !== undefined && (
         <Menu label={pages.label} at={{ below: menu.at }} anchorRef={pagesRef} entries={pages.entries} onSelect={pages.onSelect} onDismiss={() => setMenu(null)} />

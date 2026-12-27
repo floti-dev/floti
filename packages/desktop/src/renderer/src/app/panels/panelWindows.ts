@@ -1,7 +1,8 @@
+import type { FloatingWindow } from '@floti/core/types'
 import { PANES_MOVED_EVENT, type OwnWindow } from '@floti/ui'
 import type { PanelWindowPlace } from '../../../../shared/panelWindows'
 import { desktop } from '../bridge'
-import { namePanelWindow } from './panelWindowNames'
+import { addPanelWindow } from './flotiWindows'
 
 /**
  * A window of its own for a panel, drawn from here: `about:blank`, opened by a
@@ -14,10 +15,12 @@ const STYLES_MS = 2000
 
 export interface PanelWindow {
   view: OwnWindow
-  /** Where the panel goes in it. */
+  /** Where the panel's header goes, which is the window's title bar. */
+  header: HTMLElement
+  /** Where what it shows goes. */
   slot: HTMLElement
-  /** The panel is in it: it comes on screen. */
-  show: () => void
+  /** The panel is in it: it comes on screen. A `quiet` one takes no keyboard. */
+  show: (quiet?: boolean) => void
   /** The panel is out of it: it goes. */
   close: () => void
 }
@@ -83,51 +86,66 @@ function dress(view: OwnWindow): { ready: Promise<unknown>; stop: () => void } {
   }
 }
 
-/** The strip the system draws the window's buttons over, which moves it, and the panel's place under it. */
-function furnish(to: Document, title: string): HTMLElement {
+/** The title bar, and the card under it on the window's ground. */
+function furnish(to: Document, title: string): Pick<PanelWindow, 'header' | 'slot'> {
   to.title = title
-  const strip = to.createElement('div')
-  strip.style.cssText = 'position:absolute;inset:0 0 auto;height:36px;-webkit-app-region:drag'
+  to.body.className = 'bg-canvas text-fg'
+  to.body.style.cssText = 'display:flex;flex-direction:column;height:100vh'
+  const header = to.createElement('div')
+  header.style.flexShrink = '0'
   const slot = to.createElement('div')
-  slot.className = 'card'
-  slot.style.cssText = 'position:absolute;inset:36px var(--floti-gap) var(--floti-gap);overflow:clip'
-  to.body.append(strip, slot)
-  return slot
+  slot.className = 'card pane-body'
+  slot.style.cssText = 'position:relative;flex:1;min-height:0;margin:0 var(--floti-gap) var(--floti-gap);overflow:clip'
+  to.body.append(header, slot)
+  return { header, slot }
 }
 
-/**
- * Opens a window, hidden until `show`. `onGoing` takes the panel back out of
- * it: somebody closed it, or it is gone already. Null when main refuses.
- */
-export async function openPanelWindow(title: string, place: PanelWindowPlace, onGoing: () => void): Promise<PanelWindow | null> {
+export interface PanelWindowEvents {
+  /** Somebody closes it, or it is gone: the panel has to come out, and then the window is closed. */
+  onClosing: () => void
+  /** It came to rest somewhere. */
+  onMoved: (window: FloatingWindow) => void
+}
+
+/** Opens a window, hidden until `show`. Null when main refuses. */
+export async function openPanelWindow(title: string, place: PanelWindowPlace, { onClosing, onMoved }: PanelWindowEvents): Promise<PanelWindow | null> {
   const name = await desktop.invoke('panelWindow:open', place)
   const view = name === null ? null : (window.open('about:blank', name) as OwnWindow | null)
   if (name === null || view === null) return null
-  namePanelWindow(view, name)
 
   const { ready, stop } = dress(view)
-  let isGoing = false
-  const going = (): void => {
-    if (isGoing) return
-    isGoing = true
-    stop()
-    offClosing()
-    offClosed()
-    onGoing()
+  let isGone = false
+  const ends = [
+    stop,
+    addPanelWindow(view, name),
+    desktop.on('panelWindow:closing', (closing) => {
+      if (closing.name === name) onClosing()
+    }),
+    desktop.on('panelWindow:closed', (closed) => {
+      if (closed.name !== name || isGone) return
+      end()
+      onClosing()
+    }),
+    desktop.on('panelWindow:moved', (moved) => {
+      if (moved.name === name) onMoved({ ...moved.bounds, state: moved.state })
+    })
+  ]
+  const end = (): void => {
+    if (isGone) return
+    isGone = true
+    for (const each of ends) each()
   }
-  const close = (): void => {
-    going()
-    desktop.send('panelWindow:close', { name })
-  }
-  const offClosing = desktop.on('panelWindow:closing', (closing) => {
-    if (closing.name === name) close()
-  })
-  const offClosed = desktop.on('panelWindow:closed', (closed) => {
-    if (closed.name === name) going()
-  })
-  const slot = furnish(view.document, title)
+  const places = furnish(view.document, title)
   await ready
-  // Its main window went, or it was refused after all, while its styles loaded.
-  if (isGoing) return null
-  return { view, slot, show: () => desktop.send('panelWindow:show', { name }), close }
+  // Floti's window went, or it was refused after all, while its styles loaded.
+  if (isGone) return null
+  return {
+    view,
+    ...places,
+    show: (quiet = false) => desktop.send('panelWindow:show', { name, quiet }),
+    close: () => {
+      end()
+      desktop.send('panelWindow:close', { name })
+    }
+  }
 }

@@ -1,10 +1,11 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, floatPanel, focusPanel, openPanel, paneId, sessionRef, setAside, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOf, drawnPanels, focusedPanel, focusPanel, openPanel, paneId, sessionRef, setAside, zoomPanel, type Arrangement, type PanelRef } from '@floti/core/types'
 import { PANEL_MIME } from '@floti/ui'
-import { PanelArea, type PanelAreaProps } from './PanelArea'
+import { createPanelBodies, PanelBody } from './panelBody'
+import { PanelArea, type PanelAreaProps, type PanelView } from './PanelArea'
 
 vi.mock('../bridge', () => import('../bridge.testkit'))
 
@@ -15,16 +16,39 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 
-function show(start: Arrangement, onDropIn?: PanelAreaProps['onDropIn']) {
+type AreaProps = Omit<PanelAreaProps, 'views' | 'bodies' | 'out' | 'onShowWindow' | 'onReturn'> &
+  Partial<Pick<PanelAreaProps, 'out' | 'onShowWindow' | 'onReturn'>> & { viewOf: (ref: PanelRef, isFocused: boolean) => PanelView }
+
+/** The area with what its panels show, as the window draws them beside it. */
+function Area({ viewOf, ...props }: AreaProps): React.JSX.Element {
+  const [bodies] = useState(createPanelBodies)
+  const focused = focusedPanel(props.arrangement)
+  const views = new Map(drawnPanels(props.arrangement).map((ref) => [paneId(ref), viewOf(ref, focused !== null && paneId(focused) === paneId(ref))]))
+  const out = props.out ?? new Set<string>()
+  return (
+    <>
+      <PanelArea onShowWindow={vi.fn()} onReturn={vi.fn()} {...props} out={out} views={views} bodies={bodies} />
+      {[...views].map(([id, { body }]) =>
+        out.has(id) ? null : (
+          <PanelBody key={id} id={id} bodies={bodies} onPress={() => props.onFocus(id)}>
+            {body}
+          </PanelBody>
+        )
+      )}
+    </>
+  )
+}
+
+function show(start: Arrangement, more: Partial<AreaProps> = {}) {
   const did = { onBeside: vi.fn(), onKeep: vi.fn(), onZoom: vi.fn(), onFloat: vi.fn(), onClose: vi.fn(), bodyRef: vi.fn() }
   function Window(): React.JSX.Element {
     const [arrangement, setArrangement] = useState(start)
     return (
-      <PanelArea
+      <Area
         arrangement={arrangement}
-        viewOf={(ref, { focused, alone }) => ({
+        viewOf={(ref, isFocused) => ({
           subject: { name: ref.kind, icon: { kind: 'file' }, owner: null, facts: [], ...(ref.kind === 'terminal' ? { apart: 'terminal 2', state: 'waiting' as const } : {}) },
-          body: <button type="button">{`${ref.kind} ${focused ? 'focused' : ''} ${alone ? 'alone' : ''}`}</button>
+          body: <button type="button">{`${ref.kind} ${isFocused ? 'focused' : ''}`}</button>
         })}
         change={setArrangement}
         onFocus={(id) => setArrangement((current) => focusPanel(current, id))}
@@ -32,8 +56,8 @@ function show(start: Arrangement, onDropIn?: PanelAreaProps['onDropIn']) {
         onResizing={vi.fn()}
         onDragging={vi.fn()}
         gap={0}
-        onDropIn={onDropIn}
         {...did}
+        {...more}
       />
     )
   }
@@ -63,13 +87,13 @@ it('focuses a panel as it is pressed, before what is in it hears of it', () => {
 it('draws a panel that takes another’s place anew, so that nothing of the old one has the keyboard', () => {
   const [one, two] = [1, 2].map((id): PanelRef => ({ kind: 'terminal', id, path: '/work' })) as [PanelRef, PanelRef]
   const start = openPanel(openPanel(arrangementOf(sessionRef(1)), one, { maker: sessionRef(1) }), two, { maker: sessionRef(1) })
-  let comes = (): void => undefined
+  const now = { comes: (): void => undefined }
   function Window(): React.JSX.Element {
     const [arrangement, setArrangement] = useState(setAside(start, paneId(two)))
-    comes = () => setArrangement(setAside(start, paneId(one), paneId(two)))
+    useEffect(() => void (now.comes = () => setArrangement(setAside(start, paneId(one), paneId(two)))), [])
     const none = vi.fn()
     return (
-      <PanelArea
+      <Area
         arrangement={arrangement}
         viewOf={(ref) => ({ subject: { name: paneId(ref), icon: { kind: 'file' }, owner: null, facts: [] }, body: <input /> })}
         {...{ change: none, onBeside: none, onFocus: none, onKeep: none, onZoom: none, onFloat: none, onClose: none, onResize: none, onResizing: none, onDragging: none, bodyRef: none }}
@@ -80,7 +104,7 @@ it('draws a panel that takes another’s place anew, so that nothing of the old 
   render(<Window />)
   const old = panel('terminal:1').getByRole('textbox')
   old.focus()
-  act(comes)
+  act(() => now.comes())
   expect(old.isConnected).toBe(false)
   expect(document.activeElement).toBe(screen.getByRole('region', { name: 'terminal:2' }))
 })
@@ -96,29 +120,29 @@ it('says which panel is current, what tells one apart and its state, and what a 
 it('draws the zoomed panel alone, with a way back', async () => {
   const { onZoom } = show(zoomPanel(beside, 'session:1'))
   expect(screen.getAllByRole('region')).toHaveLength(1)
-  expect(screen.getByText(/alone/)).toBeDefined()
   await userEvent.click(screen.getByRole('button', { name: 'Restore panels' }))
   expect(onZoom).toHaveBeenCalledWith('session:1')
 })
 
-it('floats a panel over the others, with a way back and no drag to another place', async () => {
+it('floats any panel, the only one too, where it is asked to', async () => {
   const { onFloat } = show(beside)
   await userEvent.click(panel('file').getByRole('button', { name: 'Float' }))
-  expect(onFloat).toHaveBeenCalledWith(paneId(FILE))
+  expect(onFloat.mock.calls[0]![0]).toBe(paneId(FILE))
   cleanup()
-  const floats = show(floatPanel(beside, paneId(FILE)))
-  expect(document.querySelectorAll('[data-pane-floating] [data-panel]')).toHaveLength(1)
-  expect(panel('file').getByRole('heading').closest('[draggable]')).toBeNull()
-  // The last one among the tiled has nothing to float over.
-  expect(panel('session').queryByRole('button', { name: 'Float' })).toBeNull()
-  await userEvent.click(panel('file').getByRole('button', { name: 'Stop floating' }))
-  expect(floats.onFloat).toHaveBeenCalledWith(paneId(FILE))
+  const alone = show(arrangementOf(sessionRef(1)))
+  await userEvent.click(panel('session').getByRole('button', { name: 'Float' }))
+  expect(alone.onFloat.mock.calls[0]![0]).toBe('session:1')
 })
 
-it('fills the area with a floating panel that is zoomed', () => {
-  show(zoomPanel(floatPanel(beside, paneId(FILE)), paneId(FILE)))
-  expect(screen.getAllByRole('region')).toHaveLength(1)
-  expect(document.querySelector('[data-pane-floating]')).toBeNull()
+it('says that a panel is in its own window, with ways to it and back', async () => {
+  const [onShowWindow, onReturn] = [vi.fn(), vi.fn()]
+  show(beside, { out: new Set([paneId(FILE)]), onShowWindow, onReturn })
+  expect(panel('file').getByText('In its own window')).toBeDefined()
+  expect(panel('file').queryByRole('button', { name: 'Float' })).toBeNull()
+  await userEvent.click(panel('file').getByRole('button', { name: 'Show' }))
+  await userEvent.click(panel('file').getByRole('button', { name: 'Return' }))
+  expect([onShowWindow.mock.calls, onReturn.mock.calls]).toEqual([[[paneId(FILE)]], [[paneId(FILE)]]])
+  expect(panel('session').queryByText('In its own window')).toBeNull()
 })
 
 it('has nothing to zoom in a panel alone', () => {
@@ -137,7 +161,7 @@ it('takes a session from the sidebar beside a panel, and shows no place for one 
     }
   }
   const onDropIn = vi.fn()
-  show(beside, onDropIn)
+  show(beside, { onDropIn })
   drag(targetOf('session'), 'dragEnter', 'dragOver')
   expect(within(targetOf('session')).getByRole('status').textContent).toBe('Open on the right')
   drag(targetOf('session'), 'drop')

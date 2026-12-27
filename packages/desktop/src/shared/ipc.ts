@@ -94,7 +94,7 @@ import type {
   WslDistroList
 } from '@floti/core/types'
 import type { PanelKeysState, PanelKeysUsable } from './panelKeys'
-import type { PanelWindowMoved, PanelWindowPlace } from './panelWindows'
+import type { PanelDragAt, PanelWindowMoved, PanelWindowPlace } from './panelWindows'
 
 export type { LocalHostRestartOffer }
 import type { BrowserCommand } from './browserKeys'
@@ -676,6 +676,8 @@ export interface BrowserCommandEvent {
 export interface BrowserPointerCommandEvent {
   command: BrowserCommand
   at: { x: number; y: number }
+  /** The panel window it is in, by its name. Absent for Floti's. */
+  window?: string
 }
 
 export interface BrowserBounds {
@@ -739,6 +741,7 @@ export interface BrowserLayerKeys {
   kind: 'keys'
   panelKey: string
   panel: string
+  inWindow?: boolean
 }
 
 export type BrowserLayerContent = BrowserLayerMenu | BrowserLayerSuggestions | BrowserLayerKeys
@@ -843,6 +846,13 @@ export interface BrowserOpened {
 
 /** How many web pages may be open at once. `window.open` is capped by it. */
 export const BROWSER_TABS_MAX = 10
+
+/** An element of an artifact's page that is scrolled, by its place among all of the page's. */
+export interface ScrolledPart {
+  at: number
+  top: number
+  left: number
+}
 
 /** How often it is said that Floti is used in the window (`window:used`), and how long that holds for a host that connects. */
 export const USED_EVERY_MS = 60_000
@@ -1719,6 +1729,8 @@ export interface IpcRequests {
   }
   /** How many ms ago somebody pressed a button in the window, its frames included; null when nobody has. */
   'artifactView:pressedAgo': { request: void; response: number | null }
+  /** Where the page of an artifact's frame is scrolled to, which its window cannot read, or puts it at `to`. Null when there is no such frame. */
+  'artifactView:scroll': { request: { url: string; to?: ScrolledPart[] }; response: ScrolledPart[] | null }
 
   /**
    * A draft, tokenised for an editor's underlay.
@@ -2031,6 +2043,8 @@ export interface IpcRequests {
    * (`main/panelWindows.ts`). Null for any page but Floti's window.
    */
   'panelWindow:open': { request: PanelWindowPlace; response: string | null }
+  /** Whether the drag that just ended was cancelled with Escape, outside the window (`main/panelDrag.ts`). */
+  'panelWindow:dragCancelled': { request: void; response: boolean }
 
   /**
    * Plugins (`main/plugins/host.ts`). The list is all the window draws plugins
@@ -2314,10 +2328,15 @@ export interface IpcSends {
   'panelKeys:leave': void
   /** Whether there is a panel for the panels' keys to act on: while there is none, they go to whatever has the keyboard. */
   'panelKeys:usable': PanelKeysUsable
-  /** The panel is drawn in its window, which can come on screen. */
-  'panelWindow:show': { name: string }
+  /**
+   * The panel is drawn in its window, which comes on screen, and to the front when it is there already.
+   * Null brings Floti's own. A `quiet` one leaves the keyboard where it is.
+   */
+  'panelWindow:show': { name: string | null; quiet?: boolean }
   /** The panel is out of its window, which can go. */
   'panelWindow:close': { name: string }
+  /** Where the pointer of a panel's drag is. */
+  'panelWindow:drag': { at: PanelDragAt }
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
   'browser:forget': { url: string }
   /** Forget the browser's whole history: the More menu's Clear browsing history. */
@@ -2763,6 +2782,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'artifacts:share': true,
   'artifactView:capture': true,
   'artifactView:pressedAgo': true,
+  'artifactView:scroll': true,
   'editor:highlight': true,
   'config:scopes': true,
   'config:tree': true,
@@ -2823,6 +2843,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'browser:suggest': true,
   'panelKeys:record': true,
   'panelWindow:open': true,
+  'panelWindow:dragCancelled': true,
   'plugins:list': true,
   'plugins:add': true,
   'plugins:remove': true,
@@ -2867,6 +2888,7 @@ export const SEND_CHANNELS = Object.keys({
   'panelKeys:usable': true,
   'panelWindow:show': true,
   'panelWindow:close': true,
+  'panelWindow:drag': true,
   'browser:forget': true,
   'browser:clearHistory': true,
   'browser:layer': true,

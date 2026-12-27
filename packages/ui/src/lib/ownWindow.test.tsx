@@ -8,7 +8,6 @@ import { Menu } from '../components/Menu'
 import { Overlay } from '../components/Overlay'
 import { Tooltip, TOOLTIP_DELAY_MS } from '../components/Tooltip'
 import { disposeArtifactFrames } from './artifactFrames'
-import { floatAt, floatsOver } from './floating'
 import { overlayOpen, useOverlayOpen } from './overlay'
 import { InWindow, isHTMLElement, type OwnWindow } from './ownWindow'
 
@@ -130,7 +129,7 @@ it('observes with that window’s observer, and with the next one’s once its p
   vi.unstubAllGlobals()
 })
 
-it('counts what floats and what is modal for each window by itself', () => {
+it('counts what is modal for each window by itself', () => {
   const Says = (): JSX.Element => <p>{useOverlayOpen() ? 'covered' : 'clear'}</p>
   render(
     <>
@@ -143,10 +142,6 @@ it('counts what floats and what is modal for each window by itself', () => {
   )
   expect(there().getByText('covered')).toBeTruthy()
   expect(within(document.body).getByText('clear')).toBeTruthy()
-  const box = { x: 0, y: 0, width: 10, height: 10 }
-  const floating = floatAt(box, { view })
-  expect([floatsOver(box, null, view), floatsOver(box)]).toEqual([true, false])
-  floating.remove()
 })
 
 it('knows an element of any window', () => {
@@ -178,4 +173,21 @@ it('says an artifact’s page tried to leave, when the window it shows in refuse
   fireEvent.load(there().getByTitle('Build times'))
   expect(there().getByText('The page tried to open another address')).toBeTruthy()
   disposeArtifactFrames(() => true)
+})
+
+it('closes a dialog, and a menu, with the window they were opened in', () => {
+  const [closed, dismissed] = [vi.fn(), vi.fn()]
+  const Panel = ({ at }: { at: OwnWindow }): JSX.Element => (
+    <InWindow value={at}>
+      <Overlay onDismiss={closed}>
+        <button>Save</button>
+      </Overlay>
+      <Menu label="More" at={{ x: 1, y: 1 }} entries={[{ kind: 'item', id: 'a', label: 'Reload' }]} onSelect={vi.fn()} onDismiss={dismissed} />
+    </InWindow>
+  )
+  const { rerender } = render(<Panel at={view} />)
+  expect([closed, dismissed].map((each) => each.mock.calls.length)).toEqual([0, 0])
+  rerender(<Panel at={window} />)
+  expect(closed).toHaveBeenCalled()
+  expect(dismissed).toHaveBeenCalled()
 })

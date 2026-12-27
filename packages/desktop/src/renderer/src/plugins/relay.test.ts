@@ -96,13 +96,16 @@ async function flush(): Promise<void> {
 }
 
 /** A `message` event with the fields a browser sets, which jsdom's MessageEvent will not take from a test. */
+/** What the relay answers a HELLO with, over the port that came with it. */
+const answered = vi.fn<(message: ConnectMessage, transfer: FakePort[]) => void>()
+
 function windowMessage(init: { data: unknown; origin: string; source: unknown; ports?: unknown[] }): Event {
   const event = new Event('message')
   Object.defineProperties(event, {
     data: { value: init.data },
     origin: { value: init.origin },
     source: { value: init.source },
-    ports: { value: init.ports ?? [] }
+    ports: { value: init.ports ?? [{ postMessage: answered }] }
   })
   return event
 }
@@ -131,6 +134,7 @@ let relay: PluginRelay
 
 beforeEach(() => {
   vi.useFakeTimers()
+  answered.mockClear()
   vi.stubGlobal('MessageChannel', FakeChannel)
   main = fakeMain()
   relay = createPluginRelay({ win: window, ipc: main.ipc })
@@ -147,13 +151,11 @@ afterEach(() => {
 /** A frame on screen, and the page in it saying HELLO; returns the page's end of its port. */
 function connect(element: HTMLIFrameElement, origin = 'floti-plugin://sample'): { port: FakePort; connect: ConnectMessage } {
   const win = element.contentWindow!
-  const post = vi.spyOn(win, 'postMessage').mockImplementation(() => undefined)
+  answered.mockClear()
   window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin, source: win }))
-  const last = post.mock.calls.at(-1)
+  const last = answered.mock.calls.at(-1)
   if (last === undefined) throw new Error('the relay did not answer HELLO')
-  const [message, target, transfer] = last as unknown as [ConnectMessage, string, FakePort[]]
-  expect(target).toBe(origin)
-  post.mockRestore()
+  const [message, transfer] = last
   return { port: transfer[0]!, connect: message }
 }
 
@@ -215,16 +217,15 @@ describe('the handshake', () => {
 
   it('ignores a HELLO on another plugin origin, or from a window that is not one of its frames', () => {
     const element = open()
-    const post = vi.spyOn(element.contentWindow!, 'postMessage').mockImplementation(() => undefined)
     window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://other', source: element.contentWindow }))
     window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'https://example.com', source: element.contentWindow }))
     const stranger = document.createElement('iframe')
     document.body.appendChild(stranger)
-    const strangerPost = vi.spyOn(stranger.contentWindow!, 'postMessage').mockImplementation(() => undefined)
     window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample', source: stranger.contentWindow }))
     window.dispatchEvent(windowMessage({ data: { type: 'not-hello' }, origin: 'floti-plugin://sample', source: element.contentWindow }))
-    expect(post).not.toHaveBeenCalled()
-    expect(strangerPost).not.toHaveBeenCalled()
+    // One with nothing to answer on.
+    window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample', source: element.contentWindow, ports: [] }))
+    expect(answered).not.toHaveBeenCalled()
     expect(relay.state('panel:sample/main')).toEqual({ kind: 'loading' })
   })
 })
@@ -472,6 +473,53 @@ describe('failure', () => {
   })
 })
 
+describe('a frame in another window', () => {
+  /** The relay with a second window, and a frame of its own origin in that. */
+  function apart() {
+    const view = document.body.appendChild(document.createElement('iframe')).contentWindow as Window & typeof globalThis
+    relay.destroy()
+    relay = createPluginRelay({
+      win: window,
+      ipc: main.ipc,
+      eachWindow: (attach) => {
+        const undo = [window, view].map((each) => attach(each))
+        return () => undo.forEach((each) => each())
+      }
+    })
+    const element = relay.open(spec())
+    view.document.body.appendChild(element)
+    return { view, element }
+  }
+
+  it('is answered there, on the same terms', () => {
+    const { view, element } = apart()
+    const source = element.contentWindow!
+    view.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'https://example.com', source }))
+    view.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample', source: view }))
+    expect(answered).not.toHaveBeenCalled()
+    view.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample', source }))
+    expect(answered).toHaveBeenCalledOnce()
+  })
+
+  it('has its click checked in that window, and not in Floti’s', async () => {
+    const { view, element } = apart()
+    view.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample', source: element.contentWindow }))
+    const [port] = answered.mock.calls[0]![1] as [FakePort]
+    const active = { configurable: true, value: { isActive: true, hasBeenActive: true } }
+    const call = (id: number): void => port.postMessage({ t: 'call', id, method: 'open', args: ['https://example.com/'] })
+    Object.defineProperty(window.navigator, 'userActivation', active)
+    try {
+      call(1)
+      expect(main.calls).toEqual([])
+      Object.defineProperty(view.navigator, 'userActivation', active)
+      call(2)
+      expect(main.calls).toHaveLength(1)
+    } finally {
+      Reflect.deleteProperty(window.navigator, 'userActivation')
+    }
+  })
+})
+
 describe("the frame's life", () => {
   it('restarts on reload: the connection ends, its calls are cancelled, and it is loading again', () => {
     const element = open()
@@ -524,9 +572,8 @@ describe("the frame's life", () => {
     expect(main.listening('plugins:theme')).toBe(0)
     expect(main.listening('plugins:deliver')).toBe(0)
     // A HELLO after that reaches nothing.
-    const post = vi.spyOn(window, 'postMessage')
     window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample', source: element.contentWindow }))
-    expect(post).not.toHaveBeenCalled()
+    expect(answered).not.toHaveBeenCalled()
   })
 })
 
@@ -604,12 +651,11 @@ describe('the same plugin on two hosts', () => {
   it('s19: answers a HELLO only from the origin of its own host’s plugin', () => {
     const element = openOn(remote())
     const win = element.contentWindow!
-    const post = vi.spyOn(win, 'postMessage').mockImplementation(() => undefined)
     // This PC's origin for the plugin, or another host's, is not this frame's page.
     window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample', source: win }))
     window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: 'floti-plugin://sample.lab', source: win }))
-    expect(post).not.toHaveBeenCalled()
+    expect(answered).not.toHaveBeenCalled()
     window.dispatchEvent(windowMessage({ data: { type: HELLO }, origin: BUILD_ORIGIN, source: win }))
-    expect(post).toHaveBeenCalledTimes(1)
+    expect(answered).toHaveBeenCalledTimes(1)
   })
 })

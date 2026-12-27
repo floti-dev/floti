@@ -903,12 +903,12 @@ function isKey(e: KeyboardEvent, code: keyof typeof VIRTUAL_KEY): boolean {
  * would silently swallow the next Ctrl-C.
  */
 /**
- * Opens the find bar of the terminal that has the keyboard. False when none
+ * Opens the find bar of the terminal that has the keyboard in `view`. False when none
  * has, or the one that has it keeps no history to search (`TerminalFind.open`).
  */
-export function findInFocusedTerminal(): boolean {
+export function findInFocusedTerminal(view: Window = window): boolean {
   for (const host of liveTerminals) {
-    if (host.term.textarea !== undefined && host.term.textarea === document.activeElement) return host.find.open()
+    if (host.term.textarea !== undefined && host.term.textarea === view.document.activeElement) return host.find.open()
   }
   return false
 }

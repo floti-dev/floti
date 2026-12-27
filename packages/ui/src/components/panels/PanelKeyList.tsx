@@ -9,15 +9,25 @@ export interface PanelKeyListProps {
   panelKey: string
   /** The panel the keys act on. */
   panel: string
+  /** It is in a window of its own, where there is no other to go to or to put it beside. */
+  inWindow?: boolean | undefined
   listRef?: Ref<HTMLDivElement> | undefined
   className?: string | undefined
 }
 
 /** The keys that follow the panels' key. Only read: the keyboard stays where it is. */
-export function PanelKeyList({ panelKey, panel, listRef, className }: PanelKeyListProps): JSX.Element {
+export function PanelKeyList({ panelKey, panel, inWindow = false, listRef, className }: PanelKeyListProps): JSX.Element {
   const mac = isMac()
   const label = panelKeyLabel(panelKey, mac)
-  const rows: readonly (readonly [string, string])[] = [
+  const rows: readonly (readonly [string, string])[] = inWindow
+    ? [
+        ['Return', 'F'],
+        ['Zoom window', 'Z'],
+        ['Go to Floti', '← ↑ ↓ →'],
+        ['Send to program', label],
+        ['Cancel', 'Esc']
+      ]
+    : [
     ['Focus panel', '← ↑ ↓ →'],
     ['Move panel', mac ? '⇧ + arrow' : 'Shift + arrow'],
     ['Resize panel', mac ? '⌥ + arrow' : 'Alt + arrow'],

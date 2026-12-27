@@ -22,6 +22,7 @@ import { remoteHostsProblem, type SshConfigHosts, type WalkthroughStep, type Wsl
 import type { BrowserHost } from './browser'
 import type { MenuLayers } from './menuLayer'
 import type { PanelKeys } from './panelKeys'
+import type { PanelDrag } from './panelDrag'
 import type { PanelWindows } from './panelWindows'
 import type { BrowserMcpHost } from './browser-mcp'
 import type { FilesService } from './files'
@@ -32,6 +33,7 @@ import { appMode, dataDir, dbFile } from './paths'
 import type { PluginHost } from './plugins/host'
 import { capturePart } from './artifacts/picture'
 import { pressedAgo } from './artifacts/presses'
+import { scrollFrame } from './artifacts/scroll'
 import type { OwnDataCopy } from './host/own-data'
 import { activePty, windowsBuildNumber } from './pty'
 import { createClipboardText, desktopClipboard } from './clipboard'
@@ -146,6 +148,7 @@ export interface IpcContext {
   panelKeys: PanelKeys
   /** The windows that hold a panel each (`panelWindows.ts`). */
   panelWindows: PanelWindows
+  panelDrag: PanelDrag
   /**
    * Answers the browser calls the host relays for its sessions; see
    * `browser-mcp.ts`. Nothing on any channel reaches it, and nothing ever
@@ -362,6 +365,7 @@ export function registerIpc(ctx: IpcContext): void {
     'artifactView:capture': ({ window, ...part }, event) =>
       capturePart(window === undefined ? windowOf(event.sender, null) : ctx.panelWindows.find(window), part),
     'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
+    'artifactView:scroll': (asked, event) => scrollFrame([event.sender, ...ctx.panelWindows.all().map(({ webContents }) => webContents)], asked),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
     'ownArrangements:read': () => {
@@ -532,7 +536,8 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
     'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
     'panelKeys:record': () => ctx.panelKeys.record(),
-    'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place)
+    'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place),
+    'panelWindow:dragCancelled': () => ctx.panelDrag.cancelled()
   }
 
   const sends: SendHandlers = {
@@ -570,8 +575,9 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:focus': ({ id }) => ctx.browsers.focus(id),
     'panelKeys:leave': () => ctx.panelKeys.leave('Settings asked'),
     'panelKeys:usable': (usable) => ctx.panelKeys.usable(usable),
-    'panelWindow:show': ({ name }) => ctx.panelWindows.show(name),
+    'panelWindow:show': ({ name, quiet }) => ctx.panelWindows.show(name, quiet === true),
     'panelWindow:close': ({ name }) => ctx.panelWindows.close(name),
+    'panelWindow:drag': ({ at }) => ctx.panelDrag.follow(at),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },
