@@ -256,6 +256,8 @@ export interface SessionTreeProps {
    * once there are others, the Add a host line at the end of the list does it.
    */
   onAddHostMenu?: (() => void) | undefined
+  /** What stands over the projects, given what is typed in the filter. */
+  over?: ((query: string) => ReactNode) | undefined
   /** What the limit notice under a parent's children does. Absent, a notice's buttons do nothing. */
   noticeActions?: TreeNoticeActions | undefined
 }
@@ -448,6 +450,7 @@ export function SessionTree({
   localName = 'This PC',
   localKey = 'local',
   onAddHostMenu,
+  over,
   noticeActions,
 }: SessionTreeProps): JSX.Element {
   const [query, setQuery] = useState('')
@@ -539,6 +542,7 @@ export function SessionTree({
           setListMenu({ x: event.clientX, y: event.clientY })
         }}
       >
+        {over !== undefined && <div className="mb-3">{over(query)}</div>}
         {!grouped ? (
           local
         ) : (

@@ -9,12 +9,10 @@ import {
 } from "react";
 import type { Workspace } from "@floti/core";
 import {
-  agentState,
   browserSearchName,
   DEFAULT_SETTINGS,
   historyTitle,
   hostOf,
-  isChild,
   isLoopbackUrl,
   isSessionOn,
   isProjectPinned,
@@ -68,7 +66,6 @@ import {
   type RestoreOffer,
   type ServerShare,
   type SessionRecord,
-  backendName,
   pendingSessions,
   type FamilyRow,
   type PanelRef,
@@ -161,7 +158,9 @@ import {
   SaveAsTemplateDialog,
   HistoryPalette,
   SessionsPane,
+  SessionList,
   SessionTree,
+  matchingSessions,
   sessionTreeHostProps,
   SettingsPane,
   SettingsSections,
@@ -211,11 +210,6 @@ import { forgetAgentDraft } from "./agents/useAgentDraft";
 import { useAgentToast } from "./agents/useAgentToast";
 import { agentOutcomeIn, agentRefOn } from "./agents/agentOutcome";
 import { useAgentList } from "./agents/useAgentList";
-import {
-  backendRow,
-  commandRow,
-  treeEntries,
-} from "./treeFamilies";
 import { useNeedsYou, type HostAttention } from "./needsYou";
 import { hostNoticesSource } from "./noticesSource";
 import { useStackWidth } from "./attentionReach";
@@ -292,11 +286,8 @@ import {
   terminalFontStack,
 } from "../terminal";
 import {
-  agentRow,
   indicatorOf,
-  sessionNote,
   statusCounts as countSessionStates,
-  waitedFor,
   statusHint,
   useNow,
 } from "./sessionView";
@@ -408,6 +399,8 @@ import { PanelArea, panelAfter, type PanelAreaProps } from "./panels/PanelArea";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
 import { SessionCapsules } from "./panels/SessionCapsules";
+import { requestOn, useHostAnswers } from "./panels/useAnswers";
+import { sidebarSessions, type HostSessions } from "./sidebar/sessionRows";
 import { useFailedCommands } from "./panels/useFailedCommands";
 import { sessionSubject, type SessionNow } from "./panels/sessionSubject";
 import { useHeldFrames } from "./useHeldFrames";
@@ -551,6 +544,9 @@ type OnHost<T> = T & { host: string };
 const HISTORY_COMMAND = "history";
 /** The command palette's entry for redrawing every terminal, Floti's own as History's is. */
 const REDRAW_COMMAND = "redraw-terminal";
+
+/** The sessions stand over the projects, in a list of their own. */
+const NO_TREE_SESSIONS: ReadonlyMap<string, readonly TreeSession[]> = new Map();
 
 /** `settings` is Settings' Floti host group: Programs through Updates, Plugins and Secrets among them. */
 type HostSurface = "history" | "files" | "settings" | "agents";
@@ -3781,16 +3777,6 @@ export function App(): JSX.Element {
       pending.has(session.id),
     );
 
-  /**
-   * The tree's sessions, under the project each is running in.
-   *
-   * The desktop's own are matched on the project they were launched against, falling
-   * back to their working directory; ended ones stay, because their panel does -
-   * the scrollback is the record of what happened. Sessions the desktop did not start
-   * are matched with core's `liveSessionsIn`, the comparison the launch warning
-   * uses, so the tree and the warning cannot disagree about whether two paths
-   * are one folder.
-   */
   /** What each host's notices say of the children that need a person and the starts it refused. */
   const noticeViews = useHostNotices(hostNoticesSource);
   /** Each host's parents that a limit refused, with the line they show under their children. */
@@ -3830,171 +3816,9 @@ export function App(): JSX.Element {
           id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
       },
     );
-  const tree = ((): {
-    byPath: Map<string, TreeSession[]>;
-    elsewhere: TreeSession[];
-  } => {
-    const byPath = new Map<string, TreeSession[]>();
-    const elsewhere: TreeSession[] = [];
-    const known = new Set(
-      [...projectsByPath.keys()].map((path) => path.toLowerCase()),
-    );
-    const add = (key: string, row: TreeSession): void => {
-      const rows = byPath.get(key);
-      if (rows) rows.push(row);
-      else byPath.set(key, [row]);
-    };
-
-    const rowOf = (session: SessionRecord): TreeSession => {
-      const activity =
-        session.status === "running"
-          ? sessionActivity.get(session.id)
-          : undefined;
-      const state = stateOf(session);
-      const live = liveByHostSessionId.get(session.id);
-      const status = statusHint(activity);
-      const id = `session:${String(session.id)}`;
-      return {
-        id,
-        label: sessionLabel(session),
-        state,
-        note: sessionNote(state, live?.statusSinceMs ?? null, now, {
-          stopped: session.stopped,
-        }),
-        waited: waitedFor(state, live?.statusSinceMs ?? null, now),
-        hint: status === null ? session.cwd : `${session.cwd}\n${status}`,
-        outside: false,
-        shown:
-          id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
-        notice: limitNotices.get(LOCAL_HOST_KEY)?.get(session.id),
-        ...agentRow(session),
-        ...commandRow(session, state, activity?.progress),
-        ...backendRow(session, state),
-      };
-    };
-
-    // A child is drawn under its parent whatever folder it runs in; every
-    // other session is listed under the folder it runs in. One that ended is
-    // listed while its panel is in front on screen, and a lost one stays as the
-    // restore offer (`inSessionTree`).
-    for (const { session, row } of treeEntries(
-      sessions,
-      rowOf,
-      onScreenOn(LOCAL_HOST_KEY),
-    )) {
-      const key = (session.projectPath ?? session.cwd).toLowerCase();
-      if (known.has(key)) add(key, row);
-      else
-        elsewhere.push({
-          ...row,
-          label: `${row.label} · ${folderName(session.cwd)}`,
-        });
-    }
-
-    for (const { folder, row } of terminalRowsOn(LOCAL_HOST_KEY)) {
-      const key = folder.toLowerCase();
-      if (known.has(key)) add(key, row);
-      else elsewhere.push(row);
-    }
-
-    for (const project of projectsByPath.values()) {
-      for (const live of liveSessionsIn(
-        machineSessions.sessions,
-        project.path,
-      )) {
-        if (live.hostSessionId !== null) continue;
-        add(project.path.toLowerCase(), {
-          id: `live:${liveSessionId(live)}`,
-          label: live.name ?? backendName(live.backend),
-          state: live.activity === null ? null : agentState(live.activity),
-          // A background session is what it is, not one started outside Floti.
-          note: live.background === null ? "outside Floti" : "Background",
-          hint:
-            (live.background === null
-              ? `Started outside Floti, in ${live.cwd ?? project.path}`
-              : `Runs in the background, in ${live.cwd ?? project.path}`) +
-            (statusHint(live) === null ? "" : `\n${statusHint(live)}`),
-          outside: true,
-          shown: null,
-        });
-      }
-    }
-    return { byPath, elsewhere };
-  })();
-
-  /**
-   * Each host on another computer, under its name after this PC: its folders
-   * as its own scan found them, and its sessions under the folder each runs
-   * in. One running there is listed whether or not it has a panel here; one that
-   * exited is listed while its panel is in front on screen here, and one lost is
-   * listed while it has a panel here or its parent runs.
-   */
+  /** Each host on another computer, with its projects, under its name after this PC. */
   const treeHosts: TreeHost[] = listedHosts.map((host) => {
     const work = hostWork.byHost.get(host.id);
-    const byPath = new Map<string, TreeSession[]>();
-    const elsewhere: TreeSession[] = [];
-    const known = new Set(
-      (work?.discovery?.projects ?? []).map((project) =>
-        project.path.toLowerCase(),
-      ),
-    );
-    const tabbed = tabbedOn(host.id);
-    // Listed: running, or exited while its panel is in front on screen here
-    // (`inSessionTree`, in `treeEntries`), or lost with a panel here or a parent
-    // that runs. A child whose parent is not among them stands on its own,
-    // naming the parent.
-    const hosted = work?.sessions ?? [];
-    const running = new Set(
-      hosted
-        .filter((session) => session.status === "running")
-        .map((session) => session.id),
-    );
-    const listed = hosted.filter(
-      (session) =>
-        (session.status !== "lost" ||
-          tabbed.has(session.id) ||
-          (isChild(session) && running.has(session.parentId as number))) &&
-        sessionAt({ id: session.id, host: host.id }) !== null,
-    );
-    const rowOf = (session: SessionRecord): TreeSession => {
-      const there = sessionAt({ id: session.id, host: host.id });
-      const id = paneId(sessionRef(session.id, host.id));
-      return {
-        id,
-        label: sessionLabel(session),
-        state: there?.indicator ?? null,
-        note: there === null ? "" : sessionNote(there.indicator, null, now),
-        hint: session.cwd,
-        outside: false,
-        shown:
-          id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
-        notice: limitNotices.get(host.id)?.get(session.id),
-        ...agentRow(session),
-        ...commandRow(session, there?.indicator ?? null, there?.progress),
-        ...backendRow(session, there?.indicator ?? null),
-      };
-    };
-    for (const { session, row } of treeEntries(
-      listed,
-      rowOf,
-      onScreenOn(host.id),
-    )) {
-      const key = (session.projectPath ?? session.cwd).toLowerCase();
-      if (known.has(key)) {
-        const rows = byPath.get(key);
-        if (rows) rows.push(row);
-        else byPath.set(key, [row]);
-      } else
-        elsewhere.push({
-          ...row,
-          label: `${row.label} · ${folderName(session.cwd)}`,
-        });
-    }
-    for (const { folder, row } of terminalRowsOn(host.id)) {
-      const key = folder.toLowerCase();
-      if (!known.has(key)) elsewhere.push(row);
-      else byPath.set(key, [...(byPath.get(key) ?? []), row]);
-    }
     return {
       id: host.id,
       name: host.name,
@@ -4007,8 +3831,8 @@ export function App(): JSX.Element {
       scanning: work?.scanning ?? false,
       scanError: work?.scanError,
       pinnedPaths: work?.pinnedProjects ?? [],
-      sessionsByPath: byPath,
-      elsewhere,
+      sessionsByPath: NO_TREE_SESSIONS,
+      elsewhere: [],
       selectedPath:
         front?.kind === "project" && hostOf(front) === host.id
           ? front.path
@@ -4526,6 +4350,105 @@ export function App(): JSX.Element {
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
   };
+  /**
+   * The sessions a host's part of the sidebar has: those that run, one that
+   * exited while its panel is on screen, and one lost while there is something
+   * left of it here, a panel or the session that started it.
+   */
+  const familiesOn = (host: string): FamilyRow<SessionRecord>[] => {
+    const there = sessionsByHost.get(host) ?? [];
+    const opened = tabbedOn(host);
+    const isRunning = (id: number | null | undefined): boolean =>
+      there.some((each) => each.id === id && each.status === "running");
+    return sessionFamilies(
+      host === LOCAL_HOST_KEY
+        ? there
+        : there.filter(
+            ({ id, status, parentId }) =>
+              status !== "lost" || opened.has(id) || isRunning(parentId),
+          ),
+      onScreenOn(host),
+    );
+  };
+  const onOtherComputers = treeHosts.map(
+    ({ id, name, phase }): HostSessions => ({
+      host: id,
+      computer: name,
+      away: phase.kind !== "live",
+      families: familiesOn(id),
+      terminals: terminalRowsOn(id),
+      outside: [],
+    }),
+  );
+  const hasSeveralComputers =
+    connectedHostIds.length > 0 ||
+    onOtherComputers.some(({ families }) => families.length > 0);
+  const sidebarRows = sidebarSessions(
+    [
+      {
+        host: LOCAL_HOST_KEY,
+        computer: hasSeveralComputers ? LOCAL_HOST_NAME : null,
+        away: false,
+        families: familiesOn(LOCAL_HOST_KEY),
+        terminals: terminalRowsOn(LOCAL_HOST_KEY),
+        outside: machineSessions.sessions.filter(
+          ({ hostSessionId }) => hostSessionId === null,
+        ),
+      },
+      ...onOtherComputers,
+    ],
+    {
+      now,
+      nowOf,
+      statusOf: (host, { id, status }) =>
+        status !== "running"
+          ? null
+          : statusHint(
+              host === LOCAL_HOST_KEY
+                ? sessionActivity.get(id)
+                : hostWork.byHost.get(host)?.activity.get(id),
+            ),
+      projectOf: projectNameOn,
+      subjectOf: (host, { id }) =>
+        panelFacts.sessionOf(sessionRef(id, host)) ?? null,
+      shownOf: (id) =>
+        id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
+      requestOf: requestOn,
+      noticeOf: (host, id) => limitNotices.get(host)?.get(id),
+    },
+  );
+  /** What waits for an answer in the sidebar, in its order. */
+  const sidebarPrompts = sidebarRows.flatMap(({ host, asks }) =>
+    asks.flatMap(({ id }) => {
+      const session = sessionsByHost
+        .get(host)
+        ?.find((each) => paneId(sessionRef(each.id, host)) === id);
+      const { state, prompt } =
+        session === undefined ? {} : nowOf(host, session);
+      return session === undefined || state !== "waiting" || !prompt
+        ? []
+        : [{ host, id, session: session.id, prompt }];
+    }),
+  );
+  const giveAnswer = useHostAnswers(
+    sidebarPrompts.map(({ host, id, prompt }) => `${host} ${id} ${prompt.id}`).join("\n"),
+  );
+  const sessionList = (query: string): JSX.Element => (
+    <SessionList
+      sessions={matchingSessions(sidebarRows, query)}
+      onOpen={treeHostActions.onOpenSession}
+      onAnswer={(host, id, answer) => {
+        const asked = sidebarPrompts.find(
+          (each) => each.host === host && each.id === id,
+        );
+        if (asked !== undefined)
+          giveAnswer(host, asked.session, asked.prompt, answer);
+      }}
+      onHistory={openHistory}
+      noticeActions={noticeActions}
+    />
+  );
+
   /** A file's place in its project and how it stands against the last commit, over its view. */
   const fileCrumb = (ref: FileRef): JSX.Element => {
     const key = fileKey(ref.path, hostOf(ref));
@@ -6191,8 +6114,9 @@ change(closePage)
               settings?.pinnedProjects ?? DEFAULT_SETTINGS.pinnedProjects
             }
             onTogglePin={togglePin}
-            sessionsByPath={tree.byPath}
-            elsewhere={tree.elsewhere}
+            sessionsByPath={NO_TREE_SESSIONS}
+            elsewhere={[]}
+            over={sessionList}
             onSelect={openProject}
             onLaunch={(project) => void launch(project)}
             launchBackends={launchBackendsOn(LOCAL_HOST_KEY)}

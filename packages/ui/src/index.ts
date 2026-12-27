@@ -311,5 +311,6 @@ export { AgentList, NewAgentButton, type AgentListProps, type NewAgentButtonProp
 export { AgentPage, type AgentPageProps, type AgentExternalChange } from './components/AgentPage'
 export { UndoToast, type UndoToastProps } from './components/UndoToast'
 export * from './components/panels'
+export * from './components/sessionList'
 export { PROJECT_KIND_ICON } from './lib/projectIcons'
 export { FOCUS_RING_ROOM } from './lib/focusRing'
