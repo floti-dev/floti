@@ -401,6 +401,7 @@ import { useRecentPanels } from "./picker/useRecentPanels";
 import { whereOn, type FolderAt } from "./picker/where";
 import { treeLaunchNotice, type TreeLaunchFailure } from "./launchNotice";
 import {
+  besideSession,
   changeOnShow,
   closeEverywhere,
   closePage,
@@ -442,6 +443,7 @@ import { requestOn, useHostAnswers } from "./panels/useAnswers";
 import {
   overRequests,
   sidebarGroups,
+  besidePanels,
   sidebarSessions,
   type HostSessions,
   type LoosePanel,
@@ -4845,6 +4847,16 @@ export function App(): JSX.Element {
       subjectOf: (host, { id }) =>
         panelFacts.sessionOf(sessionRef(id, host)) ?? null,
       shownOf: shownAs,
+      besideOf: (host, { id }) => {
+        const ref = sessionRef(id, host);
+        const own = arrangements.ownOf(ref, ownerOf(ref));
+        return own === undefined
+          ? []
+          : besidePanels(
+              besideSession(own, ref, exists, mayReturn),
+              panelFacts,
+            );
+      },
       terminalsAsking: (host, id) =>
         terminalAsks(
           plainTerminals.get(host),
@@ -7024,6 +7036,12 @@ change(closePage)
             }}
             sessions={sidebarRows}
             onOpen={openRow}
+            onOpenBeside={(host, id, panel) => {
+              const record = recordOfRow(host, id);
+              if (record === undefined) return;
+              arrangements.showPanelOf(sessionRef(record.id, host), panel);
+              keyboardToPanel();
+            }}
             onAnswer={(host, id, answer) => {
               const asked = sidebarPrompts.find(
                 (each) => each.host === host && each.id === id,

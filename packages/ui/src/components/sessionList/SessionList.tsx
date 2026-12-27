@@ -14,6 +14,7 @@ import { PanelIconView } from '../panels/PanelIconView'
 import { RenameField } from '../panels/RenameField'
 import { SectionLabel } from '../SectionLabel'
 import { StateMark } from '../StateMark'
+import { BesideSign, useBesideCard } from './BesideCard'
 import type { SidebarAsk, SidebarSession } from './types'
 
 /** What a right-click on a row offers, and does. */
@@ -35,6 +36,8 @@ export interface SessionListProps {
   /** In the order they are listed: `needsUserFirst`. */
   sessions: readonly SidebarSession[]
   onOpen: (host: string, id: string) => void
+  /** Goes to session `id` of `host` with `panel`, which is open beside it, in front. */
+  onOpenBeside: (host: string, id: string, panel: string) => void
   /** Answers what session `id` of `host` asks. */
   onAnswer: (host: string, id: string, answer: CapsuleAnswer) => void
   /** Closes a session that has ended. */
@@ -52,7 +55,7 @@ export interface SessionListProps {
 }
 
 /** The sessions of the sidebar, each on one line, with what it asks under it. */
-export function SessionList({ sessions, onOpen, onAnswer, onClose, menus, openMenu, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
+export function SessionList({ sessions, onOpen, onOpenBeside, onAnswer, onClose, menus, openMenu, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
   const [renaming, setRenaming] = useState<string | null>(null)
   return (
     <section aria-label="Sessions" data-sidebar-sessions>
@@ -95,12 +98,18 @@ export function SessionList({ sessions, onOpen, onAnswer, onClose, menus, openMe
                     />
                   </div>
                 ) : session.drag === null ? (
-                  <Row session={session} onOpen={onOpen} />
+                  <Row session={session} onOpen={onOpen} onOpenBeside={onOpenBeside} />
                 ) : (
-                  <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onDragging={onDragging} />
+                  <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onOpenBeside={onOpenBeside} onDragging={onDragging} />
                 )}
                 {session.ended && (
-                  <span className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+                  <span
+                    className={cn(
+                      'absolute inset-y-0 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100',
+                      // Beside the sign, which stays.
+                      session.beside === undefined || session.beside.length === 0 ? 'right-1' : 'right-10'
+                    )}
+                  >
                     <IconButton size="xs" label={`Close ${session.name}`} title="Close" onClick={() => onClose(session.host, session.id)}>
                       <CloseIcon width={12} height={12} />
                     </IconButton>
@@ -135,6 +144,7 @@ const INDENT = 49
 interface RowProps {
   session: SidebarSession
   onOpen: (host: string, id: string) => void
+  onOpenBeside: SessionListProps['onOpenBeside']
   drag?: PanelDragProps | undefined
 }
 
@@ -176,44 +186,76 @@ function Marks({ session: { kind, icon, backend, state, asks, outside } }: { ses
   )
 }
 
-function Row({ session, onOpen, drag }: RowProps): JSX.Element {
-  const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown, isPublic = false } = session
+/**
+ * A row, always one line. Where there is no room its place goes first, then
+ * its name is cut, and once little of that is left the state's word goes:
+ * each wraps to a line under the row's own, which is not drawn.
+ */
+function Row({ session, onOpen, onOpenBeside, drag }: RowProps): JSX.Element {
+  const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown, isPublic = false, beside = [] } = session
+  const card = useBesideCard({ name, beside, onPick: (panel) => onOpenBeside(host, id, panel) })
   const needsYou = state === 'waiting' || session.asks.length > 0
   const place = [parent === undefined ? null : `from ${parent}`, project, computer].filter(Boolean).join(' · ')
   const spoken = needsYou ? 'needs you' : note !== '' ? note : kind === 'panel' ? null : state === null ? 'state unknown' : SESSION_STATE_LABEL[state]
-  const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, isPublic ? 'has a public artifact' : null, place, backend === null ? null : agentCliName(backend)]
+  const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, isPublic ? 'has a public artifact' : null, beside.length > 0 ? `${String(beside.length)} open beside it` : null, place, backend === null ? null : agentCliName(backend)]
   return (
-    <button
-      type="button"
-      {...drag}
-      data-session-row={id}
-      title={hint}
-      aria-current={shown === 'focused' ? 'true' : undefined}
-      aria-label={label.filter(Boolean).join(', ')}
-      onClick={() => onOpen(host, id)}
-      className={cn(rowClass('line', shown === 'focused'), shown === 'visible' && 'bg-fill-faint hover:bg-fill', away && 'opacity-50')}
-    >
-      <Marks session={session} />
-      {/* The place gives way before the name does. */}
-      <span className={cn('min-w-0 shrink truncate', outside ? 'text-fg-muted' : 'text-fg')}>{name}</span>
-      {role !== undefined && <AgentTag name={role} className="max-w-[72px]" />}
-      <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-fg-subtle">{place}</span>
-      {isPublic && <span className="shrink-0 text-meta text-warn">Public</span>}
-      {(needsYou || note !== '') && (
-        <span
-          className={cn(
-            'shrink-0 text-meta tabular-nums',
-            // Close takes its place.
-            session.ended && 'group-focus-within/row:invisible group-hover/row:invisible',
-            state === 'failed' || state === 'error' ? 'text-danger' : 'text-fg-subtle'
+    <>
+      <button
+        type="button"
+        {...drag}
+        {...card.row}
+        onPointerDown={() => {
+          drag?.onPointerDown()
+          card.row.onPointerDown?.()
+        }}
+        data-session-row={id}
+        title={hint}
+        aria-current={shown === 'focused' ? 'true' : undefined}
+        aria-label={label.filter(Boolean).join(', ')}
+        onClick={() => onOpen(host, id)}
+        className={cn(rowClass('line', shown === 'focused'), shown === 'visible' && 'bg-fill-faint hover:bg-fill', away && 'opacity-50')}
+      >
+        <Marks session={session} />
+        <span className={LINE}>
+          <span className={cn(LINE, 'basis-14')}>
+            <span className="flex h-line max-w-full min-w-0 items-center gap-2">
+              <span className={cn('min-w-0 truncate', outside ? 'text-fg-muted' : 'text-fg')}>{name}</span>
+              {role !== undefined && <AgentTag name={role} className="max-w-[72px] min-w-0 shrink" />}
+            </span>
+            {place !== '' && (
+              <span className="flex h-line min-w-0 flex-1 basis-10 items-center">
+                <span className="truncate text-meta text-fg-subtle">{place}</span>
+              </span>
+            )}
+          </span>
+          {isPublic && <span className="flex h-line shrink-0 items-center text-meta text-warn">Public</span>}
+          {!needsYou && note !== '' && (
+            <span
+              className={cn(
+                'flex h-line shrink-0 items-center text-meta tabular-nums',
+                // Close takes its place.
+                session.ended && 'group-focus-within/row:invisible group-hover/row:invisible',
+                state === 'failed' || state === 'error' ? 'text-danger' : 'text-fg-subtle'
+              )}
+            >
+              {note}
+            </span>
           )}
-        >
-          {needsYou ? <NeedsYou mark={false} /> : note}
         </span>
-      )}
-    </button>
+        {needsYou && (
+          <span className={cn('shrink-0 text-meta', session.ended && 'group-focus-within/row:invisible group-hover/row:invisible')}>
+            <NeedsYou mark={false} />
+          </span>
+        )}
+        {beside.length > 0 && <BesideSign count={beside.length} {...card.sign} />}
+      </button>
+      {card.card}
+    </>
   )
 }
+
+/** Parts on one line, of which the last ones go where they have no room. */
+const LINE = 'flex h-line min-w-0 flex-1 flex-wrap content-start gap-x-2 overflow-hidden'
 
 interface AskProps {
   ask: SidebarAsk

@@ -12,12 +12,15 @@ import {
   type Arrangement,
   type FamilyRow,
   type LiveSession,
+  type PanelRef,
   type PaneRect,
   type SessionPrompt,
   type SessionRecord
 } from '@floti/core/types'
-import type { CapsuleRequest, PanelSubject, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession } from '@floti/ui'
+import type { BesidePanel, CapsuleRequest, PanelSubject, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession } from '@floti/ui'
 import type { GroupInside } from '../groups/useGroups'
+import { plainTitle } from '../arranging/describe'
+import { panelSubject, type PanelFacts } from '../panels/panelSubject'
 import type { SessionNow } from '../panels/sessionSubject'
 import { isPlainSession, sessionNote, startedAsAgent, startedMs, statusHint, waitedFor } from '../sessionView'
 import { commandWord } from '../commandWord'
@@ -57,6 +60,8 @@ export interface SidebarFacts {
   projectOf: (host: string, path: string) => string
   subjectOf: (host: string, record: SessionRecord) => PanelSubject | null
   shownOf: (id: string) => SidebarSession['shown']
+  /** What is open beside a session, in its own arrangement. */
+  besideOf: (host: string, session: SessionRecord) => readonly BesidePanel[]
   /** The terminals of a session whose program needs the user. */
   terminalsAsking: (host: string, session: number) => readonly SidebarAsk[]
   requestOf: (host: string, session: number, prompt: SessionPrompt) => CapsuleRequest | null
@@ -64,6 +69,19 @@ export interface SidebarFacts {
   /** The public artifacts a session made, by their titles. */
   publicOf: (host: string, session: SessionRecord) => readonly string[]
 }
+
+/**
+ * These panels as the card of a session's row lists them, by the names their
+ * headers have. A web page with no title goes by its address, without what may
+ * be secret in it. What the window does not know is left out.
+ */
+export const besidePanels = (panels: readonly PanelRef[], facts: PanelFacts): BesidePanel[] =>
+  panels.flatMap((ref) => {
+    const subject = panelSubject(ref, null, facts)
+    if (subject === undefined) return []
+    const address = ref.kind === 'browser' && ref.page !== undefined ? facts.pageOf(ref.page)?.url : undefined
+    return [{ id: paneId(ref), name: ref.kind === 'browser' ? plainTitle(subject.name, address) : subject.name, icon: subject.icon }]
+  })
 
 /** What a session and those it started ask, the session itself first. */
 function asksOf(host: string, family: FamilyRow<SessionRecord>, facts: SidebarFacts): SidebarAsk[] {
@@ -129,6 +147,7 @@ function sessionRow({ host, computer, away }: HostSessions, family: FamilyRow<Se
     away,
     shown: facts.shownOf(id),
     asks: away ? [] : asksOf(host, family, facts),
+    beside: facts.besideOf(host, session),
     ...(notice === undefined ? {} : { notice }),
     drag: facts.subjectOf(host, session)
   }

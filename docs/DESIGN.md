@@ -1216,8 +1216,11 @@ screen. What agents read is written for them and is not held to this.
 
   **What a session started stands under its terminal as capsules**
   (`Capsules`), in at most 45% of the panel's height, over a line in `border`
-  and at most 760px wide. A first row counts them ("4 sessions, 2 commands"),
-  says how many are open, names those at its right, and folds the rest away. Then a row
+  and at most 760px wide. They are one line until the user unfolds
+  them, and stay as the user left them for that session. The line counts them
+  ("4 child sessions, 2 commands"), says how many are open, work and need the
+  user, and names the open ones at its right. One that needs the user stands
+  under it with its answers though the rest is folded. Unfolded there is a row
   each, the one that needs the user first: the program's mark (a command has
   `CommandChildIcon` in its state's tone, `commandTone`, and its name in mono),
   the name, what it does in a pill on `fill-faint`, or "Needs you", "Failed" and
@@ -1375,6 +1378,20 @@ screen. What agents read is written for them and is not held to this.
   terminal of it asks under a ↳ and the child's name, with the answers it takes
   (Allow once, Deny), only while the host says it waits; they are plain, as the
   main button in view is the panel's.
+
+  **What is open beside a session** is one sign at the end of its row: a window
+  with its right part filled and how many panels its own arrangement has but the
+  session, docked, in windows of their own or set aside, in `text-meta` and
+  `fg-subtle`, `fg` under the pointer. With none there is no sign, and what a
+  group's arrangement has is not counted. Resting on it, or on the row with the
+  keyboard, brings a card past the sidebar's edge, "Beside" and the session's
+  name over the panels' icons and names: a `popup` of a menu's rows, which a web
+  page stands down for. The right arrow goes into it, the left one and Escape
+  back. Pressing a row goes to the session with that panel in front.
+
+  A session's row stays one line at every width. Its project goes first, whole
+  once it has less than 40px; then the name is cut; and where 56px of that would
+  not stay, the word goes too. The sign and "Needs you" always stay.
 
   A **terminal** has a row while it is no session's, numbered where several share
   a name ("app 1", "app 2"); a session's is among its panels. A file, a web page
@@ -1917,9 +1934,14 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   A line in `border` stands between the sections, and one folds at its heading.
   What has a panel on show says Open, and
   pressing it goes there. The terminal keeps its capsules (§5).
-- **One column** no wider than 1016, in the middle of the chat, set in
-  `text-chat`. Words run no wider than 700, and code, tables, diffs and the
-  message box take all of the column. What the user says is at the right on
+- **One column** in the middle of the chat, set in `text-chat`. Beside a side it
+  is no wider than 1016: words run no wider than 700, and code, tables, diffs and
+  the message box take all of it. Without a side, words, lists and what the user
+  says keep one measure of 756 in the middle, and what gains from room reaches out
+  of it evenly on both sides, to 1136 at most (`chat.css`): code, diffs and the
+  message box all the way, and a table, pictures and a tool's output as far as they
+  need. A heading stands with the words, whatever is under it. As a side comes or
+  goes, what is being read stays where it is. What the user says is at the right on
   `message`, 85% of the column and 700 at most, with a sheet's corners, its pictures over
   its words in the one bubble. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No

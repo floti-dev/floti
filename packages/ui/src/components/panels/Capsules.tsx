@@ -20,16 +20,22 @@ export interface CapsulesProps {
   onOpenPage: (page: number) => void
   onOpenPanel?: ((panel: string) => void) | undefined
   onAnswer: (id: number, answer: CapsuleAnswer) => void
+  /** Whether the user unfolded it. */
+  unfolded: boolean
+  onUnfolded: (unfolded: boolean) => void
 }
 
-/** What a session started, over its terminal or message box: the one that needs the user first, with its answers. */
-export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPage, onOpenPanel, onAnswer }: CapsulesProps): JSX.Element | null {
+/**
+ * What a session started, under its terminal: one line until it is unfolded,
+ * and under it what needs the user, which is there either way.
+ */
+export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPage, onOpenPanel, onAnswer, unfolded, onUnfolded }: CapsulesProps): JSX.Element | null {
   const listId = useId()
-  const [folded, setFolded] = useState(false)
   const [showsFinished, setShowsFinished] = useState(false)
   if (capsules.length === 0 && pages.length === 0 && panels.length === 0) return null
   const { rows, open, finished } = groupCapsules(capsules)
-  const asking = capsules.filter(needsYou).length
+  const asking = rows.filter(needsYou)
+  const working = capsules.filter(({ state }) => state === 'busy').length
   const first = rows.find(({ request }) => request !== null && request.answers.length > 0)
   const draw = (capsule: Capsule): JSX.Element => (
     <CapsuleRow key={capsule.id} capsule={capsule} main={main && capsule === first} onOpen={onOpen} onAnswer={onAnswer} />
@@ -39,16 +45,17 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
       <div className="flex h-9 shrink-0 items-center gap-2.5 text-secondary text-fg-muted">
         <button
           type="button"
-          aria-expanded={!folded}
+          aria-expanded={unfolded}
           aria-controls={listId}
-          onClick={() => setFolded(!folded)}
+          onClick={() => onUnfolded(!unfolded)}
           className="flex min-w-0 items-center gap-2.5 rounded-small py-1 pr-1.5 pl-0.5 hover:bg-fill-faint"
         >
-          <CaretIcon width={11} height={11} className={cn('shrink-0', !folded && 'rotate-90')} />
+          <CaretIcon width={11} height={11} className={cn('shrink-0', unfolded && 'rotate-90')} />
           <span className="truncate text-label text-fg">{capsuleCount(capsules, pages, panels)}</span>
         </button>
         {open.length > 0 && <span className="shrink-0">{open.length} open</span>}
-        {folded && asking > 0 && <NeedsYou count={asking} />}
+        {!unfolded && working > 0 && <span className="shrink-0">{working} working</span>}
+        {!unfolded && asking.length > 0 && <NeedsYou count={asking.length} />}
         <span className="ml-auto hidden min-w-0 justify-end gap-1 overflow-hidden @[380px]:flex">
           {open.map(({ id, name }) => (
             <button
@@ -65,24 +72,24 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
           ))}
         </span>
       </div>
-      <ul id={listId} hidden={folded} className="m-0 flex min-h-0 list-none flex-col gap-[3px] overflow-y-auto p-0">
-        {rows.map(draw)}
-        {pages.map(({ page, name, site, picture }) => (
+      <ul id={listId} hidden={!unfolded && asking.length === 0} className="m-0 flex min-h-0 list-none flex-col gap-[3px] overflow-y-auto p-0">
+        {(unfolded ? rows : asking).map(draw)}
+        {unfolded && pages.map(({ page, name, site, picture }) => (
           <li key={`page:${String(page)}`} data-page-capsule={page}>
             <QuietRow name={name} icon={{ kind: 'page', picture }} what={site} said={['web page', site]} onOpen={() => onOpenPage(page)} />
           </li>
         ))}
-        {panels.map(({ panel, name, icon, what, isPublic }) => (
+        {unfolded && panels.map(({ panel, name, icon, what, isPublic }) => (
           <li key={`panel:${panel}`} data-panel-capsule={panel}>
             <QuietRow name={name} icon={icon} what={what} said={isPublic === true ? [what, 'public'] : [what]} isPublic={isPublic} onOpen={() => onOpenPanel?.(panel)} />
           </li>
         ))}
-        {finished.length > 0 && (
+        {unfolded && finished.length > 0 && (
           <li>
             <FinishedRow count={finished.length} open={showsFinished} onPress={() => setShowsFinished(!showsFinished)} />
           </li>
         )}
-        {showsFinished && finished.map(draw)}
+        {unfolded && showsFinished && finished.map(draw)}
       </ul>
     </section>
   )
