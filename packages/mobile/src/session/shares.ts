@@ -1,4 +1,5 @@
 import type { Share, ShareSource, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { localLink } from '../pages/pages'
 import type { HostSession } from '../runtime/types'
 
 /** A server a session runs, and its links while it is shared. A host before protocol 4.29 says nothing of a public one. */
@@ -37,6 +38,16 @@ export function serversOf(state: SharesState | null, sessions: readonly HostSess
         : []
     )
     .sort((a, b) => a.port - b.port || a.session - b.session)
+}
+
+/** Where the phone opens a page of the computer's own at `address`, or null while its server is not shared. */
+export function linkTo(state: SharesState | null, address: string): string | null {
+  const page = localLink(address)
+  const share = page && state?.shares.find(({ source }) => isPort(source) && source.port === page.port)
+  const link = share && ((share.phase === 'shared' ? share.address : null) ?? share.public?.address)
+  if (!link) return null
+  const { pathname, search, hash } = new URL(address)
+  return new URL(`${pathname}${search}${hash}`, link).href
 }
 
 /** A newer host may share more than ports. */

@@ -14,11 +14,13 @@ interface SectionProps {
   /** What stands before the name, and how many there are, after it. */
   mark?: ReactNode
   count?: number
+  /** What can be done with the group, at the line's end. */
+  action?: ReactNode
   children: ReactNode
 }
 
 /** A group of a page under its name. */
-export function Section({ title, mark, count, children }: SectionProps) {
+export function Section({ title, mark, count, action, children }: SectionProps) {
   const styles = useStyles()
   return (
     <View style={styles.section}>
@@ -32,6 +34,7 @@ export function Section({ title, mark, count, children }: SectionProps) {
             {count}
           </Text>
         )}
+        {action !== undefined && <View style={styles.action}>{action}</View>}
       </View>
       {children}
     </View>
@@ -112,6 +115,8 @@ const useStyles = makeStyles(({ fills }) => ({
   section: { gap: 6 },
   title: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   name: { flexShrink: 1 },
+  // As high as it is to a finger, it leaves the line as low as any. Its glyph ends where the page's text does.
+  action: { marginLeft: 'auto', marginVertical: -space.md, marginRight: -space.md },
   row: {
     minHeight: control.row,
     flexDirection: 'row',

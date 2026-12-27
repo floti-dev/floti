@@ -64,6 +64,8 @@ interface SessionPageProps {
   host: Host
   state: HostState
   panel: SessionPanel
+  /** What the group is called whose pages these are. */
+  group: string | null
   /** All the pages it is one of. */
   panels: readonly Panel[]
   goTo: GoTo
@@ -77,7 +79,7 @@ interface SessionPageProps {
 }
 
 /** One session: what was said in it as a chat, and its terminal. */
-export function SessionPage({ runtime, host, state, panel, panels, goTo, asked, kept, showing, onResumed }: SessionPageProps) {
+export function SessionPage({ runtime, host, state, panel, group, panels, goTo, asked, kept, showing, onResumed }: SessionPageProps) {
   const { id: sessionId } = panel
   const styles = useStyles()
   const reduced = useReducedMotion()
@@ -111,11 +113,11 @@ export function SessionPage({ runtime, host, state, panel, panels, goTo, asked, 
   // Until its list has come, the host may know more of the session than the phone.
   const live = isLive({ state, sessions: useStore(runtime.sessions) })
   const asOf = view === 'chat' ? (phase === 'loading' ? null : awaySince) : screenSince(screen, awaySince)
-  const backend = useBackendName(runtime, session?.backend ?? null)
+  const backend = useBackendName(runtime, session?.backend ?? panel.was?.backend ?? null)
   const gone = live && now === null
   const ending = useEnding(runtime, sessionId, gone && crashed === null)
   // One that a notification opened may never have been in a list.
-  const ended = now === null && (crashed !== null || (gone && (session !== null || ending !== null)))
+  const ended = now === null && (crashed !== null || (gone && (session !== null || panel.was !== null || ending !== null)))
   const going = pending(items, rows)
   const onItsWay = going.length > 0 && <Pending items={going} outbox={outbox} live={live && !ended} />
   const takesPictures = useTakesPictures(state, session)
@@ -126,10 +128,11 @@ export function SessionPage({ runtime, host, state, panel, panels, goTo, asked, 
   }
   const tasks = useTasks(runtime, sessionId)
   const strip: Strip | null = hasStrip(panels, tasks) ? { host: runtime, panels, on: panel.key, tasks, goTo } : null
-  const name = session === null ? null : nameOf({ ...panel, session })
+  const { was } = panel
+  const name = session === null ? (was?.name ?? null) : nameOf({ ...panel, session })
   const under = placeOf(panel)
   const place = online
-    ? (under ?? [isCommand ? 'Command' : backend, host.name].filter(Boolean).join(' · '))
+    ? (under ?? [group, isCommand ? 'Command' : backend, host.name].filter(Boolean).join(' · '))
     : ['Not connected', under ?? host.name].join(' · ')
   const composer = (onClose?: () => void) => (
     <Composer
@@ -148,7 +151,7 @@ export function SessionPage({ runtime, host, state, panel, panels, goTo, asked, 
       {...(onClose && { onClose })}
     />
   )
-  const conversationId = conversation.id ?? session?.conversationId ?? null
+  const conversationId = conversation.id ?? session?.conversationId ?? was?.conversationId ?? null
   const foot = ended && !isCommand && ((at: SessionView) => (
     <EndedSheet
       runtime={runtime}

@@ -83,13 +83,14 @@ function allOf({ hosts }: HostsRuntime): Store<readonly HostNow[]> {
   return {
     get() {
       const now = hosts.get().map((runtime, index) => {
-        const next = { host: runtime.host.get(), state: runtime.state.get(), sessions: runtime.sessions.get(), terminals: runtime.terminals.get() }
+        const next = { host: runtime.host.get(), state: runtime.state.get(), sessions: runtime.sessions.get(), terminals: runtime.terminals.get(), panels: runtime.panels.get() }
         const held = last[index]
         const same =
           held?.host === next.host &&
           held.state === next.state &&
           held.sessions === next.sessions &&
-          held.terminals === next.terminals
+          held.terminals === next.terminals &&
+          held.panels === next.panels
         return same ? held : next
       })
       if (now.length !== last.length || now.some((each, index) => each !== last[index])) last = now
@@ -99,11 +100,12 @@ function allOf({ hosts }: HostsRuntime): Store<readonly HostNow[]> {
       let each: (() => void)[] = []
       const follow = () => {
         for (const stop of each) stop()
-        each = hosts.get().flatMap(({ host, state, sessions, terminals }) => [
+        each = hosts.get().flatMap(({ host, state, sessions, terminals, panels }) => [
           host.subscribe(listener),
           state.subscribe(listener),
           sessions.subscribe(listener),
-          terminals.subscribe(listener)
+          terminals.subscribe(listener),
+          panels.subscribe(listener)
         ])
       }
       follow()

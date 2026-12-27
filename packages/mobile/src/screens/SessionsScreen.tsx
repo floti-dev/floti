@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { RefreshControl, View } from 'react-native'
 import { Button } from '../components/Button'
+import { GroupRow } from '../components/GroupRow'
 import { IconButton } from '../components/IconButton'
 import { Island, Section } from '../components/Island'
 import { HostRing } from '../components/Marks'
@@ -13,6 +14,7 @@ import { Text } from '../components/Text'
 import { TerminalRow } from '../terminals/TerminalRow'
 import { TryAgain } from '../components/TryAgain'
 import { useHosts, useHostsNow, useNow } from '../hosts'
+import { groupsOf } from '../hosts/groups'
 import { awayOf, clockTime, finding, homeOf, isLive, type HomeRow, type HomeSection } from '../hosts/home'
 import { commandInRow } from '../hosts/asking'
 import { explain } from '../hosts/problems'
@@ -39,11 +41,15 @@ export function SessionsScreen() {
   // One whose only find is among those that need the user has nothing more to show.
   const shown = searching ? home.hosts.filter((section) => section.rows.length + section.terminals.length > 0) : home.hosts
   const any = hostsNow.some(({ sessions, terminals }) => sessions.list.length + (sessions.crashed?.length ?? 0) + terminals.list.length > 0)
+  const groups = useMemo(() => groupsOf(hostsNow, typed), [hostsNow, typed])
+  const hasGroups = hostsNow.some(({ panels }) => (panels.groups?.length ?? 0) > 0)
+  // Where there is one that can be put in a group.
+  const canGroup = !searching && hostsNow.some((now) => isLive(now) && now.panels.groups !== null && now.sessions.list.length > 0)
   const [pulled, setPulled] = useState(false)
   const connecting = hostsNow.some(({ state }) => state.state === 'connecting')
   const names = useMemo(() => backendNames(hosts.hosts.get()), [hosts, hostsNow])
   // Rows come over one that is being answered, and move it.
-  let over = `${all.noNetwork} ${any} ${typed}`
+  let over = `${all.noNetwork} ${any} ${typed} ${groups.length} ${canGroup}`
   let first = true
   const rows = (each: readonly HomeRow[], needsYou: boolean) =>
     each.map((row) => {
@@ -83,15 +89,30 @@ export function SessionsScreen() {
         />
       }
     >
-      {(any || searching) && (
+      {(any || hasGroups || searching) && (
         <View style={styles.find}>
-          <Search placeholder="Find session" value={typed} onChange={setTyped} />
+          <Search placeholder={hasGroups ? 'Find group or session' : 'Find session'} value={typed} onChange={setTyped} />
         </View>
       )}
       {all.noNetwork && (
         <Notice title="No network">
           {all.asOf === null ? undefined : `Last updated ${clockTime(all.asOf, now)}.`}
         </Notice>
+      )}
+      {(groups.length > 0 || canGroup) && (
+        <Section
+          title="Groups"
+          {...(groups.length > 0 && { count: groups.length })}
+          {...(canGroup && { action: <IconButton icon="plus" label="New group" onPress={() => navigation.navigate('NewGroup')} /> })}
+        >
+          {groups.length > 0 && (
+            <Island>
+              {groups.map((row) => (
+                <GroupRow key={`${row.host.id}/${row.group.id}`} row={row} namesHost={hostsNow.length > 1} />
+              ))}
+            </Island>
+          )}
+        </Section>
       )}
       {home.needsYou.length + home.terminalsNeedYou.length > 0 && (
         <Section title="Needs you" count={home.needsYou.length + home.terminalsNeedYou.length}>
@@ -103,7 +124,7 @@ export function SessionsScreen() {
           </Island>
         </Section>
       )}
-      {searching && home.hosts.length === 0 && (
+      {searching && home.hosts.length + groups.length === 0 && (
         <Text size="secondary" tone="fgMuted">
           No match.
         </Text>

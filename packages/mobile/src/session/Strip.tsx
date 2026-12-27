@@ -1,7 +1,9 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BackHandler, Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { BackgroundTask } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../core/src/attention/waits'
+import { OnSheet } from '../components/ground'
 import { BackendMark, Icon } from '../components/Icon'
 import { glyphTone, STATE_WORDS, StateDot } from '../components/Marks'
 import { RowAnswers } from '../components/RowAnswers'
@@ -12,7 +14,8 @@ import { ago, isLive } from '../hosts/home'
 import type { HostRuntime, HostSession } from '../runtime/types'
 import { control, makeStyles, radius, space } from '../theme'
 import { doingOf, type Task, taskDoes, tasksOf } from './agents'
-import { nameOf, type Panel, type SessionPanel, stripRows, stripSays } from './panels'
+import { Pinned } from './Pager'
+import { hasStrip, kindOf, nameOf, type Panel, type SessionPanel, type StripRow, stripRows, stripSays } from './panels'
 import { headingOf, wantsLine } from './prompt'
 
 /** How often the times are told again, in ms. */
@@ -120,6 +123,10 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
   const runs = works === null && matters === null && says.commands > 0 ? `${says.commands} ${says.commands === 1 ? 'command' : 'commands'}` : null
   const place = says.of > 1 ? `${says.at} of ${says.of}${open ? ' panels' : ''}` : null
   const rows = open ? stripRows(panels, on, live) : []
+  const top = panels.find(({ key }) => key === on)?.top ?? null
+  const isGroup = panels.some((panel) => panel.top !== top)
+  // What the agent on this page runs is under its session's lines.
+  const lastOfTop = rows.findLastIndex((row) => topOf(row) === top)
   let isFirst = true
   return (
     <View style={!live && styles.away}>
@@ -180,13 +187,25 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
       {open && (
         <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: height * MOST }} contentContainerStyle={styles.lines}>
           {rows.map((row, index) => {
-            if (row.kind === 'finished') return <Finished key="finished" panels={row.panels} live={live} now={now} onGo={go} />
+            const under = index === lastOfTop && tasks.map((task) => <TaskLine key={task.id} task={task} live={live} now={now} />)
+            const tree = isGroup && topOf(row) !== null && <View style={styles.tree} />
+            if (row.kind === 'finished') {
+              return (
+                <View key={row.key}>
+                  {tree}
+                  <Finished panels={row.panels} live={live} now={now} onGo={go} />
+                  {under}
+                </View>
+              )
+            }
             const { panel } = row
             const asks = panel.kind === 'session' && panel.key !== on && live && panel.session?.state === 'waiting' ? panel.session : null
             const first = asks !== null && isFirst
             if (first) isFirst = false
             return (
-              <View key={panel.key}>
+              <View key={row.key}>
+                {row.divides && <View style={styles.divider} />}
+                {panel.depth > 0 && tree}
                 <Line panel={panel} on={panel.key === on} live={live} now={now} onPress={() => go(panel.key)} />
                 {asks && (
                   <Asks
@@ -197,21 +216,21 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
                     first={first}
                     over={rows
                       .slice(0, index)
-                      .map((each) => (each.kind === 'panel' ? each.panel.key : ''))
+                      .map((each) => each.key)
                       .join()}
                   />
                 )}
+                {under}
               </View>
             )
           })}
-          {tasks.map((task) => (
-            <TaskLine key={task.id} task={task} live={live} now={now} />
-          ))}
         </ScrollView>
       )}
     </View>
   )
 }
+
+const topOf = (row: StripRow) => (row.kind === 'panel' ? row.panel : row.panels[0])?.top ?? null
 
 interface LineProps {
   panel: Panel
@@ -230,6 +249,7 @@ function Line({ panel, on, live, now, onPress }: LineProps) {
   const says = saysOf(panel, live)
   const time = live && session !== null && session.since !== null ? ago(session.since, now) : null
   const name = nameOf(panel)
+  const isTop = panel.kind === 'session' && panel.parent === null
   return (
     <Pressable
       accessibilityRole="button"
@@ -243,19 +263,19 @@ function Line({ panel, on, live, now, onPress }: LineProps) {
           <View style={[styles.chosen, (on || pressed) && styles.pressed]} />
           {on && <View style={styles.viewing} />}
           <View style={styles.lead}>
-            {panel.kind === 'artifact' ? (
-              <Icon name="window" size={control.lead} tone="fgMuted" />
+            {panel.kind !== 'session' ? (
+              <Icon name={GLYPHS[panel.kind]} size={control.lead} tone="fgMuted" />
             ) : isCommand ? (
               <Icon name="terminal" size={control.lead} tone={live ? glyphTone(session.state) : 'fgMuted'} />
             ) : (
-              <BackendMark backend={session?.backend ?? ''} size={control.lead} />
+              <BackendMark backend={session?.backend ?? panel.was?.backend ?? ''} size={control.lead} />
             )}
           </View>
-          <Text size="word" mono={isCommand} numberOfLines={1} style={styles.name}>
+          <Text size="word" mono={isCommand || panel.kind === 'file'} numberOfLines={1} style={styles.name}>
             {name}
           </Text>
           <View style={styles.doing}>
-            {live && session !== null && !isCommand && panel.depth > 0 && <StateDot session={session} />}
+            {live && session !== null && !isCommand && !isTop && <StateDot session={session} />}
             <Text size="small" tone={live && session?.state === 'waiting' ? 'fg' : 'fgMuted'} numberOfLines={1} style={styles.shrinks}>
               {says}
             </Text>
@@ -274,16 +294,21 @@ function Line({ panel, on, live, now, onPress }: LineProps) {
 
 /** What a page is or does, after its name. */
 function saysOf(panel: Panel, live: boolean): string {
-  if (panel.kind === 'artifact') return `Artifact · Version ${panel.artifact.version}`
-  const { session, depth } = panel
-  if (session === null) return ''
+  if (panel.kind === 'artifact') return `${kindOf(panel)} · Version ${panel.artifact.version}`
+  // A terminal is called by what runs in it.
+  if (panel.kind !== 'session') return kindOf(panel)
+  const { session, parent, was } = panel
+  if (session === null) return was ? 'Session · Ended' : ''
   const word = capital(doingOf(session))
-  const kind = session.command !== null ? 'Command' : depth === 0 ? 'Session' : null
+  const kind = session.command !== null || parent === null ? kindOf(panel) : null
   if (kind) return live ? `${kind} · ${session.state === 'waiting' ? STATE_WORDS.waiting : word}` : kind
-  if (!live) return 'Child session'
+  if (!live) return kindOf(panel)
   if (session.state === 'waiting') return STATE_WORDS.waiting
   return (session.state === 'error' ? session.detail : session.state === 'working' ? session.title : null) ?? word
 }
+
+/** The glyph of each page that is not a session's. */
+const GLYPHS = { artifact: 'window', file: 'file', terminal: 'terminal', link: 'link' } as const
 
 const capital = (word: string) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`
 
@@ -390,9 +415,20 @@ function Finished({ panels, live, now, onGo }: FinishedProps) {
   )
 }
 
-/** The sheet at the foot of a page that has nothing there but the strip. */
-export function StripSheet({ children }: { children: ReactNode }) {
-  return <View style={useStyles().sheet}>{children}</View>
+/** The foot of a page that has nothing there but the strip. */
+export function StripFoot({ strip, showing }: { strip: Strip; showing: boolean }) {
+  const styles = useStyles()
+  const { bottom } = useSafeAreaInsets()
+  if (!hasStrip(strip.panels, strip.tasks)) return null
+  return (
+    <Pinned>
+      <OnSheet value={true}>
+        <View style={[styles.sheet, { paddingBottom: bottom }]}>
+          <StripOver strip={strip} showing={showing} />
+        </View>
+      </OnSheet>
+    </Pinned>
+  )
 }
 
 /** How much further in a child's line begins. */
@@ -433,6 +469,10 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   shrinks: { flexShrink: 1, minWidth: 0 },
   lines: { paddingBottom: space.sm },
   line: { minHeight: control.touch, flexDirection: 'row', alignItems: 'center', gap: control.leadGap, paddingRight: space.xl },
+  // Between two sessions of a group.
+  divider: { height: 1, marginVertical: space.xs, marginHorizontal: INSET, backgroundColor: colors.border },
+  // Down from the mark of the session they stand under.
+  tree: { position: 'absolute', top: 0, bottom: 0, left: space.xl + control.lead / 2, width: 1, backgroundColor: colors.border },
   chosen: {
     position: 'absolute',
     top: 0,

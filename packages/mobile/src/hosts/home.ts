@@ -1,4 +1,4 @@
-import type { Host, HostProblem, HostSession, HostSessions, HostState, HostTerminal, HostTerminals } from '../runtime/types'
+import type { Host, HostPanels, HostProblem, HostSession, HostSessions, HostState, HostTerminal, HostTerminals } from '../runtime/types'
 import { terminalName } from '../terminals/name'
 import { reportedIn } from '../terminals/reported'
 
@@ -8,6 +8,7 @@ export interface HostNow {
   readonly state: HostState
   readonly sessions: HostSessions
   readonly terminals: HostTerminals
+  readonly panels: HostPanels
 }
 
 export interface HomeRow {
@@ -66,14 +67,19 @@ export function needingYou(hosts: readonly HostNow[]): number {
 /** Those of a host's sessions that need the user. */
 const needingIn = ({ list, crashed = [] }: HostSessions) => [...list.filter(({ state }) => state === 'waiting'), ...crashed]
 
-/** The hosts that have a session or a terminal whose names hold every word of `typed`, each with only those. All of them for no word. */
-export function finding(hosts: readonly HostNow[], typed: string): readonly HostNow[] {
+/** Whether every word of `typed` is in one of the names it is given, whatever their case. */
+export function finder(typed: string): (...names: readonly (string | null | undefined)[]) => boolean {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return hosts
-  const found = (...names: readonly (string | null | undefined)[]) => {
+  return (...names) => {
     const text = names.filter(Boolean).join('\n').toLowerCase()
     return words.every((word) => text.includes(word))
   }
+}
+
+/** The hosts that have a session or a terminal whose names hold every word of `typed`, each with only those. All of them for no word. */
+export function finding(hosts: readonly HostNow[], typed: string): readonly HostNow[] {
+  if (typed.trim() === '') return hosts
+  const found = finder(typed)
   return hosts.flatMap((now) => {
     const isFound = ({ name, label, ownTitle, title, folder, branch }: HostSession) =>
       found(name, label, ownTitle, title, folderName(folder), branch, now.host.name)

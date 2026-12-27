@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
+import type { KeptPanel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { KeptArtifact } from '../artifacts/artifacts'
 import type { HostSession } from '../runtime/types'
 import type { Task } from './agents'
-import { nameOf, type Panel, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
+import { groupPanels, type Has, nameOf, type Panel, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
 
 const session = (id: number, parentId: number | null = null, more: Partial<HostSession> = {}): HostSession => ({
   id,
@@ -34,8 +35,9 @@ const artifact = (id: string, by: number | null, more: Partial<KeptArtifact> = {
   picture: false,
   ...more
 })
+const HAS: Has = { list: [], known: [], artifacts: [], kept: { owners: new Map(), groups: null }, terminals: [], linkTo: () => null }
 const of = (list: readonly HostSession[], anchor: number, artifacts: readonly KeptArtifact[] = [], known = list) =>
-  panelsOf({ list, known, artifacts, anchor })
+  panelsOf({ ...HAS, list, known, artifacts }, anchor)
 const keys = (panels: readonly Panel[]) => panels.map(({ key }) => key)
 
 const command = { command: 'pnpm dev', name: 'pnpm dev', state: 'unknown' } as const
@@ -110,4 +112,77 @@ it('says which is on show, who works, and who needs the user, the longest waitin
   })
   expect(stripSays(panels, sessionKey(3), [], true)).toMatchObject({ at: 3, asking: ['agent-2'] })
   expect(stripSays(panels, sessionKey(1), tasks, false)).toMatchObject({ at: 1, of: 4, working: [], asking: [], failed: [] })
+})
+
+const keep = (id: number, shows: KeptPanel['shows'], more: Partial<KeptPanel> = {}): KeptPanel => ({
+  id,
+  shows,
+  maker: null,
+  kept: false,
+  openedAt: '2026-12-01T10:00:00Z',
+  session: null,
+  ...more
+})
+const file = (path: string, maker: string | null = null) => keep(1, { kind: 'file', path }, { maker })
+const put = (thread: string, was: number) =>
+  keep(2, { kind: 'session', session: thread }, { session: { id: was, name: `was-${was}`, conversationId: 'c', backend: 'codex' } })
+const has = (list: readonly HostSession[], owners: Record<string, readonly KeptPanel[]>, more: Partial<Has> = {}): Has => ({
+  ...HAS,
+  list,
+  known: list,
+  kept: { owners: new Map(Object.entries(owners)), groups: null },
+  ...more
+})
+const T1 = session(1, null, { thread: 'a' })
+const T2 = session(2, 1, { thread: 'b' })
+const T6 = session(6, null, { thread: 'f' })
+
+it('what was opened beside a session stands between its commands and its artifacts, each thing once', () => {
+  const panels = panelsOf(
+    has(
+      [T1, T2, session(3, 1, command), T6],
+      {
+        'session a': [
+          file('/work/a.ts', 'b'),
+          keep(3, { kind: 'terminal', id: 4, startedAtMs: 9 }),
+          put('f', 6),
+          put('gone', 7),
+          keep(5, { kind: 'page', address: 'http://localhost:80/' }),
+          keep(6, { kind: 'page', address: 'http://localhost:5173/' })
+        ],
+        'session b': [file('/work/a.ts')],
+        'session f': [file('/work/other.ts')]
+      },
+      { artifacts: [artifact('x', 1)], linkTo: (address) => (address.includes('5173') ? 'https://shared' : null) }
+    ),
+    2
+  )
+  expect(keys(panels)).toEqual([
+    'session 1',
+    'session 2',
+    'session 3',
+    'file /work/a.ts',
+    'terminal 4 9',
+    'session 6',
+    'session 7',
+    'page http://localhost:5173/',
+    'artifact x'
+  ])
+  expect(panels.slice(3).map(nameOf)).toEqual(['a.ts', 'Terminal', 'agent-6', 'was-7', 'localhost:5173', 'page x'])
+  expect(placeOf(panels[3] as Panel)).toBe('agent-2 · File')
+})
+
+it('a group has each of its sessions with its own pages, and what was opened in it with the session it was opened by', () => {
+  const owners = {
+    'group g': [put('a', 1), file('/work/loose.ts'), put('b', 2), put('gone', 7), put('f', 6), file('/work/by-f.ts', 'f')],
+    'session a': [file('/work/a.ts')]
+  }
+  const list = [T1, T2, T6, session(8)]
+  const panels = groupPanels(has(list, owners), 'g', null)
+  expect(keys(panels)).toEqual(['session 1', 'session 2', 'file /work/a.ts', 'session 7', 'session 6', 'file /work/by-f.ts', 'file /work/loose.ts'])
+  expect(panels.map(({ top }) => top)).toEqual(['session 1', 'session 1', 'session 1', 'session 7', 'session 6', 'session 6', null])
+  expect(stripRows(panels, 'session 1', true).filter(({ divides }) => divides).map(({ key }) => key)).toEqual(['session 7', 'session 6', 'file /work/loose.ts'])
+  // The one open keeps its page once it has ended.
+  expect(keys(groupPanels({ ...has([T1, T6], owners), known: list }, 'g', 2)).slice(0, 2)).toEqual(['session 1', 'session 2'])
+  expect(groupPanels(has(list, owners), 'none', null)).toEqual([])
 })

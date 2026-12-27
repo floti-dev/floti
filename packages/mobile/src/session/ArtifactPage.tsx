@@ -1,11 +1,9 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useHostArtifacts } from '../artifacts'
 import { ArtifactBody } from '../artifacts/ArtifactScreen'
 import { changeOf, draftWith } from '../artifacts/list'
 import { Button } from '../components/Button'
-import { OnSheet } from '../components/ground'
 import { Icon } from '../components/Icon'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
@@ -17,7 +15,7 @@ import { outboxOf } from './chat/outboxes'
 import type { GoTo } from './goTo'
 import { Pinned } from './Pager'
 import { type ArtifactPanel, nameOf, type Panel, placeOf, sessionKey } from './panels'
-import { StripOver, StripSheet } from './Strip'
+import { StripFoot } from './Strip'
 
 interface ArtifactPageProps {
   runtime: HostRuntime
@@ -27,7 +25,8 @@ interface ArtifactPageProps {
   panels: readonly Panel[]
   goTo: GoTo
   /** The session its page was gone to from. */
-  sessionId: number
+  /** Where it is one of the pages. */
+  page: { sessionId: number | null; group?: string | undefined }
   /** The one chosen, or the newest. */
   version: number | undefined
   /** Whether the user is looking at it, with no page over it. */
@@ -35,10 +34,9 @@ interface ArtifactPageProps {
 }
 
 /** An artifact among the pages of the session that made it. */
-export function ArtifactPage({ runtime, host, state, panel, panels, goTo, sessionId, version, showing }: ArtifactPageProps) {
+export function ArtifactPage({ runtime, host, state, panel, panels, goTo, page, version, showing }: ArtifactPageProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const { bottom } = useSafeAreaInsets()
   const of = useHostArtifacts(host.id)
   const [whole, setWhole] = useState(false)
   const { artifact, maker, key } = panel
@@ -57,7 +55,7 @@ export function ArtifactPage({ runtime, host, state, panel, panels, goTo, sessio
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Version ${shown}, choose another`}
-            onPress={() => navigation.navigate('ArtifactVersions', { hostId: host.id, artifact: artifact.id, shown, page: { sessionId, panel: key } })}
+            onPress={() => navigation.navigate('ArtifactVersions', { hostId: host.id, artifact: artifact.id, shown, page: { ...page, panel: key } })}
             style={styles.version}
           >
             {({ pressed }) => (
@@ -83,19 +81,10 @@ export function ArtifactPage({ runtime, host, state, panel, panels, goTo, sessio
       <View style={styles.body}>
         {of && <ArtifactBody key={shown} of={of} host={host} state={state} artifact={artifact.id} version={shown} onWhole={setWhole} />}
       </View>
-      <Pinned>
-        <OnSheet value={true}>
-          <StripSheet>
-            <StripOver strip={{ host: runtime, panels, on: key, tasks: NONE, goTo }} showing={showing} />
-            <View style={{ height: bottom }} />
-          </StripSheet>
-        </OnSheet>
-      </Pinned>
+      <StripFoot strip={{ host: runtime, panels, on: key, tasks: [], goTo }} showing={showing} />
     </>
   )
 }
-
-const NONE = [] as const
 
 const useStyles = makeStyles(({ colors }) => ({
   // The line between two pages ends under it.

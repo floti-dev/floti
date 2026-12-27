@@ -10,10 +10,13 @@ import { type PageProps, type RootParams, useAppNavigation } from '../navigation
 import { Links } from '../pages'
 import type { Host, HostRuntime, HostState } from '../runtime/types'
 import { Away } from '../session/Away'
+import { Pinned } from '../session/Pager'
+import type { Strip } from '../session/Strip'
 import { screenSince, useAwaySince, useLatest } from '../session/since'
 import { forgetTerminal } from '../session/terminal/live'
 import type { Held } from '../session/terminal/size'
 import { Terminal } from '../session/terminal/Terminal'
+import { makeStyles } from '../theme'
 import { terminalName } from './name'
 import { reportedIn } from './reported'
 import { listedAs, standingOf } from './standing'
@@ -41,9 +44,14 @@ interface PlainTerminalProps {
   host: Host
   state: HostState
   asked: RootParams['Terminal']
+  /** The strip of the session it is a page of. */
+  strip?: Strip | null
+  /** Whether it is the page on show. */
+  showing?: boolean
 }
 
-function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedAtMs: asked } }: PlainTerminalProps) {
+/** A plain terminal's page, by itself or among a session's. */
+export function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedAtMs: asked }, strip = null, showing = true }: PlainTerminalProps) {
   const terminals = useStore(runtime.terminals)
   const [startedAtMs, setStartedAtMs] = useState(asked)
   const [openedOn] = useState(() => (asked === undefined && state.state === 'online' ? state.welcome : null))
@@ -63,6 +71,7 @@ function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedA
     return held ? runtime.holdTerminal(held) : undefined
   }, [runtime, id, startedAtMs, known])
 
+  const styles = useStyles()
   const focused = useIsFocused()
   const awaySince = useAwaySince(state)
   const [screen, setScreen] = useState<Held | null>(null)
@@ -71,6 +80,7 @@ function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedA
   const place = [terminal && folderName(terminal.folder), host.name].filter(Boolean).join(' · ')
   return (
     <>
+      <Pinned style={styles.head}>
       <PageHeader
         title={terminal ? terminalName(terminal) : 'Terminal'}
         detail={
@@ -85,6 +95,7 @@ function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedA
       >
         {terminal && standing !== 'closed' && <MenuButton hostId={host.id} terminalId={id} startedAtMs={terminal.startedAtMs} />}
       </PageHeader>
+      </Pinned>
       {state.state !== 'online' && (
         <Away host={host} state={state} asOf={screenSince(screen, awaySince)} onRetry={() => runtime.retry()} />
       )}
@@ -95,8 +106,8 @@ function PlainTerminal({ runtime, host, state, asked: { terminalId: id, startedA
           live={live}
           gone={standing === 'closed'}
           // Its number may be another terminal's until the host has said that it is not.
-          showing={live && focused}
-          strip={null}
+          showing={live && focused && showing}
+          strip={strip}
           messageBox={null}
           onHeld={setScreen}
         />
@@ -109,6 +120,9 @@ function MenuButton(which: RootParams['TerminalMenu']) {
   const navigation = useAppNavigation()
   return <IconButton icon="more" label="Terminal menu" onPress={() => navigation.navigate('TerminalMenu', which)} />
 }
+
+// The line between two pages ends under it.
+const useStyles = makeStyles(({ colors }) => ({ head: { backgroundColor: colors.bg } }))
 
 /** When the terminal last shown under each number of a host started. */
 const numbers = new WeakMap<HostRuntime, Map<number, number | null>>()

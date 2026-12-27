@@ -6,6 +6,8 @@
 import type {
   BackendId,
   EventChannels,
+  KeptGroup,
+  KeptPanel,
   PlainTerminal,
   RequestChannels,
   NotifyLevel,
@@ -204,6 +206,14 @@ export interface HostTerminals {
   readonly current: boolean
 }
 
+/** What a host keeps of what was opened beside its sessions and in its groups, whichever device did. */
+export interface HostPanels {
+  /** By whose they are, as `ownerKey` names it. A session that is not here was not told of. */
+  readonly owners: ReadonlyMap<string, readonly KeptPanel[]>
+  /** In the user's order. Null while it is not known to keep any, as a host before 4.31. */
+  readonly groups: readonly KeptGroup[] | null
+}
+
 export type RequestChannel = keyof RequestChannels
 export type EventChannel = keyof EventChannels
 export type StreamChannel = keyof StreamChannels
@@ -280,6 +290,8 @@ export interface HostRuntime {
   readonly facts: Store<HostFacts | null>
   readonly sessions: Store<HostSessions>
   readonly terminals: Store<HostTerminals>
+  /** The panels and groups it keeps, as it last told of them. */
+  readonly panels: Store<HostPanels>
   /** How the last connection went, or null until one was made or failed. */
   readonly tried: Store<Tried | null>
   /** Whether the host is reached from anywhere, as it last said; null for one that did not. */

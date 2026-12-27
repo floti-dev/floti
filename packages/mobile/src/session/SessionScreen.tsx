@@ -7,14 +7,19 @@ import { Past } from '../history/PastPage'
 import { useHost, useHostDetails, useHostState, useStore } from '../hosts'
 import { type PageProps, type RootParams, useAppNavigation } from '../navigation/types'
 import type { Host, HostRuntime, HostState } from '../runtime/types'
+import { PlainTerminal } from '../terminals/TerminalScreen'
 import { ArtifactPage } from './ArtifactPage'
+import { FilePage } from './FilePage'
 import { type GoTo, GoToContext } from './goTo'
+import { LinkPage } from './LinkPage'
 import { Pager } from './Pager'
-import { type Panel, panelsOf, sessionKey } from './panels'
+import { groupPanels, type Panel, panelsOf, sessionKey } from './panels'
 import { type Kept, keptOf, SessionPage } from './SessionPage'
+import { linkTo } from './shares'
+import { useShares } from './useShares'
 import { begin, follow, settle } from './walk'
 
-/** One session with its child sessions, its commands and what they made, each a page. */
+/** The pages of a group, or one session with its child sessions, its commands and what they made, each a page. */
 export function SessionScreen({ route, navigation }: PageProps<'Session'>) {
   const { hostId, past } = route.params
   const runtime = useHost(hostId)
@@ -52,15 +57,15 @@ interface PagesProps {
 }
 
 function Pages({ runtime, host, state, asked }: PagesProps) {
-  const { sessionId, version } = asked
+  const { sessionId, group, version } = asked
   const navigation = useAppNavigation()
   // A page over this one leaves it mounted.
   const focused = useIsFocused()
-  const panels = usePanels(runtime, sessionId)
+  const panels = usePanels(runtime, group, sessionId)
   const keys = panels.map(({ key }) => key)
-  const wanted = asked.panel ?? sessionKey(sessionId)
-  // One that has gone leaves its session on show.
-  const on = keys.includes(wanted) ? wanted : sessionKey(sessionId)
+  const own = sessionId === null ? null : sessionKey(sessionId)
+  // One that has gone leaves its session on show, or the first there is.
+  const on = [asked.panel, own].find((key) => key != null && keys.includes(key)) ?? keys[0] ?? NOTHING
   const [walk, setWalk] = useState(() => begin(keys, on))
   const now = follow(walk, keys, on)
   if (now !== walk) setWalk(now)
@@ -75,22 +80,53 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
         panel.kind === 'session'
           ? { sessionId: panel.id, panel: undefined, version: undefined, view: undefined }
           : // One of an older version is opened as such, and otherwise the newest is followed.
-            { panel: key, version: version === panel.artifact.version ? undefined : version, view: undefined }
+            { panel: key, version: panel.kind === 'artifact' && version !== panel.artifact.version ? version : undefined, view: undefined }
       )
       return true
     },
     [navigation, panels]
   )
+  const groups = useStore(runtime.panels).groups
+  const groupName = group === undefined ? null : (groups?.find(({ id }) => id === group)?.name ?? 'Group')
+  if (groupName !== null && panels.length === 0) {
+    return (
+      <>
+        <PageHeader title={groupName} />
+        <Empty title="No sessions in this group" />
+      </>
+    )
+  }
   const page = (key: string) => {
     const panel = panels.find((each) => each.key === key)
     // It went while the row still moves away from it.
     if (!panel) return null
     const of = { runtime, host, state, panel, panels, goTo, showing: focused && key === now.on }
-    if (panel.kind === 'artifact') return <ArtifactPage {...of} panel={panel} sessionId={sessionId} version={key === on ? version : undefined} />
+    switch (panel.kind) {
+      case 'artifact':
+        return <ArtifactPage {...of} panel={panel} page={{ sessionId, group }} version={key === on ? version : undefined} />
+      case 'file':
+        return <FilePage {...of} panel={panel} />
+      case 'link':
+        return <LinkPage {...of} panel={panel} />
+      case 'terminal':
+        return (
+          <PlainTerminal
+            runtime={runtime}
+            host={host}
+            state={state}
+            asked={{ hostId: host.id, terminalId: panel.id, startedAtMs: panel.startedAtMs }}
+            strip={{ host: runtime, panels, on: key, tasks: [], goTo }}
+            showing={of.showing}
+          />
+        )
+      case 'session':
+        break
+    }
     return (
       <SessionPage
         {...of}
         panel={panel}
+        group={groupName}
         asked={panel.id === sessionId ? asked : null}
         kept={keptOf(kept, runtime, panel.id)}
         // The conversation goes on in another session, whose page this is from then on.
@@ -109,9 +145,15 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
   )
 }
 
-/** The pages of the session `anchor` is in. */
-function usePanels(host: HostRuntime, anchor: number): readonly Panel[] {
+/** What is on show where there is no page. */
+const NOTHING = ''
+
+/** The pages of `group`, or of the session `anchor` is in. */
+function usePanels(host: HostRuntime, group: string | undefined, anchor: number | null): readonly Panel[] {
   const { list, crashed } = useStore(host.sessions)
+  const kept = useStore(host.panels)
+  const terminals = useStore(host.terminals).list
+  const shares = useShares(host)
   const { artifacts } = useArtifactList(useHostArtifacts(host.id))
   // The last list it was in says who is over it once it has ended.
   const [known, setKnown] = useState(list)
@@ -120,6 +162,8 @@ function usePanels(host: HostRuntime, anchor: number): readonly Panel[] {
   const last = isNewer ? list : known
   return useMemo(() => {
     const seen = last.some(({ id }) => id === anchor) ? last : [...last, ...(crashed ?? []).filter(({ id }) => id === anchor)]
-    return panelsOf({ list, known: seen, artifacts: artifacts ?? [], anchor })
-  }, [list, last, crashed, artifacts, anchor])
+    const has = { list, known: seen, artifacts: artifacts ?? [], kept, terminals, linkTo: (address: string) => linkTo(shares, address) }
+    if (group !== undefined) return groupPanels(has, group, anchor)
+    return anchor === null ? [] : panelsOf(has, anchor)
+  }, [list, last, crashed, artifacts, kept, terminals, shares, group, anchor])
 }
