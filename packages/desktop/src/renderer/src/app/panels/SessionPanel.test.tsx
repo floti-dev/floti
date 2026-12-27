@@ -79,6 +79,11 @@ it('draws the chat in place of the terminal, with what it started in a line over
   rerender(<SessionPanel {...props({ view: 'terminal' })} />)
   expect(screen.getByText('Terminal of worker-1')).toBeDefined()
   expect(screen.queryByRole('textbox')).toBeNull()
+  // Folded, whatever is open in the chat, and as the user left it when they come back.
+  expect(screen.queryByRole('button', { name: /worker-2/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '1 child session' }))
+  rerender(<SessionPanel {...props()} />)
+  rerender(<SessionPanel {...props({ view: 'terminal' })} />)
   expect(screen.getByRole('button', { name: /worker-2/ })).toBeDefined()
 })
 

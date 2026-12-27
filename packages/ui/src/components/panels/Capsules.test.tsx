@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { expect, it, vi } from 'vitest'
-import { Capsules } from './Capsules'
+import { Capsules, type CapsulesProps } from './Capsules'
 import type { Capsule, PageCapsule } from './types'
 
 const capsule = (id: number, name: string, more: Partial<Capsule> = {}): Capsule => ({
@@ -21,9 +22,14 @@ const asking = capsule(3, 'Audio check', {
   request: { text: 'cargo test', isCommand: true, answers: ['allowOnce', 'deny'], answered: false, problem: null }
 })
 
-function show(capsules: readonly Capsule[], pages: readonly PageCapsule[] = []) {
+function Folds({ starts, ...props }: Omit<CapsulesProps, 'unfolded' | 'onUnfolded'> & { starts: boolean }) {
+  const [unfolded, setUnfolded] = useState(starts)
+  return <Capsules {...props} unfolded={unfolded} onUnfolded={setUnfolded} />
+}
+
+function show(capsules: readonly Capsule[], pages: readonly PageCapsule[] = [], starts = true) {
   const calls = { onOpen: vi.fn(), onOpenPage: vi.fn(), onAnswer: vi.fn() }
-  return { ...calls, ...render(<Capsules capsules={capsules} pages={pages} main {...calls} />) }
+  return { ...calls, ...render(<Folds capsules={capsules} pages={pages} main {...calls} starts={starts} />) }
 }
 
 it('draws nothing for a session that started nothing', () => {
@@ -41,7 +47,7 @@ it('says the web pages the session drives, and opens one', async () => {
 it('says that a panel set aside is of a public artifact', async () => {
   const onOpenPanel = vi.fn()
   const panels = [{ panel: 'artifact:a', name: 'Costs', icon: { kind: 'artifact' } as const, what: 'Artifact', isPublic: true }]
-  render(<Capsules capsules={[]} pages={[]} panels={panels} main onOpen={vi.fn()} onOpenPage={vi.fn()} onOpenPanel={onOpenPanel} onAnswer={vi.fn()} />)
+  render(<Folds starts capsules={[]} pages={[]} panels={panels} main onOpen={vi.fn()} onOpenPage={vi.fn()} onOpenPanel={onOpenPanel} onAnswer={vi.fn()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Costs, Artifact, public' }))
   expect(onOpenPanel).toHaveBeenCalledWith('artifact:a')
 })
@@ -86,13 +92,23 @@ it('names the open ones in the heading, and goes to one', async () => {
   expect(onOpen).toHaveBeenCalledWith(1)
 })
 
-it('folds, and says then that one needs the user', async () => {
-  show([capsule(1, 'Other'), asking])
-  const heading = screen.getByRole('button', { name: '2 child sessions' })
-  await userEvent.click(heading)
+it('is one line while it is folded, which says how many work, over what needs the user with its answers', async () => {
+  const { onAnswer } = show([capsule(1, 'Other'), asking, capsule(5, 'Icons', { state: 'idle' })], [{ page: 4, name: 'Costs', site: 'localhost:3000', picture: null }], false)
+  const heading = screen.getByRole('button', { name: '3 child sessions, 1 web page' })
   expect(heading.getAttribute('aria-expanded')).toBe('false')
-  expect(screen.queryByRole('list')).toBeNull()
+  screen.getByText('1 working')
   screen.getByText('1 needs you')
+  expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Allow once: Audio check' }))
+  expect(onAnswer).toHaveBeenCalledWith(3, 'allowOnce')
+  await userEvent.click(heading)
+  expect(heading.getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getAllByRole('listitem')).toHaveLength(4)
+})
+
+it('has no list while it is folded and nothing needs the user', () => {
+  show([capsule(1, 'Other')], [], false)
+  expect(screen.queryByRole('list')).toBeNull()
 })
 
 it('keeps the finished ones in one row until it is pressed', async () => {

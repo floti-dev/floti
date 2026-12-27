@@ -1216,8 +1216,11 @@ screen. What agents read is written for them and is not held to this.
 
   **What a session started stands under its terminal as capsules**
   (`Capsules`), in at most 45% of the panel's height, over a line in `border`
-  and at most 760px wide. A first row counts them ("4 sessions, 2 commands"),
-  says how many are open, names those at its right, and folds the rest away. Then a row
+  and at most 760px wide. They are one line until the user unfolds
+  them, and stay as the user left them for that session. The line counts them
+  ("4 child sessions, 2 commands"), says how many are open, work and need the
+  user, and names the open ones at its right. One that needs the user stands
+  under it with its answers though the rest is folded. Unfolded there is a row
   each, the one that needs the user first: the program's mark (a command has
   `CommandChildIcon` in its state's tone, `commandTone`, and its name in mono),
   the name, what it does in a pill on `fill-faint`, or "Needs you", "Failed" and
