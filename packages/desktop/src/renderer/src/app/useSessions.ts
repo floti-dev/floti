@@ -53,6 +53,8 @@ export interface SessionsState {
    * Idempotent, so a record that has already arrived does not open a second panel.
    */
   adopt: (record: SessionRecord) => void
+  /** Lets go of sessions whose place another took. They ended already, so nothing is asked of the host. */
+  forget: (ids: ReadonlySet<number>) => void
   /** Asks main to end and forget it. Main may ask the user first. */
   close: (id: number) => Promise<boolean>
   /**
@@ -234,6 +236,14 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
     return true
   }, [])
 
+  const forget = useCallback((ids: ReadonlySet<number>) => {
+    for (const id of ids) {
+      closedRef.current.add(id)
+      disposeTerminal(id)
+    }
+    setSessions((current) => (current.some(({ id }) => ids.has(id)) ? current.filter(({ id }) => !ids.has(id)) : current))
+  }, [])
+
   /**
    * The row main answers with is adopted, not the label that was sent - the
    * same shape `settings:write` uses and for the same reason: main normalises
@@ -274,6 +284,7 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
     dismissLaunchError,
     launch,
     adopt,
+    forget,
     close,
     rename,
     setNotify,

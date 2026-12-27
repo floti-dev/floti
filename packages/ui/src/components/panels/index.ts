@@ -16,6 +16,7 @@ export type {
   CapsuleRequest,
   Landing,
   PageCapsule,
+  PanelCapsule,
   PanelIcon,
   PanelState,
   PanelSubject

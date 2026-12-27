@@ -27,6 +27,8 @@ export interface SavedArrangement {
   tiled: SavedPaneLayout
   floating: SavedFloatingPanel[]
   floatFocused: string | null
+  /** The panels set aside. Absent for none. */
+  aside?: SavedPane[]
   zoomed: string | null
   marks: Record<string, SavedMarks>
 }
@@ -62,12 +64,18 @@ export function toSavedArrangement(arrangement: Arrangement): SavedArrangement {
     return [{ pane: storedPane(ref), at, home }]
   })
   for (const ref of arrangement.tiled.groups.flatMap((group) => group.tabs)) if (isPersistable(ref)) kept.add(paneId(ref))
+  const aside = arrangement.aside.flatMap((ref): SavedPane[] => {
+    if (!isPersistable(ref)) return []
+    kept.add(paneId(ref))
+    return [storedPane(ref)]
+  })
   const named = (id: string | null): string | null => (id !== null && kept.has(id) ? id : null)
   return {
     format: ARRANGEMENT_FORMAT,
     tiled: toSaved(arrangement.tiled),
     floating,
     floatFocused: named(arrangement.floatFocused),
+    ...(aside.length === 0 ? {} : { aside }),
     zoomed: named(arrangement.zoomed),
     marks: Object.fromEntries(
       [...kept].flatMap((id) => {
@@ -89,6 +97,8 @@ export function fromSavedArrangement(saved: SavedArrangement): Arrangement {
     tiled: { ...tiled, nextId },
     floating,
     floatFocused: saved.floatFocused,
+    aside: (saved.aside ?? []).flatMap((pane) => reopenedPanes(pane).filter((ref) => isPanel(ref))),
+    used: [],
     zoomed: saved.zoomed,
     marks: Object.fromEntries(Object.entries(saved.marks).map(([id, marks]) => [id, { ...PLAIN_MARKS, ...marks }]))
   })

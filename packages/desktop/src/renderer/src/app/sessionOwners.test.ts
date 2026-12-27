@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { sessionRef, type SessionActivityState, type SessionRecord } from '@floti/core/types'
-import { useSessionOwners, type OwnersDeps } from './sessionOwners'
+import { sessionRef, type KeptArtifact, type PanelRef, type SavedPane, type SavedPaneLayout, type SessionActivityState, type SessionRecord } from '@floti/core/types'
+import { claimOf, useSessionOwners, type OwnersDeps } from './sessionOwners'
 
 const record = (id: number, claudeSessionId: string | null): SessionRecord => ({ id, claudeSessionId }) as SessionRecord
 const there = (sessions: SessionRecord[], listed = true) => ({ sessions, activity: new Map(), listed })
@@ -13,6 +13,7 @@ const ownersOf = (more: Partial<OwnersDeps> = {}) =>
       activity: new Map([[1, { claudeSessionId: 'c1-now' } as SessionActivityState]]),
       byHost: new Map([['build-box', there([record(1, 'c9')])]]),
       saved: null,
+      artifacts: new Map(),
       lost: null,
       read: true,
       ...more
@@ -35,4 +36,23 @@ it('names a tab’s session while it may still be there: listed, lost to a crash
   const names = [sessionRef(1), sessionRef(5), sessionRef(6), sessionRef(6, 'build-box'), sessionRef(6, 'far')].map((ref) => earlier!.ownerOf(ref))
   expect(names).toEqual(['c1-now', 'c5', null, null, 'row-6'])
   expect(ownersOf({ read: false }).earlier).toBeNull()
+})
+
+it('has tabs with an artifact wait for the artifacts, which say whose it is', () => {
+  const saved = (pane: SavedPane): SavedPaneLayout => ({ root: { panes: [pane], activeId: null }, focused: 0 })
+  const artifact = saved({ kind: 'content', shows: 'artifact', artifact: 'a' })
+  expect(ownersOf({ saved: artifact }).earlier?.isWaiting).toBe(true)
+  expect(ownersOf({ saved: artifact, artifacts: new Map([['local', []]]) }).earlier?.isWaiting).toBe(false)
+  expect(ownersOf({ saved: saved({ kind: 'settings' }) }).earlier?.isWaiting).toBe(false)
+})
+
+it('says how much a panel is a session’s own: an artifact it made, in whichever row, and a file in its folder by how deep that is', () => {
+  const session = { id: 7, cwd: 'C:\\Work\\app', thread: 't1' }
+  const artifacts = [{ id: 'a', session: 7 }, { id: 'b', session: 3, thread: 't1' }, { id: 'c', session: 3, thread: 't2' }] as KeptArtifact[]
+  const artifact = (id: string): PanelRef => ({ kind: 'artifact', artifact: id })
+  expect(['a', 'b', 'c', 'd'].map((id) => claimOf(artifact(id), session, artifacts))).toEqual([1, 1, 0, 0])
+  const file = (path: string): PanelRef => ({ kind: 'file', root: 'C:\\work', path })
+  expect(claimOf(file('c:\\work\\app\\a.ts'), session, [])).toBe(11)
+  expect(claimOf(file('c:\\work\\app two\\a.ts'), session, [])).toBe(0)
+  expect(claimOf({ kind: 'artifacts' }, session, artifacts)).toBe(0)
 })

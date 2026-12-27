@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { focusedPanel, paneId, panelsOf, toggleFloat, zoomPanel, type Arrangement } from '@floti/core/types'
+import { focusedPanel, paneId, standingPanels, toggleFloat, zoomPanel, type Arrangement } from '@floti/core/types'
 import { overlayOpen, useOverlayOpen } from '@floti/ui'
 import type { PanelCommand } from '../../../../shared/panelKeys'
 import { desktop } from '../bridge'
@@ -51,11 +51,11 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
           case 'go':
             return wentToward(now, id, command.edge)
           case 'move':
-            return panelsOf(now).length === 1 ? now : movedToward(now, ref, command.edge)
+            return standingPanels(now).length === 1 ? now : movedToward(now, ref, command.edge)
           case 'size':
             return sizedToward(now, id, command.edge, gap)
           case 'zoom':
-            return panelsOf(now).length === 1 ? now : zoomPanel(now, id)
+            return standingPanels(now).length === 1 ? now : zoomPanel(now, id)
           case 'float':
             return toggleFloat(now, id)
         }

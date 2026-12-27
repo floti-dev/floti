@@ -14,7 +14,7 @@ import { useSessionChat } from '../chat/useSessionChat'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { asksHere, SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
 
-export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage'> {
+export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'panels' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage' | 'onOpenPanel'> {
   host: string
   session: SessionRecord
   /** Its keyboard is here. */
@@ -34,7 +34,7 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' |
 
 /** A session's panel: its terminal or its chat, under what it last reported and with what it started. */
 export function SessionPanel(props: SessionPanelProps): JSX.Element {
-  const { host, session, focused, view, terminal, family, pages, nowOf, isOpen, now, onOpenChild, onOpenPage } = props
+  const { host, session, focused, view, terminal, family, pages, panels, nowOf, isOpen, now, onOpenChild, onOpenPage, onOpenPanel } = props
   const note = reportNote(session)
   return (
     <div className="absolute inset-0 flex flex-col">
@@ -47,7 +47,7 @@ export function SessionPanel(props: SessionPanelProps): JSX.Element {
           <div className="relative min-h-0 flex-1">
             <TerminalPane session={session} host={host} active={focused} {...terminal} />
           </div>
-          <SessionCapsules {...{ host, family, pages, nowOf, isOpen, now, onOpenPage }} main={focused} onOpen={onOpenChild} />
+          <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused} onOpen={onOpenChild} />
         </>
       )}
     </div>
@@ -63,11 +63,13 @@ function ChatView({
   artifacts,
   family,
   pages,
+  panels,
   nowOf,
   isOpen,
   now,
   onOpenChild,
   onOpenPage,
+  onOpenPanel,
   onView,
   onOpenArtifact,
   onTrouble
@@ -99,8 +101,8 @@ function ChatView({
     onResume: restore ?? (onResume === undefined ? null : resume),
     onTerminal: useCallback(() => onView(host, id, 'terminal'), [onView, host, id]),
     onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
-    above: (pages.length > 0 || (family !== undefined && family.children.length > 0)) && (
-      <SessionCapsules {...{ host, family, pages, nowOf, isOpen, now, onOpenPage }} main={focused && !asks} onOpen={onOpenChild} over="message" />
+    above: (pages.length > 0 || panels.length > 0 || (family !== undefined && family.children.length > 0)) && (
+      <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused && !asks} onOpen={onOpenChild} over="message" />
     ),
     boxRef: box
   })

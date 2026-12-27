@@ -4,11 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   arrangementOf,
   EMPTY_LAYOUT,
+  focusPanel,
   openPanel,
   openTab,
   paneId,
   panelsOf,
+  placePanel,
   sessionRef,
+  standingPanels,
   toSaved,
   toSavedArrangement,
   type Arrangement,
@@ -64,6 +67,47 @@ describe('the window’s arrangements', () => {
     expect(result.current.settled).toBe(false)
     await waitFor(() => expect(result.current.settled).toBe(true))
     expect(idsOf(result.current.onShow)).toEqual(['session:1', paneId(FILE)])
+  })
+
+  it('lead back to what was open with no session until it is empty or removed', async () => {
+    const before = openPanel(arrangementOf(FILE), session(3), { maker: null })
+    const kept = [{ owner: 'c1', arrangement: arrangementOf(session(1)) }, { owner: 'open-before', arrangement: before }]
+    const { result } = start(kept, [1])
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    // The session that is gone is not counted.
+    expect([...result.current.loose].map(([host, all]) => [host, idsOf(all)])).toEqual([['local', [paneId(FILE)]]])
+    act(() => result.current.showLoose('local'))
+    expect(idsOf(result.current.onShow)).toEqual([paneId(FILE)])
+    act(() => result.current.show(sessionRef(1)))
+    expect(result.current.loose.size).toBe(1)
+    act(() => result.current.removeLoose('local'))
+    expect(result.current.loose.size).toBe(0)
+    expect(result.current.shown).toBe('session:1')
+    expect(bridge.invoked('ownArrangements:remove')).toEqual([{ host: 'local', owner: 'open-before' }])
+
+    cleanup()
+    bridge.reset()
+    const again = start(kept, [1]).result
+    await waitFor(() => expect(again.current.settled).toBe(true))
+    act(() => again.current.showLoose('local'))
+    act(() => again.current.change((all) => closeEverywhere(all, paneId(FILE))))
+    expect(again.current.loose.size).toBe(0)
+    act(() => again.current.open(BROWSER, { host: 'local' }))
+    expect(idsOf(again.current.onShow)).not.toContain(paneId(FILE))
+  })
+
+  it('draw no panel under its least width: what was kept so is brought to the room, and one opened takes the place of the one longest out of focus', async () => {
+    const file = (name: string): PanelRef => ({ kind: 'file', root: '/work', path: `/work/${name}` })
+    const [a, b, c] = [file('a'), file('b'), file('c')]
+    const row = [a, b].reduce((all, ref) => placePanel(all, ref, null, 'right'), arrangementOf(session(1)))
+    const { result } = start([{ owner: 'c1', arrangement: row }], [1], { roomOf: () => ({ width: 640, height: 300, gap: 1 }) })
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(standingPanels(result.current.onShow)).toHaveLength(3)
+    expect(result.current.onShow.tiled.root).toMatchObject({ sizes: expect.arrayContaining([expect.closeTo(200 / 638, 2)]) as unknown })
+    act(() => result.current.commit((now) => focusPanel(focusPanel(now, paneId(a)), 'session:1')))
+    act(() => result.current.commit((now) => placePanel(now, c, null, 'right')))
+    expect(standingPanels(result.current.onShow).map(paneId)).toEqual(['session:1', a, c].map((ref) => (typeof ref === 'string' ? ref : paneId(ref))))
+    expect(result.current.onShow.aside.map(paneId)).toEqual([paneId(b)])
   })
 
   it('wait to show one until it is known which sessions there are, and show none when none is left', async () => {

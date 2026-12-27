@@ -67,6 +67,16 @@ export interface PageCapsule {
   picture: string | null
 }
 
+/** A panel set aside while there is no room for it. */
+export interface PanelCapsule {
+  /** Its panel's id. */
+  panel: string
+  name: string
+  icon: PanelIcon
+  /** What it is, or where it is from. */
+  what: string
+}
+
 /** A child session or command of the session its capsules stand in. */
 export interface Capsule {
   id: number

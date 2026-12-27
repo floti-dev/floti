@@ -34,6 +34,13 @@ export interface Arrangement {
   readonly floating: readonly FloatingPanel[]
   /** The floating panel with the keyboard, by its `paneId`, or null when the tiled one in focus has it. */
   readonly floatFocused: string | null
+  /**
+   * The panels set aside while there is no room for them, the one that was on
+   * show last first. They belong here as the others do, and stand as capsules.
+   */
+  readonly aside: readonly PanelRef[]
+  /** The panels that had the keyboard, by their `paneId`, the one that has it first. It is not written down. */
+  readonly used: readonly string[]
   /** The panel filling the whole arrangement, by its `paneId`, or null. */
   readonly zoomed: string | null
   /** What is known of each panel, by its `paneId`. */
@@ -94,6 +101,8 @@ export const EMPTY_ARRANGEMENT: Arrangement = {
   tiled: EMPTY_LAYOUT,
   floating: [],
   floatFocused: null,
+  aside: [],
+  used: [],
   zoomed: null,
   marks: {}
 }
@@ -110,15 +119,18 @@ export const arrangementOf = (ref: PanelRef): Arrangement =>
 export const tiledPanels = (arrangement: Arrangement): PanelRef[] =>
   arrangement.tiled.groups.flatMap((group) => group.tabs).filter(isPanel)
 
-/** Every panel: the tiled ones in reading order, then the floating ones. What is held is read from this. */
-export const panelsOf = (arrangement: Arrangement): PanelRef[] => [
+/** The panels with a place: the tiled ones in reading order, then the floating ones. */
+export const standingPanels = (arrangement: Arrangement): PanelRef[] => [
   ...tiledPanels(arrangement),
   ...arrangement.floating.map((panel) => panel.ref)
 ]
 
-/** The panels that are drawn: every one, or the zoomed one alone. */
+/** Every panel, those set aside last. What is held is read from this. */
+export const panelsOf = (arrangement: Arrangement): PanelRef[] => [...standingPanels(arrangement), ...arrangement.aside]
+
+/** The panels that are drawn: every one with a place, or the zoomed one alone. */
 export function drawnPanels(arrangement: Arrangement): PanelRef[] {
-  const panels = panelsOf(arrangement)
+  const panels = standingPanels(arrangement)
   return arrangement.zoomed === null ? panels : panels.filter((ref) => paneId(ref) === arrangement.zoomed)
 }
 
@@ -156,7 +168,13 @@ export function panelIdOf(arrangement: Arrangement, ref: PaneRef): string | null
   return found === undefined ? null : paneId(found)
 }
 
+/** Whether the panel has a place here. One set aside has none (`isAside`). */
 export const hasPanel = (arrangement: Arrangement, id: string): boolean => isTiled(arrangement, id) || isFloating(arrangement, id)
+
+export const isAside = (arrangement: Arrangement, id: string): boolean => arrangement.aside.some((ref) => paneId(ref) === id)
+
+/** Whether the panel belongs here, with a place or set aside. */
+export const holdsPanel = (arrangement: Arrangement, id: string): boolean => hasPanel(arrangement, id) || isAside(arrangement, id)
 
 export const isTiled = (arrangement: Arrangement, id: string): boolean => findTab(arrangement.tiled, id) !== null
 
@@ -183,8 +201,9 @@ export const isSameSession = (a: SessionRef | null, b: SessionRef | null): boole
 
 /**
  * The one shape every rule returns: marks for the panels there are and no
- * others, a panel tiled or floating and never both, and nothing floating over
- * an empty arrangement - the topmost comes down to fill it.
+ * others, a panel in one place only, and nothing floating over an empty
+ * arrangement or set aside from one - the topmost, or the one set aside last,
+ * fills it.
  */
 export function settled(arrangement: Arrangement): Arrangement {
   let { tiled } = arrangement
@@ -200,12 +219,26 @@ export function settled(arrangement: Arrangement): Arrangement {
     tiled = openTab(tiled, top.ref)
     floating = floating.slice(0, -1)
   }
+  let aside = arrangement.aside.filter((ref) => {
+    const id = paneId(ref)
+    if (seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
+  const [last] = aside
+  if (last !== undefined && tiled.groups.every((group) => group.tabs.length === 0)) {
+    tiled = openTab(tiled, last)
+    aside = aside.slice(1)
+  }
   const { floatFocused, zoomed } = arrangement
+  const isDrawn = (id: string): boolean => seen.has(id) && !aside.some((ref) => paneId(ref) === id)
   return {
     tiled,
     floating,
     floatFocused: floating.some((panel) => paneId(panel.ref) === floatFocused) ? floatFocused : null,
-    zoomed: zoomed !== null && seen.has(zoomed) ? zoomed : null,
+    aside,
+    used: arrangement.used.filter((id) => seen.has(id)),
+    zoomed: zoomed !== null && isDrawn(zoomed) ? zoomed : null,
     marks: Object.fromEntries([...seen].map((id) => [id, marksOf(arrangement, id)]))
   }
 }

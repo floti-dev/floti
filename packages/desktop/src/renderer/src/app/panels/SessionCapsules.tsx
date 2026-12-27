@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { useSecondsClock } from '../sessionView'
 import { isCommandChild, sessionLabel, type FamilyRow, type SessionRecord, type UrgentState } from '@floti/core/types'
-import { Capsules, capsulesOf, type PageCapsule } from '@floti/ui'
+import { Capsules, capsulesOf, type PageCapsule, type PanelCapsule } from '@floti/ui'
 import { childCapsule, type SessionNow } from './sessionSubject'
 import { useAnswers } from './useAnswers'
 
@@ -11,6 +11,8 @@ export interface SessionCapsulesProps {
   family: FamilyRow<SessionRecord> | undefined
   /** The web pages it drives that have no panel. */
   pages: readonly PageCapsule[]
+  /** The panels set aside in the arrangement on show that are found here. */
+  panels: readonly PanelCapsule[]
   /** What a child is doing now. */
   nowOf: (child: SessionRecord) => SessionNow
   /** Whether a child has a panel in the arrangement on show. */
@@ -21,6 +23,7 @@ export interface SessionCapsulesProps {
   now: number
   onOpen: (child: number) => void
   onOpenPage: (page: number) => void
+  onOpenPanel: (panel: string) => void
   /** What they stand over: the terminal's foot, across the panel, or the chat's message box, in its column. */
   over?: 'terminal' | 'message'
 }
@@ -33,9 +36,9 @@ export const asksHere = (family: SessionCapsulesProps['family'], nowOf: SessionC
     return state === 'waiting' && prompt !== undefined && prompt.answers.length > 0
   })
 
-/** The child sessions and commands of the session they stand in, and its web pages. Nothing where it has none. */
+/** The child sessions and commands of the session they stand in, its web pages and the panels set aside. Nothing where it has none. */
 export function SessionCapsules(props: SessionCapsulesProps): JSX.Element | null {
-  const { host, family, pages, nowOf, isOpen, main, now, onOpen, onOpenPage, over = 'terminal' } = props
+  const { host, family, pages, panels, nowOf, isOpen, main, now, onOpen, onOpenPage, onOpenPanel, over = 'terminal' } = props
   const children = (family?.children ?? []).map((row) => row.session)
   // The window's own clock is too coarse for a command, which counts its seconds.
   const clock = useSecondsClock(now, children.some((child) => child.status === 'running' && isCommandChild(child)))
@@ -45,7 +48,7 @@ export function SessionCapsules(props: SessionCapsulesProps): JSX.Element | null
     return state === 'waiting' ? prompt : undefined
   }
   const answers = useAnswers(host, children.map((child) => `${String(child.id)}:${promptOf(child)?.id ?? ''}`).join(' '))
-  if (children.length === 0 && pages.length === 0) return null
+  if (children.length === 0 && pages.length === 0 && panels.length === 0) return null
   const capsules = family === undefined ? [] : capsulesOf(
     family,
     (child) => {
@@ -62,9 +65,11 @@ export function SessionCapsules(props: SessionCapsulesProps): JSX.Element | null
     <Capsules
       capsules={capsules}
       pages={pages}
+      panels={panels}
       main={main}
       onOpen={onOpen}
       onOpenPage={onOpenPage}
+      onOpenPanel={onOpenPanel}
       onAnswer={(id, answer) => {
         const child = children.find((each) => each.id === id)
         const prompt = child && promptOf(child)

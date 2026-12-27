@@ -4,12 +4,14 @@ import {
   GROUP_OWNER_PREFIX,
   isPersistable,
   LOCAL_HOST_KEY,
+  OPEN_BEFORE_OWNER,
   panelsOf,
   replaceSessions,
   toSavedArrangement,
   type Arrangement,
   type SavedPaneLayout,
-  type SessionRef
+  type SessionRef,
+  type TabFacts
 } from '@floti/core/types'
 import type { DesktopBridge } from '../../../shared/ipc'
 import type { Arrangements, HeldArrangement, PageRef } from './arrangements'
@@ -35,15 +37,19 @@ export const groupOfOwner = (owner: string): string | null => (owner.startsWith(
 const warn = (error: unknown): void => console.warn(`arrangements: ${(error as Error).message}`)
 
 /** The tabs of an earlier build, to be brought over once. */
-export interface EarlierTabs {
+export interface EarlierTabs extends TabFacts {
   saved: SavedPaneLayout | null
-  /** The owner a session's tab gets, or null for a session that is gone. */
-  ownerOf: (session: SessionRef) => string | null
+  /** Whether what says whose a tab is has still to come. */
+  isWaiting?: boolean
 }
 
 export interface KeptArrangements {
   /** What the last run left for this owner, or this one since. */
   get: (host: string, owner: string) => Arrangement | undefined
+  /** What was open with no session, by its host. */
+  loose: () => Map<string, Arrangement>
+  /** Forgets what is kept for an owner. */
+  forget: (host: string, owner: string) => void
   /** Every owner, the one changed last first, as they were read. */
   owners: () => Array<{ host: string; owner: string }>
   /**
@@ -91,9 +97,23 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
     bridge.invoke('ownArrangements:rename', { host, from, to }).catch(warn)
   }
 
+  const forget = (host: string, owner: string): void => {
+    const name = nameOf(host, owner)
+    kept.delete(name)
+    if (written.delete(name)) bridge.invoke('ownArrangements:remove', { host, owner }).catch(warn)
+  }
+
   return {
     get: (host, owner) => kept.get(nameOf(host, owner)),
     owners: () => order,
+    loose: () =>
+      new Map(
+        [...kept].flatMap(([name, arrangement]) => {
+          const [host, owner] = JSON.parse(name) as [string, string]
+          return owner === OPEN_BEFORE_OWNER ? [[host, arrangement] as const] : []
+        })
+      ),
+    forget,
     ofSession: ({ id, host }, owner) => {
       const [on, row] = [host ?? LOCAL_HOST_KEY, ownerName(id, null)]
       if (owner !== row && !kept.has(nameOf(on, owner)) && kept.has(nameOf(on, row))) rename(on, row, owner)
@@ -128,8 +148,8 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       }
       return !read.tabsBroughtOver
     },
-    bringOver: async ({ saved, ownerOf }) => {
-      const { arrangements, shown, pageShown } = arrangementsFromTabs(saved, ownerOf)
+    bringOver: async ({ saved, ...facts }) => {
+      const { arrangements, shown, pageShown } = arrangementsFromTabs(saved, facts)
       const front = shown === null ? undefined : arrangements[shown]
       const all = [...(front === undefined ? [] : [front]), ...arrangements.filter((each) => each !== front)]
       const isFirst = await bridge.invoke('ownArrangements:bringOver', {
@@ -148,9 +168,7 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       for (const name of [...kept.keys()]) {
         const [host, owner] = JSON.parse(name) as [string, string]
         const group = groupOfOwner(owner)
-        if (group === null || hasGroup(host, group)) continue
-        kept.delete(name)
-        if (written.delete(name)) bridge.invoke('ownArrangements:remove', { host, owner }).catch(warn)
+        if (group !== null && !hasGroup(host, group)) forget(host, owner)
       }
     },
     save: (window, ownerOf, known = () => true) => {

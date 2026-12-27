@@ -710,6 +710,10 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   (`KEPT_LIVE`); one that comes back after that is drawn from the host's screen.
   Drawing, focus and sizes read `onShow`. A panel's number is its own across all
   of them.
+- No panel is drawn under its least size while another can be set aside
+  (`aside`, `app/panels/panelRoom.ts`): the one longest out of focus is, as a
+  capsule of its session, and is still open. This is done as an arrangement comes
+  on show or its panels change, and not as the window is sized.
 - Every client sees every session in the host. Arrangements are kept per device,
   a row each in `desktop.db`'s `arrangements` table (`keptArrangements.ts`), and
   never reach the host. A row is kept by its owner, which outlives the session's row id (`ownerName` in
@@ -727,7 +731,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   there: its sessions and terminals, and for a group its panels too. Until then
   the arrangement is neither changed by what is missing nor saved. A session in
   the restore offer keeps its place until the offer is answered, and one that
-  comes back in another row stands where it stood.
+  comes back in another row stands where it stood, and the row it ended in goes
+  (`wentOnAs`, by `thread`).
 - What is read one after another opens in its session's one reused spot; a
   session, a command and a terminal have a panel each. What an agent opens goes
   in that agent's session's arrangement, on show or not, and never takes the

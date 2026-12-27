@@ -21,6 +21,8 @@ import {
   renumbered,
   replaceSessions,
   resizePanels,
+  setAside,
+  standingPanels,
   sessionInFocus,
   settleListed,
   withOwnPanel,
@@ -53,6 +55,37 @@ const at = (arrangement: Arrangement, ref: PanelRef): number[] | null => {
   const { x, y, width, height } = paneRects(arrangement.tiled).get(group.id) as PaneRect
   return [x, y, width, height].map((part) => Math.round(part * 100))
 }
+
+describe('a panel set aside', () => {
+  const three = openPanel(openPanel(arrangementOf(CHAT), CHILD, quiet()), TERMINAL, quiet())
+  const without = setAside(three, paneId(CHILD))
+  const standing = (arrangement: Arrangement): string[] => standingPanels(arrangement).map(paneId)
+
+  it('is held without a place, and gets one again when it is opened or focused', () => {
+    expect(standing(without)).toEqual([CHAT, TERMINAL].map(paneId))
+    expect(ids(without)).toEqual([CHAT, TERMINAL, CHILD].map(paneId))
+    expect(openPanel(without, CHILD, quiet())).toBe(without)
+    const back = openPanel(without, CHILD, { maker: CHAT })
+    expect(standing(back)).toEqual([CHAT, TERMINAL, CHILD].map(paneId))
+    expect(focus(back)).toBe(paneId(CHILD))
+    expect(focus(focusPanel(without, paneId(CHILD)))).toBe(paneId(CHILD))
+  })
+
+  it('leaves its place to the one named', () => {
+    const more = openPanel(three, A, quiet())
+    const instead = setAside(more, paneId(CHILD), paneId(A))
+    expect(standing(instead)).toEqual([CHAT, A, TERMINAL].map(paneId))
+    expect(at(instead, A)).toEqual(at(three, CHILD))
+  })
+
+  it('goes when it is closed or gone, is placed by hand, and follows its session', () => {
+    expect(ids(closePanel(without, paneId(CHILD)))).toEqual([CHAT, TERMINAL].map(paneId))
+    expect(standing(placePanel(without, CHILD, null, 'left'))[0]).toBe(paneId(CHILD))
+    expect(replaceSessions(without, new Map([[CHILD.id, 9]])).aside).toEqual([sessionRef(9)])
+    expect(standing([CHAT, TERMINAL].map(paneId).reduce(closePanel, without))).toEqual([paneId(CHILD)])
+    expect(setAside(arrangementOf(CHAT), paneId(CHAT))).toEqual(arrangementOf(CHAT))
+  })
+})
 
 describe('opening a panel', () => {
   it('opens on the side of a panel that was asked for, not in the reused spot, and moves there when it is on show', () => {

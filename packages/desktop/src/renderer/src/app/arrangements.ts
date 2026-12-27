@@ -5,6 +5,7 @@ import {
   EMPTY_ARRANGEMENT,
   focusPanel,
   hasPanel,
+  holdsPanel,
   focusedPanel,
   keepPanel,
   marksOf,
@@ -151,13 +152,22 @@ export function showSession(window: Arrangements, session: SessionRef, kept?: Ar
 
 /** Shows the arrangement that holds panel `id`, the one on show before any other and then the one used last. */
 export function showHolding(window: Arrangements, id: string): Arrangements {
-  const key = window.recent.find((each) => hasPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id))
+  const key = window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id))
   return key === undefined ? window : show(window, key, () => window.all.get(key)!, (now) => focusPanel(now, id))
 }
 
 /** Shows what was open on `host` with no session, as `kept` has it. */
 export const showLoose = (window: Arrangements, host: string, kept: Arrangement): Arrangements =>
   show(window, looseKey(host), () => ({ session: null, host, arrangement: kept }), (same) => same)
+
+/** Lets go of what was open on `host` with no session. It ends nothing, and the one used last before it comes on show. */
+export function withoutLoose(window: Arrangements, host: string): Arrangements {
+  const key = looseKey(host)
+  const all = new Map(window.all)
+  if (!all.delete(key)) return window
+  const recent = window.recent.filter((each) => each !== key)
+  return { ...window, all, recent, shown: window.shown === key ? (recent[0] ?? null) : window.shown }
+}
 
 /** Shows a group as it was left. `made` is what it is while this window has not held it, and `settle` brings it to what its host lists. */
 export const showGroup = (
@@ -240,7 +250,7 @@ export function openHere(window: Arrangements, ref: PanelRef, { host, loose, ...
 const keyFor = (window: Arrangements, line: readonly SessionRef[]): string | undefined =>
   line
     .map(paneId)
-    .flatMap((id) => window.recent.find((each) => hasPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id)) ?? [])[0]
+    .flatMap((id) => window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id)) ?? [])[0]
 
 /** Whether what opens for a session (`openFor`) is seen at once: its arrangement is on show, with no page over it. */
 export const isOnShowFor = (window: Arrangements, line: readonly SessionRef[]): boolean =>
@@ -270,7 +280,7 @@ export function openFor(window: Arrangements, ref: PanelRef, line: readonly Sess
 
 /** Opens a web page beside page `from`, which opened it and stays, wherever that is. */
 export function openFromPage(window: Arrangements, ref: PanelRef, from: string, focus: boolean): Arrangements {
-  const key = window.recent.find((each) => hasPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, from))
+  const key = window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, from))
   const held = key === undefined ? undefined : window.all.get(key)
   if (key === undefined || held === undefined) return window
   const now = keepPanel(numbering(held.arrangement, freeId(window.all)), from)

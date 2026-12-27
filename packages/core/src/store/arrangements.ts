@@ -36,7 +36,7 @@ const EDGES: readonly unknown[] = ['left', 'right', 'top', 'bottom']
 function arrangementProblem(value: unknown): string | null {
   if (!isRecord(value)) return 'expected an arrangement'
   if (value.format !== ARRANGEMENT_FORMAT) return `expected form ${String(ARRANGEMENT_FORMAT)}`
-  const { tiled, floating, floatFocused, zoomed, marks } = value
+  const { tiled, floating, floatFocused, aside = [], zoomed, marks } = value
   if (tiled === null) return 'expected the tiled panels'
   const problem = validateSetting('paneLayout', tiled)
   if (problem !== null) return problem
@@ -54,6 +54,11 @@ function arrangementProblem(value: unknown): string | null {
     if (home !== null && !(isRecord(home) && typeof home.beside === 'string' && EDGES.includes(home.edge))) {
       return 'expected where a floating panel goes back to'
     }
+  }
+  if (!Array.isArray(aside)) return 'expected the panels set aside'
+  for (const pane of aside as unknown[]) {
+    const isAside = paneProblem(pane)
+    if (isAside !== null) return isAside
   }
   if (!isRecord(marks)) return "expected the panels' marks"
   for (const mark of Object.values(marks)) {

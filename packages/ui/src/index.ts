@@ -195,6 +195,7 @@ export { PaneGrid, type FloatingPane, type PaneGridProps } from './components/Pa
 export {
   floatingAt,
   floatingBox,
+  minExtent,
   movedBox,
   nudged,
   PANE_MIN_HEIGHT,

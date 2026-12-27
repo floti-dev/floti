@@ -66,6 +66,8 @@ export interface SidebarGroup {
   computer: string | null
   /** How many sessions are in it. */
   sessions: number
+  /** How many panels are in it, said in place of its sessions. */
+  panels?: number
   needsYou: boolean
   shown: boolean
   away: boolean

@@ -1205,7 +1205,9 @@ screen. What agents read is written for them and is not held to this.
   ones that finished are one row, "3 finished", which unfolds. A command that
   failed keeps its capsule until it was opened, or the session starts a later
   command. A web page the session still drives that has no panel has a row
-  after them, with its icon, title and site. Capsules never take room beside the session, so starting a child
+  after them, with its icon, title and site, and so has a panel that was set
+  aside because there was no room for it, with what it is; pressing it gives it
+  a place again. Capsules never take room beside the session, so starting a child
   never resizes its terminal by a column. Pressing one opens the child's panel,
   or goes to it.
 
@@ -1449,7 +1451,10 @@ screen. What agents read is written for them and is not held to this.
 - **The group bar** stands over the panels of a group: its name, how many
   sessions it has, Open beside, and a menu with Rename and Remove. Removing a
   group ends nothing and asks nothing. Over two or more sessions that are no
-  group it offers **Keep as group**, which takes a name in place.
+  group it offers **Keep as group**, which takes a name in place. What was opened
+  with no session is the group **Open before**, on this device alone: it counts
+  panels, has no Rename, and its row goes with its last panel. Panels set aside
+  where no session on show has them as capsules are in a menu in the bar, "3 more".
 
 ## 5c. Plugin surfaces
 

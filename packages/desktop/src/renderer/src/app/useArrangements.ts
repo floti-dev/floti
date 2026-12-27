@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  dropGone,
   EMPTY_ARRANGEMENT,
   OPEN_BEFORE_OWNER,
   paneId,
+  panelsOf,
   sessionRef,
   type Arrangement,
   type PanelRef,
@@ -19,6 +21,7 @@ import {
   isOnShowFor,
   isHeld,
   livePanels,
+  looseKey,
   NO_ARRANGEMENTS,
   openFor,
   openHere,
@@ -30,6 +33,7 @@ import {
   showLoose,
   showSession,
   takenUp,
+  withoutLoose,
   type Arrangements,
   type HeldArrangement,
   type OpenHere,
@@ -37,6 +41,7 @@ import {
 } from './arrangements'
 import { desktop } from './bridge'
 import { createKeptArrangements, groupOfOwner, groupOwner, type EarlierTabs } from './keptArrangements'
+import { fitted, type PanelRoom } from './panels/panelRoom'
 
 export interface ArrangementsDeps {
   /** Whether what a panel or a page shows still exists. */
@@ -53,6 +58,8 @@ export interface ArrangementsDeps {
   sessionOf: (host: string, owner: string) => SessionRef | null
   /** The tabs an earlier build left, once it is known which of their sessions are there. Null until then. */
   earlier: EarlierTabs | null
+  /** The room there is for panels, or null while it is not laid out. */
+  roomOf?: (() => PanelRoom | null) | undefined
 }
 
 export interface ArrangementsState {
@@ -68,6 +75,8 @@ export interface ArrangementsState {
   group: string | null
   /** The groups held, on show or not, by key. */
   groups: ReadonlyMap<string, { host: string; group: string; arrangement: Arrangement }>
+  /** What is open with no session, by its host: held by this window, or as the last run left it. */
+  loose: ReadonlyMap<string, Arrangement>
   /** Every panel of every arrangement: what plugin frames, web pages and whatever ends one are read from. */
   held: readonly PanelRef[]
   /** Every panel of the arrangements that are not on show. */
@@ -88,6 +97,10 @@ export interface ArrangementsState {
   showGroup: (host: string, group: string, settle: (arrangement: Arrangement) => Arrangement) => void
   /** Makes what is on show the arrangement of a new group (`groupMade`). */
   makeGroup: (group: string, isChild: (session: SessionRef) => boolean) => void
+  /** Shows what is open on a host with no session. */
+  showLoose: (host: string) => void
+  /** Lets go of it. It ends nothing. */
+  removeLoose: (host: string) => void
   /** Shows a session, in its arrangement as it was left. */
   show: (session: SessionRef) => void
   /** Shows a child beside the session that started it. */
@@ -119,6 +132,20 @@ const staysBy =
     exists(ref) || mayReturn(ref)
 
 /**
+ * The window with a place for every panel drawn: what is on show is brought to
+ * the room there is when it comes there or its panels change, and not as the
+ * window is sized, which would lose what a person arranged.
+ */
+function roomy(before: Arrangements, after: Arrangements, roomOf: ArrangementsDeps['roomOf']): Arrangements {
+  if (after.shown === null) return after
+  const was = before.all.get(after.shown)?.arrangement
+  const now = after.all.get(after.shown)?.arrangement
+  if (now === undefined || (before.shown === after.shown && was?.tiled.root === now.tiled.root)) return after
+  const room = roomOf?.() ?? null
+  return room === null ? after : changeOnShow(after, () => fitted(now, was ?? now, room, after.all.get(after.shown!)!.session))
+}
+
+/**
  * The one place that holds the window's arrangements, which is on show and the
  * page over it, and that keeps them on this device.
  *
@@ -142,7 +169,10 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   })
 
   const change = useCallback((op: (window: Arrangements) => Arrangements) => {
-    setArranged((current) => op(settledWindow(current, staysBy(latest.current), latest.current.hasGroup)))
+    setArranged((current) => {
+      const before = settledWindow(current, staysBy(latest.current), latest.current.hasGroup)
+      return roomy(before, op(before), latest.current.roomOf)
+    })
   }, [])
   const commit = useCallback(
     (op: (arrangement: Arrangement) => Arrangement) => change((current) => changeOnShow(current, op)),
@@ -168,6 +198,29 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   const makeGroup = useCallback(
     (group: string, isChild: (session: SessionRef) => boolean) => change((current) => groupMade(current, group, isChild)),
     [change]
+  )
+
+  const showLooseHere = useCallback(
+    (host: string) => {
+      setWantsLast(null)
+      const made = kept.get(host, OPEN_BEFORE_OWNER)
+      change((current) => showLoose(current, host, made ?? EMPTY_ARRANGEMENT))
+    },
+    [change, kept]
+  )
+  /** The hosts whose panels with no session this window has held or let go of: what the last run left there is over. */
+  const [looseHeld, setLooseHeld] = useState<ReadonlySet<string>>(new Set())
+  const nowHeld = [...window.all.values()].flatMap(({ session, group, host }) =>
+    session === null && group === undefined && !looseHeld.has(host) ? [host] : []
+  )
+  if (nowHeld.length > 0) setLooseHeld(new Set([...looseHeld, ...nowHeld]))
+  const removeLoose = useCallback(
+    (host: string) => {
+      kept.forget(host, OPEN_BEFORE_OWNER)
+      setLooseHeld((held) => new Set([...held, host]))
+      change((current) => withoutLoose(current, host))
+    },
+    [change, kept]
   )
 
   /** What the last run left of a session's arrangement, with the session in it. */
@@ -231,7 +284,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
 
   const isBringing = useRef(false)
   useEffect(() => {
-    if (stage !== 'tabs' || earlier === null || isBringing.current) return
+    if (stage !== 'tabs' || earlier === null || earlier.isWaiting === true || isBringing.current) return
     isBringing.current = true
     kept.bringOver(earlier).then(
       (page) => {
@@ -304,6 +357,19 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     if (stage === 'read' && hasGroup !== undefined) kept.dropGroups(hasGroup)
   }, [stage, hasGroup, kept])
 
+  // Its last panel closed, there is nothing left to show there again.
+  useEffect(() => {
+    for (const host of looseHeld) {
+      if (!window.all.has(looseKey(host)) && latest.current.hasTold?.({ session: null, host, arrangement: EMPTY_ARRANGEMENT }) !== false)
+        kept.forget(host, OPEN_BEFORE_OWNER)
+    }
+  }, [looseHeld, window.all, kept])
+  const loose = useMemo(() => {
+    const left = stage === 'read' ? [...kept.loose()].filter(([host]) => !looseHeld.has(host)) : []
+    const held = [...window.all].flatMap(([key, { host, arrangement }]) => (key === looseKey(host) ? [[host, arrangement] as const] : []))
+    return new Map([...left, ...held].map(([host, arrangement]) => [host, dropGone(arrangement, stays)] as const).filter(([, arrangement]) => panelsOf(arrangement).length > 0))
+  }, [stage, kept, looseHeld, window.all, stays])
+
   const showLast = useCallback((other: SessionRef | null) => setWantsLast({ other }), [])
   const reveal = useCallback(
     (id: string) => {
@@ -325,6 +391,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       host: onShow?.host ?? null,
       group: onShow?.group ?? null,
       groups,
+      loose,
       held: heldPanels(window),
       notShown: heldPanels({ ...window, all: new Map([...window.all].filter(([key]) => key !== window.shown)) }),
       live: livePanels(window),
@@ -335,6 +402,8 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       commitAt,
       showGroup: showGroupHere,
       makeGroup,
+      showLoose: showLooseHere,
+      removeLoose,
       show,
       showBeside,
       open,
@@ -344,6 +413,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showLast,
       reveal
     }),
-    [window, onShow, groups, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, show, showBeside, open, openForSession, replace, showLast, reveal]
+    [window, onShow, groups, loose, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, removeLoose, show, showBeside, open, openForSession, replace, showLast, reveal]
   )
 }

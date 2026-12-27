@@ -3420,6 +3420,8 @@ export interface KeptArtifact {
   version: number
   /** The row id of the session that made the newest version, whose record may be gone, or null. */
   session: number | null
+  /** The lasting id of that session (`SessionRecord.thread`), or absent where its host does not say. */
+  thread?: string
   /** What that session was called then, or null. */
   sessionTitle: string | null
   backend: string
