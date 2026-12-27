@@ -133,6 +133,11 @@ export default tseslint.config(
               group: ['electron', 'electron/**', '@electron/**', 'electron-*'],
               message:
                 'packages/core is headless (SPEC 5). Electron belongs in packages/desktop - pass what core needs in as an argument instead.'
+            },
+            {
+              group: ['react-native', 'react-native/**', 'react-native-*', 'expo', 'expo/**', 'expo-*'],
+              message:
+                'The desktop draws with packages/core too. React Native belongs in packages/mobile - pass what core needs in as an argument instead.'
             }
           ]
         }

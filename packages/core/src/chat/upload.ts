@@ -1,9 +1,9 @@
-import { type HostRuntime, RequestFailed } from '../runtime/types'
+import { type ChatHost, RequestFailed } from './host'
 
 /** How much is sent at once: little enough that what the user types goes between two. */
 const PIECE = 256 * 1024
 
-type Host = Pick<HostRuntime, 'request' | 'state'>
+type Host = Pick<ChatHost, 'request' | 'state'>
 
 /**
  * Sends the host a picture for a session's next message, under `uploadId`. It

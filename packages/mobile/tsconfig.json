@@ -3,7 +3,9 @@
   "compilerOptions": {
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    // What packages/core/src/chat imports, which this workspace installs for itself.
+    "paths": { "marked": ["./node_modules/marked"] }
   },
   "include": ["index.ts", "src", "modules/*/src", "modules/*/index.ts"]
 }

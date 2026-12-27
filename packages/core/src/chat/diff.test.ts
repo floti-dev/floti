@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DiffHunk, FileEdit } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { DiffHunk, FileEdit } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { countsSpoken, linesOf, pathOf, totalOf, verbOf, within } from './diff'
 
 const file = (more: Partial<FileEdit> = {}): FileEdit => ({

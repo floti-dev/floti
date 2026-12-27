@@ -3,11 +3,11 @@ import type {
   ClientMessage,
   ClientMessageState,
   ConversationBlock
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { Cell } from '../../runtime/store'
-import { settle } from '../../runtime/testkit'
-import { type Host, type HostRuntime, type HostSessions, RequestFailed } from '../../runtime/types'
-import { Outbox, outboxOf, pending, troubleOf } from './outbox'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { Cell } from './store'
+import { settle } from './chat.testkit'
+import { type ChatHost, RequestFailed } from './host'
+import { Outbox, pending, troubleOf } from './outbox'
 import { rowsOf } from './rows'
 
 const listed = (id: number, text: string, state: ClientMessageState = 'queued', more: Partial<ClientMessage> = {}) =>
@@ -17,16 +17,19 @@ function open() {
   const asked: { channel: string; payload: unknown; answer: (value: unknown) => void; fail: (error: Error) => void }[] = []
   let state = 'online'
   let last: string | null = 'b1'
-  const entry = new Cell({ address: { host: 'desk', port: 22, user: 'me' } } as unknown as Host)
-  const sessions = new Cell({ list: [{ id: 7 }], asOf: 1, current: true } as unknown as HostSessions)
+  let computer = 'desk'
+  const sessions = new Cell<ReturnType<ChatHost['sessions']['get']>>({ list: [{ id: 7 }], current: true })
   const host = {
-    host: entry,
+    here: () => {
+      const then = computer
+      return () => computer === then
+    },
     sessions,
     state: { get: () => ({ state }), subscribe: () => () => {} },
     request: (channel: string, payload: unknown) =>
       new Promise((answer, fail) => asked.push({ channel, payload, answer, fail })),
     subscribe: () => ({ unsubscribe: () => {} })
-  } as unknown as HostRuntime
+  } as unknown as ChatHost
   const outbox = new Outbox(host, 7)
   const stop = outbox.follow(() => last)
   const send = (text: string) => {
@@ -39,8 +42,8 @@ function open() {
     host,
     stop,
     send,
-    end: () => sessions.set({ list: [], asOf: 2, current: true }),
-    move: () => entry.set({ address: { host: 'other', port: 22, user: 'me' } } as unknown as Host),
+    end: () => sessions.set({ list: [], current: true }),
+    move: () => void (computer = 'other'),
     say: (block: string) => void (last = block),
     goAway: () => void (state = 'offline'),
     comeBack: () => void (state = 'online'),
@@ -218,13 +221,6 @@ describe('a text that was typed in', () => {
     expect(texts(sent('/compact'), [answered('b1')])).toEqual(['/compact'])
     expect(texts(sent('/compact'), [answered('b1'), answered('b2')])).toEqual([])
   })
-})
-
-it('keeps what was typed for each session while the app runs', () => {
-  const { host } = open()
-  outboxOf(host, 1).write('half a')
-  expect(outboxOf(host, 1).view.get().draft).toBe('half a')
-  expect(outboxOf(host, 2).view.get().draft).toBe('')
 })
 
 describe('a reply that did not get there from a notification', () => {

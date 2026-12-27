@@ -5,10 +5,11 @@
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "//exports": "`./types` is the only entry point safe to import for its *values* from the renderer. The package root reaches node:fs through launch/ and store/, and a value import of it from a browser bundle fails at rollup rather than at typecheck. Types themselves are erased, so `import type` from the root is fine anywhere.",
+  "//exports": "`./types` and `./chat` are the only entry points safe to import for its *values* from the renderer. The package root reaches node:fs through launch/ and store/, and a value import of it from a browser bundle fails at rollup rather than at typecheck. Types themselves are erased, so `import type` from the root is fine anywhere.",
   "exports": {
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
+    "./chat": "./src/chat/index.ts",
     "./store": "./src/store/index.ts"
   },
   "scripts": {
@@ -18,7 +19,8 @@
   "dependencies": {
     "@floti-dev/plugin-sdk": "workspace:*",
     "better-sqlite3": "^13.0.3",
-    "drizzle-orm": "^0.45.2"
+    "drizzle-orm": "^0.45.2",
+    "marked": "17.0.6"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

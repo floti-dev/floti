@@ -1,6 +1,6 @@
 import type { SessionPrompt } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { folderName } from '../hosts/home'
-import { within } from './chat/diff'
+import { within } from '../../../core/src/chat/diff'
 
 /** What a session asks for, as a line in a list, or null for a prompt that is neither a command nor an edit. */
 export function wantsLine({ action, text, edits }: SessionPrompt): string | null {

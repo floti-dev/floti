@@ -1,3 +1,4 @@
+import type { Drawn } from '../../../core/src/chat/host'
 import { Cell } from '../runtime/store'
 import { type HostState, RequestFailed, type Store } from '../runtime/types'
 import type { Most } from './box'
@@ -10,12 +11,7 @@ export interface PictureAt {
   readonly index: number
 }
 
-/** A decoded picture, whose memory is given back by `release`. */
-export interface Drawn {
-  readonly width: number
-  readonly height: number
-  release(): void
-}
+export type { Drawn }
 
 export type Shown<P extends Drawn = Drawn> =
   /** It is on its way, or will be once it is wanted and its host is there. */

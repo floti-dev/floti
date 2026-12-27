@@ -1,5 +1,6 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
 import type { PushRegistration, RouteAddress, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { Clock } from '../../../core/src/chat/host'
 import type { StepTimes } from './steps'
 import type {
   Host,
@@ -14,12 +15,7 @@ import type {
   TerminalId
 } from './types'
 
-export interface Clock {
-  /** Epoch ms. */
-  now(): number
-  /** Calls `ring` once, `ms` from now. Answers how to call it off. */
-  after(ms: number, ring: () => void): () => void
-}
+export type { Clock }
 
 /** What a connection leaves for the next one: its pins and what is shown of the host. */
 export interface KnownHost {

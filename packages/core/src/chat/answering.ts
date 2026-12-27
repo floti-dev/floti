@@ -1,10 +1,9 @@
 import type {
   PromptAnswer,
   SessionPrompt
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import type { Clock } from '../../runtime/ports'
-import { Cell } from '../../runtime/store'
-import { RequestFailed, type Store } from '../../runtime/types'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { type Clock, RequestFailed, type Store } from './host'
+import { Cell } from './store'
 
 /**
  * How long after one answer, and after a prompt's card comes, a tap is taken, in ms: one made sooner was

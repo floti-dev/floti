@@ -4,7 +4,7 @@ import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { Going } from '../../pictures/Attached'
 import { makeStyles, space } from '../../theme'
-import { type Outbox, type Outgoing, troubleOf } from './outbox'
+import { type Outbox, type Outgoing, troubleOf } from '../../../../core/src/chat/outbox'
 import { Bubble, SAID_LINE } from './RowView'
 
 interface PendingProps {

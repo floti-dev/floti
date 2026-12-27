@@ -3,7 +3,7 @@ import { useWindowDimensions, View } from 'react-native'
 import type { FileEdit } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Text } from '../../components/Text'
 import { makeStyles, space } from '../../theme'
-import { countsSpoken, type DiffLine, type LineCounts, linesOf, pathOf } from './diff'
+import { countsSpoken, type DiffLine, type LineCounts, linesOf, pathOf } from '../../../../core/src/chat/diff'
 import { FolderContext } from './folder'
 import { More } from './More'
 

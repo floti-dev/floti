@@ -5,13 +5,12 @@ import type {
   ConversationSnapshot,
   PromptAnswer,
   SessionPrompt
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import type { Clock } from '../../runtime/ports'
-import { Cell } from '../../runtime/store'
-import type { ChannelListener, Store } from '../../runtime/types'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { ChannelListener, Clock, Store } from './host'
 import { parse, unitsOf } from './markdown'
 import { Reveal, type Revealing } from './reveal'
 import { type Answered, answerKey, isInRun, type Row, rowsOf } from './rows'
+import { Cell } from './store'
 
 /** How many more blocks are drawn at a time. */
 export const DRAWN = 40

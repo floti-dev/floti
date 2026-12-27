@@ -4,7 +4,7 @@ import type {
   FileEdit,
   SessionPrompt,
   TodoState
-} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { lastOf } from './outbox'
 import { gapOver, isNamed, type Row, rowsOf, type ToolBlock } from './rows'
 

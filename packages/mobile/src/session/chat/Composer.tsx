@@ -24,11 +24,11 @@ import { control, makeStyles, motion, radius, space, TOUCH, type, useReducedMoti
 import type { Agents as Beside } from '../agents'
 import { Agents } from '../AgentsLine'
 import { clock } from '../clock'
-import { Answering, stateOf } from './answering'
-import { type Command, commandIn, commandTyped, matching, readCommands } from './commands'
-import type { Outbox } from './outbox'
+import { Answering, stateOf } from '../../../../core/src/chat/answering'
+import { type Command, commandIn, commandTyped, matching, readCommands } from '../../../../core/src/chat/commands'
+import type { Outbox } from '../../../../core/src/chat/outbox'
 import { PromptCard } from './PromptCard'
-import { offersStop, Stop } from './stop'
+import { offersStop, Stop } from '../../../../core/src/chat/stop'
 
 interface ComposerProps {
   host: HostRuntime

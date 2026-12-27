@@ -8,7 +8,7 @@ import { useHost } from '../hosts'
 import { askForCamera } from '../native/camera'
 import { attachmentOf } from '../native/pictures'
 import type { PageProps } from '../navigation/types'
-import { outboxOf } from '../session/chat/outbox'
+import { outboxOf } from '../session/chat/outboxes'
 
 /** Where the pictures of a session's next message come from. */
 export function AddPicturesSheet({ navigation, route }: PageProps<'AddPictures'>) {

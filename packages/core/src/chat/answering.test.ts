@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { SessionPrompt } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { FakeClock, settle } from '../../runtime/testkit'
-import { RequestFailed } from '../../runtime/types'
+import type { SessionPrompt } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { FakeClock, settle } from './chat.testkit'
+import { RequestFailed } from './host'
 import { Answering, QUICK_MS, stateOf } from './answering'
 
 const prompt = (id: string): SessionPrompt => ({ id, action: 'run', tool: 'Bash', text: 'ls', answers: ['allowOnce', 'deny'] })
