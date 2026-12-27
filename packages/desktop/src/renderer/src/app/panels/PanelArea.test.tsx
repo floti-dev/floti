@@ -1,4 +1,4 @@
-import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -172,7 +172,7 @@ it('takes a session from the sidebar beside a panel, and shows no place for one 
   expect(within(targetOf('session')).getByRole('status').textContent).toBe('')
 })
 
-it('makes a tab of a panel let go on another’s header, and a panel of a tab let go beside one', () => {
+it('makes a tab of a panel let go on another’s header, and a panel of a tab let go beside one', async () => {
   const NOTE: PanelRef = { kind: 'file', root: '/work', path: '/work/b.ts' }
   const start = openPanel(openPanel(beside, FILE, { keep: true }), NOTE, { maker: sessionRef(1), keep: true, apart: true })
   const latest = { now: start }
@@ -203,11 +203,12 @@ it('makes a tab of a panel let go on another’s header, and a panel of a tab le
     return new DOMRect(0, 0, 1000, this.hasAttribute('data-panel-header') ? 48 : 1000)
   })
   render(<Window />)
-  const drag = (from: HTMLElement, onto: string, clientX: number, clientY: number): void => {
+  const drag = async (from: HTMLElement, onto: string, clientX: number, clientY: number): Promise<void> => {
     const data = new Map<string, string>()
     const dataTransfer = { types: [PANEL_MIME], getData: (type: string) => data.get(type) ?? '', setData: (type: string, value: string) => data.set(type, value), setDragImage: vi.fn() }
     const target = (): HTMLElement => screen.getByRole('region', { name: onto }).querySelector('[data-drop-target]')!
     fireEvent.dragStart(from, { dataTransfer })
+    await waitFor(() => expect(target()).not.toBeNull())
     for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
       const event = createEvent[type](target(), { dataTransfer })
       Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: clientY } })
@@ -216,9 +217,9 @@ it('makes a tab of a panel let go on another’s header, and a panel of a tab le
   }
   const panels = (): string[][] => drawnPanels(latest.now).map((ref) => tabsOf(latest.now, paneId(ref)).map(name))
   expect(panels()).toEqual([['session'], ['a.ts'], ['b.ts']])
-  drag(screen.getByRole('heading', { name: 'b.ts' }).closest<HTMLElement>('[draggable]')!, 'a.ts', 500, 20)
+  await drag(screen.getByRole('heading', { name: 'b.ts' }).closest<HTMLElement>('[draggable]')!, 'a.ts', 500, 20)
   expect(panels()).toEqual([['session'], ['a.ts', 'b.ts']])
   fireEvent.pointerDown(window)
-  drag(screen.getByRole('tab', { name: 'a.ts' }), 'b.ts', 500, 990)
+  await drag(screen.getByRole('tab', { name: 'a.ts' }), 'b.ts', 500, 990)
   expect(panels()).toEqual([['session'], ['b.ts'], ['a.ts']])
 })

@@ -47,8 +47,13 @@ export function usePanelDrag(
         event.dataTransfer.setData(PANEL_MIME, carries)
         event.dataTransfer.effectAllowed = 'move'
         if (node !== null) event.dataTransfer.setDragImage(node, 12, 12)
-        onDragging(true)
-        setIsDragged(true)
+        // Once the browser has the drag: it ends one whose start is covered as it
+        // begins, as a tab is by its own panel's places to land. Its end is a
+        // task as well, and comes after.
+        setTimeout(() => {
+          onDragging(true)
+          setIsDragged(true)
+        }, 0)
         whenDragEnds(view, (out) => {
           setHeld(false)
           setIsDragged(false)
