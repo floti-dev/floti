@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ConfigSnapshotMeta, ContentDocument, RenderedMarkdown } from '@floti/core'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
-import type { ArtifactConsoleEntry } from '@floti/ui'
+import type { ArtifactConsoleEntry, NoteStart } from '@floti/ui'
 import { bridgeFor } from './bridge'
 import { readable } from './errors'
 import { relativeTo } from './files/paths'
@@ -71,6 +71,8 @@ export interface DocumentState {
   restore: (snapshot: ConfigSnapshotMeta) => void
   /** Where a `[[wikilink]]` from inside an artifact points, or null when nothing answers to it. */
   resolveWikilink: (target: string) => Promise<string | null>
+  /** The title and the text of another note, as the host has it at once. */
+  readStart: (path: string) => Promise<NoteStart | null>
   /**
    * Whether the draft differs from the file, which turns a change on disk from
    * news into a conflict. Told rather than worked out here, because the draft
@@ -328,6 +330,14 @@ export function useDocument({
     [desktop, scopePath, path]
   )
 
+  const readStart = useCallback(
+    async (note: string): Promise<NoteStart | null> => {
+      const { file, rendered } = await desktop.invoke('content:document', { scopePath, path: note })
+      return rendered && { title: file.title, html: rendered.html }
+    },
+    [desktop, scopePath]
+  )
+
   return {
     document,
     preview: editing ? (preview?.rendered ?? null) : null,
@@ -344,6 +354,7 @@ export function useDocument({
     reload,
     restore,
     resolveWikilink,
+    readStart,
     setDirty
   }
 }

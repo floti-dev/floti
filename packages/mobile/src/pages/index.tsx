@@ -1,10 +1,9 @@
 import { createContext, type ReactNode, use, useCallback, useEffect, useRef, useState } from 'react'
-import { Linking, Pressable, View } from 'react-native'
-import { floating } from '../components/foot'
-import { Text } from '../components/Text'
+import { Linking, View } from 'react-native'
+import { Said, type Saying } from '../components/Said'
 import type { HostRuntime } from '../runtime/types'
 import { clock } from '../session/clock'
-import { makeStyles, radius, space, useTheme } from '../theme'
+import { makeStyles, useTheme } from '../theme'
 import { localLink, type Pages } from './pages'
 
 const PagesContext = createContext<Pages | null>(null)
@@ -23,8 +22,6 @@ export const useOpenLink = () => use(LinkContext)
 
 /** How long a page may take before the user is told that it is on its way. */
 const SOON = 400
-/** How long why it did not open stays. */
-const READ_FOR = 5_000
 
 interface LinksProps {
   host: HostRuntime
@@ -39,10 +36,10 @@ export function Links({ host, sessionId, children }: LinksProps) {
   const { colors } = useTheme()
   const pages = use(PagesContext)
   if (!pages) throw new Error('Links is drawn outside PagesProvider')
-  const [said, setSaid] = useState<{ readonly text: string; readonly passes: boolean } | null>(null)
+  const [said, setSaid] = useState<Saying | null>(null)
+  const gone = useCallback(() => setSaid(null), [])
   const opening = useRef<AbortController | null>(null)
   useEffect(() => () => opening.current?.abort(), [])
-  useEffect(() => (said?.passes ? clock.after(READ_FOR, () => setSaid(null)) : undefined), [said])
 
   const ground = colors.surface
   const open = useCallback(
@@ -65,26 +62,12 @@ export function Links({ host, sessionId, children }: LinksProps) {
     <LinkContext value={open}>
       <View style={styles.whole}>
         {children}
-        {said && (
-          <Pressable style={styles.said} accessibilityLiveRegion="polite" onPress={() => setSaid(null)}>
-            <Text size="secondary">{said.text}</Text>
-          </Pressable>
-        )}
+        {said && <Said said={said} onGone={gone} />}
       </View>
     </LinkContext>
   )
 }
 
-const useStyles = makeStyles((theme) => ({
-  whole: { flex: 1 },
-  said: {
-    ...floating(theme),
-    position: 'absolute',
-    top: space.sm,
-    alignSelf: 'center',
-    maxWidth: '92%',
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.field
-  }
+const useStyles = makeStyles(() => ({
+  whole: { flex: 1 }
 }))

@@ -1,5 +1,6 @@
 import type { MarkedToken, Token } from 'marked'
 import { BoundedLexer, LIMITS } from './lexer'
+import { type NoteLink, noteLink, splitWikiLinks } from './noteLinks'
 import { linkedFile, type NamedFile, namedFile, splitFiles } from './paths'
 
 /** A stretch of text that looks one way. */
@@ -13,6 +14,8 @@ export interface Span {
   readonly href?: string
   /** The file it names, for one that is no link to the web. */
   readonly file?: NamedFile
+  /** What it leads to, for a link in a note. */
+  readonly link?: NoteLink
   /** How much of it shows, for a word that has just come. */
   readonly opacity?: number
 }
@@ -40,57 +43,64 @@ const REMEMBERED = 300
 export function parse(text: string): readonly Block[] {
   const known = parsed.get(text)
   if (known) return known
-  const blocks = read(text)
+  const blocks = read(text, false)
   if (parsed.size >= REMEMBERED) parsed.delete(parsed.keys().next().value as string)
   parsed.set(text, blocks)
   return blocks
 }
 
-function read(text: string): readonly Block[] {
+/**
+ * A note's Markdown as blocks. Its links lead to files ([`Span.link`]), a
+ * `[[link]]` among them, and a path its text only mentions does not: it may be
+ * from any folder on.
+ */
+export const parseNote = (text: string): readonly Block[] => read(text, true)
+
+function read(text: string, isNote: boolean): readonly Block[] {
   const plain: Block[] = [{ kind: 'paragraph', spans: [{ text }] }]
   if (text.length > LIMITS.characters) return plain
   try {
-    return blocksOf(new BoundedLexer(text).lex(text))
+    return blocksOf(new BoundedLexer(text).lex(text), isNote)
   } catch {
     // It nests deeper than it can be followed.
     return plain
   }
 }
 
-function blocksOf(tokens: readonly Token[]): Block[] {
-  return tokens.flatMap((token) => blockOf(token as MarkedToken))
+function blocksOf(tokens: readonly Token[], isNote: boolean): Block[] {
+  return tokens.flatMap((token) => blockOf(token as MarkedToken, isNote))
 }
 
-function blockOf(token: MarkedToken): Block[] {
+function blockOf(token: MarkedToken, isNote: boolean): Block[] {
   switch (token.type) {
     case 'space':
     case 'def':
       return []
     case 'heading':
-      return [{ kind: 'heading', level: token.depth, spans: spansOf(token.tokens) }]
+      return [{ kind: 'heading', level: token.depth, spans: spansOf(token.tokens, isNote) }]
     case 'code':
       return [{ kind: 'code', language: token.lang?.match(/^\S+/)?.[0] ?? '', text: token.text }]
     case 'blockquote':
-      return [{ kind: 'quote', blocks: blocksOf(token.tokens) }]
+      return [{ kind: 'quote', blocks: blocksOf(token.tokens, isNote) }]
     case 'list':
       return [
         {
           kind: 'list',
           start: token.ordered ? Number(token.start) : null,
           items: token.items.map((item) => ({
-            blocks: blocksOf(item.tokens),
+            blocks: blocksOf(item.tokens, isNote),
             done: item.task ? item.checked === true : null
           }))
         }
       ]
     case 'table':
-      return [{ kind: 'table', rows: [token.header, ...token.rows].map((row) => row.map((cell) => spansOf(cell.tokens))) }]
+      return [{ kind: 'table', rows: [token.header, ...token.rows].map((row) => row.map((cell) => spansOf(cell.tokens, isNote))) }]
     case 'hr':
       return [{ kind: 'rule' }]
     case 'paragraph':
-      return [{ kind: 'paragraph', spans: spansOf(token.tokens) }]
+      return [{ kind: 'paragraph', spans: spansOf(token.tokens, isNote) }]
     case 'text':
-      return [{ kind: 'paragraph', spans: spansOf(token.tokens ?? [token]) }]
+      return [{ kind: 'paragraph', spans: spansOf(token.tokens ?? [token], isNote) }]
     case 'checkbox':
       return []
     default:
@@ -104,23 +114,24 @@ type Look = Omit<Span, 'text' | 'opacity'>
 const LOOKS = ['bold', 'italic', 'struck'] as const
 
 /** The spans of `tokens`, with the files they name. */
-function spansOf(tokens: readonly Token[]): Span[] {
+function spansOf(tokens: readonly Token[], isNote: boolean): Span[] {
   const spans: Span[] = []
   // Plain text comes in pieces, and a path can be in several.
   let plain: Span[] = []
   const name = () => {
     const [first] = plain
     if (!first) return
-    const stretches = splitFiles(plain.map(({ text }) => text).join(''))
-    spans.push(...(stretches.some(({ file }) => file) ? stretches.map((stretch) => ({ ...first, ...stretch })) : plain))
+    const text = plain.map((span) => span.text).join('')
+    const stretches: readonly Span[] = isNote ? splitWikiLinks(text) : splitFiles(text)
+    spans.push(...(stretches.some(({ file, link }) => file || link) ? stretches.map((stretch) => ({ ...first, ...stretch })) : plain))
     plain = []
   }
-  for (const span of looked(tokens)) {
-    const isPlain = !span.code && !span.href && !span.file
+  for (const span of looked(tokens, isNote)) {
+    const isPlain = !span.code && !span.href && !span.file && !span.link
     if (!isPlain || LOOKS.some((look) => plain[0] && plain[0][look] !== span[look])) name()
     if (isPlain) plain.push(span)
     else {
-      const file = span.code && !span.href && !span.file ? namedFile(span.text) : null
+      const file = !isNote && span.code && !span.href && !span.file ? namedFile(span.text) : null
       spans.push(file ? { ...span, file } : span)
     }
   }
@@ -128,24 +139,28 @@ function spansOf(tokens: readonly Token[]): Span[] {
   return spans
 }
 
-function looked(tokens: readonly Token[], look: Look = {}): Span[] {
+function looked(tokens: readonly Token[], isNote: boolean, look: Look = {}): Span[] {
   return tokens.flatMap((each): Span[] => {
     const token = each as MarkedToken
     switch (token.type) {
       case 'strong':
-        return looked(token.tokens, { ...look, bold: true })
+        return looked(token.tokens, isNote, { ...look, bold: true })
       case 'em':
-        return looked(token.tokens, { ...look, italic: true })
+        return looked(token.tokens, isNote, { ...look, italic: true })
       case 'del':
-        return looked(token.tokens, { ...look, struck: true })
+        return looked(token.tokens, isNote, { ...look, struck: true })
       case 'codespan':
         return [{ ...look, text: token.text, code: true }]
       case 'br':
         return [{ ...look, text: '\n' }]
       case 'link': {
-        const inside = looked(token.tokens, look)
+        const inside = looked(token.tokens, isNote, look)
         const href = webAddress(token.href)
         if (href !== null) return inside.map((span) => ({ ...span, href }))
+        if (isNote) {
+          const link = noteLink(token.href)
+          return link ? inside.map((span) => ({ ...span, link })) : inside
+        }
         const file = linkedFile(token.href)
         return file ? inside.map((span) => ({ ...span, file })) : inside
       }
@@ -157,7 +172,7 @@ function looked(tokens: readonly Token[], look: Look = {}): Span[] {
       case 'escape':
         return [{ ...look, text: token.text }]
       case 'text':
-        return token.tokens ? looked(token.tokens, look) : [{ ...look, text: unescape(token.text) }]
+        return token.tokens ? looked(token.tokens, isNote, look) : [{ ...look, text: unescape(token.text) }]
       case 'checkbox':
         return []
       default:

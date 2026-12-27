@@ -71,6 +71,8 @@ export {
   type ContentDocumentPaneProps,
   type ContentMode
 } from './components/ContentDocumentPane'
+export type { NoteStart } from './components/LinkCard'
+export type { LinkPlace } from './components/MarkdownBody'
 export { NewWorkspaceDialog, type NewWorkspaceDialogProps } from './components/NewWorkspaceDialog'
 export {
   NewSessionDialog,
