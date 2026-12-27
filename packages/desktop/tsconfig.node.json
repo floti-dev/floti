@@ -21,5 +21,7 @@
     "../../crates/host/src/server/session_tools.json",
     "electron.vite.config.ts",
     "inline-script.ts"
-  ]
+  ],
+  // It draws in a DOM, which this half has none of: `tsconfig.test.json` checks it.
+  "exclude": ["test/artifact-chart.test.ts"]
 }
