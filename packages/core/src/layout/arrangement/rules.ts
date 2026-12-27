@@ -62,7 +62,7 @@ export interface OpenPanel {
  * strip holds several pages, so each has a panel of its own.
  */
 export const opensInSpot = (ref: PanelRef): boolean =>
-  ref.kind === 'file' || ref.kind === 'artifact' || ref.kind === 'artifacts' || ref.kind === 'plugin' || ref.kind === 'browser'
+  ref.kind !== 'session' && ref.kind !== 'terminal' && ref.kind !== 'plugin-pages'
 
 /**
  * Opens a panel next to the session that made it.

@@ -10,6 +10,7 @@ export {
 } from './archive'
 export {
   bringTabsOver,
+  pruneArrangements,
   readArrangement,
   readArrangements,
   removeArrangement,

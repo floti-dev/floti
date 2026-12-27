@@ -194,6 +194,7 @@ export { ChildMarkIcon, type ChildMarkView } from './components/ChildMark'
 export { ReportNote, type ReportNoteProps } from './components/ReportNote'
 export { AwayList, type AwayListProps, type AwayRowView, type AwayTone } from './components/AwayList'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
+export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
 export { PaneGrid, type PaneGridProps } from './components/PaneGrid'
 export {

@@ -18,11 +18,13 @@ const drawn = (now: Partial<SessionNow>, onOpen = vi.fn()) => (
   <SessionCapsules
     host="local"
     family={sessionFamilies([record(1), child], new Set())[0]!}
+    pages={[]}
     nowOf={() => ({ state: 'waiting', since: null, message: null, ...now })}
     isOpen={() => false}
     main
     now={0}
     onOpen={onOpen}
+    onOpenPage={vi.fn()}
   />
 )
 

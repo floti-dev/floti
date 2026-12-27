@@ -40,9 +40,14 @@ export interface Arrangement {
   readonly marks: Readonly<Record<string, PanelMarks>>
 }
 
-/** What a panel may show. Every other tab kind belongs to no session and is a page over the arrangement. */
-export type PanelRef = Exclude<PaneRef, { kind: PageKind }>
+/** What belongs to no session. Opened by a person, it is a page over the arrangement. */
 export type PageKind = 'project' | 'sessions' | 'settings' | 'agent' | 'agent-draft' | 'conversation' | 'restore'
+/** The pages that stand as a panel beside a session when its agent opens them. */
+export type PagePanelKind = 'project' | 'settings'
+export type PageRef = Extract<PaneRef, { kind: PageKind }>
+
+/** What a panel may show. */
+export type PanelRef = Exclude<PaneRef, { kind: Exclude<PageKind, PagePanelKind> }>
 
 const PAGE_KINDS: ReadonlySet<string> = new Set<PageKind>([
   'project',
@@ -54,7 +59,10 @@ const PAGE_KINDS: ReadonlySet<string> = new Set<PageKind>([
   'restore'
 ])
 
-export const isPanel = (ref: PaneRef): ref is PanelRef => !PAGE_KINDS.has(ref.kind)
+/** Whether a person who opens this gets a page over the arrangement. */
+export const isPage = (ref: PaneRef): ref is PageRef => PAGE_KINDS.has(ref.kind)
+/** Whether a panel can show this. */
+export const isPanel = (ref: PaneRef): ref is PanelRef => !isPage(ref) || ref.kind === 'project' || ref.kind === 'settings'
 
 export interface PanelMarks {
   /** The session it was opened by or for, which its header names, or null for none. */

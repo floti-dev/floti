@@ -62,6 +62,16 @@ describe('closing a panel', () => {
     expect(did.closePage.mock.calls).toEqual([[3]])
   })
 
+  it('ends the shell of a project’s page that closes, unless a panel shows the project too', () => {
+    const project = { kind: 'project', path: '/work/alpha' } as const
+    const both = openWindow([session, project], { page: project })
+    act(() => both.result.current.leavePage())
+    expect(disposeShell).not.toHaveBeenCalled()
+    const alone = openWindow([session], { page: project })
+    act(() => alone.result.current.leavePage())
+    expect(disposeShell).toHaveBeenCalledExactlyOnceWith('/work/alpha', 'local')
+  })
+
   it.each([session, browser, terminal])('leaves what a $kind panel had to another arrangement that holds it', (ref) => {
     const { did, result, onShow } = openWindow([ref], { elsewhere: [ref], ended: true })
     act(() => result.current.close(ref.kind === 'browser' ? 'browser:3' : `${ref.kind}:${String((ref as TerminalRef).id)}`))

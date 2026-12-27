@@ -11,6 +11,7 @@ import {
   changeHeld,
   changeOnShow,
   heldPanels,
+  isOnShowFor,
   isHeld,
   livePanels,
   NO_ARRANGEMENTS,
@@ -71,6 +72,8 @@ export interface ArrangementsState {
   open: (ref: PanelRef, how: Omit<OpenHere, 'loose'>) => void
   /** Opens a panel for the first of these sessions, which the others started, wherever that one is (`openFor`). */
   openFor: (ref: PanelRef, line: readonly SessionRef[]) => void
+  /** Whether what opens for these sessions is seen at once (`isOnShowFor`). */
+  isOnShowFor: (line: readonly SessionRef[]) => boolean
   /** Puts sessions in the place of the ones they took up, by row id on one host. */
   replace: (pairs: ReadonlyMap<number, number>, host: string) => void
   /** Shows the session used last, if nothing is on show, or `other` where none of those is there. */
@@ -260,6 +263,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showBeside,
       open,
       openFor: openForSession,
+      isOnShowFor: (line) => isOnShowFor(window, line),
       replace,
       showLast,
       reveal

@@ -14,7 +14,7 @@ import {
   type SavedPaneLayout,
   type SessionRef
 } from '../panes'
-import { EMPTY_ARRANGEMENT, isPanel, PLAIN_MARKS, settled, type Arrangement, type PanelRef } from './model'
+import { EMPTY_ARRANGEMENT, isPage, PLAIN_MARKS, settled, type Arrangement, type PanelRef } from './model'
 import { focusPanel } from './rules'
 
 /** What the group of tabs that had no session is called. */
@@ -42,6 +42,9 @@ export interface TabsBroughtOver {
 
 /** Who owns the group of tabs that had no session, on each host, until the host has a group for it. */
 export const OPEN_BEFORE_OWNER = 'open-before'
+
+/** What the owner of a group's arrangement begins with, before the group's id. */
+export const GROUP_OWNER_PREFIX = 'group:'
 
 /** Past this many in a column, the next column begins. */
 const COLUMN_MAX = 3
@@ -87,7 +90,7 @@ export function arrangementsFromTabs(
         if (ref === front && owners.has(paneId(ref))) shown = keyOf(ref)
         continue
       }
-      if (!isPanel(ref)) {
+      if (isPage(ref)) {
         pages.push(ref)
         continue
       }
@@ -112,7 +115,7 @@ export function arrangementsFromTabs(
     }),
     shown: shown === null ? null : keys.indexOf(shown),
     pages,
-    pageShown: front !== null && !isPanel(front) ? front : null
+    pageShown: front !== null && isPage(front) ? front : null
   }
 }
 

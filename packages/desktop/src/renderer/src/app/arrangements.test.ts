@@ -18,6 +18,7 @@ import {
   closeEverywhere,
   closePage,
   heldPanels,
+  isOnShowFor,
   KEPT_LIVE,
   livePanels,
   looseKey,
@@ -92,6 +93,14 @@ describe('the arrangements a window holds', () => {
     expect(there.shown).toBe('session:2')
     expect(idsOf(there.all.get('session:1')?.arrangement)).toContain('artifact:ab')
     expect(focusedPanel(there.all.get('session:1')!.arrangement)).not.toEqual({ kind: 'artifact', artifact: 'ab' })
+  })
+
+  it('say whether what a session opens is seen at once: not from another arrangement, nor under a page', () => {
+    expect(isOnShowFor(two, [sessionRef(2)])).toBe(true)
+    expect(isOnShowFor(two, [sessionRef(9), sessionRef(2)])).toBe(true)
+    expect(isOnShowFor(two, [sessionRef(1), sessionRef(2)])).toBe(false)
+    expect(isOnShowFor(two, [sessionRef(9)])).toBe(false)
+    expect(isOnShowFor(openPage(two, { kind: 'settings' }), [sessionRef(2)])).toBe(false)
   })
 
   it('open one for a session nobody has shown beside the one that started it, held behind the others', () => {

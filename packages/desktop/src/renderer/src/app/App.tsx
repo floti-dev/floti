@@ -78,7 +78,7 @@ import {
   drawnPanels,
   focusPanel,
   hasPanel,
-  isPanel,
+  isPage,
   keepPanel,
   marksOf,
   refreshPanels,
@@ -99,6 +99,7 @@ import {
   HostSwitch,
   NewAgentButton,
   UndoToast,
+  HistoryToast,
   LineToast,
   cn,
   CodeIcon,
@@ -414,7 +415,9 @@ import { useHeldFrames } from "./useHeldFrames";
 import { BrowserPage } from "./BrowserPage";
 import { useBrowserShowing } from "./useBrowserShowing";
 import { useClosing } from "./useClosing";
-import { usePagePanels } from "./usePagePanels";
+import { drivenPages, NO_PAGES, usePagePanels } from "./usePagePanels";
+import { useProjectShells } from "./useProjectShells";
+import { useAgentViews } from "./useAgentViews";
 import {
   keepRemoteTab,
   confirmChildren,
@@ -715,6 +718,12 @@ export function App(): JSX.Element {
   /** The one change to an agent made without asking, with its Undo, until it is closed or the next replaces it. */
   const agentToasts = useAgentToast();
   const agentToast = agentToasts.toast;
+  /** The History an agent offers (`desktop_open`), until the user opens or closes it. */
+  const [historyOffer, setHistoryOffer] = useState<{
+    host: string;
+    session: number;
+    search: string;
+  } | null>(null);
   /**
    * Where a file opened from a text search lands, by file key: the line and
    * the words; or the line a session's agent opened it at, which leaves the
@@ -1466,13 +1475,14 @@ export function App(): JSX.Element {
   const {
     open: openPanelHere,
     openFor,
+    isOnShowFor,
     show: showSessionHere,
     reveal,
   } = arrangements;
   const openPane = useCallback(
     (ref: PaneRef) => {
-      if (isPanel(ref)) openPanelHere(ref, { host: hostOf(ref) });
-      else change((current) => openPage(current, ref));
+      if (isPage(ref)) change((current) => openPage(current, ref));
+      else openPanelHere(ref, { host: hostOf(ref) });
     },
     [openPanelHere, change],
   );
@@ -2884,6 +2894,7 @@ export function App(): JSX.Element {
     },
     close: browsers.close,
   });
+  useProjectShells(held, page);
   // A page's window that closed gives the keyboard back to the page, and a
   // press in a page is one in its panel, which the window itself never sees.
   useEffect(() => {
@@ -3560,54 +3571,75 @@ export function App(): JSX.Element {
     };
   }, [info, localStep, localHostLost, seenLocalVersion, listedHosts, remoteView]);
 
+  /** Opens History on a host with a search typed in. */
+  const { setQuery: setHistoryQuery } = history;
+  const openHistoryOn = (host: string, search: string): void => {
+    showHostOn("history", host);
+    setHistorySeed(search);
+    if (historyOpen) {
+      setHistoryQuery(search);
+      return;
+    }
+    historyReturn.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setHistoryError(null);
+    setHistoryOpen(true);
+  };
+  const showAgentView = useAgentViews({
+    isOnShow: useCallback(
+      (host: string, session: number) =>
+        isOnShowFor(sessionLine(host, session)),
+      [isOnShowFor, sessionLine],
+    ),
+    show: (view) => {
+      switch (view.view) {
+        case "line":
+          setFileReveals((current) =>
+            new Map(current).set(fileKey(view.path, view.host), {
+              line: view.line,
+              term: null,
+              focus: false,
+            }),
+          );
+          return;
+        case "newest":
+          pickVersion(paneId(view.ref), null);
+          return;
+        case "folder":
+          if (filesHost !== view.host) {
+            showHostOn("files", view.host);
+            setPendingScope({
+              path: view.root,
+              host: view.host,
+              reveal: view.path,
+            });
+          } else revealInFiles(view.root, view.path, true);
+          setSidebarView("files");
+          setSidebarHidden(false);
+          return;
+        case "history":
+          setHistoryOffer(view);
+          return;
+        case "section":
+          setSettingsSection(view.section);
+      }
+    },
+  });
+
   /**
    * What a session's agent opens here with `desktop_open` (`desktopOpen.ts`):
    * beside the session that asked, on show or not, the focus left where it is,
    * so the person goes on typing. Registered again on every change to what it
    * reads, so a call reads the window as it is.
    */
-  const { setQuery: setHistoryQuery } = history;
   useEffect(() => {
     const opener: DesktopOpenWindow = {
-      showNewestVersion: (ref) => pickVersion(paneId(ref), null),
       openBeside: (ref, host, session) =>
         openFor(ref, sessionLine(host, session)),
-      showPage: (page) => change((current) => openPage(current, page)),
-      revealLine: (host, path, line) =>
-        setFileReveals((current) =>
-          new Map(current).set(fileKey(path, host), {
-            line,
-            term: null,
-            focus: false,
-          }),
-        ),
-      showFolder: (host, root, path) => {
-        if (filesHost !== host) {
-          showHostOn("files", host);
-          setPendingScope({ path: root, host, reveal: path });
-        } else revealInFiles(root, path, true);
-        setSidebarView("files");
-        setSidebarHidden(false);
-      },
-      showHistory: (host, search) => {
-        showHostOn("history", host);
-        setHistorySeed(search);
-        if (historyOpen) {
-          setHistoryQuery(search);
-          return;
-        }
-        historyReturn.current =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-        setHistoryError(null);
-        setHistoryOpen(true);
-      },
-      showSettingsSection: (section) => {
-        setSettingsSection(section);
-        setSidebarView("settings");
-        setSidebarHidden(false);
-      },
+      show: showAgentView,
+      isOnShow: (host, session) => isOnShowFor(sessionLine(host, session)),
     };
     return desktopTools.answerWith({
       desktop_open: (call) => openForAgent(call, opener),
@@ -3618,15 +3650,9 @@ export function App(): JSX.Element {
     settingsTools,
     diagnosisTools,
     openFor,
-    change,
+    isOnShowFor,
     sessionLine,
-    filesHost,
-    showHostOn,
-    revealInFiles,
-    historyOpen,
-    setHistoryQuery,
-    setHistoryError,
-    pickVersion,
+    showAgentView,
   ]);
 
   const openInEditor = useCallback((path: string, line: number | null) => {
@@ -4157,10 +4183,15 @@ export function App(): JSX.Element {
         },
       }),
     }));
+  const historyFrom =
+    historyOffer === null
+      ? undefined
+      : sessionOfRef({ id: historyOffer.session, host: historyOffer.host });
   const attentionShowing =
     (needsYou.toasts.length > 0 ||
       awayLists.length > 0 ||
-      agentToast !== null) &&
+      agentToast !== null ||
+      historyOffer !== null) &&
     confirmAsk === null;
   useEffect(
     () => (attentionShowing && !sidebarShown ? overlayMounted() : undefined),
@@ -4193,6 +4224,17 @@ export function App(): JSX.Element {
           onClose={() => needsYou.closeToast(toast.key)}
         />
       ))}
+      {historyOffer !== null && (
+        <HistoryToast
+          name={historyFrom === undefined ? "a session" : sessionLabel(historyFrom)}
+          search={historyOffer.search}
+          onShow={() => {
+            setHistoryOffer(null);
+            openHistoryOn(historyOffer.host, historyOffer.search);
+          }}
+          onClose={() => setHistoryOffer(null)}
+        />
+      )}
       {agentToast !== null && (
         <UndoToast
           key={agentToast.key}
@@ -4553,6 +4595,10 @@ export function App(): JSX.Element {
     },
     hostName,
     projectOf: projectNameOn,
+    projectAt: (host, path) =>
+      host === LOCAL_HOST_KEY
+        ? projectsByPath.get(path)
+        : remoteProjectOf(host, path),
     terminalOf: (ref) => terminalOfTab(ref, plainTerminals),
     artifactOf,
     pluginOf: (host, id) => pluginsOn(host).get(id),
@@ -5687,6 +5733,7 @@ change(closePage)
         activity={activityOf(host, record) ?? null}
         artifacts={artifacts.get(host)}
         family={familiesById.get(paneId(ref))}
+        pages={isLocal ? drivenPages(ref.id, browserViews, held, browsers.icons) : NO_PAGES}
         nowOf={(session) => nowOf(host, session)}
         isOpen={(child) => hasPanel(onShow, paneId(sessionRef(child, host)))}
         now={now}
@@ -5696,6 +5743,9 @@ change(closePage)
             failedCommands.look(opened);
           arrangements.showBeside(opened, ref);
         }}
+        onOpenPage={(id) =>
+          openPanelHere({ kind: "browser", page: id }, { host, maker: ref })
+        }
         onView={showSessionView}
         onOpenArtifact={openPublished}
         onTrouble={setMenuError}
@@ -5825,10 +5875,7 @@ change(closePage)
       ? null
       : pageHead(page, {
           hostName,
-          projectOf: (host, path) =>
-            host === LOCAL_HOST_KEY
-              ? projectsByPath.get(path)
-              : remoteProjectOf(host, path),
+          projectOf: panelFacts.projectAt,
           isBad: (id) => badAgentTabs.has(id),
           isUnsaved: (id) => docDirty.has(id),
         });
