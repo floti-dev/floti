@@ -22,6 +22,14 @@ export interface PanelKeysState {
   window?: string
 }
 
+/** Main to the window, while a new key is asked for. */
+export interface PanelKeyHeard {
+  /** The modifiers that are down, as `panelKey` writes them: `Ctrl+Alt+`, or empty. */
+  held: string
+  /** The key just pressed, when it cannot be the panels'. */
+  refused: string | null
+}
+
 /** The window to main: whether the keys after the panels' key have something to act on there, and what keeps them from it while they have not. */
 export interface PanelKeysUsable {
   isUsable: boolean

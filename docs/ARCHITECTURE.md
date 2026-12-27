@@ -1098,7 +1098,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   told main so (`panelKeys:usable`), and the key is the program's. A notice is
   no dialog: it floats, and the keys go on. A key that a program passes on
   without its `code` is told from what it types. `main.log` says why each time
-  the keys are given up, and never which key. A key an agent sends is never one of them. The list of keys is drawn in the window
+  the keys are given up, and never which key. A new key is waited for until one
+  that can be it is pressed, or Escape; what is down meanwhile is told on
+  `panelKeys:heard`. A key an agent sends is never one of them. The list of keys is drawn in the window
   and, over a web page, in the menu layer, which hands the keyboard back for it
   as it does for the suggestions.
 - The console is closed until it is asked for: nothing is drawn under the page,

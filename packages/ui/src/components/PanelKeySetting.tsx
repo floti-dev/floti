@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
-import { isPanelKey, panelKeyIn, panelKeyLabel, settingEntry, settingHint } from '@floti/core/types'
+import { panelKeyIn, panelKeyLabel, settingEntry, settingHint } from '@floti/core/types'
 import { isElement, useOwnWindow } from '../lib/ownWindow'
 import { isMac } from '../lib/platform'
 import { Action, Row } from './SettingsKit'
+
+/** What is pressed while a new key is waited for. */
+export interface PressHeard {
+  /** The modifiers that are down, as the setting writes them: `Ctrl+Alt+`. */
+  held: string
+  /** The key just pressed, when it cannot be it. */
+  refused: string | null
+}
 
 export interface PanelKeySettingProps {
   /** Null for the standard key. */
   value: string | null
   onChange: (next: string | null) => void
-  /** Resolves to the next key pressed, or to null once it is given up. */
-  record: () => Promise<string | null>
+  /** Resolves to the next key pressed that can be it, or to null once it is given up, and says what is pressed until then. */
+  record: (onHeard: (heard: PressHeard) => void) => Promise<string | null>
   /** Gives it up. */
   onGiveUp: () => void
 }
@@ -17,7 +25,8 @@ export interface PanelKeySettingProps {
 /** The panels' key, changed by pressing another. */
 export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeySettingProps): JSX.Element {
   const [isRecording, setIsRecording] = useState(false)
-  /** The key pressed last, when it cannot be it. */
+  const [held, setHeld] = useState('')
+  /** The last key pressed that cannot be it. */
   const [refused, setRefused] = useState<string | null>(null)
   const view = useOwnWindow()
   const recording = useRef(false)
@@ -28,6 +37,7 @@ export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeyS
   const end = (): void => {
     recording.current = false
     setIsRecording(false)
+    setRefused(null)
   }
   useEffect(
     () => () => {
@@ -48,12 +58,14 @@ export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeyS
     if (recording.current) return onGiveUp()
     recording.current = true
     setIsRecording(true)
-    setRefused(null)
-    record().then(
+    setHeld('')
+    record((heard) => {
+      setHeld(heard.held)
+      if (heard.refused !== null) setRefused(heard.refused)
+    }).then(
       (key) => {
         end()
         if (key === null) return
-        if (!isPanelKey(key)) return setRefused(key)
         const next = key === panelKeyIn(null, isMac()) ? null : key
         if (next !== value) onChange(next)
       },
@@ -70,7 +82,7 @@ export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeyS
           </Action>
         )}
         <Action data-settings-panel-key={panelKeyIn(value, isMac())} title={isRecording ? undefined : 'Change'} onClick={start}>
-          {isRecording ? 'Press a key…' : panelKeyLabel(panelKeyIn(value, isMac()), isMac())}
+          {isRecording ? (held === '' ? 'Press a key…' : `${panelKeyLabel(held, isMac())}…`) : panelKeyLabel(panelKeyIn(value, isMac()), isMac())}
         </Action>
       </div>
     </Row>

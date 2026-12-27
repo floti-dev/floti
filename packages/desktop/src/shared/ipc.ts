@@ -93,7 +93,7 @@ import type {
   WalkthroughStep,
   WslDistroList
 } from '@floti/core/types'
-import type { PanelKeysState, PanelKeysUsable } from './panelKeys'
+import type { PanelKeyHeard, PanelKeysState, PanelKeysUsable } from './panelKeys'
 import type { PanelDragAt, PanelWindowMoved, PanelWindowPlace } from './panelWindows'
 
 export type { LocalHostRestartOffer }
@@ -2036,7 +2036,10 @@ export interface IpcRequests {
    */
   'browser:suggest': { request: { text: string }; response: BrowserSuggestions }
 
-  /** The next key pressed, as `panelKey` writes one, or null once it is given up (`panelKeys:leave`, Escape). */
+  /**
+   * The next key pressed that can be `panelKey`, or null once it is given up (`panelKeys:leave`, Escape). What is
+   * pressed until then is told on `panelKeys:heard`.
+   */
   'panelKeys:record': { request: void; response: string | null }
   /**
    * A name to open a panel's window by, once, with `window.open('about:blank', name)`
@@ -2422,6 +2425,8 @@ export interface IpcEvents {
   'window:used': null
   /** The panels' key was pressed, or one after it (`main/panelKeys.ts`). */
   'panelKeys:state': PanelKeysState
+  /** What is down, or was just refused, while a new key for the panels is asked for. */
+  'panelKeys:heard': PanelKeyHeard
   /** Somebody closed a panel's window. It goes once its panel is out of it (`panelWindow:close`), or after two seconds. */
   'panelWindow:closing': { name: string }
   /** A panel's window is gone. */
@@ -2919,6 +2924,7 @@ export const EVENT_CHANNELS = Object.keys({
   'power:resumed': true,
   'window:used': true,
   'panelKeys:state': true,
+  'panelKeys:heard': true,
   'panelWindow:closing': true,
   'panelWindow:closed': true,
   'panelWindow:moved': true,

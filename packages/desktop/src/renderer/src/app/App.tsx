@@ -5471,7 +5471,10 @@ export function App(): JSX.Element {
         panelKey={{
           value: settings?.panelKey ?? null,
           onChange: (next) => writeSettings({ panelKey: next }),
-          record: () => desktop.invoke("panelKeys:record"),
+          record: (onHeard) => {
+            const off = desktop.on("panelKeys:heard", onHeard);
+            return desktop.invoke("panelKeys:record").finally(off);
+          },
           onGiveUp: () => desktop.send("panelKeys:leave"),
         }}
         onTranscriptArchiveMaxBytesChange={(transcriptArchiveMaxBytes) =>

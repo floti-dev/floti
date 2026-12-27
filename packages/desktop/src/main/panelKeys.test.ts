@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { Input, WebContents } from 'electron'
-import type { PanelKeysState } from '../shared/panelKeys'
+import type { PanelKeyHeard, PanelKeysState } from '../shared/panelKeys'
 import { createPanelKeys } from './panelKeys'
 
 function world() {
   const state = { key: 'Ctrl+Space', focused: 0, now: 0 }
   const told: PanelKeysState[] = []
+  const heard: PanelKeyHeard[] = []
   const logged: string[] = []
   const window = { focus: () => (state.focused += 1) } as unknown as WebContents
   const page = {} as WebContents
@@ -18,6 +19,7 @@ function world() {
     zoom: (name) => did.push(`zoom ${name}`),
     goHome: () => did.push('home'),
     tell: (each) => told.push(each),
+    hear: (each) => heard.push(each),
     log: (line) => logged.push(line),
     now: () => state.now
   })
@@ -31,7 +33,7 @@ function world() {
     return reached
   }
   const prefix = (more: Partial<Input> = {}, at = window): boolean => press('Space', { control: true, ...more }, at)
-  return { state, told, logged, did, keys, press, prefix, page, apart }
+  return { state, told, heard, logged, did, keys, press, prefix, page, apart }
 }
 
 const go = { do: 'go', edge: 'left' }
@@ -212,6 +214,44 @@ describe('the panels’ key', () => {
     prefix()
     await expect(same).resolves.toBe('Ctrl+Space')
     expect(told).toEqual([])
+  })
+
+  it('is waited for past a key that cannot be it, saying which and what is down', async () => {
+    const { heard, keys, press } = world()
+    const key = keys.record()
+    press('ControlLeft', { control: true })
+    expect(press('KeyV', { control: true })).toBe(false)
+    press('ControlLeft', { type: 'keyUp' })
+    // Sent by a program to hide a modifier.
+    press('', { key: 'Unidentified', alt: true })
+    expect(heard).toEqual([
+      { held: 'Ctrl+', refused: null },
+      { held: 'Ctrl+', refused: null },
+      { held: 'Ctrl+', refused: 'Ctrl+KeyV' },
+      { held: '', refused: null },
+      { held: 'Alt+', refused: null }
+    ])
+    press('KeyB', { control: true })
+    await expect(key).resolves.toBe('Ctrl+KeyB')
+    press('ControlLeft', { control: true })
+    expect(heard).toHaveLength(6)
+  })
+
+  it('has its own presses and those with no code in the log while a new one is asked for, and no other', () => {
+    const { logged, keys, press, prefix } = world()
+    void keys.record()
+    press('KeyQ', { key: 'q' })
+    press('ControlLeft', { control: true })
+    press('', { key: 'q' })
+    press('', { key: 'Unidentified', control: true, alt: true })
+    press('', { key: 'Unidentified', control: true, alt: true })
+    prefix({ key: ' ' })
+    prefix({ key: ' ', type: 'keyUp' })
+    expect(logged.filter((line) => line.includes('for a new one')).map((line) => line.replace(/.*: /, ''))).toEqual([
+      'keyDown, another place, no code, one character, no modifiers',
+      'keyDown, another place, no code, no character, Ctrl+Alt+',
+      "keyDown, the panels' key's place, a code, one character, Ctrl+"
+    ])
   })
 
   it('is not recorded when that is given up, which a press of the mouse alone does not do', async () => {

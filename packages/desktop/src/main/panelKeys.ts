@@ -1,6 +1,6 @@
 import type { Input, WebContents } from 'electron'
-import { isModifierPress, panelKeyOf, placeOf } from '@floti/core/types'
-import { panelCommand, staysOn, type PanelKeysState, type PanelKeysUsable } from '../shared/panelKeys'
+import { isModifierPress, isPanelKey, panelKeyOf, placeOf } from '@floti/core/types'
+import { panelCommand, staysOn, type PanelKeyHeard, type PanelKeysState, type PanelKeysUsable } from '../shared/panelKeys'
 
 /**
  * The panels' key (`panelKey`, Ctrl+Space unless it is changed) and the keys
@@ -17,7 +17,8 @@ import { panelCommand, staysOn, type PanelKeysState, type PanelKeysUsable } from
  * others do nothing.
  *
  * Each time the keys are given up with nothing done, the log says why and never
- * which key it was.
+ * which key it was. While a new key is asked for, it has the shape of a press of
+ * the panels' key and of one that does not say which key it is, and of no other.
  */
 export interface PanelKeys {
   /** Reads a key on its way to `contents`. True when it was taken and is nobody else's. */
@@ -28,7 +29,7 @@ export interface PanelKeys {
   pressed(): void
   /** Ends what is on and gives up a new key: somebody left the window or went to a page. */
   leave(why: string): void
-  /** The next key pressed, as the setting writes it, or null once it is given up. */
+  /** The next key pressed that can be the panels', as the setting writes it, or null once it is given up. */
   record(): Promise<string | null>
 }
 
@@ -44,6 +45,8 @@ export interface PanelKeysDeps {
   /** Brings Floti's window to the front. */
   goHome: () => void
   tell: (state: PanelKeysState) => void
+  /** What is pressed while a new key is asked for. */
+  hear: (heard: PanelKeyHeard) => void
   log: (line: string) => void
   now?: () => number
 }
@@ -57,7 +60,7 @@ const WHY_NOT: Readonly<Record<NonNullable<PanelKeysUsable['why']>, string>> = {
   'no-panel': 'no panel is in focus'
 }
 
-export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, tell, log, now = Date.now }: PanelKeysDeps): PanelKeys {
+export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, tell, hear, log, now = Date.now }: PanelKeysDeps): PanelKeys {
   /** The window the next key is the panels' in: a panel window's name, null for Floti's, or false while it is not. */
   let on: string | null | false = false
   /** Why there is nothing to act on in a window, by its name, null for Floti's. One with something is not in it. */
@@ -69,6 +72,24 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
   let down: { code: string; at: number } | null = null
   /** Every key seen going down in the window and not let go since. */
   const held = new Set<string>()
+
+  /** The shape of the press logged last for a new key: one held down is logged once. */
+  let shape = ''
+
+  /** Logs what a press for a new key looks like, and nothing of which key it is but that it is the panels'. */
+  const logShape = (raw: Input, place: string): void => {
+    const isPanels = place !== '' && place === panelKey().split('+').at(-1)
+    if (raw.code !== '' && !isPanels) return
+    const now = [
+      raw.type,
+      isPanels ? "the panels' key's place" : 'another place',
+      raw.code === '' ? 'no code' : 'a code',
+      raw.key.length === 1 ? 'one character' : 'no character',
+      panelKeyOf({ ...raw, code: '' }) || 'no modifiers'
+    ].join(', ')
+    if (now !== shape) log(`panels' key: heard for a new one: ${now}`)
+    shape = now
+  }
 
   const recorded = (key: string | null): void => {
     recording?.(key)
@@ -92,6 +113,10 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
   return {
     press(contents, event, pressedKey) {
       const input = { ...pressedKey, code: placeOf(pressedKey) }
+      if (recording !== null) {
+        logShape(pressedKey, input.code)
+        hear({ held: panelKeyOf({ ...input, code: '' }), refused: null })
+      }
       if (input.type === 'keyUp' && input.code === down?.code) down = null
       if (input.type === 'keyDown') held.add(input.code)
       else if (!held.delete(input.code) && held.size > 0 && panelKeyOf(input) === panelKey()) {
@@ -112,8 +137,10 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
       const pressed = panelKeyOf(input)
 
       if (recording !== null) {
-        if (!isHeld && input.code === 'Escape') recorded(null)
-        else if (!isHeld) recorded(pressed)
+        if (isHeld) return take()
+        if (input.code === 'Escape') recorded(null)
+        else if (isPanelKey(pressed)) recorded(pressed)
+        else if (input.code !== '') hear({ held: panelKeyOf({ ...input, code: '' }), refused: pressed })
         return take()
       }
       const isPanels = pressed === panelKey()
@@ -181,6 +208,7 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
 
     record() {
       this.leave('a new key is asked for')
+      shape = ''
       return new Promise((resolve) => {
         recording = resolve
       })

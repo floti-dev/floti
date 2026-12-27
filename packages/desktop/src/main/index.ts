@@ -708,6 +708,7 @@ function startApp(options: AppOptions = {}): void {
     zoom: (name) => panelWindows.zoom(name),
     goHome: () => panelWindows.show(null),
     tell: (state) => emit(win, 'panelKeys:state', state),
+    hear: (heard) => emit(win, 'panelKeys:heard', heard),
     log: (line) => console.log(line)
   })
   /**
