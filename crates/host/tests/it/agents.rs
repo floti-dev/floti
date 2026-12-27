@@ -7822,6 +7822,26 @@ async fn the_limits_of_an_agents_starts_hold_the_sessions_it_starts_and_resumes_
         .done();
     let own = own["session"].as_u64().expect("its session number");
 
+    // An agent that may start none of its own starts and resumes none for the
+    // user.
+    asker
+        .start(json!({ "task": "work", "name": "worker" }))
+        .await
+        .done();
+    let worker = world.child_of(&asker, "worker").await;
+    for held in [
+        worker
+            .start(json!({ "task": "y", "standalone": true }))
+            .await,
+        worker
+            .sessions_tool("sessions_resume", json!({ "past": past }))
+            .await,
+    ] {
+        assert!(held.refused().contains("without can_start"), "{held:?}");
+    }
+    asker.stop("worker").await.done();
+    world.ended("the worker to stop", &[worker.id()]).await;
+
     // Neither way is another start let through, and each says what holds it.
     let refused = async |says: &[&str]| {
         let started = asker
