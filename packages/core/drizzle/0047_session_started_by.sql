@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `started_by` integer;

@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use floti_protocol::channels::common::{ChildReport, LaunchedAs, PermissionMode, SessionRecord};
@@ -40,7 +40,7 @@ use floti_protocol::{BackendId, Knowable, WorkspacePart};
 use tokio::sync::watch;
 
 use super::agent_tools::HostAgentTools;
-use super::features::ActivityHandle;
+use super::features::{ActivityHandle, DesktopRelay};
 use super::floti_agents::FAMILY;
 use super::records::{self, HostLedger, LostRow, StoppedBy};
 use super::session_tools::SESSIONS_FAMILY;
@@ -80,10 +80,11 @@ use as_agent::Starting;
 
 use children::Children;
 pub(crate) use children::{
-    AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped, ChildrenListed,
-    Closing, ConversationSource, Holding, PeerSent, PeerState, ReadChild, RunCommand, SendChild,
-    SendPeer, StartChild, Starter, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited,
-    after_each_launch, deliver_at_each_moment, end_children_at_exit, off_runtime,
+    AgentDid, AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped,
+    ChildrenListed, Closing, ConversationSource, Holding, OwnResumed, PeerSent, PeerState,
+    ReadChild, RunCommand, SendChild, SendPeer, StartChild, Starter, TakeBack, WaitCut, WaitEnd,
+    WaitFor, WaitRequest, Waited, after_each_launch, deliver_at_each_moment, end_children_at_exit,
+    off_runtime,
 };
 #[cfg(test)]
 pub(crate) use children::{BackendState, EventKind, Facts, Hold, News};
@@ -138,6 +139,9 @@ pub(crate) struct Hosted {
     /// built it: what a send reads afresh, so it never types into a prompt
     /// the last pass had not yet seen.
     activity: OnceLock<ActivityHandle>,
+    /// The way to the user's window, once it is built: what tells them what an
+    /// agent did for them.
+    desktop: OnceLock<Weak<DesktopRelay>>,
     /// Variables of the host's own that sessions start with, as they are at
     /// each launch, once the feature that has them is built.
     session_env: OnceLock<SessionEnv>,
@@ -309,6 +313,7 @@ impl Hosted {
             stopped: AtomicBool::new(false),
             agent_tools: OnceLock::new(),
             activity: OnceLock::new(),
+            desktop: OnceLock::new(),
             session_env: OnceLock::new(),
             inherited_names,
             children,
@@ -953,7 +958,11 @@ impl Hosted {
             narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends);
         }
         let (folder, name, prompt) = match &history {
-            Some(history) => (PathBuf::from(&history.project), history_name(history), None),
+            Some(history) => (
+                PathBuf::from(&history.project),
+                history_name(history).0,
+                None,
+            ),
             None => {
                 let folder = PathBuf::from(&request.cwd);
                 let name = non_empty(request.name).unwrap_or_else(|| folder_name(&folder));
@@ -986,6 +995,9 @@ impl Hosted {
                         worktree: made.is_some(),
                         ..LaunchedAs::default()
                     }),
+                    name_from_prompt: history
+                        .as_ref()
+                        .is_some_and(|history| history_name(history).1),
                     ..SessionOrigin::default()
                 },
                 resume: history.map(|history| history.session_id),
@@ -1129,35 +1141,76 @@ impl Hosted {
                 warnings: launched.warnings,
             });
         }
-        let backend = self.named_backend(&history.backend)?;
         let agent = non_empty(request.agent)
             .map(|name| self.person_agent(&name, Starting::Resume))
             .transpose()?;
-        let (composition, families_off, profile, mode, agent_file) = match &agent {
+        let launched = self.reopen_conversation(
+            Reopening {
+                history: &history,
+                mode: agent.as_ref().and(history.permission_mode),
+                agent,
+                starting: Starting::Resume,
+                started_by: None,
+            },
+            TermSize::new(request.cols, request.rows),
+            Some(client),
+        )?;
+        Ok(ResumedSession {
+            session: launched.session,
+            history,
+            already_running: false,
+            warnings: Vec::new(),
+        })
+    }
+
+    /// Starts a session in the conversation `reopening` names, once it is
+    /// known to be there and in no session that runs: in the folder history
+    /// recorded, on the backend that recorded it, composed as the agent named,
+    /// from its file as it reads now, in the mode given.
+    fn reopen_conversation(
+        &self,
+        reopening: Reopening<'_>,
+        size: TermSize,
+        client: Option<ClientId>,
+    ) -> std::result::Result<LaunchedSession, String> {
+        let Reopening {
+            history,
+            agent,
+            mode,
+            starting,
+            started_by,
+        } = reopening;
+        let backend = self.named_backend(&history.backend)?;
+        let (composition, families_off, profile, agent_file) = match &agent {
             Some(agent) => {
-                let mode = history.permission_mode;
-                self.agent_allows(agent, &history.backend, mode, Starting::Resume)?;
+                self.agent_allows(agent, &history.backend, mode, starting)?;
                 let profile = self
                     .agents_profile(agent)
-                    .map_err(|problem| format!("{problem} {}", Starting::Resume.instead()))?;
+                    .map_err(|problem| format!("{problem} {}", starting.instead()))?;
                 let as_agent = self
                     .as_agent(agent, backend.as_ref(), profile.as_ref(), mode)
-                    .map_err(|reason| format!("{reason}. {}", Starting::Resume.instead()))?;
+                    .map_err(|reason| format!("{reason}. {}", starting.instead()))?;
                 (
                     as_agent.composition,
                     as_agent.families_off,
                     profile,
-                    mode,
                     as_agent.file,
                 )
             }
-            None => (Composition::default(), Vec::new(), None, None, None),
+            None => {
+                let composition = Composition {
+                    permission_mode: mode,
+                    ..Composition::default()
+                };
+                (composition, Vec::new(), None, None)
+            }
         };
-        let launched = self.run(
+        let (name, name_from_prompt) = history_name(history);
+        self.run(
             Plan {
                 backend,
                 folder: PathBuf::from(&history.project),
-                name: history_name(&history),
+                name,
                 prompt: None,
                 composition,
                 resume: Some(history.session_id.clone()),
@@ -1173,18 +1226,14 @@ impl Hosted {
                         agent_file,
                         ..LaunchedAs::default()
                     }),
+                    started_by,
+                    name_from_prompt,
                     ..SessionOrigin::default()
                 },
             },
-            TermSize::new(request.cols, request.rows),
-            Some(client),
-        )?;
-        Ok(ResumedSession {
-            session: launched.session,
-            history,
-            already_running: false,
-            warnings: Vec::new(),
-        })
+            size,
+            client,
+        )
     }
 
     /// The row of `session`, which a request to bring it back names.
@@ -1525,11 +1574,14 @@ impl Hosted {
                     not_taken,
                 } = launch;
                 let conversation_id = spec.conversation_id.clone();
-                // A session an agent started has no client, so no device either:
-                // a quit ends what a device started, never what an agent did.
+                // An agent's child has no client, so no device either: a quit
+                // ends what a device started, never what an agent did. One an
+                // agent started for the user is that user's, on the device
+                // the agent's own session is of.
                 let device = client
                     .and_then(|client| self.device_of(client))
-                    .map(|device| device.fingerprint());
+                    .map(|device| device.fingerprint())
+                    .or_else(|| self.device_over(origin.started_by?));
                 let session = self.sessions.start(StartSession {
                     spec,
                     name,
@@ -2342,6 +2394,18 @@ fn take_back(
     Ok(taken)
 }
 
+/// A conversation from history to start a session in again.
+struct Reopening<'a> {
+    history: &'a HistorySession,
+    /// The agent to compose it as again, if any.
+    agent: Option<AgentDefinition>,
+    /// The mode it runs in; none is what the agent's own settings give.
+    mode: Option<PermissionMode>,
+    starting: Starting,
+    /// The session whose agent resumes it for the user, when one does.
+    started_by: Option<SessionId>,
+}
+
 /// What a profile gives a launch on `backend`: its overlays, its access as
 /// further folders, its permission mode and agent, and the model and effort
 /// it keeps for that backend. Another backend's model and effort are never
@@ -2466,15 +2530,23 @@ pub(crate) fn label_of(record: &SessionRecord) -> String {
         .unwrap_or_else(|| record.name.clone())
 }
 
-/// What a reopened conversation's session is called: the name history gives it,
-/// as History does, never its raw opening prompt.
-fn history_name(history: &HistorySession) -> String {
-    let title = history.label.as_deref().unwrap_or(&history.title);
-    let name = sanitize_session_name(title);
-    if name.is_empty() {
-        history.project_name.clone()
+/// What a reopened conversation's session is called, as History calls it: the
+/// name the user gave it, else its agent's title, else the one made from its
+/// prompts. With whether it is that last one, which no agent is told.
+fn history_name(history: &HistorySession) -> (String, bool) {
+    let given = [&history.label, &history.agent_title]
+        .into_iter()
+        .flatten()
+        .map(|given| sanitize_session_name(given))
+        .find(|given| !given.is_empty());
+    if let Some(given) = given {
+        return (given, false);
+    }
+    let made = sanitize_session_name(&history.title);
+    if made.is_empty() {
+        (history.project_name.clone(), false)
     } else {
-        name
+        (made, !history.title_fallback)
     }
 }
 

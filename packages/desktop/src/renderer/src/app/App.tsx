@@ -329,6 +329,7 @@ import {
   statusForAgent,
   type DesktopDiagnosisWindow,
 } from "./desktopDiagnosis";
+import { showAgentDid } from "./agentDid";
 import { HOST_WORKSPACE_KEYS } from "../../../shared/host/records";
 import { focusByHost, stillTold } from "./focusByHost";
 import { useHistoryPalette } from "./useHistoryPalette";
@@ -3639,6 +3640,18 @@ export function App(): JSX.Element {
    */
   const { saveSettings } = launcher;
   const raiseAgentToast = agentToasts.raise;
+  const sessionNameOn = useCallback(
+    (host: string, id: number): string => {
+      const record =
+        host === LOCAL_HOST_KEY
+          ? sessionsById.get(id)
+          : remoteSessionOf(host, id);
+      return record === undefined
+        ? `Session ${String(id)}`
+        : sessionLabel(record);
+    },
+    [sessionsById, remoteSessionOf],
+  );
   const settingsTools = useMemo((): DesktopToolHandlers => {
     const hostKept = (key: string): boolean =>
       (HOST_WORKSPACE_KEYS as readonly string[]).includes(key);
@@ -3664,15 +3677,7 @@ export function App(): JSX.Element {
           { path, enabled: on },
         );
       },
-      sessionName: (host, id) => {
-        const record =
-          host === LOCAL_HOST_KEY
-            ? sessionsById.get(id)
-            : remoteSessionOf(host, id);
-        return record === undefined
-          ? `Session ${String(id)}`
-          : sessionLabel(record);
-      },
+      sessionName: sessionNameOn,
       raise: raiseAgentToast,
     };
     return {
@@ -3682,10 +3687,46 @@ export function App(): JSX.Element {
   }, [
     launcherHosts,
     saveSettings,
-    sessionsById,
-    remoteSessionOf,
+    sessionNameOn,
     raiseAgentToast,
   ]);
+
+  /** What a session's agent did for the user with its session tools (`agentDid.ts`). */
+  const openSessionNow = useRef(openSessionOn);
+  useEffect(() => {
+    // The session is newer than the toast's raising, so Show reads the list as it is when pressed.
+    openSessionNow.current = openSessionOn;
+  }, [openSessionOn]);
+  const didTools = useMemo(
+    (): DesktopToolHandlers => ({
+      agent_did: (call) =>
+        showAgentDid(call, {
+          sessionName: sessionNameOn,
+          show: (host, id) => openSessionNow.current(host, id),
+          isNamed: async (host, sessionId, name) => {
+            const { sessions } = await bridgeFor(host).invoke(
+              "history:sessions",
+              { search: name, limit: 10_000 },
+            );
+            return sessions.some(
+              (each) => each.sessionId === sessionId && each.label === name,
+            );
+          },
+          rename: (host, sessionId, name) =>
+            bridgeFor(host)
+              .invoke("history:rename", { sessionId, name })
+              .then(
+                (updated) =>
+                  updated === null
+                    ? "That session is no longer in History."
+                    : null,
+                readable,
+              ),
+          raise: raiseAgentToast,
+        }),
+    }),
+    [sessionNameOn, raiseAgentToast],
+  );
 
   /**
    * What a session's agent asks here with `desktop_status` and `desktop_log`
@@ -3786,11 +3827,13 @@ export function App(): JSX.Element {
       ...settingsTools,
       ...diagnosisTools,
       ...arrangingTools.handlers,
+      ...didTools,
     });
   }, [
     arrangingTools,
     settingsTools,
     diagnosisTools,
+    didTools,
     openFor,
     isOnShowFor,
     sessionLine,
@@ -4198,6 +4241,7 @@ export function App(): JSX.Element {
           detail={agentToast.detail}
           undoing={agentToast.undoing}
           error={agentToast.error}
+          action={agentToast.action}
           onUndo={() => void agentToasts.runUndo()}
           onClose={agentToasts.close}
         />

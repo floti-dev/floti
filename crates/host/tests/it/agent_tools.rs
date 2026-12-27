@@ -930,7 +930,11 @@ async fn s9_switching_floti_sessions_off_takes_its_route_away_at_once_and_on_giv
             "sessions_send",
             "notify_user",
             "share_link",
-            "share_stop"
+            "share_stop",
+            "sessions_history",
+            "sessions_resume",
+            "sessions_rename",
+            "projects_list"
         ]
     );
 
@@ -1829,19 +1833,28 @@ async fn s13_the_browser_tools_route_refuses_as_the_desktops_listener_does_and_o
 }
 
 /// What floti-sessions lets a launch do without asking: title itself, message
-/// another session, notify the user, and share a server of its own and stop, by its tools
-/// and from its shell, each a rule of its own.
-const SESSION_RULES: [&str; 10] = [
+/// another session, notify the user, share a server of its own and stop, look
+/// in History and at the projects, and resume and rename a past session, by
+/// its tools and from its shell, each a rule of its own.
+const SESSION_RULES: [&str; 18] = [
     "mcp__floti-sessions__session_title",
     "mcp__floti-sessions__sessions_send",
     "mcp__floti-sessions__notify_user",
     "mcp__floti-sessions__share_link",
     "mcp__floti-sessions__share_stop",
+    "mcp__floti-sessions__sessions_history",
+    "mcp__floti-sessions__sessions_resume",
+    "mcp__floti-sessions__sessions_rename",
+    "mcp__floti-sessions__projects_list",
     "Bash(floti session title:*)",
     "Bash(floti session send:*)",
     "Bash(floti session notify:*)",
     "Bash(floti session share:*)",
     "Bash(floti session unshare:*)",
+    "Bash(floti session history:*)",
+    "Bash(floti session resume:*)",
+    "Bash(floti session rename:*)",
+    "Bash(floti session projects:*)",
 ];
 
 /// The tools a launch's argv allows without asking.

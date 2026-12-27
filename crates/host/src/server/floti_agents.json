@@ -49,6 +49,18 @@
             "type": "boolean",
             "description": "Whether to hold the call until the agent has news, and answer with its first news: its report, that it needs you, that its turn ended, that it ended or an error. Omit it, or pass false, to answer as soon as it is started."
           },
+          "model": {
+            "type": "string",
+            "description": "The model to run, in place of its agent's or profile's."
+          },
+          "effort": {
+            "type": "string",
+            "description": "The effort level to run with, such as high, in place of its agent's or profile's."
+          },
+          "standalone": {
+            "type": "boolean",
+            "description": "Start a session of the user's own instead of an agent of yours, when they ask for one. You do not read, wait on or stop it. It runs as no agent unless you name one, and takes none of wait, resume, outlive or can_start."
+          },
           "resume": {
             "type": "string",
             "description": "The name of one of your agents that has ended, to reopen instead of starting a new one. It continues its own conversation in its own folder or worktree, under its own name, agent, backend and profile, with task as its next turn and its agent's instructions given again, so give none of agent, backend, folder, profile, worktree or name with it. It keeps whether it outlives you and may start agents. It counts as one more start and one more running agent against your limits. A name that is not one of your agents is not found; an agent that is still running, one whose folder or worktree is gone, one whose backend cannot reopen a conversation and one with no conversation to reopen are refused, and the answer says which."
@@ -76,7 +88,11 @@
           },
           "interrupt": {
             "type": "boolean",
-            "description": "Whether to press the agent's stop key first, to end its turn in progress. Omit it, or pass false, to leave the turn in progress and have this taken after it."
+            "description": "Whether to press the agent's stop key first, to end its turn in progress. Without text it only stops the turn. Omit it, or pass false, to leave the turn in progress and have this taken after it."
+          },
+          "cancel": {
+            "type": "integer",
+            "description": "Instead of text: the number of a queued message to take back, as the send that queued it answered."
           },
           "wait": {
             "type": "boolean",
@@ -84,8 +100,7 @@
           }
         },
         "required": [
-          "child",
-          "text"
+          "child"
         ],
         "additionalProperties": false
       }
@@ -200,6 +215,28 @@
         },
         "required": [
           "command"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agents_rename",
+      "description": "Rename one of your running agents. From then on it has the new name in its news, in every tool here and in the user's window.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "child": {
+            "type": "string",
+            "description": "Its name now."
+          },
+          "name": {
+            "type": "string",
+            "description": "The new name, in letters, digits and hyphens."
+          }
+        },
+        "required": [
+          "child",
+          "name"
         ],
         "additionalProperties": false
       }

@@ -119,6 +119,8 @@ pub use artifacts::{
     Reading, SectionLine,
 };
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
+pub(crate) use discovery::ProjectsHandle;
+pub(crate) use history::HistoryHandle;
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
 #[cfg(test)]
@@ -328,6 +330,8 @@ pub(crate) struct Features {
     /// The plugin registry the plugins feature keeps: the host waits on its
     /// shutdown before it lets go of the store.
     plugins: crate::plugins::Registry,
+    past: HistoryHandle,
+    projects: ProjectsHandle,
 }
 
 impl Features {
@@ -376,7 +380,10 @@ impl Features {
         )));
         let attached = Arc::new(Attached::serve(Arc::clone(&context.events))?);
         let history = history::History::new(&context)?;
-        let carry = carry::Carry::new(&context, history.handle());
+        let past = history.handle();
+        let carry = carry::Carry::new(&context, past.clone());
+        let discovery = discovery::Discovery::new(&context)?;
+        let projects = discovery.handle();
         let forwards = forwards::Forwards::new(&context, handle.clone());
         let mut features: Vec<Box<dyn Feature>> = vec![
             Box::new(sessions),
@@ -388,7 +395,7 @@ impl Features {
             Box::new(config::Config::new(&context)?),
             Box::new(resources),
             Box::new(workspace::Workspace::new(&context)?),
-            Box::new(discovery::Discovery::new(&context)?),
+            Box::new(discovery),
             Box::new(profiles::Profiles::new(&context)?),
             Box::new(templates::Templates::new(&context)?),
             Box::new(content::Content::new(&context)?),
@@ -440,6 +447,8 @@ impl Features {
             shares,
             artifacts,
             plugins: plugin_registry,
+            past,
+            projects,
         })
     }
 
@@ -477,6 +486,16 @@ impl Features {
     /// it.
     pub fn desktop(&self) -> &Arc<DesktopRelay> {
         &self.desktop
+    }
+
+    /// History, for the tools that look in it and name a session of it.
+    pub fn past(&self) -> &HistoryHandle {
+        &self.past
+    }
+
+    /// The projects and workspaces, for the tool that lists them.
+    pub fn projects(&self) -> &ProjectsHandle {
+        &self.projects
     }
 
     /// The folders the host knows, for what checks a path is under one.

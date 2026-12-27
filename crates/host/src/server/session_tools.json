@@ -1,7 +1,7 @@
 {
   "name": "floti-sessions",
   "path": "/mcp/sessions",
-  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, and let you message another session Floti hosts. Looking is read-only, and no tool will ever return any part of another session’s conversation. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here reads, starts, stops, waits on or interrupts a session. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, or to an artifact, which opens on their other devices, call share_link.",
+  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, and let you message another session Floti hosts. Looking is read-only, and no tool will ever return any part of another session’s conversation. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here reads, stops, waits on or interrupts a session. To bring back earlier work, sessions_history finds past sessions and sessions_resume reopens one as the user's own. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, or to an artifact, which opens on their other devices, call share_link.",
   "tools": [
     {
       "name": "sessions_list",
@@ -43,7 +43,7 @@
     },
     {
       "name": "sessions_send",
-      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"session number\" in sessions_list and session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued and why; with wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Nothing of the other session is returned: not its transcript, not its screen.",
+      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"session number\" in sessions_list and session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued, why, and its message number: pass that in cancel to take it back while it waits. With wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Nothing of the other session is returned: not its transcript, not its screen.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -58,9 +58,13 @@
           "wait": {
             "type": "boolean",
             "description": "Hold until the text is delivered, or can never be, rather than answering at once that it is queued. A person typing to you ends the wait."
+          },
+          "cancel": {
+            "type": "integer",
+            "description": "Instead of text: the number of a message of yours to take back."
           }
         },
-        "required": ["session", "text"],
+        "required": ["session"],
         "additionalProperties": false
       }
     },
@@ -119,6 +123,57 @@
             "type": "string",
             "description": "Or an artifact's id."
           }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sessions_history",
+      "description": "Past sessions, newest first: each with a handle, its title, folder, when it was last active, and whether it can be resumed. Give any of title, folder, since and until to narrow them. Nothing said in a session is searched or returned, so one nobody titled is \"untitled\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "Part of its title." },
+          "folder": { "type": "string", "description": "Part of its folder's path." },
+          "since": { "type": "string", "description": "Last active on or after this day (2026-12-24) or time." },
+          "until": { "type": "string", "description": "Last active by the end of this day, or before this time." },
+          "limit": { "type": "integer", "description": "The most to list. Default 20, at most 100." }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sessions_resume",
+      "description": "Resumes a past session as the user's own, when they ask for it: it goes on where it stopped, in its folder, in no wider a permission mode than yours. It is not your agent: you do not read, stop or wait on it, but can sessions_send to it. One that already runs is only named.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "past": { "type": "string", "description": "Its handle from sessions_history." }
+        },
+        "required": ["past"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sessions_rename",
+      "description": "Gives a past session the name the user wants it to have in History. Not one that runs now.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "past": { "type": "string", "description": "Its handle from sessions_history." },
+          "name": { "type": "string", "description": "The new name." }
+        },
+        "required": ["past", "name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "projects_list",
+      "description": "The projects and workspaces Floti knows, each with its folder: where a session or agent can be started.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rescan": { "type": "boolean", "description": "Look for new ones first." }
         },
         "additionalProperties": false
       }

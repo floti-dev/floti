@@ -37,7 +37,7 @@ use tokio::time::MissedTickBehavior;
 use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
-use crate::history::index::HistoryIndex;
+use crate::history::index::{HistoryIndex, PastQuery, PastSession};
 use crate::history::{Indexed, archive, index_every, read_indexed};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
@@ -133,6 +133,44 @@ impl HistoryHandle {
             Some(shared) => shared.republish(names),
             None => Ok(()),
         }
+    }
+
+    /// The past sessions `query` asks for and how many there are in all.
+    pub fn past(&self, query: &PastQuery) -> Result<(Vec<PastSession>, u32), String> {
+        self.shared()?.with_index(|index| index.past(query))
+    }
+
+    /// The conversation of every past session.
+    pub fn past_conversations(&self) -> Result<Vec<String>, String> {
+        self.shared()?
+            .with_index(|index| index.past_conversations())
+    }
+
+    /// Names the session of `conversation` as the user's own Rename does:
+    /// the name they had given it before, and the one kept.
+    pub fn rename(
+        &self,
+        conversation: &str,
+        name: &str,
+    ) -> Result<(Option<String>, String), String> {
+        let gone = || "That session is no longer in History.".to_owned();
+        let shared = self.shared()?;
+        let before = shared
+            .with_index(|index| index.session(conversation))?
+            .ok_or_else(gone)?
+            .label;
+        let kept = shared
+            .rename(conversation, Some(name))?
+            .ok_or_else(gone)?
+            .label
+            .ok_or_else(|| "That name has nothing in it to show.".to_owned())?;
+        Ok((before, kept))
+    }
+
+    fn shared(&self) -> Result<Arc<Shared>, String> {
+        self.0
+            .upgrade()
+            .ok_or_else(|| "The host is stopping.".to_owned())
     }
 }
 

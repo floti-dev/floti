@@ -59,6 +59,7 @@ mod folders;
 mod inbox;
 mod news;
 mod notices;
+mod own;
 mod peer;
 mod pictures;
 mod prompts;
@@ -77,9 +78,11 @@ use inbox::StoppedBy;
 #[cfg(test)]
 pub(crate) use inbox::{EventKind, Facts, News};
 use notices::StartLimit;
+pub(crate) use own::{AgentDid, OwnResumed};
 pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 #[cfg(test)]
 pub(crate) use queue::Hold;
+pub(crate) use queue::TakeBack;
 pub(crate) use read::{ChildRead, ReadChild};
 pub(crate) use send::{ChildSent, SendChild, deliver_at_each_moment};
 pub(crate) use startup::after_each_launch;
@@ -93,13 +96,13 @@ use std::time::Duration;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::{LaunchedAs, PermissionMode};
-use floti_protocol::channels::sessions::Profile;
+use floti_protocol::channels::sessions::{EffortLevel, Profile};
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::{Hosted, Plan, lock, signals_of};
 use crate::agent::availability::{Availability, Looking};
 use crate::agent::guidance::ChildInstructions;
-use crate::agent::{AgentBackend, AgentToolServer};
+use crate::agent::{AgentBackend, AgentToolServer, Composition};
 use crate::agent_cli::{SESSIONS_URL_VAR, TOKEN_VAR, URL_VAR};
 use crate::agent_definitions::{
     AgentDefinition, BadDefinition, DEFAULT_AGENT_NAME, DefinitionLookup, DefinitionSource,
@@ -258,8 +261,13 @@ pub(crate) struct StartChild {
     pub outlive: bool,
     pub can_start: Option<bool>,
     /// The name of one of the caller's ended children to reopen. `task` is
-    /// then its next turn, and nothing else about it can be asked for.
+    /// then its next turn, and nothing else about it can be asked for but the
+    /// model and effort.
     pub resume: Option<String>,
+    /// The model it runs, in place of its agent's or profile's.
+    pub model: Option<String>,
+    /// The effort level it runs with, in place of its agent's or profile's.
+    pub effort: Option<String>,
 }
 
 /// What `agents_start` answers.
@@ -559,38 +567,10 @@ impl Hosted {
             Starter::Child,
         )?;
         let base = PathBuf::from(&facts.cwd);
-        let folder = folders::child_folder(
-            &self.ledger.shared_store(),
-            &base,
-            request.folder.as_deref(),
-        )?;
-        // A worktree is asked for by name or by the agent. Anywhere in a
-        // repository a start must also leave alone a worktree another session
-        // works in.
         let wants_worktree = request.worktree.is_some() || agent.worktree;
-        let repository = if wants_worktree {
-            Some(
-                Repository::of(&folder)
-                    .map_err(|problem| format!("{problem} No agent was started."))?,
-            )
-        } else {
-            Repository::of(&folder).ok()
-        };
-        if let Some(repository) = &repository {
-            self.refuse_shared_worktree(repository, &folder, parent)?;
-        }
-        let profile = match (request.profile.as_deref(), agent.profile.is_some()) {
-            (Some(named), _) => {
-                let profiles =
-                    rows::profiles(&self.ledger.store()).map_err(|err| err.to_string())?;
-                Some(folders::profile_named(&profiles, named)?)
-            }
-            (None, true) => self
-                .agents_profile(&agent)
-                .map_err(|problem| format!("{problem} No agent was started."))?,
-            (None, false) => folders::profile_holding(&self.ledger.store(), &folder)
-                .map_err(|err| err.to_string())?,
-        };
+        let (folder, repository) =
+            self.start_folder(parent, &base, request.folder.as_deref(), wants_worktree)?;
+        let profile = self.start_profile(request.profile.as_deref(), Some(&agent), &folder)?;
 
         let mode = child_mode(
             agent
@@ -602,6 +582,7 @@ impl Hosted {
         let mut composition =
             compose::agent_composition(&agent, backend.as_ref(), profile.as_ref(), mode)
                 .map_err(|reason| format!("{reason}, so no agent was started."))?;
+        self.choose_model(&mut composition, &request, backend.as_ref())?;
         composition.unattended = true;
         // What the child is told of the session that started it. An agent with
         // no MCP tools has no `agents_report` and is not told of it.
@@ -625,7 +606,7 @@ impl Hosted {
                 .copied()
                 .filter(|child| child.running && self.sessions.get(child.id).is_some())
                 .collect();
-            let starts = rows::starts_of(&agents);
+            let starts = starts_made(&store, parent, &facts, &agents)?;
             let limits_error = judge(&settings, &facts, &running, &starts, &on_host).err();
             let wanted = request.name.as_deref().unwrap_or(&agent.name);
             (
@@ -682,6 +663,8 @@ impl Hosted {
                         ..LaunchedAs::default()
                     }),
                     goes_on: None,
+                    started_by: None,
+                    name_from_prompt: false,
                     parent: Some(ParentLink {
                         session: parent,
                         conversation_id: facts.conversation_id.clone(),
@@ -730,6 +713,124 @@ impl Hosted {
         })
     }
 
+    /// The folder a start by `parent` runs in and the repository it is in:
+    /// one the host tracks, `asked` or else `base`, and one no other session
+    /// has as its worktree. One that `wants_worktree` has to be in a
+    /// repository.
+    fn start_folder(
+        &self,
+        parent: SessionId,
+        base: &Path,
+        asked: Option<&str>,
+        wants_worktree: bool,
+    ) -> Result<(PathBuf, Option<Repository>), String> {
+        let folder = folders::child_folder(&self.ledger.shared_store(), base, asked)?;
+        // A worktree is asked for by name or by the agent. Anywhere in a
+        // repository a start must also leave alone a worktree another session
+        // works in.
+        let repository = if wants_worktree {
+            Some(
+                Repository::of(&folder)
+                    .map_err(|problem| format!("{problem} No agent was started."))?,
+            )
+        } else {
+            Repository::of(&folder).ok()
+        };
+        if let Some(repository) = &repository {
+            self.refuse_shared_worktree(repository, &folder, parent)?;
+        }
+        Ok((folder, repository))
+    }
+
+    /// The profile a start in `folder` runs under: the one `named`, else its
+    /// agent's, else the one whose folder holds `folder`.
+    fn start_profile(
+        &self,
+        named: Option<&str>,
+        agent: Option<&AgentDefinition>,
+        folder: &Path,
+    ) -> Result<Option<Profile>, String> {
+        match (named, agent.filter(|agent| agent.profile.is_some())) {
+            (Some(named), _) => {
+                let profiles =
+                    rows::profiles(&self.ledger.store()).map_err(|err| err.to_string())?;
+                folders::profile_named(&profiles, named).map(Some)
+            }
+            (None, Some(agent)) => self
+                .agents_profile(agent)
+                .map_err(|problem| format!("{problem} No agent was started.")),
+            (None, None) => folders::profile_holding(&self.ledger.store(), folder)
+                .map_err(|err| err.to_string()),
+        }
+    }
+
+    /// Puts the model and effort `request` names over `composition`'s, for a
+    /// start on `backend`. An effort the agent or profile chose goes when the
+    /// model named has no such level.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the model is another backend's, or the model has no
+    /// such level.
+    fn choose_model(
+        &self,
+        composition: &mut Composition,
+        request: &StartChild,
+        backend: &dyn AgentBackend,
+    ) -> Result<(), String> {
+        let listed = |choices: &[String]| {
+            if choices.is_empty() {
+                String::new()
+            } else {
+                format!(" It takes: {}.", choices.join(", "))
+            }
+        };
+        let model = request.model.as_deref().map(str::trim);
+        if let Some(model) = model.filter(|model| !model.is_empty()) {
+            if super::belongs_elsewhere(model, backend, &self.backends) {
+                return Err(format!(
+                    "{} has no model {model}.{} No agent was started.",
+                    backend.name(),
+                    listed(&backend.models())
+                ));
+            }
+            composition.model = Some(model.to_owned());
+        }
+        if request.model.is_none() && request.effort.is_none() {
+            return Ok(());
+        }
+        let takes = match composition.model.as_deref() {
+            Some(model) => backend.efforts_of(model),
+            None => backend.efforts_for_start(),
+        };
+        let Some(asked) = request.effort.as_deref() else {
+            composition.effort = composition
+                .effort
+                .take()
+                .filter(|effort| takes.contains(effort));
+            return Ok(());
+        };
+        match EffortLevel::parse(asked).filter(|effort| takes.contains(effort)) {
+            Some(effort) => {
+                composition.effort = Some(effort);
+                Ok(())
+            }
+            None => {
+                let words: Vec<String> = takes.iter().map(ToString::to_string).collect();
+                Err(format!(
+                    "{} has no effort level {asked}{}.{} No agent was started.",
+                    backend.name(),
+                    composition
+                        .model
+                        .as_deref()
+                        .map(|model| format!(" with {model}"))
+                        .unwrap_or_default(),
+                    listed(&words)
+                ))
+            }
+        }
+    }
+
     /// A limit refused a start of `parent`: the notice it leaves stands for
     /// the person. Answers the sentence the refusal is told in.
     fn refused(&self, parent: SessionId, refusal: Refusal) -> String {
@@ -772,7 +873,7 @@ impl Hosted {
     /// with the task as its next turn and its agent's instructions composed
     /// again. It is judged as a start is, against the same limits, and is one
     /// more start and one more running child. It keeps its name, parent link,
-    /// outlive and can_start; nothing else about it can be asked for.
+    /// outlive and can_start; only its model and effort can be asked for.
     ///
     /// # Errors
     ///
@@ -802,7 +903,7 @@ impl Hosted {
         .collect();
         if !also.is_empty() {
             return Err(format!(
-                "A resumed child keeps its own agent, backend, folder, profile, worktree and name, so resume takes only the task, and you also gave {}. No agent was started.",
+                "A resumed child keeps its own agent, backend, folder, profile, worktree and name, so resume takes only the task, model and effort, and you also gave {}. No agent was started.",
                 also.join(", ")
             ));
         }
@@ -856,7 +957,7 @@ impl Hosted {
         if let Some(runs) = self.running_with(&conversation_id)? {
             return Err(format!(
                 "{name} is already running as \"{}\", so it was not resumed. No agent was started.",
-                super::label_of(&runs)
+                self.name_for_agents(runs.id).unwrap_or_default()
             ));
         }
         let backend_id = BackendId::new(&child.backend);
@@ -913,11 +1014,12 @@ impl Hosted {
                 log_line!("floti host: {name}: {warning}");
             }
         }
+        self.choose_model(&mut composition, &request, backend.as_ref())?;
         composition.unattended = true;
         // A reopened child is told again of the session that started it.
         composition.child =
             Some(self.child_instructions(parent, child.agent.as_deref(), backend.as_ref()));
-        let starts = rows::starts_of(&agents);
+        let starts = starts_made(&self.ledger.store(), parent, facts, &agents)?;
         judge(&settings, facts, &running, &starts, &on_host)
             .map_err(|refusal| self.refused(parent, refusal))?;
 
@@ -956,6 +1058,8 @@ impl Hosted {
                     permission_mode: mode.map(records::permission_mode_name),
                     branch: None,
                     goes_on: Some(child.id),
+                    started_by: None,
+                    name_from_prompt: false,
                     remote_control_name: remote_control.name.clone(),
                     // The default keeps its own name, whatever an earlier
                     // host called it.
@@ -1017,7 +1121,7 @@ impl Hosted {
         backend: &dyn AgentBackend,
     ) -> ChildInstructions {
         ChildInstructions {
-            parent: rows::label_of(&self.ledger.store(), parent)
+            parent: rows::name_for_agents(&self.ledger.store(), parent)
                 .ok()
                 .flatten()
                 .unwrap_or_default(),
@@ -1139,6 +1243,67 @@ impl Hosted {
         }
     }
 
+    /// Calls `parent`'s running child `name` by the name `to`, made one word
+    /// as a start's is, from now on: in its news, to a wait and in the user's
+    /// window. A name the user gave the session stays what the window shows.
+    /// Answers the name it had and the one it has.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when `name` is not one of `parent`'s running children, or
+    /// `to` is empty or another child's.
+    pub(crate) fn rename_child(
+        &self,
+        parent: SessionId,
+        name: &str,
+        to: &str,
+    ) -> Result<(String, String), String> {
+        if to.trim().is_empty() {
+            return Err("Give the new name in name.".to_owned());
+        }
+        let _starting = lock(&self.children.starting);
+        let to = unique_child_name(to, []);
+        let facts =
+            rows::parent_facts(&self.ledger.store(), parent).map_err(|err| err.to_string())?;
+        let conversation = facts.conversation_id.as_deref();
+        let existing = rows::children_of(&self.ledger.store(), parent, conversation)
+            .map_err(|err| err.to_string())?;
+        let running: Vec<&rows::ChildRow> = existing
+            .iter()
+            .filter(|child| child.running && self.sessions.get(child.id).is_some())
+            .collect();
+        let Some(child) = running
+            .iter()
+            .find(|child| child.name.eq_ignore_ascii_case(name.trim()))
+        else {
+            return Err(not_found(name, &running));
+        };
+        if existing.iter().any(|other| {
+            other.name.eq_ignore_ascii_case(&to) && !other.name.eq_ignore_ascii_case(&child.name)
+        }) {
+            return Err(format!(
+                "You already have an agent named {to}, so {} was not renamed.",
+                child.name
+            ));
+        }
+        let labels = self.taken_labels(Some(child.id));
+        let shown = super::unique_session_name(&to, labels.iter().map(String::as_str));
+        rows::rename_child(
+            &self.ledger.store(),
+            parent,
+            conversation,
+            &child.name,
+            &to,
+            (child.id, &shown),
+        )
+        .map_err(|err| err.to_string())?;
+        // Listed with its row, as a title is.
+        self.title_revision
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.children.news.notices_moved();
+        Ok((child.name.clone(), to))
+    }
+
     /// `parent`'s running children and what is left of its limits.
     ///
     /// # Errors
@@ -1157,6 +1322,7 @@ impl Hosted {
             .iter()
             .filter(|child| !child.is_command())
             .collect();
+        let starts = starts_made(&store, parent, &facts, &agents)?.len();
         let mut children = Vec::new();
         for child in existing.iter() {
             let Some(session) = self.sessions.get(child.id).filter(|_| child.running) else {
@@ -1185,7 +1351,7 @@ impl Hosted {
             .count();
         let running = u32::try_from(children.len() - commands).unwrap_or(u32::MAX);
         let commands = u32::try_from(commands).unwrap_or(u32::MAX);
-        let made = u32::try_from(rows::starts_of(&agents).len()).unwrap_or(u32::MAX);
+        let made = u32::try_from(starts).unwrap_or(u32::MAX);
         let on_host = u32::try_from(on_host.len()).unwrap_or(u32::MAX);
         let starts_allowed = settings
             .agent_starts_per_parent
@@ -1919,13 +2085,30 @@ impl From<Refusal> for String {
     }
 }
 
-/// Whether a start is within every limit; the limit and a sentence naming it
-/// and what holds it when it is not.
+/// The starts `parent` has made, each by what to call it: its agents, and the
+/// sessions it started for the user by their numbers.
+fn starts_made(
+    store: &crate::store::Store,
+    parent: SessionId,
+    facts: &rows::ParentFacts,
+    agents: &[&rows::ChildRow],
+) -> Result<Vec<String>, String> {
+    let own = rows::started_for_the_user(store, parent, facts.conversation_id.as_deref())
+        .map_err(|err| err.to_string())?;
+    Ok(rows::starts_of(agents)
+        .into_iter()
+        .map(|child| child.name.clone())
+        .chain(own.iter().map(|id| format!("session {}", id.0)))
+        .collect())
+}
+
+/// Whether a start of a child is within every limit; the limit and a sentence
+/// naming it and what holds it when it is not.
 fn judge(
     settings: &floti_protocol::channels::workspace::HostSettings,
     facts: &rows::ParentFacts,
     running: &[&rows::ChildRow],
-    made: &[&rows::ChildRow],
+    made: &[String],
     host_running: &[SessionId],
 ) -> Result<(), Refusal> {
     if let Some(refusal) = depth_refusal(settings, facts) {
@@ -1943,6 +2126,18 @@ fn judge(
             ),
         ));
     }
+    judge_start(settings, facts, running, made, host_running)
+}
+
+/// Whether any start, a child's or one for the user, is within the limits on
+/// the host and on the starts its caller makes.
+fn judge_start(
+    settings: &floti_protocol::channels::workspace::HostSettings,
+    facts: &rows::ParentFacts,
+    running: &[&rows::ChildRow],
+    made: &[String],
+    host_running: &[SessionId],
+) -> Result<(), Refusal> {
     let per_host = settings.agent_sessions_per_host as usize;
     if host_running.len() >= per_host {
         let mine: Vec<&str> = running.iter().map(|child| child.name.as_str()).collect();
@@ -1964,14 +2159,13 @@ fn judge(
         (settings.agent_starts_per_parent as usize).saturating_add(facts.extra_starts as usize);
     let starts_made = made.len();
     if starts_made >= per_life {
-        let names: Vec<&str> = made.iter().map(|child| child.name.as_str()).collect();
         return Err(Refusal {
             allow_more: Some(settings.agent_starts_per_parent),
             ..Refusal::new(
                 StartLimit::Starts,
                 format!(
                     "The limit of {per_life} starts per parent holds: you have made {starts_made} starts ({}). Wait for news and start again.",
-                    names.join(", ")
+                    made.join(", ")
                 ),
             )
         });

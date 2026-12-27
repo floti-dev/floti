@@ -188,6 +188,7 @@ fn a_launch_with_the_agents_family_approves_agents_run_beside_its_siblings_one_b
             "mcp_servers.floti_agents.tools.agents_available.approval_mode",
             "mcp_servers.floti_agents.tools.agents_list.approval_mode",
             "mcp_servers.floti_agents.tools.agents_read.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_rename.approval_mode",
             "mcp_servers.floti_agents.tools.agents_run.approval_mode",
             "mcp_servers.floti_agents.tools.agents_send.approval_mode",
             "mcp_servers.floti_agents.tools.agents_start.approval_mode",

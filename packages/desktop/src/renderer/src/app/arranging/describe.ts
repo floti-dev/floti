@@ -29,6 +29,8 @@ import { panelName, type Here } from './plan'
 export interface PanelNames {
   /** What a panel is called: never what a program in a terminal calls itself, which may be a conversation's title. */
   titleOf: (ref: PanelRef) => string
+  /** What an agent is told a session is called: never a name that may be made from its first prompt. */
+  sessionTitle: (host: string, session: number) => string
   /** The address of a web page. */
   addressOf: (page: number) => string | undefined
   hostName: (host: string) => string
@@ -114,7 +116,7 @@ function panelSaid(arrangement: Arrangement, ref: PanelRef, here: Here, names: P
   const beside = stands === null ? undefined : panelsOf(arrangement).find((each) => paneId(each) === stands.beside)
   const front = panelsOf(arrangement).find((each) => paneId(each) === frontOf(arrangement, id))
   const address = ref.kind === 'browser' && ref.page !== undefined ? names.addressOf(ref.page) : undefined
-  const title = names.titleOf(ref)
+  const title = ref.kind === 'session' ? names.sessionTitle(hostOf(ref), ref.id) : names.titleOf(ref)
   const { back, forward } = trailLengths(arrangement, id)
   return {
     id: panelName(ref, here),

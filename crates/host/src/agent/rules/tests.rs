@@ -920,6 +920,10 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
             "floti session notify",
             "floti session share",
             "floti session unshare",
+            "floti session history",
+            "floti session resume",
+            "floti session rename",
+            "floti session projects",
         ]);
     in_use.extend(commands.map(|command| format!("Bash({command}:*)")));
     in_use.extend(

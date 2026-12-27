@@ -22,8 +22,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::workspace::{
-    AcceptRoot, DiscoveryResult, DiscoveryUpdated, GitUpdated, ReadCachedDiscovery, RefreshGit,
-    RemoveRoot, ScanForProjects, ScanStatus, ScanStatusChanged, SuggestRoots,
+    AcceptRoot, CachedProject, DiscoveryResult, DiscoveryUpdated, GitUpdated, ReadCachedDiscovery,
+    RefreshGit, RemoveRoot, ScanForProjects, ScanStatus, ScanStatusChanged, SuggestRoots,
 };
 
 use super::blocking::BlockingRoutes;
@@ -87,6 +87,30 @@ impl Discovery {
             scanner,
             workspace: Arc::clone(&context.workspace),
         })
+    }
+
+    /// The projects, for what inside the host lists them.
+    pub fn handle(&self) -> ProjectsHandle {
+        ProjectsHandle(Arc::downgrade(&self.scanner))
+    }
+}
+
+/// The projects and workspaces the host knows. Holds the feature weakly.
+#[derive(Clone)]
+pub(crate) struct ProjectsHandle(Weak<Scanner>);
+
+impl ProjectsHandle {
+    /// Every one there is now, once new ones have been looked for with
+    /// `rescan`, as the user's own scan does. Blocking.
+    pub fn list(&self, rescan: bool) -> Result<Vec<CachedProject>, String> {
+        let scanner = self
+            .0
+            .upgrade()
+            .ok_or_else(|| "The host is stopping.".to_owned())?;
+        if rescan {
+            scanner.scan(true)?;
+        }
+        scanner.service.cached().map_err(|err| err.to_string())
     }
 }
 

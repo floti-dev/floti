@@ -135,7 +135,7 @@ fn pictures_at(row: &Row<'_>, at: usize) -> rusqlite::Result<Vec<Sent>> {
 
 /// Where one message stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Outcome {
+pub(crate) enum Outcome {
     /// It waits for its recipient.
     Waiting,
     /// It was typed into its recipient.
@@ -144,8 +144,64 @@ pub(super) enum Outcome {
     Dropped,
     /// Its typing was broken off between two of its parts.
     BrokenOff,
-    /// Its client took it back before it was typed.
+    /// Its sender took it back before it was typed.
     Cancelled,
+}
+
+/// What an agent's wish to take back a message came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TakeBack {
+    /// It waits no more, and is never given.
+    Taken,
+    /// It was not taken back: where it stands, and the session it was for
+    /// when that is another than the one named.
+    Stands {
+        outcome: Outcome,
+        elsewhere: Option<SessionId>,
+    },
+    /// No message of the sender's has that number.
+    NotTheirs,
+}
+
+impl TakeBack {
+    /// What became of message `message`, which its sender said was for `to`:
+    /// the sentence of one taken back, or the one that says why not.
+    pub fn said(self, message: i64, to: &str) -> Result<String, String> {
+        let (outcome, elsewhere) = match self {
+            Self::Taken => {
+                return Ok(format!(
+                    "Took back message {message}: {to} is not given it."
+                ));
+            }
+            Self::NotTheirs => return Err(format!("Message {message} is not one you sent {to}.")),
+            Self::Stands { outcome, elsewhere } => (outcome, elsewhere),
+        };
+        let to = elsewhere.map_or_else(|| to.to_owned(), |id| format!("session {}", id.0));
+        Err(match outcome {
+            Outcome::Delivered => {
+                format!(
+                    "Message {message} was delivered to {to} already, so it cannot be taken back."
+                )
+            }
+            Outcome::Cancelled => {
+                format!("Message {message} was taken back before: {to} is not given it.")
+            }
+            Outcome::Dropped => format!(
+                "Message {message} will never be delivered, so there is nothing to take back: {to} ended, or could not take it, first."
+            ),
+            Outcome::BrokenOff => format!(
+                "Message {message} was typed into {to} only in part and is not typed again, so there is nothing to take back."
+            ),
+            Outcome::Waiting if elsewhere.is_some() => {
+                format!("Message {message} waits for {to}: take it back from there.")
+            }
+            Outcome::Waiting => {
+                format!(
+                    "Message {message} is being typed into {to} now, so it cannot be taken back."
+                )
+            }
+        })
+    }
 }
 
 /// The columns [`outcome_at`] reads an outcome from.
@@ -385,6 +441,72 @@ pub(super) fn cancel_from_client(
         .map_err(sql("take back a queued message"))
 }
 
+/// Takes back message `id`, which an agent sent to `child`, if it still waits
+/// and is the one `sender` may take back: a parent any its child was sent as
+/// its parent's, a peer only its own. Whether it did.
+pub(super) fn cancel_from_agent(
+    store: &Store,
+    child: SessionId,
+    sender: Sender,
+    id: i64,
+) -> Result<bool> {
+    let (from, peer) = match sender {
+        Sender::Parent(_) => (None, false),
+        Sender::Peer(id) => (Some(id.0), true),
+        Sender::Client => return Ok(false),
+    };
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE id = ?1 AND child_session_id = ?2 AND peer = ?3 \
+                 AND parent_session_id IS NOT NULL \
+                 AND (?4 IS NULL OR parent_session_id = ?4) \
+                 AND typing_began_at IS NULL AND {WAITS}"
+            ),
+            params![id, child.0, peer, from],
+        )
+        .map(|cancelled| cancelled > 0)
+        .map_err(sql("take back a queued message"))
+}
+
+/// Where message `id` stands, which `sender` could not take back from
+/// `child`: said only of a message that is `sender`'s own, or for a parent
+/// one its child was sent as its parent's.
+pub(super) fn not_taken_back(
+    store: &Store,
+    child: SessionId,
+    sender: Sender,
+    id: i64,
+) -> Result<TakeBack> {
+    let (from, peer) = match sender {
+        Sender::Parent(from) => (from, false),
+        Sender::Peer(from) => (from, true),
+        Sender::Client => return Ok(TakeBack::NotTheirs),
+    };
+    store
+        .connection()
+        .query_row(
+            &format!(
+                "SELECT child_session_id, {OUTCOME_COLUMNS} FROM agent_messages \
+                 WHERE id = ?1 AND peer = ?2 AND (parent_session_id = ?3 \
+                 OR (NOT peer AND parent_session_id IS NOT NULL AND child_session_id = ?4))"
+            ),
+            params![id, peer, from.0, child.0],
+            |row| {
+                let at = SessionId(row.get(0)?);
+                Ok(TakeBack::Stands {
+                    outcome: outcome_at(row, 1)?,
+                    elsewhere: (at != child).then_some(at),
+                })
+            },
+        )
+        .optional()
+        .map(|found| found.unwrap_or(TakeBack::NotTheirs))
+        .map_err(sql("read where a message stands"))
+}
+
 /// The pictures of every message sent to `child` that was not taken back.
 pub(super) fn pictures_of(store: &Store, child: SessionId) -> Result<Vec<Sent>> {
     let mut select = store
@@ -560,9 +682,16 @@ pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
 /// the key would answer. One that handed back with a background task still
 /// running ([`SessionActivity::Shell`]) is at its own prompt, not in a turn.
 /// What a person has half typed there does not hold it: they asked for the
-/// stop.
+/// stop. An agent's is held by it ([`holds_a_stop`]).
 pub(super) fn may_stop(moment: &Moment) -> bool {
     !moment.at_a_prompt && moment.activity == Some(SessionActivity::Busy)
+}
+
+/// What keeps an agent from stopping the child's turn at `moment` with nothing
+/// said: a person's keys or a prompt, as they hold an interrupt with a text
+/// ([`hold`]).
+pub(super) fn holds_a_stop(moment: &Moment) -> Option<Hold> {
+    hold(moment, true).filter(|hold| matches!(hold, Hold::Person | Hold::Prompt))
 }
 
 /// Whether the rest of a message typed in part may follow at `moment`: no
@@ -628,6 +757,114 @@ mod tests {
             [CHILD, SessionId(6)],
             "by the oldest message each has waiting"
         );
+    }
+
+    #[test]
+    fn an_agent_takes_back_only_its_own_message_and_only_while_it_waits() {
+        let (_dirs, store) = store();
+        let peer = Sender::Peer(SessionId(2));
+        let from_parent = push(&store, CHILD, PARENT, "from its parent", false).unwrap();
+        let from_peer = push(&store, CHILD, peer, "from a peer", false).unwrap();
+        let from_user = push(&store, CHILD, Sender::Client, "from the user", false).unwrap();
+        let given = push(&store, CHILD, PARENT, "given", false).unwrap();
+        delivered(&store, given).unwrap();
+        let takes = |sender, id| cancel_from_agent(&store, CHILD, sender, id).unwrap();
+        for (sender, id) in [
+            (Sender::Peer(SessionId(3)), from_peer),
+            (peer, from_parent),
+            (peer, from_user),
+            (PARENT, from_peer),
+            (PARENT, from_user),
+            (PARENT, given),
+        ] {
+            assert!(!takes(sender, id), "{sender:?} {id}");
+        }
+        // Another child's queue holds none of them.
+        assert!(!cancel_from_agent(&store, SessionId(6), PARENT, from_parent).unwrap());
+        let why = |sender, id| not_taken_back(&store, CHILD, sender, id).unwrap();
+        let stands = |outcome| TakeBack::Stands {
+            outcome,
+            elsewhere: None,
+        };
+        assert_eq!(why(PARENT, given), stands(Outcome::Delivered));
+        for (sender, id) in [
+            (Sender::Peer(SessionId(3)), from_peer),
+            (peer, from_parent),
+            (PARENT, from_peer),
+            (PARENT, from_user),
+            (PARENT, 9_999),
+        ] {
+            assert_eq!(why(sender, id), TakeBack::NotTheirs, "{sender:?} {id}");
+        }
+        assert_eq!(
+            not_taken_back(&store, SessionId(6), peer, from_peer).unwrap(),
+            TakeBack::Stands {
+                outcome: Outcome::Waiting,
+                elsewhere: Some(CHILD)
+            },
+            "it waits for another session than the one named"
+        );
+        assert!(takes(PARENT, from_parent));
+        assert!(takes(peer, from_peer));
+        assert_eq!(why(peer, from_peer), stands(Outcome::Cancelled));
+        let late = push(&store, SessionId(7), peer, "late", false).unwrap();
+        drop_waiting(&store, SessionId(7)).unwrap();
+        assert_eq!(
+            not_taken_back(&store, SessionId(7), peer, late).unwrap(),
+            stands(Outcome::Dropped)
+        );
+        assert!(!takes(peer, from_peer), "once");
+        let left = waiting(&store, CHILD).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].text, "from the user");
+    }
+
+    #[test]
+    fn a_message_not_taken_back_says_where_it_stands() {
+        let said = |outcome, elsewhere| {
+            TakeBack::Stands { outcome, elsewhere }
+                .said(4, "builder")
+                .unwrap_err()
+        };
+        for (outcome, says) in [
+            (Outcome::Delivered, "was delivered to builder already"),
+            (Outcome::Cancelled, "was taken back before"),
+            (Outcome::Dropped, "builder ended, or could not take it"),
+            (Outcome::BrokenOff, "only in part"),
+            (Outcome::Waiting, "is being typed into builder now"),
+        ] {
+            let said = said(outcome, None);
+            assert!(said.contains(says), "{said}");
+        }
+        let moved = said(Outcome::Waiting, Some(SessionId(9)));
+        assert!(moved.contains("waits for session 9"), "{moved}");
+        assert!(TakeBack::Taken.said(4, "builder").is_ok());
+        let not = TakeBack::NotTheirs.said(4, "builder").unwrap_err();
+        assert!(not.contains("not one you sent builder"), "{not}");
+    }
+
+    #[test]
+    fn a_persons_keys_and_a_prompt_hold_an_agents_stop_and_not_the_persons_own() {
+        let busy = Moment {
+            person_typed: false,
+            at_a_prompt: false,
+            activity: Some(SessionActivity::Busy),
+            begun: true,
+            signals: true,
+            given_a_turn: true,
+        };
+        let typed = Moment {
+            person_typed: true,
+            ..busy
+        };
+        let asked = Moment {
+            at_a_prompt: true,
+            ..busy
+        };
+        assert_eq!(holds_a_stop(&busy), None);
+        assert_eq!(holds_a_stop(&typed), Some(Hold::Person));
+        assert_eq!(holds_a_stop(&asked), Some(Hold::Prompt));
+        assert!(may_stop(&typed), "the person asked for it");
     }
 
     #[test]

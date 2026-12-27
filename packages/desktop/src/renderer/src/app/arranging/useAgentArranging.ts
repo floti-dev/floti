@@ -127,6 +127,10 @@ function createAgentArranging(): AgentArranging {
       if (ref.kind === 'terminal') return ref.pterm === undefined ? 'Terminal' : `Terminal ${String(ref.pterm)}`
       return panelSubject(ref, null, deps().facts)?.name ?? ref.kind
     },
+    sessionTitle: (host, id) => {
+      const record = deps().sessionOf({ id, host })
+      return (record === undefined ? null : titleForAgents(record)) ?? `Session ${String(id)}`
+    },
     addressOf: (page) => deps().facts.pageOf(page)?.url,
     hostName: (host) => deps().facts.hostName(host)
   }
@@ -152,6 +156,19 @@ function createAgentArranging(): AgentArranging {
       for (const look of [...waiting]) look()
     }
   }
+}
+
+/**
+ * The name of a session that an agent may be told, or null. A session resumed
+ * from History may be named after what was first typed into it, and its record
+ * does not say so, so its bare name counts only for a child, which its parent
+ * named, and where it is its folder's.
+ */
+function titleForAgents({ label, title, name, parentId, cwd }: SessionRecord): string | null {
+  if (label) return label
+  const isChild = parentId !== undefined && parentId !== null
+  if (!isChild && title) return title
+  return isChild || name === cwd.split(/[\\/]/).findLast((part) => part !== '') ? name : null
 }
 
 /** The tools' handlers, which are there before what they act through is (`useAgentArranging`). */
