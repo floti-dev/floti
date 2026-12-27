@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { choose, expect, expectPanels, openFiles, panel, runClipboard, startSession, test as base } from './desktop'
 
 /**
- * The Files view: a project's tree with git's letters on it, a file read beside
+ * Files: a project's tree with git's letters on it, a file read beside
  * the session changing it with the changed lines marked and the view following
  * each edit, Ctrl+P, and the hand-offs to VS Code, Explorer and the clipboard.
  */
@@ -49,7 +49,7 @@ test('a file opens beside its session with the changed lines marked, and follows
   await expect(row).toHaveAccessibleName('app.ts Modified')
   await row.click()
 
-  await expectPanels(window, ['alpha', 'app.ts'])
+  await expectPanels(window, ['alpha', 'Files', 'app.ts'])
   const file = panel(window, 'app.ts')
   await expect(file.getByText('alpha · src · 2 changed')).toBeVisible()
   const view = file.getByRole('textbox', { name: 'Contents of src/app.ts' })

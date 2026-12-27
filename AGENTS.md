@@ -2,13 +2,13 @@
 
 Floti is a Windows desktop shell for the Claude Code CLI. It hosts `claude` in
 terminals and adds what the CLI does not have around it: project discovery,
-profiles, session history, a Files view that renders notes and artifacts, and
+profiles, session history, panels that render notes and artifacts, and
 a browser pane. Electron and React. It shells out to the
 `claude` CLI and never reimplements it.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - what each process owns, how
   sessions live and end, arrangements and panels, the browser pane, overlays,
-  templates, the Files view. Read the part you are changing first.
+  templates, Files. Read the part you are changing first.
 - [docs/AGENT-TOOLS.md](docs/AGENT-TOOLS.md) - the host's agent tools listener
   and its families: `floti-browser`, `floti-sessions`, `floti-agents` (children,
   news, the queue, waits, worktrees, resume, command children), plugin tools,

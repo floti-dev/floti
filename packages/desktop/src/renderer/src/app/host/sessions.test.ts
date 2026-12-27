@@ -1446,36 +1446,6 @@ describe('plain terminals over the window’s own connection', () => {
     expect(after.connection.streamsFor('pterm:data', 20)).toHaveLength(1)
   })
 
-  it('lists a shell the last run had on a project’s page as any other terminal, which a panel here joins', async () => {
-    let next = 20
-    const opening = () => new FakeConnection().answer('pterm:open', () => ({ id: next++, shell: 'bash', requested: null, problem: null }))
-    const lasting: Shelf = { text: null }
-    const started = () => {
-      const connection = opening()
-      const adapters = sessionsAdapters({
-        link: fakeReach(connection.answer('session:list', () => []), UNREACHABLE),
-        own: ownBridge().own,
-        front: { focused: () => true, onChange: () => undefined },
-        shelf: { read: () => null, write: () => undefined, lasting: { read: () => lasting.text, write: (text) => (lasting.text = text) } }
-      })
-      return { connection, adapters }
-    }
-    const page = { path: '/work dir/app', cols: 80, rows: 24 }
-    const before = started()
-    await ask(before.adapters, 'pterm:open', page)
-    await ask(before.adapters, 'pterm:open', { ...page, separate: true })
-    before.connection.snapshot('pterm:list', [listed(20), listed(21)])
-
-    const after = started()
-    await ask(after.adapters, 'session:list')
-    after.connection.snapshot('pterm:list', [listed(20), listed(21)])
-    expect(after.adapters.terminals().open?.map(({ id }) => id)).toEqual([20, 21])
-    expect([...after.adapters.terminals().here]).toEqual([])
-    const { startedAtMs } = listed(20)
-    expect((await ask(after.adapters, 'pterm:open', { ...page, separate: true, join: { id: 20, startedAtMs } })).id).toBe(20)
-    expect([...after.adapters.terminals().here]).toEqual([20])
-  })
-
   it('gives a page no shell that has its last one’s number after the host started anew', async () => {
     const opening = (id: number) => new FakeConnection().answer('pterm:open', () => ({ id, shell: 'bash', requested: null, problem: null }))
     const shelf: Shelf = { text: null }
@@ -1537,7 +1507,7 @@ describe('plain terminals over the window’s own connection', () => {
     expect(connection.streamsFor('pterm:data', 9)).toHaveLength(0)
   })
 
-  it('gives the project’s page a shell this window opened for it, never the one a phone has in the folder', async () => {
+  it('gives a folder a shell this window opened for it, never the one a phone has in the folder', async () => {
     const { adapters, connection } = world()
     // Asked for the folder's, a host answers whichever shell is open there.
     connection.answer('pterm:open', ({ separate }) => ({ id: separate ? 10 : 9, shell: 'bash', requested: null, problem: null }))

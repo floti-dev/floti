@@ -11,11 +11,10 @@ import type { HostAdapter } from './router'
  * connection, so a page that has just loaded draws the shell's screen as it is
  * and then streams.
  *
- * Every shell this window opens is its own: a project's page has the one this
- * window opened for that folder, never one another device or panel has there. The
- * shells it had are kept in its session storage, which a reload keeps, and
+ * Every shell this window opens is its own, never one another device or panel
+ * has in the folder. The shells it had are kept in its session storage, which a reload keeps, and
  * given back to the first asks for their folder, one each, before any new shell
- * is opened. A page's own shell is found again after a restart of the app too.
+ * is opened.
  *
  * A host numbers its terminals from the start again when it starts anew, so a
  * terminal is known by its number and when it started together. After a
@@ -27,8 +26,6 @@ import type { HostAdapter } from './router'
 export interface ShellShelf {
   read(): string | null
   write(text: string): void
-  /** Where the shells of projects' pages are kept across a restart of the app as well, where they are. */
-  lasting?: Omit<ShellShelf, 'lasting'> | undefined
 }
 
 export interface TerminalsAdapterDeps {
@@ -45,7 +42,7 @@ interface Shell {
   id: number
   path: string
   shell: string
-  /** A terminal panel's, rather than a project's page's. */
+  /** A terminal panel's, rather than the folder's one shell. */
   separate: boolean
   /** When it started, as its host says it; null until it has, and where it cannot. */
   startedAtMs: number | null
@@ -54,7 +51,7 @@ interface Shell {
 const SHELF_KEY_VERSION = 1
 
 function readShelf(shelf: ShellShelf | null): Shell[] {
-  const text = shelf?.read() ?? shelf?.lasting?.read() ?? null
+  const text = shelf?.read() ?? null
   if (text === null) return []
   try {
     const parsed = JSON.parse(text) as { version?: unknown; shells?: unknown }
@@ -139,7 +136,6 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     if (deps.shelf === null) return
     const shells = [...open.values(), ...waiting]
     deps.shelf.write(JSON.stringify({ version: SHELF_KEY_VERSION, shells }))
-    deps.shelf.lasting?.write(JSON.stringify({ version: SHELF_KEY_VERSION, shells: shells.filter(({ separate }) => !separate) }))
   }
 
   /**
@@ -304,7 +300,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     return kept
   }
 
-  /** The shell this window has open for the folder's own page. */
+  /** The one shell this window has open for the folder itself. */
   const ownOf = (path: string): Shell | undefined =>
     [...open.values()].find((shell) => !shell.separate && shell.path === path)
 

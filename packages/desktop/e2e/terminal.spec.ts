@@ -16,9 +16,8 @@ import {
 /**
  * A terminal: a plain shell in a folder, with no agent in it, opened from the
  * launcher or from a panel's Open beside. Each is a shell of its own, runs on
- * when its panel is closed, and is ended from its menu. A project's own
- * terminal, on its page, is the host's shell in the project's folder, kept
- * across a reload.
+ * when its panel is closed, and is ended from its menu. A project's page
+ * opens one in the project's folder, kept across a reload.
  */
 
 /** What the window's terminal inspector says of a shell; see `describeShellTerminals`. */
@@ -40,7 +39,7 @@ const panelShells = async (window: Page): Promise<ShellReport[]> =>
 /** How many times `text` is in `screen`. */
 const count = (screen: string, text: string): number => screen.split(text).length - 1
 
-test('a terminal runs a plain shell in the chosen folder, one per panel, until it is ended, and a project’s own terminal is drawn again after a reload', async ({
+test('a terminal runs a plain shell in the chosen folder, one per panel, until it is ended, and one opened from a project’s page is drawn again after a reload', async ({
   desktop,
   world
 }) => {
@@ -81,26 +80,19 @@ test('a terminal runs a plain shell in the chosen folder, one per panel, until i
   await expect(terminals).toHaveCount(0)
   await expect(sessionRow(window, 'alpha')).toHaveCount(0)
 
-  // The project's own shell, on its page.
-  const projectText = async (): Promise<string> =>
-    (await shells(window))
-      .filter((shell) => shell.path.toLowerCase() === world.projects.alpha.toLowerCase())
-      .map((shell) => shell.text)
-      .join('\n')
+  // From the project's page, in a panel.
+  await (await openProject(window, 'alpha')).getByRole('button', { name: 'Terminal', exact: true }).click()
+  await expect(terminals).toBeVisible()
   // Its folder's name, as the shell in the project's folder prints it.
-  await typeLine(
-    await openProject(window, 'alpha'),
-    `node -e "console.log('here=' + require('path').basename(process.cwd()))"`
-  )
+  await typeLine(terminals, `node -e "console.log('here=' + require('path').basename(process.cwd()))"`)
   const cwdLine = 'here=alpha'
-  await expect.poll(projectText).toContain(cwdLine)
+  await expect.poll(printed).toContain(cwdLine)
 
   await window.reload()
-  const project = await openProject(window, 'alpha')
   // Drawn from the host's screen, once.
-  await expect.poll(projectText).toContain(cwdLine)
-  expect(count(await projectText(), cwdLine)).toBe(1)
-  await typeLine(project, 'node -e "console.log(\'again=\' + (6 * 7))"')
-  await expect.poll(projectText).toContain('again=42')
-  expect(count(await projectText(), cwdLine)).toBe(1)
+  await expect.poll(printed).toContain(cwdLine)
+  expect(count(await printed(), cwdLine)).toBe(1)
+  await typeLine(terminals, 'node -e "console.log(\'again=\' + (6 * 7))"')
+  await expect.poll(printed).toContain('again=42')
+  expect(count(await printed(), cwdLine)).toBe(1)
 })

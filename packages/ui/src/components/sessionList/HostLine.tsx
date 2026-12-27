@@ -137,8 +137,7 @@ export function HostLine({ id, name, phase, floti, onReconnect, onRelist, onUpda
 }
 
 /**
- * What a computer's line says about a floti that is not this desktop's, as the
- * Sessions page says it, with both versions in its tooltip. An older floti or
+ * What a computer's line says about a floti that is not this desktop's, with both versions in its tooltip. An older floti or
  * one too old is a button that starts its update in Settings > Hosts; a newer
  * one is updated by updating the desktop on this PC.
  */

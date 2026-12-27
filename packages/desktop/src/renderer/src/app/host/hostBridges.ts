@@ -74,8 +74,6 @@ export interface HostBridgeDeps {
   front: WindowFront
   /** Where a terminal panel's shell is kept across a reload of the page; none in a test. */
   storage: Pick<Storage, 'getItem' | 'setItem'> | null
-  /** Where the shells of projects' pages are kept across a restart too; nowhere when none is given. */
-  lasting?: Pick<Storage, 'getItem' | 'setItem'>
   onFocus?: (listener: () => void) => void
   log: (line: string) => void
   /** What this device has shown of each host's notices; kept in memory alone when none is given. */
@@ -142,7 +140,7 @@ export function createHostBridge(
   const local = host === LOCAL_HOST_KEY
   const own = local ? deps.own : remoteOwn(deps.own, deps.name)
   const key = shelfKeyFor(host)
-  const { storage, lasting } = deps
+  const { storage } = deps
   const workspace = createWorkspaceAdapter({
     link,
     own,
@@ -160,8 +158,7 @@ export function createHostBridge(
         ? null
         : {
             read: () => storage.getItem(key),
-            write: (text) => storage.setItem(key, text),
-            ...(lasting && { lasting: { read: () => lasting.getItem(key), write: (text: string) => lasting.setItem(key, text) } })
+            write: (text) => storage.setItem(key, text)
           },
     ...(local ? {} : { hostName: deps.name }),
     log: deps.log

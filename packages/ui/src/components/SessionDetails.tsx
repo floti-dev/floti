@@ -175,18 +175,18 @@ export function SessionDetails(props: SessionDetailsProps): JSX.Element {
             <LaunchedAsList record={record} launched={record.launchedAs} profileNames={profileNames} />
           </Group>
         )}
+        {record?.status === "running" && (
+          <>
+            <Ports resources={resources} forwards={forwards} />
+            <Tree resources={resources} />
+          </>
+        )}
         {record !== null && record.argv.length > 0 && (
           <Group label="Command line">
             <pre className="rounded-field bg-fill-faint px-3 py-2.5 font-mono text-code wrap-anywhere whitespace-pre-wrap text-fg-muted select-text">
               {record.argv.join(" ")}
             </pre>
           </Group>
-        )}
-        {record?.status === "running" && (
-          <>
-            <Ports resources={resources} forwards={forwards} />
-            <Tree resources={resources} />
-          </>
         )}
       </div>
     </Overlay>

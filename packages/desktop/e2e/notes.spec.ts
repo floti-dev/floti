@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import { expect, expectPanels, openFiles, panel, test as base } from './desktop'
 
 /**
- * A project's notes in the Files view: a note rendered and followed by its
+ * A project's notes in Files: a note rendered and followed by its
  * wikilink, edited and saved, found by its text, and an HTML artifact in its
  * sandboxed frame.
  */
@@ -35,7 +35,7 @@ const test = base.extend({
   }
 })
 
-/** The Files view on the alpha project, with its notes folder open in the tree. */
+/** Files on the alpha project, with its notes folder open in the tree. */
 async function openNotes(window: Page): Promise<void> {
   await (await openFiles(window, 'alpha')).getByRole('button', { name: /^notes\b/ }).click()
 }
@@ -54,7 +54,7 @@ test('a note opens rendered, and its wikilink opens the note it names', async ({
   await expect(window.getByRole('heading', { level: 1, name: 'Second note' })).toBeVisible()
   await expect(window.getByText('You followed the link.')).toBeVisible()
   // A wikilink opens beside the note it is in.
-  await expectPanels(window, ['first.md', 'second.md'])
+  await expectPanels(window, ['Files', 'first.md', 'second.md'])
 })
 
 test('a note is edited beside its preview, keeps its draft while another note opens, and saves to disk', async ({
@@ -86,7 +86,7 @@ test('a note is edited beside its preview, keeps its draft while another note op
   // Another note opens beside it, not in its place: the draft is still there.
   await files(window).getByRole('button', { name: /^second\.md/ }).dblclick()
   await expect(window.getByRole('heading', { level: 1, name: 'Second note' })).toBeVisible()
-  await expectPanels(window, ['first.md', 'second.md'])
+  await expectPanels(window, ['Files', 'first.md', 'second.md'])
   await expect(editor).toHaveValue(EDITED)
 
   await first.getByRole('button', { name: 'Save', exact: true }).click()

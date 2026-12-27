@@ -38,7 +38,7 @@ test.afterAll(async () => {
 /** The address bar of the one page on show, or of the page in a panel. */
 const address = (scope: Page | Locator): Locator => scope.getByRole('combobox', { name: 'Address' })
 
-/** The launcher's Browser: the page that is open, or a new one. */
+/** The page that is open, or a new one. */
 async function showBrowser(ui: Page): Promise<void> {
   await openBrowser(ui)
   await expect(address(ui)).toBeVisible()

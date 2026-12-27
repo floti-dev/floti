@@ -2,7 +2,7 @@
 
 How Floti and Floti are put together: what each process owns, how sessions live
 and end, what a window shows of them, and how the browser pane, overlays,
-templates, the Files view and the other surfaces behave. CLAUDE.md lists the
+templates, Files and the other surfaces behave. CLAUDE.md lists the
 rules an agent must not break; this is the behaviour behind them. The agent
 tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
 [PLUGINS.md](PLUGINS.md), and credentials and keys in
@@ -113,7 +113,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   at the next start, or goes when the host no longer has it. After a reconnect
   a shell is carried on once the host's list has it, and is lost otherwise, as
   on a host that cannot list its terminals (`app/host/terminals.ts`). A
-  project's page has a shell this window opened for it, never another device's.
+  project's page opens its terminal in a panel, so closing the page ends nothing.
   Closing its panel ends a terminal this device opened and leaves any other, and
   one nobody is known to have opened, running.
   Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
@@ -757,7 +757,7 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   in that agent's session's arrangement, on show or not, and never takes the
   keyboard (`openFor`). A session already on show is focused and never drawn
   twice.
-- A project, the sessions pane, settings, the artifacts, an agent, a past
+- A project, settings, the artifacts, an agent, a past
   conversation and the restore offer belong to no session: each is a page over the arrangement
   (`PageKind`), and the arrangement is held under it as it was.
 - Closing a panel ends nothing that runs: a session and a plain terminal keep
@@ -1260,7 +1260,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   true` while no terminal shows it. The status reader takes those three from
   the `.json` record alone, and the overview carries them as the session's
   `background`. It is listed as Background, not as outside Floti, in the
-  tree, the Sessions page and `sessions_list`. A backend with background
+  sidebar, its Details and `sessions_list`. A backend with background
   sessions says what shows and stops one (`AgentBackend::background`,
   `BackgroundSessions`); Codex has none. Open (`session:openBackground`)
   starts a session on the plain backend in the record's folder running the agent's own attach
@@ -1272,7 +1272,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   started it, is a `LiveRecord` (`AgentBackend::registry`), keyed by its
   backend and a key the backend gives it: Claude Code's pid, Codex's thread
   id, Antigravity's conversation id. The overview carries the key as `LiveSession.key` (protocol 4.13), and
-  the Sessions page, the tree (`live:<backend>:<key>`) and the session tools
+  the sidebar (`live:<backend>:<key>`) and the session tools
   tell sessions apart by it, never by pid alone. A hosted session's own key
   is its record's, or its terminal's pid while it has none.
 - A registry built on lock files (`agent/lock_registry.rs`) asks the OS who
@@ -1674,7 +1674,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`crates/host/src/agent_config`), none of which writes. A Files-view
   save or restore at or under a backend's config folder or global config
   file (`AgentConfigFolders`, from each backend's own `agent_config`), as
-  spelled or where its links lead, is refused naming the agent's own commands, and the Files view shows those
+  spelled or where its links lead, is refused naming the agent's own commands, and a file's panel shows those
   files read-only (`FileView.readOnly`). The transcript
   archive copies into the host's `floti.db`, and never writes there. Copying `desktop.db`'s archive into
   `floti.db` writes neither the agent's config nor `desktop.db`, and logs
@@ -1835,13 +1835,11 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   narrows by `setup:status` as before. `setup:status` itself runs a program's
   `--version` only when the file it runs changed (`KeptVersion`), and its
   sign-in check each time.
-- Session in a panel's Open beside has one session row per backend installed on the host it
-  opens on, by name, the default first with Ctrl+N's hint; each opens the
-  session popover on its backend. Until the host has answered once the menu
-  has one Session row, and the launchers start on the default and name it.
+- What stands beside a session is found in one picker (`app/picker`): the
+  arrangement's host's sessions, terminals, artifacts, projects and the files of
+  the project in front, ranked by the finder Ctrl+P uses, and this PC's web pages.
   The profile editor's Default names the program it means.
-- A launcher's Backend picker (Ctrl+N's, and the session popover's between
-  Agent and Profile) lists the agent backends of the host it starts on, in
+- The launcher's Backend picker (Ctrl+N's) lists the agent backends of the host it starts on, in
   the host's order, and shows only with two or more; it chooses the
   person's pick, then the profile's backend, then the default program with
   no agent, then the first offered, so a default the host lacks falls
@@ -1886,7 +1884,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   backend with a profile would leave out of the profile's projects, as a
   launch's `notTaken` names them. The desktop does not ask it and shows
   neither: a launch says nothing about the parts it leaves out.
-- A session's row, the sessions pane and History name the backend that ran it
+- A session's row, its Details and History name the backend that ran it
   where it is not Claude Code, and History's preview names it always, with
   the command it resumes with (`resumeCommand`). An
   agent file's command line, run on the plain backend, wears the terminal
@@ -1896,12 +1894,14 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 ## Processes and ports
 
 - The process-and-ports pass costs about half a second, so it runs only while
-  the sessions pane is on screen or a `session_detail` call is waiting, every
+  a session's Details is open or a `session_detail` call is waiting, every
   4s, in the host (`server/features/resources.rs`). Passes never overlap.
 
-## Files view
+## Files
 
-- The Files view writes through `content:write`, and puts back a snapshot
+- Files is a panel, one per project and host (`{ kind: 'files', root, host? }`), and
+  its tree keeps its open folders while it is closed (`app/files`).
+- A file's panel writes through `content:write`, and puts back a snapshot
   through `content:restore`. The host saves any file the view reads as text
   (the view offers Edit for a markdown note): snapshotted first, refused on a
   hash conflict, scoped to the deepest folder Floti knows that holds the file.

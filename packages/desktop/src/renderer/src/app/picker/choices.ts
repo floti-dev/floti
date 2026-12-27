@@ -21,6 +21,8 @@ export type PickerTarget =
   | { to: 'address'; url: string }
 
 export interface PickerChoice extends PickerItem {
+  /** Where its kind stands where nothing else decides. */
+  order: number
   target: PickerTarget
 }
 
@@ -46,6 +48,8 @@ export interface PickerWindow {
   folder: string | null
   /** The panels last in front, the latest first. */
   recent: readonly PanelRef[]
+  /** The panel in focus, which nothing is opened beside itself, or null. */
+  inFocus: string | null
   /** The panels on show already, by their ids. */
   onShow: ReadonlySet<string>
   folderName: (path: string) => string
@@ -55,8 +59,8 @@ export interface PickerWindow {
 const ORDER = ['Session', 'Terminal', 'Artifact', 'Web page', 'Files', 'New', 'File'] as const
 type Kind = (typeof ORDER)[number]
 
-const choice = (kind: Kind, item: Omit<PickerChoice, 'kind'>): PickerChoice => ({ kind, ...item })
-const panel = (kind: Kind, ref: PanelRef, item: Omit<PickerChoice, 'kind' | 'id' | 'target'>): PickerChoice =>
+const choice = (kind: Kind, item: Omit<PickerChoice, 'kind' | 'order'>): PickerChoice => ({ kind, order: ORDER.indexOf(kind), ...item })
+const panel = (kind: Kind, ref: PanelRef, item: Omit<PickerChoice, 'kind' | 'order' | 'id' | 'target'>): PickerChoice =>
   choice(kind, { id: paneId(ref), target: { to: 'panel', ref }, ...item })
 
 const onHost = (host: string): { host?: string } => (host === LOCAL_HOST_KEY ? {} : { host })
@@ -87,10 +91,12 @@ function newChoices({ folder, folderName }: PickerWindow): PickerChoice[] {
 
 const filesRef = (host: string, { path }: PickerProject): PanelRef => ({ kind: 'files', root: path, ...onHost(host) })
 
+/** The tree of the project in front. Its name says what it is. */
+const ownFiles = ({ host, project }: PickerWindow): PickerChoice[] =>
+  project === null ? [] : [{ ...panel('Files', filesRef(host, project), { name: 'Files', icon: { kind: 'files' }, detail: project.name }), kind: '' }]
+
 /** Everything with a name but the project's files, each once. */
 function namedChoices(window: PickerWindow): PickerChoice[] {
-  const { host, project } = window
-  const own = project === null ? [] : [panel('Files', filesRef(host, project), { name: 'Files', icon: { kind: 'files' }, detail: project.name })]
   return [
     ...window.sessions.map(({ ref, name, icon, project: detail }) => panel('Session', ref, { name, icon, detail })),
     ...window.terminals.map(({ id, name, folder }) =>
@@ -100,7 +106,7 @@ function namedChoices(window: PickerWindow): PickerChoice[] {
     ...window.pages.map(({ id, title, url, icon }) =>
       panel('Web page', { kind: 'browser', page: id }, { name: title === '' ? url : title, icon: { kind: 'page', picture: icon }, detail: url, isPath: true })
     ),
-    ...own,
+    ...ownFiles(window),
     ...newChoices(window)
   ]
 }
@@ -141,17 +147,16 @@ export function findChoices(typed: string, window: PickerWindow): PickerSection<
   const query = typed.trim().toLowerCase()
   if (query === '') {
     const last = recentIds.flatMap((id) => (window.onShow.has(id) ? [] : (byId.get(id) ?? [])))
-    const own = named.filter(({ kind }) => kind === 'Files')
     return [
-      { label: 'Recent', items: last.filter(({ kind }) => kind !== 'Files').slice(0, RECENT) },
-      { label: 'New', items: [...newChoices(window), ...own] }
+      { label: 'Recent', items: last.filter(({ icon }) => icon.kind !== 'files').slice(0, RECENT) },
+      { label: 'New', items: [...newChoices(window), ...ownFiles(window)].map((each) => ({ ...each, kind: '' })) }
     ]
   }
 
   const seen = new Set<string>()
   const found: Array<{ item: PickerChoice; tier: number }> = []
   const add = (item: PickerChoice, tier: number): void => {
-    if (seen.has(item.id)) return
+    if (seen.has(item.id) || item.id === window.inFocus) return
     seen.add(item.id)
     found.push({ item, tier })
   }
@@ -161,7 +166,9 @@ export function findChoices(typed: string, window: PickerWindow): PickerSection<
   }
   named.forEach(addNamed)
   files.forEach(addNamed)
-  for (const each of window.projects) addNamed(panel('Files', filesRef(host, each), { name: each.name, icon: { kind: 'files' } }))
+  // Every project has a tree, so those go under what is in the one in front.
+  for (const each of window.projects)
+    addNamed({ ...panel('Files', filesRef(host, each), { name: each.name, icon: { kind: 'files' } }), order: ORDER.length })
   if (project !== null)
     for (const { path, hits } of rankedFiles(typed, window.files ?? [])) {
       const item = fileChoice({ kind: 'file', root: project.path, path: joinRoot(project.path, path), ...onHost(host) }, hits)
@@ -176,8 +183,7 @@ export function findChoices(typed: string, window: PickerWindow): PickerSection<
 
   const lastOf = new Map(recentIds.map((id, at) => [id, at]))
   const last = ({ id }: PickerChoice): number => lastOf.get(id) ?? recentIds.length
-  const kindOf = ({ kind }: PickerChoice): number => ORDER.indexOf(kind as Kind)
   // The sort is stable, so files that are alike stay as they were ranked.
-  found.sort((a, b) => b.tier - a.tier || last(a.item) - last(b.item) || kindOf(a.item) - kindOf(b.item))
+  found.sort((a, b) => b.tier - a.tier || last(a.item) - last(b.item) || a.item.order - b.item.order)
   return [{ label: null, items: found.slice(0, FOUND).map(({ item }) => item) }]
 }

@@ -19,6 +19,7 @@ const window = (more: Partial<PickerWindow> = {}): PickerWindow => ({
   files: ['src/payments.ts', 'src/app/page.ts', 'README.md', 'docs/plan.md'],
   folder: ROOT,
   recent: [],
+  inFocus: null,
   onShow: new Set(),
   folderName: () => 'floti',
   ...more
@@ -39,7 +40,7 @@ it('finds every kind by its name', () => {
   expect(names('release')).toEqual(['Release plan · Artifact'])
   expect(names('docs')[0]).toBe('Docs · Web page')
   expect(names('trackr')).toEqual(['trackr · Files'])
-  expect(names('files')[0]).toBe('Files · Files')
+  expect(names('files')[0]).toBe('Files · ')
   expect(names('readme')).toEqual(['README.md · File'])
 })
 
@@ -49,6 +50,12 @@ it('puts a name’s start over a word’s start, that over the middle, and what 
   expect(names('plan').slice(0, 2)).toEqual(['plan.md · File', 'Release plan · Artifact'])
   const [found] = findChoices('sync', window())
   expect(found?.items[0]?.hits).toEqual([6, 7, 8, 9])
+})
+
+it('leaves out the panel in focus, and has other projects’ trees under the files of this one', () => {
+  expect(names('pay', { inFocus: paneId(sessionRef(1)) })[0]).toBe('payments.ts · File')
+  const projects = [{ path: 'C:\\work\\readers', name: 'readers' }]
+  expect(names('read', { projects })).toEqual(['README.md · File', 'readers · Files'])
 })
 
 it('has an address as a row of its own, first where it can be nothing else', () => {

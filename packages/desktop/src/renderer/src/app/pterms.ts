@@ -17,8 +17,7 @@ import { onTerminalPrefs, terminalPrefs } from './termprefs'
  * with it.
  *
  * Keyed by project path: one shell per project, created the first time its
- * pane mounts and killed when the project's page closes. A terminal panel's shell
- * is keyed by the panel instead (`terminalShellKey`) and opened `separate`, so
+ * pane mounts. A terminal panel's shell is keyed by the panel instead (`terminalShellKey`) and opened `separate`, so
  * two of them on one folder are two shells.
  *
  * Each shell runs on a host: this PC's by default, or a host on another
@@ -356,7 +355,7 @@ export function openedByWindow(key: string, host: string = LOCAL_HOST_KEY): bool
 }
 
 /**
- * Lets go of the shell when its project's page, or its own panel, closes, and ends it
+ * Lets go of the shell when its own panel closes, and ends it
  * on the host it runs on, unless `keep` leaves it running there.
  */
 export function disposeShell(key: string, host: string = LOCAL_HOST_KEY, keep = false): Promise<void> {

@@ -119,14 +119,8 @@ export interface ProjectPaneProps {
  * sidebar chips carry, laid out so the number that matters - how much this
  * project would contribute to a session - is readable rather than glanceable.
  *
- * The pane is also the project's **hub**. The Files view is a global entry
- * point in the sidebar and stays one - DESIGN.md 5b says why, and nothing here
- * changes it: a destination reachable only through a project pane would be a
- * destination a collapsed tree could hide. What the link here adds is the
- * *scope*. From the sidebar Files opens on whatever root it last had and the
- * user picks this project out of a list; from here it opens on it already. A
- * second route to a view that is still reachable without it is not the failure
- * that rule is about.
+ * The pane is also the project's **hub**: a terminal in its folder and its Files
+ * open from here, each in a panel of its own, so closing the page ends nothing.
  */
 export function ProjectPane({
   project,

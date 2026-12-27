@@ -129,7 +129,7 @@
   --floti-card-in: max(0px, calc(var(--floti-card) - 1px));
 
   /* Density: how tightly the repeated things pack - list rows, the sidebar
-   * tree's lines and each pane's tab strip. Text size and every control's own
+   * tree's lines and each bar over a page. Text size and every control's own
    * padding are untouched by it. */
   --floti-row-y: 6px;
   --floti-line: 30px;

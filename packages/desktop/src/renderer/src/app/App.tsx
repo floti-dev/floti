@@ -1562,7 +1562,7 @@ export function App(): JSX.Element {
       host: string = LOCAL_HOST_KEY,
     ) => {
       // A remote host's plugin opens each of its tabs as a panel of its own,
-      // naming the host; the page strip is this PC's plugins' only.
+      // naming the host; one panel for its pages is this PC's plugins' only.
       if (host === LOCAL_HOST_KEY && plugins.get(plugin)?.pageStrip === true) {
         const opened = { tab, params, title };
         const id = pluginPageId(plugin, opened);
@@ -6139,6 +6139,7 @@ change(closePage)
       recent: recentPanels.filter(
         (ref) => ref.kind === "browser" || hostOf(ref) === pickerHost,
       ),
+      inFocus: inFocus === null ? null : paneId(inFocus),
       onShow: new Set(drawnPanels(onShow).map(paneId)),
       folderName: (path) => projectNameOn(pickerHost, path),
     });

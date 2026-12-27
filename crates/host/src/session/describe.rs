@@ -429,7 +429,7 @@ pub fn describe_session_listing(
             let hosted = match (session.host_session_id, &session.background) {
                 (Some(id), _) => format!("yes, in Floti tab {id}"),
                 (None, Some(job)) => format!(
-                    "no - Background: its agent runs it, {}, and the person can open it in a tab or stop it from Floti's Sessions page",
+                    "no - Background: its agent runs it, {}, and the person can open it in a panel or stop it from its Details in Floti",
                     shown_in(job.attached)
                 ),
                 (None, None) => "no - started somewhere else on this machine, so Floti knows only what its agent publishes about it".to_owned(),

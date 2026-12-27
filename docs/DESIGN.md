@@ -372,7 +372,7 @@ the same look.
 | Danger button | `Button kind="danger"` | what cannot be taken back, and only in the dialog or place that does it |
 | Danger in a row | `Button kind="quiet-danger"` | Stop, Remove: no fill at rest |
 | Small button | `size="sm"`, `size="xs"` | `sm` in a list or a toast; `xs` in a bar and in a header over a terminal |
-| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a strip, `row` in a row or a bar, `xs` in a tree, `tab` to close a page in a strip; `aria-pressed` for a toggle, `open` while its menu is up |
+| Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a strip, `row` in a row or a bar, `xs` in a tree; `aria-pressed` for a toggle, `open` while its menu is up |
 | Choice of two to four | `Segmented` (`SEGMENT_ON`, `SEGMENT_OFF`) | all the answers fit side by side |
 | Choice of more | `Select` in Settings, `Picker` elsewhere, `Menu` where the list leaves its pane | one of a list |
 | On or off, at once | `Switch` | a setting that takes effect as it is pressed |
@@ -430,11 +430,9 @@ the same look.
   says why on that second line, and an `<hr>` sets apart a group, such as the
   role files that cannot be loaded, whose second line is `danger`. The list is DOM in the top layer, so it no longer paints
   over a web page's native view - which is fine for a select inside a pane,
-  whose list opens in that pane, and is why the Files view's project picker,
-  whose list crosses the sidebar's edge, is a `Menu` instead (below).
+  whose list opens in that pane.
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
-  pointer - the Files view's project picker, the rail's right-click, a pane's
-  `+`. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
+  pointer - a panel's More, the rail's right-click, a plugin's pages. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
   pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,
   type-ahead, Enter, Escape; focus moves in once it is placed and goes back to
   the control that opened it. **It is an overlay while open** (`lib/overlay.ts`),
@@ -539,7 +537,7 @@ screen. What agents read is written for them and is not held to this.
   what can be done with one is there.
 - **Program marks**: a session names the program it runs on by that program's brand
   mark (`BackendIcon`), never by a word: in its panel's header, on its capsule, on
-  its row in the sidebar, the sessions pane and History, and on every launcher's
+  its row in the sidebar, its Details and History, and on every launcher's
   choice of program. The marks are one colour, filled with `currentColor` like
   every icon, so a theme's text token colours them and their shapes alone tell
   them apart; no brand colour is drawn. A program with no mark gets the generic
@@ -575,7 +573,7 @@ screen. What agents read is written for them and is not held to this.
   where there are several (a note's Preview, Source and Edit, a `Segmented`;
   below 480px a menu, below 190px rows of the panel's menu), then what every
   panel has: Keep,
-  while it stands in the reused spot, Open beside, Float and Zoom while there is
+  while it stands in the reused spot, **Open beside** (the picker below), Float and Zoom while there is
   another panel, a menu with what only its kind does, and the cross.
 
   The panel with the keyboard has its header on `fill-faint`, its icons in `fg`
@@ -676,67 +674,41 @@ screen. What agents read is written for them and is not held to this.
   hint. It is the CLI's string, carried verbatim.
 
   **The mark is painted in four places** - a panel's header, a capsule, the
-  sidebar's session rows and the sessions pane's rows - so the tones live in
+  sidebar's session rows and a session's Details - so the tones live in
   `ui/src/lib/sessionstate.ts` rather than in any one of them: the surfaces
   legitimately differ in geometry, and what must not differ is the tone.
 
   **`waiting` is said at the scale of the window too.** The rail's Sessions icon
   wears an 8px `warn` disc, and the status bar's "needs you" is a button that
   shows the next one: whether anything at all, and how many.
-- **The sessions pane.** Every live Claude Code session on the machine down the
-  left, what one of them is holding on the right - the shape §5's
-  "Narrow panes" governs, collapsing to one at a time where it is narrow. It is
-  a page over the panels, reached from the line at the foot of the sidebar, which
-  says how many sessions are on the machine and how many are not Floti's.
+- **A session's Details** (`SessionDetails`): a dialog from **Details** in its
+  menu, on its panel and on its row in the sidebar, for a running session, an
+  ended one and one outside Floti. From the top: its state's mark and name, its
+  folder, process, start and conversation; how it was launched; its ports, each
+  with Open in browser where it is on another computer; its processes; and its
+  command line last, which can be long. A background session has Open and Stop.
 
-  Three things about it are decisions rather than layout.
-
-  **The list is machine-wide and the detail is Floti's own**, and the pane says
-  so with a *heading* rather than a badge. Everything under "Elsewhere on
-  this PC" has a different set of knowable facts - no branch, no argv, no
-  process tree, no ports, because Floti did not spawn it - and a heading is how a
-  list states that once instead of on every row. The degradation needs no
-  special case: it is simply what is knowable.
+  **One Floti did not start has fewer facts**, and no ports or processes: what is
+  not knowable has no line.
 
   **Machine data is mono and the sentences are not.** A process name, a pid, a
-  port, a path and an argv are all mono at 10.5-11.5px (§2). What a session is
-  *called* is a name and is Inter, and the sentences about what Floti could and
-  could not see are prose.
+  port, a path and an argv are mono (§2). What a session is *called* is a name
+  and is Inter, and so are the sentences about what Floti could not see.
 
-  **What a session's agent says it is doing sits beside its name, muted.** A
-  title an agent gave its session (`session_title`) is Inter at 11.5px in
-  `fg-muted`, after the name on the same line, and it is the part that gives
-  way when the row is narrow: the name is what the user calls the session and
-  stays whole while it can. A session with no title draws nothing there. The
-  detail repeats it as its first fact, and History calls a conversation by it
-  when nobody named the conversation by hand.
+  **A session's title is its name until a person names it.** Its panel, its
+  capsule and its row in the sidebar call it by the name given by hand, else its
+  agent's title (`session_title`), else its `-n` name (`sessionLabel`), and so do
+  the dialogs and toasts that name it. A child keeps the name its parent gave
+  it, because its parent reports on it by that name. The header truncates a title
+  as it truncates any long name, with the whole of it on hover. Renaming a
+  session and leaving the field as it opened writes nothing, so it keeps
+  following the title; clearing the field returns it to the title.
 
-  **Elsewhere the title is the session's name until a person names it.** A
-  session's panel, its capsule and its row in the sidebar call it
-  by the name given by hand, else its agent's title, else its `-n` name
-  (`sessionLabel`), and so do the dialogs and toasts that name it. A child
-  keeps the name its parent gave it, because its parent reports on it by that
-  name. The header truncates a title as it truncates any long name, with the
-  whole of it on hover. Renaming a session and leaving the field as it opened
-  writes nothing, so it keeps following the title;
-  clearing the field returns it to the title.
-
-  **A tree that could not be read says "Unknown", never nothing.** This is the
-  same rule at another surface - paint nothing rather than a wrong number - and
-  here it has an edge the others do not: the wrong answer is not a
-  wrong figure but a *reassuring* one. "This session is holding nothing" and
-  "Floti failed to look" render identically as an empty list, and only one of
-  them means it is safe to start another agent. So the pane carries a separate
-  unknown for the tree and for the ports, because the two queries fail
+  **What could not be read says "Unknown", never nothing.** "This session holds
+  nothing" and "Floti failed to look" would look the same as an empty list, and
+  only one of them means it is safe to start another agent. The ports and the
+  processes each have their own unknown, because the two reads fail
   independently.
-
-  It also **measures itself, not the window** - the pane-header rule below,
-  which is about the box a pane occupies rather than about headers. The
-  sidebar and the list take their share of the window first, so a `sm:` media
-  query is a question about the wrong box. The fact grid, the strip's age stamp
-  and the row's chips are all container queries, and the row's path keeps a floor of
-  8rem so the chips wrap to a line of their own rather than starving the fact
-  the row is about.
 - **The launch warning.** A folder that already has a live session in it says so
   on the launch row, in `warn`, naming the sessions and saying which of them are
   not Floti's.
@@ -750,9 +722,7 @@ screen. What agents read is written for them and is not held to this.
   this is the attention tone doing what it does on the `waiting` dot.
 - **Page bars**: a page's own controls sit in one row directly under its
   header, as tall as a strip - scope switcher, what is
-  being looked at, counts, the page's controls and a refresh (`PaneHeader`,
-  and `PAGE_BAR` for the
-  sessions pane). **No mark and no title**: the header
+  being looked at, counts, the page's controls and a refresh (`PaneHeader`). **No mark and no title**: the header
   above already names the page, and a second name a row down is what made the
   header read as a card on top of somebody else's page. It **measures itself,
   not the window**: any of these may have only part of it, so a `lg:` media
@@ -883,41 +853,24 @@ screen. What agents read is written for them and is not held to this.
 
   Its foot is the main button, with its key in it, and the other keys as buttons
   that look like hints: the key in mono, the word beside it. At the right of the
-  field are Rescan, New workspace, Add folder and Browser as icon buttons, before
+  field are Rescan, New workspace and Add folder as icon buttons, before
   it in the tab order, and the host's switch while there are several.
-- **Open beside** (a panel's header) is a `Menu` of what can stand beside it:
-  File, Web page, Artifact, Terminal and Session. A file is picked in Ctrl+P's
-  palette, a web page opens empty with the caret in its address bar, an artifact
-  is picked in the grid, and a terminal opens in the folder in front. Session
-  becomes a second menu in the same place - Session, Profile session, Role
-  session - and each choice replaces it there rather than opening beside it, so
-  there is one popup at a time and Escape always means "none of this".
+- **The picker** (`OpenPicker`) is the one way to open anything beside a session:
+  a panel's **Open beside**, a group's **Add panel**, and V and H after the panel
+  key. It is the launcher's palette shape, 640px, and one field finds sessions,
+  terminals, files, artifacts, web pages and projects' Files by name. Each row is
+  its icon, its name with the letters that matched in `accent-text`, where it is
+  in `fg-muted`, and what it is at the right.
 
-  - **Session** is the launcher as a popover (`NewSessionPopover`): 340px, a `popup`
-    hanging from the button. It is built for the pointer as Ctrl+N's palette is
-    for the keys. Folder and Profile are selects, the folder opening on the one
-    in front, or else the one worked in last. Under them are the
-    launch sentence and the already-running warning, then **Resume…** (the
-    folder's conversations, as a menu) and **Start session**, the main button. After a faded
-    rule comes **Recent**: the three folders worked in last, each with the
-    profile it would start with. The permission mode is the profile's;
-    choosing one is what Ctrl+N is for. **Role** sits between Folder and
-    Profile: a picked role's model, effort and permissions are its own here,
-    with a line saying Ctrl+N changes them, and the sentence names its tool
-    rules without spelling them. Recent's rows start with No role.
-
-    Recent's rows and Resume's are the exception to "a click never starts", and
-    they earn it by saying what they run before they run it. A Recent row names
-    its folder and its profile, and its hover text is the whole launch sentence.
-    A conversation in Resume is reopened in the folder, with the profile, that
-    the sentence above it already describes.
-  - **Profile session** is the profiles as a menu, pinned first, each with the
-    folder it runs in. One click starts it there.
-  - **Role session** is the host's roles as a menu headed "Role session in
-    <folder>", each with its description on a second line; one no program here
-    can run is under a separator, disabled, saying why. Picking one turns it
-    into the Session popover with that role picked, in the folder in front. It
-    is disabled, saying why, while the host has no roles.
+  - Before anything is typed: **Recent**, what was in front last and is not on
+    show, then **New** - Terminal, Session, Web page and Files, each with the
+    folder it opens in. Session opens the launcher, whose session goes beside.
+  - Typed, a name that starts with it comes first, then a word that does, then
+    the letters anywhere; among equals, what was in front last. An address has a
+    row of its own.
+  - It opens on the side that was asked for: right for V and the button, below for
+    H. What is picked is kept, and the sidebar stays as it is. Arrows and Enter
+    work it, and Escape gives the keyboard back to what had it.
 - **A dialog** is one sheet: its icon in `fg-muted` and its title, what it asks,
   and its foot with one main button at the right and a quiet Cancel before it.
   Nothing in it is boxed. A choice whose answers need a sentence, or a list to
@@ -945,7 +898,7 @@ screen. What agents read is written for them and is not held to this.
   (`claude --resume`, in its own folder and profile, where it was), and the
   primary button counts what it will do.
 
-- **A file's panel** (from the Files view, Ctrl+P or Open beside): read-only, and
+- **A file's panel** (from Files, Ctrl+P or Open beside): read-only, and
   drawn on the panel itself, with no field round it, because it is read beside
   the session changing it, and VS Code is one click away to change it. A click
   opens it in the session's reused spot, where the next file takes its place
@@ -969,11 +922,25 @@ screen. What agents read is written for them and is not held to this.
   per file. Preview is the note as a page (frontmatter as chips in a row above
   it, only when there is some) or the artifact in its sandboxed frame; Source
   is the plain file view above, git marks and all; Edit is the editor beside a
-  live preview, with Save and Revert in the status line - the one place the
-  Files view writes, through the snapshotted `content:write`. Entering Edit
+  live preview, with Save and Revert in the status line - the one place
+  Floti writes a file, through the snapshotted `content:write`. Entering Edit
   keeps the panel. One with a draft not on disk says so under its name, and the
   draft outlives the panel closing: opening the file again brings it back, marked unsaved. HTML has no
   Edit: an artifact is generated, and its editor is whatever generated it.
+- **Files** (`FilesPane`) is one project's tree in a panel, opened from the picker,
+  a project's page, a project's row in the launcher and an agent's
+  `desktop_open`; its header names the project, and its menu has Explorer and VS
+  Code for the whole project. Under the header, a **Go to file** field that is a
+  button: it opens Ctrl+P on this project. Rows are `h-line` - caret for a
+  folder, the page icon for a file, the name - and git's short letter at the right in mono
+  (`M` in `warn`, `U` and `A` in `success`, `D` and `!` in `danger`, `R` in
+  `accent-text`); a folder holding a change wears a 5px `warn` dot there
+  instead. Under the pointer or the keyboard, the letter's slot shows the row's
+  hand-offs - VS Code, Explorer, copy the path - as 20px icon buttons. The file
+  in focus has the chosen fill. Ignored folders are listed greyed and never opened;
+  `.git` is not listed. A project git could not be asked about says so at the
+  foot in `warn`, and one outside any repository says "Not a Git repository" -
+  neither is drawn as clean.
 - **Ctrl+P** is the launcher's palette shape: field across the top, rows of
   34px - page icon, the file name, its folder in mono `fg-subtle` - with the
   letters that matched in `accent-text` and the rest of the name in `fg-muted`, the files opened lately before
@@ -1085,8 +1052,8 @@ screen. What agents read is written for them and is not held to this.
   a 20px glyph (`RAIL_ICON`) drawn with a stroke thinned to keep the 1.6px line
   of the rest of the chrome - bigger, not bolder. It holds what is not a panel:
   Sessions, Profiles, Roles and Artifacts, the plugins after a space, and
-  Settings pinned to the foot. Files and the browser open from the launcher and
-  from a panel's Open beside. The order is fixed: a rail that reordered itself
+  Settings pinned to the foot. Files, a web page and
+  a terminal open from a panel's Open beside and a group's Add panel. The order is fixed: a rail that reordered itself
   would move under muscle memory.
 
   **A right-click lists every destination with a tick** (a `Menu`), as VS
@@ -1104,9 +1071,8 @@ screen. What agents read is written for them and is not held to this.
   are back as they were.
 
   **Showing a session leaves the sidebar alone**, on whichever view it is. A
-  put-away sidebar stays put away: only a rail icon, the sidebar's own controls
-  or a request for one of its views (a link to Files, a session's
-  `floti desktop open`) opens it, and only the user closes it.
+  put-away sidebar stays put away: only a rail icon or the sidebar's own controls
+  open it, and only the user closes it.
 
   **Settings is one page** (`SettingsFrame`), and the sidebar beside it stays as
   it is. Its sections are a list at its left, sidebar rows in two groups, each
@@ -1191,8 +1157,7 @@ screen. What agents read is written for them and is not held to this.
   ends by itself keeps its row until it is closed. Closing the
   last panel shows the session used before.
 
-  **What belongs to no session is a page over the panels**: a project, the
-  sessions pane, Settings, Artifacts, a role, a past conversation, the restore offer,
+  **What belongs to no session is a page over the panels**: a project, Settings, Artifacts, a role, a past conversation, the restore offer,
   opened by the user's own click. Its
   cross, or a press on a session, goes back to the panels.
 
@@ -1223,8 +1188,8 @@ screen. What agents read is written for them and is not held to this.
   Ctrl+Shift+Space) unless
   Settings has another (**Panel key**, General), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
-  an arrow sizes it, V and H split it (the **Open beside** menu, as "Split
-  right" or "Split below"), Z zooms it, F floats it, X closes it and Escape restores the panels
+  an arrow sizes it, V and H split it (the **Open beside** picker, for what
+  goes at the right or below), Z zooms it, F floats it, X closes it and Escape restores the panels
   while one is zoomed, and else only leaves. It works
   whatever has the keyboard. Moving and sizing stay on for the next arrow;
   anything else ends it, and a key that means nothing types nothing. Pressed
@@ -1403,26 +1368,12 @@ screen. What agents read is written for them and is not held to this.
   button, and counts what was delivered with `tracePointer` - so "the app
   ignored it" and "it never arrived" stop being the same red line. `SESS-15`
   and `S-21` both assert `buttons: 1` for exactly that reason.
-- **Narrow panes**: the sessions pane is a bounded list beside a detail, and
-  that needs roughly 700px
-  before both are readable. With less, it
-  collapses to **one at a time**: the list until something is
-  picked, then the detail alone with a `‹ Back` row above it (`PaneBack`).
-  Clearing the selection is what puts the list back, so the back row and the
-  pane's own empty state stay the same thing. At full width both show and
-  nothing swaps - a click saved is not worth a layout that moves. The strip
-  above them degrades on its own schedule and by its own measurements - see
-  **Page bars** - because the divider is bounded at 20% of the row, which is
-  a pane of about 195px on a 1280px screen and 119px on the narrowest window
-  the app will open.
 - **Sidebar**: 256px, showing the view the rail chose. A header as tall as
   a pane's (`h-strip`) names it in `text-heading` and carries its few actions as 28px icon
-  buttons; the view fills the rest. Three views so far:
+  buttons; the view fills the rest. The views:
 
   **Sessions** is the groups, then the sessions, under one filter field ("Find
-  group or session"). The header's action is New session; the foot of the island
-  is one line naming how many sessions are on this machine and how many are not
-  Floti's, which opens the sessions pane.
+  group or session"). The header's action is New session.
 
   **Groups** is always there, with its +, which takes a name in place; with no
   group one quiet row says "Drag a session beside another". A **group** is one
@@ -1453,8 +1404,8 @@ screen. What agents read is written for them and is not held to this.
 
   A row names its computer only while
   several are connected, and says `Public` in `warn` before the word at its right
-  while an artifact of its session is public. A session started outside Floti is dimmed and opens the
-  sessions pane. A session's children are in its panel and have no row; one whose
+  while an artifact of its session is public. A session started outside Floti is dimmed and opens its
+  Details. A session's children are in its panel and have no row; one whose
   parent has ended has, with "from" and the parent's name. One that has ended
   keeps its row until it is closed, with a Close button where its word is, under
   the pointer. The session in focus
@@ -1463,22 +1414,6 @@ screen. What agents read is written for them and is not held to this.
   A session's, a terminal's or another panel's row can be **dragged beside a panel**, which shows where it would stand. One
   that cannot stand there, as a session of another computer in a group, shows no
   target.
-
-  **Files** is one project's tree. The header carries the project beside its
-  title - a 22px outlined pill naming it, over the platform's own list - and
-  Explorer and VS Code for the whole project as its actions. The project
-  follows the panel in front (a session's folder, a file's project) until the
-  pill picks another. Under the header, a **Go to file** field that is a
-  button: it opens Ctrl+P. Rows are 24px - caret for a folder, the page icon
-  for a file, the name - and git's short letter at the right in mono 10.5px
-  (`M` in `warn`, `U` and `A` in `success`, `D` and `!` in `danger`, `R` in
-  `accent-text`); a folder holding a change wears a 5px `warn` dot there
-  instead. Under the pointer or the keyboard, the letter's slot shows the row's
-  hand-offs - VS Code, Explorer, copy the path - as 20px icon buttons. The file
-  in focus wears the selected-row recipe. Ignored folders
-  are listed greyed and never opened; `.git` is not listed. A project git could
-  not be asked about says so on the island's foot in `warn`, and one outside any
-  repository says it has no changes to mark - neither is drawn as clean.
 
   **Profiles** is the profile list, with Import and New in the header. It is
   only mounted while it is the view. A profile is a row of two lines, its name
@@ -1507,7 +1442,7 @@ screen. What agents read is written for them and is not held to this.
   laptop that wakes before its network is up says reconnecting, and why, for
   as long as Floti is still trying. Try again is offered only where it can
   help. A floti that is not this one's (too old, newer or older) says so in the
-  word's place, as it does on the Sessions page.
+  word's place.
 
   **This PC says it has nothing only once it has listed its sessions.** "No
   sessions yet" draws only in the live phase; before it, its line is all there
@@ -1553,8 +1488,9 @@ a website inside it.
   other one.
 - **A plugin's page** is a panel like any other: the plugin's icon and the title
   the page sets in its header, and the page under it edge to edge. The pages of a
-  plugin with `pageStrip` share one panel, under a strip of tabs of their own
-  (`TabBar`), 28px high each.
+  plugin with `pageStrip` share one panel, named for the page in front. Its name
+  is then a menu: the pages, the one in front ticked, Keep page while the next
+  would take its place, and Close page. One kept page has no menu.
 - **A status bar item** is one plugin's single line of caption, in one of five
   tones (`neutral` in `fg-subtle`, `accent` in `accent-text`, `success`,
   `warn`, `danger`), at most 220px and truncated past it, before Floti's own

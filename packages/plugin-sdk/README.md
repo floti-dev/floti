@@ -214,17 +214,16 @@ floti.surface.setTitle('Run 42 - passed') // null puts back the manifest's title
 
 A plugin that opens many tabs - a list, then an item, then another - can keep
 them in one place with `"pageStrip": true`. Its tabs then open as
-pages in one panel of its own, named by the page in front, with a strip of the
-pages inside it. `floti.tabs.open` opens a page
+pages in one panel of its own, named by the page in front, whose name is a
+menu of the pages. `floti.tabs.open` opens a page
 there, or brings forward the page with the same parameters; `setTitle` names
-the page in that strip. Pages switch, close (Ctrl+W, or Cmd+W on macOS) and
-reorder (drag, or Ctrl+Shift+Left and Right, Cmd+Shift on macOS), and closing
+the page in that menu. A page closes from it, or with Ctrl+W (Cmd+W on macOS), and closing
 the last one closes the panel. Without it, each tab is a panel of its own.
 
 A list that opens an item on a click can open it as a preview, the way a click
 on a file in Floti does: the next tab opened as a preview takes its place, so
 clicking down a list does not leave a panel per item. It stays once the user
-presses **Keep** in its header, or double-clicks its page in a `pageStrip`, or
+presses **Keep** in its header, or **Keep page** in the menu of a `pageStrip`, or
 when it is opened to stay:
 
 ```js
@@ -466,7 +465,7 @@ too, less what needs a window: see [Background](#background).
 | `exec(name, args?, options?)` | Runs a program from `exec`. See [Programs](#programs). |
 | `open(url)` | Opens an `https` address as a web page in Floti, from a click. See [Opening a link](#opening-a-link). |
 | `tabs.open(tab, params?, options?)` | Opens one of the plugin's tabs. `options`: `title`, and `preview` to open it as the preview the next one replaces. |
-| `surface.setTitle(title)` | Names the tab's panel, or its page in the strip; null puts back the manifest's. No effect outside a tab. |
+| `surface.setTitle(title)` | Names the tab's panel, or its page in the menu; null puts back the manifest's. No effect outside a tab. |
 | `surface.keep()` | Keeps a tab opened as a preview. No effect on a tab that stays, or outside a tab. |
 | `status.set(item)` | The status bar item, or null. |
 | `badge.set(count)` | The rail badge, or null. |
