@@ -1,4 +1,4 @@
-import { isSplit, type PaneAxis, type PaneNode } from '@floti/core/types'
+import { isSplit, type PaneAxis, type PaneEdge, type PaneNode } from '@floti/core/types'
 
 /**
  * Pixels for the pane tree: where each pane and each divider goes, how far a
@@ -149,6 +149,44 @@ export function withShares(node: PaneNode, path: readonly number[], sizes: reado
   if (path.length === 0) return { ...node, sizes }
   const [at, ...rest] = path
   return { ...node, children: node.children.map((child, index) => (index === at ? withShares(child, rest, sizes) : child)) }
+}
+
+/**
+ * What a key that sizes panel group `group` toward `edge` does to the shares:
+ * the divider on its right or bottom moves that way by `by` pixels, or the one
+ * before it where it is the last of its row or column. Null where no divider
+ * could move so, in a box `width` by `height`.
+ */
+export function nudged(
+  root: PaneNode,
+  group: number,
+  edge: PaneEdge,
+  by: number,
+  { width, height, gap }: { width: number; height: number; gap: number }
+): { path: readonly number[]; sizes: readonly number[] } | null {
+  const axis: PaneAxis = edge === 'left' || edge === 'right' ? 'row' : 'column'
+  const holds = (node: PaneNode): boolean => (isSplit(node) ? node.children.some(holds) : node.group === group)
+  let found: { split: Extract<PaneNode, { axis: PaneAxis }>; path: readonly number[]; at: number } | null = null
+  let node = root
+  let path: readonly number[] = []
+  while (isSplit(node)) {
+    const at = node.children.findIndex(holds)
+    if (at < 0) return null
+    if (node.axis === axis) found = { split: node, path, at }
+    node = node.children[at]!
+    path = [...path, at]
+  }
+  if (found === null) return null
+  const { split, at } = found
+  const room = gridGeometry(root, width, height, gap).rooms.get(pathKey(found.path)) ?? 0
+  const sizes = dragShares(
+    split.sizes,
+    Math.min(at, split.children.length - 2),
+    edge === 'right' || edge === 'bottom' ? by : -by,
+    room,
+    split.children.map((child) => minExtent(child, axis, gap))
+  )
+  return { path: found.path, sizes }
 }
 
 /** The split at `path`, or null. */

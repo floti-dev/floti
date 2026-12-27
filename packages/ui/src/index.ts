@@ -198,6 +198,7 @@ export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
 export { PaneGrid, type PaneGridProps } from './components/PaneGrid'
 export {
+  nudged,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
   PANES_MOVED_EVENT

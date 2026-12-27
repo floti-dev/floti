@@ -1,0 +1,35 @@
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
+import { PanelKeyList, type MenuLayerPort } from '@floti/ui'
+
+/** How long the next key may take before the list of them shows. */
+export const LIST_AFTER_MS = 500
+
+export interface PanelKeysHelpProps {
+  panelKey: string
+  /** The panel in focus, by its name. */
+  panel: string
+  /** Where it is drawn over a web page, which paints over all of the window. Null while there is none on show. */
+  layer: MenuLayerPort | null
+}
+
+/** The list of the panels' keys, for who waits after the first one. Mounted while the next key is the panels'. */
+export function PanelKeysHelp({ panelKey, panel, layer }: PanelKeysHelpProps): JSX.Element | null {
+  const [isDue, setIsDue] = useState(false)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setIsDue(true), LIST_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  useLayoutEffect(() => {
+    if (!isDue || layer === null || list.current === null) return undefined
+    const { x, y, width, height } = list.current.getBoundingClientRect()
+    const drawn = layer.openKeys({ kind: 'keys', panelKey, panel }, { x, y, width, height })
+    return () => drawn.close()
+  }, [isDue, layer, panelKey, panel])
+  if (!isDue) return null
+  return (
+    <div className="pointer-events-none absolute right-3 bottom-2 z-40">
+      <PanelKeyList listRef={list} panelKey={panelKey} panel={panel} />
+    </div>
+  )
+}

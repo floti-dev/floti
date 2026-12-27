@@ -4,6 +4,7 @@ import {
   dragShares,
   gridGeometry,
   minExtent,
+  nudged,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
   sashesOf,
@@ -84,6 +85,23 @@ describe('dragShares', () => {
   it('leaves the divider where it is when the two are already too small for both', () => {
     expect(dragShares([0.5, 0.5], 0, 50, 300, [200, 200])).toEqual([0.5, 0.5])
     expect(dragShares([0.5, 0.5], 0, 50, 0, [200, 200])).toEqual([0.5, 0.5])
+  })
+})
+
+describe('nudged', () => {
+  const box = { width: 1000, height: 1000, gap: 0 }
+  it('moves the divider after a panel the way of the key, and the one before the last of a row', () => {
+    expect(nudged(GRID, 1, 'right', 50, box)).toEqual({ path: [], sizes: [0.55, 0.45] })
+    expect(nudged(GRID, 1, 'left', 50, box)?.sizes).toEqual([0.45, 0.55])
+    // The nearest split along the key's own axis.
+    expect(nudged(GRID, 3, 'left', 50, box)).toEqual({ path: [], sizes: [0.45, 0.55] })
+    expect(nudged(GRID, 3, 'top', 50, box)).toEqual({ path: [1], sizes: [0.25, 0.75] })
+  })
+
+  it('stops at the least a panel needs, and does nothing without a divider that way', () => {
+    expect(nudged(GRID, 1, 'left', 900, box)?.sizes).toEqual([0.2, 0.8])
+    expect(nudged(GRID, 1, 'top', 50, box)).toBeNull()
+    expect(nudged({ group: 1 }, 1, 'left', 50, box)).toBeNull()
   })
 })
 

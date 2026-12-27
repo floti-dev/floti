@@ -71,6 +71,7 @@ import {
   useDraft
 } from './SettingsKit'
 import { IconButton } from './IconButton'
+import { PanelKeySetting, type PanelKeySettingProps } from './PanelKeySetting'
 import { Segmented } from './Segmented'
 import { Switch } from './Switch'
 import { TextInput } from './Field'
@@ -153,6 +154,8 @@ export interface SettingsPaneProps {
   onClearAgentOverride: (backend: string) => void
   /** Starts the guided first run again at step 1, in its own window. */
   onShowWalkthrough: () => void
+  /** The panels' key, and what asks for another. */
+  panelKey: PanelKeySettingProps
 
   roots: string[]
   /** What the current roots turned up, so "it worked" is visible here. */
@@ -444,6 +447,7 @@ export function SettingsPane({
   onLocateAgent,
   onClearAgentOverride,
   onShowWalkthrough,
+  panelKey,
   roots,
   projectCount,
   scanning,
@@ -538,7 +542,7 @@ export function SettingsPane({
   // These hold more than one group each and keep their headings; every other
   // section is one group, whose title is the page's and whose hint is the line
   // under it.
-  const sole = !['workspace', 'agents', 'programs', 'browser'].includes(section)
+  const sole = !['general', 'workspace', 'agents', 'programs', 'browser'].includes(section)
 
   return (
     <SettingsPage
@@ -568,13 +572,18 @@ export function SettingsPane({
       )}
 
       {section === 'general' && (
-        <Group name="walkthrough" title="Walkthrough">
-          <Actions>
-            <Action data-settings-show-walkthrough onClick={onShowWalkthrough}>
-              Show the walkthrough
-            </Action>
-          </Actions>
-        </Group>
+        <>
+          <Group name="keyboard" title="Keyboard">
+            <PanelKeySetting {...panelKey} />
+          </Group>
+          <Group name="walkthrough" title="Walkthrough">
+            <Actions>
+              <Action data-settings-show-walkthrough onClick={onShowWalkthrough}>
+                Show the walkthrough
+              </Action>
+            </Actions>
+          </Group>
+        </>
       )}
 
       {section === 'programs' && (

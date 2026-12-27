@@ -93,6 +93,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onRevealTemplates: vi.fn(),
     filesWrap: s.filesWrap,
     onFilesWrapChange: vi.fn(),
+    panelKey: { value: 'Ctrl+Space', onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: s.browserReach,
     browserSearch: s.browserSearch,
     onBrowserSearchChange: vi.fn(),

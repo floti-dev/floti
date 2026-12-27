@@ -54,6 +54,8 @@ export interface OpenPanel {
   focus?: boolean
   /** Whether it is kept from the start, and so never put in the reused spot. */
   keep?: boolean
+  /** The side of a panel that the person asked for it on. It goes there, wherever it would open or is. */
+  at?: { beside: string; edge: PaneEdge } | null
 }
 
 /**
@@ -81,8 +83,9 @@ export const opensInSpot = (ref: PanelRef): boolean =>
 export function openPanel(
   arrangement: Arrangement,
   ref: PanelRef,
-  { maker = null, focus = true, keep = false }: OpenPanel = {}
+  { maker = null, focus = true, keep = false, at = null }: OpenPanel = {}
 ): Arrangement {
+  if (at !== null && isTiled(arrangement, at.beside)) return placePanel(arrangement, ref, at.beside, at.edge, maker)
   const there = panelIdOf(arrangement, ref)
   if (there !== null) {
     const kept = keep ? keepPanel(arrangement, there) : arrangement

@@ -799,7 +799,8 @@ screen. What agents read is written for them and is not held to this.
   sessions, each count with its state's mark ("2 working", "1 needs you", "1
   in error", "1 running" with the command glyph for a command child that runs
   and reports nothing, "1 waiting" on work of its own, "2 idle"), or "No sessions running", then each host
-  sessions run in. On the right, each plugin's item. What can be pressed is
+  sessions run in. On the right, each plugin's item, then the panels' key while
+  it is on. What can be pressed is
   only its words, with `fill-faint` under the pointer. The bar names nothing
   that belongs to one agent: which CLI a session runs, and its version, are in
   Settings, and a missing CLI is the banner's to say. The scan time is in
@@ -1158,6 +1159,19 @@ screen. What agents read is written for them and is not held to this.
   so it is off the screen for the length of the drag, with a still of itself in
   its place. **Zoom** has one panel fill the window's part; again gives the
   others their place back.
+
+  **Every panel is reached from the keyboard** by one key, Ctrl+Space unless
+  Settings has another (**Panel key**, General), and the key after it: an arrow
+  goes to the panel on that side, Shift and an arrow moves the panel, Alt and
+  an arrow sizes it, V and H split it (the **Open beside** menu, as "Split
+  right" or "Split below"), Z zooms it, X closes it and Escape leaves. It works
+  whatever has the keyboard. Moving and sizing stay on for the next arrow;
+  anything else ends it, and a key that means nothing types nothing. Pressed
+  twice, the key goes to the program. While it is on, the status bar names it at
+  its right, after a keyboard icon; when half a second passes with no next key,
+  the keys are listed (`PanelKeyList`) in the window's bottom right corner, over
+  a web page too, with the panel they act on. The list takes neither the
+  keyboard nor a press's place.
 
   Every divider is the line between two panels, 1px of its own that nothing
   painted over a panel covers, with a 9px target; it goes accent under the

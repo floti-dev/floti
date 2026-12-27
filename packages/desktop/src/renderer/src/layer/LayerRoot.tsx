@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react'
-import { BrowserSuggestions, LAYER_FRAME, MenuList } from '@floti/ui'
+import { BrowserSuggestions, LAYER_FRAME, MenuList, PanelKeyList } from '@floti/ui'
 import type { BrowserLayerShow, DesktopBridge } from '../../../shared/ipc'
 import { applyLook } from '../app/theme'
 
@@ -42,6 +42,14 @@ export function LayerRoot({ bridge }: { bridge: Pick<DesktopBridge, 'on' | 'send
           onPick={(row) => bridge.send('browser:layer-report', { turn, row })}
           onHover={(hover) => bridge.send('browser:layer-report', { turn, hover })}
         />
+      </div>
+    )
+  }
+  if (content.kind === 'keys') {
+    // Hidden from assistive technology, as the window keeps the same list under the page.
+    return (
+      <div aria-hidden="true">
+        <PanelKeyList panelKey={content.panelKey} panel={content.panel} className="shadow-none" />
       </div>
     )
   }

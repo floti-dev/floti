@@ -5,6 +5,7 @@ import {
   shell,
   WebContentsView,
   type BrowserWindow,
+  type Input,
   type Session,
   type WebContents,
   type WebPreferences,
@@ -355,6 +356,8 @@ export interface BrowserHost {
   reload(id: number, hard: boolean): BrowserState | null
   /** Stop the load in progress, and any retry: the bar goes back to the committed address. */
   stop(id: number): BrowserState | null
+  /** Gives a page the keyboard. */
+  focus(id: number): void
   close(id: number): void
   states(id?: number): BrowserState[]
   evaluate(id: number, source: string): Promise<{ ok: boolean; value: string; error: string | null }>
@@ -519,6 +522,8 @@ export interface BrowserHostOptions {
   onPagePress?: (id: number) => void
   /** A person's input of type `type` reached a page; never an agent's (`lastUse.ts`). */
   onPageInput?: (type: string) => void
+  /** A key a person pressed in a page, before the page and the browser's own keys. True when it was taken. */
+  onPageKey?: (contents: WebContents, event: { preventDefault: () => void }, input: Input) => boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -1520,6 +1525,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     wc.on('before-input-event', (event, input) => {
       if (entry.agentInput === 0) options.onPageInput?.(input.type)
       if (input.type !== 'keyDown' || entry.agentInput > 0) return
+      if (options.onPageKey?.(wc, event, input) === true) return
       const command = browserKeyCommand(input, platform)
       if (command === null) return
       // Escape is the browser's only while there is a load to stop. Otherwise
@@ -2128,6 +2134,11 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       entry.pending = null
       contentsOf(entry)?.stop()
       return announce(entry)
+    },
+
+    focus(id) {
+      const entry = viewFor(id)
+      if (entry !== null) contentsOf(entry)?.focus()
     },
 
     close(id) {

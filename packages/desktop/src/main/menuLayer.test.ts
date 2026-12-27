@@ -465,6 +465,16 @@ describe('the menu layer - the address suggestions', () => {
     expect(shown(r).at(-1)).toEqual({ turn: 3, content: SUGGESTIONS, look: LOOK })
   })
 
+  it('leaves the keyboard where it is for the panels’ keys, a press on them too, and keeps them through a press in the page', async () => {
+    const r = suggesting()
+    r.layer.request({ open: { turn: 4, rect: RECT, content: { kind: 'keys', panelKey: 'Ctrl+Space', panel: 'Clip editor' }, look: LOOK } })
+    r.contents().emit('focus')
+    await nextTurn()
+    expect([r.contents().focused, r.window.webContents.focused]).toEqual([0, 1])
+    r.layer.pagePressed()
+    expect(r.view().visible).toBe(true)
+  })
+
   it("passes on the pointer's pick and hover, by row", () => {
     const r = suggesting()
     r.layer.report({ turn: 3, hover: 1 })

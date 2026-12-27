@@ -93,6 +93,7 @@ import type {
   WalkthroughStep,
   WslDistroList
 } from '@floti/core/types'
+import type { PanelKeysState } from './panelKeys'
 
 export type { LocalHostRestartOffer }
 import type { BrowserCommand } from './browserKeys'
@@ -728,7 +729,14 @@ export interface BrowserLayerSuggestions {
   highlighted: number
 }
 
-export type BrowserLayerContent = BrowserLayerMenu | BrowserLayerSuggestions
+/** The list of the panels' keys for the layer to draw: `PanelKeyList`'s props. The keyboard stays where it is. */
+export interface BrowserLayerKeys {
+  kind: 'keys'
+  panelKey: string
+  panel: string
+}
+
+export type BrowserLayerContent = BrowserLayerMenu | BrowserLayerSuggestions | BrowserLayerKeys
 
 /**
  * The window's theme and shape as painted, for the layer to paint the same:
@@ -1986,6 +1994,9 @@ export interface IpcRequests {
    */
   'browser:suggest': { request: { text: string }; response: BrowserSuggestions }
 
+  /** The next key that can be the panels' key (`panelKey`), or null once it is given up (`panels:leave`, Escape). */
+  'panels:recordKey': { request: void; response: string | null }
+
   /**
    * Plugins (`main/plugins/host.ts`). The list is all the window draws plugins
    * from, and it is pushed again on `plugins:changed` whenever any of it moves:
@@ -2262,6 +2273,10 @@ export interface IpcSends {
   'browser:bounds': BrowserBounds
   /** Stop the page's load, and any quiet reconnect. Main announces the state. */
   'browser:stop': { id: number }
+  /** Gives a page on show the keyboard. */
+  'browser:focus': { id: number }
+  /** The keys for the panels end: there is nothing for them to act on, or a new key for them is no longer asked for. */
+  'panels:leave': void
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
   'browser:forget': { url: string }
   /** Forget the browser's whole history: the More menu's Clear browsing history. */
@@ -2345,6 +2360,8 @@ export interface IpcEvents {
    * that connects within `USED_EVERY_MS`.
    */
   'window:used': null
+  /** The panels' key was pressed, or one after it (`main/panelKeys.ts`). */
+  'panels:keys': PanelKeysState
   /**
    * The session index moved. Pushed rather than polled: the file is shared
    * with every `claude` on the machine, so the change that matters most is the
@@ -2746,6 +2763,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'browser:share': true,
   'browser:availability': true,
   'browser:suggest': true,
+  'panels:recordKey': true,
   'plugins:list': true,
   'plugins:add': true,
   'plugins:remove': true,
@@ -2785,6 +2803,8 @@ export const SEND_CHANNELS = Object.keys({
   'probe:res': true,
   'browser:bounds': true,
   'browser:stop': true,
+  'browser:focus': true,
+  'panels:leave': true,
   'browser:forget': true,
   'browser:clearHistory': true,
   'browser:layer': true,
@@ -2814,6 +2834,7 @@ export const EVENT_CHANNELS = Object.keys({
   'themes:changed': true,
   'power:resumed': true,
   'window:used': true,
+  'panels:keys': true,
   'history:changed': true,
   'archive:changed': true,
   'route:state': true,

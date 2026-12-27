@@ -1,0 +1,53 @@
+import { isModifierPress, type KeyPress, type PaneEdge } from '@floti/core/types'
+
+/**
+ * The keys that follow the panels' key, in one table. Main reads them, in
+ * whatever has the keyboard, and the window does what they say.
+ */
+
+export type PanelCommand =
+  | { do: 'go' | 'move' | 'size'; edge: PaneEdge }
+  | { do: 'split'; edge: 'right' | 'bottom' }
+  | { do: 'zoom' }
+  | { do: 'close' }
+
+/** Main to the window: whether the next key is the panels', and what the one just pressed asks for. */
+export interface PanelKeysState {
+  on: boolean
+  command: PanelCommand | null
+}
+
+const ARROWS: Readonly<Record<string, PaneEdge>> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'top',
+  ArrowDown: 'bottom'
+}
+
+const LETTERS: Readonly<Record<string, PanelCommand>> = {
+  v: { do: 'split', edge: 'right' },
+  h: { do: 'split', edge: 'bottom' },
+  z: { do: 'zoom' },
+  x: { do: 'close' }
+}
+
+/** The letter on the key: what it types, or, where an input method or another script has it, its place on the keyboard. */
+const letterOf = ({ key, code }: KeyPress): string =>
+  /^[a-z]$/i.test(key) ? key.toLowerCase() : (/^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase() ?? '')
+
+/**
+ * What a key asks for after the panels' key, or null for nothing. Ctrl still
+ * held from that key changes nothing; Shift and Alt say what an arrow does.
+ */
+export function panelCommand(press: KeyPress): PanelCommand | null {
+  if (isModifierPress(press)) return null
+  const edge = ARROWS[press.code]
+  if (edge !== undefined) {
+    if (press.shift && press.alt) return null
+    return { do: press.shift ? 'move' : press.alt ? 'size' : 'go', edge }
+  }
+  return press.alt || press.shift ? null : (LETTERS[letterOf(press)] ?? null)
+}
+
+/** Whether more of the same may follow with no new press of the panels' key: moving and sizing take several. */
+export const staysOn = (command: PanelCommand | null): boolean => command?.do === 'move' || command?.do === 'size'

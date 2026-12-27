@@ -43,6 +43,7 @@ import {
   THEME_ID_MAX_LENGTH,
   THEME_ID_PATTERN,
   THEME_PREFERENCES,
+  isPanelKey,
   isPushRelay,
   isRelay,
   REACH_SSH_PORT,
@@ -586,6 +587,9 @@ export const SETTING_VALIDATORS: SettingValidators = {
   /** Whether a file in the Files view wraps. A boolean and nothing truthy. */
   filesWrap: (value) =>
     typeof value === 'boolean' ? null : `expected true or false, got ${describe(value)}`,
+
+  panelKey: (value) =>
+    typeof value === 'string' && isPanelKey(value) ? null : `expected a key such as Ctrl+Space, got ${describe(value)}`,
 
   /**
    * Known destinations and plugins' rail ids (`plugin:<id>`), each once.

@@ -53,6 +53,17 @@ const at = (arrangement: Arrangement, ref: PanelRef): number[] | null => {
 }
 
 describe('opening a panel', () => {
+  it('opens on the side of a panel that was asked for, not in the reused spot, and moves there when it is on show', () => {
+    const one = openPanel(arrangementOf(CHAT), A, quiet())
+    const below = { beside: paneId(CHAT), edge: 'bottom' } as const
+    const split = openPanel(one, B, { maker: CHAT, at: below })
+    expect(ids(split)).toHaveLength(3)
+    expect(at(split, B)).toEqual([0, 50, 50, 50])
+    expect(focus(split)).toBe(paneId(B))
+    expect(marksOf(split, paneId(B))).toMatchObject({ maker: CHAT, spot: false, placed: true })
+    expect(at(openPanel(one, A, { at: below }), A)).toEqual([0, 50, 100, 50])
+  })
+
   it('opens beside its maker, and the next one takes its place until it is kept', () => {
     const one = openPanel(arrangementOf(CHAT), A, quiet())
     expect(at(one, CHAT)).toEqual([0, 0, 50, 100])
