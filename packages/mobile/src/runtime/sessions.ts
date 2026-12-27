@@ -97,6 +97,15 @@ export function crashOf(
   }
 }
 
+/**
+ * Whether the crash of a session is the user's to see to, as the host judges
+ * it: a child's is its parent's, unless the child was started to outlive that
+ * parent and `isRunning` says the parent has ended.
+ */
+export function isUsersCrash(parentId: number | null, outlives: boolean, isRunning: (id: number) => boolean): boolean {
+  return parentId === null || (outlives && !isRunning(parentId))
+}
+
 export const exitedWith = (code: number | null) => `Exited with code ${code}`
 
 /** What a session is called while the user has given it no name, as on the desktop: a child keeps its parent's name for it. */

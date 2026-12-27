@@ -13,7 +13,7 @@ import { Connector, type Phone } from './connection'
 import type { KnownHost, Link, Ports, SavedHost } from './ports'
 import { sameDoor, samePlace } from './place'
 import { waitAfter } from './retries'
-import { clockAhead, crashOf, sessionsOf } from './sessions'
+import { clockAhead, crashOf, isUsersCrash, sessionsOf } from './sessions'
 import { inFull, type StepTimes, type Tried } from './steps'
 import { Cell } from './store'
 import { TerminalList } from './terminals'
@@ -456,9 +456,16 @@ export class OneHost implements HostRuntime {
   #exited(record: SessionRecord): void {
     this.#ended.add(record.id)
     this.#records = this.#records?.filter(({ id }) => id !== record.id) ?? null
-    this.#keepCrashes([this.#crashIn(record)])
+    const { parentId = null, outlive = false } = record
+    // Before the first list nobody here knows whether its parent runs, and the host is asked.
+    if (parentId !== null && outlive && !this.#records) this.#asksCrashed = true
+    else if (isUsersCrash(parentId, outlive, (id) => this.#isRunning(id))) this.#keepCrashes([this.#crashIn(record)])
     this.#publish()
     this.#list()
+  }
+
+  #isRunning(sessionId: number): boolean {
+    return this.#records?.some(({ id, kept }) => id === sessionId && kept !== true) ?? false
   }
 
   #crashIn(record: SessionRecord): HostSession | null {
@@ -521,7 +528,8 @@ export class OneHost implements HostRuntime {
       this.#keepCrashes(
         gone.map((session) => {
           const ending = byId.get(session.id)
-          return ending && crashOf(session, ending, this.#ahead)
+          const isUsers = isUsersCrash(session.parentId, session.outlives, (id) => listed.has(id))
+          return ending && isUsers ? crashOf(session, ending, this.#ahead) : null
         })
       )
     } catch (error) {

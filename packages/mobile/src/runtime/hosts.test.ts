@@ -856,13 +856,52 @@ test('a crash told of while the host was asked is kept, and nothing is taken dow
   expect(host.sessions.get().list.map(({ id }) => id)).toEqual([2])
 })
 
+test("a child's crash is its parent's, and the user's once it outlived that parent", async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  const child = (id: number, more = {}) => record(id, { parentId: 1, conversationId: `c${id}`, ...more })
+  await say(link, [record(1), child(2), child(3, { outlive: true }), child(4, { outlive: true })])
+  const ends = (ended: SessionRecord) => link.subscriber('session:exit').event({ ...ended, ...CRASH })
+  ends(child(2))
+  ends(child(3, { outlive: true }))
+  expect(crashedOf(host)).toEqual([])
+  ends(record(1, { conversationId: 'c1' }))
+  ends(child(4, { outlive: true }))
+  expect(crashedOf(host)).toEqual([1, 4])
+})
+
+test('a child that crashes before the first list is left to the host to judge', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  link.subscriber('session:activity').snapshot([])
+  link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
+  const crash = record(2, { ...CRASH, parentId: 1, outlive: true })
+  link.subscriber('session:exit').event(crash)
+  link.crashed = [crash]
+  await link.list([record(3)])
+  await link.list([record(3)])
+  expect(crashedOf(host)).toEqual([2])
+})
+
 test('an older host is asked how the sessions ended that the phone had listed', async () => {
   const world = new World()
   world.crashed = null
   saved(world)
   const { host } = await open(world)
   await world.link.succeed()
-  await say(world.link, [record(1), record(2), record(3, { command: 'pnpm test' }), record(4)])
+  await say(world.link, [
+    record(1),
+    record(2),
+    record(3, { command: 'pnpm test' }),
+    record(4),
+    record(5, { parentId: 4 })
+  ])
   await world.link.lose()
   await world.clock.step(60_000)
   await world.link.succeed()
@@ -871,11 +910,12 @@ test('an older host is asked how the sessions ended that the phone had listed', 
   link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
   await link.list([record(4)])
   const asked = link.asked.find(({ channel }) => channel === 'session:endings')
-  expect(asked?.payload).toEqual({ ids: [1, 2, 3] })
+  expect(asked?.payload).toEqual({ ids: [1, 2, 3, 5] })
   await sayEnded(link, [
     { id: 1, ...CRASH, durationMs: 1 },
     { id: 2, ...CRASH, endedBy: 'parent', stopped: true, durationMs: 1 },
-    { id: 3, ...CRASH, durationMs: 1 }
+    { id: 3, ...CRASH, durationMs: 1 },
+    { id: 5, ...CRASH, durationMs: 1 }
   ])
   expect(host.sessions.get().list.map(({ id }) => id)).toEqual([4])
   expect(crashedOf(host)).toEqual([1])

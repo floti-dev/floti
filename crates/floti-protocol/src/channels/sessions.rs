@@ -174,7 +174,8 @@ request_channel! {
     /// The sessions whose agent crashed and that were not resumed since, the
     /// last to crash first: the 20 newest of the last 7 days. A crash is a
     /// program that exited by itself with a code other than 0; a command and a
-    /// plain tab have no agent to crash. Each row names the conversation the
+    /// plain tab have no agent to crash, and a child's crash is its parent's to
+    /// see to, unless it had outlived that parent. Each row names the conversation the
     /// session was in last. A client that shows crashed sessions asks on every
     /// connection, for those it was not there to hear of. Added in 4.28.
     SessionCrashed = "session:crashed", () => Vec<SessionRecord>

@@ -1195,8 +1195,17 @@ impl Hosted {
         .ok_or_else(unknown)
     }
 
-    /// The sessions whose agent crashed and that were not resumed since
-    /// (`session:crashed`).
+    /// The code `record`'s agent crashed with, when that is the user's to see
+    /// to and not its parent's.
+    pub(crate) fn users_crash(
+        &self,
+        record: &SessionRecord,
+    ) -> std::result::Result<Option<i32>, String> {
+        records::users_crash(&self.ledger.store(), record).map_err(|err| err.to_string())
+    }
+
+    /// The sessions whose agent crashed, that are the user's to see to and
+    /// that were not resumed since (`session:crashed`).
     pub fn crashed(&self) -> std::result::Result<Vec<SessionRecord>, String> {
         records::crashed_sessions(&self.ledger.store()).map_err(|err| err.to_string())
     }

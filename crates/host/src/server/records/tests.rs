@@ -758,3 +758,54 @@ fn the_crashed_sessions_are_the_newest_that_no_later_session_goes_on_from() {
     let newest: Vec<i64> = (0..25).map(|at| crash(&format!("many {at}")).0).collect();
     assert_eq!(ids(), newest.into_iter().rev().take(20).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_childs_crash_is_the_users_only_once_it_had_outlived_its_parent() {
+    let world = World::new();
+    let lead = world.start("lead", None);
+    let crash = |name: &str, outlive: bool| {
+        let parent = ParentLink {
+            outlive,
+            ..link(lead, name)
+        };
+        let id = world.start(name, Some(parent));
+        world.store.finished(id, &exit(1)).unwrap();
+        id
+    };
+    let ended_at = |id: SessionId, minutes_ago: u32| {
+        world.execute(
+            &format!(
+                "UPDATE sessions SET ended_at = \
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{minutes_ago} minutes') WHERE id = ?1"
+            ),
+            id,
+        );
+    };
+    let listed = || -> Vec<u64> {
+        crashed_sessions(&world.store.lock().unwrap())
+            .unwrap()
+            .iter()
+            .map(|record| record.id)
+            .collect()
+    };
+    let told = |id: SessionId| {
+        let record = world.record(id);
+        users_crash(&world.store.lock().unwrap(), &record).unwrap()
+    };
+
+    let child = crash("builder", false);
+    let keeps_going = crash("server", true);
+    assert_eq!((told(child), told(keeps_going)), (None, None));
+    assert_eq!(listed(), [0; 0]);
+
+    // The lead ending later makes neither the user's.
+    ended_at(child, 30);
+    ended_at(keeps_going, 30);
+    world.store.finished(lead, &exit(0)).unwrap();
+    ended_at(lead, 20);
+    assert_eq!(listed(), [0; 0]);
+
+    let outlived = crash("watcher", true);
+    assert_eq!(told(outlived), Some(1));
+    assert_eq!(listed(), [u64::try_from(outlived.0).unwrap()]);
+}

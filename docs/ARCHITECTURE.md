@@ -583,7 +583,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   needs its user, and one whose turn ends has finished, also with work of its
   own still running in the background. That work's end tells nothing more, and a
   turn it wakes the agent for ends as any other. One that crashes needs its user
-  too, until its conversation runs again. What was already so when the host
+  too, until its conversation runs again, but for a child, whose parent hears
+  of it. What was already so when the host
   started is not told.
 - Phones are told only while Floti was last used on one of them, or on nothing
   yet. Each device says so on `client:used`: a phone when the app comes to the
@@ -666,7 +667,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   its list until its conversation runs again on any device or the user dismisses
   it there. It hears of a crash by `session:exit`, and on each connection takes
   those the host lists (`session:crashed`, protocol 4.28): the newest 20 of the
-  last 7 days that were not resumed. It asks an older host how the sessions
+  last 7 days that were not resumed. A child's crash is its parent's to see to,
+  so it is neither kept nor told to a phone, unless the child was started to
+  outlive that parent and had when it crashed (`records::users_crash`). It asks an older host how the sessions
   missing from its list ended (`session:endings`).
 - A session is called the same everywhere a window names it - its tab, its
   pane, its tree row, the dialog before it is ended - by `sessionLabel` in
