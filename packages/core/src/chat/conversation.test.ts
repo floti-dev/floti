@@ -43,6 +43,55 @@ function open() {
   return { clock, asked, conversation, rows, view: () => conversation.view.get() }
 }
 
+const edit = (id: string, path: string, added: number, state: 'running' | 'done' = 'done'): ConversationBlock => ({
+  ...(tool(id, state) as Extract<ConversationBlock, { kind: 'tool' }>),
+  ...(state === 'done' && { edits: [{ path, change: 'changed' as const, added, removed: 1, hunks: [], truncated: true }] })
+})
+const changedBefore = (path: string, added: number) => ({
+  edits: [{ path, change: 'changed' as const, added, removed: 0, hunks: [], truncated: true }],
+  todos: [{ text: 'Old', state: 'now' as const }]
+})
+
+describe('what a conversation came to', () => {
+  const lines = (conversation: Conversation) => conversation.work.get().edits.map(({ path, added }) => `${path} ${added}`)
+
+  it('counts what the host says was before, and from there each call once, whatever pages are read', async () => {
+    const { conversation, asked } = open()
+    const before = changedBefore('a.ts', 5)
+    conversation.snapshot(ready([edit('t2', 'b.ts', 2), tool('t3', 'running')], { hasEarlier: true, before }))
+    expect(conversation.work.get()).toMatchObject({ whole: true, todos: before.todos })
+    // Its host lets the first ones go meanwhile, and says nothing of it.
+    conversation.event({ event: 'append', blocks: many(10, 300) })
+    conversation.event({ event: 'update', block: edit('t3', 'c.ts', 3) })
+    expect(lines(conversation)).toEqual(['a.ts 5', 'b.ts 2', 'c.ts 3'])
+    while (asked.length === 0) conversation.showEarlier()
+    asked[0]?.answer({ blocks: [tool('t0', 'running'), edit('t1', 'a.ts', 5)], hasEarlier: false })
+    await settle()
+    expect(lines(conversation)).toEqual(['a.ts 5', 'b.ts 2', 'c.ts 3'])
+    // Two from before it were still running then: one is here by now.
+    conversation.event({ event: 'update', block: edit('t0', 'd.ts', 4) })
+    conversation.event({ event: 'update', block: edit('gone', 'e.ts', 6) })
+    expect(lines(conversation).sort()).toEqual(['a.ts 5', 'b.ts 2', 'c.ts 3', 'd.ts 4', 'e.ts 6'])
+  })
+
+  it('takes a snapshot after a reconnect in place of what was counted', () => {
+    const { conversation } = open()
+    conversation.snapshot(ready([edit('t1', 'a.ts', 1), edit('t2', 'b.ts', 2)], { hasEarlier: true, before: changedBefore('z.ts', 9) }))
+    conversation.event({ event: 'update', block: edit('gone', 'y.ts', 4) })
+    const held = { edits: [...changedBefore('z.ts', 9).edits, ...changedBefore('y.ts', 4).edits, ...changedBefore('a.ts', 1).edits], todos: [] }
+    conversation.snapshot(ready([edit('t2', 'b.ts', 2)], { hasEarlier: true, before: held }))
+    expect(lines(conversation)).toEqual(['z.ts 9', 'y.ts 4', 'a.ts 1', 'b.ts 2'])
+  })
+
+  it('says that it is not all of it only where a host leaves out what was before', () => {
+    const { conversation } = open()
+    conversation.snapshot(ready([edit('t1', 'a.ts', 1)], { hasEarlier: true }))
+    expect(conversation.work.get().whole).toBe(false)
+    conversation.snapshot(ready([edit('t1', 'a.ts', 1)]))
+    expect(conversation.work.get().whole).toBe(true)
+  })
+})
+
 describe('what the host says of a conversation', () => {
   it('tells nothing recorded yet, not read and not told yet apart', () => {
     const { conversation, view } = open()

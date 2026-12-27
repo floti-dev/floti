@@ -19,9 +19,9 @@ export interface FilesTreeState {
 /**
  * One project's tree while it is on show: each open folder and the git status,
  * read again when something in them changes. Which folders are open is kept
- * past it (`openFolders.ts`). The project is watched by `useFiles`.
+ * past it (`openFolders.ts`). It is read again when its host is back. The project is watched by `useFiles`.
  */
-export function useFilesTree(root: string, host: string): FilesTreeState {
+export function useFilesTree(root: string, host: string, isReached: boolean): FilesTreeState {
   const expanded = useOpenFolders(root, host)
   const [dirs, setDirs] = useState<ReadonlyMap<string, ContentDirListing>>(new Map())
   const [status, setStatus] = useState<FilesStatus | null>(null)
@@ -74,6 +74,16 @@ export function useFilesTree(root: string, host: string): FilesTreeState {
     read.current = open
   }, [expanded, readDir])
   useEffect(() => readStatus(), [readStatus])
+
+  // Whatever was read, or failed, while the host was away is behind what is there now.
+  const wasReached = useRef(isReached)
+  useEffect(() => {
+    const isBack = isReached && !wasReached.current
+    wasReached.current = isReached
+    if (!isBack) return
+    readStatus()
+    for (const relPath of read.current) readDir(relPath)
+  }, [isReached, readDir, readStatus])
 
   useEffect(
     () =>

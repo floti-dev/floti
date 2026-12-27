@@ -151,7 +151,8 @@ export const STATE_KEYS: Readonly<Partial<Record<SettingKey, string>>> = {
   profilesCopiedToHostAt: 'when profiles were copied into the host',
   pluginsCopiedToHostAt: 'when plugins were copied into the host',
   noticesSeen: 'the newest notice shown from each host',
-  sessionViews: 'the view last chosen for each session'
+  sessionViews: 'the view last chosen for each session',
+  chatSideHidden: 'whether the side of a wide chat was hidden, with its own button'
 }
 
 const offOnly = (from: unknown, to: unknown): boolean => to === false || to === from
@@ -394,13 +395,13 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'terminalShell',
-      label: 'Project shell',
-      description: 'Sessions are unaffected. A project page can override it.',
+      label: 'Shell',
+      description: 'What a terminal runs. Sessions are unaffected.',
       hint: null,
       section: 'programs',
       values: { kind: 'program' },
       session: 'nothing',
-      why: 'it names the program every project shell runs',
+      why: 'it names the program every terminal runs',
       scope: 'host'
     }),
 

@@ -22,7 +22,7 @@ afterEach(() => {
 })
 
 const open = async (root: string, host = 'local') => {
-  const shown = renderHook(() => useFilesTree(root, host))
+  const shown = renderHook(({ isReached }) => useFilesTree(root, host, isReached), { initialProps: { isReached: true } })
   await waitFor(() => expect(shown.result.current.dirs.has('')).toBe(true))
   await waitFor(() => expect(shown.result.current.status?.root).toBe(root))
   return shown
@@ -81,4 +81,16 @@ it('keeps the answer to the last read of a folder, and says why one could not be
   })
   act(() => result.current.toggle('src'))
   await waitFor(() => expect(result.current.dirs.get('src')?.error).toBe('It is gone.'))
+})
+
+it('reads again once its computer is back, over what failed while it was away', async () => {
+  box.answer('files:dir', () => {
+    throw new Error('That host is not connected.')
+  })
+  const { result, rerender } = renderHook(({ isReached }) => useFilesTree('/srv/web', 'box', isReached), { initialProps: { isReached: false } })
+  await waitFor(() => expect(result.current.dirs.get('')?.error).toBe('That host is not connected.'))
+  box.answer('files:dir', ({ root, relPath }) => listing(root, relPath))
+  rerender({ isReached: true })
+  await waitFor(() => expect(result.current.dirs.get('')?.error).toBeNull())
+  expect(box.invoked('files:status')).toHaveLength(2)
 })

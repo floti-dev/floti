@@ -261,7 +261,7 @@ describe('Programs: the shell for project panes', () => {
   it('picks the default shell for project panes, or leaves it to detection', async () => {
     const user = userEvent.setup()
     const props = renderPane({ section: 'programs' })
-    const picker = within(group('Project shell')).getByRole('combobox', { name: 'Project shell' })
+    const picker = within(group('Shell')).getByRole('combobox', { name: 'Shell' })
     expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Detect automatically',
       'pwsh.exe - PowerShell 7',
@@ -279,7 +279,7 @@ describe('Programs: the shell for project panes', () => {
     const chosen = 'D:\\Tools\\nu.exe'
     renderPane({ section: 'programs', terminalShell: chosen })
 
-    const picker = within(group('Project shell')).getByRole('combobox', { name: 'Project shell' })
+    const picker = within(group('Shell')).getByRole('combobox', { name: 'Shell' })
     expect(within(picker).getByRole('option', { name: 'nu.exe - Set by you' })).toHaveProperty('selected', true)
   })
 
@@ -287,7 +287,7 @@ describe('Programs: the shell for project panes', () => {
     const user = userEvent.setup()
     const alias = 'C:\\Users\\someone\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe'
     const props = renderPane({ section: 'programs' })
-    const terminal = within(group('Project shell'))
+    const terminal = within(group('Shell'))
     const field = terminal.getByRole('textbox', { name: 'Shell path' })
     expect(terminal.getByRole('button', { name: 'Use' })).toHaveProperty('disabled', true)
 
@@ -304,7 +304,7 @@ describe('Programs: the shell for project panes', () => {
     const missing = 'D:\\gone\\nu.exe'
     const onShellPath = vi.fn(async (path: string) => (path === missing ? `Nothing is at ${missing}.` : null))
     renderPane({ section: 'programs', onShellPath })
-    const terminal = within(group('Project shell'))
+    const terminal = within(group('Shell'))
     const field = terminal.getByRole('textbox', { name: 'Shell path' })
 
     await user.type(field, missing)
@@ -325,6 +325,6 @@ describe('Programs: the shell for project panes', () => {
 describe('the Terminal group without the shell', () => {
   it('has no shell row: the shell for project panes is a host’s, in Programs', () => {
     renderPane()
-    expect(within(group('Terminal')).queryByRole('combobox', { name: 'Project shell' })).toBeNull()
+    expect(within(group('Terminal')).queryByRole('combobox', { name: 'Shell' })).toBeNull()
   })
 })

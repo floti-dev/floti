@@ -140,6 +140,23 @@ pub struct ConversationSnapshot {
     /// Whether the conversation holds blocks before the first of these,
     /// which `conversation:before` answers.
     pub has_earlier: bool,
+    /// What the blocks before the first of these came to. Left out when there
+    /// are none, and by a host before protocol 4.33, which does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub before: Option<EarlierWork>,
+}
+
+/// What a part of a conversation came to, for a client that has not read it.
+/// Added in 4.33.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierWork {
+    /// The files its calls changed, in order, without their lines: `hunks` is
+    /// empty. Changes to one file may be counted together in one entry.
+    pub edits: Vec<FileEdit>,
+    /// The agent's to-do list as it stood after it, empty when it had none.
+    pub todos: Vec<TodoItem>,
 }
 
 /// What changed in a session's conversation.

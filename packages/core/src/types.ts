@@ -2227,6 +2227,8 @@ export interface AppSettings {
    * `SESSION_VIEWS_MAX`.
    */
   sessionViews: Readonly<Record<string, SessionView>>
+  /** Whether the user hid what stands beside a wide chat. State, and not in the settings pane. */
+  chatSideHidden: boolean
 }
 
 /** A session's two views: its agent's own terminal, and its conversation as a chat. */
@@ -2465,7 +2467,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pluginsCopiedToHostAt: null,
   noticesSeen: {},
   newSessionView: 'terminal',
-  sessionViews: {}
+  sessionViews: {},
+  chatSideHidden: false
 }
 
 // ---------------------------------------------------------------------------

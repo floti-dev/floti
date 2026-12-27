@@ -70,7 +70,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   `floti.db` stay there.
 - A setting is kept where it acts. What governs a host's sessions (the tool
   families' switches, Let sessions start other agents, the five agent limits, the
-  `claude` executable, the project shell, the archive's ceiling), the
+  `claude` executable, the shell, the archive's ceiling), the
   folders it scans and its update check are host settings: fields of
   `HostSettings` in `floti.db` (`crates/host/src/workspace/settings.rs`),
   read and written by any client over that host's own connection
@@ -853,7 +853,10 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   session, so it can follow several at once: a snapshot of the latest blocks
   (a prompt, an answer, thinking, a tool call), then each new block and each
   tool call's result as the agent records it, and `conversation:before` for
-  earlier ones. A tool call carries the files it changed as diffs
+  earlier ones. The snapshot also says what the blocks before it came to
+  (`before`): the files changed, without their lines, and the to-do list. The
+  host counts them as they leave its latest blocks, so a client has the whole
+  conversation's changes without reading it back. A tool call carries the files it changed as diffs
   (`agent/edits.rs`, at most 32 KB of lines a call) and the agent's whole
   to-do list after a call that writes it, where the agent records them. A block
   says which pictures it has (type, size, and size in pixels where the record's

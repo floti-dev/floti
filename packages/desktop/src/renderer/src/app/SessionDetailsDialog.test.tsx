@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { SessionRecord, SessionResources } from '@floti/core/types'
-import { bridge, remoteHosts } from './bridge.testkit'
+import { bridge } from './bridge.testkit'
 import { SessionDetailsDialog, type SessionDetailsDialogProps } from './SessionDetailsDialog'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
@@ -11,10 +11,10 @@ const record = (status: 'running' | 'exited'): SessionRecord =>
 const holding = new Map([[4, { id: 4, ports: [{ port: 5173, pid: 9, process: 'node', addresses: ['127.0.0.1'] }], processes: [], rootSeen: true } as unknown as SessionResources]])
 
 function show(more: Partial<SessionDetailsDialogProps> = {}) {
-  const watch = vi.fn()
+  const onLook = vi.fn()
   const ports = { forwards: [], portProblems: new Map(), openRemotePort: vi.fn() }
-  const props: SessionDetailsDialogProps = { host: 'local', record: record('running'), live: null, state: 'idle', here: { resources: holding, watch }, there: undefined, ports, onDismiss: vi.fn(), ...more }
-  return { watch, ports, ...render(<SessionDetailsDialog {...props} />) }
+  const props: SessionDetailsDialogProps = { host: 'local', record: record('running'), live: null, state: 'idle', here: { resources: holding }, onLook, there: undefined, ports, onDismiss: vi.fn(), ...more }
+  return { onLook, ports, ...render(<SessionDetailsDialog {...props} />) }
 }
 
 afterEach(() => {
@@ -23,19 +23,17 @@ afterEach(() => {
 })
 
 it('has the processes and ports read only while it is open, and never for one that has ended', () => {
-  const { watch, unmount } = show()
+  const { onLook, unmount } = show()
   screen.getByText(/5173/)
-  expect(watch.mock.calls).toEqual([[true]])
+  expect(onLook.mock.calls).toEqual([['local', true]])
   unmount()
-  expect(watch.mock.calls).toEqual([[true], [false]])
-  expect(show({ record: record('exited') }).watch).not.toHaveBeenCalled()
+  expect(onLook.mock.calls).toEqual([['local', true], ['local', false]])
+  expect(show({ record: record('exited') }).onLook).not.toHaveBeenCalled()
 })
 
 it('reads a session on another computer there, and opens its port through this one', () => {
-  const there = vi.spyOn(remoteHosts, 'watch').mockImplementation(() => undefined)
-  const { watch, ports } = show({ host: 'box', here: { resources: new Map(), watch: vi.fn() }, there: { resources: holding } })
-  expect(there.mock.calls).toEqual([[true]])
-  expect(watch).not.toHaveBeenCalled()
+  const { onLook, ports } = show({ host: 'box', here: { resources: new Map() }, there: { resources: holding } })
+  expect(onLook.mock.calls).toEqual([['box', true]])
   fireEvent.click(screen.getByRole('button', { name: /5173/ }))
   expect(ports.openRemotePort).toHaveBeenCalledExactlyOnceWith('box', 4, 'box:4', 5173)
 })

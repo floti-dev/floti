@@ -30,14 +30,14 @@ export interface SessionChatOf {
   /** The same function each time, as every row is drawn with it. */
   onOpenChild: ChatActions['onOpenChild']
   onOpenFile: ChatActions['onOpenFile']
-  above?: ChatProps['above']
+  side?: ChatProps['side']
   boxRef?: ChatProps['boxRef']
 }
 
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
 /** What `Chat` draws one session's conversation from. */
-export function useSessionChat({ host, session, agent, activity, since, artifacts, childSessions, main, onResume, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, above, boxRef }: SessionChatOf): ChatProps {
+export function useSessionChat({ host, session, agent, activity, since, artifacts, childSessions, main, onResume, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, side, boxRef }: SessionChatOf): ChatProps {
   const { id, cwd: folder, backend } = session
   const running = session.status === 'running'
   const chat = sessionChats.of(host, id)
@@ -123,7 +123,7 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
     pictures: chat.pictures,
     artifacts,
     childSessions,
-    above,
+    side,
     boxRef,
     actions
   }

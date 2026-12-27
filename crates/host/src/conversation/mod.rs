@@ -39,8 +39,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use floti_protocol::channels::sessions::{
-    BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, DiffHunk, FileEdit,
-    ToolState,
+    BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, DiffHunk, EarlierWork,
+    EditChange, FileEdit, ToolState,
 };
 
 use crate::agent::AgentBackend;
@@ -137,6 +137,46 @@ pub fn in_messages(blocks: Vec<ConversationBlock>) -> Vec<Vec<ConversationBlock>
     runs
 }
 
+/// Adds what `block` came to: the files it changed, and the to-do list it
+/// left. A call that is not done has changed nothing.
+fn count(work: &mut EarlierWork, block: &ConversationBlock) {
+    let BlockBody::Tool {
+        state: ToolState::Done,
+        edits,
+        todos,
+        ..
+    } = &block.body
+    else {
+        return;
+    };
+    for edit in edits {
+        let latest = work
+            .edits
+            .iter_mut()
+            .rev()
+            .find(|held| held.path == edit.path)
+            .filter(|held| matches!(held.change, EditChange::Added | EditChange::Changed));
+        match latest {
+            Some(held) if edit.change == EditChange::Changed => {
+                held.added = held.added.saturating_add(edit.added);
+                held.removed = held.removed.saturating_add(edit.removed);
+            }
+            _ => work.edits.push(FileEdit {
+                path: edit.path.clone(),
+                change: edit.change,
+                moved_to: edit.moved_to.clone(),
+                added: edit.added,
+                removed: edit.removed,
+                hunks: Vec::new(),
+                truncated: edit.truncated || !edit.hunks.is_empty(),
+            }),
+        }
+    }
+    if !todos.is_empty() {
+        work.todos.clone_from(todos);
+    }
+}
+
 /// The latest blocks of a conversation, as many as `most` and one message
 /// allow.
 struct Window {
@@ -145,6 +185,8 @@ struct Window {
     bytes: usize,
     /// Whether an earlier block was let go.
     has_earlier: bool,
+    /// What the blocks let go came to.
+    before: EarlierWork,
 }
 
 impl Window {
@@ -154,6 +196,7 @@ impl Window {
             blocks: VecDeque::new(),
             bytes: 0,
             has_earlier: false,
+            before: EarlierWork::default(),
         }
     }
 
@@ -163,7 +206,9 @@ impl Window {
         self.fit();
     }
 
-    /// Puts `block` in the place of the one with its id, if it is still here.
+    /// Puts `block` in the place of the one with its id. One that was let go
+    /// counts for what it came to since: a call is told with its edits, or
+    /// its to-dos, once.
     fn change(&mut self, block: &ConversationBlock) {
         if let Some(held) = self
             .blocks
@@ -174,6 +219,8 @@ impl Window {
             self.bytes = self.bytes - weight(held) + weight(block);
             held.clone_from(block);
             self.fit();
+        } else {
+            count(&mut self.before, block);
         }
     }
 
@@ -183,6 +230,7 @@ impl Window {
             if let Some(gone) = self.blocks.pop_front() {
                 self.bytes -= weight(&gone);
                 self.has_earlier = true;
+                count(&mut self.before, &gone);
             }
         }
     }
@@ -312,6 +360,12 @@ impl Tail {
                 )
             },
         )
+    }
+
+    /// What the blocks before the latest came to, where there are any.
+    pub fn before(&self) -> Option<EarlierWork> {
+        let window = &self.place.as_ref()?.window;
+        window.has_earlier.then(|| window.before.clone())
     }
 
     /// What the record says runs in the background, as far as it was read.

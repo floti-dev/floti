@@ -7,6 +7,8 @@ export interface SplitPlace {
   open: ArrangementsState['open']
   /** Puts the next panel opened on this side of the one in focus, while the keyboard stays there. Null for where it goes by itself. */
   next: (edge: PaneEdge | null) => void
+  /** Takes the side `next` asked for, for a panel that comes later. Returns what asks for it again. */
+  hold: () => () => void
 }
 
 /** Where a panel lands that a person asked for on one side of another, and chose after. */
@@ -29,5 +31,12 @@ export function useSplitPlace(onShow: Arrangement, open: ArrangementsState['open
   const next = useCallback((edge: PaneEdge | null) => {
     place.current = edge === null || focused.current === null ? null : { beside: focused.current, edge }
   }, [])
-  return useMemo(() => ({ open: openThere, next }), [openThere, next])
+  const hold = useCallback(() => {
+    const held = place.current
+    place.current = null
+    return () => {
+      place.current = held
+    }
+  }, [])
+  return useMemo(() => ({ open: openThere, next, hold }), [openThere, next, hold])
 }

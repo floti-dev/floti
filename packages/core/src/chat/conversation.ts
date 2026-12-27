@@ -3,6 +3,7 @@ import type {
   ConversationEvent,
   ConversationPage,
   ConversationSnapshot,
+  EarlierWork,
   PromptAnswer,
   SessionPrompt
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
@@ -11,6 +12,7 @@ import { parse, unitsOf } from './markdown'
 import { Reveal, type Revealing } from './reveal'
 import { type Answered, answerKey, isInRun, type Row, rowsOf } from './rows'
 import { Cell } from './store'
+import { type ConversationWork, hasChanged, NO_WORK, sameWork, workOf } from './work'
 
 /** How many more blocks are drawn at a time. */
 export const DRAWN = 40
@@ -47,6 +49,7 @@ interface Asking {
 export class Conversation implements ChannelListener<'session:conversation'> {
   readonly #ports: ConversationPorts
   readonly #view = new Cell<ConversationView>({ phase: 'loading', rows: [], earlier: 'none' })
+  readonly #work = new Cell<ConversationWork>(NO_WORK)
   readonly #reveal: Reveal
   #motion = true
   #phase: ConversationView['phase'] = 'loading'
@@ -64,6 +67,14 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   readonly #entering = new Set<string>()
   /** The prompts answered from here, oldest first: kept for as long as this is. */
   #answers: readonly Answered[] = []
+  /** What the host says came before its last snapshot, or null where it does not say. */
+  #before: EarlierWork | null = null
+  /** The first block of that snapshot: those from it on are counted here. */
+  #countedFrom: string | null = null
+  /** Whether the snapshot was the whole conversation. */
+  #wasWhole = false
+  /** The calls from before it that were done since. */
+  readonly #late = new Map<string, ConversationBlock>()
 
   constructor(ports: ConversationPorts) {
     this.#ports = ports
@@ -72,6 +83,11 @@ export class Conversation implements ChannelListener<'session:conversation'> {
 
   get view(): Store<ConversationView> {
     return this.#view
+  }
+
+  /** The files its calls changed and its to-do list, over all of it and not only what is here. */
+  get work(): Store<ConversationWork> {
+    return this.#work
   }
 
   /** The agent's own id for it, or null while there is none or it is not known. It changes only with the view. */
@@ -177,6 +193,7 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     const held = new Set(this.#blocks.map(({ id }) => id))
     const earlier = page.blocks.filter(({ id }) => !held.has(id)).map((block) => asking.changed.get(block.id) ?? block)
     this.#blocks = [...earlier, ...this.#blocks]
+    this.#count()
     // A page with nothing new would be asked for again and again.
     this.#hasEarlier = page.hasEarlier && earlier.length > 0
     // Unless it was wanted and is no longer, as after `showLatest`.
@@ -185,7 +202,7 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   }
 
   /** The whole state, shown at once, with what was read from before it kept. */
-  #take({ state, conversationId, blocks, hasEarlier }: ConversationSnapshot): void {
+  #take({ state, conversationId, blocks, hasEarlier, before }: ConversationSnapshot): void {
     const first = blocks[0]
     const joins =
       first && conversationId === this.#conversationId ? this.#blocks.findIndex(({ id }) => id === first.id) : -1
@@ -206,11 +223,26 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     this.#conversationId = conversationId
     this.#failed = false
     this.#entering.clear()
+    this.#before = before ?? null
+    this.#countedFrom = first?.id ?? null
+    this.#wasWhole = !hasEarlier
+    this.#late.clear()
+    this.#count()
     this.#reveal.finish()
+  }
+
+  /** The host counted what is before its snapshot, whatever pages of it are here. */
+  #count(): void {
+    const before = this.#before
+    const from = before === null ? 0 : this.#blocks.findIndex(({ id }) => id === this.#countedFrom)
+    const counted = [...this.#late.values(), ...this.#blocks.slice(Math.max(0, from))]
+    const next = workOf(counted, before ?? { edits: [], todos: [] }, before !== null || this.#wasWhole)
+    this.#work.set(sameWork(this.#work.get(), next))
   }
 
   #append(blocks: readonly ConversationBlock[]): void {
     this.#blocks = [...this.#blocks, ...blocks]
+    this.#count()
     if (!this.#motion) {
       this.#draw()
       return
@@ -247,11 +279,14 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     )
   }
 
-  /** The block may be one from before those here, and is then left. */
+  /** The block may be one from before those here: then only what it changed is counted. */
   #update(block: ConversationBlock): void {
     this.#asking?.changed.set(block.id, block)
     const index = this.#blocks.findLastIndex(({ id }) => id === block.id)
+    const from = this.#blocks.findIndex(({ id }) => id === this.#countedFrom)
+    if (this.#before !== null && index < from && hasChanged(block)) this.#late.set(block.id, block)
     if (index >= 0) this.#blocks = this.#blocks.with(index, block)
+    this.#count()
   }
 
   /** `index`, or the start of the run of tool calls it would cut. */

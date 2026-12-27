@@ -363,15 +363,20 @@ describe("the window’s view of hosts on other computers", () => {
     expect(w.timers()).toEqual([]);
   });
 
-  it("S1: a connected host's processes and ports reach the window from its own pass, while the sessions pane looks", async () => {
+  it("S1: a connected host's processes and ports reach the window from its own pass, while something looks at it and at no other", async () => {
     const build = hostListing([record(4, "deploy", "/srv/app")]);
-    const w = world({ "h-build": build });
-    w.tell({ "h-build": { state: "connected" } });
+    const other = hostListing([]);
+    const w = world({ "h-build": build, "h-other": other });
+    w.tell({
+      "h-build": { state: "connected" },
+      "h-other": { state: "connected" },
+    });
     await settle();
     expect(build.payloads("sessions:watch")).toEqual([]);
 
-    w.store.watch(true);
+    w.store.watch("h-build", true);
     await settle();
+    expect(other.payloads("sessions:watch")).toEqual([]);
     expect(build.payloads("sessions:watch")).toEqual([{ watching: true }]);
     build.snapshot("sessions:resources", [
       {
@@ -391,7 +396,7 @@ describe("the window’s view of hosts on other computers", () => {
       { port: 5173, pid: 11, process: "node", addresses: ["127.0.0.1"] },
     ]);
 
-    w.store.watch(false);
+    w.store.watch("h-build", false);
     await settle();
     expect(build.payloads("sessions:watch")).toEqual([
       { watching: true },

@@ -174,7 +174,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `quitSessions`, which a session may only move to end, and
   `restoreWithoutAsking`) may be
   narrowed and never widened from a session; a set that would widen one is
-  refused saying the user changes it in Settings. The `claude` executable, the project shell and the archive's
+  refused saying the user changes it in Settings. The `claude` executable, the shell and the archive's
   ceiling (lowering it drops conversations an undo cannot bring back) only the
   user changes. A value a setting does not take is refused naming the ones it
   does. One refusal and nothing in the call changes.

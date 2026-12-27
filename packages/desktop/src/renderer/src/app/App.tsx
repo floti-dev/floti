@@ -257,7 +257,7 @@ import {
 import { useDevicesSettings } from "./useDevicesSettings";
 import { useLocalHostStep } from "./host/localHostStep";
 import { localHostNotice, useLocalHostUsable } from "./host/localHostUsable";
-import { useForwardedPorts } from "./useForwardedPorts";
+import { forwardedAddress, useForwardedPorts } from "./useForwardedPorts";
 import { useLearnStarts } from "./useLearnStarts";
 import { LOCAL_HOST_NAME } from "./host/sessions";
 import {
@@ -371,7 +371,7 @@ import { serversOf, useShares } from "./useShares";
 import { useHasAnswered, useHostStates } from "./useHostStates";
 import { NOT_SENT, useFirstTurn } from "./useFirstTurn";
 import { ArtifactPane } from "./ArtifactPane";
-import { isPublic, shareActions, publicTitles } from "./ArtifactShare";
+import { isPublic, publicArtifacts, shareActions, publicTitles } from "./ArtifactShare";
 import { ArtifactsPane } from "./ArtifactsPane";
 import {
   artifactRef,
@@ -415,6 +415,7 @@ import { usePanelKeys } from "./panels/usePanelKeys";
 import { useKeyboardReturn } from "./panels/useKeyboardReturn";
 import { PluginPagesPane, pluginPagesMenu } from "./panels/PluginPagesPane";
 import { useSplitPlace } from "./panels/useSplitPlace";
+import { useStartBeside, type PlaceStarted } from "./picker/useStartBeside";
 import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
 import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
@@ -433,6 +434,7 @@ import { rootOfFile, type HostFacts } from "./groups/listed";
 import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
 import { useGroupResume } from "./groups/useGroupResume";
 import { chatFile } from "./chat/chatFile";
+import { shownPanels } from "./panels/shownPanels";
 import { SessionPanel, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
@@ -442,6 +444,7 @@ import { useHeldFrames } from "./useHeldFrames";
 import { BrowserPage } from "./BrowserPage";
 import { useBrowserShowing } from "./useBrowserShowing";
 import { useClosing } from "./useClosing";
+import { NO_RESOURCES, useResourceWatch } from "./useResourceWatch";
 import { drivenPages, NO_PAGES, usePagePanels } from "./usePagePanels";
 import { useAgentViews } from "./useAgentViews";
 import {
@@ -690,7 +693,6 @@ export function App(): JSX.Element {
   /** What the picker is open for, by its label, or null. */
   const [picking, setPicking] = useState<string | null>(null);
   /** The session the launcher starts goes beside what is on show: it was asked for in the picker. */
-  const [startsBeside, setStartsBeside] = useState(false);
   /** The session whose Details are open, by its row in the sidebar. */
   const [details, setDetails] = useState<{ host: string; id: string } | null>(
     null,
@@ -1631,6 +1633,12 @@ export function App(): JSX.Element {
     });
   }, [pluginsOn, pluginState.list, remotePlugins, listedHostIds]);
 
+  /** Has a session's host look at its processes and ports while something here shows them. */
+  const lookAtPorts = useResourceWatch(
+    machineSessions.watch,
+    remoteHostLinks.watch,
+  );
+
   /** The web pages on screen. */
   const pagesOnShow = useMemo(
     () =>
@@ -1990,7 +1998,7 @@ export function App(): JSX.Element {
   });
   const { begin: beginStart, fail: failStart } = startFailure;
   const launch = useCallback(
-    async (project: Project) => {
+    async (project: Project, place: PlaceStarted = placeSession) => {
       beginStart({ path: project.path, name: project.name });
       setLaunchingPath(project.path);
       try {
@@ -1998,7 +2006,7 @@ export function App(): JSX.Element {
           project,
           launchBox.current,
         );
-        if (id !== null) placeSession(id);
+        if (id !== null) place(id);
       } finally {
         setLaunchingPath(null);
       }
@@ -2012,9 +2020,13 @@ export function App(): JSX.Element {
    */
   const { adopt: adoptThere, forget: forgetThere } = hostWork;
   const launchOn = useCallback(
-    async (host: string, project: Project) => {
+    async (
+      host: string,
+      project: Project,
+      place: PlaceStarted = placeSession,
+    ) => {
       if (host === LOCAL_HOST_KEY) {
-        await launch(project);
+        await launch(project, place);
         return;
       }
       setLaunchingPath(project.path);
@@ -2031,7 +2043,7 @@ export function App(): JSX.Element {
           rows,
         });
         adoptThere(host, record);
-        placeSession(record.id, false, host);
+        place(record.id, false, host);
       } catch (err: unknown) {
         failStart({
           host,
@@ -2052,7 +2064,12 @@ export function App(): JSX.Element {
    * on the project's page, as a plain start's is.
    */
   const launchPicked = useCallback(
-    async (host: string, project: Project, backend: string) => {
+    async (
+      host: string,
+      project: Project,
+      backend: string,
+      place: PlaceStarted = placeSession,
+    ) => {
       setLaunchingPath(project.path);
       beginStart();
       try {
@@ -2072,7 +2089,7 @@ export function App(): JSX.Element {
         });
         if (host === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
         else adoptThere(host, launched.session);
-        placeSession(launched.session.id, false, host);
+        place(launched.session.id, false, host);
       } catch (err: unknown) {
         failStart({
           host,
@@ -2407,10 +2424,14 @@ export function App(): JSX.Element {
     [change],
   );
 
-  /**
-   * What the launcher was showing when Start was pressed. One opened from the
-   * picker (`startsBeside`) puts its session beside what is on show.
-   */
+  /** Where the launcher's session goes: beside what is on show once the picker opened it. */
+  const { ask: askBeside, take: takePlace } = useStartBeside({
+    launcherOpen: newSession.open,
+    hold: splitPlace.hold,
+    clear: placeNext,
+    place: placeSession,
+  });
+  /** What the launcher was showing when Start was pressed. */
   const startChosen = useCallback(
     async (choice: LaunchChoice) => {
       const on = newSession.host;
@@ -2431,7 +2452,7 @@ export function App(): JSX.Element {
       if (launched === null) return;
       if (on === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
       else adoptThere(on, launched.session);
-      placeSession(launched.session.id, startsBeside || choice.beside, on);
+      takePlace()(launched.session.id, choice.beside, on);
       firstTurn.launched(on, launched.session.id);
       newSession.hide();
     },
@@ -2439,9 +2460,8 @@ export function App(): JSX.Element {
       newSession,
       sessionState,
       adoptThere,
-      placeSession,
+      takePlace,
       firstTurn,
-      startsBeside,
     ],
   );
 
@@ -3221,12 +3241,7 @@ export function App(): JSX.Element {
   const frontHost = connectedHostIds.includes(frontRefHost)
     ? frontRefHost
     : LOCAL_HOST_KEY;
-  const { show: showLauncher, open: launcherOpen } = newSession;
-  // The launcher closed with no session started: the side it was asked for on goes too.
-  if (!launcherOpen && startsBeside) setStartsBeside(false);
-  useEffect(() => {
-    if (!launcherOpen) placeNext(null);
-  }, [launcherOpen, placeNext]);
+  const { show: showLauncher } = newSession;
   const openLauncher = useCallback(
     () =>
       showLauncher(
@@ -4154,10 +4169,12 @@ export function App(): JSX.Element {
       openFilesAt(project, host);
     },
     onLaunch: (project, backend) => {
+      // Before the launcher closes, which gives up the side asked for.
+      const place = takePlace();
       newSession.hide();
-      if (backend !== undefined) void launchPicked(host, project, backend);
-      else if (host === LOCAL_HOST_KEY) void launch(project);
-      else void launchOn(host, project);
+      if (backend !== undefined)
+        void launchPicked(host, project, backend, place);
+      else void launchOn(host, project, place);
     },
   });
 
@@ -5723,6 +5740,16 @@ change(closePage)
             },
           ];
     });
+  /** Opens what a session serves on `port`: from another computer over this PC's loopback, where main brings it. */
+  const openPort = (host: string, session: number, port: number): void => {
+    if (host === LOCAL_HOST_KEY)
+      openBrowser({ url: `http://localhost:${String(port)}/` });
+    else
+      desktop.invoke("forwards:open", { host, session, port }).then(
+        (forward) => openBrowser({ url: forwardedAddress(forward) }),
+        (error: unknown) => setMenuError(readable(error)),
+      );
+  };
   const showAside = (id: string): void => {
     commit((current) => focusPanel(current, id));
     keyboardToPanel();
@@ -5770,6 +5797,25 @@ change(closePage)
         family={familiesById.get(paneId(ref))}
         pages={isLocal ? drivenPages(ref.id, browserViews, held, browsers.icons) : NO_PAGES}
         panels={asideAt(ref)}
+        side={{
+          pages: isLocal
+            ? drivenPages(
+                ref.id,
+                browserViews,
+                held.filter((each) => !hasPanel(onShow, paneId(each))),
+                browsers.icons,
+              )
+            : NO_PAGES,
+          publicArtifacts: publicArtifacts(shares.get(host)),
+          shown: shownPanels(onShow, host),
+          resources: isLocal
+            ? machineSessions.resources
+            : (remoteView[host]?.resources ?? NO_RESOURCES),
+          onLook: lookAtPorts,
+          hidden: (settings ?? DEFAULT_SETTINGS).chatSideHidden,
+          onHidden: (chatSideHidden) => writeSettings({ chatSideHidden }),
+          onOpenPort: openPort,
+        }}
         onOpenPanel={showAside}
         nowOf={(session) => nowOf(host, session)}
         isOpen={(child) => hasPanel(onShow, paneId(sessionRef(child, host)))}
@@ -5967,6 +6013,11 @@ change(closePage)
               key={paneId(ref)}
               host={host}
               root={ref.root}
+              isReached={
+                host === LOCAL_HOST_KEY
+                  ? localReached
+                  : connectedHostIds.includes(host)
+              }
               name={projectNameOn(host, ref.root)}
               selectedPath={
                 lastFile !== undefined && hostOf(lastFile) === host
@@ -6180,7 +6231,7 @@ change(closePage)
           if (pickerPlace.folder !== null)
             openTerminal(pickerPlace.folder, pickerHost);
         } else {
-          setStartsBeside(true);
+          askBeside();
           showLauncher(pickerPlace.folder, pickerHost);
           return;
         }
@@ -6190,7 +6241,7 @@ change(closePage)
   /** The session whose Details are open, as it is now. */
   const detailsRow = ((): Omit<
     SessionDetailsDialogProps,
-    "here" | "ports" | "onDismiss"
+    "here" | "onLook" | "ports" | "onDismiss"
   > | undefined => {
     if (details === null) return undefined;
     const { host, id } = details;
@@ -6222,6 +6273,8 @@ change(closePage)
       onReveal: revealOn(host),
     };
   })();
+  // Its session has left the lists, as when its computer went away: Details stay closed when it is back.
+  if (details !== null && detailsRow === undefined) setDetails(null);
   const groupOnShow = groupRows.find(({ shown }) => shown);
   const leavePage = (): void => {
     // What was asked for on a side of a panel, and not chosen, goes with it.
@@ -6716,6 +6769,14 @@ change(closePage)
               phase: localPhase,
               onRelist: sessionState.relist,
             }}
+            outsideUnread={
+              machineSessions.error === null
+                ? null
+                : {
+                    reason: machineSessions.error,
+                    onRetry: machineSessions.retry,
+                  }
+            }
             hosts={hostLines}
             onAddHost={() => setAddingHost(true)}
             onNewSession={openLocalLauncher}
@@ -7067,6 +7128,7 @@ change(closePage)
           <SessionDetailsDialog
             {...detailsRow}
             here={machineSessions}
+            onLook={lookAtPorts}
             ports={ports}
             onOpenBackground={(live) =>
               openBackground(live).then(() => setDetails(null))

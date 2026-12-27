@@ -1320,34 +1320,9 @@ screen. What agents read is written for them and is not held to this.
   refuses (uncommitted changes, a running session) shows its sentence in the
   danger tone under that row, which stays. It is read when the page opens, after
   a removal and when a session in the project starts or ends.
-- **Project shell**: a project page carries a plain shell (PowerShell, cwd at
-  the project) as a terminal below it. It is furniture, not a session:
-  no row, no history, no notification. Each page owns its shell and its
-  handle, so two projects' pages are two shells.
-
-  **A third of the page is where its height starts, not what it is.** The
-  proportion is the default and the argument for it is a row count: about a
-  third gives a tall display the 15 rows PSReadLine needs before it will draw
-  its ListView, while a small window keeps most of its height for the project
-  pane. What that never justified was being the only value, so the line
-  between the two is a **drag handle** - one `border` line
-  across the page's card, accent under the pointer, with an 8px target. Dragging moves the shell's top edge,
-  double-clicking returns it to the default.
-
-  It is bounded at both ends and the two bounds are different in kind. The
-  ceiling is **half the column**, so the project pane is never the smaller part
-  of the page it names. The floor is **180px**, a pixel figure rather than a
-  percentage because "still enough rows to be a terminal" is not something a
-  percentage can say - the same 12% is a working shell on one monitor and four
-  lines on another. Where a window is short enough that the two disagree, the
-  floor wins. There is no pixel *ceiling*: a fixed one is what made a tall
-  monitor useless, the extra height going to a project pane with nothing more
-  to say.
-
-  The height is **one setting for every project** (`projectShellHeightPct`),
-  because the question it answers - how much terminal do I want - is about the
-  person and their monitor, not the repository. Per-project heights would also
-  mean the page's proportions moved as you moved between projects.
+- **A project page's Terminal** opens a plain shell in the project's folder as a
+  terminal panel. The page carries no terminal of its own, so closing it ends
+  nothing.
 - **Every drag surface, and what a move must carry.** A gesture that tracks the
   pointer over time is only a drag while a button is held, and a handler that
   does not check `buttons` will follow a pointer that is merely passing over it.
@@ -1361,8 +1336,7 @@ screen. What agents read is written for them and is not held to this.
   | surface | how it tracks | requires the button |
   |---|---|---|
   | panel dividers | `mousemove` on `window` | yes - `buttons === 0` ends the drag, and writes where it ended |
-  | project shell handle | `setPointerCapture` | yes - capture, and `hasPointerCapture` gates each move |
-  | a panel moved by its header, and a plugin's pages reordered | HTML5 `dragstart`/`drop` | n/a - the platform owns the gesture; the drag ends at the window's `drop`, because the header's own `dragend` is lost when it is drawn anew where it went |
+  | a panel moved by its header | HTML5 `dragstart`/`drop` | n/a - the platform owns the gesture; the drag ends at the window's `drop`, because the header's own `dragend` is lost when it is drawn anew where it went |
   | profile list reorder | HTML5 `dragstart`/`drop` | n/a |
   | terminal text selection | xterm's own handlers | n/a - not Floti's code |
 
@@ -1413,7 +1387,9 @@ screen. What agents read is written for them and is not held to this.
 
   A row names its computer only while
   several are connected, and says `Public` in `warn` before the word at its right
-  while an artifact of its session is public. A session started outside Floti is dimmed and opens its
+  while an artifact of its session is public. Where the sessions outside Floti could not be
+  read, a line under the list says **Outside Floti**, Unknown and Try again.
+  A session started outside Floti is dimmed and opens its
   Details. A session's children are in its panel and have no row; one whose
   parent has ended has, with "from" and the parent's name. One that has ended
   keeps its row until it is closed, with a Close button where its word is, under
@@ -1915,28 +1891,52 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
 - **The switch** in a session's header names the other view, Chat or Terminal. A
   session keeps the view last chosen for it, and a new one opens in the view
   chosen in Settings. A command and a terminal have no chat, and so no switch.
-  What the session started stands over the message box as capsules, in at most
-  40% of the chat's height.
-- **One column** no wider than 746, in the middle of its panel, set in
-  `text-chat`. What the user says is at the right on `message`, 85% of it at most,
-  with a sheet's corners. An answer has the agent's mark, its name in
+- **Its width** is its panel's, never the window's. From 980 on (`useWide`) the
+  session's side stands at the chat's right, 29% of it, from 320 to 456 wide, on
+  `canvas`, and scrolls by itself. A narrower chat has the side as one line over
+  the message box, "1 of 3 done", "4 files", "1 artifact", "Dev server", "3 child
+  sessions", with a state's mark where something failed, works or needs the user;
+  pressing an item opens its list over the line, and pressing it again closes it.
+  Hide side does the same to a wide chat, and Show side at the line's end brings
+  it back; each device keeps that choice. A session with nothing for a side has
+  neither, and its chat has the whole width.
+- **The side** has, in this order, each only while it holds something:
+  1. **Needs you**: the session's own request, then each child's, with its
+     answers. Where there is no side it stands in full over the message box, so a
+     request is always whole and is never in a chat twice.
+  2. **To-do**: the agent's list, with the current step marked.
+  3. **Changed files**: what the session's own edits changed, with the lines
+     added and removed. The count is of the whole conversation; from a host that
+     does not say what came before the part that is here, there is none.
+  4. **Artifacts and pages**, a line each, and the panels set aside.
+  5. **Running**: commands and dev servers, for how long, and a server's address,
+     which opens it.
+  6. **Child sessions**, a line each, with the finished ones in one row.
+
+  A line in `border` stands between the sections, and one folds at its heading.
+  What has a panel on show says Open, and
+  pressing it goes there. The terminal keeps its capsules (§5).
+- **One column** no wider than 1016, in the middle of the chat, set in
+  `text-chat`. Words run no wider than 700, and code, tables, diffs and the
+  message box take all of the column. What the user says is at the right on
+  `message`, 85% of the column and 700 at most, with a sheet's corners. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.
 - **What the agent did** is one line in `text-secondary` and `fg-muted` behind a
   chevron: "Read 4 files", "Edited Player.tsx and trim.ts". It opens in place, and
-  stays where it was pressed. An edit opens onto its diff on `fill-faint`, one
-  column of numbers, then the sign, then the line, which wraps. "Started 3 child
-  sessions" opens onto their names, and a press on one goes to it; a single one is
-  named in the line itself.
+  stays where it was pressed. An edit opens onto its diff on `canvas`, as code
+  stands on it, one column of numbers, then the sign, then the line, which wraps.
+  "Started 3 child sessions" opens onto their names, and a press on one goes to it;
+  a single one is named in the line itself.
 - **An artifact** is a row with its mark, title and version. It opens at that
   version, and reads Deleted once it is gone.
 - **The message box** is one field with a sheet's corners, which says whom it
   writes to ("Message CI cache"): `/`, a picture, a file
   on this PC, the text, Stop in danger while the agent works, and Send. The glyphs
-  stay on its last line as the text grows. Send has the main fill once there is
+  are 20 in buttons of 32 and stay on its last line as the text grows. Send has the main fill once there is
   something to send, and `fill` while the agent asks, as the answer is then the one
   main action. Commands float over the box. Enter sends and Shift+Enter breaks a line.
-- **A request** stands over the box on `fill-faint`: who wants to do what, the
+- **A request** stands on `fill-faint`, in the side or over the box: who wants to do what, the
   command or the diff, then Allow once and Deny. One that is higher than its room
   has a down mark until its end is in sight.
 - **Reading.** At its end it follows what comes. Anywhere else the first row on

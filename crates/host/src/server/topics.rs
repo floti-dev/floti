@@ -324,6 +324,7 @@ mod tests {
                 conversation_id: None,
                 blocks: topic.1.clone(),
                 has_earlier: false,
+                before: None,
             }
         }
     }

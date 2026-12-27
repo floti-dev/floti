@@ -7,7 +7,7 @@ import { PlusIcon, ServerIcon, TerminalIcon } from '../icons'
 import { rowClass } from '../ListRow'
 import { Menu, type MenuProps } from '../Menu'
 import { GroupList, type GroupListProps } from './GroupList'
-import { HostLine, PhaseLine, type HostLineProps, type HostPhase } from './HostLine'
+import { HostLine, PhaseLine, TryAgainButton, type HostLineProps, type HostPhase } from './HostLine'
 import { matchingGroups, matchingSessions } from './matching'
 import { SessionList, type OpenRowMenu, type SessionListProps } from './SessionList'
 
@@ -18,6 +18,8 @@ export interface SessionsSidebarProps extends Omit<SessionListProps, 'openMenu'>
   groupMenus: GroupListProps['menus']
   /** How this PC's host stands. */
   local: { name: string; phase: HostPhase; onRelist: () => void }
+  /** Why the sessions outside Floti could not be read on this PC, and what reads them again. Null once they are. */
+  outsideUnread: { reason: string; onRetry: () => void } | null
   /** The other computers, in the order they were added. */
   hosts: readonly HostLineProps[]
   onAddHost: () => void
@@ -26,7 +28,7 @@ export interface SessionsSidebarProps extends Omit<SessionListProps, 'openMenu'>
 
 /** What the Sessions view of the sidebar lists: the groups, the sessions, and the computers there is something to say of. */
 export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
-  const { groups, onOpenGroup, onAddGroup, groupMenus, local, hosts, onAddHost, onNewSession, sessions, ...list } = props
+  const { groups, onOpenGroup, onAddGroup, groupMenus, local, outsideUnread, hosts, onAddHost, onNewSession, sessions, ...list } = props
   const [query, setQuery] = useState('')
   const [menu, setMenu] = useState<Pick<MenuProps, 'label' | 'at' | 'entries' | 'onSelect'> | null>(null)
   const isFiltering = query.trim() !== ''
@@ -62,7 +64,7 @@ export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
         {isFiltering && groupsShown.length + sessionsShown.length === 0 && (
           <p className="px-2 py-6 text-center text-secondary text-fg-subtle">No match.</p>
         )}
-        {!isFiltering && isLive && sessions.length === 0 && (
+        {!isFiltering && isLive && outsideUnread === null && sessions.length === 0 && (
           <EmptyState
             name="sessions-empty"
             size="list"
@@ -81,6 +83,15 @@ export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
           </button>
         )}
       </nav>
+      {isLive && outsideUnread !== null && (
+        <section aria-label="Outside Floti" data-outside-unread className="flex h-9 shrink-0 items-center gap-2 px-4 text-label text-fg-muted">
+          <span className="min-w-0 truncate">Outside Floti</span>
+          <span className="flex-1 text-warn" title={`Floti could not list the sessions outside it on this PC. ${outsideUnread.reason}`}>
+            Unknown
+          </span>
+          <TryAgainButton onClick={outsideUnread.onRetry} />
+        </section>
+      )}
       {menu !== null && (
         <Menu {...menu} onDismiss={() => setMenu(null)} />
       )}

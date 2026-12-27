@@ -7,7 +7,14 @@ export interface KeyboardReturn {
   end: (giveBack: boolean) => void
 }
 
-/** Gives the keyboard back to what had it before a dialog, or to the panel in focus when that is gone. */
+const FIELD = 'input, textarea, select, [contenteditable="true"]'
+
+/**
+ * Gives the keyboard back to what had it before a dialog, or to the panel in
+ * focus when that is gone. A web page that has the keyboard leaves it on its
+ * panel in the document, so in a panel anything but a field gives it to what
+ * the panel shows.
+ */
 export function useKeyboardReturn(keyboardToPanel: () => void): KeyboardReturn {
   const from = useRef<HTMLElement | null>(null)
   const note = useCallback(() => {
@@ -19,8 +26,14 @@ export function useKeyboardReturn(keyboardToPanel: () => void): KeyboardReturn {
       const back = from.current
       from.current = null
       if (!giveBack) return
-      if (back?.isConnected === true) requestAnimationFrame(() => back.focus())
-      else keyboardToPanel()
+      if (back?.isConnected !== true) {
+        keyboardToPanel()
+        return
+      }
+      requestAnimationFrame(() => {
+        back.focus()
+        if (!back.matches(FIELD) && back.closest('[data-panel]') !== null) keyboardToPanel()
+      })
     },
     [keyboardToPanel]
   )

@@ -180,7 +180,7 @@ function HostFlotiLabel({
 }
 
 /** The Try again of the Unknown pattern and of a host whose retries fail. */
-function TryAgainButton({ onClick, className }: { onClick: () => void; className?: string }): JSX.Element {
+export function TryAgainButton({ onClick, className }: { onClick: () => void; className?: string }): JSX.Element {
   return (
     <Button size="sm" icon={<RefreshIcon width={14} height={14} />} onClick={onClick} className={className}>
       Try again

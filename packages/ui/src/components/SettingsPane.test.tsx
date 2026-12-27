@@ -203,7 +203,7 @@ describe('SettingsPane', () => {
       ['files', 'Files', ['Files'], []],
       ['hosts', 'Hosts', ['Hosts'], []],
       ['devices', 'Devices', ['Devices'], []],
-      ['programs', 'Programs', ['Program locations', 'Project shell'], ['Program locations', 'Project shell']],
+      ['programs', 'Programs', ['Program locations', 'Shell'], ['Program locations', 'Shell']],
       ['tools', 'Tools', ['Tools'], []],
       ['agents', 'Agents', ['Roles', 'Limits'], ['Limits']],
       ['workspace', 'Workspace', ['Folders', 'Workspace templates'], ['Folders', 'Workspace templates']],
@@ -257,8 +257,8 @@ describe('SettingsPane', () => {
         ['combobox', 'When you quit Floti'],
         ['button', 'Stop host']
       ],
-      'Project shell': [
-        ['combobox', 'Project shell'],
+      'Shell': [
+        ['combobox', 'Shell'],
         ['button', 'Choose…'],
         ['textbox', 'Shell path']
       ],

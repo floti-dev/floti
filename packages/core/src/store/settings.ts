@@ -749,6 +749,8 @@ export const SETTING_VALIDATORS: SettingValidators = {
 
   newSessionView: oneOf(SESSION_VIEWS),
 
+  chatSideHidden: (value) => (typeof value === 'boolean' ? null : `expected true or false, got ${describe(value)}`),
+
   sessionViews: (value) => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       return `expected an object of sessions to views, got ${describe(value)}`

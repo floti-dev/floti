@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::*;
 use crate::agent::edits;
-use crate::agent::live::{todo, tool_call, with_edits, with_todos};
+use crate::agent::live::{todo, tool_call, tool_failed, tool_result, with_edits, with_todos};
 use crate::agent::{ClaudeCodeBackend, claude_code::ClaudeCodeSettings};
 use crate::platform::process_tree::Native as NativeTree;
 use crate::testkit::{TestDirs, pictures};
@@ -307,6 +307,103 @@ fn a_long_conversation_keeps_its_latest_blocks_and_pages_hold_the_rest() {
     assert!(!first.has_earlier);
     assert_eq!(fx.page("u0:0", 5).unwrap().blocks, []);
     assert_eq!(fx.page("not here", 5), None);
+}
+
+/// The result of the call `of`: `path` changed, by `added` lines.
+fn edit(uuid: &str, of: &str, path: &str, added: usize) -> String {
+    let lines = vec!["+line"; added];
+    let row = json!({
+        "type": "user", "uuid": uuid, "timestamp": "2026-10-09T08:53:20.000Z",
+        "message": { "content": [{ "type": "tool_result", "tool_use_id": of, "content": "ok" }] },
+        "toolUseResult": { "filePath": path, "structuredPatch": [
+            { "oldStart": 1, "oldLines": 0, "newStart": 1, "newLines": added, "lines": lines },
+        ]},
+    });
+    format!("{row}\n")
+}
+
+fn prompts(name: &str, count: usize) -> String {
+    (0..count).map(|n| prompt(&format!("{name}{n}"))).collect()
+}
+
+/// Each file `tail` says was changed before its latest blocks, with how many
+/// lines were added.
+fn changed_before(tail: &Tail) -> Vec<(String, u32)> {
+    let edits = tail.before().unwrap().edits;
+    assert!(edits.iter().all(|edit| edit.hunks.is_empty()));
+    edits
+        .into_iter()
+        .map(|edit| (edit.path, edit.added))
+        .collect()
+}
+
+#[test]
+fn an_edit_is_counted_once_as_its_block_leaves_the_latest_or_its_result_comes_after() {
+    let fx = Fixture::new();
+    let mut tail = fx.tail();
+    fx.write(
+        &(call("a1")
+            + &edit("r1", "a1", "one.rs", 2)
+            + &call("a2")
+            + &edit("r2", "a2", "one.rs", 3)),
+    );
+    tail.read().unwrap();
+    assert_eq!(tail.before(), None, "all of it is here");
+
+    // Followed live: the first leaves, then the second, each counted then.
+    fx.write(&(call("a3") + &prompts("p", CONVERSATION_BLOCKS - 2)));
+    tail.read().unwrap();
+    assert_eq!(changed_before(&tail), [("one.rs".to_owned(), 2)]);
+    fx.write(&prompts("q", 2));
+    tail.read().unwrap();
+    let one = ("one.rs".to_owned(), 5);
+    assert_eq!(
+        changed_before(&tail),
+        std::slice::from_ref(&one),
+        "the third has no result"
+    );
+    fx.write(&edit("r3", "a3", "two.rs", 7));
+    tail.read().unwrap();
+    let both = [one, ("two.rs".to_owned(), 7)];
+    assert_eq!(changed_before(&tail), both);
+    fx.write(&prompts("r", 5));
+    tail.read().unwrap();
+    assert_eq!(changed_before(&tail), both);
+
+    // Read from the start, it comes to the same.
+    let mut again = fx.tail();
+    again.read().unwrap();
+    assert_eq!(changed_before(&again), both);
+}
+
+#[test]
+fn what_was_let_go_leaves_out_failed_calls_and_keeps_the_last_list_and_each_change_apart() {
+    let done = |id: &str| tool_result(tool_call(id.into(), 0, "Edit", ""), false, "");
+    let of = |change| {
+        let mut edit = edits::of_content("a.rs", EditChange::Changed, "one\n");
+        edit.change = change;
+        vec![edit]
+    };
+    let mut window = Window::new(1);
+    let list = |text| vec![todo(text, TodoState::Now)];
+    window.push(with_todos(done("1"), list("first")));
+    window.push(with_todos(done("2"), list("second")));
+    window.push(tool_failed(with_edits(done("3"), of(EditChange::Changed))));
+    for (id, change) in [
+        ("4", EditChange::Added),
+        ("5", EditChange::Changed),
+        ("6", EditChange::Deleted),
+        ("7", EditChange::Changed),
+    ] {
+        window.push(with_edits(done(id), of(change)));
+    }
+    window.push(done("8"));
+    let changes: Vec<EditChange> = window.before.edits.iter().map(|edit| edit.change).collect();
+    assert_eq!(
+        changes,
+        [EditChange::Added, EditChange::Deleted, EditChange::Changed]
+    );
+    assert_eq!(window.before.todos, list("second"));
 }
 
 #[test]
