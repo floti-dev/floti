@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { paneId, type PaneRef } from '@floti/core/types'
+import { parkFrame, placeFrame } from '@floti/ui'
 import { createPluginRelay, type FrameState, type PluginRelay, type RelayHooks, type SurfaceSpec } from '../plugins/relay'
 import { hostFrameKey } from '../../../shared/plugins/origin'
 import { bridgeFor, desktop } from './bridge'
@@ -8,17 +9,15 @@ import { bridgeFor, desktop } from './bridge'
  * The window's plugin frames: one iframe per open panel or tab, owned outside
  * React.
  *
- * Moving an iframe reloads it. `appendChild` of a connected node removes it
- * first, and a frame that leaves the document loses its page. The desktop moves panes
- * all the time - a tab switch unmounts the page in front, a tab dragged to
- * another pane renders under another parent, putting the sidebar away
- * unmounts it - and each of those would restart the plugin with its state
- * gone.
+ * The desktop moves panes all the time - a tab switch unmounts the page in
+ * front, a tab dragged to another pane renders under another parent, putting
+ * the sidebar away unmounts it - and each of those would restart the plugin
+ * with its state gone.
  *
  * So the frame lives here and a component only says where it should be, the
- * shape `terminals.ts` has for the same reason. A frame is moved with
- * `moveBefore`, Chromium's state-preserving move, and a frame with no slot on
- * screen is parked in a hidden holder rather than removed. It ends when its
+ * shape `terminals.ts` has for the same reason. A frame is moved without
+ * reloading, and one with no slot on screen is parked rather than removed
+ * (`placeFrame` and `parkFrame` in `@floti/ui`). It ends when its
  * surface is closed, its plugin is switched off or removed, or the page moves
  * to a new revision - never because a render happened to unmount it.
  *
@@ -39,7 +38,6 @@ export function pluginTabKey(ref: Extract<PaneRef, { kind: 'plugin' }>): string 
 }
 
 let relay: PluginRelay | null = null
-let holder: HTMLDivElement | null = null
 
 function frames(): PluginRelay {
   // A remote host's page calls and hears that host alone, over its bridge.
@@ -47,43 +45,10 @@ function frames(): PluginRelay {
   return relay
 }
 
-/** `Element.moveBefore` - in Chromium since 133, not yet in TypeScript's DOM types. */
-interface MovableParent {
-  moveBefore(node: Node, child: Node | null): void
-}
-
-/** Where a frame waits with no slot on screen: in the document, so it keeps its page, and not drawn. */
-function parking(): HTMLDivElement {
-  if (holder?.isConnected === true) return holder
-  holder = document.createElement('div')
-  holder.dataset['pluginParking'] = ''
-  holder.style.display = 'none'
-  document.body.appendChild(holder)
-  return holder
-}
-
-/**
- * Puts a frame under `parent` without reloading it when the engine can. A
- * fresh frame, or one whose move is refused, is appended - which for a frame
- * already in the document is the reload this file exists to avoid.
- */
-function place(parent: HTMLElement, element: HTMLIFrameElement): void {
-  if (element.parentElement === parent) return
-  if (element.isConnected && 'moveBefore' in parent) {
-    try {
-      ;(parent as unknown as MovableParent).moveBefore(element, null)
-      return
-    } catch (error) {
-      console.warn('[plugins] moveBefore refused, the frame will reload:', error)
-    }
-  }
-  parent.appendChild(element)
-}
-
 /** Shows the surface's frame in `slot`, making it the first time. */
 export function attachPluginFrame(spec: SurfaceSpec, slot: HTMLElement): void {
   const relayed = frames()
-  place(slot, relayed.open(spec))
+  placeFrame(slot, relayed.open(spec))
   relayed.setVisible(spec.key, true)
 }
 
@@ -92,9 +57,7 @@ export function detachPluginFrame(key: string, slot: HTMLElement): void {
   const element = slot.querySelector<HTMLIFrameElement>(`:scope > iframe[data-plugin-frame="${CSS.escape(key)}"]`)
   if (element === null) return
   frames().setVisible(key, false)
-  // Too late to move when the slot has already left the document with the
-  // frame in it; the next attach makes the page again.
-  if (slot.isConnected) place(parking(), element)
+  parkFrame(slot, element)
 }
 
 /** The surface was closed: the page ends here. */
@@ -147,6 +110,4 @@ export function usePluginFrameState(key: string): FrameState | null {
 export function resetPluginFrames(): void {
   relay?.destroy()
   relay = null
-  holder?.remove()
-  holder = null
 }

@@ -119,7 +119,6 @@ import {
   BrowserEmpty,
   BrowserOff,
   BrowserPages,
-  BrowserPane,
   AwayList,
   ChildPeek,
   type TreeNoticeActions,
@@ -153,7 +152,6 @@ import {
   type StatusPluginItem,
   ConfirmSessionDialog,
   DeleteProfileDialog,
-  type ConsoleEntry,
   DocIcon,
   FileActions,
   FileCrumb,
@@ -450,13 +448,17 @@ import { HostProfiles } from "./HostProfiles";
 import { useTemplates } from "./useTemplates";
 import { useThemes } from "./useThemes";
 import { useBrowsers } from "./useBrowsers";
-import { useBrowserPointerCommands } from "./useBrowserPointerCommands";
+import {
+  BROWSER_PAGE_ATTRIBUTE,
+  useBrowserPointerCommands,
+} from "./useBrowserPointerCommands";
 import { useShells } from "./useShells";
 import { treeLaunchNotice, type TreeLaunchFailure } from "./launchNotice";
 import { heldIn } from "./arrangements";
 import { useArrangements, useSavedPanes } from "./useArrangements";
 import { restoredInPlace } from "./restoredPanes";
-import { useHeldPluginFrames } from "./useHeldPluginFrames";
+import { useHeldFrames } from "./useHeldFrames";
+import { BrowserPage } from "./BrowserPage";
 import { useBrowserShowing } from "./useBrowserShowing";
 import { useClosing } from "./useClosing";
 import {
@@ -513,9 +515,6 @@ const BROWSER_SANDBOX_DOC =
 const copyCommand = async (command: string): Promise<boolean> =>
   (await desktop.invoke("clipboard:write", command)).outcome === "copied";
 
-/** A stable empty list, so a view with no console entries does not hand
- * `BrowserPane` a fresh array to re-render against on every render. */
-const EMPTY_CONSOLE: ConsoleEntry[] = [];
 /** The Browser tab: one, however many pages it holds. */
 const BROWSER_TAB = { kind: "browser" } as const;
 
@@ -1752,7 +1751,7 @@ export function App(): JSX.Element {
     [plugins, pagePreviews, preview, onShow, commit],
   );
 
-  useHeldPluginFrames(held);
+  useHeldFrames(held);
 
   /**
    * A plugin turned off or removed takes its pages with it, and a page from a
@@ -1806,7 +1805,12 @@ export function App(): JSX.Element {
 
   const { active: frontPage } = browsers;
   const browserShown = visible.some((ref) => ref.kind === "browser");
-  useBrowserShowing(browsers, browserShown);
+  /** The web pages on screen: the one in front of the Browser tab, while that tab is on show. */
+  const pagesOnShow = useMemo(
+    () => new Set(browserShown && frontPage !== null ? [frontPage] : []),
+    [browserShown, frontPage],
+  );
+  useBrowserShowing(browsers, pagesOnShow);
 
   // Each host decides whether one of its sessions ending is worth a
   // notification, and which window a session's desktop tools open in, and
@@ -3385,7 +3389,7 @@ export function App(): JSX.Element {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [browserInFront, frontPage, runBrowserCommand]);
 
-  useBrowserPointerCommands(browserShown, frontPage, runBrowserCommand);
+  useBrowserPointerCommands(pagesOnShow, runBrowserCommand);
 
   /**
    * Ctrl+W and Ctrl+F4 close the page in front of a plugin's strip, as they
@@ -6372,6 +6376,7 @@ export function App(): JSX.Element {
         return (
           <div
             data-browser-tab
+            {...{ [BROWSER_PAGE_ATTRIBUTE]: frontPage ?? undefined }}
             className="flex h-full min-h-0 flex-col"
             // macOS only: Windows and Linux get the buttons as `app-command`,
             // and reading them here too would handle one press twice.
@@ -6411,16 +6416,10 @@ export function App(): JSX.Element {
             )}
             {view !== undefined && (
               <div className="min-h-0 flex-1">
-                <BrowserPane
-                  // Keyed on the page, so switching between two pages rebuilds
-                  // the bar rather than leaving one page's address in the
-                  // other's box.
+                <BrowserPage
                   key={view.id}
-                  state={view}
-                  entries={browsers.entries.get(view.id) ?? EMPTY_CONSOLE}
-                  onSuggest={browsers.suggest}
-                  onForget={browsers.forget}
-                  onClearHistory={browsers.clearHistory}
+                  page={view}
+                  browsers={browsers}
                   focusRequest={
                     browserFocus?.page === view.id ? browserFocus.what : null
                   }
@@ -6428,30 +6427,10 @@ export function App(): JSX.Element {
                   searchEngine={browserSearchName(
                     settings?.browserSearch ?? DEFAULT_SETTINGS.browserSearch,
                   )}
-                  still={browsers.stills.get(view.id) ?? null}
                   canShare={settings?.browserMcp ?? DEFAULT_SETTINGS.browserMcp}
-                  onShareTargets={browsers.shareTargets}
-                  onShare={(session) => browsers.share(view.id, session)}
-                  onBounds={(rect) => browsers.sendBounds(view.id, rect, true)}
-                  onNavigate={(input) => browsers.navigate(view.id, input)}
-                  onBack={() => browsers.back(view.id)}
-                  onForward={() => browsers.forward(view.id)}
-                  onReload={(hard) => browsers.reload(view.id, hard)}
-                  onStop={() => browsers.stop(view.id)}
-                  onDevTools={() => browsers.devtools(view.id)}
-                  onOpenExternal={(url) => void desktopOpenExternal(url)}
-                  onFind={(query, forward) =>
-                    browsers.find(view.id, query, forward)
-                  }
-                  onStopFind={() => browsers.stopFind(view.id)}
-                  onZoom={(level) => browsers.zoom(view.id, level)}
-                  onClearStorage={() => browsers.clearStorage(view.id)}
-                  onEvaluate={(source) => browsers.evaluate(view.id, source)}
                   consoleOpen={consolePages.has(view.id)}
-                  onToggleConsole={() => toggleConsole(view.id)}
-                  // The bar's menus and suggestions hang over the page, drawn
-                  // in the menu layer above it: nothing stands down for them.
-                  layer={browsers.menuLayer}
+                  onToggleConsole={toggleConsole}
+                  onOpenExternal={(url) => void desktopOpenExternal(url)}
                 />
               </div>
             )}

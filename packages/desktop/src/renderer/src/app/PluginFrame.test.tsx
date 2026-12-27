@@ -73,7 +73,7 @@ describe('PluginFrame', () => {
     const element = frame()
     unmount()
     expect(element.isConnected).toBe(true)
-    expect(element.closest('[data-plugin-parking]')).not.toBeNull()
+    expect(element.closest('[data-frame-parking]')).not.toBeNull()
     expect(pluginFrameSpecs().map((each) => each.key)).toEqual(['tab:sample/item'])
   })
 

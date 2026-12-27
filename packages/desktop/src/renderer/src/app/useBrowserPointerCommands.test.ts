@@ -1,51 +1,56 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bridge } from './bridge.testkit'
-import { useBrowserPointerCommands } from './useBrowserPointerCommands'
+import { BROWSER_PAGE_ATTRIBUTE, useBrowserPointerCommands } from './useBrowserPointerCommands'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
-/** The Browser tab, with a box jsdom does not lay out. */
-let tab: HTMLElement
+/** What holds a page's view and bar, with a box jsdom does not lay out. */
+function pageAt(id: number, left: number, right: number): void {
+  const element = document.createElement('div')
+  element.setAttribute(BROWSER_PAGE_ATTRIBUTE, String(id))
+  element.getBoundingClientRect = () => new DOMRect(left, 100, right - left, 600)
+  document.body.append(element)
+}
+const onShow = (...ids: number[]): ReadonlySet<number> => new Set(ids)
 
 beforeEach(() => {
   bridge.reset()
-  tab = document.createElement('div')
-  tab.setAttribute('data-browser-tab', '')
-  tab.getBoundingClientRect = () => ({ left: 300, top: 100, right: 1000, bottom: 700, x: 300, y: 100, width: 700, height: 600, toJSON: () => ({}) })
-  document.body.append(tab)
+  pageAt(7, 300, 1000)
 })
 
-afterEach(() => tab.remove())
+afterEach(() => document.body.replaceChildren())
 
 describe('the mouse back and forward buttons', () => {
-  it('act on the page in front when the pointer is over the Browser tab, wherever the focus is', () => {
+  it('act on the page the pointer is over, wherever the focus is', () => {
     const run = vi.fn()
-    // `shown` is the tab in front of a visible pane, focused or not: a session may hold the focus.
-    renderHook(() => useBrowserPointerCommands(true, 7, run))
+    pageAt(8, 1000, 1400)
+    const pages = onShow(7, 8)
+    renderHook(() => useBrowserPointerCommands(pages, run))
     act(() => bridge.emit('browser:pointerCommand', { command: 'back', at: { x: 600, y: 400 } }))
     act(() => bridge.emit('browser:pointerCommand', { command: 'forward', at: { x: 300, y: 100 } }))
+    act(() => bridge.emit('browser:pointerCommand', { command: 'back', at: { x: 1000, y: 100 } }))
     expect(run.mock.calls).toEqual([
       [7, 'back'],
-      [7, 'forward']
+      [7, 'forward'],
+      [8, 'back']
     ])
   })
 
-  it('do nothing with the pointer outside the Browser tab', () => {
+  it('do nothing with the pointer outside every page', () => {
     const run = vi.fn()
-    renderHook(() => useBrowserPointerCommands(true, 7, run))
+    const pages = onShow(7)
+    renderHook(() => useBrowserPointerCommands(pages, run))
     for (const at of [{ x: 100, y: 400 }, { x: 1000, y: 400 }, { x: 600, y: 99 }, { x: 600, y: 700 }]) {
       act(() => bridge.emit('browser:pointerCommand', { command: 'back', at }))
     }
     expect(run).not.toHaveBeenCalled()
   })
 
-  it('do nothing while the Browser tab is in front of no visible pane, or has no page in front', () => {
+  it('do nothing over a page that is not on show', () => {
     const run = vi.fn()
-    const hidden = renderHook(() => useBrowserPointerCommands(false, 7, run))
-    act(() => bridge.emit('browser:pointerCommand', { command: 'back', at: { x: 600, y: 400 } }))
-    hidden.unmount()
-    renderHook(() => useBrowserPointerCommands(true, null, run))
+    const pages = onShow(8)
+    renderHook(() => useBrowserPointerCommands(pages, run))
     act(() => bridge.emit('browser:pointerCommand', { command: 'back', at: { x: 600, y: 400 } }))
     expect(run).not.toHaveBeenCalled()
   })

@@ -273,7 +273,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   `browser.ts`. `registerIpc` wraps every send handler, because a throw there
   is an uncaught main-process exception.
 - A native view paints over all DOM, so it hides while anything is drawn over
-  it, through `overlayOpen()` (`ui/src/lib/overlay.ts`). Hide a view with
+  it: a dialog or a menu says so to `overlay.ts` in `ui/src/lib`, which hides
+  every page, and what floats over the panes says where to `floating.ts`, which
+  hides the pages under it. Hide a view with
   `setVisible(false)`. The view never enters the top 36px, where Windows draws
   the window controls, except in fullscreen.
 - Self-signed certificates are accepted for loopback only, and there is no

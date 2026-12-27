@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ArtifactVersion, KeptArtifact } from '@floti/core/types'
+import { disposeArtifactFrames } from '@floti/ui'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const { invoke, capture } = vi.hoisted(() => ({ invoke: vi.fn(), capture: vi.fn() }))
@@ -43,6 +44,8 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 80, 700, 900))
 })
 afterEach(() => {
+  cleanup()
+  disposeArtifactFrames(() => true)
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -107,4 +110,15 @@ it('says why a page cannot be read, and leaves one that is here while its host i
   view.rerender(pane({ away: 'build-box is not connected.' }))
   await settle()
   expect(sources()).toEqual(['floti-page://aab12.build-box/2/index.html'])
+})
+
+it('has its page at once, not loaded again, when it is put on show another time', async () => {
+  const view = render(pane())
+  await settle()
+  const frame = screen.getByTitle('Build times')
+  view.unmount()
+  expect(frame.closest('[data-frame-parking]')).not.toBeNull()
+  render(pane({ away: 'build-box is not connected.' }))
+  expect(screen.getByTitle('Build times')).toBe(frame)
+  expect(frame.closest('[data-artifact-view]')).not.toBeNull()
 })

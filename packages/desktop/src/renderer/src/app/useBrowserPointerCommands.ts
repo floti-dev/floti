@@ -2,34 +2,38 @@ import { useEffect } from 'react'
 import type { BrowserCommand } from '../../../shared/browserKeys'
 import { desktop } from './bridge'
 
+/** On the element that holds a page's view and its bar: the page's id. */
+export const BROWSER_PAGE_ATTRIBUTE = 'data-browser-page'
+
 /**
  * The mouse's back and forward buttons. Windows and Linux deliver them to the
  * window as an `app-command`, and main sends where the pointer was
- * (`browser:pointerCommand`); the page in front goes back or forward when that
- * is over the Browser tab - its view, strip or bar.
+ * (`browser:pointerCommand`); the page the pointer is over goes back or
+ * forward - over its view or its bar, and for the page in front of the Browser
+ * tab over the strip too.
  *
- * `shown` is whether the Browser tab is in front of any visible pane, not the
- * focused one: a click in a page's native view never focuses its pane, so with
- * the browser beside a session the buttons would otherwise do nothing over a
- * page the user is looking at. Only `frontPage` is ever the target; a page an
- * agent drives in the background is not. macOS has no such event, and the
- * Browser tab's own `onMouseUp` in `App.tsx` reads the buttons there.
+ * It is a page on screen, not the focused pane's: a click in a page's native
+ * view never focuses its pane, so with the browser beside a session the
+ * buttons would otherwise do nothing over a page the user is looking at. A
+ * page an agent drives in the background is never the target. macOS has no
+ * such event, and the Browser tab's own `onMouseUp` in `App.tsx` reads the
+ * buttons there.
  */
 export function useBrowserPointerCommands(
-  shown: boolean,
-  frontPage: number | null,
+  onShow: ReadonlySet<number>,
   run: (page: number, command: BrowserCommand) => void
 ): void {
   useEffect(
     () =>
       desktop.on('browser:pointerCommand', ({ command, at }) => {
-        if (!shown || frontPage === null) return
-        const tab = document.querySelector('[data-browser-tab]')
-        if (tab === null) return
-        const box = tab.getBoundingClientRect()
-        if (at.x < box.left || at.x >= box.right || at.y < box.top || at.y >= box.bottom) return
-        run(frontPage, command)
+        for (const element of document.querySelectorAll(`[${BROWSER_PAGE_ATTRIBUTE}]`)) {
+          const page = Number(element.getAttribute(BROWSER_PAGE_ATTRIBUTE))
+          const box = element.getBoundingClientRect()
+          if (!onShow.has(page) || at.x < box.left || at.x >= box.right || at.y < box.top || at.y >= box.bottom) continue
+          run(page, command)
+          return
+        }
       }),
-    [shown, frontPage, run]
+    [onShow, run]
   )
 }

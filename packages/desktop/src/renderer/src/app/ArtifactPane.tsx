@@ -1,10 +1,10 @@
 import { useEffect, useState, type JSX, type ReactNode } from 'react'
-import type { ArtifactVersion, KeptArtifact } from '@floti/core/types'
-import { ArtifactView, type ArtifactPage } from '@floti/ui'
+import { paneId, type ArtifactVersion, type KeptArtifact } from '@floti/core/types'
+import { artifactFrameUrl, ArtifactView, type ArtifactPage } from '@floti/ui'
 import { artifactPageUrl, sameArtifact } from '../../../shared/artifacts/origin'
 import { guardFocus } from './artifactFocus'
 import { givePicture, PICTURE_SETTLE_MS } from './artifactPicture'
-import type { AskRoute } from './artifacts'
+import { artifactRef, type AskRoute } from './artifacts'
 import { bridgeFor, desktop } from './bridge'
 import { readable } from './errors'
 
@@ -66,7 +66,11 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
       live = false
     }
   }, [host, artifact, version, away, wanted])
-  const has = read !== null && read.of === wanted ? read.page : null
+  const frame = paneId(artifactRef(host, artifact))
+  /** The version's page as its frame has it from when this was last on show: there without being read again. */
+  const parked = version === null ? null : artifactFrameUrl(frame)
+  const there = parked?.startsWith(artifactPageUrl({ host, id: artifact, version: version ?? 0, path: '' })) === true
+  const has = read !== null && read.of === wanted ? read.page : there ? { phase: 'ready' as const, url: parked } : null
   // A picked version's page stays while its host is away: it is whole already. The newest is not known then.
   const page: ArtifactPage = has?.phase === 'ready' || away === null ? (has ?? { phase: 'loading' }) : { phase: 'failed', problem: away }
 
@@ -99,6 +103,7 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
       version={version}
       versions={versions}
       page={page}
+      frame={frame}
       compact={compact}
       onVersion={(number) => onPick(number === newest ? null : number)}
       onRetry={() => setAttempt((before) => before + 1)}
