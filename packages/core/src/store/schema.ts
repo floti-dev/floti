@@ -356,7 +356,15 @@ export const sessions = sqliteTable(
     startedAt: text('started_at').notNull().default(now),
     endedAt: text('ended_at'),
     durationMs: integer('duration_ms'),
-    exitCode: integer('exit_code')
+    exitCode: integer('exit_code'),
+    /**
+     * The session's lasting id, minted at a first launch and copied to the row
+     * a crash's restore or a resume goes on in, so it outlives a row and a
+     * cleared conversation. What belongs to a session (`panels`) is kept under
+     * it. No two rows that run have the same. Null for a command child. Only
+     * the Floti host writes it.
+     */
+    thread: text('thread')
   },
   // The launcher lists sessions newest-first across every project, which is
   // the one query
@@ -365,7 +373,8 @@ export const sessions = sqliteTable(
   (t) => [
     index('sessions_started_idx').on(t.startedAt),
     index('sessions_status_idx').on(t.status),
-    index('sessions_parent_idx').on(t.parentSessionId)
+    index('sessions_parent_idx').on(t.parentSessionId),
+    index('sessions_thread_idx').on(t.thread)
   ]
 )
 
@@ -1047,3 +1056,44 @@ export const arrangements = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.host, t.owner] })]
 )
+
+/**
+ * What is open beside a session or in a group, on every device: files, web
+ * pages, terminals and other sessions. Only the Floti host writes it. The
+ * sessions and commands a session started and the artifacts it made are read
+ * from their own rows and never kept here, and where a panel stands is each
+ * device's (`arrangements`).
+ */
+export const panels = sqliteTable(
+  'panels',
+  {
+    /** Never used again for another panel. */
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    ownerKind: text('owner_kind', { enum: ['session', 'group'] }).notNull(),
+    /** A session's `thread`, or a group's id. */
+    owner: text('owner').notNull(),
+    kind: text('kind', { enum: ['file', 'page', 'terminal', 'session'] }).notNull(),
+    /**
+     * A file's path, a page's address, a session's `thread`, or a terminal's
+     * number and start time as `<number>@<epoch ms>`: a host that starts anew
+     * uses its numbers again.
+     */
+    ref: text('ref').notNull(),
+    /** The `thread` of the session it was opened by or for, or null. */
+    maker: text('maker'),
+    /** Whether it was kept; one that was not gives its place to the next. */
+    kept: integer('kept', { mode: 'boolean' }).notNull().default(false),
+    /** Lowest first within its owner. */
+    position: integer('position').notNull(),
+    openedAt: text('opened_at').notNull().default(now)
+  },
+  (t) => [uniqueIndex('panels_shown_idx').on(t.ownerKind, t.owner, t.kind, t.ref)]
+)
+
+/** The groups a person made. The sessions in one are its rows in `panels`. */
+export const groups = sqliteTable('groups', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  position: integer('position').notNull(),
+  createdAt: text('created_at').notNull().default(now)
+})

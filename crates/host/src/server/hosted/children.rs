@@ -681,6 +681,7 @@ impl Hosted {
                         agent_file: self.agent_file(&agent),
                         ..LaunchedAs::default()
                     }),
+                    goes_on: None,
                     parent: Some(ParentLink {
                         session: parent,
                         conversation_id: facts.conversation_id.clone(),
@@ -954,6 +955,7 @@ impl Hosted {
                     profile_id: profile.as_ref().and_then(|p| i64::try_from(p.id).ok()),
                     permission_mode: mode.map(records::permission_mode_name),
                     branch: None,
+                    goes_on: Some(child.id),
                     remote_control_name: remote_control.name.clone(),
                     // The default keeps its own name, whatever an earlier
                     // host called it.
@@ -1357,7 +1359,8 @@ impl Hosted {
     /// clients' listing so every device's tree loses it. Answers how many
     /// were kept.
     pub(crate) fn unkeep(&self, ids: &[SessionId]) -> usize {
-        match records::clear_kept(&self.ledger.store(), ids) {
+        let cleared = records::clear_kept(&self.ledger.store(), ids);
+        match cleared {
             Ok(0) => 0,
             Ok(cleared) => {
                 self.kept_moved();

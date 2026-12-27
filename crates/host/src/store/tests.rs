@@ -8,7 +8,7 @@ use floti_protocol::channels::workspace::ProjectKind;
 use rusqlite::Connection;
 use serde_json::Value;
 
-use super::migrations::{JOURNAL_TABLE, recorded_tags};
+use super::migrations::{JOURNAL_TABLE, migrate, recorded_tags};
 use super::*;
 use crate::testkit::TestDirs;
 
@@ -156,6 +156,54 @@ fn statements_are_split_the_way_todays_app_splits_them() {
         migration.statements().collect::<Vec<_>>(),
         ["CREATE TABLE a (x);", "CREATE INDEX b ON a (x);"]
     );
+}
+
+#[test]
+fn the_rows_a_sessions_work_went_on_in_are_given_one_lasting_id() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    let at = MIGRATIONS
+        .iter()
+        .position(|migration| migration.tag == "0045_host_panels")
+        .unwrap();
+    migrate(&mut conn, &MIGRATIONS[..at]).unwrap();
+    let rows = [
+        // One session: cleared, resumed, cleared again and resumed.
+        (Some("a"), Some("b"), "exited", None),
+        (Some("b"), Some("c"), "lost", None),
+        (Some("c"), None, "running", None),
+        // Its first conversation, resumed beside it.
+        (Some("a"), None, "running", None),
+        // Others, a command among them.
+        (Some("z"), None, "exited", None),
+        (None, None, "exited", None),
+        (None, None, "exited", Some("pnpm test")),
+    ];
+    for (began, now, status, command) in rows {
+        conn.execute(
+            "INSERT INTO sessions (name, cwd, argv, claude_session_id, last_claude_session_id, \
+             status, command) VALUES ('s', '/work', '[]', ?1, ?2, ?3, ?4)",
+            rusqlite::params![began, now, status, command],
+        )
+        .unwrap();
+    }
+    migrate(&mut conn, MIGRATIONS).unwrap();
+
+    let threads: Vec<Option<String>> = conn
+        .prepare("SELECT thread FROM sessions ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    // Two that run have one each: the newest goes on with the session's.
+    assert_eq!(threads[0], threads[1]);
+    assert_eq!(threads[0], threads[3]);
+    assert_eq!(threads[6], None);
+    let apart: BTreeSet<&String> = [0, 2, 4, 5]
+        .iter()
+        .map(|row| threads[*row].as_ref().expect("a session has one"))
+        .collect();
+    assert_eq!(apart.len(), 4);
 }
 
 #[test]
