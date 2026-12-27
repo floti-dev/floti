@@ -21,6 +21,14 @@ export interface SidebarNotice {
   allowMore: number | null
 }
 
+/** A panel that is open beside a session, in the session's own arrangement. */
+export interface BesidePanel {
+  /** Its panel's id. */
+  id: string
+  name: string
+  icon: PanelIcon
+}
+
 /** One row of the sidebar: a session, or a terminal or other panel of no session. */
 export interface SidebarSession {
   /** The host it runs on, by its key. */
@@ -58,6 +66,8 @@ export interface SidebarSession {
   /** It, or a child of it, made an artifact anybody who has its link can open. */
   isPublic?: boolean | undefined
   asks: readonly SidebarAsk[]
+  /** What is open beside it, wherever that stands: docked, in a window of its own or set aside. */
+  beside?: readonly BesidePanel[] | undefined
   notice?: SidebarNotice | undefined
   /** What follows the pointer when it is dragged beside a panel, or null when it cannot be. */
   drag: PanelSubject | null

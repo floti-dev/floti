@@ -4,6 +4,7 @@ import {
   dropGone,
   EMPTY_ARRANGEMENT,
   holdsPanel,
+  hostOf,
   LOOSE_OWNER,
   marksOf,
   OPEN_BEFORE_OWNER,
@@ -40,6 +41,7 @@ import {
   showGroup,
   showHolding,
   showLoose,
+  showPanelOf,
   showSession,
   takenUp,
   withoutLoose,
@@ -50,7 +52,7 @@ import {
   type PageRef
 } from './arrangements'
 import { desktop } from './bridge'
-import { createKeptArrangements, groupOfOwner, groupOwner, type EarlierTabs } from './keptArrangements'
+import { createKeptArrangements, groupOfOwner, groupOwner, ownerName, type EarlierTabs } from './keptArrangements'
 import { fitted, type PanelRoom } from './panels/panelRoom'
 
 export interface ArrangementsDeps {
@@ -107,6 +109,8 @@ export interface ArrangementsState {
   now: () => Arrangements
   /** What the last run left of a session's arrangement, or undefined. */
   leftOf: (session: SessionRef) => Arrangement | undefined
+  /** A session's own arrangement, held or as the last run left it for `owner` (`ownerOf`). It is only looked at. */
+  ownOf: (session: SessionRef, owner: string) => Arrangement | undefined
   /** An arrangement that is held, by its key. */
   at: (key: string) => Arrangement
   /** Those of the arrangements whose terminals and streams are kept (`KEPT_LIVE`). */
@@ -135,6 +139,8 @@ export interface ArrangementsState {
   removeLoose: (host: string) => void
   /** Shows a session, in its arrangement as it was left. Here and below, one that is out in a window has that come to the front. */
   show: (session: SessionRef) => void
+  /** Shows a session's own arrangement with panel `id` of it in front. */
+  showPanelOf: (session: SessionRef, id: string) => void
   /** Shows a child beside the session that started it. */
   showBeside: (child: SessionRef, parent: SessionRef) => void
   /** Opens a panel in the arrangement on show. */
@@ -306,6 +312,15 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       const arrangement = left(session)
       change((current) => showSession(current, session, arrangement))
       raise(paneId(session))
+    },
+    [change, left, raise]
+  )
+  const showPanel = useCallback(
+    (session: SessionRef, id: string) => {
+      setWantsLast(null)
+      const arrangement = left(session)
+      change((current) => showPanelOf(current, session, id, arrangement))
+      raise(id)
     },
     [change, left, raise]
   )
@@ -484,6 +499,13 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   }, [stage, kept, window.all])
   const groupLeft = useCallback((host: string, group: string) => kept.get(host, groupOwner(group)), [kept])
 
+  const ownOf = useCallback(
+    (session: SessionRef, owner: string) =>
+      window.all.get(paneId(session))?.arrangement ??
+      (stage === 'read' ? (kept.get(hostOf(session), owner) ?? kept.get(hostOf(session), ownerName(session.id, null))) : undefined),
+    [stage, kept, window.all]
+  )
+
   const showLast = useCallback((other: SessionRef | null) => setWantsLast({ other }), [])
   const reveal = useCallback(
     (id: string) => {
@@ -515,6 +537,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       out,
       now,
       leftOf: left,
+      ownOf,
       at: (key) => window.all.get(key)?.arrangement ?? EMPTY_ARRANGEMENT,
       live: livePanels(window),
       settled: wantsLast === null,
@@ -529,6 +552,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       closeAt,
       removeLoose,
       show,
+      showPanelOf: showPanel,
       showBeside,
       open,
       openFor: openForSession,
@@ -537,6 +561,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showLast,
       reveal
     }),
-    [window, out, now, left, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showBeside, open, openForSession, replace, showLast, reveal]
+    [window, out, now, left, ownOf, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showPanel, showBeside, open, openForSession, replace, showLast, reveal]
   )
 }
