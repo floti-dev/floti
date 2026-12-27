@@ -4,6 +4,7 @@ import type { RenderedMarkdown } from '@floti/core'
 import { cn } from '../lib/cn'
 import { tagHue } from '../lib/hues'
 import { ListIcon } from './icons'
+import { type NoteStart, useLinkCard } from './LinkCard'
 
 /** Where in what it opens a link goes. */
 export interface LinkPlace {
@@ -42,6 +43,7 @@ export function MarkdownBody({
   surface = 'content',
   gutter,
   onOpenPath,
+  onReadStart,
   onBrokenLink,
   onOpenExternal
 }: {
@@ -66,6 +68,8 @@ export function MarkdownBody({
   surface?: 'content'
   /** Omitted where `[[wikilinks]]` mean nothing, which makes them inert. */
   onOpenPath?: ((path: string, place: LinkPlace) => void) | undefined
+  /** Reads the start of a note a link leads to, for the card over it. Omitted, a link has none. */
+  onReadStart?: ((path: string) => Promise<NoteStart | null>) | undefined
   /** A link to nothing was pressed: `why` says so. */
   onBrokenLink?: ((why: string) => void) | undefined
   onOpenExternal: (url: string) => void
@@ -156,6 +160,8 @@ export function MarkdownBody({
     if (found) bodyRef.current?.querySelector(`[data-heading="${CSS.escape(found.slug)}"]`)?.scrollIntoView({ block: 'start' })
   }, [goTo, rendered])
 
+  const { on, card } = useLinkCard(onReadStart, markup)
+
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement | null
     const anchor = target?.closest('a')
@@ -216,9 +222,11 @@ export function MarkdownBody({
           // asked for and not the one still on screen from the click before.
           data-content-path={path}
           onClick={onClick}
+          {...on}
           className={cn('markdown min-w-0 flex-1 select-text', stale && 'opacity-70 transition-opacity')}
           dangerouslySetInnerHTML={markup}
         />
+        {card}
 
         {/* A contents column, but only when there is both something to list and
             room to list it. Below 1280px the pane is narrow enough that the

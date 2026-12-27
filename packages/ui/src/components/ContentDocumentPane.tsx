@@ -12,6 +12,7 @@ import { formatAge, formatBytes, formatMoment } from '../lib/time'
 // The rendered body and the frontmatter chips are shared with the config
 // console, which opens the same markdown out of a `.claude` tree.
 import { FileMissing } from './FileView'
+import type { NoteStart } from './LinkCard'
 import { FrontmatterChips, type LinkPlace, MarkdownBody } from './MarkdownBody'
 import { ArtifactIcon, LinkIcon, RestoreIcon, SaveIcon, WarnIcon, WrapIcon } from './icons'
 
@@ -76,6 +77,8 @@ export interface ContentDocumentPaneProps {
   onDraftChange: (draft: string) => void
   /** A link to a file or a folder. */
   onOpenPath: (path: string, place: LinkPlace) => void
+  /** Reads the start of a note a link leads to, for the card over it. */
+  onReadStart?: ((path: string) => Promise<NoteStart | null>) | undefined
   /** A link to nothing was pressed: `why` says so. */
   onBrokenLink?: ((why: string) => void) | undefined
   /**
@@ -121,6 +124,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
     onDirtyChange,
     onDraftChange,
     onOpenPath,
+    onReadStart,
     onBrokenLink,
     onOpenWikilink,
     onOpenExternal
@@ -271,6 +275,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
             highlight={editing ? null : highlight}
             goTo={editing ? null : goTo}
             onOpenPath={onOpenPath}
+            onReadStart={onReadStart}
             onBrokenLink={onBrokenLink}
             onOpenExternal={onOpenExternal}
           />

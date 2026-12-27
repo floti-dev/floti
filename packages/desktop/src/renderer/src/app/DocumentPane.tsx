@@ -138,6 +138,7 @@ export function DocumentPane({
       onDirtyChange={noop}
       onDraftChange={changeDraft}
       onOpenPath={onOpenPath}
+      onReadStart={doc.readStart}
       onBrokenLink={onBrokenLink}
       onOpenWikilink={(target, heading) => {
         void doc.resolveWikilink(target).then((resolved) => {

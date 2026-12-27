@@ -81,6 +81,24 @@ describe('DocumentPane', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'A' })).toBeNull()
   })
 
+  it('reads a note a link leads to for its card, once the pointer has rested on it', async () => {
+    const other = noteDocument('C:\\p\\notes\\b.md', 'notes/b.md', '# B\n', 'h2', '<p>What B says.</p>')
+    onDisk = noteDocument(PATH, 'notes/a.md', '[b](b.md)\n', 'h1', '<a href="#" data-wikilink-path="C:\\p\\notes\\b.md">b</a>')
+    const asked: string[] = []
+    bridge.answer('content:document', ({ path }) => {
+      asked.push(path)
+      return path === PATH ? onDisk : other
+    })
+    const onOpenPath = vi.fn()
+    render(<DocumentPane {...tab('preview', { onOpenPath })} />)
+    const link = await screen.findByRole('link', { name: 'b' })
+    expect(asked).not.toContain('C:\\p\\notes\\b.md')
+    fireEvent.pointerOver(link)
+    const card = await screen.findByRole('tooltip')
+    expect(card.textContent).toBe(`${other.file.title}What B says.`)
+    expect(onOpenPath).not.toHaveBeenCalled()
+  })
+
   it('keeps a draft through the panel going out of sight, says it is unsaved, and forgets it once saved', async () => {
     const onDirtyChange = vi.fn()
     const first = render(<DocumentPane {...tab('edit', { onDirtyChange })} />)
