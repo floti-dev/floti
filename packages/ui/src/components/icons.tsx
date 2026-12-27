@@ -555,6 +555,16 @@ export function ChatSideIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** What is open beside a session: a window with its right part filled. */
+export function BesideIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+      <path fill="currentColor" stroke="none" d="M9 2.5h4.5v11H9z" />
+    </Icon>
+  )
+}
+
 /** The split editor/preview toggle. */
 export function SplitIcon(props: IconProps): JSX.Element {
   return (

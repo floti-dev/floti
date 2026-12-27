@@ -393,6 +393,8 @@ export interface MenuListProps {
   stayOpen: boolean
   /** Take the keyboard: once the list is placed, or as soon as it is drawn in the layer. */
   focus: boolean
+  /** Whether a row is lit before the pointer or the keys are on one. */
+  lit?: boolean
   onSelect: (id: string) => void
   /** Escape or Tab, or a row picked in a menu that does not stay open. */
   onDismiss: (why: 'escape' | 'pick') => void
@@ -411,6 +413,7 @@ export function MenuList({
   role,
   stayOpen,
   focus,
+  lit = true,
   onSelect,
   onDismiss,
   className,
@@ -425,6 +428,7 @@ export function MenuList({
 
   // A list opens on its current choice; a menu on its first row.
   const [active, setActive] = useState(() => {
+    if (!lit) return -1
     const current = role === 'listbox' ? items.findIndex((item) => item.checked === true && !item.disabled) : -1
     return current >= 0 ? current : items.findIndex((item) => !item.disabled)
   })

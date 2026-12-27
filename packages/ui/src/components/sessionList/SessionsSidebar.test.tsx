@@ -16,7 +16,7 @@ const box = (over: Partial<HostLineProps> = {}): HostLineProps => ({
 function show(over: Partial<SessionsSidebarProps> = {}): SessionsSidebarProps {
   const props: SessionsSidebarProps = {
     groups: [group], onOpenGroup: vi.fn(), onAddGroup: vi.fn(), groupMenus: { onRename: vi.fn(), onResume: vi.fn(), onRemove: vi.fn() },
-    menus: { entriesOf: () => [{ kind: 'item', id: 'rename', label: 'Rename' }, { kind: 'item', id: 'end-session', label: 'End session' }], onSelect: vi.fn(), onRename: vi.fn() }, sessions: [session()], onOpen: vi.fn(), onAnswer: vi.fn(),
+    menus: { entriesOf: () => [{ kind: 'item', id: 'rename', label: 'Rename' }, { kind: 'item', id: 'end-session', label: 'End session' }], onSelect: vi.fn(), onRename: vi.fn() }, sessions: [session()], onOpen: vi.fn(), onOpenBeside: vi.fn(), onAnswer: vi.fn(),
     onClose: vi.fn(), onHistory: vi.fn(), onDragging: vi.fn(), noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() },
     local: { name: 'This PC', phase: { kind: 'live' }, onRelist: vi.fn() }, outsideUnread: null, hosts: [], onAddHost: vi.fn(), onNewSession: vi.fn(), ...over
   }

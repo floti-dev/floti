@@ -195,6 +195,36 @@ export function showSession(window: Arrangements, session: SessionRef, kept?: Ar
   )
 }
 
+/**
+ * What is open beside `session` in `own`, its own arrangement, wherever that
+ * stands: docked, in a window of its own or set aside. Without what is gone.
+ */
+export function besideSession(
+  own: Arrangement,
+  session: SessionRef,
+  exists: (ref: PanelRef) => boolean,
+  mayReturn: (ref: PanelRef) => boolean = () => false
+): PanelRef[] {
+  const id = paneId(session)
+  return panelsOf(takenUp(own, session, exists)).filter((ref) => paneId(ref) !== id && (exists(ref) || mayReturn(ref)))
+}
+
+/**
+ * Shows a session's own arrangement with panel `id` of it in front, though
+ * the session is on show in another. One in a window of its own, with nothing
+ * else to show here, changes nothing.
+ */
+export function showPanelOf(window: Arrangements, session: SessionRef, id: string, kept?: Arrangement): Arrangements {
+  const key = paneId(session)
+  if (isSeenApart(window, id, window.all.get(key)?.arrangement ?? kept)) return window
+  return show(
+    window,
+    key,
+    () => ({ session, host: hostOf(session), arrangement: kept ?? arrangementOf(session) }),
+    (now) => focusPanel(withOwnPanel(now, session), id)
+  )
+}
+
 /** Shows the arrangement that holds panel `id`, the one on show before any other and then the one used last. */
 export function showHolding(window: Arrangements, id: string): Arrangements {
   const key = window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id))

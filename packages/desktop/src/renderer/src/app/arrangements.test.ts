@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  arrangementOf,
   closePanel,
   EMPTY_ARRANGEMENT,
   floatPanel,
@@ -10,11 +11,13 @@ import {
   paneId,
   panelsOf,
   sessionRef,
+  setAside,
   type Arrangement,
   type PanelRef
 } from '@floti/core/types'
 import {
   arrangementOnShow,
+  besideSession,
   changeAt,
   changeHeld,
   changeOnShow,
@@ -39,6 +42,7 @@ import {
   showChild,
   showGroup,
   showHolding,
+  showPanelOf,
   showSession,
   takenUp,
   type Arrangements
@@ -140,6 +144,37 @@ describe('the arrangements a window holds', () => {
     const kept = Array.from({ length: KEPT_LIVE + 1 }, (_, at) => `session:${String(20 - at)}`)
     expect(livePanels(window).map(paneId)).toEqual(kept)
     expect(heldPanels(window)).toHaveLength(20)
+  })
+})
+
+describe('what is open beside a session', () => {
+  const [a, b, c] = [file('/work/a.ts'), file('/work/b.ts'), file('/work/c.ts')]
+  const every = (): boolean => true
+  const own = floatPanel(
+    [a, b, c].reduce((all, ref) => openPanel(all, ref, { maker: sessionRef(1), keep: true }), arrangementOf(sessionRef(1))),
+    paneId(b)
+  )
+
+  it('is every panel of its own arrangement but the session, wherever it stands, that is still there', () => {
+    const all = setAside(own, paneId(c))
+    expect(besideSession(all, sessionRef(1), every).map(paneId).sort()).toEqual([a, b, c].map(paneId))
+    const gone = (ref: PanelRef): boolean => paneId(ref) !== paneId(a)
+    expect(besideSession(all, sessionRef(1), gone)).toHaveLength(2)
+    expect(besideSession(all, sessionRef(1), gone, every)).toHaveLength(3)
+  })
+
+  it('does not count the session under the number it had before a restart', () => {
+    const isNow = (ref: PanelRef): boolean => paneId(ref) !== 'session:1'
+    expect(besideSession(arrangementOf(sessionRef(1)), sessionRef(7), isNow, every)).toEqual([])
+  })
+
+  it('comes in front in the session’s own arrangement, though a group on show has the session', () => {
+    const grouped = showGroup(NO_ARRANGEMENTS, 'local', 'g1', arrangementOf(sessionRef(1)), (same) => same)
+    const shown = showPanelOf(grouped, sessionRef(1), paneId(a), own)
+    expect([shown.shown, focusOf(shown)]).toEqual(['session:1', paneId(a)])
+    // One set aside has a place again.
+    const aside = showPanelOf(grouped, sessionRef(1), paneId(c), setAside(own, paneId(c)))
+    expect(focusOf(aside)).toBe(paneId(c))
   })
 })
 
