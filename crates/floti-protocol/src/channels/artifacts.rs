@@ -111,6 +111,12 @@ pub struct KeptArtifact {
     /// may be gone. Null when no session did.
     #[ts(type = "number | null")]
     pub session: Option<u64>,
+    /// The lasting id of that session (`SessionRecord.thread`), so the one that
+    /// goes on with its work has the artifact too. Absent when no session made
+    /// it, when its record is gone, and from a host before protocol 4.31.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thread: Option<String>,
     /// What that session was called when it did, or null.
     pub session_title: Option<String>,
     /// The backend that session runs on.

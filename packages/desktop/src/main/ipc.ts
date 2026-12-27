@@ -526,7 +526,7 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:availability': () => ctx.browsers.availability,
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
     'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
-    'panels:recordKey': () => ctx.panelKeys.record()
+    'panelKeys:record': () => ctx.panelKeys.record()
   }
 
   const sends: SendHandlers = {
@@ -562,7 +562,7 @@ export function registerIpc(ctx: IpcContext): void {
       ctx.browsers.stop(id)
     },
     'browser:focus': ({ id }) => ctx.browsers.focus(id),
-    'panels:leave': () => ctx.panelKeys.leave(),
+    'panelKeys:leave': () => ctx.panelKeys.leave(),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },

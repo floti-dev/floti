@@ -59,7 +59,7 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "the client's main process telling its window that the user is at it; the window tells each host on client:used",
     ),
     outside(
-        "panels:*",
+        "panelKeys:*",
         "the key for the panels and the ones after it, which the client's main process takes before what has the keyboard in its window sees them",
     ),
     outside(

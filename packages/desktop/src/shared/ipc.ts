@@ -1852,6 +1852,17 @@ export interface IpcRequests {
    * refused in a sentence and left as they are.
    */
   'worktrees:remove': { request: { project: string; folder: string }; response: AgentWorktreeRemoval }
+  /** Adds a panel to a group on its host, for every device. One that is there already is answered as it is. */
+  'panels:add': { request: P.PanelAddRequest; response: P.KeptPanel }
+  /** Keeps a panel, so that nothing opened later takes its place on any device. */
+  'panels:keep': { request: P.PanelRequest; response: void }
+  /** Takes a panel away on every device. It ends nothing. */
+  'panels:remove': { request: P.PanelRequest; response: void }
+  /** Makes a group with these sessions, each by its `thread`. */
+  'groups:add': { request: P.GroupAddRequest; response: P.KeptGroup }
+  'groups:rename': { request: P.GroupRenameRequest; response: void }
+  /** Removes a group with its panels. It ends no session and no terminal. */
+  'groups:remove': { request: P.GroupRequest; response: void }
   /**
    * Dismisses a limit or error notice standing on the host, for every window.
    * A needs-you notice goes by itself when its child stops waiting, and one
@@ -1994,8 +2005,8 @@ export interface IpcRequests {
    */
   'browser:suggest': { request: { text: string }; response: BrowserSuggestions }
 
-  /** The next key that can be the panels' key (`panelKey`), or null once it is given up (`panels:leave`, Escape). */
-  'panels:recordKey': { request: void; response: string | null }
+  /** The next key that can be the panels' key (`panelKey`), or null once it is given up (`panelKeys:leave`, Escape). */
+  'panelKeys:record': { request: void; response: string | null }
 
   /**
    * Plugins (`main/plugins/host.ts`). The list is all the window draws plugins
@@ -2276,7 +2287,7 @@ export interface IpcSends {
   /** Gives a page on show the keyboard. */
   'browser:focus': { id: number }
   /** The keys for the panels end: there is nothing for them to act on, or a new key for them is no longer asked for. */
-  'panels:leave': void
+  'panelKeys:leave': void
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
   'browser:forget': { url: string }
   /** Forget the browser's whole history: the More menu's Clear browsing history. */
@@ -2361,7 +2372,7 @@ export interface IpcEvents {
    */
   'window:used': null
   /** The panels' key was pressed, or one after it (`main/panelKeys.ts`). */
-  'panels:keys': PanelKeysState
+  'panelKeys:state': PanelKeysState
   /**
    * The session index moved. Pushed rather than polled: the file is shared
    * with every `claude` on the machine, so the change that matters most is the
@@ -2381,6 +2392,10 @@ export interface IpcEvents {
   'route:state': RouteStatus | null
 
   /** What the host shares of its sessions' servers, told at once and on every change; null while it does not say. */
+  /** The groups the host keeps, in the person's order; null from one that keeps none, or is not connected. */
+  'groups:list': P.KeptGroups | null
+  /** The panels of every group and running session; null as `groups:list` is. */
+  'panels:list': P.KeptPanels | null
   'shares:state': SharesStatus | null
 
   /** Every artifact the host keeps, the one changed last first, told at once and on every change; null while it does not say. */
@@ -2738,6 +2753,12 @@ export const REQUEST_CHANNELS = Object.keys({
   'agents:delete': true,
   'agents:restore': true,
   'agents:addShipped': true,
+  'panels:add': true,
+  'panels:keep': true,
+  'panels:remove': true,
+  'groups:add': true,
+  'groups:rename': true,
+  'groups:remove': true,
   'notices:dismiss': true,
   'notices:allowMore': true,
   'files:editor': true,
@@ -2763,7 +2784,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'browser:share': true,
   'browser:availability': true,
   'browser:suggest': true,
-  'panels:recordKey': true,
+  'panelKeys:record': true,
   'plugins:list': true,
   'plugins:add': true,
   'plugins:remove': true,
@@ -2804,7 +2825,7 @@ export const SEND_CHANNELS = Object.keys({
   'browser:bounds': true,
   'browser:stop': true,
   'browser:focus': true,
-  'panels:leave': true,
+  'panelKeys:leave': true,
   'browser:forget': true,
   'browser:clearHistory': true,
   'browser:layer': true,
@@ -2834,10 +2855,12 @@ export const EVENT_CHANNELS = Object.keys({
   'themes:changed': true,
   'power:resumed': true,
   'window:used': true,
-  'panels:keys': true,
+  'panelKeys:state': true,
   'history:changed': true,
   'archive:changed': true,
   'route:state': true,
+  'groups:list': true,
+  'panels:list': true,
   'shares:state': true,
   'artifacts:list': true,
   'content:artifactConsole': true,

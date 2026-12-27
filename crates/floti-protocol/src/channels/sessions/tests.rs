@@ -225,6 +225,7 @@ where
 fn record(id: u64) -> SessionRecord {
     SessionRecord {
         notify: None,
+        thread: None,
         id,
         name: "floti-3".into(),
         label: Some("PR review".into()),

@@ -5561,6 +5561,66 @@
       ],
       "type": "object"
     },
+    "GroupAddRequest": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sessions": {
+          "default": [],
+          "description": "The sessions in it from the start, by their `thread`, in their order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "GroupOrderRequest": {
+      "properties": {
+        "groups": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    },
+    "GroupRenameRequest": {
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "name"
+      ],
+      "type": "object"
+    },
+    "GroupRequest": {
+      "description": "One group, by its id.",
+      "properties": {
+        "group": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "type": "object"
+    },
     "Hello": {
       "description": "The client's first message. Frozen across majors.",
       "properties": {
@@ -6695,6 +6755,13 @@
           "description": "One line saying what it is, or empty.",
           "type": "string"
         },
+        "thread": {
+          "description": "The lasting id of that session (`SessionRecord.thread`), so the one that\ngoes on with its work has the artifact too. Absent when no session made\nit, when its record is gone, and from a host before protocol 4.31.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "title": {
           "type": "string"
         },
@@ -6742,6 +6809,104 @@
       },
       "required": [
         "artifacts"
+      ],
+      "type": "object"
+    },
+    "KeptGroup": {
+      "properties": {
+        "createdAt": {
+          "description": "In ISO 8601.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Its own for as long as it exists, and never another's.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "createdAt"
+      ],
+      "type": "object"
+    },
+    "KeptGroups": {
+      "properties": {
+        "groups": {
+          "description": "In the person's order.",
+          "items": {
+            "$ref": "#/$defs/KeptGroup"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    },
+    "KeptPanel": {
+      "description": "One panel. An owner has one of each thing at most.",
+      "properties": {
+        "id": {
+          "description": "Never used again for another panel.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kept": {
+          "description": "Whether it was kept, on any device. One that was not gives its place to\nthe next its maker opens.",
+          "type": "boolean"
+        },
+        "maker": {
+          "description": "The session it was opened by or for, by its `thread`, or null for none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "openedAt": {
+          "description": "When it was added, in ISO 8601.",
+          "type": "string"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PanelSession"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The session a panel of kind `session` shows, as its newest row says,\nfor a client that does not list it because it ended. Null for every\nother kind, and when the host has no row of it."
+        },
+        "shows": {
+          "$ref": "#/$defs/PanelShows"
+        }
+      },
+      "required": [
+        "id",
+        "shows",
+        "kept",
+        "openedAt"
+      ],
+      "type": "object"
+    },
+    "KeptPanels": {
+      "properties": {
+        "owners": {
+          "description": "One for each group and each session that runs, those with no panels\ntoo.",
+          "items": {
+            "$ref": "#/$defs/OwnerPanels"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "owners"
       ],
       "type": "object"
     },
@@ -7720,6 +7885,247 @@
         "rows"
       ],
       "type": "object"
+    },
+    "OwnerPanels": {
+      "description": "The panels of one session or group.",
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/PanelOwner"
+        },
+        "panels": {
+          "description": "In their order.",
+          "items": {
+            "$ref": "#/$defs/KeptPanel"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "owner",
+        "panels"
+      ],
+      "type": "object"
+    },
+    "PanelAddRequest": {
+      "properties": {
+        "kept": {
+          "default": false,
+          "description": "Whether it is kept from the start.",
+          "type": "boolean"
+        },
+        "maker": {
+          "description": "The session it is opened by or for, by its `thread`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "$ref": "#/$defs/PanelOwner"
+        },
+        "replaces": {
+          "description": "The panel whose place it takes, by its id: that one goes in the same\nchange. One that was kept meanwhile, or is not this owner's, stays, and\nthis one is added last.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "shows": {
+          "$ref": "#/$defs/PanelShows"
+        }
+      },
+      "required": [
+        "owner",
+        "shows"
+      ],
+      "type": "object"
+    },
+    "PanelOrderRequest": {
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/PanelOwner"
+        },
+        "panels": {
+          "items": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "owner",
+        "panels"
+      ],
+      "type": "object"
+    },
+    "PanelOwner": {
+      "description": "The session or group a panel belongs to.",
+      "oneOf": [
+        {
+          "description": "A session, by its `thread`.",
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A group, by its id.",
+          "properties": {
+            "group": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "group",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "group"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PanelRequest": {
+      "description": "One panel, by its id.",
+      "properties": {
+        "panel": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "panel"
+      ],
+      "type": "object"
+    },
+    "PanelSession": {
+      "description": "A session a panel shows, to draw and to resume.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "conversationId": {
+          "description": "The conversation it was in last, which a resume reopens.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Its newest row's id: the session itself while it runs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "What it was called on screen when this list was made: its label, else\nits name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "backend"
+      ],
+      "type": "object"
+    },
+    "PanelShows": {
+      "description": "What a panel shows.",
+      "oneOf": [
+        {
+          "description": "A file or folder on the host, by its whole path.",
+          "properties": {
+            "kind": {
+              "const": "file",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A web page, by its `http` or `https` address. Each device opens its\nown copy: no cookie, sign-in or content of it is kept here. A name and\npassword in the address are left out of it.",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "page",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "address"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A plain terminal, by its id in `pterm:list` and when it started: a host\nthat starts anew uses its ids again. Its panels go when it ends.",
+          "properties": {
+            "id": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "terminal",
+              "type": "string"
+            },
+            "startedAtMs": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "startedAtMs"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Another session, by its `thread`: one borrowed beside a session, or one\nof a group's.",
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "session"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "PermissionMode": {
       "description": "How a session asks before it acts. The values are the ones the launcher\noffers; each backend maps them to its own flags.",
@@ -12138,6 +12544,13 @@
           "description": "Whether the host ended the session itself - a client's Stop or End, an\nagent's stop, its parent ending, a quit that ends it - and not the\nprogram, which exited on its own. Marked before the process exits, so\na finished child reads \"Stopped\" or \"Done\". Absent reads false, as it\ndoes from a host before protocol 2.1.",
           "type": "boolean"
         },
+        "thread": {
+          "description": "The session's lasting id: a word of its own, the same for every row its\nwork goes on in, through a crash, a resume and a cleared conversation.\nNo two sessions that run have the same. What belongs to a session is\nkept under it (`panels:*`, `groups:*`). Absent for a command child and\nfrom a host before protocol 4.31.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "title": {
           "description": "What the session is doing, in its agent's words (`session_title`): one\nline of at most 60 characters, shown beside its name. A name the user\ngives wins over it. Absent until the agent sets one, and from a host\nbefore protocol 2.2, which reads as none.",
           "type": [
@@ -15414,6 +15827,61 @@
     },
     {
       "capability": null,
+      "kind": "request",
+      "name": "groups:add",
+      "request": {
+        "$ref": "#/$defs/GroupAddRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/KeptGroup"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/KeptGroups"
+      },
+      "kind": "event",
+      "name": "groups:list",
+      "snapshot": {
+        "$ref": "#/$defs/KeptGroups"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "groups:order",
+      "request": {
+        "$ref": "#/$defs/GroupOrderRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "groups:remove",
+      "request": {
+        "$ref": "#/$defs/GroupRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "groups:rename",
+      "request": {
+        "$ref": "#/$defs/GroupRenameRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
       "event": {
         "$ref": "#/$defs/HistorySummary"
       },
@@ -15594,6 +16062,61 @@
       "name": "notices:dismiss",
       "request": {
         "$ref": "#/$defs/DismissNoticeRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "panels:add",
+      "request": {
+        "$ref": "#/$defs/PanelAddRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/KeptPanel"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "panels:keep",
+      "request": {
+        "$ref": "#/$defs/PanelRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/KeptPanels"
+      },
+      "kind": "event",
+      "name": "panels:list",
+      "snapshot": {
+        "$ref": "#/$defs/KeptPanels"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "panels:order",
+      "request": {
+        "$ref": "#/$defs/PanelOrderRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "panels:remove",
+      "request": {
+        "$ref": "#/$defs/PanelRequest"
       },
       "response": {
         "type": "null"
@@ -17055,5 +17578,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.30"
+  "x-protocolVersion": "4.31"
 }

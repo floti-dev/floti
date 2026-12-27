@@ -10,12 +10,10 @@ import {
 import type { Workspace } from "@floti/core";
 import type { Published } from "@floti/core/chat";
 import {
-  agentState,
   browserSearchName,
   DEFAULT_SETTINGS,
   historyTitle,
   hostOf,
-  isChild,
   isLoopbackUrl,
   isSessionOn,
   isProjectPinned,
@@ -70,11 +68,13 @@ import {
   type RestoreOffer,
   type ServerShare,
   type SessionRecord,
-  backendName,
   pendingSessions,
   type FamilyRow,
   type PanelRef,
+  type PaneEdge,
   type SessionRef,
+  panelsOf,
+  placePanel,
   focusedPanel,
   drawnPanels,
   focusPanel,
@@ -96,7 +96,6 @@ import {
   browserPageBlank,
   PanelMenu,
   AwayList,
-  type TreeNoticeActions,
   NeedsYouToast,
   AgentList,
   HostSwitch,
@@ -127,7 +126,6 @@ import {
   type StatusPluginItem,
   ConfirmSessionDialog,
   DeleteProfileDialog,
-  DocIcon,
   FileCrumb,
   FilesEmpty,
   FilesRootPicker,
@@ -135,10 +133,7 @@ import {
   FilesTree,
   FileView,
   FolderIcon,
-  FolderPlusIcon,
   GearIcon,
-  GlobeIcon,
-  WorkspaceIcon,
   ArtifactIcon,
   HistoryIcon,
   ImportIcon,
@@ -164,8 +159,16 @@ import {
   SaveAsTemplateDialog,
   HistoryPalette,
   SessionsPane,
-  SessionTree,
-  sessionTreeHostProps,
+  DropTarget,
+  EmptyState,
+  GroupBar,
+  KeepGroupBar,
+  SessionsSidebar,
+  type SessionsSidebarProps,
+  type HostLineProps,
+  type HostPhase,
+  type LauncherProjectActions,
+  SplitIcon,
   SettingsPane,
   SettingsSections,
   Sidebar,
@@ -192,9 +195,6 @@ import {
   type HistoryRunning,
   type SettingsSectionId,
   type TabIndicator,
-  type TreeReveal,
-  type TreeSession,
-  type TreeHost,
   type LauncherHost,
   type HostChoice,
   type HostChoiceHost,
@@ -213,11 +213,6 @@ import { forgetAgentDraft } from "./agents/useAgentDraft";
 import { useAgentToast } from "./agents/useAgentToast";
 import { agentOutcomeIn, agentRefOn } from "./agents/agentOutcome";
 import { useAgentList } from "./agents/useAgentList";
-import {
-  backendRow,
-  commandRow,
-  treeEntries,
-} from "./treeFamilies";
 import { useNeedsYou, type HostAttention } from "./needsYou";
 import { hostNoticesSource } from "./noticesSource";
 import { useStackWidth } from "./attentionReach";
@@ -294,11 +289,8 @@ import {
   terminalFontStack,
 } from "../terminal";
 import {
-  agentRow,
   indicatorOf,
-  sessionNote,
   statusCounts as countSessionStates,
-  waitedFor,
   statusHint,
   useNow,
 } from "./sessionView";
@@ -366,8 +358,6 @@ import { sessionActivityIn } from "./useAgentWorktrees";
 import { useSetup } from "./useSetup";
 import { addHostActions, hostInstall } from "./hostActions";
 import { ShellWalkthrough } from "./setup/ShellWalkthrough";
-import { useWalkthroughHome } from "./setup/useWalkthroughHome";
-import { useWalkthroughReveal } from "./setup/useWalkthroughReveal";
 import { useHostReach } from "./useHostReach";
 import { serversOf, useShares } from "./useShares";
 import { useHostStates } from "./useHostStates";
@@ -383,7 +373,7 @@ import {
   type AskRoute,
 } from "./artifacts";
 import { useHostWorkspaces } from "./useHostWorkspaces";
-import { treeHostPhase } from "./treeHostPhase";
+import { hostPhase } from "./hostPhase";
 import { HostProfiles } from "./HostProfiles";
 import { useTemplates } from "./useTemplates";
 import { useThemes } from "./useThemes";
@@ -401,6 +391,7 @@ import {
   isHeld,
   openFromPage,
   openPage,
+  sessionsOf,
   type PageRef,
 } from "./arrangements";
 import { useArrangements } from "./useArrangements";
@@ -414,11 +405,20 @@ import { PanelArea, type PanelAreaProps } from "./panels/PanelArea";
 import { panelAfter } from "./panels/panelMoves";
 import { panelSubject, type PanelFacts } from "./panels/panelSubject";
 import { pageHead } from "./panels/pageHead";
+import { requestOn, useHostAnswers } from "./panels/useAnswers";
+import {
+  overRequests,
+  sidebarGroups,
+  sidebarSessions,
+  type HostSessions,
+} from "./sidebar/sessionRows";
+import { rootOfFile, type HostFacts } from "./groups/listed";
+import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
 import { SessionPanel, ViewSwitch } from "./panels/SessionPanel";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
 import { useFailedCommands } from "./panels/useFailedCommands";
-import { sessionSubject, type SessionNow } from "./panels/sessionSubject";
+import { lostSubject, sessionSubject, type SessionNow } from "./panels/sessionSubject";
 import { useHeldFrames } from "./useHeldFrames";
 import { BrowserPage } from "./BrowserPage";
 import { useBrowserShowing } from "./useBrowserShowing";
@@ -782,8 +782,6 @@ export function App(): JSX.Element {
   /** The rail's current view, pressed again, puts the sidebar away. */
   const [sidebarHidden, setSidebarHidden] = useState(false);
   /** The row the Sessions tree is to bring into view. */
-  const [treeReveal, setTreeReveal] = useState<TreeReveal | null>(null);
-  const revealCount = useRef(0);
   /** The project a session is starting in, from its page or its `+`. */
   const [launchingPath, setLaunchingPath] = useState<string | null>(null);
   /**
@@ -1353,6 +1351,11 @@ export function App(): JSX.Element {
     ],
   );
 
+  /** This PC and the other computers that are connected. */
+  const startableHosts = useMemo(
+    () => [LOCAL_HOST_KEY, ...connectedHostIds],
+    [connectedHostIds],
+  );
   /** The arrangements of this window, what is on show and the page over it (`useArrangements`). */
   const { ownerOf, sessionOf, earlier } = useSessionOwners({
     sessions,
@@ -1362,7 +1365,50 @@ export function App(): JSX.Element {
     lost: restoreOffer,
     read: settingsLoaded && sessionsListed && restoreAnswered,
   });
-  const arrangements = useArrangements({ exists, ownerOf, sessionOf, earlier });
+  const groupLists = useGroupLists(startableHosts);
+  /** Whether the restore offer is read: until then any session may be in it. */
+  const isOfferRead = restoreAnswered && restoreUnread === null;
+  const mayReturn = useCallback(
+    (ref: PaneRef): boolean =>
+      isSessionOn(ref, LOCAL_HOST_KEY) &&
+      (!isOfferRead ||
+        (restoreOffer?.sessions.some(({ id }) => id === ref.id) ?? false)),
+    [isOfferRead, restoreOffer],
+  );
+  /** Whether a host has said which sessions it has. */
+  const hasListed = (host: string): boolean =>
+    host === LOCAL_HOST_KEY
+      ? sessionsListed && isOfferRead
+      : (hostWork.byHost.get(host)?.listed ?? false);
+  /** Whether it has said which sessions and terminals it has. */
+  const hasToldAll = useCallback(
+    (host: string): boolean =>
+      (plainTerminals.get(host)?.open ?? null) !== null &&
+      (host === LOCAL_HOST_KEY
+        ? sessionsListed && isOfferRead
+        : (hostWork.byHost.get(host)?.listed ?? false)),
+    [plainTerminals, sessionsListed, isOfferRead, hostWork.byHost],
+  );
+  const hasGroup = useCallback(
+    (host: string, group: string): boolean =>
+      (!settingsLoaded ||
+        host === LOCAL_HOST_KEY ||
+        listedHostIds.includes(host)) &&
+      groupLists.has(host, group),
+    [settingsLoaded, listedHostIds, groupLists],
+  );
+  const arrangements = useArrangements({
+    exists,
+    mayReturn,
+    hasTold: ({ host, group }) =>
+      group === undefined
+        ? hasListed(host)
+        : hasToldAll(host) && groupLists.known.has(host),
+    hasGroup,
+    ownerOf,
+    sessionOf,
+    earlier,
+  });
   const { onShow, held, live, page, change, commit, commitHeld } = arrangements;
 
   /**
@@ -1379,10 +1425,6 @@ export function App(): JSX.Element {
    * The agent CLIs each host the window can start on has installed, read
    * again when this PC's setup finds a change or a host connects.
    */
-  const startableHosts = useMemo(
-    () => [LOCAL_HOST_KEY, ...connectedHostIds],
-    [connectedHostIds],
-  );
   const installedOn = useLaunchBackends(
     startableHosts,
     JSON.stringify(setup.agents),
@@ -1740,7 +1782,7 @@ export function App(): JSX.Element {
       setSidebarHidden(false);
       openPane({ kind: "settings" });
     },
-    [openPane],
+    [openPane, setSidebarHidden, setSidebarView],
   );
 
   /**
@@ -1973,18 +2015,22 @@ export function App(): JSX.Element {
   );
   // What a panel is saved by, once its host has listed the terminal it shows.
   useLearnStarts(held, commitHeld, plainTerminals);
+  const nextTerminalNumber = useCallback((): number => {
+    // Panels the last run left have numbers of its own.
+    const id = Math.max(
+      nextTerminalId.current,
+      ...terminalPanels(held).map((panel) => panel.id + 1),
+    );
+    nextTerminalId.current = id + 1;
+    return id;
+  }, [held]);
   const openTerminal = useCallback(
     (
       path: string,
       host: string = LOCAL_HOST_KEY,
       terminal?: Pick<PlainTerminal, "id" | "startedAtMs">,
     ) => {
-      // Tabs the last run left have ids of its own.
-      const id = Math.max(
-        nextTerminalId.current,
-        ...terminalPanels(held).map((tab) => tab.id + 1),
-      );
-      nextTerminalId.current = id + 1;
+      const id = nextTerminalNumber();
       const ref: PanelRef = {
         kind: "terminal",
         id,
@@ -1997,7 +2043,7 @@ export function App(): JSX.Element {
       };
       openPanelHere(ref, { host });
     },
-    [openPanelHere, held],
+    [openPanelHere, nextTerminalNumber],
   );
 
   /** What the last start from a project's row or page left: each start clears what the one before it did. */
@@ -2514,19 +2560,6 @@ export function App(): JSX.Element {
   /** Nothing is on show: the home screen, in place of the panels. */
   const empty =
     arrangements.settled && arrangements.shown === null && page === null;
-  /** The workspace a finished walkthrough leaves selected on the home screen. */
-  const walkthroughHome = useWalkthroughHome(empty);
-  // The workspace the walkthrough chose is brought into view in the tree as
-  // the shell opens on it, as a click on its panel would.
-  useWalkthroughReveal(
-    settings?.walkthrough?.workspace ?? null,
-    walkthroughShown,
-    (path) => {
-      revealCount.current += 1;
-      setTreeReveal({ seq: revealCount.current, kind: "project", path });
-    },
-  );
-
   /** The sessions a lost session's Restore asked for, ticked when the restore offer opens. */
   const [restoreChosen, setRestoreChosen] = useState<readonly number[] | null>(
     null,
@@ -2665,7 +2698,7 @@ export function App(): JSX.Element {
       setSidebarHidden(false);
       setSidebarView("profiles");
     },
-    [blankProfile, setProfileRequest],
+    [blankProfile, setProfileRequest, setSidebarHidden, setSidebarView],
   );
 
   /**
@@ -2728,13 +2761,15 @@ export function App(): JSX.Element {
    */
   const closeSession = useCallback(
     (id: number) => {
+      const thread = sessionsById.get(id)?.thread;
       void sessionState.close(id).then((closed) => {
         if (!closed) return;
+        leaveGroups(groupLists, LOCAL_HOST_KEY, thread);
         sessionChats.close(LOCAL_HOST_KEY, id);
         change((current) => closeEverywhere(current, paneId(sessionRef(id))));
       });
     },
-    [sessionState, change],
+    [sessionState, change, sessionsById, groupLists],
   );
 
   /** Ends and forgets a session on a host on another computer; false where the answer was no. */
@@ -2757,14 +2792,16 @@ export function App(): JSX.Element {
    */
   const closeRemoteSession = useCallback(
     (host: string, id: number) => {
+      const thread = remoteSessionOf(host, id)?.thread;
       void endRemoteSession(host, id).then((closed) => {
-        if (closed)
-          change((current) =>
-            closeEverywhere(current, paneId(sessionRef(id, host))),
-          );
+        if (!closed) return;
+        leaveGroups(groupLists, host, thread);
+        change((current) =>
+          closeEverywhere(current, paneId(sessionRef(id, host))),
+        );
       });
     },
-    [endRemoteSession, change],
+    [endRemoteSession, change, remoteSessionOf, groupLists],
   );
 
   /** The version picked in each open artifact that does not show its newest, by panel. */
@@ -3426,7 +3463,7 @@ export function App(): JSX.Element {
       setSidebarView("files");
       setSidebarHidden(false);
     },
-    [filesHost, showHostOn, setFilesRoot],
+    [filesHost, showHostOn, setFilesRoot, setSidebarHidden, setSidebarView],
   );
 
   /**
@@ -3703,7 +3740,7 @@ export function App(): JSX.Element {
       setQuickOpenMode(mode);
       setQuickOpenRoot(filesRoot);
     },
-    [filesRoot, loadListing],
+    [filesRoot, loadListing, setSidebarHidden, setSidebarView],
   );
   /** Ctrl+Shift+F's half: the text of the project Ctrl+P is on. */
   const searchText = useCallback(
@@ -3862,16 +3899,6 @@ export function App(): JSX.Element {
       pending.has(session.id),
     );
 
-  /**
-   * The tree's sessions, under the project each is running in.
-   *
-   * The desktop's own are matched on the project they were launched against, falling
-   * back to their working directory; ended ones stay, because their panel does -
-   * the scrollback is the record of what happened. Sessions the desktop did not start
-   * are matched with core's `liveSessionsIn`, the comparison the launch warning
-   * uses, so the tree and the warning cannot disagree about whether two paths
-   * are one folder.
-   */
   /** What each host's notices say of the children that need a person and the starts it refused. */
   const noticeViews = useHostNotices(hostNoticesSource);
   /** Each host's parents that a limit refused, with the line they show under their children. */
@@ -3911,189 +3938,18 @@ export function App(): JSX.Element {
           id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
       },
     );
-  const tree = ((): {
-    byPath: Map<string, TreeSession[]>;
-    elsewhere: TreeSession[];
-  } => {
-    const byPath = new Map<string, TreeSession[]>();
-    const elsewhere: TreeSession[] = [];
-    const known = new Set(
-      [...projectsByPath.keys()].map((path) => path.toLowerCase()),
-    );
-    const add = (key: string, row: TreeSession): void => {
-      const rows = byPath.get(key);
-      if (rows) rows.push(row);
-      else byPath.set(key, [row]);
-    };
-
-    const rowOf = (session: SessionRecord): TreeSession => {
-      const activity =
-        session.status === "running"
-          ? sessionActivity.get(session.id)
-          : undefined;
-      const state = stateOf(session);
-      const live = liveByHostSessionId.get(session.id);
-      const status = statusHint(activity);
-      const id = `session:${String(session.id)}`;
-      return {
-        id,
-        label: sessionLabel(session),
-        state,
-        note: sessionNote(state, live?.statusSinceMs ?? null, now, {
-          stopped: session.stopped,
-        }),
-        waited: waitedFor(state, live?.statusSinceMs ?? null, now),
-        hint: status === null ? session.cwd : `${session.cwd}\n${status}`,
-        outside: false,
-        shown:
-          id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
-        notice: limitNotices.get(LOCAL_HOST_KEY)?.get(session.id),
-        ...agentRow(session),
-        ...commandRow(session, state, activity?.progress),
-        ...backendRow(session, state),
-      };
-    };
-
-    // A child is drawn under its parent whatever folder it runs in; every
-    // other session is listed under the folder it runs in. Which of
-    // those that ended are listed is `inSessionTree`'s to say.
-    for (const { session, row } of treeEntries(
-      sessions,
-      rowOf,
-      onScreenOn(LOCAL_HOST_KEY),
-    )) {
-      const key = (session.projectPath ?? session.cwd).toLowerCase();
-      if (known.has(key)) add(key, row);
-      else
-        elsewhere.push({
-          ...row,
-          label: `${row.label} · ${folderName(session.cwd)}`,
-        });
-    }
-
-    for (const { folder, row } of terminalRowsOn(LOCAL_HOST_KEY)) {
-      const key = folder.toLowerCase();
-      if (known.has(key)) add(key, row);
-      else elsewhere.push(row);
-    }
-
-    for (const project of projectsByPath.values()) {
-      for (const live of liveSessionsIn(
-        machineSessions.sessions,
-        project.path,
-      )) {
-        if (live.hostSessionId !== null) continue;
-        add(project.path.toLowerCase(), {
-          id: `live:${liveSessionId(live)}`,
-          label: live.name ?? backendName(live.backend),
-          state: live.activity === null ? null : agentState(live.activity),
-          // A background session is what it is, not one started outside Floti.
-          note: live.background === null ? "outside Floti" : "Background",
-          hint:
-            (live.background === null
-              ? `Started outside Floti, in ${live.cwd ?? project.path}`
-              : `Runs in the background, in ${live.cwd ?? project.path}`) +
-            (statusHint(live) === null ? "" : `\n${statusHint(live)}`),
-          outside: true,
-          shown: null,
-        });
-      }
-    }
-    return { byPath, elsewhere };
-  })();
-
-  /**
-   * Each host on another computer, under its name after this PC: its folders
-   * as its own scan found them, and its sessions under the folder each runs
-   * in. One running there is listed whether or not it has a panel here; one that
-   * exited is listed while its panel is in front on screen here, and one lost is
-   * listed while it has a panel here or its parent runs.
-   */
-  const treeHosts: TreeHost[] = listedHosts.map((host) => {
+  /** How each other computer's host stands, in the order they were added. */
+  const otherHosts = listedHosts.map((host) => {
     const work = hostWork.byHost.get(host.id);
-    const byPath = new Map<string, TreeSession[]>();
-    const elsewhere: TreeSession[] = [];
-    const known = new Set(
-      (work?.discovery?.projects ?? []).map((project) =>
-        project.path.toLowerCase(),
-      ),
-    );
-    const tabbed = tabbedOn(host.id);
-    // Listed: running, or exited as `inSessionTree` has it, or lost with a panel here or a parent
-    // that runs. A child whose parent is not among them stands on its own,
-    // naming the parent.
-    const hosted = work?.sessions ?? [];
-    const running = new Set(
-      hosted
-        .filter((session) => session.status === "running")
-        .map((session) => session.id),
-    );
-    const listed = hosted.filter(
-      (session) =>
-        (session.status !== "lost" ||
-          tabbed.has(session.id) ||
-          (isChild(session) && running.has(session.parentId as number))) &&
-        sessionAt({ id: session.id, host: host.id }) !== null,
-    );
-    const rowOf = (session: SessionRecord): TreeSession => {
-      const there = sessionAt({ id: session.id, host: host.id });
-      const id = paneId(sessionRef(session.id, host.id));
-      return {
-        id,
-        label: sessionLabel(session),
-        state: there?.indicator ?? null,
-        note: there === null ? "" : sessionNote(there.indicator, null, now),
-        hint: session.cwd,
-        outside: false,
-        shown:
-          id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
-        notice: limitNotices.get(host.id)?.get(session.id),
-        ...agentRow(session),
-        ...commandRow(session, there?.indicator ?? null, there?.progress),
-        ...backendRow(session, there?.indicator ?? null),
-      };
-    };
-    for (const { session, row } of treeEntries(
-      listed,
-      rowOf,
-      onScreenOn(host.id),
-    )) {
-      const key = (session.projectPath ?? session.cwd).toLowerCase();
-      if (known.has(key)) {
-        const rows = byPath.get(key);
-        if (rows) rows.push(row);
-        else byPath.set(key, [row]);
-      } else
-        elsewhere.push({
-          ...row,
-          label: `${row.label} · ${folderName(session.cwd)}`,
-        });
-    }
-    for (const { folder, row } of terminalRowsOn(host.id)) {
-      const key = folder.toLowerCase();
-      if (!known.has(key)) elsewhere.push(row);
-      else byPath.set(key, [...(byPath.get(key) ?? []), row]);
-    }
+    const connection = remoteView[host.id]?.connection ?? null;
     return {
       id: host.id,
       name: host.name,
-      phase: treeHostPhase(host, remoteView[host.id]?.connection ?? null, {
+      phase: hostPhase(host, connection, {
         listed: work?.listed ?? false,
         listError: work?.listError,
       }),
-      floti: hostFlotiVerdict(remoteView[host.id]?.connection ?? null),
-      discovery: work?.discovery ?? null,
-      scanning: work?.scanning ?? false,
-      scanError: work?.scanError,
-      pinnedPaths: work?.pinnedProjects ?? [],
-      sessionsByPath: byPath,
-      elsewhere,
-      selectedPath:
-        front?.kind === "project" && hostOf(front) === host.id
-          ? front.path
-          : null,
-      launchingPath,
-      launchBackends: launchBackendsOn(host.id),
+      floti: hostFlotiVerdict(connection),
     };
   });
 
@@ -4149,7 +4005,7 @@ export function App(): JSX.Element {
   );
 
   /** The limit notice under a parent's children: Allow more, Settings › Agents and Dismiss. */
-  const noticeActions: TreeNoticeActions = (() => {
+  const noticeActions: SessionsSidebarProps["noticeActions"] = (() => {
     const find = (key: string) => {
       const at = key.indexOf("\n");
       const host = key.slice(0, at);
@@ -4312,39 +4168,50 @@ export function App(): JSX.Element {
   };
 
   /** What each host's group in the tree asks for, through that host. */
-  const treeHostActions = {
-    onSelect: (host: string, project: Project) =>
-      host === LOCAL_HOST_KEY
-        ? openProject(project)
-        : openPane({ kind: "project", path: project.path, host }),
-    onLaunch: (host: string, project: Project) => void launchOn(host, project),
-    onLaunchOn: (host: string, project: Project, backend: string) =>
-      void launchPicked(host, project, backend),
-    onOpenSession: (host: string, id: string) => {
-      if (host === LOCAL_HOST_KEY) {
-        openTreeSession(id);
-        return;
-      }
-      if (openTreeTerminal(host, id)) return;
-      const there = hostWork.byHost.get(host)?.sessions ?? [];
-      const session = there.find(
-        (each) => paneId(sessionRef(each.id, host)) === id,
-      );
-      if (session !== undefined) openSessionOn(host, session.id);
-    },
-    onTogglePin: (host: string, path: string) =>
-      host === LOCAL_HOST_KEY
-        ? togglePin(path)
-        : hostWork.togglePin(host, path),
-    onNewSession: (host: string) =>
-      showLauncher(host === LOCAL_HOST_KEY ? frontFolder : null, host),
-    onNewWorkspace: (host: string) => setup.openDialog("new", host),
-    onRescan: rescanOn,
-    onReconnect: (host: string) => remoteHostLinks.reconnect(host),
-    onRelist: (host: string) => hostWork.relist(host),
-    onAddHost: () => setAddingHost(true),
-    onUpdateFloti: (host: string) => updateFlotiOn(host),
+  /** A row of the sidebar, pressed. */
+  const openRow = (host: string, id: string): void => {
+    if (host === LOCAL_HOST_KEY) {
+      openTreeSession(id);
+      return;
+    }
+    if (openTreeTerminal(host, id)) return;
+    const session = hostWork.byHost
+      .get(host)
+      ?.sessions.find((each) => paneId(sessionRef(each.id, host)) === id);
+    if (session !== undefined) openSessionOn(host, session.id);
   };
+  /** The session a row of the sidebar stands for, or undefined for a terminal's. */
+  const sessionOfRow = (host: string, id: string): number | undefined =>
+    (host === LOCAL_HOST_KEY
+      ? sessionState.sessions
+      : (hostWork.byHost.get(host)?.sessions ?? [])
+    ).find((each) => paneId(sessionRef(each.id, host)) === id)?.id;
+  const togglePinOn = (host: string, path: string): void =>
+    host === LOCAL_HOST_KEY ? togglePin(path) : hostWork.togglePin(host, path);
+  /** What the launcher does with a project of the host it is on. */
+  const launcherActions = (host: string): LauncherProjectActions => ({
+    pinned:
+      (host === LOCAL_HOST_KEY
+        ? settings?.pinnedProjects
+        : hostWork.byHost.get(host)?.pinnedProjects) ??
+      DEFAULT_SETTINGS.pinnedProjects,
+    onTogglePin: (path) => togglePinOn(host, path),
+    onOpen: (project) => {
+      newSession.hide();
+      if (host === LOCAL_HOST_KEY) openProject(project);
+      else openPane({ kind: "project", path: project.path, host });
+    },
+    onFiles: (project) => {
+      newSession.hide();
+      openFilesAt(project, host);
+    },
+    onLaunch: (project, backend) => {
+      newSession.hide();
+      if (backend !== undefined) void launchPicked(host, project, backend);
+      else if (host === LOCAL_HOST_KEY) void launch(project);
+      else void launchOn(host, project);
+    },
+  });
 
   /** The desktop's live sessions by what they are doing, for the status bar. */
   const running = sessions.filter((session) => session.status === "running");
@@ -4603,11 +4470,21 @@ export function App(): JSX.Element {
       ? projectsByPath.get(path)
       : remoteProjectOf(host, path)
     )?.name ?? folderName(path);
+  /** The session the restore offer has for this panel. */
+  const lostAt = (ref: SessionRef) =>
+    hostOf(ref) === LOCAL_HOST_KEY
+      ? restoreOffer?.sessions.find(({ id }) => id === ref.id)
+      : undefined;
   const panelFacts: PanelFacts = {
     sessionOf: (ref) => {
       const host = hostOf(ref);
       const record = sessionAt(ref)?.record;
-      if (record === undefined) return undefined;
+      if (record === undefined) {
+        const lost = lostAt(ref);
+        return (
+          lost && lostSubject(lost, projectNameOn(LOCAL_HOST_KEY, lost.cwd))
+        );
+      }
       return sessionSubject(record, nowOf(host, record), {
         name: sessionLabel(record),
         project: projectNameOn(host, record.projectPath ?? record.cwd),
@@ -4629,6 +4506,226 @@ export function App(): JSX.Element {
     },
     isUnsaved: (ref) => docDirty.has(fileKey(ref.path, hostOf(ref))),
   };
+  /** What the window knows of a host, to say its groups' panels here. */
+  const terminalNumbers = useRef(new Map<string, number>());
+  const factsOf = useCallback(
+    (host: string): HostFacts => ({
+      host,
+      sessions: sessionsByHost.get(host) ?? [],
+      terminals: plainTerminals.get(host)?.open ?? [],
+      awaited:
+        host === LOCAL_HOST_KEY ? (restoreOffer?.sessions ?? []) : [],
+      rootOf: (path) =>
+        rootOfFile(
+          path,
+          (host === LOCAL_HOST_KEY
+            ? discovery
+            : hostWork.byHost.get(host)?.discovery
+          )?.projects.map((project) => project.path) ?? [],
+        ),
+      terminalId: (terminal) => {
+        const key = `${host} ${String(terminal.id)} ${String(terminal.startedAtMs)}`;
+        const known = terminalNumbers.current.get(key);
+        if (known !== undefined) return known;
+        const id = nextTerminalNumber();
+        terminalNumbers.current.set(key, id);
+        return id;
+      },
+    }),
+    [
+      sessionsByHost,
+      plainTerminals,
+      restoreOffer,
+      discovery,
+      hostWork.byHost,
+      nextTerminalNumber,
+    ],
+  );
+  const groups = useGroups({
+    lists: groupLists,
+    hasTold: hasToldAll,
+    factsOf,
+    arrangements,
+    onProblem: setMenuError,
+  });
+  const isChildSession = (ref: SessionRef): boolean => {
+    const record = sessionAt(ref)?.record;
+    // Of one a crash took only its panel says it: a session opened for another is its child.
+    return record === undefined
+      ? marksOf(onShow, paneId(ref)).maker !== null
+      : record.parentId != null;
+  };
+  /** The session being dragged from the sidebar. */
+  const [carried, setCarried] = useState<{ host: string; id: string } | null>(
+    null,
+  );
+  /** The arrangement a group is being named for, by its key. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const carriedSession =
+    carried === null
+      ? undefined
+      : sessionsByHost
+          .get(carried.host)
+          ?.map(({ id }) => sessionRef(id, carried.host))
+          .find((ref) => paneId(ref) === carried.id);
+  /** Puts the dragged session beside a panel, where it has a place: on show are panels of its own computer, and it is not among them. */
+  const dropIn =
+    carriedSession === undefined ||
+    page !== null ||
+    arrangements.host !== hostOf(carriedSession) ||
+    hasPanel(onShow, paneId(carriedSession))
+      ? undefined
+      : (beside: string | null, edge: PaneEdge): void => {
+          commit((current) => placePanel(current, carriedSession, beside, edge));
+          if (
+            arrangements.group === null &&
+            groupLists.of.has(hostOf(carriedSession))
+          )
+            setNaming(arrangements.shown);
+        };
+
+  /**
+   * The sessions a host's part of the sidebar has: those that run, those
+   * that exited as `inSessionTree` has it, and one lost while there is something
+   * left of it here, a panel or the session that started it.
+   */
+  const familiesOn = (host: string): FamilyRow<SessionRecord>[] => {
+    const there = sessionsByHost.get(host) ?? [];
+    const opened = tabbedOn(host);
+    const isRunning = (id: number | null | undefined): boolean =>
+      there.some((each) => each.id === id && each.status === "running");
+    return sessionFamilies(
+      host === LOCAL_HOST_KEY
+        ? there
+        : there.filter(
+            ({ id, status, parentId }) =>
+              status !== "lost" || opened.has(id) || isRunning(parentId),
+          ),
+      onScreenOn(host),
+    );
+  };
+  const onOtherComputers = otherHosts.map(
+    ({ id, name, phase }): HostSessions => ({
+      host: id,
+      computer: name,
+      away: phase.kind !== "live",
+      families: familiesOn(id),
+      terminals: terminalRowsOn(id),
+      outside: [],
+    }),
+  );
+  const hasSeveralComputers =
+    connectedHostIds.length > 0 ||
+    onOtherComputers.some(({ families }) => families.length > 0);
+  const sidebarRows = sidebarSessions(
+    [
+      {
+        host: LOCAL_HOST_KEY,
+        computer: hasSeveralComputers ? LOCAL_HOST_NAME : null,
+        away: false,
+        families: familiesOn(LOCAL_HOST_KEY),
+        terminals: terminalRowsOn(LOCAL_HOST_KEY),
+        outside: machineSessions.sessions.filter(
+          ({ hostSessionId }) => hostSessionId === null,
+        ),
+      },
+      ...onOtherComputers,
+    ],
+    {
+      now,
+      nowOf,
+      statusOf: (host, { id, status }) =>
+        status !== "running"
+          ? null
+          : statusHint(
+              host === LOCAL_HOST_KEY
+                ? sessionActivity.get(id)
+                : hostWork.byHost.get(host)?.activity.get(id),
+            ),
+      projectOf: projectNameOn,
+      subjectOf: (host, { id }) =>
+        panelFacts.sessionOf(sessionRef(id, host)) ?? null,
+      shownOf: (id) =>
+        id === frontId ? "focused" : visibleIds.has(id) ? "visible" : null,
+      requestOf: requestOn,
+      noticeOf: (host, id) => limitNotices.get(host)?.get(id),
+    },
+  );
+  /** What waits for an answer in the sidebar, in its order. */
+  const sidebarPrompts = sidebarRows.flatMap(({ host, asks }) =>
+    asks.flatMap(({ id }) => {
+      const session = sessionsByHost
+        .get(host)
+        ?.find((each) => paneId(sessionRef(each.id, host)) === id);
+      const { state, prompt } =
+        session === undefined ? {} : nowOf(host, session);
+      return session === undefined || state !== "waiting" || !prompt
+        ? []
+        : [{ host, id, session: session.id, prompt }];
+    }),
+  );
+  const canGroup =
+    arrangements.host !== null &&
+    arrangements.group === null &&
+    page === null &&
+    groupLists.of.has(arrangements.host);
+  const sessionsOnShow = sessionsOf(onShow, isChildSession);
+  const groupRows = sidebarGroups(
+    [LOCAL_HOST_KEY, ...listedHostIds].map((host) => ({
+      host,
+      computer: hasSeveralComputers
+        ? host === LOCAL_HOST_KEY
+          ? LOCAL_HOST_NAME
+          : hostName(host)
+        : null,
+      away: !startableHosts.includes(host),
+      groups: (groupLists.known.get(host)?.groups ?? []).map(
+        ({ id, name }) => ({ id, name, sessions: groups.sessionsIn(host, id) }),
+      ),
+    })),
+    sidebarRows,
+    arrangements.host === null || arrangements.group === null || page !== null
+      ? null
+      : { host: arrangements.host, group: arrangements.group },
+  );
+  const giveAnswer = useHostAnswers(
+    [
+      overRequests(groupRows, sidebarRows),
+      ...sidebarPrompts.map(
+        ({ host, id, prompt }) => `${host} ${id} ${prompt.id}`,
+      ),
+    ].join("\n"),
+  );
+  /** How this PC's host stands until it has listed its sessions. */
+  const localPhase = ((): HostPhase => {
+    if (sessionsListed) return { kind: "live" };
+    if (localHostUpdating) return { kind: "updating" };
+    if (localHostWaiting) return { kind: "waiting" };
+    if (sessionState.listError !== null)
+      return { kind: "unknown", reason: sessionState.listError };
+    const step = startupTreeStep(localStep);
+    if (step === null) return { kind: "loading" };
+    return {
+      kind: "connecting",
+      ...(step === "connecting"
+        ? {}
+        : {
+            note:
+              step === "preparing"
+                ? "Installing the host…"
+                : "Starting the host…",
+          }),
+    };
+  })();
+  const hostLines = otherHosts.map(
+    (host): HostLineProps => ({
+      ...host,
+      onReconnect: () => remoteHostLinks.reconnect(host.id),
+      onRelist: () => hostWork.relist(host.id),
+      onUpdateFloti: () => updateFlotiOn(host.id),
+    }),
+  );
+
   /** A file's place in its project and how it stands against the last commit, over its view. */
   const fileCrumb = (ref: FileRef): JSX.Element => {
     const key = fileKey(ref.path, hostOf(ref));
@@ -5143,7 +5240,7 @@ export function App(): JSX.Element {
         pinnedProjects={kept.pinnedProjects}
         // The same writer the tree's star goes through, so the two surfaces
         // cannot hold different ideas of what is pinned.
-        onUnpinProject={(path) => treeHostActions.onTogglePin(settingsHost, path)}
+        onUnpinProject={(path) => togglePinOn(settingsHost, path)}
         appearance={{
           theme: settings?.theme ?? DEFAULT_SETTINGS.theme,
           themeDark: settings?.themeDark ?? DEFAULT_SETTINGS.themeDark,
@@ -5311,8 +5408,8 @@ export function App(): JSX.Element {
         panelKey={{
           value: panelKey,
           onChange: (next) => writeSettings({ panelKey: next }),
-          record: () => desktop.invoke("panels:recordKey"),
-          onGiveUp: () => desktop.send("panels:leave"),
+          record: () => desktop.invoke("panelKeys:record"),
+          onGiveUp: () => desktop.send("panelKeys:leave"),
         }}
         onTranscriptArchiveMaxBytesChange={(transcriptArchiveMaxBytes) =>
           writeHostSettings({ transcriptArchiveMaxBytes })
@@ -5792,10 +5889,25 @@ change(closePage)
       case "session": {
         const of = { id: ref.id, host };
         const record = sessionAt(ref)?.record;
+        if (record === undefined)
+          return {
+            subject,
+            body: (
+              <EmptyState
+                icon={<HistoryIcon width={18} height={18} />}
+                title="Not running"
+                action={{
+                  label: "Resume",
+                  onClick: () => restoreSession(ref.id),
+                  secondary: true,
+                }}
+              />
+            ),
+          };
         return {
           subject,
           body: renderSession(ref, focused),
-          actions: record !== undefined && hasChat(record) && (
+          actions: hasChat(record) && (
             <ViewSwitch
               view={sessionViews.viewOf(host, record)}
               onView={(view) => showSessionView(host, ref.id, view)}
@@ -5909,8 +6021,8 @@ change(closePage)
           isBad: (id) => badAgentTabs.has(id),
           isUnsaved: (id) => docDirty.has(id),
         });
-  /** The page over the arrangement, or the arrangement. */
-  const panels =
+  /** The page over the arrangement, or the panels of the arrangement. */
+  const pageOrPanels =
     page !== null && pageHeader !== null ? (
       <section
         data-page={paneId(page)}
@@ -5922,6 +6034,16 @@ change(closePage)
           <div className="absolute inset-0">{renderPage(page, false, true)}</div>
         </div>
       </section>
+    ) : arrangements.group !== null && panelsOf(onShow).length === 0 ? (
+      <>
+        <EmptyState icon={<SplitIcon width={18} height={18} />} title="No panels" />
+        <DropTarget
+          active={dropIn !== undefined}
+          does="open"
+          empty
+          onDrop={() => dropIn?.(null, "right")}
+        />
+      </>
     ) : (
       <PanelArea
         key="panels"
@@ -5951,7 +6073,47 @@ change(closePage)
           else panelBodies.current.set(id, body);
         }}
         gap={settings?.paneGap ?? DEFAULT_SETTINGS.paneGap}
+        onDropIn={dropIn && ((_, beside, edge) => dropIn(beside, edge))}
       />
+    );
+  const groupOnShow =
+    page === null && arrangements.group !== null
+      ? groupRows.find(({ shown }) => shown)
+      : undefined;
+  const isNaming = naming !== null && naming === arrangements.shown;
+  const groupBar =
+    groupOnShow !== undefined ? (
+      <GroupBar
+        key={groupOnShow.id}
+        name={groupOnShow.name}
+        sessions={sessionsOnShow.length}
+        beside={{ entries: besideEntries, onOpen: openBeside }}
+        onRename={(name) =>
+          groups.rename(groupOnShow.host, groupOnShow.id, name)
+        }
+        onRemove={() => groups.remove(groupOnShow.host, groupOnShow.id)}
+      />
+    ) : canGroup && (sessionsOnShow.length > 1 || isNaming) ? (
+      <KeepGroupBar
+        key={arrangements.shown}
+        sessions={sessionsOnShow.length}
+        naming={isNaming}
+        onNaming={(wants) => setNaming(wants ? arrangements.shown : null)}
+        onKeep={(name) =>
+          groups.make(arrangements.host!, name, (id) =>
+            isChildSession(sessionRef(id, arrangements.host!)),
+          )
+        }
+      />
+    ) : null;
+  const panels =
+    groupBar === null ? (
+      pageOrPanels
+    ) : (
+      <div className="absolute inset-0 flex flex-col">
+        {groupBar}
+        <div className="relative min-h-0 flex-1">{pageOrPanels}</div>
+      </div>
     );
 
   // A fact about the machine that qualifies the whole window: the host's
@@ -6162,8 +6324,7 @@ change(closePage)
   );
   const railPlugins = pluginRailItems.length === 0 ? [] : [pluginRailItems];
 
-  // Ordered by how often each is reached for (DESIGN.md "The rail"): the
-  // daily three - sessions, profiles and history - then the rest under a rule.
+  // What is not a panel (DESIGN.md "The rail").
   const rail = (
     <Rail
       hidden={new Set<string>(railHidden)}
@@ -6175,17 +6336,6 @@ change(closePage)
             waiting: statusCounts.waiting > 0,
             onToggle: toggleView,
           }),
-        ],
-        [
-          {
-            id: "files",
-            label: "Files",
-            icon: <DocIcon {...RAIL_ICON} />,
-            kind: "view",
-            current: sidebarShown && sidebarView === "files",
-            onSelect: () => toggleView("files"),
-            hooks: { "data-open-files": true },
-          },
           railPage(
             "artifacts",
             "Artifacts",
@@ -6193,14 +6343,6 @@ change(closePage)
             showArtifacts,
             inFront("artifacts", "artifact"),
             "data-open-artifacts",
-          ),
-          railPage(
-            "browser",
-            "Browser",
-            <GlobeIcon {...RAIL_ICON} />,
-            showBrowser,
-            inFront("browser"),
-            "data-open-browser",
           ),
         ],
         ...railPlugins,
@@ -6234,40 +6376,13 @@ change(closePage)
         <Sidebar
           title="Sessions"
           actions={
-            <>
-              <SidebarAction
-                label={`New session (${shortcutLabel("N")})`}
-                onClick={openLauncher}
-                data-new-session
-              >
-                <PlusIcon width={16} height={16} />
-              </SidebarAction>
-              <SidebarAction
-                label="Rescan all folders"
-                onClick={launcher.rescan}
-                disabled={launcher.scanning}
-              >
-                <RefreshIcon
-                  width={16}
-                  height={16}
-                  className={cn(launcher.scanning && "animate-spin")}
-                />
-              </SidebarAction>
-              <SidebarAction
-                label="Create a new workspace"
-                onClick={() => setup.openDialog("new")}
-                data-create-workspace
-              >
-                <WorkspaceIcon width={16} height={16} />
-              </SidebarAction>
-              <SidebarAction
-                label="Add a folder to scan"
-                onClick={launcher.addRoot}
-                data-add-root
-              >
-                <FolderPlusIcon width={16} height={16} />
-              </SidebarAction>
-            </>
+            <SidebarAction
+              label={`New session (${shortcutLabel("N")})`}
+              onClick={openLauncher}
+              data-new-session
+            >
+              <PlusIcon width={16} height={16} />
+            </SidebarAction>
           }
           footer={
             <button
@@ -6288,47 +6403,41 @@ change(closePage)
             </button>
           }
         >
-          <SessionTree
-            discovery={discovery}
-            scanning={launcher.scanning}
-            scanError={launcher.scanError}
-            sessionsListed={sessionsListed}
-            sessionsListError={sessionState.listError}
-            localHostUpdating={localHostUpdating}
-            localHostWaiting={localHostWaiting}
-            localHostStarting={startupTreeStep(localStep)}
-            onRelistSessions={sessionState.relist}
-            selectedPath={
-              walkthroughShown && settings?.walkthrough?.workspace != null
-                ? settings.walkthrough.workspace
-                : front?.kind === "project"
-                  ? front.path
-                  : walkthroughHome.selected
+          <SessionsSidebar
+            groups={groupRows}
+            onOpenGroup={groups.show}
+            onAddGroup={
+              canGroup && sessionsOnShow.length > 0
+                ? () => setNaming(arrangements.shown)
+                : undefined
             }
-            pinnedPaths={
-              settings?.pinnedProjects ?? DEFAULT_SETTINGS.pinnedProjects
-            }
-            onTogglePin={togglePin}
-            sessionsByPath={tree.byPath}
-            elsewhere={tree.elsewhere}
-            onSelect={openProject}
-            onLaunch={(project) => void launch(project)}
-            launchBackends={launchBackendsOn(LOCAL_HOST_KEY)}
-            onLaunchOn={(project, backend) =>
-              void launchPicked(LOCAL_HOST_KEY, project, backend)
-            }
-            launchingPath={launchingPath}
-            onOpenSession={openTreeSession}
-            onNewSession={openLocalLauncher}
-            reveal={treeReveal}
-            hostActions={treeHostActions}
-            localName={LOCAL_HOST_LABEL}
-            localKey={LOCAL_HOST_KEY}
+            sessions={sidebarRows}
+            onOpen={openRow}
+            onAnswer={(host, id, answer) => {
+              const asked = sidebarPrompts.find(
+                (each) => each.host === host && each.id === id,
+              );
+              if (asked !== undefined)
+                giveAnswer(host, asked.session, asked.prompt, answer);
+            }}
+            onClose={(host, id) => {
+              const record = sessionOfRow(host, id);
+              if (record !== undefined) endSession(host, record);
+            }}
+            onHistory={openHistory}
+            onDragging={(session) => {
+              onPanelDragging(session !== null);
+              setCarried(session);
+            }}
             noticeActions={noticeActions}
-            {...sessionTreeHostProps({
-              hosts: treeHosts,
-              onAddHost: () => setAddingHost(true),
-            })}
+            local={{
+              name: LOCAL_HOST_LABEL,
+              phase: localPhase,
+              onRelist: sessionState.relist,
+            }}
+            hosts={hostLines}
+            onAddHost={() => setAddingHost(true)}
+            onNewSession={openLocalLauncher}
           />
         </Sidebar>
       </div>
@@ -6741,10 +6850,8 @@ change(closePage)
         ) : walkthroughShown && settings?.walkthrough != null ? (
           <div className="h-full w-full">
             <ShellWalkthrough
-              walkthrough={settings.walkthrough}
               bridge={desktop}
               write={writeSettings}
-              onDone={walkthroughHome.finish}
             />
           </div>
         ) : empty ? (
@@ -7020,6 +7127,31 @@ change(closePage)
             resumable={newSession.resumable}
             agents={newSession.agents}
             defaultBackend={defaultBackendOn(newSession.host)}
+            projectActions={launcherActions(newSession.host)}
+            folders={{
+              scanning:
+                newSession.host === LOCAL_HOST_KEY
+                  ? launcher.scanning || discovery === null
+                  : (hostWork.byHost.get(newSession.host)?.scanning ?? false),
+              error:
+                newSession.host === LOCAL_HOST_KEY
+                  ? launcher.scanError
+                  : hostWork.byHost.get(newSession.host)?.scanError,
+              onRescan: () => rescanOn(newSession.host),
+              // The folder is picked in this PC's own dialog.
+              onAdd:
+                newSession.host === LOCAL_HOST_KEY
+                  ? launcher.addRoot
+                  : undefined,
+              onNewWorkspace: () => {
+                newSession.hide();
+                setup.openDialog("new", newSession.host);
+              },
+            }}
+            onBrowser={() => {
+              newSession.hide();
+              showBrowser();
+            }}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}

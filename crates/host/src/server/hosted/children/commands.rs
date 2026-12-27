@@ -128,6 +128,7 @@ impl Hosted {
                     agent: None,
                     // A plain command line: nothing to say it was launched with.
                     launched: None,
+                    goes_on: None,
                     parent: Some(ParentLink {
                         session: parent,
                         conversation_id: facts.conversation_id.clone(),

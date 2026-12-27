@@ -39,7 +39,7 @@ describe('the terminals in the sessions tree', () => {
 
   it('are those with a tab here and those with none, naming another device that opened one', () => {
     const rows = terminalRows(on([terminal(), terminal({ id: 4, openedBy: phone, running: ['node'] }), terminal({ id: 5 })], [3, 5]), [tab], view)
-    expect(rows.map(({ row }) => [row.id, row.label, row.note, row.shown])).toEqual([
+    expect(rows.map((row) => [row.id, row.name, row.note, row.shown])).toEqual([
       ['terminal:1', 'alpha', '', 'focused'],
       ['pterm:4', 'node', 'Pixel', null]
     ])
@@ -50,14 +50,14 @@ describe('the terminals in the sessions tree', () => {
   it('stand for the tab on their own host, which a press finds', () => {
     const remote: TerminalRef = { ...tab, id: 8, host: 'h-build' }
     const rows = terminalRows(on([terminal()], [3]), [remote], { ...view, shown: (id) => (id === paneId(remote) ? 'focused' : null) })
-    expect(rows.map(({ row }) => [row.id, row.shown])).toEqual([[paneId(remote), 'focused']])
-    expect(tabOfRow(rows[0]!.row.id, [tab, remote])).toBe(remote)
+    expect(rows.map((row) => [row.id, row.shown])).toEqual([[paneId(remote), 'focused']])
+    expect(tabOfRow(rows[0]!.id, [tab, remote])).toBe(remote)
     expect(tabOfRow('pterm:4', [tab, remote])).toBeUndefined()
   })
 
   it('are never taken for a tab’s that had their number before the host started anew', () => {
     const rows = terminalRows(on([terminal({ startedAtMs: 9 })]), [tab], view)
-    expect(rows.map(({ row }) => row.id)).toEqual(['pterm:3'])
+    expect(rows.map((row) => row.id)).toEqual(['pterm:3'])
   })
 })
 

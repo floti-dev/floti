@@ -429,6 +429,12 @@ export interface SessionRecord {
    * from before it, and from a host before protocol 2.3.
    */
   launchedAs?: LaunchedAs
+  /**
+   * Its lasting id, the same through a crash, a resume and a cleared
+   * conversation: what a group knows it by. Absent for a command child and
+   * from a host before protocol 4.31.
+   */
+  thread?: string
 }
 
 /** What a session was launched with, as its launch composed it. */
@@ -1583,6 +1589,8 @@ export const AGENT_COMMANDS_PER_PARENT = { min: 1, max: 32, default: 4 } as cons
 
 /**
  * The rail's destinations that can be hidden, in the order the rail draws them.
+ * `files` and `browser` are no longer on it, and stay here so that a list saved
+ * with them is still taken, by this build and by an older one.
  *
  * Settings is not one, and leaving it out of this list is the whole mechanism:
  * `railHidden` is validated against it, so no write can hide the one way back

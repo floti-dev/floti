@@ -170,8 +170,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   host starts goes through `launcher::windowless` or `process_tree`
   (`CREATE_NO_WINDOW`). `tests/it/console.rs` and the start audit in
   `process_tree/tests.rs` fail otherwise.
-- Arrangements, the panels of each session, are kept per device (`arrangements` in
-  `desktop.db`) and never reach the host.
+- Which panels a session or group has, and which are kept, is the host's
+  (`panels`, `groups`). Where they stand is kept per device (`arrangements` in
+  `desktop.db`) and never reaches the host.
 - A host on another computer is reached through the user's own
   `ssh -o BatchMode=yes <target>`, the command they gave, or `wsl.exe`. Floti
   adds no ssh option, never skips a host-key check, reads or writes nothing

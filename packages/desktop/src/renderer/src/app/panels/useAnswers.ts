@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import type { SessionPrompt } from '@floti/core/types'
-import { Answering, RequestFailed, stateOf } from '@floti/core/chat'
+import { Answering, Cell, QUICK_MS, RequestFailed, stateOf } from '@floti/core/chat'
 import type { CapsuleAnswer, CapsuleRequest } from '@floti/ui'
 import { HostRequestError } from '../../../../shared/host/client'
 import { bridgeFor } from '../bridge'
@@ -18,58 +18,65 @@ const ask = async (host: string, hostSessionId: number, promptId: string, answer
   }
 }
 
+/** The answers given in this window, by host and session: what is answered in one place stands as answered in every other. */
+const given = new Map<string, Answering>()
+const standing = new Cell(0)
+
+function answeringOf(host: string, session: number): Answering {
+  const key = `${host}\n${String(session)}`
+  let answering = given.get(key)
+  if (answering === undefined) {
+    answering = new Answering((promptId, answer) => ask(host, session, promptId, answer as CapsuleAnswer), () => undefined, clock)
+    answering.last.subscribe(() => standing.set(standing.get() + 1))
+    given.set(key, answering)
+  }
+  return answering
+}
+
+/** What a session asks and where its answer stands, or null for what its own panel alone can answer. */
+export function requestOn(host: string, session: number, prompt: SessionPrompt): CapsuleRequest | null {
+  const asked = askedFor(prompt)
+  if (asked === null) return null
+  const { standing: stands, reason } = stateOf(given.get(`${host}\n${String(session)}`)?.last.get() ?? null, prompt.id)
+  return {
+    ...asked,
+    // One the host will not answer is answered in its own panel.
+    answers: stands === 'refused' ? [] : prompt.answers.filter((answer): answer is CapsuleAnswer => answer === 'allowOnce' || answer === 'deny'),
+    answered: stands === 'asked' || stands === 'answered',
+    problem: reason
+  }
+}
+
+export type GiveAnswer = (host: string, session: number, prompt: SessionPrompt, answer: CapsuleAnswer) => void
+
+/**
+ * The answers given from one list of requests, each prompt answered once.
+ * `order` names what stands in it, one over the other: as it changes, a press
+ * already on its way was meant for what was there before, and is not taken.
+ */
+export function useHostAnswers(order: string): GiveAnswer {
+  // What is drawn from `requestOn` is drawn again at each answer that changes.
+  useSyncExternalStore((onChange) => standing.subscribe(onChange), () => standing.get())
+  const changed = useRef({ order, at: Number.NEGATIVE_INFINITY })
+  useEffect(() => {
+    if (changed.current.order !== order) changed.current = { order, at: clock.now() }
+  }, [order])
+
+  return useCallback<GiveAnswer>((host, session, prompt, answer) => {
+    if (clock.now() - changed.current.at >= QUICK_MS) answeringOf(host, session).give(prompt, answer)
+  }, [])
+}
+
 export interface Answers {
-  /** What a child asks and where its answer stands, for its capsule, or null for what its own panel alone can answer. */
   requestOf: (child: number, prompt: SessionPrompt) => CapsuleRequest | null
   give: (child: number, prompt: SessionPrompt, answer: CapsuleAnswer) => void
 }
 
-/**
- * The answers given from the capsules of one session, each prompt answered
- * once. `order` names what stands in them, one over the other: as it changes,
- * a press already on its way was meant for what was there before, and is not
- * taken.
- */
+/** `useHostAnswers` for the capsules of one session. */
 export function useAnswers(host: string, order: string): Answers {
-  const [all] = useState(() => new Map<number, Answering>())
-  const [, redraw] = useState(0)
-  const stops = useRef<Array<() => void>>([])
-  useEffect(
-    () => () => {
-      for (const stop of stops.current) stop()
-    },
-    []
-  )
-  useEffect(() => {
-    for (const each of all.values()) each.came()
-  }, [all, order])
-
-  const requestOf = useCallback(
-    (child: number, prompt: SessionPrompt): CapsuleRequest | null => {
-      const asked = askedFor(prompt)
-      if (asked === null) return null
-      const { standing, reason } = stateOf(all.get(child)?.last.get() ?? null, prompt.id)
-      return {
-        ...asked,
-        // One the host will not answer is answered in its own panel.
-        answers: standing === 'refused' ? [] : prompt.answers.filter((answer): answer is CapsuleAnswer => answer === 'allowOnce' || answer === 'deny'),
-        answered: standing === 'asked' || standing === 'answered',
-        problem: reason
-      }
-    },
-    [all]
-  )
-  const give = useCallback(
-    (child: number, prompt: SessionPrompt, answer: CapsuleAnswer): void => {
-      let answering = all.get(child)
-      if (answering === undefined) {
-        answering = new Answering((promptId, given) => ask(host, child, promptId, given as CapsuleAnswer), () => undefined, clock)
-        stops.current.push(answering.last.subscribe(() => redraw((count) => count + 1)))
-        all.set(child, answering)
-      }
-      answering.give(prompt, answer)
-    },
-    [all, host]
-  )
-  return { requestOf, give }
+  const give = useHostAnswers(order)
+  return {
+    requestOf: (child, prompt) => requestOn(host, child, prompt),
+    give: (child, prompt, answer) => give(host, child, prompt, answer)
+  }
 }

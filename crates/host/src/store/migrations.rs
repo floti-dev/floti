@@ -102,6 +102,7 @@ pub static MIGRATIONS: &[Migration] = drizzle_migrations![
     "0042_session_notify_level",
     "0043_artifacts",
     "0044_arrangements",
+    "0045_host_panels",
 ];
 
 /// What opening a database applied.

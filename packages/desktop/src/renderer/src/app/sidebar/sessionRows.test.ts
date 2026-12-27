@@ -1,0 +1,110 @@
+import { expect, it } from 'vitest'
+import { sessionFamilies, type LiveSession, type SessionPrompt, type SessionRecord } from '@floti/core/types'
+import type { CapsuleRequest } from '@floti/ui'
+import type { SessionNow } from '../panels/sessionSubject'
+import { overRequests, sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
+
+const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
+  ({
+    id,
+    name: `s${String(id)}`,
+    status: 'running',
+    backend: 'codex',
+    cwd: 'C:\\work\\cove-web',
+    projectPath: null,
+    startedAt: `2026-12-27T00:00:0${String(id)}Z`,
+    ...more
+  }) as SessionRecord
+
+const PROMPT = { id: 'p1' } as SessionPrompt
+const REQUEST: CapsuleRequest = { text: 'pnpm test', isCommand: true, answers: ['allowOnce', 'deny'], answered: false, problem: null }
+
+const host = (sessions: SessionRecord[], more: Partial<HostSessions> = {}): HostSessions => ({
+  host: 'local',
+  computer: null,
+  away: false,
+  families: sessionFamilies(sessions, new Set(sessions.map(({ id }) => id))),
+  terminals: [],
+  outside: [],
+  ...more
+})
+
+const facts = (states: Record<number, Partial<SessionNow>> = {}): SidebarFacts => ({
+  now: 0,
+  nowOf: (_, { id }) => ({ state: 'idle', since: null, message: null, ...states[id] }),
+  statusOf: () => null,
+  projectOf: (_, path) => path.split('\\').at(-1)!,
+  subjectOf: () => null,
+  shownOf: () => null,
+  requestOf: () => REQUEST,
+  noticeOf: () => undefined
+})
+
+const names = (hosts: HostSessions[], states?: Record<number, Partial<SessionNow>>): string[] =>
+  sidebarSessions(hosts, facts(states)).map(({ name }) => name)
+
+it('puts what needs the user first, and the newest before the others whatever they do', () => {
+  const sessions = [record(1), record(2), record(3)]
+  expect(names([host(sessions)])).toEqual(['s3', 's2', 's1'])
+  expect(names([host(sessions)], { 1: { state: 'busy' } })).toEqual(['s3', 's2', 's1'])
+  expect(names([host(sessions)], { 1: { state: 'waiting' } })).toEqual(['s1', 's3', 's2'])
+})
+
+it('has a child under its parent only while it asks', () => {
+  const sessions = [record(1), record(2, { parentId: 1 }), record(3, { parentId: 2 })]
+  const rows = (states: Record<number, Partial<SessionNow>>) => sidebarSessions([host(sessions)], facts(states))
+  expect(rows({ 2: { state: 'busy' } })).toMatchObject([{ name: 's1', asks: [] }])
+  expect(rows({ 3: { state: 'waiting', prompt: PROMPT } })).toMatchObject([{ name: 's1', asks: [{ id: 'session:3', child: 's3', request: REQUEST }] }])
+})
+
+it('offers no answer where the host does not say what is asked', () => {
+  const [row] = sidebarSessions([host([record(1)])], facts({ 1: { state: 'waiting' } }))
+  expect(row?.asks).toEqual([{ id: 'session:1', child: null, request: null }])
+})
+
+it('says the computer it is given, and leaves one that is away where it was', () => {
+  const rows = sidebarSessions(
+    [host([record(1)], { computer: 'This PC' }), host([record(2)], { host: 'box', computer: 'build-box', away: true })],
+    facts({ 2: { state: 'waiting' }, 1: { state: 'idle' } })
+  )
+  expect(rows.map(({ host: on, computer, away }) => [on, computer, away])).toEqual([
+    ['box', 'build-box', true],
+    ['local', 'This PC', false]
+  ])
+  expect(names([host([record(9)]), host([record(1)], { host: 'box', away: true })], { 1: { state: 'waiting' } })).toEqual(['s9', 's1'])
+})
+
+it('lists what runs outside Floti last, never on top', () => {
+  const outside = [{ hostSessionId: null, backend: 'claude-code', key: '7', name: 'mine', cwd: 'C:\\x', activity: 'waiting', waitingFor: null, message: null, background: null } as LiveSession]
+  const rows = sidebarSessions([host([record(1)], { outside })], facts())
+  expect(rows.map(({ name, note }) => [name, note])).toEqual([
+    ['s1', 'idle'],
+    ['mine', 'outside Floti']
+  ])
+})
+
+it('puts a group whose session needs the user first', () => {
+  const rows = sidebarSessions([host([record(1), record(2)])], facts({ 2: { state: 'waiting' } }))
+  const on = { host: 'local', computer: null, away: false }
+  const groups = [
+    { id: 'a', name: 'Morning', sessions: ['session:1'] },
+    { id: 'b', name: 'On the road', sessions: ['session:1', 'session:2'] }
+  ]
+  expect(sidebarGroups([{ ...on, groups }], rows, { host: 'local', group: 'a' })).toMatchObject([
+    { name: 'On the road', sessions: 2, needsYou: true, shown: false },
+    { name: 'Morning', sessions: 1, needsYou: false, shown: true }
+  ])
+})
+
+it('tells what stands over the requests, with or without one of its own', () => {
+  const over = (states: Record<number, Partial<SessionNow>>, more: Partial<SidebarFacts> = {}): string =>
+    overRequests([], sidebarSessions([host([record(1), record(2), record(3)])], { ...facts(states), ...more }))
+  const asks = { state: 'waiting', prompt: PROMPT } as const
+  const before = over({ 1: asks })
+  expect(over({})).toBe('')
+  // Another that needs the user, with nothing to answer here, comes over it.
+  expect(over({ 1: asks, 3: { state: 'waiting' } })).not.toBe(before)
+  expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 1 ? { key: 'limit', text: '', allowMore: null } : undefined) })).not.toBe(before)
+  // What is under it moves nothing.
+  expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 2 ? { key: 'limit', text: '', allowMore: null } : undefined) })).toBe(before)
+})

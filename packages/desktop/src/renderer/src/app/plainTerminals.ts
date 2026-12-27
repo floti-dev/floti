@@ -1,6 +1,6 @@
 import type { PaneRef, ReportedState, TerminalRef } from '@floti/core/types'
 import { isReportedState, LOCAL_HOST_KEY, paneId, reportedWord, runsIn } from '@floti/core/types'
-import type { MenuEntry, TreeSession } from '@floti/ui'
+import type { MenuEntry, SidebarSession } from '@floti/ui'
 import type { PlainTerminal } from '../../../shared/host/protocol'
 import type { HostTerminals } from './host/terminals'
 import { statusHint } from './sessionView'
@@ -108,16 +108,18 @@ export const tabOfRow = (id: string, tabs: readonly TerminalRef[]): TerminalRef 
 /** The host's id of the terminal a tree row stands for, or null for any other row. */
 export const terminalOfRow = (id: string): number | null => (id.startsWith(ROW) ? Number(id.slice(ROW.length)) : null)
 
+/** A terminal as the sidebar lists it. */
+export type TerminalRow = Pick<SidebarSession, 'id' | 'name' | 'state' | 'note' | 'hint' | 'shown'> & { folder: string }
+
 /**
- * One host's terminals as rows of the sessions tree, each with the folder it is
- * listed under: those with a tab here, and those with none, which a press opens
+ * One host's terminals as rows of the sidebar: those with a tab here, and those with none, which a press opens
  * here. One drawn on its project's page is not listed twice.
  */
 export function terminalRows(
   terminals: HostTerminals | undefined,
   tabs: readonly TerminalRef[],
-  view: { folderName: (path: string) => string; shown: (tab: string) => TreeSession['shown'] }
-): Array<{ folder: string; row: TreeSession }> {
+  view: { folderName: (path: string) => string; shown: (tab: string) => SidebarSession['shown'] }
+): TerminalRow[] {
   return (terminals?.open ?? []).flatMap((terminal) => {
     const tab = tabs.find((ref) => terminals !== undefined && shows(ref, terminal, terminals))
     const drawn = terminals?.here.has(terminal.id) === true
@@ -127,16 +129,12 @@ export function terminalRows(
     return [
       {
         folder: terminal.folder,
-        row: {
-          id,
-          label: terminalName(terminal, view.folderName(terminal.folder)),
-          state: terminalState(terminal),
-          note: [terminalWord(terminal), from].filter(Boolean).join(' · '),
-          hint: terminalHint(`Terminal · ${terminal.folder}`, terminal),
-          outside: false,
-          shown: tab === undefined ? null : view.shown(id),
-          plain: true
-        }
+        id,
+        name: terminalName(terminal, view.folderName(terminal.folder)),
+        state: terminalState(terminal),
+        note: [terminalWord(terminal), from].filter(Boolean).join(' · '),
+        hint: terminalHint(`Terminal · ${terminal.folder}`, terminal),
+        shown: tab === undefined ? null : view.shown(id)
       }
     ]
   })

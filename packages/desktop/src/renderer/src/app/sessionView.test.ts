@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionActivity, SessionActivityState, SessionRecord } from '@floti/core/types'
 import {
-  agentRow,
   indicatorOf,
   sessionNote,
   startedAsAgent,
@@ -174,7 +173,6 @@ describe('the agent tag of a session a person started as an agent', () => {
   it('A23: is set for a session with an agent and no parent', () => {
     expect(startedAsAgent(session({ agent: 'lead' }))).toBe('lead')
     expect(startedAsAgent(session({ agent: 'lead', parentId: null }))).toBe('lead')
-    expect(agentRow(session({ agent: 'lead' }))).toEqual({ agent: 'lead' })
   })
 
   it('A23: is not set for a child, a command child or a session started as no agent', () => {
@@ -185,6 +183,5 @@ describe('the agent tag of a session a person started as an agent', () => {
     expect(startedAsAgent(session({ agent: null }))).toBeUndefined()
     expect(startedAsAgent(session({ agent: '' }))).toBeUndefined()
     expect(startedAsAgent(session())).toBeUndefined()
-    expect(agentRow(session({ agent: 'reviewer', parentId: 7 }))).toBeNull()
   })
 })

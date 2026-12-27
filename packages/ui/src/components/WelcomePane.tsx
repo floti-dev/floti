@@ -66,9 +66,7 @@ export function WelcomePane({
         <p className="mt-8 text-body text-fg-muted">
           {projectCount === 0
             ? 'Point Floti at a folder to get started.'
-            : onNewSession
-              ? 'Start a session, or pick a project on the left.'
-              : 'Pick a project on the left.'}
+            : 'Start a session in one of your projects.'}
         </p>
         {projectCount > 0 && onNewSession && (
           <Button

@@ -1,6 +1,6 @@
 import type { RemoteHost, RemoteHostConnection } from '@floti/core/types'
 import { classifyHostFailure, type HostFailureCause } from '@floti/core/types'
-import type { TreeHostFailure, TreeHostPhase } from '@floti/ui'
+import type { HostFailure, HostPhase } from '@floti/ui'
 
 /** What the window has read of a host's sessions (`useHostWorkspaces`). */
 export interface HostListing {
@@ -11,7 +11,7 @@ export interface HostListing {
 }
 
 /**
- * Where the window stands with a host on another computer, as its group in the
+ * Where the window stands with a host on another computer, as the
  * sidebar says it, from what its link last said (`connection`, null while
  * nothing has been heard) and what the window has read of its sessions.
  *
@@ -28,11 +28,11 @@ export interface HostListing {
  *   the reason every surface gives (`classifyHostFailure`) and the line its
  *   link last wrote.
  */
-export function treeHostPhase(
+export function hostPhase(
   host: Pick<RemoteHost, 'name' | 'transport'>,
   connection: RemoteHostConnection | null,
   { listed, listError }: HostListing
-): TreeHostPhase {
+): HostPhase {
   if (connection === null) return { kind: 'connecting' }
   switch (connection.state) {
     case 'connected':
@@ -72,7 +72,7 @@ function failureOf(
   lastLine: string,
   retrying: boolean,
   cause?: HostFailureCause
-): TreeHostFailure {
+): HostFailure {
   const failure = classifyHostFailure({ name: host.name, transport: host.transport, lastLine, cause, step: 'connect' })
   return { reason: failure.title, retrying, ...(lastLine === '' ? {} : { lastLine }) }
 }

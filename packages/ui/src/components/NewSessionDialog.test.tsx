@@ -11,6 +11,7 @@ import {
   type Profile,
   type Project
 } from '@floti/core/types'
+import type { LauncherProjectActions } from './LauncherProjects'
 import { NewSessionDialog, type NewSessionDialogProps } from './NewSessionDialog'
 
 const HOME = 'C:\\Users\\someone'
@@ -108,6 +109,15 @@ function renderDialog(overrides: Partial<NewSessionDialogProps> = {}): NewSessio
   lastView = render(<NewSessionDialog {...props} />)
   return props
 }
+
+const projectActions = (overrides: Partial<LauncherProjectActions> = {}): LauncherProjectActions => ({
+  pinned: [],
+  onTogglePin: vi.fn(),
+  onOpen: vi.fn(),
+  onFiles: vi.fn(),
+  onLaunch: vi.fn(),
+  ...overrides
+})
 
 /** The last dialog rendered, for a test that hands it new props. */
 let lastView: ReturnType<typeof render> | null = null
@@ -243,7 +253,7 @@ describe('NewSessionDialog', () => {
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     expect(props.onStart).toHaveBeenLastCalledWith(expect.objectContaining({ project: builder, beside: true }))
 
-    await userEvent.click(within(dialog()).getByRole('button', { name: /Open in split view/ }))
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Open beside/ }))
     expect(props.onStart).toHaveBeenCalledTimes(2)
 
     await userEvent.dblClick(within(list()).getByRole('option', { name: 'dev' }))
@@ -291,10 +301,46 @@ describe('NewSessionDialog', () => {
     expect(props.onStart).not.toHaveBeenCalled()
   })
 
-  it('says when nothing matches, and how many more there are past the first few', async () => {
+  it('lists the pinned projects first, by name, and what matches in one list once something is typed', async () => {
+    renderDialog({ projectActions: projectActions({ pinned: [timepiece.path, builder.path, `${WORKSPACE}\\repos\\gone`] }), initialPath: dev.path })
+    expect(options()).toEqual(['timepiece', 'TimePiece-Builder', 'dev', 'floti'])
+    expect(within(list()).getByText('folder gone')).toBeTruthy()
+    await userEvent.keyboard('dev')
+    expect(within(list()).queryByText('Pinned')).toBeNull()
+    expect(options()[0]).toBe('dev')
+  })
+
+  it('starts in a project with one press on its row’s button, on the program picked from its menu, and opens its page and files', async () => {
+    const actions = projectActions()
+    renderDialog({ projectActions: actions, agents: { ...AGENTS, backends: [CLAUDE_BACKEND, { id: 'codex', name: 'Codex', models: [], efforts: [], auto: false }] } })
+    const button = within(list()).getByRole('button', { name: 'Start a session in dev' })
+    await userEvent.click(button)
+    expect(actions.onLaunch).toHaveBeenCalledWith(dev)
+    await userEvent.pointer({ keys: '[MouseRight]', target: button })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Start Codex' }))
+    expect(actions.onLaunch).toHaveBeenLastCalledWith(dev, 'codex')
+    await userEvent.click(within(list()).getByRole('button', { name: 'Open dev' }))
+    expect(actions.onOpen).toHaveBeenCalledWith(dev)
+    await userEvent.click(within(list()).getByRole('button', { name: 'Files of dev' }))
+    expect(actions.onFiles).toHaveBeenCalledWith(dev)
+    await userEvent.click(within(list()).getByRole('button', { name: 'Pin dev' }))
+    expect(actions.onTogglePin).toHaveBeenCalledWith(dev.path)
+  })
+
+  it('says it is scanning, or why the folders could not be read, before it says there are none', () => {
+    const folders = { scanning: true, onRescan: vi.fn(), onNewWorkspace: vi.fn() }
+    const props = renderDialog({ projects: [], folders })
+    expect(within(dialog()).getByText('Scanning…')).toBeTruthy()
+    lastView!.rerender(<NewSessionDialog {...props} folders={{ ...folders, scanning: false, error: 'EACCES' }} />)
+    expect(within(dialog()).getByText('The folders could not be read. EACCES')).toBeTruthy()
+    lastView!.rerender(<NewSessionDialog {...props} folders={{ ...folders, scanning: false }} />)
+    expect(within(dialog()).getByText('No folders yet.')).toBeTruthy()
+  })
+
+  it('lists every folder, and says when nothing matches', async () => {
     const many = Array.from({ length: 9 }, (_, i) => project(`repo-${String(i)}`))
     renderDialog({ projects: many })
-    expect(within(dialog()).getByText('3 more')).toBeTruthy()
+    expect(options()).toHaveLength(9)
     await userEvent.keyboard('zzz')
     expect(within(dialog()).getByText('No folders match “zzz”.')).toBeTruthy()
     expect(sentence()).toBe('')
@@ -326,7 +372,6 @@ describe('NewSessionDialog with more than one host connected', () => {
     const switcher = within(dialog()).getByRole('radiogroup', { name: 'Host' })
     expect(within(switcher).getByRole('radio', { name: 'This PC' }).getAttribute('aria-checked')).toBe('true')
     expect(within(switcher).getByRole('radio', { name: 'build-box' }).getAttribute('aria-checked')).toBe('false')
-    expect(within(dialog()).getByText(/Start a session on/)).toBeTruthy()
 
     await userEvent.click(within(switcher).getByRole('radio', { name: 'build-box' }))
     expect(onHostChange).toHaveBeenCalledWith('h1')
@@ -335,7 +380,6 @@ describe('NewSessionDialog with more than one host connected', () => {
   it('names no host and offers no switch with only this PC', () => {
     renderDialog({ hosts: [HOSTS[0]!], host: 'local' })
     expect(within(dialog()).queryByRole('radiogroup', { name: 'Host' })).toBeNull()
-    expect(within(dialog()).getByText('Start a session in…')).toBeTruthy()
   })
 })
 
@@ -680,7 +724,7 @@ describe('NewSessionDialog: the Agent picker', () => {
       'worker needs a Git repository, and ~\\.harness\\dev\\repos\\floti is not in one. Pick another folder, or No role.'
     )
     expect(within(dialog()).getByRole('button', { name: /Start$/ })).toHaveProperty('disabled', true)
-    expect(within(dialog()).getByRole('button', { name: /Open in split view/ })).toHaveProperty('disabled', true)
+    expect(within(dialog()).getByRole('button', { name: /Open beside/ })).toHaveProperty('disabled', true)
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).not.toHaveBeenCalled()
   })

@@ -10,7 +10,7 @@ import {
   type SessionActivityState,
   type SessionRecord
 } from '@floti/core/types'
-import type { TabIndicator, TreeSession } from '@floti/ui'
+import type { TabIndicator } from '@floti/ui'
 
 /**
  * What a session's dot says.
@@ -223,12 +223,4 @@ export function startedAsAgent(
   if (session.parentId !== null && session.parentId !== undefined) return undefined
   if (isCommandChild(session)) return undefined
   return typeof session.agent === 'string' && session.agent !== '' ? session.agent : undefined
-}
-
-/** What a session's row in the Sessions tree adds for its agent tag: nothing for a child or a session started as no agent. */
-export function agentRow(
-  session: Pick<SessionRecord, 'agent' | 'parentId' | 'command'>
-): Pick<TreeSession, 'agent'> | null {
-  const agent = startedAsAgent(session)
-  return agent === undefined ? null : { agent }
 }

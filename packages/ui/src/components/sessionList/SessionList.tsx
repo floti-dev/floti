@@ -1,0 +1,207 @@
+import type { JSX } from 'react'
+import { cn } from '../../lib/cn'
+import { SESSION_STATE_LABEL, commandTone } from '../../lib/sessionstate'
+import { AgentTag } from '../AgentTag'
+import { Button } from '../Button'
+import { IconButton } from '../IconButton'
+import { agentCliName, BackendIcon, CloseIcon, CommandChildIcon, HistoryIcon, TerminalIcon } from '../icons'
+import { LimitNotice } from '../LimitNotice'
+import { rowClass } from '../ListRow'
+import { usePanelDrag, type CapsuleAnswer, type PanelDragProps, type PanelSubject } from '../panels'
+import { SectionLabel } from '../SectionLabel'
+import { StateMark } from '../StateMark'
+import type { SidebarAsk, SidebarSession } from './types'
+
+export interface SessionListProps {
+  /** In the order they are listed: `needsUserFirst`. */
+  sessions: readonly SidebarSession[]
+  onOpen: (host: string, id: string) => void
+  /** Answers what session `id` of `host` asks. */
+  onAnswer: (host: string, id: string, answer: CapsuleAnswer) => void
+  /** Closes a session that has ended. */
+  onClose: (host: string, id: string) => void
+  onHistory: () => void
+  /** A session is being dragged, to be put beside a panel, or null once the drag is over. */
+  onDragging: (session: { host: string; id: string } | null) => void
+  noticeActions: {
+    onAllowMore: (key: string) => void
+    onSettings: () => void
+    onDismiss: (key: string) => void
+  }
+}
+
+/** The sessions of the sidebar, each on one line, with what it asks under it. */
+export function SessionList({ sessions, onOpen, onAnswer, onClose, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
+  return (
+    <section aria-label="Sessions" data-sidebar-sessions>
+      <SectionLabel
+        count={sessions.length}
+        trailing={
+          <IconButton size="xs" label="History" onClick={onHistory}>
+            <HistoryIcon width={14} height={14} />
+          </IconButton>
+        }
+      >
+        Sessions
+      </SectionLabel>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {sessions.map((session) => (
+          <li key={`${session.host} ${session.id}`}>
+            <div className="group/row relative">
+              {session.drag === null ? (
+                <Row session={session} onOpen={onOpen} />
+              ) : (
+                <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onDragging={onDragging} />
+              )}
+              {session.ended && (
+                <span className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+                  <IconButton size="xs" label={`Close ${session.name}`} title="Close" onClick={() => onClose(session.host, session.id)}>
+                    <CloseIcon width={12} height={12} />
+                  </IconButton>
+                </span>
+              )}
+            </div>
+            {session.asks.map((ask) => (
+              <Ask key={ask.id} ask={ask} of={session.name} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
+            ))}
+            {session.notice !== undefined && (
+              <LimitNotice
+                text={session.notice.text}
+                detail={session.notice.detail}
+                allowMore={session.notice.allowMore}
+                indent={INDENT}
+                onAllowMore={() => noticeActions.onAllowMore(session.notice!.key)}
+                onSettings={noticeActions.onSettings}
+                onDismiss={() => noticeActions.onDismiss(session.notice!.key)}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Where a row's name starts, which what stands under it lines up with. */
+const INDENT = 49
+
+interface RowProps {
+  session: SidebarSession
+  onOpen: (host: string, id: string) => void
+  drag?: PanelDragProps | undefined
+}
+
+/** A row that can be dragged beside a panel. */
+function DraggedRow({ subject, onDragging, ...row }: Omit<RowProps, 'drag'> & { subject: PanelSubject } & Pick<SessionListProps, 'onDragging'>): JSX.Element {
+  const { host, id } = row.session
+  const { drag, ghost } = usePanelDrag(subject, id, (dragging) => onDragging(dragging ? { host, id } : null))
+  return (
+    <>
+      <Row {...row} drag={drag} />
+      {ghost}
+    </>
+  )
+}
+
+function Row({ session, onOpen, drag }: RowProps): JSX.Element {
+  const { host, id, name, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown } = session
+  const needsYou = state === 'waiting' || session.asks.length > 0
+  const place = [parent === undefined ? null : `from ${parent}`, project, computer].filter(Boolean).join(' · ')
+  const word = needsYou ? 'needs you' : note
+  const spoken = needsYou ? 'needs you' : note !== '' ? note : state === null ? 'state unknown' : SESSION_STATE_LABEL[state]
+  const label = [name, spoken, role === undefined ? null : `started as ${role}`, place, backend === null ? null : agentCliName(backend)]
+  return (
+    <button
+      type="button"
+      {...drag}
+      data-session-row={id}
+      title={hint}
+      aria-current={shown === 'focused' ? 'true' : undefined}
+      aria-label={label.filter(Boolean).join(', ')}
+      onClick={() => onOpen(host, id)}
+      className={cn(rowClass('line', shown === 'focused'), shown === 'visible' && 'bg-fill-faint hover:bg-fill', away && 'opacity-50')}
+    >
+      <span aria-hidden className={cn('grid size-3 shrink-0 place-items-center', outside && 'opacity-70')}>
+        <StateMark state={needsYou ? 'waiting' : state} />
+      </span>
+      <span aria-hidden className={cn('grid size-[13px] shrink-0 place-items-center', kind === 'agent' ? 'text-fg-muted' : commandTone(state))}>
+        {kind === 'agent' ? (
+          <BackendIcon backend={backend} width={13} height={13} />
+        ) : kind === 'command' ? (
+          <CommandChildIcon />
+        ) : (
+          <TerminalIcon width={13} height={13} />
+        )}
+      </span>
+      {/* The place gives way before the name does. */}
+      <span className={cn('min-w-0 shrink truncate', outside ? 'text-fg-muted' : 'text-fg')}>{name}</span>
+      {role !== undefined && <AgentTag name={role} className="max-w-[72px]" />}
+      <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-fg-subtle">{place}</span>
+      {word !== '' && (
+        <span
+          className={cn(
+            'shrink-0 text-meta tabular-nums',
+            // Close takes its place.
+            session.ended && 'group-focus-within/row:invisible group-hover/row:invisible',
+            needsYou ? 'text-warn' : state === 'failed' || state === 'error' ? 'text-danger' : 'text-fg-subtle'
+          )}
+        >
+          {word}
+        </span>
+      )}
+    </button>
+  )
+}
+
+interface AskProps {
+  ask: SidebarAsk
+  /** The name of the row's session. */
+  of: string
+  onOpen: (id: string) => void
+  onAnswer: (id: string, answer: CapsuleAnswer) => void
+}
+
+function Ask({ ask, of, onOpen, onAnswer }: AskProps): JSX.Element | null {
+  const { id, child, request } = ask
+  if (child === null && request === null) return null
+  const name = child ?? of
+  return (
+    <div data-ask={id} style={{ paddingLeft: INDENT }} className="flex min-w-0 flex-col items-start gap-1 pr-2 pb-2">
+      {child !== null && (
+        <button
+          type="button"
+          onClick={() => onOpen(id)}
+          className="-ml-1 max-w-full truncate rounded-small px-1 text-secondary text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg"
+        >
+          {child}
+        </button>
+      )}
+      {request !== null && (
+        <>
+          <span className={cn('line-clamp-3 w-full break-words', request.isCommand ? 'font-mono text-code' : 'text-secondary')} title={request.text}>
+            {request.text}
+          </span>
+          {request.answers.length > 0 && (
+            <span className="flex items-center gap-1">
+              {request.answers.includes('allowOnce') && (
+                <Button size="sm" kind="plain" disabled={request.answered} aria-label={`Allow once: ${name}`} onClick={() => onAnswer(id, 'allowOnce')}>
+                  Allow once
+                </Button>
+              )}
+              {request.answers.includes('deny') && (
+                <Button size="sm" kind="quiet" className="px-2.5 font-medium text-fg" disabled={request.answered} aria-label={`Deny: ${name}`} onClick={() => onAnswer(id, 'deny')}>
+                  Deny
+                </Button>
+              )}
+            </span>
+          )}
+          {request.problem !== null && (
+            <p role="alert" className="text-secondary text-danger">
+              {request.problem}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

@@ -93,7 +93,9 @@ export function sessionFromHost(record: P.SessionRecord): SessionRecord {
     // Absent for a session launched with no mode.
     ...(record.permissionMode == null ? {} : { permissionMode: record.permissionMode }),
     // A host before protocol 2.3 never says.
-    ...(record.launchedAs == null ? {} : { launchedAs: { ...record.launchedAs } })
+    ...(record.launchedAs == null ? {} : { launchedAs: { ...record.launchedAs } }),
+    // Absent for a command child; a host before protocol 4.31 never says.
+    ...(record.thread == null ? {} : { thread: record.thread })
   }
 }
 

@@ -339,3 +339,8 @@ function claudeFlags(
     parts.push({ text: ', and its tool rules' })
   }
 }
+
+/** The last segment of a path, written with either separator, for a project no scan can name. */
+export function baseName(path: string): string {
+  return path.split(/[\\/]+/).filter((part) => part !== '').at(-1) ?? path
+}

@@ -184,15 +184,10 @@ export {
 } from './components/ProfileEditor'
 export { ProfileList, type ProfileListHost, type ProfileListProps } from './components/ProfileList'
 export { ProjectPane, type ProjectPaneProps } from './components/ProjectPane'
-export {
-  ProjectRow,
-  SessionRow,
-  type ProjectRowProps,
-  type SessionRowProps
-} from './components/ProjectRow'
 export { ChildMarkIcon, type ChildMarkView } from './components/ChildMark'
 export { ReportNote, type ReportNoteProps } from './components/ReportNote'
 export { AwayList, type AwayListProps, type AwayRowView, type AwayTone } from './components/AwayList'
+export type { LauncherProjectActions } from './components/LauncherProjects'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
 export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
@@ -210,21 +205,6 @@ export {
   type Room
 } from './lib/paneGeometry'
 export { Rail, RAIL_ICON, type RailItem, type RailProps } from './components/Rail'
-export {
-  SessionTree,
-  sessionTreeHostProps,
-  type SessionTreeHostProps,
-  type SessionTreeProps,
-  type TreeHost,
-  type TreeHostActions,
-  type TreeHostFailure,
-  type LocalStartupStep,
-  type TreeHostPhase,
-  type TreeNotice,
-  type TreeNoticeActions,
-  type TreeReveal,
-  type TreeSession
-} from './components/SessionTree'
 export {
   SessionEndedBar,
   formatDuration,
@@ -321,5 +301,6 @@ export * from './components/chat'
 export { LineToast, type LineToastProps } from './components/LineToast'
 export { UndoToast, type UndoToastProps } from './components/UndoToast'
 export * from './components/panels'
+export * from './components/sessionList'
 export { PROJECT_KIND_ICON } from './lib/projectIcons'
 export { FOCUS_RING_ROOM } from './lib/focusRing'

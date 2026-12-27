@@ -622,6 +622,34 @@ the codes that add them. The rules are in
   only the secret for SSH, on the endpoint that is open. A phone that was added
   finds the host after either.
 
+## Panels and groups
+
+What is open beside a session, and the groups a person made, are the host's
+(`features/panels.rs`, `panels:*` and `groups:*`, protocol 4.31), so every
+device shows the same ones. Where a panel stands and what is on screen is each
+device's own.
+
+- A session has a lasting id, `thread` on its row: minted at its first launch
+  and copied by the ledger to the row a restore or a resume goes on in, found by
+  the conversation or, for one with none, by the row it is brought back from. A
+  cleared conversation keeps it, no two sessions that run have the same, and a
+  command has none. A panel names its owner, its maker and a session it shows by
+  it, never by a row's id.
+- Kept: files, web addresses, terminals and borrowed sessions (`panels`). A
+  group's sessions are its panels of kind `session`, so a session is in as many
+  groups as a person likes, and removing a group ends nothing.
+- Never kept, because their own rows say it: the sessions and commands a
+  session started (`parentId`), and its artifacts (`thread` on
+  `artifacts:list`).
+- Each device opens its own copy of a web page. The host keeps the address,
+  without a name or password in it, and nothing of what the page holds.
+- A terminal is named by its number and when it started, since a host that
+  starts anew uses its numbers again. Its panels go when it ends, and at a start
+  those of every terminal the keeper does not hold.
+- `panels:list` names every group and every session that runs, those with no
+  panels too. A session that ended is not in it and gets its panels back with
+  its next row; a client leaves what it shows of an owner that is not named.
+
 ## Notifications sent to a phone
 
 `crates/host/src/push` tells a phone that is not connected what its sessions
@@ -687,6 +715,18 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   `sessionOwners.ts`), so a session that comes back after a crash has its panels
   again. What an earlier build kept as tabs (`paneLayout`) is brought over once
   and left as it was (`core/layout/arrangement/fromTabs.ts`).
+- A group is an arrangement with sessions of one computer side by side. Which
+  sessions and panels it has is the host's (Panels and groups); where they stand
+  is each device's, kept under `group:<id>` (`groupOwner`). `app/groups/sync.ts`
+  brings the two together: a panel the host adds or takes away is added or taken
+  away here, and one opened or closed here is told to the host. A web page is
+  left out, as each device opens its own. A session in two groups is one session
+  drawn by both arrangements, of which one is on show.
+- Nothing in an arrangement is taken for gone before its host has told what is
+  there: its sessions and terminals, and for a group its panels too. Until then
+  the arrangement is neither changed by what is missing nor saved. A session in
+  the restore offer keeps its place until the offer is answered, and one that
+  comes back in another row stands where it stood.
 - What is read one after another opens in its session's one reused spot; a
   session, a command and a terminal have a panel each. What an agent opens goes
   in that agent's session's arrangement, on show or not, and never takes the
@@ -985,7 +1025,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   page, before the browser's keys and by the key's `code`, so they work in a
   terminal, a web page, a plugin's page and an artifact, and the keyboard never
   leaves what has it. Main keeps whether they are on and which key it is; the
-  table is `shared/panelKeys.ts`; the window hears `panels:keys` and does what
+  table is `shared/panelKeys.ts`; the window hears `panelKeys:state` and does what
   was asked (`usePanelKeys`). A key taken reaches no page, its repeats included,
   and the second press of the panels' key is let through as it is. A key an
   agent sends is never one of them. The list of keys is drawn in the window

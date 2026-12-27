@@ -68,10 +68,10 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
       const isUsable = !deps.covered && !overlayOpen() && focusedPanel(deps.onShow) !== null
       setOn(isOn && isUsable)
       if (isUsable && command !== null) run(command)
-      else if (isOn && !isUsable) desktop.send('panels:leave')
+      else if (isOn && !isUsable) desktop.send('panelKeys:leave')
     }
   })
-  useEffect(() => desktop.on('panels:keys', ({ on: isOn, command }) => hear.current(command, isOn)), [])
+  useEffect(() => desktop.on('panelKeys:state', ({ on: isOn, command }) => hear.current(command, isOn)), [])
 
   return { on, split, endSplit: useCallback(() => setSplit(null), []) }
 }

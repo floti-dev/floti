@@ -1192,7 +1192,7 @@ function WorkspaceGroup({
       {unknown ? (
         <UnknownValue />
       ) : pinnedProjects.length === 0 ? (
-        <p className="text-secondary text-fg-subtle">Star a project in the sidebar to pin it.</p>
+        <p className="text-secondary text-fg-subtle">Pin a project in New session.</p>
       ) : (
         <ul>
           {pinnedProjects.map((path) => (

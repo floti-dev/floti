@@ -18,7 +18,7 @@ function show(start: Arrangement, covered = false) {
     const [now, commit] = useState(start)
     return { now, keys: usePanelKeys({ onShow: now, covered, commit, gap: 0, ...did }) }
   })
-  const press = (command: PanelCommand | null, on = false): void => act(() => bridge.emit('panels:keys', { on, command }))
+  const press = (command: PanelCommand | null, on = false): void => act(() => bridge.emit('panelKeys:state', { on, command }))
   return { ...did, press, now: () => result.current.now, keys: () => result.current.keys }
 }
 const inFocus = (now: Arrangement): string => paneId(focusedPanel(now)!)
@@ -91,9 +91,9 @@ it('is on until main says it is not, and leaves at once under a page over the pa
   expect(keys().on).toBe(true)
   press(null)
   expect(keys().on).toBe(false)
-  expect(bridge.sent('panels:leave')).toHaveLength(0)
+  expect(bridge.sent('panelKeys:leave')).toHaveLength(0)
   const covered = show(two, true)
   covered.press(null, true)
   expect(covered.keys().on).toBe(false)
-  expect(bridge.sent('panels:leave')).toHaveLength(1)
+  expect(bridge.sent('panelKeys:leave')).toHaveLength(1)
 })

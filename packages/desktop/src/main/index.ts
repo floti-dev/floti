@@ -666,7 +666,7 @@ function startApp(options: AppOptions = {}): void {
   const panelKeys = createPanelKeys({
     panelKey: () => services.settings.panelKey,
     window: () => (win === null || win.isDestroyed() ? null : win.webContents),
-    tell: (state) => emit(win, 'panels:keys', state)
+    tell: (state) => emit(win, 'panelKeys:state', state)
   })
 
   /** Whether somebody is at this window, which it tells every host it reaches. */

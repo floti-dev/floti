@@ -9,6 +9,7 @@ import {
   panelsOf,
   placePanel,
   type Arrangement,
+  type PaneEdge,
   type PanelRef
 } from '@floti/core/types'
 import {
@@ -52,12 +53,14 @@ export interface PanelAreaProps {
   /** Each panel's body as it comes and goes, by its `paneId`: what a terminal in it is sized by. */
   bodyRef: (id: string, body: HTMLElement | null) => void
   gap: number
+  /** A session dragged in from the sidebar has a place here: what puts it beside a panel. */
+  onDropIn?: ((carried: string, beside: string, edge: PaneEdge) => void) | undefined
 }
 
 /** The panels of an arrangement, each under its header, with the lines between them. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
   const { arrangement, viewOf, besideOf, onBeside, change, onFocus, onKeep, onZoom, onFloat, onClose } = props
-  const { onResize, onResizing, onDragging, bodyRef, gap } = props
+  const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
   const [dragged, setDragged] = useState<string | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const { tiled, floating, zoomed } = arrangement
@@ -139,9 +142,14 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
           {body}
         </div>
         <DropTarget
-          active={dragged !== null && dragged !== id && !floats}
-          does="move"
+          // One that floats has no sides to stand on.
+          active={!floats && (dragged === null ? onDropIn !== undefined : dragged !== id)}
+          does={dragged === null ? 'open' : 'move'}
           onDrop={(carried, at) => {
+            if (dragged === null) {
+              if (at !== 'whole') onDropIn?.(carried, id, at)
+              return
+            }
             const moved = panelsOf(arrangement).find((each) => paneId(each) === carried)
             if (moved !== undefined && at !== 'whole') change((current) => placePanel(current, moved, id, at))
           }}

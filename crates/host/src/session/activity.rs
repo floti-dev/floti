@@ -1120,6 +1120,40 @@ mod tests {
     }
 
     #[test]
+    fn a_session_follows_its_own_record_though_a_crashed_run_left_one_moments_before_it_started() {
+        // The leftover is as young as the clock's slack allows, and its pid
+        // is alive again as another program.
+        const LAUNCHED: u64 = 1_800_000_000_000;
+        let mut session = hosted(7, 900, "c-1");
+        session.started_at_ms = Some(LAUNCHED);
+        let mut leftover = record("4068.json", 4068, "c-1", Some(SessionActivity::Busy));
+        leftover.started_at_ms = Some(LAUNCHED - 1_000);
+        let mut own = record("900.json", 900, "c-1", Some(SessionActivity::Idle));
+        own.started_at_ms = Some(LAUNCHED + 400);
+
+        let mut tracker = ActivityTracker::default();
+        let mut activity = |records: Vec<LiveRecord>| {
+            let read = [(claude(), Knowable::Known(records))];
+            tracker
+                .pass(std::slice::from_ref(&session), &read, 1)
+                .states[0]
+                .activity
+        };
+        // Before the resumed agent has written its record, only the leftover
+        // names the conversation.
+        assert_eq!(
+            activity(vec![leftover.clone()]),
+            Some(SessionActivity::Busy)
+        );
+        // Its own is followed once it is there, and after the leftover goes.
+        assert_eq!(
+            activity(vec![leftover, own.clone()]),
+            Some(SessionActivity::Idle)
+        );
+        assert_eq!(activity(vec![own]), Some(SessionActivity::Idle));
+    }
+
+    #[test]
     fn a_resumed_conversation_is_not_held_to_the_record_a_crashed_run_left() {
         // The crashed run's record has the conversation's id, and its pid is
         // alive again as another program, so it is read as live.
