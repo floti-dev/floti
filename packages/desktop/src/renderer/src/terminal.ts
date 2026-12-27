@@ -305,7 +305,10 @@ export interface TerminalHost {
    * `repaintTerminals`.
    */
   repaint: () => void
-  /** Its element may have moved to another window: the terminal is opened again in the one it is in now. */
+  /**
+   * Its element may have moved to another window: the terminal is opened again
+   * in the one it is in now. Called wherever its element is put in a place.
+   */
   follow: () => void
   /** Releases the terminal, its addons, and the resize observer. */
   dispose: () => void
@@ -731,8 +734,7 @@ export function createTerminal(
     })
   }
 
-  const windowNow = (): Window & typeof globalThis => container.ownerDocument.defaultView ?? window
-  let drawnIn = windowNow()
+  let drawnIn = container.ownerDocument.defaultView ?? window
   let observer: ResizeObserver | null = null
   /** Made in the window the terminal is in: one of another window hears nothing of it. */
   const watchSize = (): void => {
@@ -808,8 +810,10 @@ export function createTerminal(
     lastWheel: () => wheel,
     refit: applyFit,
     follow: () => {
-      if (windowNow() === drawnIn) return
-      drawnIn = windowNow()
+      const now = container.ownerDocument.defaultView
+      // None while it is still in the document of a window that has closed: whoever puts it in a place calls again.
+      if (now === null || now === drawnIn) return
+      drawnIn = now
       // Opened already, it only takes the window and document it is in now (`patches/`).
       term.open(container)
       watchSize()

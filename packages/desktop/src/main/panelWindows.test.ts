@@ -113,7 +113,7 @@ describe('which windows may be opened', () => {
 
   it('forgets the names it gave a page that went', () => {
     const name = named()
-    main.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    main.webContents.emit('did-navigate')
     expect(asks(name)).toBeNull()
   })
 
@@ -209,9 +209,15 @@ describe('closing one', () => {
     expect(windows.give(own(), PLACE)).toBeNull()
   })
 
-  it('ends every one with the page that draws them', () => {
+  it.each(['did-navigate', 'render-process-gone'])('ends every one with the page that draws them: %s', (gone) => {
     const { child } = opened()
-    main.webContents.emit('render-process-gone')
+    main.webContents.emit(gone)
     expect(child.isDestroyed()).toBe(true)
+  })
+
+  it('leaves them where they are while a navigation may still be refused', () => {
+    const { child } = opened()
+    main.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    expect(child.isDestroyed()).toBe(false)
   })
 })

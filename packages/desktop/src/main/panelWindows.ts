@@ -235,9 +235,8 @@ export function createPanelWindows(deps: PanelWindowsDeps): PanelWindows {
 
     follow(window) {
       window.webContents.on('did-create-window', (child, { frameName }) => made(child, frameName))
-      window.webContents.on('did-start-navigation', (details) => {
-        if (details.isMainFrame && !details.isSameDocument) endAll()
-      })
+      // Once the page has gone: one that is refused (`will-navigate`) leaves it, and its panels, where they are.
+      window.webContents.on('did-navigate', endAll)
       window.webContents.on('render-process-gone', endAll)
     },
 
