@@ -11,6 +11,7 @@ import { type PageProps, type RootParams, useAppNavigation } from '../navigation
 import type { Host, HostRuntime, HostState } from '../runtime/types'
 import { PlainTerminal } from '../terminals/TerminalScreen'
 import { ArtifactPage } from './ArtifactPage'
+import { FilesHostContext } from './chat/folder'
 import { FilePage } from './FilePage'
 import { type GoTo, GoToContext } from './goTo'
 import { LinkPage } from './LinkPage'
@@ -36,19 +37,22 @@ export function SessionScreen({ route, navigation }: PageProps<'Session'>) {
       </>
     )
   }
-  if (past) {
-    return (
-      <Past
-        key={`${hostId}/${past.conversationId}`}
-        runtime={runtime}
-        host={host}
-        state={state}
-        past={past}
-        onResumed={(sessionId) => navigation.setParams({ sessionId, past: undefined })}
-      />
-    )
-  }
-  return <Pages key={hostId} runtime={runtime} host={host} state={state} asked={route.params} />
+  return (
+    <FilesHostContext value={hostId}>
+      {past ? (
+        <Past
+          key={`${hostId}/${past.conversationId}`}
+          runtime={runtime}
+          host={host}
+          state={state}
+          past={past}
+          onResumed={(sessionId) => navigation.setParams({ sessionId, past: undefined })}
+        />
+      ) : (
+        <Pages key={hostId} runtime={runtime} host={host} state={state} asked={route.params} />
+      )}
+    </FilesHostContext>
+  )
 }
 
 interface PagesProps {

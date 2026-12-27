@@ -350,23 +350,25 @@ fn listening_v6() -> io::Result<Vec<PortRow>> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
-    use crate::testkit::PATIENCE;
 
-    /// A shell's own console, and one it shares with what it runs.
+    /// A shell's own console, and one it shares with what it runs. A program
+    /// is in its console by the time its own code runs, and not yet when the
+    /// process table first lists it, so each says a line before it is asked.
     #[test]
     fn programs_in_one_console_name_the_same_and_those_in_another_do_not() {
+        use std::io::{BufRead as _, BufReader};
+        use std::os::windows::process::CommandExt as _;
         use std::process::{Child, Command, Stdio};
 
         let shell = || -> Child {
-            // It runs `more`, which reads until its input closes.
+            // It runs a shell of its own, which says so and then reads until
+            // its input closes.
             let mut command = Command::new("cmd.exe");
             command
-                .args(["/d", "/c", "more & rem"])
+                .raw_arg(r#"/d /c cmd.exe /d /c "echo up& set /p line=" & rem"#)
                 .stdin(Stdio::piped())
-                .stdout(Stdio::null());
+                .stdout(Stdio::piped());
             crate::platform::launcher::ProgramLauncher::windowless(
                 &crate::platform::launcher::Native,
                 &mut command,
@@ -374,17 +376,19 @@ mod tests {
             command.spawn().expect("a shell")
         };
         let mut shells = [shell(), shell()];
-        let [first, second] = [shells[0].id(), shells[1].id()];
-        let mut inner = None;
-        let deadline = Instant::now() + PATIENCE;
-        while inner.is_none() && Instant::now() < deadline {
-            let rows = Native.processes().expect("the process table");
-            inner = rows
-                .iter()
-                .find(|row| row.parent_pid == first && row.name.eq_ignore_ascii_case("more.com"))
-                .and_then(|row| Native.console(row.pid));
-            std::thread::sleep(std::time::Duration::from_millis(20));
+        for shell in &mut shells {
+            let mut line = String::new();
+            BufReader::new(shell.stdout.as_mut().expect("its output"))
+                .read_line(&mut line)
+                .expect("what the inner shell says");
+            assert_eq!(line.trim_end(), "up");
         }
+        let [first, second] = [shells[0].id(), shells[1].id()];
+        let rows = Native.processes().expect("the process table");
+        let inner = rows
+            .iter()
+            .find(|row| row.parent_pid == first && row.name.eq_ignore_ascii_case("cmd.exe"))
+            .and_then(|row| Native.console(row.pid));
         let consoles = [Native.console(first), Native.console(second)];
         for shell in &mut shells {
             drop(shell.stdin.take());

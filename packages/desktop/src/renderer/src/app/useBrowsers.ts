@@ -75,7 +75,7 @@ export interface BrowserPanesState {
   entries: Map<number, ConsoleEntry[]>
   /** Each page's icon as a `data:` URL, for those that have one (`browser:favicon`). */
   icons: ReadonlyMap<number, string>
-  open: (request: { url?: string; project?: string | null }) => Promise<BrowserState | null>
+  open: (request: { url?: string; project?: string | null; forAgent?: boolean }) => Promise<BrowserState | null>
   close: (id: number) => void
   /**
    * Send a page somewhere. Settles once main has answered and its state is
@@ -235,7 +235,7 @@ export function useBrowsers(): BrowserPanesState {
 
   /** A page asked for from the window, which opens its panel. */
   const open = useCallback(
-    async (request: { url?: string; project?: string | null }): Promise<BrowserState | null> => {
+    async (request: { url?: string; project?: string | null; forAgent?: boolean }): Promise<BrowserState | null> => {
       let answer: { state: BrowserState | null; problem: string | null }
       try {
         answer = await desktop.invoke('browser:open', request)

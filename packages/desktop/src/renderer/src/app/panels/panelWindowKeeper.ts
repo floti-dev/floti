@@ -30,6 +30,8 @@ export interface PanelWindowKeeper {
   actWith: (acts: PanelWindowActs) => void
   /** Moves a panel that is drawn into a window of its own. `commit` says so in its arrangement, once the panel is in it. */
   float: (id: string, place: PanelWindowPlace, commit: () => void) => Promise<void>
+  /** The same for several at once, with one `commit`, and the keyboard left where it is. False, and nothing done, when a window could not be made. */
+  floatQuietly: (ids: readonly string[], commit: () => void) => Promise<boolean>
   /** Opens a window for each panel that is out and has none, and closes the others. */
   settle: (out: readonly PanelOut[]) => void
   /** Gives a panel back to its arrangement, which closes its window. */
@@ -106,6 +108,36 @@ export function createPanelWindowKeeper(bodies: PanelBodies): PanelWindowKeeper 
     made.show(true)
   }
 
+  const float = async (ids: readonly string[], place: PanelWindowPlace, commit: () => void, quiet: boolean): Promise<boolean> => {
+    if (ids.some((id) => open.has(id) || opening.has(id))) return false
+    const made = (await Promise.all(ids.map(async (id) => ({ id, own: await make(id, 'Floti', place) })))).flatMap(({ id, own }) =>
+      own === null ? [] : [{ id, own }]
+    )
+    if (made.length < ids.length) {
+      for (const { own } of made) own.close()
+      return false
+    }
+    await Promise.all(ids.map((id) => keepFrameScroll(bodies.elementOf(id))))
+    // Before its place closes up, so that what it is scrolled to and its keyboard go with it.
+    for (const { id, own } of made) bodies.sendTo(id, own.slot)
+    flushSync(() => {
+      set((next) => made.forEach(({ id, own }) => next.set(id, own)))
+      commit()
+    })
+    for (const { id, own } of made) {
+      if (!wanted.has(id)) {
+        // It closed or was replaced while its window was made.
+        bodies.bringBack(id)
+        own.close()
+        set((next) => next.delete(id))
+        continue
+      }
+      own.show(quiet)
+      if (!quiet) keyboardInto(own.slot)
+    }
+    return true
+  }
+
   return {
     all: () => open,
     subscribe(listener) {
@@ -120,26 +152,9 @@ export function createPanelWindowKeeper(bodies: PanelBodies): PanelWindowKeeper 
     },
 
     async float(id, place, commit) {
-      if (open.has(id) || opening.has(id)) return
-      const made = await make(id, 'Floti', place)
-      if (made === null) return
-      await keepFrameScroll(bodies.elementOf(id))
-      // Before its place closes up, so that what it is scrolled to and its keyboard go with it.
-      bodies.sendTo(id, made.slot)
-      flushSync(() => {
-        set((next) => next.set(id, made))
-        commit()
-      })
-      if (!wanted.has(id)) {
-        // It closed or was replaced while its window was made.
-        bodies.bringBack(id)
-        made.close()
-        set((next) => next.delete(id))
-        return
-      }
-      made.show()
-      keyboardInto(made.slot)
+      await float([id], place, commit, false)
     },
+    floatQuietly: (ids, commit) => float(ids, { bounds: null, state: 'normal' }, commit, true),
 
     settle(out) {
       wanted = new Set(out.map(({ id }) => id))

@@ -293,6 +293,14 @@ interface View {
   /** Set once the session in `openedBy` has ended (`revoke`). Its name stays; its reach does not. */
   openerEnded: boolean
   /**
+   * Whether this page, the user's, is held to an agent's reach as well: an
+   * agent opened it as a panel (`desktop_arrange`). Until the user sends it
+   * somewhere by hand.
+   */
+  heldToAgents: boolean
+  /** Whether the address in `pending` was the user's to give, from the bar: the pane's reach alone decides on it and its redirects. */
+  byHand: boolean
+  /**
    * The session the user let read and drive this page, and that session's id
    * for the window. Only ever on a page the user opened, and gone the moment
    * that session ends.
@@ -348,7 +356,7 @@ interface View {
 export interface BrowserHost {
   /** Whether the pane runs here (`browser-sandbox.ts`). While it does not, nothing opens a view. */
   readonly availability: BrowserAvailability
-  open(request: { url?: string; project?: string | null }): {
+  open(request: { url?: string; project?: string | null; forAgent?: boolean }): {
     state: BrowserState | null
     problem: string | null
   }
@@ -576,6 +584,17 @@ export function browserWillNavigate(webContentsId: number, url: string): boolean
 }
 
 /**
+ * The app-global `will-redirect` guard's one question: whether a server's
+ * redirect may be followed, which `will-navigate` never hears of (measured on
+ * Electron 43.8.10). It is about browser views and their popups alone: nothing
+ * else here loads an address that a server could redirect.
+ */
+export function browserWillRedirect(webContentsId: number, url: string): boolean {
+  if (!exempt.has(webContentsId)) return true
+  return hostForContents(webContentsId)?.allowRedirect(webContentsId, url) ?? false
+}
+
+/**
  * The app-global window-open guard's one question.
  *
  * **Deny is still the answer for everything that is not a browser view**, and
@@ -629,6 +648,7 @@ function hostForContents(id: number): InternalHost | null {
 interface InternalHost {
   owns(webContentsId: number): boolean
   allowNavigation(webContentsId: number, url: string): boolean
+  allowRedirect(webContentsId: number, url: string): boolean
   windowOpen(
     webContentsId: number,
     details: { url: string; disposition: string; features: string }
@@ -920,9 +940,19 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   const viewFor = (id: number): View | null => views.get(id) ?? null
 
-  /** Every rule a page's navigations answer to: the pane's reach, and an agent's on a page a session opened. */
+  /** Every rule a page's navigations answer to: the pane's reach, and an agent's on a page an agent opened. */
   const restrictionsFor = (entry: View): BrowserReach[] =>
-    entry.openedBy === null ? [reach()] : agentReach(reach(), settings().browserMcpLocalOnly)
+    entry.openedBy === null && !entry.heldToAgents ? [reach()] : agentReach(reach(), settings().browserMcpLocalOnly)
+
+  /** Whether a page may go to `url` by those rules. A refusal is said on the page. */
+  const mayGo = (entry: View, url: string, restrictions: readonly BrowserReach[]): boolean => {
+    const decision = browserReachAllows(url, ...restrictions)
+    if (decision.allowed) return true
+    entry.problem = decision.problem
+    log(entry, { level: 'error', message: decision.problem ?? 'refused', source: url, line: 0 })
+    announce(entry)
+    return false
+  }
 
   /**
    * Icons, fetched through the browser partition with its cookies, as the
@@ -1090,11 +1120,12 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
    * The rule is applied here *and* in `will-navigate`, and that is not a second
    * copy of it: both call `browserReachAllows`. This one is what turns a
    * refusal into a sentence in the pane before anything is fetched; the
-   * `will-navigate` one is what catches a redirect, a link click and a page
-   * navigating itself, which never come through here at all.
+   * `will-navigate` and `will-redirect` ones are what catch a link click, a
+   * page navigating itself and a server's redirect, which never come through
+   * here at all.
    */
-  const load = (entry: View, url: string): BrowserState => {
-    const decision = browserReachAllows(url, reach())
+  const load = (entry: View, url: string, byHand = false): BrowserState => {
+    const decision = browserReachAllows(url, ...(byHand ? [reach()] : restrictionsFor(entry)))
     if (!decision.allowed) {
       stopRetry(entry)
       entry.problem = decision.problem
@@ -1119,6 +1150,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     // Set before the call: Electron starts the navigation inside it, and the
     // `did-start-navigation` that raises is checked against this.
     entry.pending = url
+    entry.byHand = byHand
     void wc.loadURL(url).catch(() => undefined)
     return announce(entry)
   }
@@ -1309,6 +1341,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       attached: false,
       parked: openedBy !== null,
       openerEnded: false,
+      heldToAgents: false,
+      byHand: false,
       sharedWith: null,
       agentInput: 0,
       agentWheels: 0,
@@ -1874,6 +1908,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     guest: WebContents | undefined
   ): WebContents => {
     const entry = create(opener.project, opener.openedBy, guest)
+    entry.heldToAgents = opener.heldToAgents
     const agent = opener.openedBy !== null
     if (agent) showAgentView(entry)
     // Placed before anything is loaded: the load announces the page, and a
@@ -1936,19 +1971,15 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * opened it and a refusal is said on that page - the only surface a popup
        * has to say anything on.
        */
-      const restrictions =
-        entry.openedBy === null ? [reach()] : agentReach(reach(), settings().browserMcpLocalOnly)
-      const decision = browserReachAllows(url, ...restrictions)
-      if (decision.allowed) return true
-      entry.problem = decision.problem
-      log(entry, {
-        level: 'error',
-        message: decision.problem ?? 'refused',
-        source: url,
-        line: 0
-      })
-      announce(entry)
-      return false
+      return mayGo(entry, url, restrictionsFor(entry))
+    },
+
+    allowRedirect(webContentsId, url) {
+      const entry = openerFor(webContentsId)
+      if (entry === null) return false
+      // An address the user gave by hand goes where the pane may, and so do its redirects.
+      const isByHand = entry.byHand && entry.pending !== null && entry.webContentsId === webContentsId
+      return mayGo(entry, url, isByHand ? [reach()] : restrictionsFor(entry))
     },
 
     windowOpen(webContentsId, details) {
@@ -1963,9 +1994,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * can never take a page somewhere the page that opened it could not go,
        * and an agent's page composes `agentReach` here too.
        */
-      const restrictions =
-        entry.openedBy === null ? [reach()] : agentReach(reach(), settings().browserMcpLocalOnly)
-      const decision = browserReachAllows(url, ...restrictions)
+      const decision = browserReachAllows(url, ...restrictionsFor(entry))
       if (!decision.allowed) {
         entry.problem = decision.problem
         log(entry, {
@@ -2072,7 +2101,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     availability,
 
-    open({ url, project }) {
+    open({ url, project, forAgent }) {
       if (!availability.available) return { state: null, problem: BROWSER_OFF_PROBLEM }
       if (views.size >= BROWSER_TABS_MAX) {
         return {
@@ -2081,6 +2110,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
         }
       }
       const entry = create(project ?? null)
+      entry.heldToAgents = forAgent === true
       // No address is a legitimate new tab: the caret goes in the address bar
       // and nothing is fetched, which is what a new-tab button should do.
       const wanted =
@@ -2114,7 +2144,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
         // and no request at all.
         return announce(entry)
       }
-      return load(entry, resolved.url)
+      entry.heldToAgents = false
+      return load(entry, resolved.url, true)
     },
 
     back(id) {

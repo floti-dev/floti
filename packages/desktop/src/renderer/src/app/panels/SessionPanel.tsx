@@ -10,7 +10,7 @@ import {
   type SessionRecord,
   type SessionView
 } from '@floti/core/types'
-import { agentCliName, Chat, ChatIcon, ConsoleIcon, HostLostBanner, ReportNote, type ChatProps, type PanelAction } from '@floti/ui'
+import { agentCliName, Chat, ChatIcon, ChatSideIcon, ConsoleIcon, HostLostBanner, ReportNote, type ChatProps, type PanelAction } from '@floti/ui'
 import { useSessionChat } from '../chat/useSessionChat'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
@@ -18,7 +18,7 @@ import { useSessionSide, type SessionSideOf } from './useSessionSide'
 
 export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'panels' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage' | 'onOpenPanel'> {
   /** What only its chat's side is given. */
-  side: Pick<SessionSideOf, 'pages' | 'publicArtifacts' | 'shown' | 'resources' | 'onLook' | 'hidden' | 'onHidden' | 'onOpenPort'>
+  side: Pick<SessionSideOf, 'pages' | 'publicArtifacts' | 'shown' | 'resources' | 'onLook' | 'hidden' | 'onOffered' | 'onOpenPort'>
   host: string
   session: SessionRecord
   /** Its keyboard is here. */
@@ -133,6 +133,14 @@ function ChatView({
     </>
   )
 }
+
+/** What hides a chat's side and shows it again, in its session's header. */
+export const sideSwitch = (hidden: boolean, onHidden: (hidden: boolean) => void): PanelAction => ({
+  id: 'side',
+  label: hidden ? 'Show side' : 'Hide side',
+  icon: <ChatSideIcon width={15} height={15} />,
+  onPress: () => onHidden(!hidden)
+})
 
 /** The switch in a session's header, named by the view it goes to. */
 export const viewSwitch = (view: SessionView, onView: (view: SessionView) => void): PanelAction =>

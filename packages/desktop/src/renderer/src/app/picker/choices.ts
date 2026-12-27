@@ -8,8 +8,8 @@ import {
   type PathMatch,
   type SessionRef
 } from '@floti/core/types'
+import { wholePath } from '@floti/core/chat'
 import type { PanelIcon, PickerItem, PickerSection } from '@floti/ui'
-import { wholePath } from '../chat/chatFile'
 import { isWhole, joinRoot, parentOf, relativeTo } from '../files/paths'
 import type { TerminalRow } from '../plainTerminals'
 

@@ -21,6 +21,7 @@ import {
 import { remoteHostsProblem, type SshConfigHosts, type WalkthroughStep, type WslDistroList } from '@floti/core/types'
 import type { BrowserHost } from './browser'
 import type { MenuLayers } from './menuLayer'
+import type { LastUse } from './lastUse'
 import type { PanelKeys } from './panelKeys'
 import type { PanelDrag } from './panelDrag'
 import type { PanelWindows } from './panelWindows'
@@ -146,6 +147,8 @@ export interface IpcContext {
   menuLayer: MenuLayers
   /** The panels' key and the ones after it (`panelKeys.ts`). */
   panelKeys: PanelKeys
+  /** When somebody last used Floti here (`lastUse.ts`). */
+  lastUse: Pick<LastUse, 'keysRest'>
   /** The windows that hold a panel each (`panelWindows.ts`). */
   panelWindows: PanelWindows
   panelDrag: PanelDrag
@@ -537,7 +540,8 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
     'panelKeys:record': () => ctx.panelKeys.record(),
     'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place),
-    'panelWindow:dragCancelled': () => ctx.panelDrag.cancelled()
+    'panelWindow:dragCancelled': () => ctx.panelDrag.cancelled(),
+    'window:keysRest': () => ctx.lastUse.keysRest()
   }
 
   const sends: SendHandlers = {

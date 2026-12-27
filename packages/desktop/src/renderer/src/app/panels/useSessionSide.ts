@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { filesOf } from '@floti/core/chat'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { filesOf, wholePath } from '@floti/core/chat'
 import { paneId, type KeptArtifact, type SessionRecord, type SessionResources } from '@floti/core/types'
 import type { ChatProps, PageCapsule, PanelCapsule } from '@floti/ui'
 import { artifactRef } from '../artifacts'
 import { hostChats } from '../bridge'
-import { wholePath } from '../chat/chatFile'
 import { sessionChats } from '../chat/useSessionChat'
 import { isMadeBy, spelled } from '../sessionOwners'
 import { useSecondsClock } from '../sessionView'
@@ -28,7 +27,8 @@ export interface SessionSideOf extends CapsulesFrom {
   /** Has the host look which ports its sessions hold, until it is told to stop. */
   onLook: (host: string, on: boolean) => void
   hidden: boolean
-  onHidden: (hidden: boolean) => void
+  /** Its chat has a side to hide or show, or no longer. */
+  onOffered: (host: string, session: number, offered: boolean) => void
   onOpenArtifact: (host: string, session: number, artifact: { id: string; version: number }) => void
   onOpenPage: (page: number) => void
   onOpenPanel: (panel: string) => void
@@ -37,7 +37,7 @@ export interface SessionSideOf extends CapsulesFrom {
 
 /** What a session has beside its conversation, for its chat to draw. */
 export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['side']> {
-  const { host, session, artifacts, publicArtifacts, pages, panels, shown, resources, onLook, now } = props
+  const { host, session, artifacts, publicArtifacts, pages, panels, shown, resources, onLook, onOffered, now } = props
   const { id, cwd } = session
   const { capsules, onAnswer } = useCapsules(props)
   const { conversation } = sessionChats.of(host, id)
@@ -86,7 +86,7 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
       onOpenPort: (holder, port) => props.onOpenPort(host, holder, port)
     },
     hidden: props.hidden,
-    onHidden: props.onHidden
+    onOffered: useCallback((offered: boolean) => onOffered(host, id, offered), [onOffered, host, id])
   }
 }
 

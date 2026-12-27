@@ -31,7 +31,7 @@ import { StateMark } from '../StateMark'
 import { useChatWorld } from './context'
 import { Counts, FileLink, Files } from './Diff'
 import { Line } from './Line'
-import { Markdown, READS } from './Markdown'
+import { Markdown, READS, Words } from './Markdown'
 import { More, useWhole } from './More'
 import { Thumbs } from './Pictures'
 import { TodoList } from './TodoList'
@@ -150,7 +150,7 @@ function Said({ id, text, pictures }: { id: string; text: string; pictures: read
     <Bubble pictures={pictures.length > 0 && <Thumbs pictures={pictures} />}>
       {text.trim() === '' ? undefined : (
         <>
-          {whole ? text : start.text}
+          <Words text={whole ? text : start.text} />
           {more !== null && <More {...more} className="mt-1 -ml-2 flex text-soft" />}
         </>
       )}

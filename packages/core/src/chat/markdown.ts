@@ -1,5 +1,6 @@
 import type { MarkedToken, Token } from 'marked'
 import { BoundedLexer, LIMITS } from './lexer'
+import { linkedFile, type NamedFile, namedFile, splitFiles } from './paths'
 
 /** A stretch of text that looks one way. */
 export interface Span {
@@ -10,6 +11,8 @@ export interface Span {
   readonly code?: true
   /** An http or https address, and nothing else. */
   readonly href?: string
+  /** The file it names, for one that is no link to the web. */
+  readonly file?: NamedFile
   /** How much of it shows, for a word that has just come. */
   readonly opacity?: number
 }
@@ -98,24 +101,53 @@ function blockOf(token: MarkedToken): Block[] {
 
 type Look = Omit<Span, 'text' | 'opacity'>
 
-function spansOf(tokens: readonly Token[], look: Look = {}): Span[] {
+const LOOKS = ['bold', 'italic', 'struck'] as const
+
+/** The spans of `tokens`, with the files they name. */
+function spansOf(tokens: readonly Token[]): Span[] {
+  const spans: Span[] = []
+  // Plain text comes in pieces, and a path can be in several.
+  let plain: Span[] = []
+  const name = () => {
+    const [first] = plain
+    if (!first) return
+    const stretches = splitFiles(plain.map(({ text }) => text).join(''))
+    spans.push(...(stretches.some(({ file }) => file) ? stretches.map((stretch) => ({ ...first, ...stretch })) : plain))
+    plain = []
+  }
+  for (const span of looked(tokens)) {
+    const isPlain = !span.code && !span.href && !span.file
+    if (!isPlain || LOOKS.some((look) => plain[0] && plain[0][look] !== span[look])) name()
+    if (isPlain) plain.push(span)
+    else {
+      const file = span.code && !span.href && !span.file ? namedFile(span.text) : null
+      spans.push(file ? { ...span, file } : span)
+    }
+  }
+  name()
+  return spans
+}
+
+function looked(tokens: readonly Token[], look: Look = {}): Span[] {
   return tokens.flatMap((each): Span[] => {
     const token = each as MarkedToken
     switch (token.type) {
       case 'strong':
-        return spansOf(token.tokens, { ...look, bold: true })
+        return looked(token.tokens, { ...look, bold: true })
       case 'em':
-        return spansOf(token.tokens, { ...look, italic: true })
+        return looked(token.tokens, { ...look, italic: true })
       case 'del':
-        return spansOf(token.tokens, { ...look, struck: true })
+        return looked(token.tokens, { ...look, struck: true })
       case 'codespan':
         return [{ ...look, text: token.text, code: true }]
       case 'br':
         return [{ ...look, text: '\n' }]
       case 'link': {
-        const inside = spansOf(token.tokens, look)
+        const inside = looked(token.tokens, look)
         const href = webAddress(token.href)
-        return href === null ? inside : inside.map((span) => ({ ...span, href }))
+        if (href !== null) return inside.map((span) => ({ ...span, href }))
+        const file = linkedFile(token.href)
+        return file ? inside.map((span) => ({ ...span, file })) : inside
       }
       case 'image': {
         // Fetching it would tell its server that the answer is being read.
@@ -125,7 +157,7 @@ function spansOf(tokens: readonly Token[], look: Look = {}): Span[] {
       case 'escape':
         return [{ ...look, text: token.text }]
       case 'text':
-        return token.tokens ? spansOf(token.tokens, look) : [{ ...look, text: unescape(token.text) }]
+        return token.tokens ? looked(token.tokens, look) : [{ ...look, text: unescape(token.text) }]
       case 'checkbox':
         return []
       default:

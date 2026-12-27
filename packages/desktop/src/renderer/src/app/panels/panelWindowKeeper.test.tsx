@@ -194,3 +194,20 @@ it('draws the window in the theme and styles Floti’s has now, in their order',
   await vi.waitFor(() => expect(styles()).toEqual(['a{}', 'c{}']))
   expect(child.document.documentElement.dataset['theme']).toBe('day')
 })
+
+it('moves a panel out quietly, with one change, or not at all when there is no window for it', async () => {
+  render(<Window />)
+  const commit = vi.fn(said)
+  let moved: boolean | undefined
+  await act(async () => (moved = await keeper.floatQuietly(['a'], commit)))
+  expect([moved, commit.mock.calls.length]).toEqual([true, 1])
+  expect(bridge.sent('panelWindow:show')).toEqual([{ name: 'floti-panel-1', quiet: true }])
+  expect(inputIn(children[0]!)).not.toBeNull()
+
+  await settle()
+  commit.mockClear()
+  vi.mocked(window.open).mockReturnValue(null)
+  await act(async () => (moved = await keeper.floatQuietly(['a'], commit)))
+  expect([moved, commit.mock.calls.length]).toEqual([false, 0])
+  expect(inputIn(window)).not.toBeNull()
+})

@@ -58,6 +58,7 @@ import geistFile from '../../../ui/src/fonts/Geist-Variable.woff2?asset'
 import geistMonoFile from '../../../ui/src/fonts/GeistMono-Variable.woff2?asset'
 import {
   browserWillNavigate,
+  browserWillRedirect,
   browserWindowOpen,
   createBrowserHost,
   flushBrowserCookies,
@@ -248,6 +249,9 @@ app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler((details) => panelWindowOpen(contents.id, details) ?? browserWindowOpen(contents.id, details))
   contents.on('will-navigate', (event, url) => {
     if (!browserWillNavigate(contents.id, url)) event.preventDefault()
+  })
+  contents.on('will-redirect', (event) => {
+    if (event.isMainFrame && !browserWillRedirect(contents.id, event.url)) event.preventDefault()
   })
   // A plugin frame stays on its own origin, and only the desktop's pages that frame
   // plugins put one there (`plugins/guards.ts`). Read at navigation time, so
@@ -810,6 +814,7 @@ function startApp(options: AppOptions = {}): void {
     browsers,
     menuLayer,
     panelKeys,
+    lastUse,
     panelWindows,
     panelDrag,
     browserMcp,

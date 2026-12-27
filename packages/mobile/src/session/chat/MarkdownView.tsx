@@ -9,6 +9,8 @@ import { makeStyles, MONO, radius, space, type } from '../../theme'
 import { clip, CODE } from '../../../../core/src/chat/clip'
 import { CELL_EDGE, columnWidths } from '../../../../core/src/chat/columns'
 import type { Block, Span } from '../../../../core/src/chat/markdown'
+import { splitFiles } from '../../../../core/src/chat/paths'
+import { useOpenFile } from './folder'
 import { More } from './More'
 import { TodoMark } from './TodoCard'
 
@@ -105,18 +107,25 @@ function Prose({ spans, selectable, heading = false, style }: ProseProps) {
   )
 }
 
+/** What the user says, with the files it names as links. */
+export function Words({ text }: { text: string }) {
+  return splitFiles(text).map((span, index) => <SpanView key={index} span={span} />)
+}
+
 function SpanView({ span }: { span: Span }) {
   const styles = useStyles()
   const openLink = useOpenLink()
-  const { text, bold, italic, struck, code, href, opacity } = span
-  if (!bold && !italic && !struck && !code && !href && opacity === undefined) return text
+  const openFile = useOpenFile()
+  const { text, bold, italic, struck, code, href, file, opacity } = span
+  const open = href ? () => openLink(href) : file && openFile(file.path)
+  if (!bold && !italic && !struck && !code && !open && opacity === undefined) return text
   return (
     <Text
       size={code ? 'small' : 'chat'}
-      tone={href ? 'accentText' : 'fg'}
-      accessibilityRole={href ? 'link' : undefined}
-      onPress={href ? () => openLink(href) : undefined}
-      suppressHighlighting={!href}
+      tone={open ? 'accentText' : 'fg'}
+      accessibilityRole={open ? 'link' : undefined}
+      onPress={open}
+      suppressHighlighting={!open}
       style={[
         styles.span,
         !code && styles.inherits,
@@ -124,7 +133,7 @@ function SpanView({ span }: { span: Span }) {
         italic && styles.italic,
         struck && styles.struck,
         code && styles.code,
-        href !== undefined && styles.link,
+        open && styles.link,
         opacity !== undefined && { opacity }
       ]}
     >

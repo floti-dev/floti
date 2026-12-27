@@ -7316,6 +7316,75 @@ async fn answer_with(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn desktop_panels_and_desktop_arrange_reach_the_window_with_each_file_found() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("arranged project");
+    std::fs::write(folder.join("plan.md"), "# Plan\n").unwrap();
+    let mut window = world.window().await;
+    let alpha = world.session(CLAUDE, &folder, "alpha").await;
+    let allowed = alpha.run.allowed();
+    for rule in [
+        "tool(floti-desktop/desktop_panels)",
+        "tool(floti-desktop/desktop_arrange)",
+        "command(floti desktop panels *)",
+        "command(floti desktop arrange *)",
+    ] {
+        assert!(
+            allowed.iter().any(|got| got == rule),
+            "{rule} in {allowed:?}"
+        );
+    }
+    shows(&mut window, &[alpha.id()], true).await;
+
+    // The file is named whole, with the folder it is read as part of; the
+    // rest is the window's to judge, and its answer is the tool's.
+    let (url, token) = alpha.run.servers[DESKTOP].clone();
+    let calling = tokio::spawn({
+        let (url, token) = (url.clone(), token.clone());
+        let steps = json!([{ "do": "open", "file": "plan.md" }, { "do": "keep", "panel": "x" }]);
+        async move { called(&url, &token, "desktop_arrange", json!({ "steps": steps })).await }
+    });
+    let call = desktop_call(&mut window).await;
+    assert_eq!(
+        (call.session, call.tool.as_str()),
+        (alpha.id(), "desktop_arrange")
+    );
+    let asked = from_payload::<serde_json::Value>(&call.arguments).unwrap();
+    let text = |name: &str| asked["steps"][0][name].as_str().expect("a path").to_owned();
+    assert!(same_path(&text("file"), &folder.join("plan.md")), "{asked}");
+    assert!(same_path(&text("root"), &folder), "{asked}");
+    assert_eq!(asked["steps"][1], json!({ "do": "keep", "panel": "x" }));
+    opened(&mut window, &call, "Done.").await;
+    assert_eq!(calling.await.unwrap().text(), "Done.");
+
+    // A file that is not there never reaches the window.
+    let steps = json!([{ "do": "open", "file": "gone.md" }]);
+    let refused = called(&url, &token, "desktop_arrange", json!({ "steps": steps })).await;
+    assert!(
+        refused.refused().contains("There is no file at"),
+        "{refused:?}"
+    );
+
+    // The same from its shell.
+    let (ran, ()) = tokio::join!(
+        world.shell(&alpha, "floti desktop panels --session 4"),
+        async {
+            let call = desktop_call(&mut window).await;
+            assert_eq!(call.tool, "desktop_panels");
+            assert_eq!(
+                from_payload::<serde_json::Value>(&call.arguments).unwrap(),
+                json!({ "session": 4 })
+            );
+            opened(&mut window, &call, "On show: session 4.").await;
+        }
+    );
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(ran.stdout.contains("On show: session 4."), "{ran:?}");
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn desktop_status_and_desktop_log_answer_the_hosts_part_and_the_windows_and_never_the_sessions_token()
  {
     let world = World::new();

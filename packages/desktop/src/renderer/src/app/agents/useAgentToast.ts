@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { bridgeFor } from '../bridge'
 import { readable } from '../errors'
 
@@ -15,7 +15,8 @@ export interface AgentToast {
 export interface AgentToastState {
   /** The one toast, until it is closed or the next replaces it; nothing closes it on a timer. */
   toast: AgentToast | null
-  raise: (title: string, detail: string | null, undo: () => Promise<string | null>) => void
+  /** `gone` is run once there is no Undo any more: it was done, or the toast was closed or replaced. */
+  raise: (title: string, detail: string | null, undo: () => Promise<string | null>, gone?: () => void) => void
   /** Runs the toast's Undo: it goes once that worked, and says why when it did not. */
   runUndo: () => Promise<void>
   close: () => void
@@ -24,22 +25,36 @@ export interface AgentToastState {
 export function useAgentToast(): AgentToastState {
   const [toast, setToast] = useState<AgentToast | null>(null)
 
+  const whenGone = useRef<(() => void) | undefined>(undefined)
+  const leave = useCallback((next?: () => void) => {
+    const gone = whenGone.current
+    whenGone.current = next
+    gone?.()
+  }, [])
+
   const raise = useCallback(
-    (title: string, detail: string | null, undo: () => Promise<string | null>): void =>
-      setToast((current) => ({ key: (current?.key ?? 0) + 1, title, detail, undo, undoing: false, error: null })),
-    []
+    (title: string, detail: string | null, undo: () => Promise<string | null>, gone?: () => void): void => {
+      leave(gone)
+      setToast((current) => ({ key: (current?.key ?? 0) + 1, title, detail, undo, undoing: false, error: null }))
+    },
+    [leave]
   )
 
   const runUndo = async (): Promise<void> => {
     if (toast === null || toast.undoing) return
     setToast({ ...toast, undoing: true, error: null })
+    const gone = whenGone.current
     const problem = await toast.undo()
+    if (problem === null && whenGone.current === gone) leave()
     setToast((current) =>
       current?.key !== toast.key ? current : problem === null ? null : { ...current, undoing: false, error: problem }
     )
   }
 
-  const close = useCallback(() => setToast(null), [])
+  const close = useCallback(() => {
+    leave()
+    setToast(null)
+  }, [leave])
   return { toast, raise, runUndo, close }
 }
 

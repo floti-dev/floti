@@ -12,6 +12,7 @@ import {
 } from '../../test/browser-electron'
 import {
   browserWillNavigate,
+  browserWillRedirect,
   browserWindowOpen,
   createBrowserHost,
   exemptedWebContents,
@@ -1613,6 +1614,46 @@ describe('browser host - popups and pages that close themselves', () => {
     })
     expect(blank.action === 'allow' && blank.createWindow !== undefined).toBe(true)
     popup.destroy()
+  })
+
+  it('holds a page an agent opened for the user to the agent’s reach on every hop, until the user sends it somewhere', () => {
+    const h = workspace({ browserReach: 'web', browserMcpLocalOnly: true })
+    expect(h.host.open({ url: 'https://example.com/', forAgent: true }).problem).not.toBeNull()
+    const { state } = h.host.open({ url: 'http://localhost:3000/', forAgent: true })
+    const wc = FakeWebContentsView.created.at(-1)!.webContents!
+    expect(browserWillRedirect(wc.id, 'http://127.0.0.1:4000/')).toBe(true)
+    expect(browserWillRedirect(wc.id, 'https://example.com/')).toBe(false)
+    expect(stateOf(h, state!.id)).toMatchObject({ openedBy: null, problem: expect.any(String) })
+    wc.commit('http://localhost:3000/')
+    expect(browserWillNavigate(wc.id, 'https://example.com/')).toBe(false)
+    expect(browserWindowOpen(wc.id, { url: 'https://example.com/', disposition: 'foreground-tab', features: '' }).action).toBe('deny')
+    // A page it opens is held as it is.
+    const opened = browserWindowOpen(wc.id, { url: 'http://localhost:3000/two', disposition: 'foreground-tab', features: '' })
+    const guest = new FakeWebContents()
+    if (opened.action === 'allow') opened.createWindow!(handedOver(guest))
+    expect(browserWillNavigate(guest.id, 'https://example.com/')).toBe(false)
+
+    h.host.navigate(state!.id, 'https://example.com/')
+    expect(browserWillRedirect(wc.id, 'https://www.example.com/')).toBe(true)
+    wc.commit('https://www.example.com/')
+    expect(browserWillNavigate(wc.id, 'https://example.org/')).toBe(true)
+  })
+
+  it('holds a redirect to the reach of who asked for the address: an agent’s own page, one typed there by hand, and the user’s', async () => {
+    const h = workspace({ browserReach: 'web', browserMcpLocalOnly: true })
+    const { id, wc } = await openAgentTab(h, SESSIONS.get(7)!, 'http://localhost:4000/')
+    expect(browserWillRedirect(wc.id, 'https://example.com/')).toBe(false)
+    wc.commit('http://localhost:4000/')
+    h.host.navigate(id, 'http://example.com/')
+    expect(browserWillRedirect(wc.id, 'https://example.com/')).toBe(true)
+    wc.commit('https://example.com/')
+    expect(browserWillRedirect(wc.id, 'https://example.org/')).toBe(false)
+
+    const mine = openTab(h, 'http://localhost:3000/')
+    expect(browserWillRedirect(mine.wc.id, 'https://example.com/')).toBe(true)
+    h.patch({ browserReach: 'local' })
+    expect(browserWillRedirect(mine.wc.id, 'https://example.com/')).toBe(false)
+    expect(browserWillRedirect(new FakeWebContents().id, 'https://example.com/')).toBe(true)
   })
 
   it("registers a popup's own popup under the tab that opened the chain, and hands the keyboard back as each closes", () => {

@@ -10,7 +10,7 @@ import type { SessionPanelProps } from './SessionPanel'
 const { hosts } = vi.hoisted(() => ({ hosts: new Map<string, unknown>() }))
 vi.mock('../bridge', async () => ({ ...(await import('../bridge.testkit')), hostChats: (host: string) => hosts.get(host) }))
 vi.mock('../TerminalPane', () => ({ TerminalPane: ({ session }: { session: SessionRecord }) => <p>Terminal of {session.name}</p> }))
-const { SessionPanel, viewSwitch } = await import('./SessionPanel')
+const { SessionPanel, sideSwitch, viewSwitch } = await import('./SessionPanel')
 const { sessionChats } = await import('../chat/useSessionChat')
 
 const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
@@ -38,7 +38,7 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
     resources: new Map(),
     onLook: vi.fn(),
     hidden: false,
-    onHidden: vi.fn(),
+    onOffered: vi.fn(),
     onOpenPort: vi.fn()
   },
   panels: [],
@@ -122,6 +122,17 @@ it('resumes an ended session from its chat, and says why it could not', async ()
   expect(screen.getByText('Session exited with code 1')).toBeDefined()
   await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
   expect(onTrouble).toHaveBeenCalledWith('The folder is gone.')
+})
+
+it('has one button for the side, which says what it does', () => {
+  const onHidden = vi.fn()
+  const labels = [false, true].map((hidden) => {
+    const action = sideSwitch(hidden, onHidden)
+    if ('onPress' in action) action.onPress()
+    return action.label
+  })
+  expect(labels).toEqual(['Hide side', 'Show side'])
+  expect(onHidden.mock.calls).toEqual([[true], [false]])
 })
 
 it('names the view it goes to', () => {

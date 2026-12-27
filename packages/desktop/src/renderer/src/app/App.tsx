@@ -211,6 +211,7 @@ import { viewRailItems } from "./railViews";
 import { AgentPane } from "./agents/AgentPane";
 import { forgetAgentDraft } from "./agents/useAgentDraft";
 import { useAgentToast } from "./agents/useAgentToast";
+import { useAgentArranging, useArrangingTools } from "./arranging/useAgentArranging";
 import { agentOutcomeIn, agentRefOn } from "./agents/agentOutcome";
 import { useAgentList } from "./agents/useAgentList";
 import { useNeedsYou, type HostAttention } from "./needsYou";
@@ -449,7 +450,8 @@ import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
 import { useGroupResume } from "./groups/useGroupResume";
 import { chatFile } from "./chat/chatFile";
 import { shownPanels } from "./panels/shownPanels";
-import { SessionPanel, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
+import { SessionPanel, sideSwitch, viewSwitch, type SessionPanelProps } from "./panels/SessionPanel";
+import { useChatSides } from "./panels/useChatSides";
 import { hasChat, useSessionViews } from "./panels/useSessionViews";
 import { sessionChats } from "./chat/useSessionChat";
 import { useFailedCommands } from "./panels/useFailedCommands";
@@ -741,6 +743,7 @@ export function App(): JSX.Element {
   );
   /** The one change to an agent made without asking, with its Undo, until it is closed or the next replaces it. */
   const agentToasts = useAgentToast();
+  const arrangingTools = useArrangingTools();
   const agentToast = agentToasts.toast;
   /** The History an agent offers (`desktop_open`), until the user opens or closes it. */
   const [historyOffer, setHistoryOffer] = useState<{
@@ -1089,6 +1092,7 @@ export function App(): JSX.Element {
   const { writeSettings } = launcher;
   const sessionViews = useSessionViews(settings, writeSettings);
   const { show: showSessionView, wentOn } = sessionViews;
+  const chatSides = useChatSides();
   const locateShell = useCallback(() => {
     void desktop
       .invoke("path:chooseFile", { title: "Choose a shell" })
@@ -2959,11 +2963,18 @@ export function App(): JSX.Element {
     },
     [sessionOfRef],
   );
+  /** What an agent closed whose Undo still stands, and whether one is opening pages that have no panel yet. */
+  const [closedByAgent, setClosedByAgent] = useState<readonly PanelRef[]>([]);
+  const [isAgentOpening, setAgentOpening] = useState(false);
+  const heldForPages = useMemo(
+    () => (closedByAgent.length === 0 ? held : [...held, ...closedByAgent]),
+    [held, closedByAgent],
+  );
   usePagePanels({
     views: browserViews,
     openings: browsers.openings,
-    held,
-    settled: arrangements.settled,
+    held: heldForPages,
+    settled: arrangements.settled && !isAgentOpening,
     place: (page, opening) => {
       const ref = { kind: "browser", page: page.id } as const;
       const from =
@@ -3729,8 +3740,10 @@ export function App(): JSX.Element {
       desktop_open: (call) => openForAgent(call, opener),
       ...settingsTools,
       ...diagnosisTools,
+      ...arrangingTools.handlers,
     });
   }, [
+    arrangingTools,
     settingsTools,
     diagnosisTools,
     openFor,
@@ -4589,6 +4602,24 @@ export function App(): JSX.Element {
     factsOf,
     arrangements,
     onProblem: setMenuError,
+  });
+  /** What a session's agent sees and changes of the panels and groups (`arranging/`). */
+  useAgentArranging(arrangingTools, {
+    arrangements,
+    groups,
+    lists: groupLists,
+    closing,
+    browsers,
+    windows: panelWindows,
+    facts: panelFacts,
+    sessionOf: sessionOfRef,
+    lineOf: sessionLine,
+    hasArtifact: (ref) => artifactOf(ref) !== undefined,
+    settings: settings ?? DEFAULT_SETTINGS,
+    keyboardToPanel,
+    raiseToast: raiseAgentToast,
+    setOpening: setAgentOpening,
+    setClosed: setClosedByAgent,
   });
   const isChildSession = (ref: SessionRef): boolean => {
     const record = sessionAt(ref)?.record;
@@ -5918,7 +5949,7 @@ change(closePage)
             : (remoteView[host]?.resources ?? NO_RESOURCES),
           onLook: lookAtPorts,
           hidden: (settings ?? DEFAULT_SETTINGS).chatSideHidden,
-          onHidden: (chatSideHidden) => writeSettings({ chatSideHidden }),
+          onOffered: chatSides.onOffered,
           onOpenPort: openPort,
         }}
         // From its own window it is shown here, where it has its place.
@@ -6036,6 +6067,14 @@ change(closePage)
           body: renderSession(ref, at),
           actions: hasChat(record)
             ? [
+                ...(chatSides.isOffered(host, ref.id)
+                  ? [
+                      sideSwitch(
+                        (settings ?? DEFAULT_SETTINGS).chatSideHidden,
+                        (chatSideHidden) => writeSettings({ chatSideHidden }),
+                      ),
+                    ]
+                  : []),
                 viewSwitch(sessionViews.viewOf(host, record), (view) =>
                   showSessionView(host, ref.id, view),
                 ),
