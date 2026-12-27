@@ -725,6 +725,7 @@ mod tests {
                 state,
                 conversation_id: Some("c-hook".into()),
                 agent_pid: Some(5120),
+                mode: None,
                 at_ms: 77,
             }),
             ..hosted(id, 700, "c-launched")
@@ -948,6 +949,7 @@ mod tests {
                 state: HookState::Working,
                 conversation_id: Some("c-first".into()),
                 agent_pid: Some(700),
+                mode: None,
                 at_ms: 80,
             }),
             ..session
@@ -1001,6 +1003,7 @@ mod tests {
                 state: HookState::Idle,
                 conversation_id: Some("c-resumed".into()),
                 agent_pid: Some(4410),
+                mode: None,
                 at_ms: 5,
             }),
             ..hosted(4, 812, "c-resumed")

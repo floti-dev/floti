@@ -36,18 +36,25 @@ use crate::platform::process_tree::ProcessTree;
 const CLOCK_SLACK_MS: u64 = 60_000;
 
 /// Whether the process that wrote `record` is still running: its pid is, and
-/// what has the pid did not start after the record was last written. A start
-/// the OS will not say, or a record with no time in it, says nothing against
-/// it.
+/// what has the pid started when the record says its process did. Where the two
+/// cannot be compared, it did not start after the record was last written. A
+/// start that is not known or that moves with the clock, and a record with no
+/// time in it, say nothing against it.
 fn is_live(record: &LiveRecord, tree: &dyn ProcessTree) -> bool {
     if tree.is_alive(record.pid) != Knowable::Known(true) {
         return false;
     }
-    let Some(written) = record.started_at_ms.max(record.status_since_ms) else {
+    let Some(start) = tree.fixed_start(record.pid) else {
         return true;
     };
-    tree.started_at_ms(record.pid)
-        .is_none_or(|started| started <= written.saturating_add(CLOCK_SLACK_MS))
+    let said = record.proc_start.as_deref().map(str::parse::<u64>);
+    if let (Some(exact), Some(Ok(said))) = (start.exact, said) {
+        return exact == said;
+    }
+    record
+        .started_at_ms
+        .max(record.status_since_ms)
+        .is_none_or(|written| start.at_ms <= written.saturating_add(CLOCK_SLACK_MS))
 }
 
 /// Whether `path` is one of the credential files beside the records.

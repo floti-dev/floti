@@ -563,7 +563,9 @@ view and have nothing to do with it.
 - A publish takes an `.html` or `.md` file and the files it loads, followed through
   its style sheets, or a folder with an `index.html` without its dotfiles and
   `node_modules`: at most 2,000 files and 64 MB. It refuses a path under no folder the
-  host knows, an agent's config and credentials, a link out of the page's folder
+  host knows, an agent's config and credentials, GitHub's sign-in, Floti's own data
+  and config folders, what the session's rules deny reading, a link out of the page's
+  folder
   and a folder with a `.git`. What the page names and does not have, loads from
   outside or is not given is answered with the version, which is kept all the same.
 - Markdown is made into a page when it is published, with its source beside it, so
@@ -619,6 +621,34 @@ the codes that add them. The rules are in
 - The route's key outlives the setting being off and New address, which replaces
   only the secret for SSH, on the endpoint that is open. A phone that was added
   finds the host after either.
+
+## Panels and groups
+
+What is open beside a session, and the groups a person made, are the host's
+(`features/panels.rs`, `panels:*` and `groups:*`, protocol 4.31), so every
+device shows the same ones. Where a panel stands and what is on screen is each
+device's own.
+
+- A session has a lasting id, `thread` on its row: minted at its first launch
+  and copied by the ledger to the row a restore or a resume goes on in, found by
+  the conversation or, for one with none, by the row it is brought back from. A
+  cleared conversation keeps it, no two sessions that run have the same, and a
+  command has none. A panel names its owner, its maker and a session it shows by
+  it, never by a row's id.
+- Kept: files, web addresses, terminals and borrowed sessions (`panels`). A
+  group's sessions are its panels of kind `session`, so a session is in as many
+  groups as a person likes, and removing a group ends nothing.
+- Never kept, because their own rows say it: the sessions and commands a
+  session started (`parentId`), and its artifacts (`thread` on
+  `artifacts:list`).
+- Each device opens its own copy of a web page. The host keeps the address,
+  without a name or password in it, and nothing of what the page holds.
+- A terminal is named by its number and when it started, since a host that
+  starts anew uses its numbers again. Its panels go when it ends, and at a start
+  those of every terminal the keeper does not hold.
+- `panels:list` names every group and every session that runs, those with no
+  panels too. A session that ended is not in it and gets its panels back with
+  its next row; a client leaves what it shows of an owner that is not named.
 
 ## Notifications sent to a phone
 
@@ -813,9 +843,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   no pasted path, as `@<path>` lines before the text in one paste. One submit
   key follows. After the first paste the gates are looked at again before each:
   once a person types or a prompt opens, nothing more is typed, and the message
-  is told as one that may not have been sent (`unsure`). So is one a host ended
-  in: its row says that its typing began, and the next host never types it
-  again.
+  is told as one that may not have been sent (`unsure`). So is one a host or
+  the computer went down in, with pictures or without: its row says that its
+  typing began, and the next host never types it again.
   `session:interrupt` stops the session's turn with the agent's own stop key,
   pressed only while the agent's signals have it in a turn with no prompt
   open.
@@ -1150,7 +1180,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   a turn that began or ended while no host was there shows at the next report.
   Stale records are filtered by liveness at read time (a hook's record by the
   agent's pid it names; Claude Code's also by when the process with its pid
-  started, since after a crash another program may have the pid), and
+  started, since after a crash another program may have the pid; Linux keeps no
+  start that setting the clock does not move, so there the pid alone counts), and
   anything that cannot be interpreted degrades to the plain tab.
 - A command child and a plain terminal show only what their program reports
   over OSC 7501. A command's report travels as any session's activity does
@@ -1280,8 +1311,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   the rules, the launch folder's deny included, and gives no answer to what
   they do not name, in every mode as in Auto; the mode table decides the
   rest only for an agent with no modes of its own. It writes
-  `status.json` (state, blocked kind, conversation id, agent pid, time)
-  through a temporary file and a rename. Rules it cannot read, events it
+  `status.json` (state, blocked kind, conversation id, agent pid, the mode
+  the agent says it runs in, time) through a temporary file and a rename. Rules it cannot read, events it
   does not understand and a panic of its own are answered ask, or deny in
   Don't ask (the rules' mode, or the mode the agent's event names when the
   rules cannot be read), never allow.

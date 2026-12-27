@@ -3239,6 +3239,8 @@ async fn a_parent_resumes_its_ended_child_under_its_name_with_the_task_as_its_ne
         // as the next turn.
         assert!(resumed.run.resumed, "{:?}", resumed.run.argv);
         assert_eq!(resumed.record.conversation_id, ended.record.conversation_id);
+        assert!(ended.record.thread.is_some());
+        assert_eq!(resumed.record.thread, ended.record.thread);
         assert_eq!(
             value_of(&resumed.run.argv, reopen_flag(backend)),
             ended.record.conversation_id.as_deref(),
@@ -4092,13 +4094,15 @@ impl World {
         .await;
     }
 
-    /// Waits until the host has typed `text` into `child`.
+    /// Waits until the host has typed `text` into `child`, its row marked
+    /// before it began.
     async fn typed(&self, child: &Agent, text: &str) {
         let id = i64::try_from(child.id()).expect("a session id");
         eventually(&format!("the host to type {text:?}"), async || {
             self.db()
                 .query_row(
-                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2                      AND delivered_at IS NOT NULL",
+                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2 \
+                     AND delivered_at IS NOT NULL AND typing_began_at IS NOT NULL",
                     rusqlite::params![id, text],
                     |_| Ok(()),
                 )

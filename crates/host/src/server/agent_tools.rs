@@ -19,6 +19,7 @@
 //! attached; floti-desktop ([`DesktopTools`]), on the `desktopMcp` setting
 //! and given to a launch only while a window that opens Floti's views is
 //! attached; floti-sessions ([`SessionTools`]), on the `sessionMcp` setting;
+//! floti-artifacts ([`ArtifactTools`]), on the `artifacts` setting;
 //! floti-agents ([`FlotiAgents`]), on the `sessionAgents` setting, given to
 //! every launch whoever is attached unless its profile turns it off; and
 //! `floti-plugin-<id>` for each plugin with its tools on, whose background
@@ -33,6 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use floti_protocol::channels::workspace::HostSettings;
 use tokio::sync::broadcast::{self, error::RecvError};
 
+use super::artifact_tools::{ArtifactTools, ArtifactWorld};
 use super::browser_tools::BrowserTools;
 use super::desktop_tools::{DesktopTools, DesktopWorld};
 use super::features::{BrowserRelay, DesktopRelay};
@@ -53,6 +55,7 @@ pub(crate) struct HostAgentTools {
     browser: Arc<BrowserTools>,
     desktop: Arc<DesktopTools>,
     sessions: Arc<SessionTools>,
+    artifacts: Arc<ArtifactTools>,
     agents: Arc<FlotiAgents>,
     held: Mutex<Held>,
     /// Set by the first stop: from then on nothing is granted.
@@ -82,6 +85,7 @@ impl HostAgentTools {
         hosted: Arc<HostPluginTools>,
     ) -> Self {
         let browser = Arc::new(BrowserTools::new(relay));
+        let artifacts = Arc::new(ArtifactTools::new(Arc::clone(&desktop)));
         let desktop = Arc::new(DesktopTools::new(desktop));
         let sessions = Arc::new(SessionTools::new());
         let agents = Arc::new(FlotiAgents::new());
@@ -89,6 +93,7 @@ impl HostAgentTools {
             Arc::clone(&browser) as Arc<dyn ToolFamily>,
             Arc::clone(&desktop) as Arc<dyn ToolFamily>,
             Arc::clone(&sessions) as Arc<dyn ToolFamily>,
+            Arc::clone(&artifacts) as Arc<dyn ToolFamily>,
             Arc::clone(&agents) as Arc<dyn ToolFamily>,
         ];
         Self {
@@ -99,6 +104,7 @@ impl HostAgentTools {
             browser,
             desktop,
             sessions,
+            artifacts,
             agents,
             held: Mutex::new(Held::default()),
             stopped: AtomicBool::new(false),
@@ -114,6 +120,11 @@ impl HostAgentTools {
     /// knows.
     pub fn open_through(&self, world: Arc<dyn DesktopWorld>) {
         self.desktop.answer_from(world);
+    }
+
+    /// What floti-artifacts reaches: the artifacts and the host's sessions.
+    pub fn keep_through(&self, world: Arc<dyn ArtifactWorld>) {
+        self.artifacts.answer_from(world);
     }
 
     /// The families switched on now and where the listener is bound, while
@@ -135,6 +146,8 @@ impl HostAgentTools {
         self.browser.switch(settings.browser_mcp);
         self.desktop.switch(settings.desktop_mcp);
         self.sessions.switch(settings.session_mcp);
+        self.artifacts
+            .switch(settings.artifacts, settings.desktop_mcp);
         self.agents.switch(settings.session_agents);
         self.settle();
     }
@@ -300,6 +313,7 @@ mod tests {
             browser_mcp: on,
             desktop_mcp: on,
             session_mcp: on,
+            artifacts: on,
             session_agents: on,
             ..crate::workspace::settings::defaults()
         }

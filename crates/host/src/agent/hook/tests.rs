@@ -199,6 +199,7 @@ fn each_point_of_a_session_writes_its_status_and_only_a_tool_is_answered() {
                 state,
                 conversation_id: Some("c-7".into()),
                 agent_pid: Some(99),
+                mode: None,
                 at_ms: 1_234,
             }),
             "{event}"
@@ -792,7 +793,8 @@ fn with_rules_it_cannot_read_a_claude_code_event_in_dont_ask_is_denied() {
     let outcome = claude(&unreadable, Rules::Unreadable { mode: None }, &no_env);
     assert_eq!(decision(&outcome), "deny");
     assert!(outcome.problem.is_some());
-    // Rules that read decide by their own mode.
+    // Rules that read decide by their own mode, and the status keeps the one
+    // the agent runs in.
     let outcome = claude(
         &event("dontAsk"),
         rules(PermissionMode::Manual, RULES),
@@ -808,6 +810,12 @@ fn with_rules_it_cannot_read_a_claude_code_event_in_dont_ask_is_denied() {
         FlotiFormat.mode_named(b"{\"permission_mode\":\"dontAsk\"}"),
         None
     );
+    let outcome = claude(
+        &event("plan"),
+        rules(PermissionMode::Manual, RULES),
+        &no_env,
+    );
+    assert_eq!(outcome.status.unwrap().mode, Some(PermissionMode::Plan));
 }
 
 // A fault in the hook.

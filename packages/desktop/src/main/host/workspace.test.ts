@@ -26,6 +26,7 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   browserMcpLocalOnly: true,
   sessionMcp: true,
   desktopMcp: true,
+  artifacts: true,
   sessionAgents: true,
   agentChildrenPerParent: 4,
   agentSessionsPerHost: 8,

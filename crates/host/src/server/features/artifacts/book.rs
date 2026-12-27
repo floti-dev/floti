@@ -21,7 +21,7 @@ use floti_protocol::{BackendId, Bytes};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 
 use super::page::{READ_MAX, Section, cut, line};
-use super::source::{self, Problems, Reach, Taken, under};
+use super::source::{self, Problems, Reach, Refuses, Taken, under};
 use super::{HEADERS, shipped};
 use crate::agent::pictures::Format;
 use crate::agent_config::time::now_iso;
@@ -259,17 +259,22 @@ impl ArtifactBook {
             .ok_or_else(|| no_artifact(id))
     }
 
-    /// Keeps a page as a new artifact, or as the next version of one.
+    /// Keeps a page as a new artifact, or as the next version of one, unless
+    /// `refuses` names a file of it the session may not read.
     ///
     /// # Errors
     ///
     /// Why it was not kept, as one sentence. Nothing is left of it.
-    pub fn publish(&self, publish: &Publish<'_>) -> Result<Published, String> {
+    pub fn publish(
+        &self,
+        publish: &Publish<'_>,
+        refuses: &Refuses<'_>,
+    ) -> Result<Published, String> {
         if let Some(id) = publish.id {
             still_newest(publish.from, self.newest(id)?)?;
         }
         let incoming = Incoming::new(&self.folder)?;
-        let taken = source::take(&self.reach, publish.path, &incoming.0)?;
+        let taken = source::take(&self.reach, publish.path, refuses, &incoming.0)?;
         self.keep(publish, taken, &incoming)
     }
 
@@ -773,7 +778,8 @@ fn still_newest(from: Option<u32>, newest: u32) -> Result<(), String> {
 fn rows(conn: &Connection) -> rusqlite::Result<Vec<KeptArtifact>> {
     let mut select = conn.prepare(
         "SELECT a.id, a.title, a.summary, v.kind, a.version, v.session_id, v.session_title,
-            v.backend, a.created_at, a.updated_at, v.picture_type IS NOT NULL
+            v.backend, a.created_at, a.updated_at, v.picture_type IS NOT NULL,
+            (SELECT s.thread FROM sessions s WHERE s.id = v.session_id)
          FROM artifacts a
          JOIN artifact_versions v ON v.artifact = a.id AND v.number = a.version
          ORDER BY a.updated_at DESC, a.rowid DESC",
@@ -787,7 +793,7 @@ fn rows(conn: &Connection) -> rusqlite::Result<Vec<KeptArtifact>> {
                 kind: kind(&row.get::<_, String>(3)?),
                 version: row.get(4)?,
                 session: session(row, 5)?,
-                thread: None,
+                thread: row.get(11)?,
                 session_title: row.get(6)?,
                 backend: BackendId::new(row.get::<_, String>(7)?),
                 created_at: row.get(8)?,

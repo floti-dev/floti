@@ -4166,6 +4166,10 @@ async fn a_resume_from_history_keeps_the_mode_the_session_ran_with_and_not_the_a
         "the mode it ran with, not the file's plan: {:?}",
         resumed.run.argv
     );
+    // It is the same session, in a row of its own.
+    assert_ne!(resumed.record.id, planner.record.id);
+    assert!(planner.record.thread.is_some());
+    assert_eq!(resumed.record.thread, planner.record.thread);
     assert_eq!(
         resumed.record.permission_mode,
         Some(PermissionMode::AcceptEdits)

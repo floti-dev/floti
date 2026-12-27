@@ -16,7 +16,7 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
-use super::{PortRow, ProcessRow, ProcessTable};
+use super::{FixedStart, PortRow, ProcessRow, ProcessTable};
 use crate::{Error, Result};
 
 /// The Darwin implementation.
@@ -64,6 +64,11 @@ impl ProcessTable for Native {
     fn started_at_ms(&self, pid: u32) -> Option<u64> {
         let info = bsd_info(c_int::try_from(pid).ok()?)?;
         Some(info.pbi_start_tvsec * 1000 + info.pbi_start_tvusec / 1000)
+    }
+
+    fn fixed_start(&self, pid: u32) -> Option<FixedStart> {
+        self.started_at_ms(pid)
+            .map(|at_ms| FixedStart { at_ms, exact: None })
     }
 }
 

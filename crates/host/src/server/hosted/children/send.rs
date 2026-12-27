@@ -80,9 +80,11 @@
 //! opened, nothing more is typed, the submit key least of all, and the message
 //! is said to be unsure. Any key of a person's counts, even where the turn it
 //! gave has ended since; the mouse and a change of focus do not. What was typed
-//! stays in the agent's box, which the host never clears. Its row is marked before the first of them
-//! ([`queue::begin_typing`]), so one a host ended in is not typed again by the
-//! next, and is unsure too.
+//! stays in the agent's box, which the host never clears.
+//!
+//! **A message is typed once.** Its row is marked before any of it is typed
+//! ([`queue::begin_typing`]), so one a host or the computer went down in is not
+//! typed again by the next host, and is unsure.
 //!
 //! **An interrupt waits for the stopped turn's end.** With `interrupt` the stop
 //! key is pressed first, and the text follows once the child's signals show a
@@ -718,7 +720,15 @@ impl Hosted {
         message: &Queued,
     ) -> Result<Typed, String> {
         let (session, input) = (&*recipient.session, &recipient.input);
+        let id = message.id;
+        let mark = |mark: fn(&Store, i64) -> crate::Result<bool>| {
+            let hosted = Arc::clone(self);
+            off_runtime(move || mark(&hosted.ledger.store(), id).map_err(|err| err.to_string()))
+        };
         if message.pictures.is_empty() {
+            if !mark(queue::begin_typing).await? {
+                return Ok(Typed::InPart);
+            }
             return type_turn(session, input, &message.text, message.interrupt)
                 .await
                 .map(Typed::Whole);
@@ -738,11 +748,6 @@ impl Hosted {
             Err(why) => return Ok(Typed::Unsendable(why)),
         };
         let typing = *session.typing().borrow();
-        let id = message.id;
-        let mark = |mark: fn(&Store, i64) -> crate::Result<bool>| {
-            let hosted = Arc::clone(self);
-            off_runtime(move || mark(&hosted.ledger.store(), id).map_err(|err| err.to_string()))
-        };
         if !mark(queue::begin_typing).await? {
             return Ok(Typed::InPart);
         }
@@ -767,8 +772,8 @@ impl Hosted {
     /// A sentence when that cannot be kept.
     fn broken_off(&self, message: &Queued) -> Result<(), String> {
         log_line!(
-            "floti host: a message with pictures was typed in part: a person typed, a prompt opened \
-             or the session ended"
+            "floti host: a message was typed in part: a person typed, a prompt opened, or the session \
+             or host ended"
         );
         queue::broken_off(&self.ledger.store(), message.id).map_err(|err| err.to_string())?;
         self.children.news.message_settled();
@@ -909,8 +914,7 @@ impl Hosted {
         if let Some(activity) = self.activity.get() {
             let _ = activity.read_now();
         }
-        let recipient = self.recipient_of(&self.ledger.store(), id);
-        let Some(recipient) = recipient else {
+        let Some(recipient) = self.recipient_of(id) else {
             // It ended while this waited.
             return Ok(false);
         };
@@ -926,8 +930,8 @@ impl Hosted {
 
     /// What child `child`'s queue holds first, and whether it can be typed.
     fn next_delivery(&self, child: SessionId) -> Next {
-        let store = self.ledger.store();
-        let waiting = match queue::waiting(&store, child) {
+        let waiting = queue::waiting(&self.ledger.store(), child);
+        let waiting = match waiting {
             Ok(waiting) => waiting,
             Err(err) => {
                 log_line!("floti host: {err}");
@@ -937,19 +941,23 @@ impl Hosted {
         let Some(first) = waiting.into_iter().next() else {
             return Next::Empty;
         };
-        let Some(recipient) = self.recipient_of(&store, child) else {
-            if self.leaves_running(&store, child) {
-                // What waits goes to the session the next host reopens it as.
-                return Next::Gone;
-            }
-            match queue::drop_waiting(&store, child) {
+        let Some(recipient) = self.recipient_of(child) else {
+            let dropped = {
+                let store = self.ledger.store();
+                if self.leaves_running(&store, child) {
+                    // What waits goes to the session the next host reopens it
+                    // as.
+                    return Next::Gone;
+                }
+                queue::drop_waiting(&store, child)
+            };
+            match dropped {
                 Ok(0) => {}
                 Ok(_) => self.children.news.message_settled(),
                 Err(err) => log_line!("floti host: {err}"),
             }
             return Next::Gone;
         };
-        drop(store);
         let moment = self.moment_of(child, &recipient, first.typed_until);
         match queue::hold(&moment, first.interrupt) {
             Some(hold) => Next::Held(hold),
@@ -957,10 +965,11 @@ impl Hosted {
         }
     }
 
-    /// Session `child`, while it runs and takes typed turns.
-    pub(super) fn recipient_of(&self, store: &Store, child: SessionId) -> Option<Recipient> {
+    /// Session `child`, while it runs and takes typed turns. It takes what is
+    /// kept of the children, so not with the store held.
+    pub(super) fn recipient_of(&self, child: SessionId) -> Option<Recipient> {
         let session = self.sessions.get(child)?;
-        let record = crate::server::records::read_record(store, child).ok()?;
+        let record = crate::server::records::read_record(&self.ledger.store(), child).ok()?;
         let backend = self.find_backend(&record.backend)?;
         let input = backend.input()?;
         let records = backend.status().is_some();

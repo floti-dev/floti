@@ -491,7 +491,8 @@ impl Hosted {
     /// Child `child` reports working or idle again after it reported an
     /// error: that error's notice goes.
     pub(super) fn notices_of_recovered(&self, child: SessionId) {
-        match remove_report_of(&self.ledger.store(), child) {
+        let removed = remove_report_of(&self.ledger.store(), child);
+        match removed {
             Ok(true) => self.children.news.notices_moved(),
             Ok(false) => {}
             Err(err) => log_line!("floti host: {err}"),
@@ -501,7 +502,8 @@ impl Hosted {
     /// `parent`'s child called `child_name` has started: a failed launch of
     /// that name that stood goes.
     pub(super) fn launch_notices_of_started(&self, parent: SessionId, child_name: &str) {
-        match remove_launches_of(&self.ledger.store(), parent, child_name) {
+        let removed = remove_launches_of(&self.ledger.store(), parent, child_name);
+        match removed {
             Ok(true) => self.children.news.notices_moved(),
             Ok(false) => {}
             Err(err) => log_line!("floti host: {err}"),
@@ -511,7 +513,8 @@ impl Hosted {
     /// `parent`'s child called `child_name` has been resumed: the errors that
     /// stood for it go.
     pub(super) fn notices_of_resumed(&self, parent: SessionId, child_name: &str) {
-        match remove_for_resumed(&self.ledger.store(), parent, child_name) {
+        let removed = remove_for_resumed(&self.ledger.store(), parent, child_name);
+        match removed {
             Ok(true) => self.children.news.notices_moved(),
             Ok(false) => {}
             Err(err) => log_line!("floti host: {err}"),
@@ -520,7 +523,8 @@ impl Hosted {
 
     /// Session `session` has ended: the notices under it go with it.
     pub(super) fn notices_of_ended(&self, session: SessionId) {
-        match remove_for_parent(&self.ledger.store(), session) {
+        let removed = remove_for_parent(&self.ledger.store(), session);
+        match removed {
             Ok(true) => self.children.news.notices_moved(),
             Ok(false) => {}
             Err(err) => log_line!("floti host: {err}"),

@@ -316,6 +316,13 @@
       "when": 1798355327137,
       "tag": "0044_arrangements",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1798356784724,
+      "tag": "0045_host_panels",
+      "breakpoints": true
     }
   ]
 }

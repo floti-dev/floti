@@ -227,7 +227,23 @@ pub enum BlockBody {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[ts(as = "Option<Vec<TodoItem>>", optional)]
         todos: Vec<TodoItem>,
+        /// The version of an artifact the call published. Left out for any
+        /// other call. Added in 4.30.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        artifact: Option<PublishedArtifact>,
     },
+}
+
+/// The version of an artifact a tool call published, which
+/// `artifacts:list` says the rest of. The artifact may have been deleted
+/// since. Added in 4.30.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishedArtifact {
+    /// The artifact's id.
+    pub id: String,
+    pub version: u32,
 }
 
 /// Where a tool call stands.

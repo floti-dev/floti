@@ -26,6 +26,7 @@ use crate::agent::{
     AgentInstructions, BackendAnswers, Composition, ToolRules, ToolSupport, sweep_launch_folders,
 };
 use crate::platform::links::is_link;
+use crate::platform::process_table::FixedStart;
 use crate::platform::process_tree::{self, Ending, ProcessTree};
 use crate::testkit::{PATIENCE, TestDirs};
 
@@ -37,7 +38,7 @@ use crate::testkit::{PATIENCE, TestDirs};
 #[derive(Default)]
 struct Machine {
     alive: Mutex<BTreeMap<u32, Knowable<bool>>>,
-    started: Mutex<BTreeMap<u32, u64>>,
+    started: Mutex<BTreeMap<u32, FixedStart>>,
 }
 
 impl Machine {
@@ -45,10 +46,11 @@ impl Machine {
         self.alive.lock().unwrap().insert(pid, alive);
     }
 
-    /// `pid` runs, and started at `ms`.
-    fn started(&self, pid: u32, ms: u64) {
+    /// `pid` runs, and started at `at_ms`: `exact` in the OS's own count.
+    fn started(&self, pid: u32, at_ms: u64, exact: Option<u64>) {
         self.set(pid, Knowable::Known(true));
-        self.started.lock().unwrap().insert(pid, ms);
+        let start = FixedStart { at_ms, exact };
+        self.started.lock().unwrap().insert(pid, start);
     }
 }
 
@@ -66,8 +68,8 @@ impl ProcessTree for Machine {
             .unwrap_or(Knowable::Known(false))
     }
 
-    fn started_at_ms(&self, pid: u32) -> Option<u64> {
-        self.started.lock().unwrap().get(&pid).copied()
+    fn fixed_start(&self, pid: u32) -> Option<FixedStart> {
+        self.started.lock().unwrap().get(&pid).cloned()
     }
 
     fn end_tree_with_this_process(&self) -> Knowable<bool> {
@@ -1462,15 +1464,30 @@ fn a_record_a_crash_left_is_ignored_once_another_process_has_its_pid() {
         (world.backend.read_status(&session), listed()),
         (busy.clone(), 1)
     );
-    world.machine.started(28160, written - 3_600_000);
-    assert_eq!((world.backend.read_status(&session), listed()), (busy, 1));
-
-    // Another program, given the pid after the computer came back.
-    world.machine.started(28160, written + 120_000);
+    world.machine.started(28160, written - 3_600_000, None);
     assert_eq!(
         (world.backend.read_status(&session), listed()),
-        (Knowable::Known(None), 0)
+        (busy.clone(), 1)
     );
+    // The start the record names is believed over the times, which a clock set
+    // meanwhile sets apart.
+    let named = 134_317_439_745_798_131;
+    world
+        .machine
+        .started(28160, written + 3_600_000, Some(named));
+    assert_eq!((world.backend.read_status(&session), listed()), (busy, 1));
+
+    // Another program, given the pid after the computer came back, or at once.
+    for (at_ms, exact) in [
+        (written + 120_000, None),
+        (written - 3_600_000, Some(named + 1)),
+    ] {
+        world.machine.started(28160, at_ms, exact);
+        assert_eq!(
+            (world.backend.read_status(&session), listed()),
+            (Knowable::Known(None), 0)
+        );
+    }
 }
 
 #[test]
