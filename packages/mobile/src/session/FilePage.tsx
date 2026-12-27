@@ -1,5 +1,5 @@
 import { useIsFocused } from '@react-navigation/native'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { parse } from '../../../core/src/chat/markdown'
@@ -17,7 +17,7 @@ import { control, makeStyles, space } from '../theme'
 import { Away } from './Away'
 import { FilesHostContext } from './chat/folder'
 import { MarkdownView } from './chat/MarkdownView'
-import { folderHolding, isMarkdown, parentOf, pathIn } from './files'
+import { folderHolding, isAmong, isMarkdown, parentOf, pathIn } from './files'
 import type { GoTo } from './goTo'
 import { Pinned } from './Pager'
 import { type FilePanel, nameOf, type Panel, placeOf } from './panels'
@@ -50,7 +50,7 @@ export function FilePage({ runtime, host, state, panel, panels, goTo, showing }:
 
 /** One that a chat names, by itself. */
 export function FileScreen({ route }: PageProps<'File'>) {
-  const { hostId, path } = route.params
+  const { hostId, path, atEnd } = route.params
   const { bottom } = useSafeAreaInsets()
   const runtime = useHost(hostId)
   const host = useHostDetails(runtime)
@@ -67,13 +67,19 @@ export function FileScreen({ route }: PageProps<'File'>) {
   return (
     <>
       <PageHeader title={folderName(path)} detail={`${host.name} · File`} />
-      <FileView runtime={runtime} host={host} state={state} path={path} showing={showing} />
+      <FileView runtime={runtime} host={host} state={state} path={path} showing={showing} atEnd={atEnd} />
       <View style={{ height: bottom }} />
     </>
   )
 }
 
-function FileView({ runtime, host, state, path, showing }: Pick<FilePageProps, 'runtime' | 'host' | 'state' | 'showing'> & { path: string }) {
+interface FileViewProps extends Pick<FilePageProps, 'runtime' | 'host' | 'state' | 'showing'> {
+  path: string
+  /** Opens at the last line. */
+  atEnd?: boolean | undefined
+}
+
+function FileView({ runtime, host, state, path, showing, atEnd = false }: FileViewProps) {
   const styles = useStyles()
   const [shown, again] = useFile(runtime, path, state.state === 'online', showing)
   return (
@@ -89,7 +95,7 @@ function FileView({ runtime, host, state, path, showing }: Pick<FilePageProps, '
         ) : (
           // What a file names may be from any folder on: only a chat's are links.
           <FilesHostContext value={null}>
-            <Shown path={path} file={shown} />
+            <Shown path={path} file={shown} atEnd={atEnd} />
           </FilesHostContext>
         )}
       </View>
@@ -103,32 +109,59 @@ type File =
 
 type Reading = File | { readonly kind: 'loading' } | { readonly kind: 'failed'; readonly why: string }
 
-/** What is at `path`, read as its page is made and anew each time the user comes back to it. */
+/**
+ * What is at `path`: read as its page is made, anew each time the user comes
+ * back to it, and again whenever the host says it changed while they look.
+ */
 function useFile(host: HostRuntime, path: string, online: boolean, showing: boolean): readonly [Reading, () => void] {
   const [reading, setReading] = useState<Reading>({ kind: 'loading' })
   const [turn, setTurn] = useState(0)
-  const [shown, setShown] = useState(showing)
-  if (showing !== shown) {
-    setShown(showing)
-    if (showing) setTurn(turn + 1)
-  }
+  const wasRead = useRef(false)
   useEffect(() => {
     if (!online) return
     let left = false
-    read(host, path).then(
-      (file) => {
-        if (!left) setReading(file)
-      },
-      (error: unknown) => {
-        // The next connection asks again.
-        if (left || (error instanceof RequestFailed && error.kind === 'offline')) return
-        setReading({ kind: 'failed', why: error instanceof Error ? error.message : String(error) })
+    let isReading = false
+    let isStale = false
+    const settle = (next: Reading | null) => {
+      if (left) return
+      if (next) {
+        wasRead.current = true
+        setReading(next)
       }
-    )
+      isReading = false
+      if (isStale) look()
+    }
+    // One at a time: a file that grows faster than it is read is still drawn.
+    const look = () => {
+      isStale = isReading
+      if (isReading) return
+      isReading = true
+      read(host, path).then(settle, (error: unknown) => {
+        // The next connection asks again.
+        const isAway = error instanceof RequestFailed && error.kind === 'offline'
+        settle(isAway ? null : { kind: 'failed', why: error instanceof Error ? error.message : String(error) })
+      })
+    }
+    const watch = (roots: string[]) => {
+      // Without it the file is read as it is, and again when the user comes back.
+      host.request('files:watch', { roots }).catch(() => undefined)
+    }
+    const following = showing
+      ? host.subscribe('files:changed', null, {
+          event: ({ paths }) => {
+            if (isAmong(paths, path)) look()
+          }
+        })
+      : null
+    if (following) watch([parentOf(path)])
+    if (showing || !wasRead.current) look()
     return () => {
       left = true
+      if (!following) return
+      following.unsubscribe()
+      watch([])
     }
-  }, [host, path, online, turn])
+  }, [host, path, online, showing, turn])
   return [reading, () => setTurn(turn + 1)]
 }
 
@@ -147,11 +180,14 @@ async function read(host: HostRuntime, path: string): Promise<File> {
   return { kind: 'folder', entries: entries.map(({ name, directory }) => ({ name, isFolder: directory })) }
 }
 
-function Shown({ path, file }: { path: string; file: File }) {
+function Shown({ path, file, atEnd }: { path: string; file: File; atEnd: boolean }) {
   const styles = useStyles()
   const { fontScale } = useWindowDimensions()
   const blocks = useMemo(() => (file.kind === 'text' && isMarkdown(path) ? parse(file.text) : null), [file, path])
-  const lines = useMemo(() => (file.kind === 'text' && !blocks ? file.text.replace(/\n$/, '').split('\n') : []), [file, blocks])
+  const lines = useMemo(() => (file.kind === 'text' && !blocks && file.text !== '' ? file.text.replace(/\n$/, '').split('\n') : []), [file, blocks])
+  const list = useRef<FlatList<string>>(null)
+  // While the last line is in view, what is written after it is followed.
+  const follows = useRef(atEnd)
   const where = (
     <Text mono size="meta" tone="fgMuted" selectable style={styles.path}>
       {path}
@@ -189,7 +225,15 @@ function Shown({ path, file }: { path: string; file: File }) {
   const numbers = (String(lines.length).length * DIGIT + space.md) * Math.max(1, fontScale)
   return (
     <FlatList
+      ref={list}
       data={lines}
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        follows.current = contentSize.height - layoutMeasurement.height - contentOffset.y < END_WITHIN
+      }}
+      onContentSizeChange={() => {
+        if (follows.current) list.current?.scrollToEnd({ animated: false })
+      }}
+      ListEmptyComponent={<Empty title="This file is empty" />}
       keyExtractor={(_, index) => String(index)}
       ListHeaderComponent={where}
       contentContainerStyle={styles.lines}
@@ -208,6 +252,9 @@ function Shown({ path, file }: { path: string; file: File }) {
     />
   )
 }
+
+/** How near the end counts as at it, in dp. */
+const END_WITHIN = 48
 
 /** How wide a digit of a line's number is, in dp. */
 const DIGIT = 7.5

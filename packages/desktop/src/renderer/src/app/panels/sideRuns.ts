@@ -14,6 +14,8 @@ export interface RunsFrom {
   /** What each session of its host holds, as far as the host was asked. */
   resources: ReadonlyMap<number, Pick<SessionResources, 'rootPid' | 'ports'>>
   clock: number
+  /** Whether the file at a path has a panel on show. */
+  isOpen: (path: string) => boolean
 }
 
 /** The ports a system hands out by itself: nobody opens a server on one. */
@@ -28,7 +30,7 @@ const portsOf = (held: Pick<SessionResources, 'ports'> | undefined): { port: num
  * its own, and one command in the agent's own tree is the one that serves its
  * one port. Any other server has a row to itself.
  */
-export function runsOf({ session, commands, tasks, resources, clock }: RunsFrom): SideRun[] {
+export function runsOf({ session, commands, tasks, resources, clock, isOpen }: RunsFrom): SideRun[] {
   const running = tasks ?? []
   const lines = running.filter(({ kind }) => kind === 'command')
   const own = resources.get(session.id)
@@ -45,6 +47,7 @@ export function runsOf({ session, commands, tasks, resources, clock }: RunsFrom)
     age: null,
     port: { session: of, port },
     child: null,
+    output: null,
     open: false
   })
   return [
@@ -62,13 +65,14 @@ export function runsOf({ session, commands, tasks, resources, clock }: RunsFrom)
           age: command.age,
           port: first === undefined ? null : { session: command.id, port: first.port },
           child: command.id,
+          output: null,
           open: command.open
         },
         ...rest.map((each) => server(command.id, each))
       ]
     }),
     ...running.map(
-      ({ id, kind, name, nameIsCommandLine, startedAtMs }): SideRun => ({
+      ({ id, kind, name, nameIsCommandLine, startedAtMs, output }): SideRun => ({
         key: `task:${id}`,
         name,
         isLine: nameIsCommandLine,
@@ -78,7 +82,8 @@ export function runsOf({ session, commands, tasks, resources, clock }: RunsFrom)
         age: runAge(clock - startedAtMs),
         port: single === undefined || kind !== 'command' ? null : { session: session.id, port: single.port },
         child: null,
-        open: false
+        output: output ?? null,
+        open: output !== undefined && isOpen(output)
       })
     ),
     ...(single === undefined ? served.map((each) => server(session.id, each)) : [])

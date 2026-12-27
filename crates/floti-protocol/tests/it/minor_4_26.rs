@@ -50,6 +50,7 @@ fn what_runs_has_the_shape_clients_build_against_and_none_is_not_unknown() {
         name: "Build the app".into(),
         name_is_command_line: false,
         started_at_ms: 7,
+        output: None,
     };
     assert_eq!(
         sent(Some(vec![task])),

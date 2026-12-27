@@ -44,9 +44,9 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   connection asked for before them, so a start asked just before a quit
   ends with it rather than outliving it. No blocking work waits on a
   person, so neither can. Reads answer side by side, so
-  two reads of one file can land out of order: the file panels
-  (`useFiles`) and a document's reload (`useDocument`) keep only the latest
-  ask's answer. The window sends `git:refresh` each time it gets the focus
+  two reads of one file can land out of order: a document's reload
+  (`useDocument`) keeps only the latest ask's answer, and the file panels
+  (`useFiles`) drop one that lands after a newer. The window sends `git:refresh` each time it gets the focus
   back; one refresh runs at a time, and those asked for while it runs share
   one more (`workspace/discovery/sweeps.rs`).
 - What a window answers for a host, it answers on its own connection to that
@@ -1959,6 +1959,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
   the whole set (`files:watch`).
+- Windows tells of a file's writes only once its writer closes it, so the host
+  also looks each second at the files a client has read in a folder it watches,
+  and tells of one that changed (`workspace/files/watch.rs`). That is how the
+  output of a command an agent runs in the background grows on show: its file
+  is the one the agent's record names (`BackgroundTask.output`), opened as any
+  file is.
 
 ## Agent worktrees
 

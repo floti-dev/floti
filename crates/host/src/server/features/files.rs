@@ -3,7 +3,8 @@
 //!
 //! A folder is listed only where the host knows it, and any other is refused
 //! with a sentence naming it. `files:read` reads one file wherever it is, but
-//! no credential. `files:watch` replaces the calling client's whole set of
+//! no credential, and a file the client read is one it is told of while it is
+//! still being written. `files:watch` replaces the calling client's whole set of
 //! watched roots each time. `files:changed` is
 //! served one client at a time: a change under a watched root goes only to
 //! the client watching it, and a client whose connection ends leaves no
@@ -67,7 +68,7 @@ impl Feature for Files {
             })
             .handle_blocking::<ReadFile, _>(move |request| {
                 let service = files();
-                move || service.read(&request.root, &request.path)
+                move || service.read_for(client, &request.root, &request.path)
             })
             .handle_blocking::<ListFiles, _>(move |request| {
                 let service = files();

@@ -31,6 +31,7 @@ impl Subject for ClaudeCode {
     const ID: &'static str = "claude-code";
     const BEGINS_ANOTHER: Option<&'static str> = Some("/clear");
     const RECORDS_TASKS: &'static [&'static str] = &["command", "monitor", "agent"];
+    const RECORDS_OUTPUT: bool = true;
 
     fn new(dirs: &TestDirs) -> Self {
         Self {

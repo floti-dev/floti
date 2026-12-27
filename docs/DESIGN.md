@@ -1911,7 +1911,9 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
      does not say what came before the part that is here, there is none.
   4. **Artifacts and pages**, a line each, and the panels set aside.
   5. **Running**: commands and dev servers, for how long, and a server's address,
-     which opens it.
+     which opens it. Pressing a command opens its terminal, or the file its
+     output goes to, at its end and followed while the end is in view. A row with
+     neither is plain text.
   6. **Child sessions**, a line each, with the finished ones in one row.
 
   A line in `border` stands between the sections, and one folds at its heading.

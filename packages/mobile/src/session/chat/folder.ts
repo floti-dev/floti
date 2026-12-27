@@ -14,19 +14,20 @@ export const FilesHostContext = createContext<HostId | null>(null)
 /**
  * What opens a file that is named here, or undefined where it cannot be told
  * which it is. It has a page of its own over this one, which its host keeps
- * nothing of, unless it is among the session's pages already.
+ * nothing of, unless it is among the session's pages already. `atEnd` opens it
+ * at its last line.
  */
-export function useOpenFile(): (named: string) => (() => void) | undefined {
+export function useOpenFile(): (named: string, atEnd?: boolean) => (() => void) | undefined {
   const hostId = use(FilesHostContext)
   const folder = use(FolderContext)
   const goTo = use(GoToContext)
   const navigation = useAppNavigation()
-  return (named) => {
+  return (named, atEnd) => {
     const from = folder ?? (isWhole(named) ? named : null)
     if (hostId === null || from === null) return undefined
     const path = wholePath(named, from)
     return () => {
-      if (!goTo?.(filePanelKey(path))) navigation.navigate('File', { hostId, path })
+      if (!goTo?.(filePanelKey(path))) navigation.navigate('File', { hostId, path, atEnd })
     }
   }
 }

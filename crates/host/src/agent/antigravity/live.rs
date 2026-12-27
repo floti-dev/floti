@@ -166,7 +166,7 @@ impl RecordReader for Reader {
                     {
                         let command = BackgroundTaskKind::Command;
                         self.background
-                            .started(task, command, &call.called, when, None);
+                            .started(task, command, &call.called, when, None, None);
                     }
                     if field("status") == Some("DONE")
                         && let Some(task) = &call.kills

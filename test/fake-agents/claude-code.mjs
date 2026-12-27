@@ -189,6 +189,8 @@
 //                `shell` until each has ended.
 //   /task line <command line>  the same for a background shell the agent
 //                called nothing; it goes by its command line
+//   /task write <text>  the last background shell started writes a line to its
+//                output, which it holds open until it ends
 //   /task <end|stop> <name>  record that it ended by itself, or that the
 //                session stopped it
 //   /clear       move to a new conversation id under the same process, and
@@ -204,14 +206,17 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
-  writeFileSync
+  writeFileSync,
+  writeSync
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -1043,6 +1048,17 @@ let taskBehind = false
 /** The tasks `/task` started that have not ended: their ids by name. */
 const tasks = new Map()
 
+/** The outputs of the shells among them, by id. Each stays open to its end, as a command that runs keeps it. */
+const outputs = new Map()
+
+/** Makes the file the background shell `id` writes to, empty as yet. */
+function outputOf(id) {
+  const path = join(dirname(transcriptFile), 'tasks', `${id}.output`)
+  mkdirSync(dirname(path), { recursive: true })
+  outputs.set(id, openSync(path, 'a'))
+  return path
+}
+
 /** The registry record. The first one carries no status, as the real CLI's does. */
 function setStatus(asked, waitingFor) {
   const status = asked === 'idle' && (taskBehind || tasks.size > 0) ? 'shell' : asked
@@ -1108,7 +1124,7 @@ function recordRow(role, content, toolUseResult) {
 
 /** `/task`: a background task starts or ends, in the transcript alone. */
 function task(line, verb, name) {
-  const usage = () => answer('usage: /task <command|line|monitor|agent|end|stop> <name>')
+  const usage = () => answer('usage: /task <command|line|monitor|agent|write|end|stop> <name>')
   if (name === '') return usage()
   const call = (tool, input, result) => {
     const id = `toolu_${randomUUID()}`
@@ -1121,13 +1137,13 @@ function task(line, verb, name) {
       call(
         'Bash',
         { command: `run ${name}`, description: name, run_in_background: true },
-        { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }
+        { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id, backgroundOutputPath: outputOf(id) }
       ),
     line: () =>
       call(
         'Bash',
         { command: name, run_in_background: true },
-        { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }
+        { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id, backgroundOutputPath: outputOf(id) }
       ),
     monitor: () =>
       call(
@@ -1152,12 +1168,20 @@ function task(line, verb, name) {
     },
     stop: (ended) => call('TaskStop', { task_id: ended }, { message: 'Stopped', task_id: ended, task_type: 'local_bash' })
   }
+  if (verb === 'write') {
+    const output = [...outputs.values()].at(-1)
+    if (output === undefined) return usage()
+    writeSync(output, `${name}\n`)
+    return answer('Done.')
+  }
   const known = tasks.get(name)
   if (!Object.hasOwn(starts, verb) && !(Object.hasOwn(ends, verb) && known !== undefined)) return usage()
   setStatus('busy')
   recordRow('user', line)
   if (known !== undefined && Object.hasOwn(ends, verb)) {
     ends[verb](known)
+    if (outputs.has(known)) closeSync(outputs.get(known))
+    outputs.delete(known)
     tasks.delete(name)
   } else {
     starts[verb]()

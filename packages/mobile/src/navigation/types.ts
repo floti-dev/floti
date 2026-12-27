@@ -52,7 +52,7 @@ export type RootParams = {
   /** Where the pictures of a message come from, in a sheet over its session. */
   AddPictures: { hostId: HostId; sessionId: number }
   /** One file or folder of a host by itself, by its whole path. */
-  File: { hostId: HostId; path: string }
+  File: { hostId: HostId; path: string; atEnd?: boolean | undefined }
   /** One artifact: its newest version, or `version`. */
   Artifact: { hostId: HostId; artifact: string; version?: number | undefined }
   /** Which version of an artifact its page shows, in a sheet over it. `page` is where it is one of a session's pages. */

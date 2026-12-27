@@ -14,6 +14,7 @@ import { ago, isLive } from '../hosts/home'
 import type { HostRuntime, HostSession } from '../runtime/types'
 import { control, makeStyles, radius, space } from '../theme'
 import { doingOf, type Task, taskDoes, tasksOf } from './agents'
+import { useOpenFile } from './chat/folder'
 import { Pinned } from './Pager'
 import { hasStrip, kindOf, nameOf, type Panel, type SessionPanel, type StripRow, stripRows, stripSays } from './panels'
 import { headingOf, wantsLine } from './prompt'
@@ -187,7 +188,7 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
       {open && (
         <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: height * MOST }} contentContainerStyle={styles.lines}>
           {rows.map((row, index) => {
-            const under = index === lastOfTop && tasks.map((task) => <TaskLine key={task.id} task={task} live={live} now={now} />)
+            const under = index === lastOfTop && tasks.map((task) => <TaskLine key={task.id} task={task} live={live} now={now} onLeave={() => onOpen(false)} />)
             const tree = isGroup && topOf(row) !== null && <View style={styles.tree} />
             if (row.kind === 'finished') {
               return (
@@ -338,18 +339,18 @@ function Asks({ host, session, depth, program, first, over }: { host: HostRuntim
   )
 }
 
-/** What the agent on this page runs. There is nothing of it to open. */
-function TaskLine({ task, live, now }: { task: Task; live: boolean; now: number }) {
+/** What the agent on this page runs. A command's output is opened, where the host says which file that is. */
+function TaskLine({ task, live, now, onLeave }: { task: Task; live: boolean; now: number; onLeave: () => void }) {
   const styles = useStyles()
+  const openFile = useOpenFile()
+  const open = task.output === null ? undefined : openFile(task.output, true)
   const isCommand = task.kind === 'command'
   const does = live ? capital(taskDoes(task)) : ''
   const time = live ? ago(task.since, now) : null
-  return (
-    <View
-      accessible
-      accessibilityLabel={[task.name, does, time].filter(Boolean).join(', ')}
-      style={[styles.line, { paddingLeft: space.xl + INDENT }]}
-    >
+  const label = [task.name, does, time].filter(Boolean).join(', ')
+  const style = [styles.line, { paddingLeft: space.xl + INDENT }]
+  const inside = (
+    <>
       <View style={styles.lead}>
         {isCommand ? (
           <Icon name="terminal" size={control.lead} tone="fgMuted" />
@@ -371,7 +372,33 @@ function TaskLine({ task, live, now }: { task: Task; live: boolean; now: number 
           {time}
         </Text>
       )}
-    </View>
+    </>
+  )
+  if (!open) {
+    return (
+      <View accessible accessibilityLabel={label} style={style}>
+        {inside}
+      </View>
+    )
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => {
+        onLeave()
+        open()
+      }}
+      style={style}
+    >
+      {({ pressed }) => (
+        <>
+          <View style={[styles.chosen, pressed && styles.pressed]} />
+          {inside}
+          <Icon name="chevron" size={16} tone="fgMuted" />
+        </>
+      )}
+    </Pressable>
   )
 }
 

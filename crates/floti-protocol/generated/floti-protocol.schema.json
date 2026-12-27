@@ -2139,6 +2139,13 @@
           "description": "Whether `name` is the command line, as the agent called it nothing.",
           "type": "boolean"
         },
+        "output": {
+          "description": "The file on the host that what it writes goes to, as the agent's record\nnames it. Absent where the record names none, as a subagent's. Added in\n4.34.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "startedAtMs": {
           "description": "When it was started, in epoch milliseconds.",
           "format": "uint64",
@@ -17733,5 +17740,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.33"
+  "x-protocolVersion": "4.34"
 }
