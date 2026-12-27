@@ -49,7 +49,7 @@
 //! size, the focus and a stream's attach answer from memory, inline, in
 //! order with the keys typed on the same connection.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -73,6 +73,7 @@ use floti_protocol::channels::sessions::{
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
+use super::behind::Behind;
 use super::blocking::{BlockingRoutes, Keyed, Ordered, earlier_here};
 use super::terminals::TerminalList;
 use super::{Caller, Feature, FeatureContext, Streams, TerminalAttachment, Viewer, push};
@@ -243,7 +244,7 @@ impl Sessions {
         events.serve_events::<PtermExit>();
 
         let mut tracker = ActivityTracker::default();
-        let first = read_activity(&hosted, &mut tracker, &push);
+        let first = read_activity(&hosted, &mut tracker, None, &push);
         events.serve_state::<SessionActivityChanged, _>(&first.states)?;
         events.serve_state::<SessionsOverviewChanged, _>(&first.overview)?;
 
@@ -273,6 +274,7 @@ impl Sessions {
             push,
             state: Mutex::new(ActivityState {
                 tracker,
+                behind: Behind::default(),
                 last: first,
             }),
         });
@@ -700,20 +702,32 @@ impl Activity {
     }
 }
 
-fn read_activity(hosted: &Hosted, tracker: &mut ActivityTracker, push: &Push) -> Activity {
+/// `behind` tells which idle session has work behind it. Without it no
+/// conversation is read, which can take long the first time.
+fn read_activity(
+    hosted: &Hosted,
+    tracker: &mut ActivityTracker,
+    behind: Option<&mut Behind>,
+    push: &Push,
+) -> Activity {
     let views = hosted.views();
     let registries = hosted.registries();
-    let mut pass = tracker.pass(&views, &registries, now_ms());
+    let now = now_ms();
+    let mut pass = tracker.pass(&views, &registries, now);
     // A cleared conversation: the row has to know which one a crash would
     // have taken.
     for (id, conversation) in &pass.moved {
         hosted.note_conversation(*id, conversation);
     }
+    let over = behind.map_or_else(HashSet::new, |behind| {
+        behind.mark(hosted, &mut pass.states, &mut pass.overview, now);
+        behind.over(&views, &pass.states, now)
+    });
     hosted.show_prompts(&mut pass.states, &pass.overview);
     // What each agent's child is doing is news for its parent.
     hosted.observe_activity(&views, &pass.states, &pass.overview);
     // And of any session, for the phones that are not here to see it.
-    push.observe(push::sessions_now(&pass.states, &pass.overview));
+    push.observe(push::sessions_now(&pass.states, &pass.overview, &over));
     Activity {
         states: pass.states,
         overview: pass.overview,
@@ -739,6 +753,7 @@ struct ActivityReader {
 
 struct ActivityState {
     tracker: ActivityTracker,
+    behind: Behind,
     last: Activity,
 }
 
@@ -762,7 +777,10 @@ impl ActivityReader {
     fn read_now(&self) -> Option<SessionsOverview> {
         let hosted = self.hosted.upgrade()?;
         let mut state = lock(&self.state);
-        let next = read_activity(&hosted, &mut state.tracker, &self.push);
+        let ActivityState {
+            tracker, behind, ..
+        } = &mut *state;
+        let next = read_activity(&hosted, tracker, Some(behind), &self.push);
         drop(hosted);
         let overview = next.overview.clone();
         state.publish(next, &self.events);

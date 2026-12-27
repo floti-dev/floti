@@ -2,7 +2,8 @@
 //! its own records, for the user's own clients. No agent tool reads it, and
 //! none of it is logged.
 //!
-//! **It is looked at only while a client follows it.** Where the session's
+//! **It is told only while a client follows it**, though the same look tells
+//! which idle session has work behind it ([`super::behind`]). Where the session's
 //! conversation is followed too, as a client that shows one does, that
 //! reading of the record answers; only a client that follows this alone has
 //! the record read for it.
@@ -38,7 +39,7 @@ pub(super) struct Running {
 }
 
 impl Running {
-    fn new(session: u64) -> Self {
+    pub(super) fn new(session: u64) -> Self {
         Self {
             session,
             tail: None,
@@ -46,9 +47,16 @@ impl Running {
         }
     }
 
+    /// The next look searches the agent's folders for the record.
+    pub(super) fn look_again(&mut self) {
+        if let Some(tail) = &mut self.tail {
+            tail.look_again();
+        }
+    }
+
     /// What runs at `now` in the session `source` tells of. `followed` answers
     /// from the followed conversation, where it is.
-    fn look(
+    pub(super) fn look(
         &mut self,
         source: ConversationSource,
         followed: impl FnOnce(&str) -> Option<Option<Vec<Background>>>,

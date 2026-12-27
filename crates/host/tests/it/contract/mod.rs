@@ -72,6 +72,11 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn a_session_waits_and_has_not_finished_while_something_it_started_runs() {
+                scenarios::waits_on_its_own_tasks::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn a_client_stops_a_turn_with_the_agents_own_key_and_types_nothing_otherwise() {
                 scenarios::interrupted_by_a_client::<$subject>().await;
             }

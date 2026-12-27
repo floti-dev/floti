@@ -123,25 +123,25 @@ describe('useFiles: files on show', () => {
     await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('two\n'))
   })
 
-  it('keeps each answer that lands in its turn, and drops an older one that lands after a newer', async () => {
+  it('reads a file that keeps changing one read at a time, draws each, and ends on the last change', async () => {
     const path = joinRoot(A, 'src/a.ts')
     const reads: Array<(view: FileView) => void> = []
     bridge.answer('files:read', () => new Promise<FileView>((resolve) => reads.push(resolve)))
     const { result } = renderHook((props: FilesOptions) => useFiles(props), { initialProps: options({ shown: [{ root: A, path }] }) })
     await waitFor(() => expect(reads).toHaveLength(1))
-    act(() => bridge.emit('files:changed', { root: A, paths: ['src/a.ts'] }))
+    const changes = (): void => act(() => bridge.emit('files:changed', { root: A, paths: ['src/a.ts'] }))
+    changes()
+    changes()
+    await act(drained)
+    expect(reads).toHaveLength(1)
+
+    act(() => settle(reads, 0, view(A, path, 'one\n')))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('one\n'))
     await waitFor(() => expect(reads).toHaveLength(2))
-
-    act(() => bridge.emit('files:changed', { root: A, paths: ['src/a.ts'] }))
-    await waitFor(() => expect(reads).toHaveLength(3))
-
-    act(() => settle(reads, 1, view(A, path, 'newer\n')))
-    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('newer\n'))
-    await act(async () => {
-      settle(reads, 0, view(A, path, 'older\n'))
-      await drained()
-    })
-    expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('newer\n')
+    act(() => settle(reads, 1, view(A, path, 'two\n')))
+    await waitFor(() => expect(result.current.open.get(path.toLowerCase())?.view?.content).toBe('two\n'))
+    await act(drained)
+    expect(reads).toHaveLength(2)
   })
 
   it('keeps what it had and says why when a read fails', async () => {

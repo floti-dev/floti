@@ -62,6 +62,7 @@ mod agent_plugin;
 mod agents;
 mod artifacts;
 mod background;
+mod behind;
 mod blocking;
 mod carry;
 mod commands;
