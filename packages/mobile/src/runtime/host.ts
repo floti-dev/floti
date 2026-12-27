@@ -16,6 +16,7 @@ import { waitAfter } from './retries'
 import { clockAhead, crashOf, isUsersCrash, sessionsOf } from './sessions'
 import { inFull, type StepTimes, type Tried } from './steps'
 import { Cell } from './store'
+import { PanelList } from './panels'
 import { TerminalList } from './terminals'
 import {
   type ChannelListener,
@@ -24,6 +25,7 @@ import {
   type HostCode,
   type HostFacts,
   type HostRuntime,
+  type HostPanels,
   type HostSession,
   type HostSessions,
   type HostState,
@@ -76,6 +78,7 @@ export class OneHost implements HostRuntime {
   readonly tried = new Cell<Tried | null>(null)
   readonly route = new Cell<RouteState | null>(null)
   readonly #terminals = new TerminalList()
+  readonly #panels = new PanelList()
   readonly #ports: Ports
   readonly #channels = new Channels()
   readonly #connector: Connector
@@ -177,6 +180,7 @@ export class OneHost implements HostRuntime {
         this.#limit()
         this.#followSessions()
         this.#followTerminals()
+        this.#followPanels()
         this.#followRoute()
         this.#list()
         this.register()
@@ -191,6 +195,10 @@ export class OneHost implements HostRuntime {
 
   get terminals(): Store<HostTerminals> {
     return this.#terminals.shown
+  }
+
+  get panels(): Store<HostPanels> {
+    return this.#panels.shown
   }
 
   get saved(): SavedHost {
@@ -231,6 +239,7 @@ export class OneHost implements HostRuntime {
     this.#dismissed = []
     // Another computer's screens are not this one's.
     this.#terminals.startOver()
+    this.#panels.startOver()
     this.#ports.letGoTerminals(this.id)
   }
 
@@ -241,6 +250,7 @@ export class OneHost implements HostRuntime {
     this.#code = code
     this.#connector.startOver()
     this.#terminals.startOver()
+    this.#panels.startOver()
     this.#ports.letGoTerminals(this.id)
   }
 
@@ -546,6 +556,16 @@ export class OneHost implements HostRuntime {
     this.#followed.push(
       // An older host lists none.
       this.subscribe('pterm:list', null, { snapshot: told, event: told, refused: () => told([]) })
+    )
+  }
+
+  #followPanels(): void {
+    const panels = this.#panels
+    const [told, toldGroups] = [panels.told.bind(panels), panels.toldGroups.bind(panels)]
+    this.#followed.push(
+      // An older host keeps none.
+      this.subscribe('panels:list', null, { snapshot: told, event: told, refused: () => panels.startOver() }),
+      this.subscribe('groups:list', null, { snapshot: toldGroups, event: toldGroups, refused: () => panels.startOver() })
     )
   }
 

@@ -15,7 +15,7 @@ import { calledOf } from '../hosts/home'
 import { type Ending, endingOf, listed } from '../launch/ending'
 import { Options } from '../launch/Options'
 import { whyAway, whyFailed } from '../launch/reasons'
-import { pagesOfEnded } from '../navigation/ended'
+import { groupUnder, pagesOfEnded } from '../navigation/ended'
 import type { PageProps } from '../navigation/types'
 import { LEVEL_NAMES, levelsOf } from '../notify/levels'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
@@ -83,7 +83,15 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
         onCancel={close}
         // The sheet goes, unless the user closed it meanwhile, and the session's page where it is under it.
         onEnded={() => {
-          if (navigation.isFocused()) navigation.pop(pagesOfEnded(navigation.getState().routes, hostId, sessionId))
+          if (!navigation.isFocused()) return
+          const pages = pagesOfEnded(navigation.getState().routes, hostId, sessionId)
+          const { parentId } = session
+          const group = groupUnder(navigation.getState().routes, hostId)
+          // A child was one of the pages of its parent, which is gone back to.
+          if (pages > 1 && parentId !== null && runtime.sessions.get().list.some(({ id }) => id === parentId)) {
+            navigation.popTo('Session', { hostId, sessionId: parentId, group })
+            // The rest of its group stays open.
+          } else navigation.pop(group === undefined ? pages : 1)
         }}
       />
     )
@@ -107,6 +115,8 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
       session={now ?? session}
       gone={now === null}
       onAsk={setAsking}
+      group={groupUnder(navigation.getState().routes, hostId) ?? null}
+      onGroup={(group) => navigation.replace('GroupMenu', { hostId, group })}
     />
   )
 }
@@ -120,9 +130,13 @@ interface MenuProps {
 
 interface MainMenuProps extends MenuProps {
   onAsk: (what: Asking) => void
+  /** The group whose pages it was opened from. */
+  group: string | null
+  onGroup: (group: string) => void
 }
 
-function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
+function Menu({ runtime, host, session, gone, onAsk, group, onGroup }: MainMenuProps) {
+  const inGroup = useStore(runtime.panels).groups?.find(({ id }) => id === group)
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
   const off = gone || away !== null
@@ -155,6 +169,7 @@ function Menu({ runtime, host, session, gone, onAsk }: MainMenuProps) {
             onPress={() => onAsk({ server })}
           />
         ))}
+        {inGroup && <MenuItem icon="group" label="Group" value={inGroup.name} onPress={() => onGroup(inGroup.id)} />}
         <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted">

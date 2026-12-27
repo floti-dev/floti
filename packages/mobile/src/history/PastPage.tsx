@@ -8,7 +8,7 @@ import { PicturesContext } from '../pictures/context'
 import type { Host, HostRuntime, HostState } from '../runtime/types'
 import { Away } from '../session/Away'
 import { AuthorContext } from '../session/chat/author'
-import { Chat } from '../session/chat/Chat'
+import { Chat, newPlace } from '../session/chat/Chat'
 import { Conversation, PAGE } from '../../../core/src/chat/conversation'
 import { FolderContext } from '../session/chat/folder'
 import { clock } from '../session/clock'
@@ -35,6 +35,7 @@ export function Past({ runtime, host, state, past, onResumed }: PastProps) {
   const { sessionId, conversationId, name, backend, folder, agent, at } = past
   const conversation = usePast(runtime, past)
   const { phase } = useStore(conversation.view)
+  const [place] = useState(newPlace)
   const now = useNow(TICK)
   const awaySince = useAwaySince(state)
   const showing = useIsFocused()
@@ -50,7 +51,7 @@ export function Past({ runtime, host, state, past, onResumed }: PastProps) {
         {phase === 'ready' ? (
           <PicturesContext value={pictures}>
             <AuthorContext value={author}>
-              <Chat conversation={conversation} sends={0} foot={null} />
+              <Chat conversation={conversation} place={place} sends={0} foot={null} />
             </AuthorContext>
           </PicturesContext>
         ) : (
@@ -64,7 +65,7 @@ export function Past({ runtime, host, state, past, onResumed }: PastProps) {
         icon="clock"
         resumable={{ sessionId, conversationId, agent }}
         live={online}
-        agents={null}
+        strip={null}
         showing={showing}
         onResumed={onResumed}
         onDismiss={null}

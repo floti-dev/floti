@@ -124,7 +124,9 @@ class PluginPageView(context: Context, appContext: AppContext) : ExpoView(contex
           }
         }
       )
-      setOnTouchListener { _, event ->
+      setOnTouchListener { view, event ->
+        // The page may scroll sideways within itself, which nothing out here can tell: a finger on it is its own.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) view.parent?.requestDisallowInterceptTouchEvent(true)
         detector.onTouchEvent(event)
         false
       }

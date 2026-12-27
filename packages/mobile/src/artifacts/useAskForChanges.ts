@@ -1,5 +1,5 @@
 import { StackActions } from '@react-navigation/native'
-import { useAppNavigation } from '../navigation/types'
+import { type RootParams, useAppNavigation } from '../navigation/types'
 import type { HostRuntime } from '../runtime/types'
 import { outboxOf } from '../session/chat/outboxes'
 import type { KeptArtifact } from './artifacts'
@@ -21,8 +21,10 @@ export function useAskForChanges(host: HostRuntime): (artifact: KeptArtifact) =>
     const to = { hostId: host.id, sessionId: session }
     // The artifact may have been opened from that session's chat.
     const under = navigation.getState().routes.at(-2)
-    const params = under?.params as Partial<typeof to> | undefined
-    if (under?.name === 'Session' && params?.hostId === to.hostId && params.sessionId === session) navigation.goBack()
+    const params = under?.params as Partial<RootParams['Session']> | undefined
+    const at = { ...to, group: params?.group, panel: undefined, version: undefined }
+    // On that session's page, and on none of what it made.
+    if (under?.name === 'Session' && params?.hostId === to.hostId && params.sessionId === session) navigation.dispatch(StackActions.popTo('Session', at))
     else navigation.dispatch(StackActions.push('Session', to))
   }
 }

@@ -1,46 +1,30 @@
 import { useIsFocused } from '@react-navigation/native'
-import { useEffect, useMemo, useState } from 'react'
-import { Keyboard, StyleSheet, View } from 'react-native'
-import Animated, { FadeIn } from 'react-native-reanimated'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Keyboard } from 'react-native'
+import { useArtifactList, useHostArtifacts } from '../artifacts'
 import { Empty } from '../components/Empty'
-import { STATE_TONES, STATE_WORDS, StateDot } from '../components/Marks'
-import { ReportedPlace } from '../components/ReportedPlace'
+import { IconButton } from '../components/IconButton'
 import { PageHeader } from '../components/PageHeader'
-import { Text } from '../components/Text'
-import { useCrashed, useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
 import { Past } from '../history/PastPage'
-import { calledOf, isLive } from '../hosts/home'
-import { PicturesContext } from '../pictures/context'
-import { useTakesPictures } from '../pictures/takes'
+import { useHost, useHostDetails, useHostState, useStore } from '../hosts'
 import { type PageProps, type RootParams, useAppNavigation } from '../navigation/types'
-import { useSeen } from '../notify/useSeen'
-import { Links } from '../pages'
-import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
-import { makeStyles, space, useReducedMotion } from '../theme'
-import { Away } from './Away'
-import { Chat } from './chat/Chat'
-import { doingOf } from './agents'
-import { useAgents } from './AgentsLine'
-import { Composer } from './chat/Composer'
-import { Conversation } from '../../../core/src/chat/conversation'
-import { FolderContext } from './chat/folder'
-import { lastOf, type Outbox, pending } from '../../../core/src/chat/outbox'
-import { outboxOf } from './chat/outboxes'
-import { Pending } from './chat/Pending'
-import { StatusLine } from './chat/StatusLine'
-import { clock } from './clock'
-import { EndedSheet } from './EndedSheet'
-import { endedAs, useEnding } from './ending'
-import { NoConversation, useBackendName } from './parts'
-import { screenSince, useAwaySince, useLatest } from './since'
-import { SessionMenuButton } from './SessionMenuButton'
-import type { Held } from './terminal/size'
-import { Terminal } from './terminal/Terminal'
-import { type SessionView, ViewSwitch } from './ViewSwitch'
+import type { Host, HostRuntime, HostState } from '../runtime/types'
+import { PlainTerminal } from '../terminals/TerminalScreen'
+import { ArtifactPage } from './ArtifactPage'
+import { FilePage } from './FilePage'
+import { type GoTo, GoToContext } from './goTo'
+import { LinkPage } from './LinkPage'
+import { Pager } from './Pager'
+import { groupPanels, isBorrowed, type Panel, panelsOf, sessionKey } from './panels'
+import { type Kept, keptOf, SessionPage } from './SessionPage'
+import { linkTo } from './shares'
+import { useLatest } from './since'
+import { useShares } from './useShares'
+import { begin, follow, settle } from './walk'
 
-/** One session: what was said in it as a chat, and its terminal. */
+/** The pages of a group, or one session with its child sessions, its commands and what they made, each a page. */
 export function SessionScreen({ route, navigation }: PageProps<'Session'>) {
-  const { hostId, sessionId, past } = route.params
+  const { hostId, past } = route.params
   const runtime = useHost(hostId)
   const host = useHostDetails(runtime)
   const state = useHostState(runtime)
@@ -64,251 +48,151 @@ export function SessionScreen({ route, navigation }: PageProps<'Session'>) {
       />
     )
   }
-  return (
-    <Session
-      key={`${hostId}/${sessionId}`}
-      runtime={runtime}
-      host={host}
-      state={state}
-      asked={route.params}
-      onResumed={(sessionId, view) => navigation.setParams({ sessionId, view: view === 'terminal' ? view : undefined })}
-    />
-  )
+  return <Pages key={hostId} runtime={runtime} host={host} state={state} asked={route.params} />
 }
 
-interface SessionProps {
+interface PagesProps {
   runtime: HostRuntime
   host: Host
   state: HostState
-  /** What opened the page, another each time something does. */
+  /** Whose pages they are, and which is on show: `panel`, or the session itself. Another each time something goes to one. */
   asked: RootParams['Session']
-  /** The conversation goes on in another session, whose page this is from then on. */
-  onResumed: (sessionId: number, view: SessionView) => void
 }
 
-function Session({ runtime, host, state, asked, onResumed }: SessionProps) {
-  const { sessionId } = asked
-  const styles = useStyles()
-  const reduced = useReducedMotion()
-  const now = useHostSession(runtime, sessionId)
-  const crashed = useCrashed(runtime, sessionId)
-  const session = useLatest(now ?? crashed)
+function Pages({ runtime, host, state, asked }: PagesProps) {
+  const { sessionId, group, version } = asked
   const navigation = useAppNavigation()
-  const conversation = useConversation(runtime, sessionId, !reduced)
-  const { phase, rows } = useStore(conversation.view)
-  const outbox = useOutbox(runtime, sessionId, conversation)
-  const { items, sends } = useStore(outbox.view)
-  const awaySince = useAwaySince(state)
   // A page over this one leaves it mounted.
   const focused = useIsFocused()
-  useSeen(runtime.id, sessionId, focused, outbox)
-  const [screen, setScreen] = useState<Held | null>(null)
-  // A command has no agent, so nothing records what was said in it.
-  const isCommand = session !== null && session.command !== null
-  const [chosen, setChosen] = useState<SessionView>(asked.view ?? 'chat')
-  const [opened, setOpened] = useState(asked)
-  if (asked !== opened) {
-    setOpened(asked)
-    if (asked.view) setChosen(asked.view)
-  }
-  const view = isCommand ? 'terminal' : chosen
-  // Once looked at it stays, with its last screen, which an ended session cannot give again.
-  const [looked, setLooked] = useState(false)
-  if (view === 'terminal' && !looked) setLooked(true)
-  const online = state.state === 'online'
-  // Until its list has come, the host may know more of the session than the phone.
-  const live = isLive({ state, sessions: useStore(runtime.sessions) })
-  const asOf = view === 'chat' ? (phase === 'loading' ? null : awaySince) : screenSince(screen, awaySince)
-  const backend = useBackendName(runtime, session?.backend ?? null)
-  const gone = live && now === null
-  const ending = useEnding(runtime, sessionId, gone && crashed === null)
-  // One that a notification opened may never have been in a list.
-  const ended = now === null && (crashed !== null || (gone && (session !== null || ending !== null)))
-  const going = pending(items, rows)
-  const onItsWay = going.length > 0 && <Pending items={going} outbox={outbox} live={live && !ended} />
-  const takesPictures = useTakesPictures(state, session)
-  const pictures = useMemo(() => ({ host: runtime, sessionId }), [runtime, sessionId])
-  const look = (at: SessionView) => {
+  const panels = usePanels(runtime, group, sessionId)
+  const keys = panels.map(({ key }) => key)
+  const own = sessionId === null ? null : sessionKey(sessionId)
+  // One that has gone leaves its session on show, or the first there is.
+  const on = [asked.panel, own].find((key) => key != null && keys.includes(key)) ?? keys[0] ?? NOTHING
+  const [walk, setWalk] = useState(() => begin(keys, on))
+  const now = follow(walk, keys, on)
+  if (now !== walk) setWalk(now)
+  // The page left stays mounted, and its message box would go on taking what is typed.
+  const typedOn = useRef(now.on)
+  useLayoutEffect(() => {
+    if (typedOn.current === now.on) return
+    typedOn.current = now.on
     Keyboard.dismiss()
-    setChosen(at)
-  }
-  const agents = useAgents(runtime, sessionId)
-  const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
-  const composer = (onClose?: () => void) => (
-    <Composer
-      host={runtime}
-      sessionId={sessionId}
-      session={session}
-      agent={backend ?? ''}
-      outbox={outbox}
-      takesPictures={takesPictures}
-      live={live && now !== null}
-      showing={focused && view === (onClose ? 'terminal' : 'chat')}
-      agents={agents}
-      onTerminal={() => look('terminal')}
-      onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
-      {...(onClose && { onClose })}
-    />
-  )
-  const conversationId = conversation.id ?? session?.conversationId ?? null
-  const foot = ended && !isCommand && ((at: SessionView) => (
-    <EndedSheet
-      runtime={runtime}
-      host={host}
-      ended={endedAs(crashed, ending)}
-      resumable={conversationId === null ? null : { sessionId, conversationId, agent: session?.agent }}
-      live={online}
-      agents={agents}
-      showing={focused && view === at}
-      onResumed={(id) => {
-        outbox.moveTo(outboxOf(runtime, id))
-        onResumed(id, view)
-      }}
-      onDismiss={
-        crashed && (() => {
-          runtime.dismiss(sessionId)
-          navigation.goBack()
-        })
-      }
-    />
-  ))
-  return (
-    <FolderContext value={session?.folder ?? null}>
-      <PageHeader title={session ? calledOf(session) : 'Session'} detail={<Place session={live ? (now ?? crashed) : null}>{place}</Place>}>
-        {!isCommand && <ViewSwitch view={view} onChange={look} />}
-        <SessionMenuButton hostId={host.id} session={now} />
-      </PageHeader>
-      {!online && (
-        <Away
-          host={host}
-          state={state}
-          asOf={asOf}
-          onRetry={() => runtime.retry()}
-        />
-      )}
-      <Links host={runtime} sessionId={sessionId}>
-        {!isCommand && (
-          // It stays under the terminal, where the user left it.
-          <View
-            style={styles.view}
-            accessibilityElementsHidden={view !== 'chat'}
-            importantForAccessibility={view === 'chat' ? 'auto' : 'no-hide-descendants'}
-          >
-            {phase === 'ready' || (phase === 'none' && onItsWay) ? (
-              <PicturesContext value={pictures}>
-                <Chat
-                  conversation={conversation}
-                  sends={sends}
-                  foot={
-                    <>
-                      {onItsWay}
-                      {live && now && <StatusLine session={now} />}
-                    </>
-                  }
-                />
-              </PicturesContext>
-            ) : (
-              <>
-                <NoConversation
-                  phase={phase}
-                  online={online}
-                  live={live}
-                  ended={ended}
-                  folder={session?.folder}
-                  session={session}
-                  onTerminal={() => look('terminal')}
-                />
-                {onItsWay && <View style={styles.onItsWay}>{onItsWay}</View>}
-              </>
-            )}
-            {foot ? foot('chat') : composer()}
-          </View>
-        )}
-        {looked && (
-          <View
-            style={[styles.view, view === 'terminal' ? styles.shown : styles.hidden]}
-            pointerEvents={view === 'terminal' ? 'auto' : 'none'}
-            accessibilityElementsHidden={view !== 'terminal'}
-            importantForAccessibility={view === 'terminal' ? 'auto' : 'no-hide-descendants'}
-          >
-            <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={styles.views}>
-              <Terminal
-                host={runtime}
-                terminal={{ kind: 'session', id: sessionId }}
-                live={live && now !== null}
-                showing={view === 'terminal' && focused}
-                gone={ended}
-                foot={foot ? foot('terminal') : null}
-                agents={agents}
-                messageBox={isCommand ? null : composer}
-                onHeld={setScreen}
-              />
-            </Animated.View>
-          </View>
-        )}
-      </Links>
-    </FolderContext>
-  )
-}
+  }, [now.on])
+  /** What each page is left at, for as long as the session is open. */
+  const [kept] = useState(() => new Map<string, Kept>())
 
-/** Where a session is, after a mark for what it is doing: null for one that is not known as it is now. */
-function Place({ session, children }: { session: HostSession | null; children: string }) {
-  const styles = useStyles()
-  if (session && session.command !== null && STATE_TONES[session.state] !== null) {
+  const goTo = useCallback<GoTo>(
+    (key, version) => {
+      const panel = panels.find((each) => each.key === key)
+      if (!panel) return false
+      navigation.setParams(
+        // One that is put beside the session has its page among that one's.
+        panel.kind === 'session' && !isBorrowed(panel)
+          ? { sessionId: panel.id, panel: undefined, version: undefined, view: undefined }
+          : // One of an older version is opened as such, and otherwise the newest is followed.
+            { panel: key, version: panel.kind === 'artifact' && version !== panel.artifact.version ? version : undefined, view: undefined }
+      )
+      return true
+    },
+    [navigation, panels]
+  )
+  const groups = useStore(runtime.panels).groups
+  const found = groups?.find(({ id }) => id === group)
+  const seen = useLatest(found ?? null)
+  const groupName = group === undefined ? null : (seen?.name ?? 'Group')
+  if (seen !== null && groups !== null && !found) {
     return (
-      <ReportedPlace state={session.state} says={doingOf(session)}>
-        {children}
-      </ReportedPlace>
+      <>
+        <PageHeader title={seen.name} />
+        <Empty title="This group was removed" />
+      </>
+    )
+  }
+  if (groupName !== null && panels.length === 0) {
+    return (
+      <>
+        <PageHeader title={groupName}>
+          {seen !== null && (
+            <IconButton icon="more" label="Group menu" onPress={() => navigation.navigate('GroupMenu', { hostId: host.id, group: seen.id })} />
+          )}
+        </PageHeader>
+        <Empty title="No sessions in this group" />
+      </>
+    )
+  }
+  const page = (key: string) => {
+    const panel = panels.find((each) => each.key === key)
+    // It went while the row still moves away from it.
+    if (!panel) return null
+    const of = { runtime, host, state, panel, panels, goTo, showing: focused && key === now.on }
+    switch (panel.kind) {
+      case 'artifact':
+        return <ArtifactPage {...of} panel={panel} page={{ sessionId, group }} version={key === on ? version : undefined} />
+      case 'file':
+        return <FilePage {...of} panel={panel} />
+      case 'link':
+        return <LinkPage {...of} panel={panel} />
+      case 'terminal':
+        return (
+          <PlainTerminal
+            runtime={runtime}
+            host={host}
+            state={state}
+            asked={{ hostId: host.id, terminalId: panel.id, startedAtMs: panel.startedAtMs }}
+            strip={{ host: runtime, panels, on: key, tasks: [], goTo }}
+            showing={of.showing}
+          />
+        )
+      case 'session':
+        break
+    }
+    return (
+      <SessionPage
+        {...of}
+        panel={panel}
+        group={groupName}
+        asked={key === on ? asked : null}
+        kept={keptOf(kept, runtime, panel.id)}
+        // The conversation goes on in another session, whose page this is from then on.
+        onResumed={(id, view) =>
+          navigation.setParams({
+            ...(isBorrowed(panel) ? { panel: sessionKey(id) } : { sessionId: id, panel: undefined }),
+            version: undefined,
+            view: view === 'terminal' ? view : undefined
+          })
+        }
+      />
     )
   }
   return (
-    <View
-      accessible
-      accessibilityLabel={[session && STATE_WORDS[session.state], children].filter(Boolean).join(', ')}
-      style={styles.place}
-    >
-      {session && <StateDot session={session} {...(session.command !== null && { tone: 'success' })} />}
-      <Text size="meta" tone="fgMuted" numberOfLines={1} style={styles.placeText}>
-        {children}
-      </Text>
-    </View>
+    <GoToContext value={goTo}>
+      <Pager walk={now} onTurn={goTo} onRest={() => setWalk(settle)}>
+        {page}
+      </Pager>
+    </GoToContext>
   )
 }
 
-/** The session's conversation, followed while its page is there. */
-function useConversation(host: HostRuntime, sessionId: number, motion: boolean): Conversation {
-  const [conversation] = useState(
-    () =>
-      new Conversation({
-        clock,
-        before: (before) => host.request('conversation:before', { hostSessionId: sessionId, before, limit: 200 })
-      })
-  )
-  useEffect(() => conversation.setMotion(motion), [conversation, motion])
-  useEffect(() => {
-    const following = host.subscribe('session:conversation', { hostSessionId: sessionId }, conversation)
-    return () => {
-      following.unsubscribe()
-      conversation.showAll()
-    }
-  }, [host, sessionId, conversation])
-  return conversation
-}
+/** What is on show where there is no page. */
+const NOTHING = ''
 
-/** What the user writes to the session, with the host's list of it followed while its page is there. */
-function useOutbox(host: HostRuntime, sessionId: number, conversation: Conversation): Outbox {
-  const outbox = outboxOf(host, sessionId)
-  useEffect(() => outbox.follow(() => lastOf(conversation.view.get().rows)), [outbox, conversation])
-  return outbox
+/** The pages of `group`, or of the session `anchor` is in. */
+function usePanels(host: HostRuntime, group: string | undefined, anchor: number | null): readonly Panel[] {
+  const { list, crashed } = useStore(host.sessions)
+  const kept = useStore(host.panels)
+  const terminals = useStore(host.terminals).list
+  const shares = useShares(host)
+  const { artifacts } = useArtifactList(useHostArtifacts(host.id))
+  // The last list it was in says who is over it once it has ended.
+  const [known, setKnown] = useState(list)
+  const isNewer = list !== known && list.some(({ id }) => id === anchor)
+  if (isNewer) setKnown(list)
+  const last = isNewer ? list : known
+  return useMemo(() => {
+    const seen = last.some(({ id }) => id === anchor) ? last : [...last, ...(crashed ?? []).filter(({ id }) => id === anchor)]
+    const has = { list, known: seen, artifacts: artifacts ?? [], kept, terminals, linkTo: (address: string) => linkTo(shares, address) }
+    if (group !== undefined) return groupPanels(has, group, anchor)
+    return anchor === null ? [] : panelsOf(has, anchor)
+  }, [list, last, crashed, artifacts, kept, terminals, shares, group, anchor])
 }
-
-const useStyles = makeStyles(({ colors }) => ({
-  views: { flex: 1 },
-  view: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg },
-  // Said outright: Android keeps the 0 of an opacity that is taken away.
-  shown: { opacity: 1 },
-  hidden: { opacity: 0 },
-  onItsWay: { paddingHorizontal: space.lg, paddingBottom: space.lg },
-  place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  placeText: { flexShrink: 1 }
-}))

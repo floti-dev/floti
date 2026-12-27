@@ -13,8 +13,8 @@ import { coreTerminal } from '../../native/terminals'
 import { useOpenLink } from '../../pages'
 import type { HostRuntime, TerminalId } from '../../runtime/types'
 import { control, makeStyles, radius, useTheme } from '../../theme'
-import type { Agents } from '../agents'
-import { AgentsLine } from '../AgentsLine'
+import { Pinned, useRests } from '../Pager'
+import { type Strip, StripView } from '../Strip'
 import { clock } from '../clock'
 import { barHeight, KeyBar } from './KeyBar'
 import { leaveTerminals, returnToTerminals, terminalOf } from './live'
@@ -60,8 +60,8 @@ interface TerminalProps {
   gone?: boolean
   /** What stands at its foot in place of the keys, for a session that has ended. */
   foot?: ReactNode
-  /** Who runs beside the session. */
-  agents: Agents | null
+  /** What stands over the keys, or null for one that is the only page. */
+  strip: Strip | null
   /** What writes a message in place of the keys, or null for a session that takes none. */
   messageBox: ((onClose: () => void) => ReactNode) | null
   /** Told what screen there is to see, and with null when this goes away. */
@@ -76,7 +76,7 @@ interface TerminalProps {
  * the keys. The session has the phone's size meanwhile. The core keeps it when this goes away. The keys stand on a sheet at
  * the foot, and what is unfolded on it takes their place.
  */
-export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, foot: instead = null, agents, messageBox, onHeld }: TerminalProps) {
+export function Terminal({ host, terminal: { kind, id }, live, showing, gone = false, foot: instead = null, strip, messageBox, onHeld }: TerminalProps) {
   const styles = useStyles()
   const openLink = useOpenLink()
   const inFront = useInFront()
@@ -100,13 +100,15 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
   const [writes, setWrites] = useState(false)
   const canType = live && !ended
   const boxed = writes && canType && messageBox !== null
-  const looking = showing && inFront && size !== null
+  // One that is only passed on the way to another is not laid out for the phone.
+  const still = useRests()
+  const looking = showing && still && inFront && size !== null
   const [selects, setSelects] = useState(false)
   const [opened, setOpened] = useState(false)
-  const unfolded = opened && agents !== null && showing && !boxed && !instead
+  const unfolded = opened && strip !== null && showing && !boxed && !instead
   const own = useStore(barKeys)
   /** How high the sheet is with the keys on it. The terminal ends where it begins. */
-  const foot = (agents ? control.strip : 0) + barHeight(own, low) + bottom
+  const foot = (strip ? control.strip : 0) + barHeight(own, low) + bottom
   const { lifted, sliding, rests, onFoot } = useFootOver(boxed ? 'box' : unfolded || instead ? 'other' : 'keys', foot, bottom, low)
   const theme = useTheme()
   const colors = useMemo(() => terminalColors(theme), [theme])
@@ -223,28 +225,30 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
         {ended && <Ended host={host} terminal={shown} held={held} says={!instead} />}
       </View>
       <Animated.View style={[styles.foot, lifted]} onLayout={({ nativeEvent }) => onFoot(nativeEvent.layout.height)}>
-        {instead ? (
-          instead
-        ) : boxed ? (
-          messageBox(() => setWrites(false))
-        ) : (
-          <OnSheet value={true}>
-            <View style={[styles.sheet, { paddingBottom: bottom, paddingLeft: left, paddingRight: right }]}>
-              {agents && <AgentsLine host={host} agents={agents} open={unfolded} onOpen={setOpened} />}
-              {!unfolded && (
-                <KeyBar
-                  live={canType}
-                  modifiers={modifiers}
-                  under={agents !== null}
-                  low={low}
-                  onStroke={(stroke) => type(stroke, true)}
-                  onPaste={paste}
-                  onMessage={messageBox && (() => setWrites(true))}
-                />
-              )}
-            </View>
-          </OnSheet>
-        )}
+        <Pinned>
+          {instead ? (
+            instead
+          ) : boxed ? (
+            messageBox(() => setWrites(false))
+          ) : (
+            <OnSheet value={true}>
+              <View style={[styles.sheet, { paddingBottom: bottom, paddingLeft: left, paddingRight: right }]}>
+                {strip && <StripView strip={strip} open={unfolded} onOpen={setOpened} />}
+                {!unfolded && (
+                  <KeyBar
+                    live={canType}
+                    modifiers={modifiers}
+                    under={strip !== null}
+                    low={low}
+                    onStroke={(stroke) => type(stroke, true)}
+                    onPaste={paste}
+                    onMessage={messageBox && (() => setWrites(true))}
+                  />
+                )}
+              </View>
+            </OnSheet>
+          )}
+        </Pinned>
       </Animated.View>
     </View>
   )
@@ -255,8 +259,8 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
  * keyboard, and as much of the terminal is covered. `rests` is how much of it
  * is once nothing moves, which a full-screen program is resized for. The message
  * box stands on the keyboard by itself, and covers as much as it is higher than
- * the sheet with its keys. Unfolded agents are looked at and folded again, so
- * they cover the terminal and no program is resized for them, and nor is one
+ * the sheet with its keys. The unfolded strip is looked at and folded again, so
+ * it covers the terminal and no program is resized for them, and nor is one
  * that has ended. Where the
  * phone is `low` the keyboard goes over the sheet and does not lift it.
  */

@@ -10,9 +10,8 @@ import { gridFor } from '../launch/draft'
 import { whyNotStarted } from '../launch/reasons'
 import type { Host, HostRuntime, Resumable, Resumed } from '../runtime/types'
 import { control, makeStyles, radius, space } from '../theme'
-import type { Agents as Beside } from './agents'
-import { Agents } from './AgentsLine'
 import type { Ended } from './ending'
+import { type Strip, StripOver } from './Strip'
 
 interface EndedSheetProps {
   runtime: HostRuntime
@@ -24,7 +23,8 @@ interface EndedSheetProps {
   resumable: Resumable | null
   /** Whether the host can be asked now. */
   live: boolean
-  agents: Beside | null
+  /** What stands over it, or null for one that is the only page. */
+  strip: Strip | null
   /** Whether the user is looking at it, with no page over it. */
   showing: boolean
   /** Its conversation goes on in the session `id`. */
@@ -34,7 +34,7 @@ interface EndedSheetProps {
 }
 
 /** At the foot of a session that has ended, in the message box's place: how it ended, and the way to go on with it. */
-export function EndedSheet({ runtime, host, ended, icon, resumable, live, agents, showing, onResumed, onDismiss }: EndedSheetProps) {
+export function EndedSheet({ runtime, host, ended, icon, resumable, live, strip, showing, onResumed, onDismiss }: EndedSheetProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
@@ -76,7 +76,7 @@ export function EndedSheet({ runtime, host, ended, icon, resumable, live, agents
   return (
     <OnSheet value={true}>
       <View style={[styles.sheet, { paddingBottom: bottom }]}>
-        <Agents host={runtime} agents={agents} showing={showing} />
+        <StripOver strip={strip} showing={showing} />
         <View style={styles.column}>
           <View accessible style={styles.says}>
             {(ended.crashed || icon) && (

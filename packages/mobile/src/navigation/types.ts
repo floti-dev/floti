@@ -16,8 +16,21 @@ export type TabParams = {
 /** The pages. Every one but the tabs is pushed over the tab bar. */
 export type RootParams = {
   Tabs: NavigatorScreenParams<TabParams> | undefined
-  /** One session: `sessionId` is its host's id for it, and `view` where it opens, the chat by itself. `past` is one from History, until it is resumed. */
-  Session: { hostId: HostId; sessionId: number; view?: 'terminal' | undefined; past?: PastSession | undefined }
+  /**
+   * One session among the pages of the one that started it: `sessionId` is its host's id for it, and `view` where it
+   * opens, the chat by itself. `panel` is another of the pages that is on show in its place, by its key, and `version`
+   * the one of an artifact there. `past` is one from History, until it is resumed. In `group` they are the pages of
+   * all its sessions, and a null `sessionId` opens it on its first.
+   */
+  Session: {
+    hostId: HostId
+    sessionId: number | null
+    group?: string | undefined
+    view?: 'terminal' | undefined
+    panel?: string | undefined
+    version?: number | undefined
+    past?: PastSession | undefined
+  }
   /** The sessions that are over and can be resumed. */
   History: undefined
   /** One plain terminal: its host's number for it and when it started, which is not known yet of one just opened. */
@@ -26,6 +39,10 @@ export type RootParams = {
   TerminalMenu: { hostId: HostId; terminalId: number; startedAtMs: number | null }
   /** Starts a session or a plain terminal, in a sheet: on `hostId`, with `message` in the box of a session it starts. */
   NewSession: { hostId: HostId; message: string } | undefined
+  /** Makes a group, in a sheet. */
+  NewGroup: undefined
+  /** What can be done with a group, in a sheet over its pages or the list. */
+  GroupMenu: { hostId: HostId; group: string }
   /** What can be done with a session, in a sheet over its page or the list. */
   SessionMenu: { hostId: HostId; sessionId: number }
   /** Which keys a terminal has over the keyboard, in a sheet over it. */
@@ -36,8 +53,8 @@ export type RootParams = {
   AddPictures: { hostId: HostId; sessionId: number }
   /** One artifact: its newest version, or `version`. */
   Artifact: { hostId: HostId; artifact: string; version?: number | undefined }
-  /** Which version of an artifact its page shows, in a sheet over it. */
-  ArtifactVersions: { hostId: HostId; artifact: string; shown: number }
+  /** Which version of an artifact its page shows, in a sheet over it. `page` is where it is one of a session's pages. */
+  ArtifactVersions: { hostId: HostId; artifact: string; shown: number; page?: { sessionId: number | null; group?: string | undefined; panel: string } }
   /** The order of the artifacts, in a sheet over them. */
   ArtifactOrder: undefined
   /** One page of a plugin: `params` and `title` are of one that another page opened. */

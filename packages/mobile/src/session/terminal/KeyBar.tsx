@@ -3,6 +3,7 @@ import { type GestureResponderEvent, Pressable, ScrollView, useWindowDimensions,
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { tick } from '../../../modules/terminal/src'
 import { Icon } from '../../components/Icon'
+import { OwnSwipe } from '../../components/OwnSwipe'
 import { useStore } from '../../hosts'
 import { useAppNavigation } from '../../navigation/types'
 import { control, makeStyles, radius, space, type Tone } from '../../theme'
@@ -127,24 +128,26 @@ function Pages({ keys, draw, wide, low }: PagesProps) {
   const last = pages.length - 1
   return (
     <View style={{ flex: wide }}>
-      <ScrollView
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        overScrollMode="never"
-        keyboardShouldPersistTaps="always"
-        scrollEventThrottle={32}
-        onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}
-        onScroll={({ nativeEvent }) => setAt(Math.round(nativeEvent.contentOffset.x / width))}
-      >
-        {pages.map((page, index) => (
-          <View key={index} style={[styles.page, { width }]}>
-            {page.map(draw)}
-            {/* The last page's keys are no wider for being few. */}
-            {page.length < PAGE && <View style={{ flex: PAGE - page.length }} />}
-          </View>
-        ))}
-      </ScrollView>
+      <OwnSwipe>
+        <ScrollView
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          overScrollMode="never"
+          keyboardShouldPersistTaps="always"
+          scrollEventThrottle={32}
+          onLayout={({ nativeEvent }) => setMeasured(nativeEvent.layout.width)}
+          onScroll={({ nativeEvent }) => setAt(Math.round(nativeEvent.contentOffset.x / width))}
+        >
+          {pages.map((page, index) => (
+            <View key={index} style={[styles.page, { width }]}>
+              {page.map(draw)}
+              {/* The last page's keys are no wider for being few. */}
+              {page.length < PAGE && <View style={{ flex: PAGE - page.length }} />}
+            </View>
+          ))}
+        </ScrollView>
+      </OwnSwipe>
       {last > 0 && (
         // In the middle of the whole row, and not of the pages, unless other keys share that.
         <View style={[styles.dots, low ? { width, marginLeft: 0 } : { width: screen }]} pointerEvents="none">
@@ -274,6 +277,8 @@ function Arrows({ live, onStep }: { live: boolean; onStep: (direction: Direction
   const start = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
     from.current = { x: pageX, y: pageY }
     setHeld(true)
+    // The finger is its own, and turns no page.
+    return true
   }
   const move = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
     const [dx, dy] = [pageX - from.current.x, pageY - from.current.y]
