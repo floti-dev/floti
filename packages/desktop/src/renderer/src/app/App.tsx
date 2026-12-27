@@ -352,6 +352,7 @@ import { useLiveSessions } from "./useLiveSessions";
 import { useNewSession } from "./useNewSession";
 import {
   restoredPairs,
+  restoredToShow,
   restoreTabKept,
   useOpenOnFailedRead,
   useRestore,
@@ -2534,13 +2535,14 @@ export function App(): JSX.Element {
       change((current) =>
         current.page?.kind === "restore" ? closePage(current) : current,
       );
-      const first = [...pairs.values()][0];
+      const [first] = restoredToShow(result, sessions);
       if (first !== undefined) arrangements.showLast(sessionRef(first));
     },
     [
       restoreOffer,
       restoreLost,
       sessionState,
+      sessions,
       arrangements,
       change,
       keepStopped,

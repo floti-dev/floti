@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { sessionLabel, type RestoreOffer } from '@floti/core/types'
+import { hasRunningParent, sessionLabel, type RestoreOffer, type SessionRecord } from '@floti/core/types'
 import type { RestoreSessionsRequest, RestoreSessionsResult } from '../../../shared/ipc'
 import { desktop } from './bridge'
 import { readable } from './errors'
@@ -97,6 +97,20 @@ export function restoredPairs(result: RestoreSessionsResult): Map<number, number
     ...result.restored.map(({ from, launched }): [number, number] => [from, launched.session.id]),
     ...(result.running ?? []).map(({ from, session }): [number, number] => [from, session.id])
   ])
+}
+
+/**
+ * The sessions a restore brought back that may be shown by themselves. A child
+ * whose parent runs is not one: it is with its parent, as when its parent
+ * started it. `sessions` are those known before the restore answered.
+ */
+export function restoredToShow(result: RestoreSessionsResult, sessions: readonly SessionRecord[]): number[] {
+  const back = [
+    ...result.restored.map(({ launched }) => launched.session),
+    ...(result.running ?? []).map(({ session }) => session)
+  ]
+  const byId = new Map([...sessions, ...back].map((session): [number, SessionRecord] => [session.id, session]))
+  return back.map((session) => session.id).filter((id) => !hasRunningParent(byId, id))
 }
 
 export function useRestore(reconnects = 0): RestoreState {

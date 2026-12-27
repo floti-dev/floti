@@ -767,16 +767,8 @@ export function resizeSplit(layout: PaneLayout, path: readonly number[], sizes: 
  * The layout as it can actually be drawn: tabs whose thing is gone are
  * dropped, and things that exist with no tab are given one.
  *
- * `keep` says whether a tab's thing still exists - a project discovery still
- * finds, a session main still hosts, a view main still holds. `extra` is what
- * exists and must have a tab whether or not anything placed it: every session
- * the desktop's own process hosts (`unplacedSessionTabs`), and the browser while
- * main holds a page. Those land in the focused group.
- *
- * Derived, rather than synced into state in an effect, for the reason the
- * strips always were: a session that appears after a renderer reload, or a
- * page's `window.open`, would otherwise render once with no tab and again
- * with one.
+ * `keep` says whether a tab's thing still exists. `extra` is what must have a
+ * tab whether or not anything placed it: those land in the focused group.
  */
 export function reconcile(
   layout: PaneLayout,

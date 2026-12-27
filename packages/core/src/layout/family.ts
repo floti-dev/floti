@@ -260,3 +260,15 @@ export function foldedState<T extends FamilyMember, S extends UrgentState>(
 export function hasEnded(child: Pick<FamilyMember, 'status'>): boolean {
   return child.status !== 'running'
 }
+
+/**
+ * Whether session `id` is a child of a session that is running and listed: the
+ * Sessions tree nests it under that parent, and it is a child of a family
+ * whether or not any tab here holds it.
+ */
+export function hasRunningParent<T extends FamilyMember>(byId: ReadonlyMap<number, T>, id: number): boolean {
+  const session = byId.get(id)
+  if (session === undefined || !isChild(session)) return false
+  const parent = byId.get(session.parentId as number)
+  return parent !== undefined && parent.id !== id && parent.status === 'running'
+}

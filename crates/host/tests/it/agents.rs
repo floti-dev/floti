@@ -42,11 +42,11 @@ use floti_protocol::channels::host::{
 };
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, HistoryResume, RemoveSessionsRequest,
-    RestoreSessionsRequest, ResumeSessionRequest, SessionActivity, SessionActivityState,
-    SessionClose, SessionConfirmAnswer, SessionConfirmRequest, SessionConfirmed, SessionExit,
-    SessionFocus, SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLastLines,
-    SessionLastLinesRequest, SessionList, SessionRemove, SessionRestore, SessionStart,
-    SessionToRestore, StartSessionRequest,
+    RestoreSessionsRequest, RestoreSessionsResult, ResumeSessionRequest, SessionActivity,
+    SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmRequest,
+    SessionConfirmed, SessionExit, SessionFocus, SessionFocusRequest, SessionInterrupt,
+    SessionInterruptRequest, SessionLastLines, SessionLastLinesRequest, SessionList, SessionRemove,
+    SessionRestore, SessionStart, SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{
     HostSettings, HostSettingsPatch, SettingsChanged, WriteSettings,
@@ -4092,13 +4092,15 @@ impl World {
         .await;
     }
 
-    /// Waits until the host has typed `text` into `child`.
+    /// Waits until the host has typed `text` into `child`, its row marked
+    /// before it began.
     async fn typed(&self, child: &Agent, text: &str) {
         let id = i64::try_from(child.id()).expect("a session id");
         eventually(&format!("the host to type {text:?}"), async || {
             self.db()
                 .query_row(
-                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2                      AND delivered_at IS NOT NULL",
+                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2 \
+                     AND delivered_at IS NOT NULL AND typing_began_at IS NOT NULL",
                     rusqlite::params![id, text],
                     |_| Ok(()),
                 )
@@ -4267,6 +4269,208 @@ async fn s21_a_child_and_its_parent_reopened_through_the_restore_offer_run_remot
         Some(worker_line.as_str()),
         "the reopened row keeps the line"
     );
+    host.stop(HostStopReason::Stop).await;
+}
+
+impl World {
+    /// `host` stops for an update, which leaves every row running as a crash
+    /// does, and the next one starts.
+    async fn next_host(&self, host: RunningHost) -> RunningHost {
+        let mut client = self.client().await;
+        client
+            .request::<HostStop>(&HostStopRequest {
+                reason: HostStopReason::Update,
+            })
+            .await
+            .expect("the stop is taken");
+        drop(client);
+        assert_eq!(host.stopped().await, HostStopReason::Update);
+        self.host().await
+    }
+
+    /// Restores `agents`, asked for in that order, and answers each as it
+    /// runs again.
+    async fn restored<const N: usize>(&self, agents: [&Agent; N]) -> [Agent; N] {
+        let mut client = self.client().await;
+        let result: RestoreSessionsResult = client
+            .request::<SessionRestore>(&RestoreSessionsRequest {
+                sessions: agents
+                    .iter()
+                    .map(|agent| SessionToRestore {
+                        id: agent.id(),
+                        cols: 80,
+                        rows: 24,
+                        without_agent: false,
+                        without_profile: false,
+                    })
+                    .collect(),
+            })
+            .await
+            .expect("the restore is taken");
+        drop(client);
+        assert!(result.failed.is_empty(), "{result:?}");
+        let mut again = Vec::new();
+        for agent in agents {
+            let back = result
+                .restored
+                .iter()
+                .find(|restored| restored.from == agent.id())
+                .unwrap_or_else(|| panic!("{} came back", agent.name()));
+            let record = back.launched.session.clone();
+            again.push(self.agent_after(record, &[agent.run.pid]).await);
+        }
+        again.try_into().expect("one for each")
+    }
+
+    /// Waits until `parent` hears that `child` reported `text`.
+    async fn hears_report(&self, parent: &Agent, child: &str, text: &str) {
+        eventually("the report to reach its parent", async || {
+            let heard = parent
+                .call("agents_wait", json!({ "children": [child] }))
+                .await
+                .done();
+            heard["news"]
+                .as_array()?
+                .iter()
+                .any(|news| news["event"] == "report" && news.to_string().contains(text))
+                .then_some(())
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restored_children_come_back_under_their_restored_parents_which_reach_them_as_before() {
+    let world = World::new();
+    let host = world.host().await;
+    let lead = world.session(CLAUDE, &world.project("crash"), "lead").await;
+    lead.start(json!({ "task": "build", "name": "builder", "can_start": true, "backend": CLAUDE }))
+        .await
+        .done();
+    let builder = world.child_of(&lead, "builder").await;
+    builder
+        .start(json!({ "task": "help", "name": "helper", "backend": CLAUDE }))
+        .await
+        .done();
+    let helper = world.child_of(&builder, "helper").await;
+    for agent in [&lead, &builder, &helper] {
+        world.say_on_record(agent, "carry on").await;
+    }
+    let helpers_tools = helper.tool_names().await;
+    // A message is still waiting for the builder when it is lost.
+    world.give_a_held_turn(&lead, &builder, "builder").await;
+    lead.send("builder", "sent before the crash").await.done();
+
+    let host = world.next_host(host).await;
+    // Every child is asked for before the session that started it.
+    let [helper_again, builder_again, lead_again] =
+        world.restored([&helper, &builder, &lead]).await;
+
+    assert_eq!(lead_again.record.parent_id, None);
+    assert_eq!(builder_again.record.parent_id, Some(lead_again.id()));
+    assert_eq!(helper_again.record.parent_id, Some(builder_again.id()));
+    for column in [
+        "child_name",
+        "agent",
+        "permission_mode",
+        "can_start",
+        "outlive",
+        "child_worktree",
+        "cwd",
+    ] {
+        for (before, after) in [(&builder, &builder_again), (&helper, &helper_again)] {
+            assert_eq!(
+                world.row_text(after.id(), column),
+                world.row_text(before.id(), column),
+                "{column}"
+            );
+        }
+    }
+    assert_eq!(helper_again.tool_names().await, helpers_tools);
+    assert_eq!(lead_again.children().await, ["builder"]);
+    assert_eq!(builder_again.children().await, ["helper"]);
+
+    world.took(&builder_again, "sent before the crash").await;
+    lead_again.send("builder", "sent after it").await.done();
+    world.took(&builder_again, "sent after it").await;
+    world
+        .type_line(&builder_again, "/report done all of it is built")
+        .await;
+    world
+        .hears_report(&lead_again, "builder", "all of it is built")
+        .await;
+    let read = lead_again
+        .call("agents_read", json!({ "child": "builder" }))
+        .await;
+    assert!(!read.failed, "{read:?}");
+
+    lead_again.stop("builder").await.done();
+    world
+        .ended(
+            "the builder and its helper to end",
+            &[builder_again.id(), helper_again.id()],
+        )
+        .await;
+    assert_eq!(world.status(lead_again.id()), "running");
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_restored_without_its_parent_runs_alone_until_the_parent_is_back_and_ends_with_it_again()
+ {
+    let world = World::new();
+    let host = world.host().await;
+    let lead = world.session(CLAUDE, &world.project("alone"), "lead").await;
+    lead.start(json!({ "task": "build", "name": "builder", "backend": CLAUDE }))
+        .await
+        .done();
+    let builder = world.child_of(&lead, "builder").await;
+    for agent in [&lead, &builder] {
+        world.say_on_record(agent, "carry on").await;
+    }
+
+    let host = world.next_host(host).await;
+    let [alone] = world.restored([&builder]).await;
+    // It keeps its link to the parent it lost, and is not ended as that
+    // one's.
+    assert_eq!(alone.record.parent_id, Some(lead.id()));
+    assert_eq!(world.status(alone.id()), "running");
+    world
+        .type_line(&alone, "/report done while you were away")
+        .await;
+
+    // The lead is resumed later, from History.
+    let mut client = world.client().await;
+    client
+        .request::<HistoryRefresh>(&())
+        .await
+        .expect("the history is read");
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: lead.record.conversation_id.clone().unwrap(),
+            agent: None,
+            session: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("the conversation resumes");
+    drop(client);
+    let lead_again = world.agent_after(resumed.session, &[lead.run.pid]).await;
+    assert_eq!(
+        world.record(alone.id()).await.parent_id,
+        Some(lead_again.id())
+    );
+    assert_eq!(lead_again.children().await, ["builder"]);
+    world
+        .hears_report(&lead_again, "builder", "while you were away")
+        .await;
+
+    // It was not started to outlive its parent, and does not.
+    world.close(&lead_again).await;
+    world
+        .ended("the builder to end with its parent", &[alone.id()])
+        .await;
     host.stop(HostStopReason::Stop).await;
 }
 

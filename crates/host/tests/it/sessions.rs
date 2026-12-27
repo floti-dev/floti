@@ -1879,18 +1879,26 @@ async fn activity_comes_from_the_agents_own_records_and_the_whole_set_is_sent_on
     host.stop(HostStopReason::Stop).await;
 }
 
+/// Now, as an agent's record says when it was written.
+fn now_ms() -> u64 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    u64::try_from(since.as_millis()).unwrap()
+}
+
 fn record(dir: &Path, pid: u32, conversation: &str, cwd: &Path, name: &str) {
     std::fs::create_dir_all(dir).unwrap();
     let record = json!({
         "pid": pid,
         "sessionId": conversation,
         "cwd": text(cwd),
-        "startedAt": 1_759_312_800_000_u64,
+        "startedAt": now_ms(),
         "version": "2.1.300",
         "entrypoint": "cli",
         "name": name,
         "status": "busy",
-        "statusUpdatedAt": 1_759_312_900_000_u64,
+        "statusUpdatedAt": now_ms(),
     });
     std::fs::write(dir.join(format!("{pid}.json")), record.to_string()).unwrap();
 }
@@ -2647,14 +2655,14 @@ async fn a_background_session_is_listed_as_one_opened_in_a_tab_through_attach_an
             "pid": pid,
             "sessionId": "84fd6118-da77-41ec-a7f6-bfbfe678140c",
             "cwd": text(&folder),
-            "startedAt": 1_797_029_724_418_u64,
+            "startedAt": now_ms(),
             "version": "2.1.346",
             "kind": "bg",
             "entrypoint": "cli",
             "name": "survival-overhaul 3",
             "jobId": "84fd6118",
             "status": "idle",
-            "statusUpdatedAt": 1_797_049_731_303_u64,
+            "statusUpdatedAt": now_ms(),
             "unwatched": true,
         })
         .to_string(),

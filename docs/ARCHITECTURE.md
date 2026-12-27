@@ -807,9 +807,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   no pasted path, as `@<path>` lines before the text in one paste. One submit
   key follows. After the first paste the gates are looked at again before each:
   once a person types or a prompt opens, nothing more is typed, and the message
-  is told as one that may not have been sent (`unsure`). So is one a host ended
-  in: its row says that its typing began, and the next host never types it
-  again.
+  is told as one that may not have been sent (`unsure`). So is one a host or
+  the computer went down in, with pictures or without: its row says that its
+  typing began, and the next host never types it again.
   `session:interrupt` stops the session's turn with the agent's own stop key,
   pressed only while the agent's signals have it in a turn with no prompt
   open.
@@ -1142,8 +1142,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   no host is there, tells the next host its own. An older keeper tells none, so
   a turn that began or ended while no host was there shows at the next report.
   Stale records are filtered by liveness at read time (a hook's record by the
-  agent's pid it names), and anything that cannot be interpreted degrades to
-  the plain tab.
+  agent's pid it names; Claude Code's also by when the process with its pid
+  started, since after a crash another program may have the pid; Linux keeps no
+  start that setting the clock does not move, so there the pid alone counts), and
+  anything that cannot be interpreted degrades to the plain tab.
 - A command child and a plain terminal show only what their program reports
   over OSC 7501. A command's report travels as any session's activity does
   (`session:activity`, with `progress` from protocol 4.25), and once it exits
