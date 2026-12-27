@@ -4,8 +4,8 @@
  * frames. It runs in the WebView and nowhere else (`build.mjs`).
  *
  * The frame is known by its window and its origin, not by anything it says:
- * its `HELLO` is answered with a port of its own, and nothing else that
- * reaches this window is read. A page is never asked which plugin it is.
+ * its `HELLO` is answered, over the port that comes with it, with a port of its
+ * own, and nothing else that reaches this window is read. A page is never asked which plugin it is.
  */
 import { fromBuffer, toBuffer } from './buffer'
 import type { FromWrapper, PageContext, ToWrapper } from './messages'
@@ -115,7 +115,7 @@ export function installWrapper(win: Window, app: AppPort): void {
     return id
   }
 
-  const connect = (source: Window) => {
+  const connect = (answer: MessagePort) => {
     disconnect()
     callOff()
     hellos += 1
@@ -131,7 +131,7 @@ export function installWrapper(win: Window, app: AppPort): void {
       disconnect()
       after(CRASH_GRACE_MS, () => tell({ t: 'page', state: 'ended' }))
     })
-    source.postMessage({ type: CONNECT, context, theme, visible, mac: false }, origin, [channel.port2])
+    answer.postMessage({ type: CONNECT, context, theme, visible, mac: false }, [channel.port2])
     for (const event of queue.splice(0)) given.postMessage(event)
     if (!shown) win.setTimeout(show, SHOWN_BY_MS)
   }
@@ -170,7 +170,8 @@ export function installWrapper(win: Window, app: AppPort): void {
   win.addEventListener('message', (event) => {
     const data = event.data as { type?: unknown } | null
     if (frame === null || event.source !== frame.contentWindow || event.origin !== origin) return
-    if (typeof data === 'object' && data?.type === HELLO) connect(event.source as Window)
+    const answer = event.ports[0]
+    if (typeof data === 'object' && data?.type === HELLO && answer !== undefined) connect(answer)
   })
 
   app.onmessage = ({ data }) => {

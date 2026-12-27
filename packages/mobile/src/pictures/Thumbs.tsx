@@ -109,7 +109,8 @@ export function usePicture(host: HostRuntime, sessionId: number, { blockId, inde
 const GAP = space.sm
 
 const useStyles = makeStyles(({ fills }) => ({
-  strip: { height: THUMB },
+  // A scroll view grows into the room of what it is in, and a bubble would be that high.
+  strip: { height: THUMB, flexGrow: 0 },
   row: { gap: GAP, flexGrow: 1 },
   box: {
     height: THUMB,

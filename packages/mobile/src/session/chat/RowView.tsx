@@ -16,12 +16,13 @@ import type { Conversation } from '../../../../core/src/chat/conversation'
 import { Counts, Files } from './DiffView'
 import { countsSpoken, pathOf, totalOf, verbOf } from '../../../../core/src/chat/diff'
 import { Expandable } from './Expandable'
+import { FileText } from './FileText'
 import { FolderContext } from './folder'
-import { MarkdownView } from './MarkdownView'
+import { MarkdownView, Words } from './MarkdownView'
 import { parse, take } from '../../../../core/src/chat/markdown'
 import { More } from './More'
 import { type Answered, type Row, startedSays, type ToolBlock } from '../../../../core/src/chat/rows'
-import { glyphOf, isPath, runSays } from '../../../../core/src/chat/summary'
+import { fileOf, glyphOf, isPath, runSays } from '../../../../core/src/chat/summary'
 import { StartedChild, StartedChildren } from './StartedChildren'
 import { TodoCard } from './TodoCard'
 
@@ -137,7 +138,7 @@ function Said({ row }: { row: Extract<Row, { kind: 'text' }> }) {
       {text.trim() !== '' && (
         <View>
           <Text size="chat" selectable style={styles.saidText}>
-            {whole ? text : start.text}
+            <Words text={whole ? text : start.text} />
           </Text>
           {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
         </View>
@@ -278,9 +279,15 @@ function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
             <Text size="secondary" tone="fgMuted">
               {verb}
             </Text>
-            <Text size="secondary" numberOfLines={1} ellipsizeMode={one === null ? 'tail' : 'head'} style={styles.subject}>
+            <FileText
+              path={one === null || !only ? null : (only.movedTo ?? only.path)}
+              size="secondary"
+              numberOfLines={1}
+              ellipsizeMode={one === null ? 'tail' : 'head'}
+              style={styles.subject}
+            >
               {what}
-            </Text>
+            </FileText>
           </View>
           <View style={styles.state}>
             <Counts added={total.added} removed={total.removed} />
@@ -359,14 +366,15 @@ function ToolLine({ tool }: { tool: ToolBlock }) {
           <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.name}>
             {name}
           </Text>
-          <Text
+          <FileText
+            path={fileOf(tool)}
             size="secondary"
             numberOfLines={1}
             ellipsizeMode={isPath(summary) ? 'head' : 'tail'}
             style={styles.subject}
           >
             {summary}
-          </Text>
+          </FileText>
           {state !== 'done' && <State state={state} />}
         </>
       }
@@ -391,7 +399,8 @@ function State({ state, count }: { state: 'running' | 'failed'; count?: number }
   )
 }
 
-function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
+function ToolOutput({ tool }: { tool: ToolBlock }) {
+  const { summary, state, output } = tool
   const styles = useStyles()
   const [whole, setWhole] = useState(false)
   const start = clip(output?.text ?? '', OUTPUT)
@@ -399,9 +408,9 @@ function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
   return (
     <View style={styles.output}>
       {summary !== '' && (
-        <Text mono tone="soft" selectable style={styles.outputText}>
+        <FileText path={fileOf(tool)} mono tone="soft" selectable style={styles.outputText}>
           {summary}
-        </Text>
+        </FileText>
       )}
       {output === null ? (
         <Text size="small" tone="fgSubtle">

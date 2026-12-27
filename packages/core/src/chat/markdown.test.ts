@@ -53,6 +53,21 @@ describe('an answer’s Markdown', () => {
     }
   })
 
+  it('names the files in it: in text, as code and where a link leads, but not in a link to the web', () => {
+    const file = { path: 'src/a.ts', line: null }
+    expect(spans('In **src/a.ts:3**, `src/a.ts` and [there](src/a.ts#L9).')).toEqual([
+      { text: 'In ' },
+      { text: 'src/a.ts:3', bold: true, file: { ...file, line: 3 } },
+      { text: ', ' },
+      { text: 'src/a.ts', code: true, file },
+      { text: ' and ' },
+      { text: 'there', file: { ...file, line: 9 } },
+      { text: '.' }
+    ])
+    expect(spans('[my notes](C:/my%20files/a.md)')).toMatchObject([{ file: { path: 'C:/my files/a.md' } }])
+    expect(spans('[`src/a.ts`](https://example.com/a.ts)')).toEqual([{ text: 'src/a.ts', code: true, href: 'https://example.com/a.ts' }])
+  })
+
   it('names an image and does not show it', () => {
     expect(spans('![a chart](https://example.com/a.png)')).toEqual([
       { text: 'a chart', href: 'https://example.com/a.png' }

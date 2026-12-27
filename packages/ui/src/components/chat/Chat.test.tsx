@@ -80,6 +80,13 @@ it('opens a file by its name in a line, at the first change where there is one, 
   expect(document.querySelector('[aria-expanded=true]')).toBeNull()
 })
 
+it('opens a file that a message names, the user’s or an answer’s', async () => {
+  const { calls } = show({ conversation: talk([said('u1', 'Look at lib/b.ts'), answered('a1', 'It is in `src/a.ts:12`.')]) })
+  for (const name of ['lib/b.ts', 'src/a.ts:12']) expect(fireEvent.click(screen.getByRole('link', { name }))).toBe(false)
+  expect(calls.onOpenFile.mock.calls).toEqual([['lib/b.ts', null], ['src/a.ts', 12]])
+  expect(calls.onOpenLink).not.toHaveBeenCalled()
+})
+
 it('draws the HTML of an answer as its text, and hands its links to the app', async () => {
   const { calls, container } = show({
     conversation: talk([answered('a1', 'See [the page](https://example.com/a) <img src=x onerror=alert(1)> and [this](javascript:alert(1))')])
