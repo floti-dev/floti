@@ -5,6 +5,7 @@ import { Text } from '../../components/Text'
 import { makeStyles, space } from '../../theme'
 import { DIFF_LINES } from '../../../../core/src/chat/clip'
 import { countsSpoken, type DiffLine, type LineCounts, linesOf, pathOf } from '../../../../core/src/chat/diff'
+import { FileText } from './FileText'
 import { FolderContext } from './folder'
 import { More } from './More'
 
@@ -27,9 +28,9 @@ export function Files({ edits }: { edits: readonly FileEdit[] }) {
     // One call can change a file twice.
     <View key={index}>
       <View style={styles.file}>
-        <Text mono size="meta" selectable style={styles.path}>
+        <FileText path={edit.movedTo ?? edit.path} mono size="meta" selectable style={styles.path}>
           {pathOf(edit, folder)}
-        </Text>
+        </FileText>
         <Counts added={edit.added} removed={edit.removed} />
       </View>
       <Diff edit={edit} />

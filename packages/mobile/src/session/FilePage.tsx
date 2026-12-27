@@ -1,5 +1,7 @@
+import { useIsFocused } from '@react-navigation/native'
 import { useEffect, useMemo, useState } from 'react'
 import { FlatList, ScrollView, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { parse } from '../../../core/src/chat/markdown'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
@@ -7,10 +9,13 @@ import { Icon } from '../components/Icon'
 import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
+import { useHost, useHostDetails, useHostState } from '../hosts'
+import { folderName } from '../hosts/home'
+import type { PageProps } from '../navigation/types'
 import { type Host, type HostRuntime, type HostState, RequestFailed } from '../runtime/types'
 import { control, makeStyles, space } from '../theme'
 import { Away } from './Away'
-import { FolderContext } from './chat/folder'
+import { FilesHostContext } from './chat/folder'
 import { MarkdownView } from './chat/MarkdownView'
 import { folderHolding, isMarkdown, parentOf, pathIn } from './files'
 import type { GoTo } from './goTo'
@@ -29,16 +34,50 @@ interface FilePageProps {
   showing: boolean
 }
 
-/** A file or a folder of the computer, to read. */
+/** A file or a folder of the computer, to read, among a session's pages. */
 export function FilePage({ runtime, host, state, panel, panels, goTo, showing }: FilePageProps) {
   const styles = useStyles()
-  const { path } = panel
-  const [shown, again] = useFile(runtime, path, state.state === 'online', showing)
   return (
     <>
       <Pinned style={styles.head}>
         <PageHeader title={nameOf(panel)} detail={placeOf(panel)} />
       </Pinned>
+      <FileView runtime={runtime} host={host} state={state} path={panel.path} showing={showing} />
+      <StripFoot strip={{ host: runtime, panels, on: panel.key, tasks: [], goTo }} showing={showing} />
+    </>
+  )
+}
+
+/** One that a chat names, by itself. */
+export function FileScreen({ route }: PageProps<'File'>) {
+  const { hostId, path } = route.params
+  const { bottom } = useSafeAreaInsets()
+  const runtime = useHost(hostId)
+  const host = useHostDetails(runtime)
+  const state = useHostState(runtime)
+  const showing = useIsFocused()
+  if (!runtime || !host || !state) {
+    return (
+      <>
+        <PageHeader title="File" />
+        <Empty title="This computer was removed" />
+      </>
+    )
+  }
+  return (
+    <>
+      <PageHeader title={folderName(path)} detail={`${host.name} · File`} />
+      <FileView runtime={runtime} host={host} state={state} path={path} showing={showing} />
+      <View style={{ height: bottom }} />
+    </>
+  )
+}
+
+function FileView({ runtime, host, state, path, showing }: Pick<FilePageProps, 'runtime' | 'host' | 'state' | 'showing'> & { path: string }) {
+  const styles = useStyles()
+  const [shown, again] = useFile(runtime, path, state.state === 'online', showing)
+  return (
+    <>
       {state.state !== 'online' && <Away host={host} state={state} asOf={null} onRetry={() => runtime.retry()} />}
       <View style={styles.body}>
         {shown.kind === 'loading' ? (
@@ -48,12 +87,12 @@ export function FilePage({ runtime, host, state, panel, panels, goTo, showing }:
             {shown.why}
           </Empty>
         ) : (
-          <FolderContext value={parentOf(path)}>
+          // What a file names may be from any folder on: only a chat's are links.
+          <FilesHostContext value={null}>
             <Shown path={path} file={shown} />
-          </FolderContext>
+          </FilesHostContext>
         )}
       </View>
-      <StripFoot strip={{ host: runtime, panels, on: panel.key, tasks: [], goTo }} showing={showing} />
     </>
   )
 }
@@ -98,7 +137,7 @@ async function read(host: HostRuntime, path: string): Promise<File> {
   const known = folderHolding(host.sessions.get().list.map(({ folder }) => folder), path)
   const root = known ?? folderHolding((await host.request('content:scopes', null)).map((scope) => scope.path), path) ?? parentOf(path)
   const file = await host.request('files:read', { root, path })
-  if (!file.exists) throw new Error('It is not there anymore.')
+  if (!file.exists) throw new Error('There is nothing at this path.')
   if (file.tooLarge) throw new Error('It is over 5 MB.')
   if (file.binary) throw new Error('It is not text.')
   if (file.error === null) return { kind: 'text', text: file.content }

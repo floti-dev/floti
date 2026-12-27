@@ -1,21 +1,5 @@
-import { within } from '@floti/core/chat'
+import { wholePath, within } from '@floti/core/chat'
 import { parentOf } from '../files/paths'
-
-/** `path` whole and in one spelling: from `folder` on where it is not absolute. */
-export function wholePath(path: string, folder: string): string {
-  const windows = /^([a-z]:|[\\/]{2})/i.test(folder)
-  const separator = windows ? '\\' : '/'
-  const isAbsolute = windows ? /^([a-z]:)?[\\/]/i.test(path) : path.startsWith('/')
-  const drive = /^[a-z]:/i.exec(folder)?.[0] ?? ''
-  const whole = !isAbsolute ? `${folder}${separator}${path}` : windows && /^[\\/](?![\\/])/.test(path) ? drive + path : path
-  const [, start = '', rest = ''] = (windows ? /^([a-z]:[\\/]|[\\/]{2})?(.*)$/is : /^(\/)?(.*)$/s).exec(whole) ?? []
-  const parts: string[] = []
-  for (const part of rest.split(windows ? /[\\/]+/ : /\/+/)) {
-    if (part === '..') parts.pop()
-    else if (part !== '' && part !== '.') parts.push(part)
-  }
-  return (windows ? start.replaceAll('/', '\\') : start) + parts.join(separator)
-}
 
 /**
  * The file a session's chat names, and the folder its panel reads it from: the

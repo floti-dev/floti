@@ -1,5 +1,5 @@
 import { memo, type JSX, type MouseEvent } from 'react'
-import { clip, CODE, type Block, type Span } from '@floti/core/chat'
+import { clip, CODE, splitFiles, type Block, type Span } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { useCopyFeedback } from '../../lib/copyFeedback'
 import { Button } from '../Button'
@@ -83,20 +83,25 @@ export function TodoMark({ done, now = false }: { done: boolean; now?: boolean |
   return done ? <CheckIcon width={14} height={14} className="text-fg-muted" /> : <StateMark state={now ? 'busy' : 'idle'} />
 }
 
+/** What the user says, with the files it names as links. */
+export function Words({ text }: { text: string }): JSX.Element {
+  return <Spans spans={splitFiles(text)} />
+}
+
 function Spans({ spans }: { spans: readonly Span[] }): JSX.Element[] {
   return spans.map((span, index) => <SpanView key={index} span={span} />)
 }
 
-function SpanView({ span: { text, bold, italic, struck, code, href, opacity } }: { span: Span }): JSX.Element {
+function SpanView({ span: { text, bold, italic, struck, code, href, file, opacity } }: { span: Span }): JSX.Element {
   const { actions } = useChatWorld()
   const look = cn(
     bold && 'font-medium',
     italic && 'italic',
     struck && 'line-through',
     code && 'rounded-mark bg-fill px-1 py-px font-mono text-[0.88em]',
-    href !== undefined && 'text-accent-text underline underline-offset-2'
+    (href !== undefined || file) && 'text-accent-text underline underline-offset-2'
   )
-  if (href === undefined) {
+  if (href === undefined && !file) {
     return (
       <span className={look || undefined} style={opacity === undefined ? undefined : { opacity }}>
         {text}
@@ -106,10 +111,12 @@ function SpanView({ span: { text, bold, italic, struck, code, href, opacity } }:
   // The window itself goes nowhere: whichever button is pressed, the app opens it.
   const open = (event: MouseEvent): void => {
     event.preventDefault()
-    if (event.button < 2) actions.onOpenLink(href)
+    if (event.button > 1) return
+    if (href !== undefined) actions.onOpenLink(href)
+    else if (file) actions.onOpenFile(file.path, file.line)
   }
   return (
-    <a href={href} title={href} draggable={false} onClick={open} onAuxClick={open} className={look} style={opacity === undefined ? undefined : { opacity }}>
+    <a href={href ?? '#'} title={href ?? file?.path} draggable={false} onClick={open} onAuxClick={open} className={look} style={opacity === undefined ? undefined : { opacity }}>
       {text}
     </a>
   )

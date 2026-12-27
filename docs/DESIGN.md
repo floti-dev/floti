@@ -1710,7 +1710,9 @@ control is written; a component gets them through `makeStyles`.
   does not.
 - **A file's page** has its name over whose it is, then its path in mono `fg-muted`
   and its text in mono with the lines' numbers, long lines wrapped; Markdown is set
-  as an answer is, and a folder lists what is in it. A shared web page's has its
+  as an answer is, and a folder lists what is in it. A path in the chat, in a message,
+  a call's line or a diff, is underlined and opens it: among the session's pages
+  where it is one, and otherwise by itself, with no strip. A shared web page's has its
   link and Open. The foot of both is the strip alone.
 - **Groups** come first in the list, while there is one or one can be made, with
   their count and a plus. A group's row has the group glyph, its name over its
@@ -1921,6 +1923,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   its words in the one bubble. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.
+  A file a message names is a link like one to the web, and opens beside the session.
 - **What the agent did** is one line in `text-secondary` and `fg-muted` behind a
   chevron: "Read 4 files", "Edited Player.tsx and trim.ts". It opens in place, and
   stays where it was pressed. An edit opens onto its diff on `canvas`, as code

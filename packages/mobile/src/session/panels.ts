@@ -76,6 +76,8 @@ export function pageAfter(panels: readonly Panel[], key: string): string | null 
   return (panels.slice(at + 1).find(stays) ?? panels.slice(0, Math.max(0, at)).findLast(stays))?.key ?? null
 }
 
+export const filePanelKey = (path: string): string => `file ${path}`
+
 export const artifactKey = (id: string): string => `artifact ${id}`
 
 /** The one of `list` that made an artifact, or null. One whose session goes on in another is that one's, where the host says so. */
@@ -206,7 +208,7 @@ function opened(has: Has, panels: readonly KeptPanel[], threads: ReadonlyMap<str
     const placed = { depth: 1, top: null, maker: (by === null ? undefined : threads.get(by)) ?? null }
     switch (shows.kind) {
       case 'file':
-        return [{ kind: 'file', key: `file ${shows.path}`, path: shows.path, ...placed }]
+        return [{ kind: 'file', key: filePanelKey(shows.path), path: shows.path, ...placed }]
       case 'page': {
         const link = has.linkTo(shows.address)
         return link === null ? [] : [{ kind: 'link', key: `page ${shows.address}`, address: shows.address, link, ...placed }]
