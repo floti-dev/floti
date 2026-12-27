@@ -77,8 +77,16 @@ function isTopOf(contents: WebContents, frame: WebFrameMain | null): boolean {
   }
 }
 
-/** The `will-frame-navigate` half: armed on every web contents, in `index.ts`. */
-export function guardPluginFrames(contents: WebContents, framesPlugins: (contentsId: number) => boolean): void {
+/**
+ * The `will-frame-navigate` half: armed on every web contents, in `index.ts`.
+ * `drawsWindows` says whether a frame is the top of Floti's window, which also
+ * draws the panels' windows.
+ */
+export function guardPluginFrames(
+  contents: WebContents,
+  framesPlugins: (contentsId: number) => boolean,
+  drawsWindows: (frame: WebFrameMain) => boolean = () => false
+): void {
   contents.on('will-frame-navigate', (details) => {
     if (details.isMainFrame) return
     const initiator = details.initiator ?? null
@@ -86,7 +94,7 @@ export function guardPluginFrames(contents: WebContents, framesPlugins: (content
       target: details.url,
       frameOrigin: originOf(details.frame),
       initiatorOrigin: originOf(initiator),
-      initiatorIsDesktop: isTopOf(contents, initiator),
+      initiatorIsDesktop: isTopOf(contents, initiator) || (initiator !== null && drawsWindows(initiator)),
       framesPlugins: framesPlugins(contents.id)
     })
     if (!allowed) details.preventDefault()

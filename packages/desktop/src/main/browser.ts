@@ -328,7 +328,9 @@ interface View {
    * the view to the window, kept so it can be unhooked from the window's
    * `resize` when the page lets go.
    */
-  fullscreen: (() => void) | null
+  fullscreen: { window: BrowserWindow; fill: () => void } | null
+  /** The panel window the view is in, by its name, or null for Floti's window. */
+  window: string | null
   /** Where the pane last put this view, and whether it showed. Fullscreen puts it back here. */
   placed: { x: number; y: number; width: number; height: number; radius: number; visible: boolean } | null
   /** The page's icon as the window last heard it (`browser:favicon`), or null. */
@@ -384,7 +386,11 @@ export interface BrowserHost {
     /** In CSS pixels, as the rest: how round the page's corners are. */
     radius: number
     visible: boolean
+    /** The panel window it is in, by its name: the view moves there, and is not loaded again. */
+    window?: string
   }): void
+  /** A panel window is going: the pages in it go back to Floti's window, hidden until it says where. */
+  leaveWindow(name: string): void
   /** Destroys every view. Called from `before-quit`, beside `sessions.shutdown()`. */
   shutdown(): void
 
@@ -467,6 +473,8 @@ export interface BrowserHost {
 
 export interface BrowserHostOptions {
   window: () => BrowserWindow | null
+  /** A panel window by its name (`panelWindows.ts`), or null when it is gone. */
+  panelWindow?: (name: string) => BrowserWindow | null
   /** Read through a function: the reach posture can change while a view is open. */
   settings: () => AppSettings
   /** Writes the remembered per-project addresses. Main owns them, like the view. */
@@ -511,11 +519,11 @@ export interface BrowserHostOptions {
   /** A page's icon changed. Only on a change, never with every announce. */
   onFavicon: (favicon: BrowserFavicon) => void
   /**
-   * A view was added to the window or raised to its top. The menu layer
-   * (`menuLayer.ts`) is added again after it, so the bar's menus draw above
-   * every page.
+   * A view was added to a window or raised to its top: Floti's, or a panel
+   * window by its name. That window's menu layer (`menuLayer.ts`) is added
+   * again after it, so the bar's menus draw above every page.
    */
-  onViewRaised?: () => void
+  onViewRaised?: (window: string | null) => void
   /**
    * A person's mouse press reached a page, whoever's page it is; never an
    * agent's click. The menu layer closes the address suggestions on it
@@ -1115,12 +1123,31 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     return announce(entry)
   }
 
-  const attach = (entry: View): void => {
-    const win = options.window()
-    if (win === null || win.isDestroyed() || entry.attached) return
+  const windowNamed = (name: string | null): BrowserWindow | null => {
+    const win = name === null ? options.window() : (options.panelWindow?.(name) ?? null)
+    return win === null || win.isDestroyed() ? null : win
+  }
+  /** The window a page is in. */
+  const windowOf = (entry: View): BrowserWindow | null => windowNamed(entry.window)
+
+  /** Puts a page in another window. It runs on: the view is hidden and drawn again, never made again. */
+  const moveTo = (entry: View, name: string | null, win: BrowserWindow): void => {
+    leaveFullscreen(entry)
+    entry.view.setVisible(false)
+    if (entry.attached) windowOf(entry)?.contentView.removeChildView(entry.view)
+    entry.window = name
+    entry.placed = null
     win.contentView.addChildView(entry.view)
     entry.attached = true
-    options.onViewRaised?.()
+    options.onViewRaised?.(name)
+  }
+
+  const attach = (entry: View): void => {
+    const win = windowOf(entry)
+    if (win === null || entry.attached) return
+    win.contentView.addChildView(entry.view)
+    entry.attached = true
+    options.onViewRaised?.(entry.window)
   }
 
   /**
@@ -1135,32 +1162,31 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
    * Escape is Chromium's and needs nothing here.
    */
   const enterFullscreen = (entry: View): void => {
-    const win = options.window()
-    if (win === null || win.isDestroyed() || entry.fullscreen !== null) return
+    const win = windowOf(entry)
+    if (win === null || entry.fullscreen !== null) return
     const fill = (): void => {
       if (win.isDestroyed()) return
       const { width, height } = win.getContentBounds()
       // Adding a view its parent already holds raises it to the top.
       if (entry.attached) {
         win.contentView.addChildView(entry.view)
-        options.onViewRaised?.()
+        options.onViewRaised?.(entry.window)
       }
       entry.view.setBounds({ x: 0, y: 0, width, height })
       entry.view.setBorderRadius(0)
       entry.view.setVisible(true)
     }
-    entry.fullscreen = fill
+    entry.fullscreen = { window: win, fill }
     win.on('resize', fill)
     fill()
   }
 
   /** The page let go of the screen, or is going: the view goes back where the pane had it. */
   const leaveFullscreen = (entry: View): void => {
-    const fill = entry.fullscreen
-    if (fill === null) return
+    if (entry.fullscreen === null) return
+    const { window: win, fill } = entry.fullscreen
     entry.fullscreen = null
-    const win = options.window()
-    if (win === null || win.isDestroyed()) return
+    if (win.isDestroyed()) return
     win.off('resize', fill)
     const placed = entry.placed
     if (placed === null) {
@@ -1227,13 +1253,13 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       leaveFullscreen(entry)
       // A page closed while it had the screen - Ctrl+W, or the page closing
       // itself - would leave the window fullscreen with nothing in it.
-      const win = options.window()
-      if (win !== null && !win.isDestroyed() && win.isFullScreen()) win.setFullScreen(false)
+      const win = windowOf(entry)
+      if (win !== null && win.isFullScreen()) win.setFullScreen(false)
     }
     views.delete(entry.id)
     exempt.delete(entry.webContentsId)
-    const win = options.window()
-    if (entry.attached && win !== null && !win.isDestroyed()) {
+    const win = windowOf(entry)
+    if (entry.attached && win !== null) {
       try {
         win.contentView.removeChildView(entry.view)
       } catch {
@@ -1287,6 +1313,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       agentInput: 0,
       agentWheels: 0,
       fullscreen: null,
+      window: null,
       placed: null,
       icon: null,
       iconOrigin: null,
@@ -1539,8 +1566,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       event.preventDefault()
       if (input.isAutoRepeat && !COMMANDS_THAT_REPEAT.has(command)) return
       if (COMMANDS_FOR_THE_WINDOW.has(command)) {
-        const win = options.window()
-        if (win !== null && !win.isDestroyed()) win.webContents.focus()
+        windowOf(entry)?.webContents.focus()
       }
       options.onCommand({ id: entry.id, command })
     })
@@ -1739,8 +1765,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     const wc = contentsOf(owner)
     if (wc === null) return
     options.onOpened({ state: state(owner), after: null, background: false })
-    const win = options.window()
-    if (win !== null && !win.isDestroyed()) win.focus()
+    windowOf(owner)?.focus()
     wc.focus()
   }
 
@@ -2010,7 +2035,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       }
 
       const asked = parseWindowFeatures(details.features)
-      const win = options.window()
+      const win = windowOf(entry)
       return {
         action: 'allow',
         // The popup goes when the page that opened it goes. A sign-in window
@@ -2020,7 +2045,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
         overrideBrowserWindowOptions: {
           width: clamp(asked.width ?? POPUP_DEFAULT.width, POPUP_MIN.width, POPUP_MAX.width),
           height: clamp(asked.height ?? POPUP_DEFAULT.height, POPUP_MIN.height, POPUP_MAX.height),
-          ...(win !== null && !win.isDestroyed() ? { parent: win } : {}),
+          ...(win !== null ? { parent: win } : {}),
           autoHideMenuBar: true,
           minimizable: false,
           maximizable: false,
@@ -2276,13 +2301,16 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     bounds(payload) {
       const entry = viewFor(payload.id)
-      const win = options.window()
-      if (entry === null || win === null || win.isDestroyed()) return
+      const name = payload.window ?? null
+      const win = windowNamed(name)
+      // A report for a window that has gone since says nothing about the one the page went back to.
+      if (entry === null || win === null) return
       // The pane reports its rectangle on every ResizeObserver tick, and this
       // is a send: a throw here has no reply to reject into and becomes an
       // uncaught main-process exception, which is Electron's own error dialog
       // once per tick. See `contentsOf`.
       if (contentsOf(entry) === null) return
+      if (entry.window !== name) moveTo(entry, name, win)
 
       /*
        * CSS pixels to DIPs.
@@ -2335,6 +2363,12 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * does not, so it is the one of the two that is actually a *hide*.
        */
       entry.view.setVisible(payload.visible)
+    },
+
+    leaveWindow(name) {
+      const home = windowNamed(null)
+      if (home === null) return
+      for (const entry of views.values()) if (entry.window === name && contentsOf(entry) !== null) moveTo(entry, null, home)
     },
 
     shutdown() {

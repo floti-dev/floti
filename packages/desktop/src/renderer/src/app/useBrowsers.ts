@@ -97,8 +97,8 @@ export interface BrowserPanesState {
   /** Let a session read and drive a page, or (`null`) take it back. */
   share: (id: number, session: number | null) => void
   evaluate: (id: number, source: string) => Promise<{ ok: boolean; value: string; error: string | null }>
-  /** Report where the placeholder is. `showing` is the caller's half of "visible". */
-  sendBounds: (id: number, hole: PageHole, showing: boolean) => void
+  /** Report where the placeholder is, in the panel window `window` names if it is in one. `showing` is the caller's half of "visible". */
+  sendBounds: (id: number, hole: PageHole, showing: boolean, window?: string) => void
   /**
    * Whether this page is on show.
    *
@@ -135,6 +135,8 @@ export interface BrowserPanesState {
    * last one's callbacks.
    */
   menuLayer: MenuLayerPort
+  /** The menu layer over a panel window, by its name; Floti's window's without one. */
+  menuLayerIn: (window: string | undefined) => MenuLayerPort
   /** The last problem `browser:open` refused with. */
   error: string | null
   dismissError: () => void
@@ -437,14 +439,14 @@ export function useBrowsers(): BrowserPanesState {
       }),
     []
   )
-  const menuLayer = useMemo<MenuLayerPort>(() => {
+  const menuLayerIn = useCallback((window: string | undefined): MenuLayerPort => {
     /** One open: the content and its rectangle sent now and on each update, until it closes. */
     const begin = <C extends BrowserLayerContent>(content: C, rect: BrowserLayerRect, on: LayerHandlers) => {
       const turn = ++layerTurn.current
       layerOpen.current = { turn, on }
       const send = (next: C, at: BrowserLayerRect): void => {
         // The look on each send: a theme changed while a menu is open repaints it too.
-        desktop.send('browser:layer', { open: { turn, rect: at, content: next, look: lookOfDocument() } })
+        desktop.send('browser:layer', { open: { turn, rect: at, content: next, look: lookOfDocument(), ...(window === undefined ? {} : { window }) } })
       }
       send(content, rect)
       const current = (): boolean => layerOpen.current?.turn === turn
@@ -483,6 +485,7 @@ export function useBrowsers(): BrowserPanesState {
       openKeys: (content, rect) => begin(content, rect, { closed: () => undefined })
     }
   }, [])
+  const menuLayer = useMemo(() => menuLayerIn(undefined), [menuLayerIn])
 
   return {
     views,
@@ -513,6 +516,7 @@ export function useBrowsers(): BrowserPanesState {
     forget,
     clearHistory,
     menuLayer,
+    menuLayerIn,
     error,
     dismissError: () => setError(null),
     availability

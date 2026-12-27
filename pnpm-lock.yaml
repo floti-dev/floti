@@ -22,6 +22,9 @@ patchedDependencies:
   '@xterm/addon-webgl@0.19.0':
     hash: 01cde66df0cea38ce5d3b9f33a76935fbfabc1cc5fc07f757afb70a01d3cea3e
     path: patches/@xterm__addon-webgl@0.19.0.patch
+  '@xterm/xterm@6.0.0':
+    hash: abad977afc990dc236dd6b1a83b93083d7abe08722a21c0af65f53ea0c46a8cc
+    path: patches/@xterm__xterm@6.0.0.patch
 
 importers:
 
@@ -153,7 +156,7 @@ importers:
         version: 0.19.0(patch_hash=01cde66df0cea38ce5d3b9f33a76935fbfabc1cc5fc07f757afb70a01d3cea3e)
       '@xterm/xterm':
         specifier: ^6.0.0
-        version: 6.0.0
+        version: 6.0.0(patch_hash=abad977afc990dc236dd6b1a83b93083d7abe08722a21c0af65f53ea0c46a8cc)
       better-sqlite3:
         specifier: ^13.0.3
         version: 13.0.3
@@ -4512,7 +4515,7 @@ snapshots:
 
   '@xterm/addon-webgl@0.19.0(patch_hash=01cde66df0cea38ce5d3b9f33a76935fbfabc1cc5fc07f757afb70a01d3cea3e)': {}
 
-  '@xterm/xterm@6.0.0': {}
+  '@xterm/xterm@6.0.0(patch_hash=abad977afc990dc236dd6b1a83b93083d7abe08722a21c0af65f53ea0c46a8cc)': {}
 
   abbrev@4.0.0: {}
 

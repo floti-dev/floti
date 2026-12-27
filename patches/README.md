@@ -3,6 +3,12 @@
 pnpm applies these on install (`patchedDependencies` in `pnpm-workspace.yaml`).
 Change one with `pnpm patch <package>` and `pnpm patch-commit`.
 
+## `@xterm/xterm@6.0.0`
+
+`Terminal.open` on a terminal whose element is in another window takes that
+window's document as well as the window, in both builds: a drag and the release
+of its button are listened for on the document (`terminal.xterm.test.ts`).
+
 ## `@xterm/addon-webgl@0.19.0`
 
 The published files are minified, so this is what the patch holds. Each is in

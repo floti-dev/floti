@@ -305,6 +305,8 @@ export interface TerminalHost {
    * `repaintTerminals`.
    */
   repaint: () => void
+  /** Its element may have moved to another window: the terminal is opened again in the one it is in now. */
+  follow: () => void
   /** Releases the terminal, its addons, and the resize observer. */
   dispose: () => void
 }
@@ -343,6 +345,11 @@ function takeWebglPlace(holder: WebglHolder): boolean {
 
 /** Every terminal this window has made and not yet disposed, whoever holds it. */
 const liveTerminals = new Set<TerminalHost>()
+
+/** Opens again each terminal whose element is in another window now. */
+export function followTerminals(): void {
+  for (const host of liveTerminals) host.follow()
+}
 
 /**
  * Draws every terminal in the window again with a fresh glyph atlas.
@@ -724,11 +731,19 @@ export function createTerminal(
     })
   }
 
+  const windowNow = (): Window & typeof globalThis => container.ownerDocument.defaultView ?? window
+  let drawnIn = windowNow()
   let observer: ResizeObserver | null = null
+  /** Made in the window the terminal is in: one of another window hears nothing of it. */
+  const watchSize = (): void => {
+    if (!fit) return
+    observer?.disconnect()
+    observer = new drawnIn.ResizeObserver(applyFit)
+    observer.observe(container)
+  }
   if (fit) {
     applyFit()
-    observer = new ResizeObserver(applyFit)
-    observer.observe(container)
+    watchSize()
   } else {
     drawWithWebgl()
   }
@@ -792,6 +807,14 @@ export function createTerminal(
     element: container,
     lastWheel: () => wheel,
     refit: applyFit,
+    follow: () => {
+      if (windowNow() === drawnIn) return
+      drawnIn = windowNow()
+      // Opened already, it only takes the window and document it is in now (`patches/`).
+      term.open(container)
+      watchSize()
+      applyFit()
+    },
     drawnAt,
     elsewhere: () => away,
     onElsewhere: (listener) => {

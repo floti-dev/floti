@@ -51,6 +51,24 @@ describe('the xterm Floti builds on', () => {
     expect(typeof term.onRender).toBe('function')
   })
 
+  it('lives in the window its element moved to once it is opened again (`patches/`)', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const other = frame.contentWindow as Window & typeof globalThis
+    const media = (): object => ({ matches: false, addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined })
+    vi.stubGlobal('matchMedia', media)
+    Object.assign(other, { matchMedia: media })
+    const term = new Terminal({ cols: 80, rows: 24 })
+    opened.push(term)
+    const box = document.body.appendChild(document.createElement('div'))
+    term.open(box)
+    other.document.body.appendChild(box)
+    term.open(box)
+    const core = (term as unknown as { _core: { _document: Document; _coreBrowserService: { window: Window } } })._core
+    // Where a drag and the button's release are listened for.
+    expect(core._document).toBe(other.document)
+    expect(core._coreBrowserService.window).toBe(other)
+  })
+
   it('reads a line wider than the terminal back whole, with the lines around it kept apart', async () => {
     const term = new Terminal({ cols: 10, rows: 5 })
     opened.push(term)

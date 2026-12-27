@@ -16,6 +16,8 @@ import type { PluginRuntime } from './protocol'
 export interface PluginHostOptions {
   /** The app's window: the page that frames plugins. */
   window: () => BrowserWindow | null
+  /** Whether a web contents is a panel's window, which frames the plugin in that panel. */
+  isPanelWindow?: (contentsId: number) => boolean
   /** The theme a page paints first; it is kept current from the window after that. */
   theme: () => FlotiTheme
   /** The bridge script and primitives stylesheet, as served under `/__floti/`. */
@@ -28,7 +30,7 @@ export interface PluginHostOptions {
 export interface PluginHost {
   /** A theme or shape change, for the window that frames plugins. */
   pushTheme(theme: FlotiTheme): void
-  /** Whether a web contents is the desktop page that frames plugins: the window. */
+  /** Whether a web contents is a desktop page that frames plugins: the window, or a panel's. */
   framesPlugins(contentsId: number): boolean
   runtime: PluginRuntime
 }
@@ -45,7 +47,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       if (contents !== null && !contents.isDestroyed()) contents.send('plugins:theme', theme)
     },
 
-    framesPlugins: (contentsId) => windowContents()?.id === contentsId,
+    framesPlugins: (contentsId) => windowContents()?.id === contentsId || options.isPanelWindow?.(contentsId) === true,
 
     runtime: {
       bridge: () => options.bridge,

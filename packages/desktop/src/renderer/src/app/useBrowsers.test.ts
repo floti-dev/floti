@@ -396,3 +396,27 @@ describe('useBrowsers - the pages', () => {
     await waitFor(() => expect([...result.current.views.keys()]).toEqual([7, 8]))
   })
 })
+
+describe('useBrowsers - a page in a panel’s window', () => {
+  it('names the window, and leaves the page up under what is drawn over Floti’s', () => {
+    const { result } = renderHook(() => useBrowsers())
+    act(() => result.current.sendBounds(3, RECT, true, 'panel'))
+    expect(bounds()).toEqual([{ id: 3, ...RECT, visible: true, window: 'panel' }])
+    bridge.clearRecords()
+    act(() => result.current.setSuppressed('tab-drag', true))
+    expect(bridge.invoked('browser:snapshot')).toEqual([])
+    expect(bounds()).toEqual([])
+  })
+
+  it('opens its menus over that window', () => {
+    const { result } = renderHook(() => useBrowsers())
+    const content = { kind: 'menu' as const, label: 'More', role: 'menu' as const, stayOpen: false, entries: [] }
+    const does = { closed: vi.fn() } as never
+    act(() => {
+      result.current.menuLayerIn('panel').open(content, RECT, does)
+      result.current.menuLayer.open(content, RECT, does)
+    })
+    const windows = bridge.sent('browser:layer').flatMap((sent) => ('open' in sent ? [sent.open.window] : []))
+    expect(windows).toEqual(['panel', undefined])
+  })
+})

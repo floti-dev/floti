@@ -962,6 +962,16 @@ describe('BrowserPane - where the view goes', () => {
     expect(lastCall(props.onBounds)).toEqual({ x: 16, y: 160, width: 900, height: 600, radius: 0 })
   })
 
+  it('hears of a resize in the window it is drawn in', () => {
+    const view = Object.assign(document.body.appendChild(document.createElement('iframe')).contentWindow!, { ResizeObserver })
+    const props = renderPane({ view: view as Window & typeof globalThis })
+    space = { ...space, y: 160 }
+    fireEvent(window, new Event('resize'))
+    expect(lastCall<{ y: number }>(props.onBounds).y).toBe(120)
+    view.dispatchEvent(new Event('resize'))
+    expect(lastCall<{ y: number }>(props.onBounds).y).toBe(160)
+  })
+
   it('reports the corner the stylesheet gives the placeholder, and again when the panels move', () => {
     const props = renderPane()
     const hole = document.querySelector<HTMLElement>('[data-browser-hole]')!
