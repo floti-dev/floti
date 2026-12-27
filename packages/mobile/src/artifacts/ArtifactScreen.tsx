@@ -14,11 +14,12 @@ import { type PageProps, useAppNavigation } from '../navigation/types'
 import { type Host, type HostState, RequestFailed } from '../runtime/types'
 import { Away } from '../session/Away'
 import { makeStyles } from '../theme'
-import { useArtifactList, useHostArtifacts } from '.'
+import { useArtifactList, useArtifactShares, useHostArtifacts } from '.'
 import { ArtifactView, type ViewState } from './ArtifactView'
 import type { HostArtifacts } from './artifacts'
 import type { KeptVersion } from './files'
 import { PageLoad } from './load'
+import { isPublic } from './sharing'
 import { useAskForChanges } from './useAskForChanges'
 
 /** One artifact, whole, under Floti's header. */
@@ -51,6 +52,8 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
   const styles = useStyles()
   const { artifacts, current } = useArtifactList(of)
   const kept = artifacts?.find(({ id }) => id === artifact) ?? null
+  const open = isPublic(useArtifactShares(of), artifact)
+  const navigation = useAppNavigation()
   const askForChanges = useAskForChanges(of.host)
   const [whole, setWhole] = useState(false)
   const shown = version ?? kept?.version ?? null
@@ -59,8 +62,22 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
     <View style={styles.page}>
       <PageHeader
         title={kept?.title ?? 'Artifact'}
-        detail={shown !== null && !(current && !kept) && <Version hostId={host.id} artifact={artifact} shown={shown} />}
-      />
+        detail={
+          shown !== null &&
+          !(current && !kept) && (
+            <View style={styles.detail}>
+              <Version hostId={host.id} artifact={artifact} shown={shown} />
+              {open && <Public />}
+            </View>
+          )
+        }
+      >
+        {kept && (
+          <View>
+            <Button small kind="quiet" icon="share" label="Share" onPress={() => navigation.navigate('ArtifactShare', { hostId: host.id, artifact })} />
+          </View>
+        )}
+      </PageHeader>
       {!online && (
         <Away
           host={host}
@@ -86,6 +103,13 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
   )
 }
 
+/** That anybody who has its link can open an artifact. */
+export const Public = () => (
+  <Text size="meta" tone="warn">
+    Public
+  </Text>
+)
+
 /** Which version is shown, which opens the others. */
 function Version({ hostId, artifact, shown }: { hostId: string; artifact: string; shown: number }) {
   const styles = useStyles()
@@ -95,7 +119,7 @@ function Version({ hostId, artifact, shown }: { hostId: string; artifact: string
       accessibilityRole="button"
       accessibilityLabel={`Version ${shown}, choose another`}
       onPress={() => navigation.navigate('ArtifactVersions', { hostId, artifact, shown })}
-      hitSlop={{ top: 4, bottom: 14, left: 8, right: 20 }}
+      hitSlop={{ top: 4, bottom: 14, left: 8, right: 8 }}
       style={styles.version}
     >
       {({ pressed }) => (
@@ -188,5 +212,6 @@ export function ArtifactBody({ of, host, state, artifact, version, onWhole }: Ar
 
 const useStyles = makeStyles(({ colors }) => ({
   page: { flex: 1, backgroundColor: colors.bg },
+  detail: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   version: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6 }
 }))

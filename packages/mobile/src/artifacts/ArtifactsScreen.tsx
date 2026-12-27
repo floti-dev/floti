@@ -12,13 +12,13 @@ import { useHostDetails, useHostState, useNow, useStore } from '../hosts'
 import { agoOf } from '../history/past'
 import { whyAway } from '../launch/reasons'
 import { useAppNavigation } from '../navigation/types'
-import type { HostRuntime } from '../runtime/types'
 import { useBackendName } from '../session/parts'
 import { control, makeStyles, space } from '../theme'
 import { useAllArtifacts } from '.'
 import { ArtifactPicture } from './ArtifactPicture'
 import type { HostArtifacts, KeptArtifact } from './artifacts'
 import { listOf, order, ORDERS } from './list'
+import { isPublic } from './sharing'
 
 /** How often the ages on the page move. */
 const TICK = 60_000
@@ -70,7 +70,7 @@ export function ArtifactsScreen() {
         renderSectionHeader={({ section }) => (
           <HostHead of={section.of} order={section === first ? ORDERS[by] : null} onOrder={() => navigation.navigate('ArtifactOrder')} />
         )}
-        renderItem={({ item, section }) => <ArtifactRow host={section.of.host} artifact={item} now={now} onOpen={open} />}
+        renderItem={({ item, section }) => <ArtifactRow of={section.of} artifact={item} now={now} onOpen={open} />}
         ListEmptyComponent={<Empty title={searching ? 'No matches' : 'No artifacts yet'} />}
       />
     </View>
@@ -122,22 +122,24 @@ function HostHead({ of, order, onOrder }: HostHeadProps) {
 }
 
 interface ArtifactRowProps {
-  host: HostRuntime
+  of: HostArtifacts
   artifact: KeptArtifact
   now: number
   onOpen: (hostId: string, artifact: string) => void
 }
 
-const ArtifactRow = memo(function ArtifactRow({ host, artifact, now, onOpen }: ArtifactRowProps) {
+const ArtifactRow = memo(function ArtifactRow({ of, artifact, now, onOpen }: ArtifactRowProps) {
   const styles = useStyles()
+  const { host } = of
   const { id, title, kind, version, backend, sessionTitle, updatedAt, picture } = artifact
   const program = useBackendName(host, backend) ?? backend
   const by = [program, sessionTitle].filter(Boolean).join(' · ')
+  const open = isPublic(useStore(of.shares), id)
   const age = agoOf(Date.parse(updatedAt) + host.ahead(), now)
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[title, by, age].join(', ')}
+      accessibilityLabel={[title, open && 'Public', by, age].filter(Boolean).join(', ')}
       onPress={() => onOpen(host.id, id)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
@@ -152,9 +154,16 @@ const ArtifactRow = memo(function ArtifactRow({ host, artifact, now, onOpen }: A
             {by}
           </Text>
         </View>
-        <Text size="small" tone="fgSubtle">
-          {age}
-        </Text>
+        <View style={styles.by}>
+          {open && (
+            <Text size="small" tone="warn">
+              Public
+            </Text>
+          )}
+          <Text size="small" tone="fgSubtle">
+            {age}
+          </Text>
+        </View>
       </View>
     </Pressable>
   )

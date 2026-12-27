@@ -26,13 +26,18 @@ const artifact = (id: string, more: Partial<KeptArtifact> = {}): KeptArtifact =>
 function app(kept: readonly KeptArtifact[] | null) {
   type Heard = { snapshot(list: unknown): void; event(list: unknown): void; refused(why: string): void }
   let heard: Heard | null = null
+  const shares: Heard[] = []
   const state = new Cell({ state: 'online' })
   const runtime = {
     id: HOST.id,
     host: new Cell(HOST),
     state,
     request: async () => null,
-    subscribe: (_channel: string, _payload: unknown, listener: Heard) => {
+    subscribe: (channel: string, _payload: unknown, listener: Heard) => {
+      if (channel === 'shares:state') {
+        shares.push(listener)
+        return { unsubscribe: () => {} }
+      }
       heard = listener
       return { unsubscribe: () => (heard = null) }
     }
@@ -41,7 +46,7 @@ function app(kept: readonly KeptArtifact[] | null) {
   const lists = { load: async () => kept, save: vi.fn(async () => {}), remove: vi.fn(async () => {}) }
   const pages = { list: async () => ['a', 'b'], remove: vi.fn(async () => {}) }
   const artifacts = new Artifacts(hosts, { clock: new FakeClock(), lists, pages: pages as unknown as PageStore })
-  return { artifacts, hosts, state, lists, pages, heard: () => heard, list: () => artifacts.lists.get()[0] }
+  return { artifacts, hosts, state, lists, pages, heard: () => heard, shares, list: () => artifacts.lists.get()[0] }
 }
 
 describe("a host's artifacts", () => {
@@ -66,6 +71,21 @@ describe("a host's artifacts", () => {
     expect(list()?.tooOld).toBe(false)
     heard()?.snapshot({ artifacts: [] })
     expect(list()).toEqual({ artifacts: [], current: true, tooOld: false })
+  })
+
+  it('come with what the host shares, which is asked for again on its next connection where it says nothing', async () => {
+    const { artifacts, shares, state } = app([])
+    await settle()
+    const shared = () => artifacts.get(HOST.id)?.shares.get()
+    expect(shared()).toBeNull()
+    shares[0]?.refused('unknown channel')
+    state.set({ state: 'connecting' })
+    expect(shares).toHaveLength(2)
+    const said = { on: true, problem: null, shares: [] }
+    shares[1]?.snapshot(said)
+    expect(shared()).toEqual(said)
+    state.set({ state: 'offline' })
+    expect(shares).toHaveLength(2)
   })
 
   it('go from the phone with the host', async () => {
