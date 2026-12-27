@@ -55,16 +55,16 @@ it('puts it back again where what is drawn goes to its own top as it comes', asy
     places.await(['file:a'])
     const again = body()
     places.follow('file:a', again)
-    const text!: HTMLElement
     const drawn = new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
         observer.disconnect()
-        resolve(text.scrollTop)
-        scroll(text, 0)
+        const [text] = again.children
+        resolve(text!.scrollTop)
+        scroll(text as HTMLElement, 0)
       })
       observer.observe(again, { childList: true })
     })
-    text = part(again, 'text')
+    const text = part(again, 'text')
     expect(await drawn).toBe(400)
     await vi.waitFor(() => expect(text.scrollTop).toBe(400))
   }
