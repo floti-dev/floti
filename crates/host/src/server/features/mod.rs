@@ -51,11 +51,14 @@
 //!   (`push:register`, `push:unregister`).
 //! - [`shares`]: the web pages sessions serve, shared on the user's tailnet
 //!   or by a public link (`shares:state`, `shares:ask`).
+//! - [`artifacts`]: the pages agents made, kept with their versions
+//!   (`artifacts:*`).
 
 mod agent_browser;
 mod agent_desktop;
 mod agent_plugin;
 mod agents;
+mod artifacts;
 mod background;
 mod blocking;
 mod carry;
@@ -107,6 +110,10 @@ use crate::route::Route;
 use crate::session::{Attachment, ClientId, Session};
 pub(crate) use agent_browser::BrowserRelay;
 pub(crate) use agent_desktop::{DesktopCaller, DesktopRelay};
+pub use artifacts::{
+    ArtifactBook, EditCopy, Found, Maker, Problems, Publish, Published, Reach, Read, ReadAsk,
+    Reading, SectionLine,
+};
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
@@ -402,6 +409,7 @@ impl Features {
         features.push(Box::new(push));
         let shares = Shares::serve(&context, handle.clone(), tailscale, &data)?;
         features.push(Box::new(shares.clone()));
+        features.push(Box::new(artifacts::Artifacts::new(&context, &data)?));
         Ok(Self {
             features,
             events: context.events,

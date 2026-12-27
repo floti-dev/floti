@@ -640,6 +640,7 @@ impl<'a> HistoryIndex<'a> {
                 .get::<_, Option<String>>("branch")?
                 .filter(|branch| !branch.trim().is_empty()),
             profile_id: row.get::<_, Option<i64>>("profile_id")?.map(to_u64),
+            host_session_id: row.get::<_, Option<i64>>("host_session_id")?.map(to_u64),
             ended_by,
             exit_code: ended_by
                 .and(row.get::<_, Option<i64>>("exit_code")?)
@@ -677,19 +678,22 @@ pub(crate) const AGENT_TITLES: &str = agent_titles!();
 macro_rules! conversation_agents {
     () => {
         "(SELECT conversation, agent, permission_mode, parent, branch, profile_id, status,
-           stopped, stopped_by, exit_code, MAX(id) AS newest FROM (
+           stopped, stopped_by, exit_code, held, MAX(id) AS newest FROM (
            SELECT lower(r.claude_session_id) AS conversation, r.agent, r.permission_mode,
              lower(coalesce(r.parent_conversation_id,
                (SELECT coalesce(p.last_claude_session_id, p.claude_session_id)
                  FROM sessions p WHERE p.id = r.parent_session_id))) AS parent,
-             r.branch, r.profile_id, r.status, r.stopped, r.stopped_by, r.exit_code, r.id
+             r.branch, r.profile_id, r.status, r.stopped, r.stopped_by, r.exit_code,
+             CASE WHEN lower(coalesce(r.last_claude_session_id, r.claude_session_id))
+               = lower(r.claude_session_id) THEN r.id END AS held, r.id
             FROM sessions r WHERE r.claude_session_id IS NOT NULL
            UNION ALL
            SELECT lower(r.last_claude_session_id), r.agent, r.permission_mode,
              lower(coalesce(r.parent_conversation_id,
                (SELECT coalesce(p.last_claude_session_id, p.claude_session_id)
                  FROM sessions p WHERE p.id = r.parent_session_id))),
-             r.branch, r.profile_id, r.status, r.stopped, r.stopped_by, r.exit_code, r.id
+             r.branch, r.profile_id, r.status, r.stopped, r.stopped_by, r.exit_code,
+             r.id, r.id
             FROM sessions r WHERE r.last_claude_session_id IS NOT NULL
          ) GROUP BY conversation)"
     };
@@ -703,7 +707,8 @@ macro_rules! conversation_agents {
 /// `permission_mode`; then that row's `parent` (the lower-cased conversation
 /// the session that started it was in when it did, as its row recorded, else
 /// that session's conversation now; null for none), `branch`, `profile_id`,
-/// and how it ended (`status`, `stopped`, `stopped_by`, `exit_code`).
+/// how it ended (`status`, `stopped`, `stopped_by`, `exit_code`), and `held`,
+/// its id while this is the conversation it is in, null once it moved on.
 pub(crate) const CONVERSATION_AGENTS: &str = conversation_agents!();
 
 /// The columns every session read takes, with what the archive holds for it
@@ -716,7 +721,7 @@ const SESSION_COLUMNS: &str =
         CASE WHEN a.session_id IS NULL THEN NULL ELSE a.message_count END AS archived_messages,
         n.name AS label, t.title AS agent_title, g.agent AS agent,
         g.permission_mode AS permission_mode, g.parent AS parent, c.children AS children,
-        g.branch AS branch, g.profile_id AS profile_id, g.status AS row_status,
+        g.branch AS branch, g.profile_id AS profile_id, g.held AS host_session_id, g.status AS row_status,
         g.stopped AS row_stopped, g.stopped_by AS row_stopped_by, g.exit_code AS exit_code";
 
 const JOINS: &str = concat!(

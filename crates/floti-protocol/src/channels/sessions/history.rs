@@ -189,6 +189,12 @@ pub struct HistorySession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub profile_id: Option<u64>,
+    /// The row id of its newest session in Floti (protocol 4.30). Absent once
+    /// that session is in another conversation, for a conversation Floti ran
+    /// no session of, and from a host before 4.30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub host_session_id: Option<u64>,
     /// How its newest session in Floti ended, once it has exited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

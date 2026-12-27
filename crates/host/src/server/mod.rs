@@ -110,7 +110,10 @@ use agent_tools::HostAgentTools;
 use connection::{Admission, AtDoor, Came, ConnectionContext};
 use desktop_tools::HostDesktopWorld;
 use features::Features;
-pub use features::{TailscaleAt, TailscaleProgram};
+pub use features::{
+    ArtifactBook, EditCopy, Found, Maker, Problems, Publish, Published, Reach, Read, ReadAsk,
+    Reading, SectionLine, TailscaleAt, TailscaleProgram,
+};
 use hosted::Hosted;
 pub use hosted::Occupancy;
 use session_tools::HostWorld;

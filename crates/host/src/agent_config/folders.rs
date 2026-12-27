@@ -137,6 +137,13 @@ impl AgentConfigFolders {
         Self { agents }
     }
 
+    /// Every path that holds an agent's config.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.agents
+            .iter()
+            .flat_map(|agent| agent.paths.iter().map(PathBuf::as_path))
+    }
+
     /// Why `path` is not Floti's to write - it is at or under an agent's
     /// config, as spelled or where its links lead - or `None` when no agent's
     /// config holds it.

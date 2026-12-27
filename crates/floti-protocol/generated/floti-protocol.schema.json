@@ -1368,6 +1368,129 @@
       ],
       "type": "object"
     },
+    "ArtifactDeleteRequest": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact"
+      ],
+      "type": "object"
+    },
+    "ArtifactFile": {
+      "description": "One file of a version, or the part of it from an offset.\n\nA client reads from `offset + body.length` until it holds `totalBytes`.\nAn offset at or past the end answers 200 with an empty body.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Bytes"
+        },
+        "contentType": {
+          "description": "What the file is served as, or `text/plain` for a refusal's text.",
+          "type": "string"
+        },
+        "status": {
+          "description": "200, or 404 for a version or a file that is not there.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalBytes": {
+          "description": "The length of the whole file, or of the refusal.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "contentType",
+        "totalBytes",
+        "body"
+      ],
+      "type": "object"
+    },
+    "ArtifactFileEntry": {
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The path `artifacts:file` takes: `/` between its parts, not\npercent-encoded.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The SHA-256 of its content, as lowercase hex.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "ArtifactFileRequest": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Where in the file to start. Left out, it starts at the first byte.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The path on the version's origin, percent-decoded, without its leading\n`/`.",
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact",
+        "version",
+        "path"
+      ],
+      "type": "object"
+    },
+    "ArtifactFiles": {
+      "properties": {
+        "entry": {
+          "description": "The path of the file to open, at the top of the version: always HTML.",
+          "type": "string"
+        },
+        "files": {
+          "description": "At most 2,000, in the order of their paths.",
+          "items": {
+            "$ref": "#/$defs/ArtifactFileEntry"
+          },
+          "type": "array"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The headers every file is served with, wherever the version is shown:\nits `Content-Security-Policy`, and what lets the page's own files load\nin the origin the policy gives it.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "entry",
+        "headers",
+        "files"
+      ],
+      "type": "object"
+    },
     "ArtifactHeader": {
       "description": "One response header, its name lower-cased.",
       "properties": {
@@ -1397,6 +1520,154 @@
       "required": [
         "url",
         "token"
+      ],
+      "type": "object"
+    },
+    "ArtifactPicture": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Bytes"
+        },
+        "contentType": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "contentType",
+        "body"
+      ],
+      "type": "object"
+    },
+    "ArtifactPictureAnswer": {
+      "properties": {
+        "picture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactPicture"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when it has none, and to a request that gave one."
+        }
+      },
+      "type": "object"
+    },
+    "ArtifactPictureRequest": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "draw": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Bytes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The picture to give it: a PNG, JPEG or WebP of at most 2 MiB. Absent,\nthis asks for the one it has."
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ArtifactVersion": {
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "kind": {
+          "$ref": "#/$defs/KeptArtifactKind"
+        },
+        "madeAt": {
+          "description": "In ISO 8601.",
+          "type": "string"
+        },
+        "number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "picture": {
+          "type": "boolean"
+        },
+        "session": {
+          "description": "As in [`KeptArtifact`], for this version.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sessionTitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "number",
+        "kind",
+        "backend",
+        "madeAt",
+        "picture"
+      ],
+      "type": "object"
+    },
+    "ArtifactVersionRequest": {
+      "description": "One version of one artifact.",
+      "properties": {
+        "artifact": {
+          "type": "string"
+        },
+        "version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ArtifactVersions": {
+      "properties": {
+        "versions": {
+          "description": "The newest first.",
+          "items": {
+            "$ref": "#/$defs/ArtifactVersion"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "versions"
+      ],
+      "type": "object"
+    },
+    "ArtifactVersionsRequest": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact"
       ],
       "type": "object"
     },
@@ -5620,6 +5891,15 @@
           "description": "The opening prompt, verbatim.",
           "type": "string"
         },
+        "hostSessionId": {
+          "description": "The row id of its newest session in Floti (protocol 4.30). Absent once\nthat session is in another conversation, for a conversation Floti ran\nno session of, and from a host before 4.30.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "label": {
           "description": "The name given by hand, or null.",
           "type": [
@@ -6325,6 +6605,98 @@
       },
       "required": [
         "interrupted"
+      ],
+      "type": "object"
+    },
+    "KeptArtifact": {
+      "description": "One artifact, by its newest version.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId",
+          "description": "The backend that session runs on."
+        },
+        "createdAt": {
+          "description": "When the first version was made, in ISO 8601.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The same for every version.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/KeptArtifactKind"
+        },
+        "picture": {
+          "description": "Whether the newest version has a picture (`artifacts:picture`).",
+          "type": "boolean"
+        },
+        "session": {
+          "description": "The row id of the session that made the newest version, whose record\nmay be gone. Null when no session did.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sessionTitle": {
+          "description": "What that session was called when it did, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "One line saying what it is, or empty.",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "description": "When the newest version was made, in ISO 8601.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The newest version's number. The first is 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "kind",
+        "version",
+        "backend",
+        "createdAt",
+        "updatedAt",
+        "picture"
+      ],
+      "type": "object"
+    },
+    "KeptArtifactKind": {
+      "description": "What an artifact's version was written as.",
+      "enum": [
+        "html",
+        "markdown"
+      ],
+      "type": "string"
+    },
+    "KeptArtifacts": {
+      "properties": {
+        "artifacts": {
+          "description": "The one changed last first.",
+          "items": {
+            "$ref": "#/$defs/KeptArtifact"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "artifacts"
       ],
       "type": "object"
     },
@@ -14470,6 +14842,72 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "artifacts:delete",
+      "request": {
+        "$ref": "#/$defs/ArtifactDeleteRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "artifacts:file",
+      "request": {
+        "$ref": "#/$defs/ArtifactFileRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ArtifactFile"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "artifacts:files",
+      "request": {
+        "$ref": "#/$defs/ArtifactVersionRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ArtifactFiles"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/KeptArtifacts"
+      },
+      "kind": "event",
+      "name": "artifacts:list",
+      "snapshot": {
+        "$ref": "#/$defs/KeptArtifacts"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "artifacts:picture",
+      "request": {
+        "$ref": "#/$defs/ArtifactPictureRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ArtifactPictureAnswer"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "artifacts:versions",
+      "request": {
+        "$ref": "#/$defs/ArtifactVersionsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ArtifactVersions"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "carry:conversations",
       "request": {
         "$ref": "#/$defs/CarriedConversations"
@@ -16553,5 +16991,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.29"
+  "x-protocolVersion": "4.30"
 }

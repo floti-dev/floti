@@ -975,3 +975,56 @@ export const browserHistory = sqliteTable(
   },
   (t) => [index('browser_history_last_visit_idx').on(t.lastVisit)]
 )
+
+/**
+ * The pages agents made that the host keeps, one row each, whatever became of
+ * the session. The row says what is said of it now; `artifact_versions` holds
+ * what was published.
+ */
+export const artifacts = sqliteTable('artifacts', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  /** One line saying what it is, or ''. */
+  summary: text('summary').notNull().default(''),
+  /** The newest version's number. */
+  version: integer('version').notNull(),
+  createdAt: text('created_at').notNull(),
+  /** When the newest version was made. */
+  updatedAt: text('updated_at').notNull()
+})
+
+/**
+ * Every version published of an artifact, which never changes but for the
+ * picture a client drew of it. Its files are in `artifacts/<artifact>/<number>/`
+ * under the host's data folder.
+ */
+export const artifactVersions = sqliteTable(
+  'artifact_versions',
+  {
+    artifact: text('artifact')
+      .notNull()
+      .references(() => artifacts.id, { onDelete: 'cascade' }),
+    number: integer('number').notNull(),
+    /** `html` or `markdown`: what it was written as. */
+    kind: text('kind').notNull(),
+    /** The file a viewer opens, always HTML. */
+    entry: text('entry').notNull(),
+    /** The file it was written as: the entry, or the Markdown it was made from. */
+    source: text('source').notNull(),
+    /** JSON array of `{ path, bytes, sha256 }`. */
+    files: text('files').notNull(),
+    /** JSON array of the text's sections, by where each starts and ends in `text`. */
+    outline: text('outline').notNull(),
+    /** The row id of the session that made it. It outlives the session's row. */
+    sessionId: integer('session_id'),
+    sessionTitle: text('session_title'),
+    backend: text('backend').notNull(),
+    madeAt: text('made_at').notNull(),
+    /** What `picture` is, as `image/png`. Null while no client has drawn it. */
+    pictureType: text('picture_type'),
+    /** What the page says, as text. After the short columns, which the list reads. */
+    text: text('text').notNull(),
+    picture: blob('picture', { mode: 'buffer' })
+  },
+  (t) => [primaryKey({ columns: [t.artifact, t.number] })]
+)

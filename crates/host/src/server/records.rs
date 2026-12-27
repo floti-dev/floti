@@ -792,6 +792,7 @@ pub(crate) fn read_history_session(
                     children: None,
                     branch: None,
                     profile_id: None,
+                    host_session_id: None,
                     ended_by: None,
                     exit_code: None,
                     last_report: None,

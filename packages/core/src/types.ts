@@ -1033,6 +1033,8 @@ export interface HistorySession {
   branch?: string
   /** The profile its newest session in Floti was launched with. */
   profileId?: number
+  /** The row id of its newest session in Floti; absent once that session is in another conversation, and for none. */
+  hostSessionId?: number
   /** How its newest session in Floti ended, once it has exited. */
   endedBy?: EndedBy
   /** That session's exit code, where its program exited with one. */
@@ -3369,4 +3371,62 @@ export interface SharesStatus {
   /** Why it can share nothing, as one sentence, or null. */
   problem: string | null
   servers: readonly ServerShare[]
+}
+
+/** What an artifact's version was written as. Every one is shown as HTML. */
+export type KeptArtifactKind = 'html' | 'markdown'
+
+/** A page an agent made, which its host keeps with its versions whatever became of the session. By its newest version. */
+export interface KeptArtifact {
+  id: string
+  title: string
+  /** One line saying what it is, or ''. */
+  summary: string
+  kind: KeptArtifactKind
+  /** The newest version's number. The first is 1. */
+  version: number
+  /** The row id of the session that made the newest version, whose record may be gone, or null. */
+  session: number | null
+  /** What that session was called then, or null. */
+  sessionTitle: string | null
+  backend: string
+  /** ISO 8601. */
+  createdAt: string
+  updatedAt: string
+  /** Whether the newest version has a picture. */
+  picture: boolean
+}
+
+export interface ArtifactVersion {
+  number: number
+  kind: KeptArtifactKind
+  session: number | null
+  sessionTitle: string | null
+  backend: string
+  /** ISO 8601. */
+  madeAt: string
+  picture: boolean
+}
+
+/** What one version is made of, and how it is shown. */
+export interface ArtifactFiles {
+  /** The path of the file to open: always HTML. */
+  entry: string
+  /** The headers every file is served with, by name: its policy, and what lets its own files load under it. */
+  headers: Readonly<Record<string, string | undefined>>
+  files: readonly { path: string; bytes: number; sha256: string }[]
+}
+
+/** One file of a version, or the part of it from an offset. */
+export interface ArtifactFile {
+  /** 200, or 404. */
+  status: number
+  contentType: string
+  totalBytes: number
+  body: Uint8Array
+}
+
+export interface ArtifactPicture {
+  contentType: string
+  body: Uint8Array
 }

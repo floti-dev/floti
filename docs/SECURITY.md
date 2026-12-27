@@ -346,6 +346,20 @@ the Tailscale on that computer (`crates/host/src/server/features/shares`).
   alone, not all of `.ts.net`. A value the user has set is kept.
 - The names of the computer and the tailnet are never logged.
 
+## Artifacts
+
+A page an agent publishes (`server/features/artifacts`) is untrusted: an agent
+wrote it, from whatever it read.
+
+- What may be published is decided on the resolved path: under a folder the host
+  knows, at or under no agent's config folder or credential path, and with no link
+  out of the page's folder. A dotfile is left out, whatever link or short name leads
+  to it, and a folder with a `.git` is refused.
+- A page is shown under one policy on every device: an opaque origin with no
+  network, form, frame or storage. The host sends the policy with the version, and a
+  viewer adds nothing to it.
+- A client asks for a file by a path the version lists, and any other is a 404.
+
 ## A phone added by a code
 
 A phone can reach the host with no SSH server and no login: the user has the

@@ -7,6 +7,8 @@
 #[path = "it/common/mod.rs"]
 mod common;
 
+#[path = "it/artifacts.rs"]
+mod artifacts;
 #[path = "it/attached_devices.rs"]
 mod attached_devices;
 #[path = "it/carry.rs"]

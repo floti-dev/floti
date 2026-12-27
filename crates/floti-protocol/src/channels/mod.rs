@@ -89,6 +89,7 @@ pub mod agent_browser;
 pub mod agent_desktop;
 pub mod agent_plugin;
 pub mod agents;
+pub mod artifacts;
 pub mod boundary;
 pub mod carry;
 pub mod common;
@@ -123,6 +124,7 @@ pub fn declare(catalogue: &mut Catalogue) {
     update::declare(catalogue);
     route::declare(catalogue);
     shares::declare(catalogue);
+    artifacts::declare(catalogue);
     push::declare(catalogue);
     phones::declare(catalogue);
 }
