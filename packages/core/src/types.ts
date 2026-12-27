@@ -3379,12 +3379,34 @@ export interface PublicLink {
   settling: boolean
 }
 
-/** What a host shares of its sessions' servers. */
+/** A link that opens an artifact's newest version, until it is stopped. */
+export interface ArtifactLink {
+  /** `shared`, `starting`, `failed` while it is not up and is tried again, or `private` where a public one could not be made. */
+  phase: SharePhase
+  address: string | null
+  /** Why it is not up, as one sentence, or null. */
+  problem: string | null
+  /** The page where the user can allow public links, when they are not. */
+  allowAt: string | null
+  /** So new that it may not open yet. */
+  settling: boolean
+}
+
+/** The links an artifact is shared by, each null when it has none. */
+export interface ArtifactShare {
+  artifact: string
+  tailnet: ArtifactLink | null
+  public: ArtifactLink | null
+}
+
+/** What a host shares: its sessions' servers, and artifacts. */
 export interface SharesStatus {
   on: boolean
   /** Why it can share nothing, as one sentence, or null. */
   problem: string | null
   servers: readonly ServerShare[]
+  /** The artifacts with a link. */
+  artifacts: readonly ArtifactShare[]
 }
 
 /** What an artifact's version was written as. Every one is shown as HTML. */

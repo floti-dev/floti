@@ -69,7 +69,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>\n       floti session unshare <port>";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -196,6 +196,14 @@ pub struct PeerText {
     pub wait: bool,
 }
 
+/// What `floti session share` shares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shared {
+    Port(u16),
+    /// An artifact, by its id.
+    Artifact(String),
+}
+
 /// A `floti session` subcommand, as parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionCommand {
@@ -208,9 +216,9 @@ pub enum SessionCommand {
         asked: bool,
     },
     /// `floti session share` and `floti session unshare`: a link to the
-    /// server on a port, `public` for anybody, or its end.
+    /// server on a port or to an artifact, `public` for anybody, or its end.
     Share {
-        port: u16,
+        of: Shared,
         on: bool,
         public: bool,
     },
@@ -523,15 +531,27 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
         }
         "share" | "unshare" => {
             let on = subcommand == "share";
-            // Before the port or after it.
-            let (public, port) = match rest {
-                [flag, port] | [port, flag] if on && flag == "--public" => (true, port),
-                [port] => (false, port),
-                _ => return Err("Give one port: the one your server listens on.".to_owned()),
+            // Before what is shared or after it.
+            let (public, of) = match rest {
+                [flag, of @ ..] | [of @ .., flag] if on && flag == "--public" => (true, of),
+                of => (false, of),
             };
-            port.parse()
-                .map(|port| SessionCommand::Share { port, on, public })
-                .map_err(|_| format!("`{port}` is not a port: give a number, 1 to 65535."))
+            let of =
+                match of {
+                    [flag, id] if flag == "--artifact" && !id.trim().is_empty() => {
+                        Shared::Artifact(id.clone())
+                    }
+                    [port] => Shared::Port(port.parse().map_err(|_| {
+                        format!("`{port}` is not a port: give a number, 1 to 65535.")
+                    })?),
+                    _ => {
+                        return Err(
+                        "Give one port, the one your server listens on, or --artifact and its id."
+                            .to_owned(),
+                    );
+                    }
+                };
+            Ok(SessionCommand::Share { of, on, public })
         }
         other => Err(format!("`{other}` is not a floti session command.")),
     }
@@ -593,8 +613,8 @@ pub fn run_session(command: &SessionCommand) -> u8 {
             SessionCommand::Title(title) => execute_title(title, &url, &token),
             SessionCommand::Send(send) => execute_peer_send(send, &url, &token),
             SessionCommand::Notify { text, asked } => execute_notify(text, *asked, &url, &token),
-            SessionCommand::Share { port, on, public } => {
-                execute_share(*port, *on, *public, &url, &token)
+            SessionCommand::Share { of, on, public } => {
+                execute_share(of, *on, *public, &url, &token)
             }
         },
         None => Outcome::refused(
@@ -618,13 +638,15 @@ pub fn execute_notify(text: &str, asked: bool, url: &str, token: &str) -> Outcom
 
 /// Calls `share_link`, or `share_stop` with `on` false, at `url`, as the
 /// session `token` names.
-pub fn execute_share(port: u16, on: bool, public: bool, url: &str, token: &str) -> Outcome {
+pub fn execute_share(of: &Shared, on: bool, public: bool, url: &str, token: &str) -> Outcome {
     let tool = if on { "share_link" } else { "share_stop" };
-    let arguments = if public {
-        json!({ "port": port, "public": true })
-    } else {
-        json!({ "port": port })
+    let mut arguments = match of {
+        Shared::Port(port) => json!({ "port": port }),
+        Shared::Artifact(id) => json!({ "artifact": id }),
     };
+    if public {
+        arguments["public"] = true.into();
+    }
     execute_session(tool, arguments, url, token)
 }
 
@@ -1908,18 +1930,47 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn session_share_and_unshare_take_one_port_and_call_a_tool_each() {
+    fn session_share_and_unshare_take_a_port_or_an_artifact_and_call_a_tool_each() {
         for words in [["share", "--public", "5173"], ["share", "5173", "--public"]] {
             assert_eq!(
                 parse_session(&args(&words)),
                 Ok(SessionCommand::Share {
-                    port: 5173,
+                    of: Shared::Port(5173),
                     on: true,
                     public: true
                 })
             );
         }
         assert!(parse_session(&args(&["unshare", "--public", "5173"])).is_err());
+        let artifact = |on, public| {
+            Ok(SessionCommand::Share {
+                of: Shared::Artifact("a1".to_owned()),
+                on,
+                public,
+            })
+        };
+        for (words, on, public) in [
+            (&["share", "--artifact", "a1"][..], true, false),
+            (&["share", "--public", "--artifact", "a1"], true, true),
+            (&["share", "--artifact", "a1", "--public"], true, true),
+            (&["unshare", "--artifact", "a1"], false, false),
+        ] {
+            assert_eq!(parse_session(&args(words)), artifact(on, public));
+        }
+        let sent = host(vec![rpc_result(json!({})), tool_answer(false, &["Said."])]);
+        execute_share(
+            &Shared::Artifact("a1".to_owned()),
+            true,
+            true,
+            &sent.url,
+            "t",
+        );
+        let seen = sent.seen.lock().unwrap().clone();
+        let call = seen.last().expect("the call");
+        assert!(
+            call.contains(r#""artifact":"a1""#) && call.contains(r#""public":true"#),
+            "{call}"
+        );
         for (word, on, tool, public) in [
             ("share", true, "share_link", false),
             ("share", true, "share_link", true),
@@ -1928,7 +1979,7 @@ pub(crate) mod tests {
             assert_eq!(
                 parse_session(&args(&[word, "5173"])),
                 Ok(SessionCommand::Share {
-                    port: 5173,
+                    of: Shared::Port(5173),
                     on,
                     public: false
                 })
@@ -1938,12 +1989,15 @@ pub(crate) mod tests {
                 &[word, "x"],
                 &[word, "70000"],
                 &[word, "1", "2"],
+                &[word, "--artifact"],
+                &[word, "--artifact", " "],
+                &[word, "--artifact", "a1", "5173"],
             ] {
                 assert!(parse_session(&args(refused)).is_err(), "{refused:?}");
             }
             let sent = host(vec![rpc_result(json!({})), tool_answer(false, &["Said."])]);
             assert_eq!(
-                execute_share(5173, on, public, &sent.url, "secret-token"),
+                execute_share(&Shared::Port(5173), on, public, &sent.url, "secret-token"),
                 Outcome::done("Said.".to_owned())
             );
             let seen = sent.seen.lock().unwrap().clone();

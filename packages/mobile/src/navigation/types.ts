@@ -55,6 +55,8 @@ export type RootParams = {
   Artifact: { hostId: HostId; artifact: string; version?: number | undefined }
   /** Which version of an artifact its page shows, in a sheet over it. `page` is where it is one of a session's pages. */
   ArtifactVersions: { hostId: HostId; artifact: string; shown: number; page?: { sessionId: number | null; group?: string | undefined; panel: string } }
+  /** The links an artifact is shared by, in a sheet over its page. */
+  ArtifactShare: { hostId: HostId; artifact: string }
   /** The order of the artifacts, in a sheet over them. */
   ArtifactOrder: undefined
   /** One page of a plugin: `params` and `title` are of one that another page opened. */

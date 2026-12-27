@@ -17,6 +17,8 @@ export interface GridArtifact {
   host: string | null
   /** Its newest version's picture as an address the page can draw, or null while there is none here. */
   picture: string | null
+  /** Anybody who has its link can open it. */
+  isPublic: boolean
 }
 
 export interface ArtifactGridProps {
@@ -142,7 +144,7 @@ export function ArtifactGrid({ artifacts, unknownOn, onShown, onOpen }: Artifact
 }
 
 function Tile({ tile, onShown, onOpen }: { tile: GridArtifact } & Pick<ArtifactGridProps, 'onShown' | 'onOpen'>): JSX.Element {
-  const { key, artifact, host, picture } = tile
+  const { key, artifact, host, picture, isPublic } = tile
   const ref = useRef<HTMLLIElement>(null)
   const { version, picture: drawn } = artifact
   useEffect(() => {
@@ -179,6 +181,11 @@ function Tile({ tile, onShown, onOpen }: { tile: GridArtifact } & Pick<ArtifactG
           <span title={artifact.title} className="min-w-0 truncate text-strong text-fg">
             {artifact.title}
           </span>
+          {isPublic && (
+            <span data-artifact-public className="shrink-0 text-meta text-warn">
+              Public
+            </span>
+          )}
           <span className="ml-auto shrink-0 text-meta text-fg-subtle">{formatAgo(Date.parse(artifact.updatedAt))}</span>
         </span>
         <span className="mt-1 flex items-center gap-1.5 text-secondary text-fg-muted">

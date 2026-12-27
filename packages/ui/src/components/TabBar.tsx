@@ -29,12 +29,15 @@ export interface Tab {
   /** Shown before the title when there is no state dot. */
   icon?: ReactNode | undefined
   /**
-   * A short muted word after the title, on the same line. One use: the session
+   * A short word after the title, on the same line, muted unless `badgeTone`
+   * says otherwise. Its use: the session
    * that opened a browser tab, because a tab Claude opened and one the user
    * opened are otherwise identical in the strip, and a name only the hover text
    * carries is a name nobody sees.
    */
   badge?: string | undefined
+  /** `warn` for a badge the user is to notice: "Public", on an artifact anybody with its link can open. */
+  badgeTone?: 'warn' | undefined
   /**
    * The session that started this tab's session. Its name ends the tab's
    * accessible name ("reviewer, working, started by api-refactor"), because the
@@ -509,7 +512,10 @@ export function TabBar({
                     {tab.badge !== undefined && (
                       <span
                         data-tab-badge
-                        className="max-w-[96px] min-w-0 shrink-0 truncate text-meta text-fg-subtle"
+                        className={cn(
+                          'max-w-[96px] min-w-0 shrink-0 truncate text-meta',
+                          tab.badgeTone === 'warn' ? 'text-warn' : 'text-fg-subtle'
+                        )}
                       >
                         {tab.badge}
                       </span>

@@ -1296,20 +1296,22 @@ export interface IpcRequests {
    * over the host's local socket, which only your OS account can open. The
    * local host listens on `127.0.0.1` for its sessions' agent tools, behind a
    * token minted for each session and revoked when it ends, and holds no port
-   * while no tool family is on. Floti's own process listens on `127.0.0.1` only
-   * for a port you forwarded from a session on another computer, and closes it
-   * when that session ends. With Reach this computer from anywhere on, the
-   * host also has a UDP port other computers can send to, so that your phone
-   * can connect directly: it leads to this computer's own SSH server, only for
-   * a phone that has the address the host gave it, and to the host itself, only
-   * for a phone you added with a code the host showed. With Share web pages
-   * on, which it is not until you turn it on, the Tailscale on that computer
-   * opens the web pages your sessions serve there, and any other server of
-   * theirs that you or an agent shares, to everyone on your tailnet, and the
-   * computer's name becomes public in certificate records.
+   * for them while no tool family is on. Floti's own process listens on
+   * `127.0.0.1` only for a port you forwarded from a session on another
+   * computer, and closes it when that session ends. With Reach this computer
+   * from anywhere on, the host also has a UDP port other computers can send
+   * to, so that your phone can connect directly: it leads to this computer's
+   * own SSH server, only for a phone that has the address the host gave it,
+   * and to the host itself, only for a phone you added with a code the host
+   * showed. With Share web pages on, which it is not until you turn it on, the
+   * Tailscale on that computer opens the web pages your sessions serve there,
+   * and any other server of theirs and any artifact that you or an agent
+   * shares, to everyone on your tailnet, and the computer's name becomes
+   * public in certificate records. While an artifact is shared, the host also
+   * listens on `127.0.0.1` to serve the shared artifacts and nothing else.
    * Nothing is public by itself: a public link is made only when you or an
    * agent asks for one, and anyone on the internet who has it can open that
-   * server until it ends.
+   * server until it ends, or that artifact until the link is stopped.
    *
    * That is the whole network posture, and it is written identically here, in
    * the README, in docs/PACKAGING.md and in SPEC 5. If it moves again, all four
@@ -1660,6 +1662,8 @@ export interface IpcRequests {
     response: ArtifactPicture | null
   }
   'artifacts:delete': { request: { artifact: string }; response: void }
+  /** Shares it by a link, `public` for anybody or on the tailnet, or stops. What came of it is in `shares:state`. */
+  'artifacts:share': { request: { artifact: string; share: boolean; public?: boolean }; response: void }
   /**
    * What the window shows in a part of itself, in its own pixels, as a JPEG
    * for an artifact's picture; null when it is drawing nothing, as minimized.
@@ -2662,6 +2666,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'artifacts:file': true,
   'artifacts:picture': true,
   'artifacts:delete': true,
+  'artifacts:share': true,
   'artifactView:capture': true,
   'artifactView:pressedAgo': true,
   'editor:highlight': true,

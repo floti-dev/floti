@@ -12,6 +12,7 @@ const tile = (id: string, title: string, day: number, patch: Partial<KeptArtifac
   key: `${host ?? ''}/${id}`,
   host,
   picture: null,
+  isPublic: false,
   artifact: {
     id,
     title,
@@ -49,6 +50,12 @@ it('shows the newest first, in another order when one is picked, and opens the o
   expect(titles()).toEqual(['c', 'a', 'b'])
   await user.click(screen.getByRole('button', { name: /Costs/ }))
   expect(onOpen).toHaveBeenCalledExactlyOnceWith('/c')
+})
+
+it('marks the public ones', () => {
+  setup([TILES[0]!, { ...TILES[1]!, isPublic: true }])
+  expect(screen.getByRole('button', { name: /API map/ }).textContent).toContain('Public')
+  expect(screen.getByRole('button', { name: /Build times/ }).textContent).not.toContain('Public')
 })
 
 it('finds by every word, in the title, the summary, the session and the host', async () => {

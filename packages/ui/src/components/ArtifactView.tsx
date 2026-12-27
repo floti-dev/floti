@@ -39,6 +39,8 @@ export interface ArtifactViewProps {
   onAsk: (text: string, leave: () => void) => Promise<string | null>
   /** Resolves to why it was not deleted, or null. */
   onDelete: () => Promise<string | null>
+  /** Anybody who has its link can open it, which its bar says. */
+  isPublic?: boolean | undefined
   /** How it is shared, before Ask for changes. */
   share?: ReactNode | undefined
 }
@@ -76,7 +78,7 @@ function ArtifactSlot({ frame, url, title, onLoaded }: { frame: string; url: str
  * origin of its own and gets nothing else.
  */
 export function ArtifactView(props: ArtifactViewProps): JSX.Element {
-  const { title, version, versions, page, frame, compact, onVersion, onRetry, onLoaded, asksWhom, onAsk, onDelete, share } = props
+  const { title, version, versions, page, frame, compact, onVersion, onRetry, onLoaded, asksWhom, onAsk, onDelete, isPublic = false, share } = props
   const [listing, setListing] = useState(false)
   const [menuAt, setMenuAt] = useState<{ of: 'versions' | 'more'; at: DOMRect } | null>(null)
   const [asking, setAsking] = useState<DOMRect | null>(null)
@@ -107,16 +109,17 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
             className="-ml-2.5"
             icon={<HistoryIcon width={14} height={14} />}
             disabled={versions === null}
+            aria-label={label}
             aria-haspopup="menu"
             aria-expanded={menuAt?.of === 'versions'}
             onClick={(event) => toggleMenu('versions', event.currentTarget.getBoundingClientRect())}
           >
-            {label}
+            <span className="hidden @[280px]:inline">{label}</span>
             <CaretIcon width={10} height={10} className="rotate-90" />
           </Button>
         ) : (
           shown !== undefined && (
-            <span className="flex min-w-0 items-center gap-2 text-secondary text-fg-muted">
+            <span className="hidden min-w-0 items-center gap-2 text-secondary text-fg-muted @[380px]:flex">
               <BackendIcon backend={shown.backend} width={14} height={14} className="shrink-0" />
               {shown.sessionTitle !== null && <span className="-mr-1 min-w-0 truncate text-body text-fg">{shown.sessionTitle}</span>}
               <span title={formatMoment(Date.parse(shown.madeAt))} className="hidden shrink-0 @[560px]:inline">
@@ -127,16 +130,22 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
           )
         )}
         <span className="min-w-0 flex-1" />
+        {isPublic && (
+          <span data-artifact-public className="mr-1 hidden shrink-0 text-secondary text-warn @[380px]:inline">
+            Public
+          </span>
+        )}
         {!compact && (
           <Button
             kind="quiet"
             size="sm"
             icon={<HistoryIcon width={14} height={14} />}
+            aria-label={label}
             aria-pressed={listing}
             className={cn(listing && 'bg-chosen text-fg hover:bg-chosen-hover')}
             onClick={() => setListing((open) => !open)}
           >
-            {label}
+            <span className="hidden @[280px]:inline">{label}</span>
           </Button>
         )}
         {share}

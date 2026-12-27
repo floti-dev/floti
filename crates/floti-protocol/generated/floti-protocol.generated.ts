@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 31 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 32 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -780,6 +780,64 @@ export type ArtifactPictureRequest = { artifact: string, version: number,
  * this asks for the one it has.
  */
 draw?: Uint8Array, };
+
+/**
+ * The links one artifact is shared by. Each is null when it has none.
+ */
+export type ArtifactShare = { artifact: string, 
+/**
+ * For the user's tailnet.
+ */
+tailnet: ArtifactShareLink | null, 
+/**
+ * For anybody on the internet who has it.
+ */
+public: ArtifactShareLink | null, };
+
+/**
+ * A link to an artifact's newest version. It stays until it is stopped, and
+ * opens nothing while the host cannot share.
+ */
+export type ArtifactShareLink = { 
+/**
+ * `shared`, `starting`, `failed` while it is not up and is tried again, or
+ * `private` where a public one was asked for and could not be made: that
+ * one is no link, and says why.
+ */
+phase: SharePhase, 
+/**
+ * Where it opens, while it is shared; null otherwise.
+ */
+address: string | null, 
+/**
+ * Who asked for it.
+ */
+askedBy: ShareAsker, 
+/**
+ * Why it is not up, as one sentence, or null when there is no more to
+ * say.
+ */
+problem: string | null, 
+/**
+ * The page where the user can allow public links, when they are not.
+ */
+allowAt: string | null, 
+/**
+ * Whether it is so new that it may not open yet, as a public one is for
+ * up to a minute.
+ */
+settling: boolean, };
+
+export type ArtifactShareRequest = { artifact: string, 
+/**
+ * Whether to share it, or to stop.
+ */
+share: boolean, 
+/**
+ * Whether the link for anybody on the internet is meant, or the one on
+ * the tailnet. Absent, a share is on the tailnet and a stop ends both.
+ */
+public?: boolean, };
 
 export type ArtifactVersion = { number: number, kind: KeptArtifactKind, 
 /**
@@ -5155,7 +5213,13 @@ problem: string | null,
  * Each server it shares or could, by source. Empty with the setting off
  * or a problem.
  */
-shares: Array<Share>, };
+shares: Array<Share>, 
+/**
+ * Each artifact that is shared, by its id. With the setting off, each one
+ * that is shared again once it is on, its links `failed`. Absent when there
+ * is none, and from a host before protocol 4.32.
+ */
+artifacts?: Array<ArtifactShare>, };
 
 /**
  * A shipped agent, as the host would write it.
@@ -6060,6 +6124,7 @@ export interface RequestChannels {
   "artifacts:file": { request: ArtifactFileRequest; response: ArtifactFile; capability: null };
   "artifacts:files": { request: ArtifactVersionRequest; response: ArtifactFiles; capability: null };
   "artifacts:picture": { request: ArtifactPictureRequest; response: ArtifactPictureAnswer; capability: null };
+  "artifacts:share": { request: ArtifactShareRequest; response: null; capability: null };
   "artifacts:versions": { request: ArtifactVersionsRequest; response: ArtifactVersions; capability: null };
   "carry:conversations": { request: CarriedConversations; response: CarriedConversationsMerged; capability: null };
   "carry:finish": { request: null; response: CarryStatus; capability: null };
@@ -6288,6 +6353,7 @@ export const CHANNELS = [
   { name: "artifacts:files", kind: "request", capability: null },
   { name: "artifacts:list", kind: "event", capability: null },
   { name: "artifacts:picture", kind: "request", capability: null },
+  { name: "artifacts:share", kind: "request", capability: null },
   { name: "artifacts:versions", kind: "request", capability: null },
   { name: "carry:conversations", kind: "request", capability: null },
   { name: "carry:finish", kind: "request", capability: null },

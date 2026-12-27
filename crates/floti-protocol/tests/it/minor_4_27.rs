@@ -102,6 +102,7 @@ fn what_is_shared_has_the_shape_clients_build_against() {
             asked_by: Some(ShareAsker::Agent),
             public: None,
         }],
+        artifacts: Vec::new(),
     };
     assert_eq!(
         serde_json::to_value(state).unwrap(),

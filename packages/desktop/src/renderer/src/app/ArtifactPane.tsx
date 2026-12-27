@@ -21,11 +21,12 @@ export interface ArtifactPaneProps {
   onPick: (version: number | null) => void
   routeOf: (version: ArtifactVersion | undefined) => AskRoute
   onAsk: (artifact: KeptArtifact, version: number, route: AskRoute, text: string, leave: () => void) => Promise<string | null>
+  isPublic: boolean
   share?: ReactNode | undefined
 }
 
 /** An artifact read from the host that keeps it, wherever the window shows it. */
-export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPick, routeOf, onAsk, share }: ArtifactPaneProps): JSX.Element {
+export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPick, routeOf, onAsk, isPublic, share }: ArtifactPaneProps): JSX.Element {
   const [versions, setVersions] = useState<readonly ArtifactVersion[] | null>(null)
   const [read, setRead] = useState<{ of: string; page: ArtifactPage } | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -120,6 +121,7 @@ export function ArtifactPane({ host, artifact, kept, picked, away, compact, onPi
             (error: unknown) => readable(error)
           )
       }
+      isPublic={isPublic}
       share={share}
     />
   )

@@ -1,5 +1,5 @@
 /** The artifacts of the user's hosts: each host's list, what is kept of it for when it is away, and its pages. */
-import type { KeptArtifact, KeptArtifacts } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { KeptArtifact, KeptArtifacts, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { Clock } from '../runtime/ports'
 import { Cell } from '../runtime/store'
 import type { HostId, HostRuntime, Store, Subscription } from '../runtime/types'
@@ -30,9 +30,13 @@ export interface ArtifactsPorts {
 /** One host's artifacts. */
 export class HostArtifacts {
   readonly list = new Cell<ArtifactList>({ artifacts: null, current: false, tooOld: false })
+  /** What the host shares, as it last said. Null until it says, and for one that shares nothing. */
+  readonly shares = new Cell<SharesState | null>(null)
   readonly pages: ArtifactPages
   readonly #stops: (() => void)[] = []
   #following: Subscription | null = null
+  #sharing: Subscription | null = null
+  #sharesRefused = false
   #stopped = false
 
   constructor(
@@ -48,14 +52,17 @@ export class HostArtifacts {
     if (this.#stopped) return
     if (kept) this.list.set({ artifacts: kept, current: false, tooOld: false })
     this.#follow()
+    this.#followShares()
     this.#stops.push(
       () => this.#following?.unsubscribe(),
+      () => this.#sharing?.unsubscribe(),
       this.host.state.subscribe(() => {
         if (this.host.state.get().state === 'online') return
         const list = this.list.get()
         if (list.current) this.list.set({ ...list, current: false })
         // It may be a newer host by the next connection.
         if (list.tooOld) this.#follow()
+        if (this.#sharesRefused) this.#followShares()
       })
     )
   }
@@ -66,6 +73,19 @@ export class HostArtifacts {
       snapshot: (list) => this.#take(list),
       event: (list) => this.#take(list),
       refused: () => this.list.set({ ...this.list.get(), current: false, tooOld: true })
+    })
+  }
+
+  #followShares(): void {
+    this.#sharesRefused = false
+    const take = (state: SharesState) => this.shares.set(state)
+    this.#sharing = this.host.subscribe('shares:state', null, {
+      snapshot: take,
+      event: take,
+      refused: () => {
+        this.#sharesRefused = true
+        this.shares.set(null)
+      }
     })
   }
 

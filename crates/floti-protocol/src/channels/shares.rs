@@ -7,6 +7,9 @@
 //! session's agent asks for it. Either can also make a server a public link,
 //! which opens for anybody on the internet. Nothing is made public by itself,
 //! and a debugger's port is never shared.
+//!
+//! The state also has the links of the artifacts the host keeps, which
+//! `artifacts:share` makes and stops.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -45,6 +48,46 @@ pub struct SharesState {
     /// Each server it shares or could, by source. Empty with the setting off
     /// or a problem.
     pub shares: Vec<Share>,
+    /// Each artifact that is shared, by its id. With the setting off, each one
+    /// that is shared again once it is on, its links `failed`. Absent when there
+    /// is none, and from a host before protocol 4.32.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<ArtifactShare>>", optional)]
+    pub artifacts: Vec<ArtifactShare>,
+}
+
+/// The links one artifact is shared by. Each is null when it has none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactShare {
+    pub artifact: String,
+    /// For the user's tailnet.
+    pub tailnet: Option<ArtifactShareLink>,
+    /// For anybody on the internet who has it.
+    pub public: Option<ArtifactShareLink>,
+}
+
+/// A link to an artifact's newest version. It stays until it is stopped, and
+/// opens nothing while the host cannot share.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactShareLink {
+    /// `shared`, `starting`, `failed` while it is not up and is tried again, or
+    /// `private` where a public one was asked for and could not be made: that
+    /// one is no link, and says why.
+    pub phase: SharePhase,
+    /// Where it opens, while it is shared; null otherwise.
+    pub address: Option<String>,
+    /// Who asked for it.
+    pub asked_by: ShareAsker,
+    /// Why it is not up, as one sentence, or null when there is no more to
+    /// say.
+    pub problem: Option<String>,
+    /// The page where the user can allow public links, when they are not.
+    pub allow_at: Option<String>,
+    /// Whether it is so new that it may not open yet, as a public one is for
+    /// up to a minute.
+    pub settling: bool,
 }
 
 /// One thing the host shares, or could.

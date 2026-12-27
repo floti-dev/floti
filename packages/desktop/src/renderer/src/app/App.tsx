@@ -434,6 +434,7 @@ import { serversOf, useShares } from "./useShares";
 import { useHostStates } from "./useHostStates";
 import { NOT_SENT, useFirstTurn } from "./useFirstTurn";
 import { ArtifactPane } from "./ArtifactPane";
+import { ArtifactShare, isPublic } from "./ArtifactShare";
 import { ArtifactsPane } from "./ArtifactsPane";
 import {
   artifactRef,
@@ -5102,6 +5103,10 @@ export function App(): JSX.Element {
             hint: isPreview ? `${where}\n${PREVIEW_HINT}` : where,
             icon: <ArtifactIcon width={13} height={13} />,
             preview: isPreview,
+            ...(isPublic(shares.get(on), ref.artifact) && {
+              badge: "Public",
+              badgeTone: "warn" as const,
+            }),
           },
         ];
       }
@@ -6292,6 +6297,7 @@ export function App(): JSX.Element {
             kept={artifacts}
             unknownOn={artifactsUnknownOn}
             hostName={hostName}
+            shares={shares}
             onOpen={(host, artifact) => openPane(artifactRef(host, artifact))}
           />
         );
@@ -6311,6 +6317,18 @@ export function App(): JSX.Element {
             routeOf={(version) => askRoute(version, sessionsByHost.get(on) ?? [])}
             onAsk={(artifact, version, route, text, leave) =>
               askForChanges(on, route, askMessage(artifact, version, text), leave)
+            }
+            isPublic={isPublic(shares.get(on), ref.artifact)}
+            share={
+              <ArtifactShare
+                host={on}
+                artifact={ref.artifact}
+                title={artifactOf(ref)?.title ?? "Artifact"}
+                status={shares.get(on)}
+                onOpen={openLink}
+                onCopy={copyCommand}
+                onSettings={() => openSettings("hosts")}
+              />
             }
           />
         );

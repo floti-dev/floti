@@ -546,6 +546,25 @@ while the host's `sharePages` setting is on. The rules are in
   needs the name in `allowedHosts`, and Next.js serves the page but needs it in
   `allowedDevOrigins` for hot reload. One that refuses is said to, not shared.
 
+### Sharing an artifact
+
+- `artifacts:share` gives an artifact a link on the tailnet, a public one or
+  both, or stops one or both. The links are in the store (`artifact_links`), and
+  what is up follows them: the book makes them again at a start and once the
+  setting is on again. A stop takes the row away, with the setting off too. A
+  public link an agent asks for gets its row only once it is up, and loses it if
+  the call ends before its answer (`TakenBack` in `features/shares/mod.rs`).
+- One share for each reach serves every artifact linked there
+  (`features/shares/pages.rs`), and leads to a listener of the host's own
+  (`features/artifacts/serve.rs`). An address is `/<id>/` below it, and shows the
+  newest version.
+- The tailnet's port is 7440, or the first free one after it; the public one is
+  the first free of Tailscale's three. A port stays the same while anything is
+  linked there, and no server of a session is given it meanwhile. While another
+  program has it the links say so, and come back once it is free.
+- `shares:state` has them in `artifacts`, apart from the servers in `shares`, so
+  a client that does not know them reads the rest as it did.
+
 ## Artifacts
 
 `crates/host/src/server/features/artifacts` keeps the pages agents made: a page
