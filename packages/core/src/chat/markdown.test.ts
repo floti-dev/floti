@@ -7,6 +7,20 @@ const spans = (text: string) => {
   return block?.kind === 'paragraph' ? block.spans : []
 }
 
+it.each([
+  ['a closed block', '---\nname: a\n---\n\n# Title\n'],
+  ['a block closed by dots', '---\nname: a\n...\n# Title\n'],
+  ['a BOM and CRLF', '\uFEFF---\r\nname: a\r\n---\r\n# Title\r\n'],
+  ['a block that is no YAML', '---\n: : :\n--- \n# Title\n']
+])('leaves the frontmatter of a note out: %s', (_, text) => {
+  expect(parseNote(text)).toEqual([{ kind: 'heading', level: 1, spans: [{ text: 'Title' }] }])
+})
+
+it('keeps a rule a note begins with, and one further down', () => {
+  expect(parseNote('---\n\nnot closed').map(({ kind }) => kind)).toEqual(['rule', 'paragraph'])
+  expect(parseNote('Text\n\n---\n\nmore\n\n---\n').map(({ kind }) => kind)).toEqual(['paragraph', 'rule', 'paragraph', 'rule'])
+})
+
 it('has the links of a note, and no path that its text only mentions', () => {
   const [block] = parseNote('See [the *plan*](my%20plan.md#Why), [[other_one#The end|that]], [[b]] and src/a.ts or `src/b.ts`.')
   const plan = { target: 'my plan.md', place: 'Why', isWiki: false }
