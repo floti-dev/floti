@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { PaneLayout, TerminalRef } from '@floti/core/types'
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HostTerminals } from './host/terminals'
 import { useLearnStarts } from './useLearnStarts'
@@ -29,7 +29,7 @@ function useWindow(terminals: ReadonlyMap<string, HostTerminals>) {
   const commit = useCallback((op: (current: PaneLayout) => PaneLayout) => {
     setState(({ layout, commits }) => ({ layout: { ...op(layout) }, commits: commits + 1 }))
   }, [])
-  useLearnStarts(state.layout, commit, terminals)
+  useLearnStarts(useMemo(() => [state.layout], [state.layout]), commit, terminals)
   return state
 }
 
