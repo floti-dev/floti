@@ -19,23 +19,26 @@ export function Pending({ items, outbox, live }: PendingProps) {
   const styles = useStyles()
   return items.map((item) => (
     <View key={item.key} style={styles.item}>
-      {item.text !== '' && (
-        <Bubble>
+      <Bubble
+        pictures={
+          item.pictures.length > 0 ? (
+            <Going pictures={item.pictures} />
+          ) : (
+            // Sent from elsewhere, and not here to be shown until the chat has it.
+            item.pictureCount > 0 && (
+              <Text size="small" tone="fgMuted">
+                {item.pictureCount === 1 ? '1 picture' : `${item.pictureCount} pictures`}
+              </Text>
+            )
+          )
+        }
+      >
+        {item.text !== '' && (
           <Text size="chat" selectable numberOfLines={8} style={styles.text}>
             {item.text}
           </Text>
-        </Bubble>
-      )}
-      {item.pictures.length > 0 ? (
-        <Going pictures={item.pictures} />
-      ) : (
-        // Sent from elsewhere, and not here to be shown until the chat has it.
-        item.pictureCount > 0 && (
-          <Text size="small" tone="fgMuted">
-            {item.pictureCount === 1 ? '1 picture' : `${item.pictureCount} pictures`}
-          </Text>
-        )
-      )}
+        )}
+      </Bubble>
       <Stands item={item} outbox={outbox} live={live} />
     </View>
   ))

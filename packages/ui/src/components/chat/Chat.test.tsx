@@ -122,6 +122,16 @@ it('goes to the child session the agent started, or lists them when there are se
   expect(screen.queryByRole('button', { name: 'gone' })).toBeNull()
 })
 
+it('has a message’s pictures and words in one bubble, and pictures alone in one too, sent or on their way', () => {
+  const picture = { type: 'image/png', width: 4, height: 3 }
+  const items = [outgoing('m1', 'And here', { pictures: [attachment('k1')], pictureCount: 1 }), outgoing('m2', '', { pictures: [attachment('k2')], pictureCount: 1 }), outgoing('m3', '', { pictureCount: 2 })]
+  show({ conversation: talk([said('u1', 'Look', { pictures: [picture] }), said('u2', ' ', { pictures: [picture] })]), outbox: { ...EMPTY, items } })
+  const bubbles = [...document.querySelectorAll<HTMLElement>('[data-said]')]
+  expect(bubbles.map((bubble) => within(bubble).queryAllByLabelText('Picture 1 of 1').length)).toEqual([1, 1, 1, 1, 0])
+  expect(bubbles.map((bubble) => bubble.lastElementChild?.textContent?.trim())).toEqual(['Look', '', 'And here', 'Loading…', '2 pictures'])
+  expect(screen.getAllByLabelText('Picture 1 of 1')).toHaveLength(4)
+})
+
 it('opens a picture large, and goes through a message’s with the arrows', async () => {
   show({ conversation: talk([said('u1', 'Look', { pictures: [{ type: 'image/png', width: 4, height: 3 }, { type: 'image/png', width: 4, height: 3 }] })]) })
   await press('Picture 1 of 2')

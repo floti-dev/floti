@@ -13,21 +13,22 @@ import type { ChatStatus } from './types'
 export function Going({ items, live }: { items: readonly Outgoing[]; live: boolean }): JSX.Element[] {
   return items.map((item) => (
     <div key={item.key} data-going={item.standing} className="flex flex-col items-end gap-1.5 pt-[18px]">
-      {item.text !== '' && (
-        <Bubble>
-          <span className="line-clamp-8">{item.text}</span>
-        </Bubble>
-      )}
-      {item.pictures.length > 0 ? (
-        <div className="flex max-w-full gap-2 overflow-x-auto">
-          {item.pictures.map((picture, index) => (
-            <Attached key={picture.key} picture={picture} index={index} of={item.pictures.length} />
-          ))}
-        </div>
-      ) : (
-        // Sent from elsewhere, and not here to be shown until the chat has it.
-        item.pictureCount > 0 && <p className="text-meta text-fg-muted">{item.pictureCount === 1 ? '1 picture' : `${String(item.pictureCount)} pictures`}</p>
-      )}
+      <Bubble
+        pictures={
+          item.pictures.length > 0 ? (
+            <div className="flex gap-2 overflow-x-auto">
+              {item.pictures.map((picture, index) => (
+                <Attached key={picture.key} picture={picture} index={index} of={item.pictures.length} />
+              ))}
+            </div>
+          ) : (
+            // Sent from elsewhere, and not here to be shown until the chat has it.
+            item.pictureCount > 0 && <p className="text-meta text-fg-muted">{item.pictureCount === 1 ? '1 picture' : `${String(item.pictureCount)} pictures`}</p>
+          )
+        }
+      >
+        {item.text === '' ? undefined : <span className="line-clamp-8">{item.text}</span>}
+      </Bubble>
       <Stands item={item} live={live} />
     </div>
   ))

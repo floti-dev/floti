@@ -1771,11 +1771,11 @@ control is written; a component gets them through `makeStyles`.
   only where the session takes them, whose sheet has Photos, Paste while the
   clipboard has a picture, and Camera. They stand over the box as 72 tiles, each
   with a 24 round to take it out, and go with the text or without. On their way
-  the bubble's pictures stand under it with Sending and Cancel. One that was not
+  they stand in the message's bubble, over Sending and Cancel. One that was not
   sent puts them and the text back in the box, under a line in danger that says
   why, or stays in the chat under that line where the session has ended.
 - **Pictures in the chat** stand under what they came with, whether that is open
-  or not: thumbnails 132 high in the picture's own shape, 56 to 240 wide, in a
+  or not, and what the user sends in its bubble, over the words or alone, on its way too: thumbnails 132 high in the picture's own shape, 56 to 240 wide, in a
   row that scrolls sideways. Its box is there before the picture, so
   nothing moves when it comes. One that cannot be shown has the reason in the
   box. A tap opens it on a page of its own, whole on
@@ -1919,7 +1919,8 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
 - **One column** no wider than 1016, in the middle of the chat, set in
   `text-chat`. Words run no wider than 700, and code, tables, diffs and the
   message box take all of the column. What the user says is at the right on
-  `message`, 85% of the column and 700 at most, with a sheet's corners. An answer has the agent's mark, its name in
+  `message`, 85% of the column and 700 at most, with a sheet's corners, its pictures over
+  its words in the one bubble. An answer has the agent's mark, its name in
   `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.
 - **What the agent did** is one line in `text-secondary` and `fg-muted` behind a
