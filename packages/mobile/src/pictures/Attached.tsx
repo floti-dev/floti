@@ -35,10 +35,7 @@ export function Attached({ pictures, onRemove }: { pictures: readonly Attachment
 export function Going({ pictures }: { pictures: readonly Attachment[] }) {
   const styles = useStyles()
   return (
-    <Sideways
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.row}
-    >
+    <Sideways showsHorizontalScrollIndicator={false} style={styles.going} contentContainerStyle={styles.row}>
       {pictures.map(({ key, thumb }, index) => (
         <Local key={key} thumb={thumb} size={null} label={`Picture ${index + 1} of ${pictures.length}`} />
       ))}
@@ -67,6 +64,8 @@ const TILE: Size = { width: 72, height: 72 }
 
 const useStyles = makeStyles(({ colors, fills }) => ({
   row: { gap: space.sm, flexGrow: 1 },
+  // A scroll view grows into the room of what it is in, and a bubble would be that high.
+  going: { flexGrow: 0 },
   box: {
     justifyContent: 'center',
     borderRadius: radius.island,
