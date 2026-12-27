@@ -16,7 +16,7 @@
 //!   always-on rules, cut on line boundaries into files under agy's
 //!   per-file cap.
 //! - `.agents/skills/<name>`: a link to each skill of a project agy does not
-//!   walk to.
+//!   walk to, and to each Floti ships.
 //! - `settings.json`, given with `--settings` and never saved by agy: the
 //!   session's folder trusted, Default as `agentMode ""` where Floti's mode
 //!   is not one of agy's `--mode` values, each rule of the launch agy has a
@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 use super::config::{AGENTS_FOLDERS, MCP_FILE};
 use crate::agent::AgentToolServer;
 use crate::agent::rules::{Effect, Kind, Rule, RuleSet};
-use crate::agent::workspace::PortableLayer;
+use crate::agent::workspace::{PortableLayer, WorkspaceProject};
 use crate::platform::links::{FolderLinks, Native as Links};
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
 use crate::plugins::exec::program::plain;
@@ -319,24 +319,26 @@ pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
     Ok(Written { settings })
 }
 
-/// Links each skill of a project agy does not walk to into `skills`, by its
-/// folder's name; of two with one name, the first composed wins.
+/// Links each skill of a project agy does not walk to, then each Floti ships,
+/// into `skills`, by its folder's name; of two with one name, the first
+/// composed wins.
 fn link_skills(skills: &Path, layer: &PortableLayer) -> Result<()> {
-    for project in layer.unwalked_projects() {
-        for skill in project.shared_skill_entries() {
-            let Some(target) = skill.file.parent() else {
-                continue;
-            };
-            let Some(name) = target.file_name() else {
-                continue;
-            };
-            let link = skills.join(name);
-            if std::fs::symlink_metadata(&link).is_ok() {
-                continue;
-            }
-            create_dir(skills)?;
-            Links.link_folder(target, &link)?;
+    let composed = layer
+        .unwalked_projects()
+        .flat_map(WorkspaceProject::shared_skill_entries);
+    for skill in composed.chain(layer.shipped.iter().cloned()) {
+        let Some(target) = skill.file.parent() else {
+            continue;
+        };
+        let Some(name) = target.file_name() else {
+            continue;
+        };
+        let link = skills.join(name);
+        if std::fs::symlink_metadata(&link).is_ok() {
+            continue;
         }
+        create_dir(skills)?;
+        Links.link_folder(target, &link)?;
     }
     Ok(())
 }

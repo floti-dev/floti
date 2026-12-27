@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Build times</title>
+<link rel="stylesheet" href="floti/page.css">
+<script src="floti/chart.js" defer></script>
+
+<h1>Build times</h1>
+<p class="muted">Main branch, 15 to 24 December</p>
+
+<div class="grid">
+  <div class="stat">Before the cache <b>6m 40s</b></div>
+  <div class="stat">After the cache <b>4m 10s</b></div>
+  <div class="stat">Median change <b class="ok">−37.5%</b></div>
+</div>
+
+<floti-chart type="line" title="Build time by run" unit="min">
+Run,Time
+#838,6.7
+#839,7.0
+#840,6.2
+#841,7.1
+#842,6.5
+#843,4.4
+#844,3.9
+#845,4.3
+</floti-chart>
+
+<h2>Time by step</h2>
+<table>
+  <tr><th>Step<th class="num">Before<th class="num">After<th>State
+  <tr><td>Install<td class="num">2m 18s<td class="num">32s<td><span class="tag ok">Cached</span>
+  <tr><td>Compile<td class="num">2m 04s<td class="num">1m 28s<td><span class="tag warn">Partly</span>
+</table>
+
+<p class="note">The cache is keyed by <code>pnpm-lock.yaml</code>, so a new dependency fills it again.</p>
+
+<h2>Next</h2>
+<div class="grid">
+  <div class="card"><h3>Cache the compiler</h3><p>Saves about a minute.</p></div>
+  <div class="card"><h3>Split the tests</h3><p>Two runners in place of one.</p></div>
+</div>

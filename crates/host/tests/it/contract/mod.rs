@@ -11,7 +11,8 @@
 //! called, a child given a task and stopped, a child started on it from an
 //! agent file by a session on Claude Code, a model and an effort from each
 //! place a launch takes them, a version outside its tested range, a
-//! workspace's instructions and skills, the agent titling its session, and
+//! workspace's instructions and skills, the skill Floti ships, the agent
+//! titling its session, and
 //! sessions started on their own messaging each other ([`scenarios`]).
 //!
 //! What differs by backend is only how its fake shows what it was given and
@@ -140,6 +141,11 @@ macro_rules! contract_suite {
             #[tokio::test(flavor = "multi_thread")]
             async fn the_workspaces_and_the_projects_skills_are_usable_by_name() {
                 scenarios::workspace_skills::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn the_artifacts_skill_reaches_a_session_a_child_and_a_resume_with_no_profile() {
+                scenarios::artifacts_skill::<$subject>().await;
             }
 
             #[tokio::test(flavor = "multi_thread")]

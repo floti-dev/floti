@@ -45,6 +45,7 @@ use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
 use super::kept_version::KeptVersion;
 use super::rules::{Kind, Rule};
+use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentCommand, AgentInput, AgentToolServer, AgentTools, BackgroundSessions,
@@ -416,7 +417,8 @@ impl ClaudeCodeBackend {
         // read itself, then the agent's own section and Floti's own (a
         // child's, the `floti agent` guide) after that: written even with no
         // overlays, and never typed to the session.
-        let layer = PortableLayer::new(built.layer_projects(), cwd);
+        let shipped = shipped_skills::write(folder, composition)?;
+        let layer = PortableLayer::new(built.layer_projects(), cwd).with_shipped(shipped.as_ref());
         let instructions = launch_instructions(self, &layer, composition);
         let instructions_file = match &instructions {
             Some(text) => Some(folder.write("instructions.md", text)?),
@@ -455,7 +457,11 @@ impl ClaudeCodeBackend {
             Some(id) => id.to_owned(),
             None => super::new_conversation_id(),
         };
-        let plugin_dirs: Vec<PathBuf> = built.all().map(|overlay| overlay.dir.clone()).collect();
+        let plugin_dirs: Vec<PathBuf> = built
+            .all()
+            .map(|overlay| overlay.dir.clone())
+            .chain(shipped.map(|shipped| shipped.plugin))
+            .collect();
         let args = argv::build(&argv::Argv {
             extra_folders: &extra_folders,
             resume,

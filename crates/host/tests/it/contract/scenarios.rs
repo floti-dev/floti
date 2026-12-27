@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
+use floti_host::agent::shipped_skills::{ARTIFACTS, ARTIFACTS_SKILL, TEST_ARTIFACTS_MARKER};
 use floti_host::platform::links::is_link;
 use floti_host::testkit::pictures::png;
 use floti_host::testkit::{HookRun, PATIENCE, PushRelay, TestClient, eventually};
@@ -2581,6 +2582,125 @@ pub async fn workspace_skills<S: Subject>() {
     }
     assert!(launched.not_taken.is_empty(), "{launched:?}");
     assert_eq!(tree_state(&workspace), before);
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// The skill Floti ships
+// ---------------------------------------------------------------------------
+
+/// Every folder called `name` under `root`, links not followed.
+fn folders_called(name: &str, root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if entry.file_name() == name {
+                found.push(path);
+            } else if !is_link(&path) && path.is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    found
+}
+
+/// With the artifacts family on, a session started in a plain folder with no
+/// profile, a child of it and that child resumed each have the skill by name,
+/// written in their own launch folder, the same text; its agent reads it
+/// unasked in the strictest mode; and nothing of it is written anywhere else,
+/// the project and the agent's own config among it. With the family off no
+/// session has a skill ([`workspace_skills`] holds the list to its own).
+pub async fn artifacts_skill<S: Subject>() {
+    let world = World::<S>::new();
+    std::fs::write(world.dirs.data.join(TEST_ARTIFACTS_MARKER), "").unwrap();
+    let host = world.host().await;
+    let project = world.project("plain work");
+    write(&project.join("notes.txt"), "notes\n");
+    let before = tree_state(&project);
+    let has = |session: &Session| {
+        let file = session
+            .run
+            .skills
+            .get(ARTIFACTS)
+            .unwrap_or_else(|| panic!("{} has no skill: {:?}", S::ID, session.run))
+            .clone();
+        let own = session.run.launch_dir.as_deref().map(resolved);
+        assert!(
+            own.is_none_or(|own| file.starts_with(own)),
+            "{} is in the session's own launch folder",
+            file.display()
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), ARTIFACTS_SKILL);
+        assert!(file.with_file_name("starter.html").is_file());
+        file
+    };
+
+    let parent = world.start(world.request(&project, "parent")).await;
+    has(&parent);
+
+    // Read as the agent reads its skills, in the mode that refuses whatever
+    // no rule allows.
+    let strict = world
+        .launch(world.launch_request(&project, "strict", RULED, PermissionMode::DontAsk))
+        .await;
+    let file = has(&strict);
+    if world.backend().hook().is_some() {
+        let (_, became) = act(&world, &strict, "read", &text(&file)).await;
+        assert_eq!(became, Becomes::Ran, "{}", S::ID);
+    }
+
+    parent
+        .agents(
+            "agents_start",
+            json!({ "task": "first task", "name": "kid", "backend": S::ID }),
+        )
+        .await
+        .done();
+    let child = world.child_of(&parent, "kid", &[]).await;
+    has(&child);
+
+    if world
+        .backend()
+        .capabilities()
+        .features
+        .contains(&BackendFeature::Resume)
+    {
+        const SAID: &str = "remember this";
+        let conversation = child.record.conversation_id.clone().unwrap();
+        world.type_line(&child, SAID).await;
+        eventually("the turn to be kept", || {
+            world.subject.kept(&conversation, SAID).then_some(())
+        })
+        .await;
+        parent
+            .agents("agents_stop", json!({ "child": "kid" }))
+            .await
+            .done();
+        world.gone(&child).await;
+        eventually("the child's row to end", || {
+            (world.row_text(child.id(), "status").as_deref() != Some("running")).then_some(())
+        })
+        .await;
+        parent
+            .agents("agents_start", json!({ "task": "go on", "resume": "kid" }))
+            .await
+            .done();
+        let again = world.child_of(&parent, "kid", &[child.run.pid]).await;
+        assert!(again.run.resumed, "{:?}", again.run);
+        has(&again);
+    }
+
+    assert_eq!(tree_state(&project), before);
+    let written = folders_called(ARTIFACTS, world.dirs.root());
+    assert!(!written.is_empty());
+    assert!(
+        written
+            .iter()
+            .all(|path| path.starts_with(&world.dirs.data)),
+        "{written:?}"
+    );
     host.stop(HostStopReason::Stop).await;
 }
 

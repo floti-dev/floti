@@ -75,6 +75,7 @@ use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use super::availability;
 use super::catalogs::{self, Catalogs};
 use super::rules::{LaunchRules, RULES_FILE, Rule};
+use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
@@ -365,7 +366,10 @@ impl AntigravityBackend {
             ));
         });
         self.check_rules(&composition.tool_lists())?;
-        let layer = PortableLayer::read(&overlays, cwd).walked_from(walk_root(cwd));
+        let shipped = shipped_skills::write(folder, composition)?;
+        let layer = PortableLayer::read(&overlays, cwd)
+            .walked_from(walk_root(cwd))
+            .with_shipped(shipped.as_ref());
         let instructions = launch_instructions(self, &layer, composition);
         let rules = self.rules_of(cwd, folder, composition)?;
         let written = launch::write(
