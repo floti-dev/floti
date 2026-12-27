@@ -143,22 +143,21 @@ describe('commandRow', () => {
 })
 
 describe('treeEntries', () => {
-  it('lists no session that has exited or was stopped, a kept child included, unless its tab is in front on screen, and keeps a lost one', () => {
+  it('lists the sessions `inSessionTree` keeps, by what is on screen', () => {
     const sessions = [
       session(1, 'api-refactor', 'C:\\work\\floti'),
       session(2, 'mapper', 'C:\\work\\floti', { parentId: 1, parentName: 'api-refactor', status: 'exited', kept: true }),
-      session(3, 'docs pass', 'C:\\work\\floti', { status: 'exited', stopped: true }),
+      session(3, 'docs pass', 'C:\\work\\floti', { status: 'exited', stopped: true, endedBy: 'person' }),
       session(4, 'review', 'C:\\work\\floti', { status: 'exited', exitCode: 0 }),
       session(5, 'notes', 'C:\\work\\floti', { status: 'lost' })
     ]
 
     const away = treeEntries(sessions, rowOf)
-    expect(away.map((entry) => entry.session.id)).toEqual([1, 5])
+    expect(away.map((entry) => entry.session.id)).toEqual([1, 4, 5])
     expect(away[0]?.row.nested).toBeUndefined()
 
-    // Looking at 4 and the kept child 2 when they ended: their rows stay until the user moves away.
-    const watching = treeEntries(sessions, rowOf, new Set([2, 4]))
-    expect(watching.map((entry) => entry.session.id)).toEqual([1, 4, 5])
+    const watching = treeEntries(sessions, rowOf, new Set([2, 3]))
+    expect(watching.map((entry) => entry.session.id)).toEqual([1, 3, 4, 5])
     expect(ids(watching[0]?.row.nested)).toEqual(['session:2'])
   })
 

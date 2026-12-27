@@ -1384,7 +1384,21 @@ export function App(): JSX.Element {
     () => sessions.filter(({ id }) => !isHeld(held, paneId(sessionRef(id)))),
     [held, sessions],
   );
-  useCarriedSessions(live, connectedHostIds, hostSessionTabs.show);
+  /** The panels held of sessions that ended. */
+  const heldEnded = useMemo(
+    () =>
+      held.filter((ref) => {
+        if (ref.kind !== "session") return false;
+        const there =
+          hostOf(ref) === LOCAL_HOST_KEY
+            ? sessions
+            : hostWork.byHost.get(hostOf(ref))?.sessions;
+        const status = there?.find(({ id }) => id === ref.id)?.status;
+        return status !== undefined && status !== "running";
+      }),
+    [held, sessions, hostWork.byHost],
+  );
+  useCarriedSessions(live, heldEnded, connectedHostIds, hostSessionTabs.show);
 
   /** One panel, or a page, has the room of them all. */
   const zoomed = page === null && onShow.zoomed !== null;
@@ -3894,9 +3908,8 @@ export function App(): JSX.Element {
     };
 
     // A child is drawn under its parent whatever folder it runs in; every
-    // other session is listed under the folder it runs in. One that ended is
-    // listed while its panel is in front on screen, and a lost one stays as the
-    // restore offer (`inSessionTree`).
+    // other session is listed under the folder it runs in. Which of
+    // those that ended are listed is `inSessionTree`'s to say.
     for (const { session, row } of treeEntries(
       sessions,
       rowOf,
@@ -3959,8 +3972,7 @@ export function App(): JSX.Element {
       ),
     );
     const tabbed = tabbedOn(host.id);
-    // Listed: running, or exited while its panel is in front on screen here
-    // (`inSessionTree`, in `treeEntries`), or lost with a panel here or a parent
+    // Listed: running, or exited as `inSessionTree` has it, or lost with a panel here or a parent
     // that runs. A child whose parent is not among them stands on its own,
     // naming the parent.
     const hosted = work?.sessions ?? [];

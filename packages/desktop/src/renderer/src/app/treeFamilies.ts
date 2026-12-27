@@ -91,9 +91,9 @@ export interface TreeEntry<T> {
 /**
  * The Sessions tree's rows for `sessions`: each child's row nested under its
  * parent's, in whatever folder either runs, and one entry for every other
- * session - the ones the caller lists under the folder each runs in. A session
- * that has exited has a row only while its tab is in front on screen here
- * (`onScreen`, by row id; `inSessionTree`).
+ * session - the ones the caller lists under the folder each runs in. Which
+ * of those that have exited have a row is `inSessionTree`'s to say, by the ones
+ * on screen here (`onScreen`, by row id).
  *
  * A child whose parent has ended (or is not listed) is such an entry too, and
  * its row names the parent, because the row that held it is no longer there.

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, sessionRef, type PaneRef, type SessionRecord } from '@floti/core/types'
+import { DEFAULT_SETTINGS, LOCAL_HOST_KEY, sessionRef, type PaneRef, type SessionRecord } from '@floti/core/types'
 import { FakeConnection, fakeReach, reconnectingReach } from '../../../../test/fake-connection'
 import { CLAUDE_CODE_BACKEND } from '../../../shared/host/backend'
 import type * as P from '../../../shared/host/protocol'
@@ -95,6 +95,7 @@ function world(first: FakeConnection) {
   })
   remote.subscribe(() => undefined)
   const build = bridges.bridgeFor(BUILD)
+  bridges.hostBridge(BUILD).sessions.draw(7, true)
   /** What build-box's terminals drew in this window, and the sessions it said ended. */
   const drawn: Array<{ id: number; data: string }> = []
   const exits: SessionRecord[] = []
@@ -131,9 +132,24 @@ const viewOf = (sessions: readonly SessionRecord[], listed = [BUILD]): RemoteTab
   pluginTab: () => null
 })
 
+const NONE: readonly PaneRef[] = []
+
 beforeEach(() => {
   bridge.reset()
   vi.mocked(releaseTerminal).mockClear()
+})
+
+it('keeps the terminal of a session that ended for as long as its panel is held, and carries none for it', () => {
+  const show = vi.fn()
+  const [both, connected] = [[sessionRef(1), sessionRef(2)], [] as string[]]
+  const { rerender } = renderHook(({ live, ended }) => useCarriedSessions(live, ended, connected, show), {
+    initialProps: { live: both as readonly PaneRef[], ended: [sessionRef(1)] as readonly PaneRef[] }
+  })
+  rerender({ live: NONE, ended: [sessionRef(1)] })
+  expect(releaseTerminal).toHaveBeenCalledExactlyOnceWith(2, LOCAL_HOST_KEY)
+  expect(show).toHaveBeenLastCalledWith([], LOCAL_HOST_KEY)
+  rerender({ live: NONE, ended: NONE })
+  expect(releaseTerminal).toHaveBeenLastCalledWith(1, LOCAL_HOST_KEY)
 })
 
 describe('a build-box session’s tab', () => {
@@ -143,7 +159,7 @@ describe('a build-box session’s tab', () => {
     w.tell({ [BUILD]: { state: 'connected' } })
     await settle()
     const connected = [BUILD]
-    const shownTabs = renderHook(({ at }) => useCarriedSessions(at, connected, w.show), {
+    const shownTabs = renderHook(({ at }) => useCarriedSessions(at, NONE, connected, w.show), {
       initialProps: { at: [sessionRef(7, BUILD)] }
     })
     await settle()
@@ -208,7 +224,7 @@ describe('a build-box session’s tab', () => {
     w.tell({ [BUILD]: { state: 'connected' } })
     await settle()
     const held = [sessionRef(7, BUILD)]
-    const shownTabs = renderHook(({ connected }) => useCarriedSessions(held, connected, w.show), {
+    const shownTabs = renderHook(({ connected }) => useCarriedSessions(held, NONE, connected, w.show), {
       initialProps: { connected: [BUILD] as readonly string[] }
     })
     await settle()

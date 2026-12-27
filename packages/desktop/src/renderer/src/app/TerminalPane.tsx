@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { SessionRecord } from '@floti/core'
-import { isCommandChild, LOCAL_HOST_KEY, stoppedText } from '@floti/core/types'
+import { LOCAL_HOST_KEY, stoppedText } from '@floti/core/types'
 import { cn, HostLostBanner, SessionEndedBar, type SessionLost } from '@floti/ui'
 import type { TerminalHost } from '../terminal'
 import { hostSessionLastLines } from './bridge'
@@ -141,11 +141,10 @@ export function TerminalPane({
     host.term.blur()
   }, [ended, session.id, on])
 
-  // A command that ended before this window carried its terminal sends no
-  // screen, so what it last printed is asked for.
-  const isEndedCommand = ended && isCommandChild(session)
+  // A session that ended while it had no terminal here sends no screen, so
+  // what it last printed is asked for.
   useEffect(() => {
-    if (mounted === null || !isEndedCommand || !isBlank(mounted)) return
+    if (mounted === null || !ended || !isBlank(mounted)) return
     let live = true
     void hostSessionLastLines(on, session.id).then((lines) => {
       if (live && isBlank(mounted)) mounted.term.write(lines.join('\r\n'))
@@ -153,7 +152,7 @@ export function TerminalPane({
     return () => {
       live = false
     }
-  }, [mounted, isEndedCommand, session.id, on])
+  }, [mounted, ended, session.id, on])
 
   return (
     // The terminal's own fixed ground, edge to edge in its pane's body

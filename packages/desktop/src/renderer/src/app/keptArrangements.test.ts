@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { arrangementOf, closePanel, EMPTY_LAYOUT, openTab, paneId, panelsOf, sessionRef, toSaved, toSavedArrangement } from '@floti/core/types'
+import { arrangementOf, closePanel, EMPTY_LAYOUT, fromSavedArrangement, openPanel, openTab, paneId, panelsOf, sessionRef, toSaved, toSavedArrangement } from '@floti/core/types'
 import { NO_ARRANGEMENTS, openHere, showSession, type Arrangements } from './arrangements'
 import { bridge } from './bridge.testkit'
 import { createKeptArrangements, ownerName } from './keptArrangements'
@@ -57,6 +57,33 @@ describe('the arrangements kept on this device', () => {
     expect(bridge.invoked('ownArrangements:rename')).toEqual([{ host: 'local', from: 'row-1', to: 'c1' }])
     expect(kept.get('local', 'row-1')).toBeUndefined()
     expect(panelsOf(kept.get('local', 'c1')!)).toHaveLength(2)
+  })
+
+  it('are found under a session’s row until its conversation has one', async () => {
+    answered([{ host: 'local', owner: 'row-1', id: 1 }, { host: 'local', owner: 'row-2', id: 2 }, { host: 'local', owner: 'c2', id: 5 }])
+    const kept = createKeptArrangements(bridge)
+    await kept.read()
+    expect(panelsOf(kept.ofSession(sessionRef(1), 'c1')!)).toEqual([sessionRef(1)])
+    expect(panelsOf(kept.ofSession(sessionRef(2), 'c2')!)).toEqual([sessionRef(5)])
+    expect(kept.ofSession(sessionRef(3), 'c3')).toBeUndefined()
+    expect(bridge.invoked('ownArrangements:rename')).toEqual([{ host: 'local', from: 'row-1', to: 'c1' }])
+  })
+
+  it('are written with the sessions that took up others, shown since or not, in the order they were used in', async () => {
+    const own = arrangementOf(sessionRef(1))
+    const parent = openPanel(own, sessionRef(2), { maker: sessionRef(1) })
+    const layouts = [parent, arrangementOf(sessionRef(3)), arrangementOf(sessionRef(4))].map(toSavedArrangement)
+    bridge.answer('ownArrangements:read', () => ({
+      kept: ['c1', 'c3', 'row-4'].map((owner, at) => ({ host: 'local', owner, layout: layouts[at]! })),
+      tabsBroughtOver: true
+    }))
+    const kept = createKeptArrangements(bridge)
+    await kept.read()
+    kept.replace(new Map([[1, 11], [2, 12], [4, 14]]), 'local')
+    expect(written()).toEqual(['row-14', 'c1'])
+    expect(bridge.invoked('ownArrangements:rename')).toEqual([{ host: 'local', from: 'row-4', to: 'row-14' }])
+    const again = bridge.invoked('ownArrangements:write').at(-1)!.layout
+    expect(panelsOf(fromSavedArrangement(again))).toEqual([sessionRef(11), sessionRef(12)])
   })
 
   it('go once nothing in them can be kept', () => {

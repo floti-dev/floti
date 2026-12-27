@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type SessionRecord } from '@floti/core/types'
-import { bridge, hostSessionLastLines, remoteBridge, tellSessionGrid } from './bridge.testkit'
+import { bridge, hostSessionLastLines, hostSessionTabs, remoteBridge, tellSessionGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, Terminal } from './terminal.testkit'
 import { TerminalPane } from './TerminalPane'
 import {
@@ -218,13 +218,26 @@ describe('a session terminal', () => {
     expect(focus).toHaveBeenCalled()
   })
 
-  it('shows what a command last printed where it ended before this window had its screen', async () => {
+  it.each([{ parentId: 1, command: 'pnpm test' }, {}])('shows what a session last printed where it ended before this window had its screen (%o)', async (of) => {
+    hostSessionLastLines.mockClear()
     hostSessionLastLines.mockResolvedValue(['1 failed', 'exit 1'])
-    const ended = session(3, { parentId: 1, command: 'pnpm test', status: 'exited', exitCode: 1 })
+    const ended = session(3, { ...of, status: 'exited', exitCode: 1 })
     render(<TerminalPane session={ended} active windowsBuild={null} onClose={vi.fn()} />)
     await act(async () => Promise.resolve())
     expect(hostSessionLastLines).toHaveBeenCalledExactlyOnceWith('local', 3)
     expect(Terminal.instances.at(-1)?.written).toEqual(['1 failed\r\nexit 1'])
+    disposeTerminal(3)
+  })
+
+  it('says to the session’s host when it has a terminal, and holds nothing for one that is let go without', () => {
+    hostSessionTabs.drawn.length = 0
+    mountTerminal(1, pane(700, 350), { windowsBuild: null })
+    releaseTerminal(1)
+    expect(hostSessionTabs.drawn).toEqual([{ host: 'local', id: 1, hasTerminal: true }, { host: 'local', id: 1, hasTerminal: false }])
+    bridge.emit('session:data', { id: 1, data: 'held' })
+    releaseTerminal(1)
+    mountTerminal(1, pane(700, 350), { windowsBuild: null })
+    expect(Terminal.instances.at(-1)?.written).toEqual([])
   })
 
   it('keeps its grid while hidden at 0x0, and re-measures when it is shown', () => {

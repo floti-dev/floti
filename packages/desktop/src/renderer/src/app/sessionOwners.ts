@@ -47,7 +47,9 @@ export function useSessionOwners({ sessions, activity, byHost, saved, lost, read
     return {
       ownerOf,
       sessionOf: (host, owner) => {
-        const found = [...(names.get(host) ?? [])].find(([, name]) => name === owner)
+        const there = [...(names.get(host) ?? [])]
+        // Kept before it was in a conversation, it may be in one now.
+        const found = there.find(([, name]) => name === owner) ?? there.find(([id]) => ownerName(id, null) === owner)
         return found === undefined ? null : sessionRef(found[0], host)
       },
       earlier: read

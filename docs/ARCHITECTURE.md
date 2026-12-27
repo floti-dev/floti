@@ -704,16 +704,18 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   child that starts opens no panel. A command that failed (it exited with a code
   other than 0 and nobody stopped it) keeps its capsule until it was looked at
   here, or the same session starts a later command (`lastFailedCommands`,
-  `useFailedCommands`). A command that ended with none of its screen sent to the
+  `useFailedCommands`). A session that ended while it had no terminal in the
   window has its last lines in its panel, read once from the host
   (`session:lastLines`, protocol 4.24), which keeps the last 40 of any session in
   memory. A phone shows an ended session's when it did not follow its terminal to
   the end. A client reads them; no agent tool reads an agent session's.
-- A session that has exited, by itself or stopped, has no row in the
-  Sessions tree on any device, a kept child and a command child included
-  (`inSessionTree` in `core/layout/family.ts`). One on show
-  when it ends keeps its row until the user moves away from it,
-  so the end is seen; its panel stays until it is closed. A lost session (its
+- A session a person started that has exited keeps its row in the desktop's
+  sidebar, on show or not, until the user closes it: the row leads to what it
+  last showed and to its Resume (`inSessionTree` in `core/layout/family.ts`).
+  One a person ended, from any device, and a child that has exited, a kept
+  child and a command child included, have no row. One of those on show when it
+  ends keeps its row until the user moves away from it, so the end is seen; its
+  panel stays until it is closed. A lost session (its
   host died or restarted under it) keeps its row as the restore offer. Every
   ended session is still in History, and a stopped child is still its parent's
   to resume by name, which gives it a row again. Each device applies the rule

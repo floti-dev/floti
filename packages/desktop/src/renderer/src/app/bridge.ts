@@ -161,6 +161,8 @@ export const reconnectLocalHost = (): void => link.reconnectNow()
  */
 export const hostSessionTabs = {
   show: (ids: readonly number[], host: string = LOCAL_HOST_KEY): void => hostBridges.hostBridge(host).sessions.show(ids),
+  draw: (id: number, hasTerminal: boolean, host: string = LOCAL_HOST_KEY): void =>
+    hostBridges.hostBridge(host).sessions.draw(id, hasTerminal),
   release: (id: number, host: string = LOCAL_HOST_KEY): void => hostBridges.hostBridge(host).sessions.release(id)
 }
 
@@ -199,7 +201,7 @@ export const hostSessionFollow = <C extends FollowedChannel>(
 /** What a chat asks of a session's host, on the connection there is (`host/chats.ts`). */
 export const hostChats = (host: string): HostBridge['chats'] => hostBridges.hostBridge(host).chats
 
-/** What an ended command of one host last printed (`lastLines` in `host/sessions.ts`). */
+/** What an ended session of one host last printed (`lastLines` in `host/sessions.ts`). */
 export const hostSessionLastLines = (host: string, id: number): Promise<readonly string[]> =>
   hostBridges.hostBridge(host).sessions.lastLines(id)
 

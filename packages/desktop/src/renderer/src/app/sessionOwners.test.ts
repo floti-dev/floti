@@ -25,6 +25,8 @@ it('names each session by the conversation it is in now, host by host, and finds
   expect(ownerOf(sessionRef(1, 'build-box'))).toBe('c9')
   expect(sessionOf('build-box', 'c9')).toEqual(sessionRef(1, 'build-box'))
   expect(sessionOf('local', 'c9')).toBeNull()
+  // Kept before it was in a conversation.
+  expect(sessionOf('build-box', 'row-1')).toEqual(sessionRef(1, 'build-box'))
 })
 
 it('names a tab’s session while it may still be there: listed, lost to a crash, or on a host not reached yet', () => {

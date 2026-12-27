@@ -107,11 +107,13 @@ export type SessionsAdapters = HostAdapter[] & {
   adopt(row: P.SessionRecord): SessionRecord
   /**
    * The sessions this window shows: those on show, and those used
-   * last. Each running one not carried yet is carried from here
-   * on, on a new stream that starts with its screen, and one the last call named
-   * that this does not is let go.
+   * last. Each running one that has a terminal here (`draw`) is carried from
+   * here on, on a new stream that starts with its screen, and one the last
+   * call named that this does not is let go.
    */
   show(ids: readonly number[]): void
+  /** Whether session `id` has a terminal here: without one, what its stream brings has nowhere to go. */
+  draw(id: number, hasTerminal: boolean): void
   /** A panel closed with its session kept running: its terminal is no longer carried. */
   release(id: number): void
   /**
@@ -126,7 +128,7 @@ export type SessionsAdapters = HostAdapter[] & {
   /** Calls `listener` whenever `terminals` changes; returns the stop. */
   onTerminals(listener: () => void): () => void
   /**
-   * What command child `id` last printed, once it has ended
+   * What session `id` last printed, once it has ended
    * (`session:lastLines`, protocol 4.24), the oldest line first. None when it
    * printed nothing, when the host no longer keeps it, and when the host cannot
    * say.
@@ -197,8 +199,11 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   const records = new Map<number, SessionRecord>()
   /** The sessions whose tab was closed: an exit that comes after is not theirs to show. */
   const closed = new Set<number>()
-  /** The sessions with a tab in this window, whose terminals are carried while they run. */
+  /** The sessions this window started or has shown, until it closes them: the user is told of their end. */
+  const opened = new Set<number>()
+  /** Those shown now or used last, and those with a terminal here. One in both is carried while it runs. */
   const shown = new Set<number>()
+  const drawn = new Set<number>()
   let focused: readonly number[] = []
   let states: SessionActivityState[] = []
   let overview: SessionsOverview = { sessions: [], readAtMs: 0 }
@@ -234,9 +239,9 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   /** The sessions whose size the user took back here from another device, by the connection that asked. */
   const taken = new Map<number, HostConnection>()
 
-  /** Carries a session's terminal while it runs and has a tab here, at the size its terminal asked for. */
+  /** Carries a session's terminal while it runs, is shown and has a terminal here, at the size its terminal asked for. */
   const carry = (record: SessionRecord): void => {
-    if (!isRunning(record) || !shown.has(record.id)) return
+    if (!isRunning(record) || !shown.has(record.id) || !drawn.has(record.id)) return
     streams.open('session:data', record.id)
     sendSize(record.id)
   }
@@ -259,6 +264,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   const adopt = (started: SessionRecord): SessionRecord => {
     const record = early.get(started.id) ?? started
     records.set(record.id, record)
+    opened.add(record.id)
     shown.add(record.id)
     carry(record)
     return record
@@ -476,7 +482,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       connection.subscribe('session:notify', {
         event: (row) => {
           const record = sessionFromHost(row)
-          if (shown.has(record.id)) own.send('windowSessions:notify', record)
+          if (opened.has(record.id)) own.send('windowSessions:notify', record)
         },
         error: failed('session:notify')
       }),
@@ -637,6 +643,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         if (req.keep === true) return { closed: true }
         records.delete(req.id)
         closed.add(req.id)
+        opened.delete(req.id)
         shown.delete(req.id)
         streams.close('session:data', req.id)
         forgetSize(req.id)
@@ -791,12 +798,23 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       for (const id of named) if (!next.has(id)) release(id)
       named = next
       for (const id of ids) {
+        opened.add(id)
         shown.add(id)
         const record = records.get(id)
         if (record !== undefined) carry(record)
       }
     },
     release,
+    draw: (id: number, hasTerminal: boolean) => {
+      if (!hasTerminal) {
+        drawn.delete(id)
+        streams.close('session:data', id)
+        return
+      }
+      drawn.add(id)
+      const record = records.get(id)
+      if (record !== undefined) carry(record)
+    },
     terminals: terminals.terminals,
     onTerminals: terminals.onTerminals,
     onGrid: (listener: (id: number, grid: TerminalGrid, channel: TerminalChannel) => void) => {

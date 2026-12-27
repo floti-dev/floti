@@ -26,6 +26,8 @@ export interface FamilyMember {
   exitCode?: number | null
   /** Whether the host ended it, which a command's state reads (its exit code then says how it was killed). Absent reads false. */
   stopped?: boolean | undefined
+  /** Who ended it, where its host says. */
+  endedBy?: EndedBy | undefined
   /** Whether the host keeps this stopped child for its parent to resume by name (`kept`). No view reads it. Absent reads false. */
   kept?: boolean
 }
@@ -33,15 +35,17 @@ export interface FamilyMember {
 /**
  * Whether `session` has a row in the Sessions tree. A session that runs has
  * one, and so does one that was lost (its host died or restarted under it),
- * which stays as the restore offer. One that has exited, by itself or
- * stopped, a kept child and a command child included, has a row only while
- * its own tab is in front of a pane on screen here (`onScreen`), so an end the
- * user is looking at is seen; once they move away from it, its row goes. It is
- * still in History, and a kept child is still its parent's to resume by name,
- * when it has a row again.
+ * which stays as the restore offer. One a person started that has exited keeps
+ * its row, on screen or not, until the user closes it: its row is the way to
+ * what it last showed and to its Resume. One a person ended, from any device,
+ * is closed by that. That one, and a child that has exited, a kept child and a
+ * command child included, has a row only while its own panel is on screen here
+ * (`onScreen`), so an end the user is looking at is seen; once they move away
+ * from it, its row goes. It is still in History, and a kept child is still its
+ * parent's to resume by name, when it has a row again.
  */
 export function inSessionTree(session: FamilyMember, onScreen: ReadonlySet<number>): boolean {
-  return session.status !== 'exited' || onScreen.has(session.id)
+  return session.status !== 'exited' || onScreen.has(session.id) || (!isChild(session) && session.endedBy !== 'person')
 }
 
 /** One row of the tree: a session, the children nested under it, and the mark a child shown on its own carries. */
