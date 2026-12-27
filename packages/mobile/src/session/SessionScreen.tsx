@@ -2,14 +2,13 @@ import { useIsFocused } from '@react-navigation/native'
 import { useEffect, useMemo, useState } from 'react'
 import { Keyboard, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
-import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
-import { Loading } from '../components/Loading'
 import { STATE_TONES, STATE_WORDS, StateDot } from '../components/Marks'
 import { ReportedPlace } from '../components/ReportedPlace'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
 import { useCrashed, useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
+import { Past } from '../history/PastPage'
 import { calledOf, isLive } from '../hosts/home'
 import { PicturesContext } from '../pictures/context'
 import { useTakesPictures } from '../pictures/takes'
@@ -31,6 +30,7 @@ import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
 import { EndedSheet } from './EndedSheet'
 import { endedAs, useEnding } from './ending'
+import { NoConversation, useBackendName } from './parts'
 import { screenSince, useAwaySince, useLatest } from './since'
 import { SessionMenuButton } from './SessionMenuButton'
 import type { Held } from './terminal/size'
@@ -39,7 +39,7 @@ import { type SessionView, ViewSwitch } from './ViewSwitch'
 
 /** One session: what was said in it as a chat, and its terminal. */
 export function SessionScreen({ route, navigation }: PageProps<'Session'>) {
-  const { hostId, sessionId } = route.params
+  const { hostId, sessionId, past } = route.params
   const runtime = useHost(hostId)
   const host = useHostDetails(runtime)
   const state = useHostState(runtime)
@@ -49,6 +49,18 @@ export function SessionScreen({ route, navigation }: PageProps<'Session'>) {
         <PageHeader title="Session" />
         <Empty title="This computer was removed" />
       </>
+    )
+  }
+  if (past) {
+    return (
+      <Past
+        key={`${hostId}/${past.conversationId}`}
+        runtime={runtime}
+        host={host}
+        state={state}
+        past={past}
+        onResumed={(sessionId) => navigation.setParams({ sessionId, past: undefined })}
+      />
     )
   }
   return (
@@ -201,6 +213,7 @@ function Session({ runtime, host, state, asked, onResumed }: SessionProps) {
                   online={online}
                   live={live}
                   ended={ended}
+                  folder={session?.folder}
                   session={session}
                   onTerminal={() => look('terminal')}
                 />
@@ -234,41 +247,6 @@ function Session({ runtime, host, state, asked, onResumed }: SessionProps) {
         )}
       </Links>
     </FolderContext>
-  )
-}
-
-interface NoConversationProps {
-  phase: 'loading' | 'none' | 'unknown'
-  online: boolean
-  /** Whether what the session is doing is known as it is now. */
-  live: boolean
-  ended: boolean
-  session: HostSession | null
-  onTerminal: () => void
-}
-
-/** In place of a chat there is none of, saying which of the reasons it is. */
-function NoConversation({ phase, online, live, ended, session, onTerminal }: NoConversationProps) {
-  const styles = useStyles()
-  // Its room stays, as the message box stands under it.
-  if (phase === 'loading') return online ? <Loading /> : <View style={styles.views} />
-  if (phase === 'none') {
-    return (
-      <Empty title={ended ? 'Nothing was said' : 'Nothing said yet'} detail={session?.folder} action={live && session && <StatusLine session={session} />} />
-    )
-  }
-  return (
-    <Empty
-      title="Can’t show this conversation"
-      action={
-        online && (
-          <>
-            <Button small icon="terminal" label="Open terminal" onPress={onTerminal} />
-            {live && session && <StatusLine session={session} />}
-          </>
-        )
-      }
-    />
   )
 }
 
@@ -321,14 +299,6 @@ function useOutbox(host: HostRuntime, sessionId: number, conversation: Conversat
   const outbox = outboxOf(host, sessionId)
   useEffect(() => outbox.follow(() => lastOf(conversation.view.get().rows)), [outbox, conversation])
   return outbox
-}
-
-/** What the session's program is called, as its host last said. */
-function useBackendName(state: HostState, id: string | null): string | null {
-  const names = state.state === 'online' ? state.welcome.backends : null
-  const [held, setHeld] = useState(names)
-  if (names !== null && names !== held) setHeld(names)
-  return (names ?? held)?.find((backend) => backend.id === id)?.name ?? id
 }
 
 const useStyles = makeStyles(({ colors }) => ({

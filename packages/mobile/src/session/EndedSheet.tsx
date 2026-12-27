@@ -3,6 +3,7 @@ import { useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
 import { OnSheet } from '../components/ground'
+import { Icon, type IconName } from '../components/Icon'
 import { StateDot } from '../components/Marks'
 import { Text } from '../components/Text'
 import { gridFor } from '../launch/draft'
@@ -17,6 +18,8 @@ interface EndedSheetProps {
   runtime: HostRuntime
   host: Host
   ended: Ended
+  /** Before what it says of one that did not crash. */
+  icon?: IconName
   /** What it is resumed by, or null where nothing can be. */
   resumable: Resumable | null
   /** Whether the host can be asked now. */
@@ -31,7 +34,7 @@ interface EndedSheetProps {
 }
 
 /** At the foot of a session that has ended, in the message box's place: how it ended, and the way to go on with it. */
-export function EndedSheet({ runtime, host, ended, resumable, live, agents, showing, onResumed, onDismiss }: EndedSheetProps) {
+export function EndedSheet({ runtime, host, ended, icon, resumable, live, agents, showing, onResumed, onDismiss }: EndedSheetProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
@@ -76,9 +79,9 @@ export function EndedSheet({ runtime, host, ended, resumable, live, agents, show
         <Agents host={runtime} agents={agents} showing={showing} />
         <View style={styles.column}>
           <View accessible style={styles.says}>
-            {ended.crashed && (
+            {(ended.crashed || icon) && (
               <View style={styles.lead}>
-                <StateDot session={{ state: 'crashed' }} />
+                {ended.crashed ? <StateDot session={{ state: 'crashed' }} /> : icon && <Icon name={icon} size={18} tone="fgMuted" />}
               </View>
             )}
             <Text size="secondary" style={styles.title}>

@@ -347,7 +347,7 @@ export class OneHost implements HostRuntime {
     const as = agent === undefined ? await this.#agentOf(conversationId) : agent
     const { session, warnings = [] } = await this.request('history:resume', {
       sessionId: conversationId,
-      session: sessionId,
+      ...(sessionId !== null && { session: sessionId }),
       ...(as !== null && { agent: as }),
       ...grid
     })

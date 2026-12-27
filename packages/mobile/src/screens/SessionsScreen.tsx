@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { RefreshControl, View } from 'react-native'
 import { Button } from '../components/Button'
+import { IconButton } from '../components/IconButton'
 import { Island, Section } from '../components/Island'
 import { HostRing } from '../components/Marks'
 import { TabPage } from '../components/Page'
@@ -27,6 +28,7 @@ const TICK = 15_000
 export function SessionsScreen() {
   const styles = useStyles()
   const { colors } = useTheme()
+  const navigation = useAppNavigation()
   const hosts = useHosts()
   const hostsNow = useHostsNow()
   const now = useNow(TICK)
@@ -70,6 +72,7 @@ export function SessionsScreen() {
   return (
     <TabPage
       title="Sessions"
+      action={<IconButton icon="history" label="History" size={24} onPress={() => navigation.navigate('History')} />}
       refreshControl={
         <RefreshControl
           refreshing={pulled && connecting}

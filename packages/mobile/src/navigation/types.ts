@@ -1,5 +1,6 @@
 import { type NavigationProp, type NavigatorScreenParams, useNavigation } from '@react-navigation/native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
+import type { PastSession } from '../history/past'
 import type { PageAddress } from '../plugins/address'
 import type { Params } from '../plugins/calls'
 import type { PictureOf } from '../pictures/of'
@@ -14,8 +15,10 @@ export type TabParams = {
 /** The pages. Every one but the tabs is pushed over the tab bar. */
 export type RootParams = {
   Tabs: NavigatorScreenParams<TabParams> | undefined
-  /** One session: `sessionId` is its host's id for it, and `view` where it opens, the chat by itself. */
-  Session: { hostId: HostId; sessionId: number; view?: 'terminal' | undefined }
+  /** One session: `sessionId` is its host's id for it, and `view` where it opens, the chat by itself. `past` is one from History, until it is resumed. */
+  Session: { hostId: HostId; sessionId: number; view?: 'terminal' | undefined; past?: PastSession | undefined }
+  /** The sessions that are over and can be resumed. */
+  History: undefined
   /** One plain terminal: its host's number for it and when it started, which is not known yet of one just opened. */
   Terminal: { hostId: HostId; terminalId: number; startedAtMs?: number | null }
   /** What can be done with a plain terminal, in a sheet over its page or the list. */

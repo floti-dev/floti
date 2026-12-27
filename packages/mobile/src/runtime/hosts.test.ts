@@ -961,6 +961,12 @@ test('a crashed session is resumed as it was launched, and its page has the new 
   expect(host.sessions.get().list.map(({ id }) => id)).toEqual([7])
   expect(crashedOf(host)).toEqual([])
 
+  // One from History that Floti did not run is known by its conversation alone.
+  link.asked.length = 0
+  void host.resume({ sessionId: null, conversationId: 'c3', agent: null }, grid)
+  expect(link.asked[0]).toMatchObject({ channel: 'history:resume', payload: { sessionId: 'c3', ...grid } })
+  expect(link.asked[0]?.payload).not.toHaveProperty('session')
+
   // One opened from a notification says no agent, which its host's history has.
   link.asked.length = 0
   void host.resume({ sessionId: 8, conversationId: 'c2', agent: undefined }, grid)
