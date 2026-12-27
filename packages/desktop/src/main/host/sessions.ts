@@ -38,7 +38,7 @@ import type { TerminalStreams } from './streams'
  * the window has always talked to, answered by the host over the protocol.
  *
  * The host owns each session's process, its row and its terminal; this side
- * keeps what the window shows - the tabs it lists, as the host last said -
+ * keeps what the window shows - the panels it lists, as the host last said -
  * and carries each running session's terminal on a stream (`streams.ts`).
  *
  * What stays the desktop's own, by design (P5): the confirmation before a running
@@ -65,7 +65,7 @@ import type { TerminalStreams } from './streams'
  * it - an id the host minted at launch, its label and its folder - never the
  * host's row id, its token or anything of its conversation. A session a
  * plugin's page asked for, which the host started once the user agreed, is
- * adopted here (`adoptSession`) so the window opens it as a tab.
+ * adopted here (`adoptSession`) so the window opens it as a panel.
  */
 
 /** The one backend the desktop launches. */
@@ -188,9 +188,9 @@ const isRunning = (record: SessionRecord): boolean => record.status === 'running
 
 export function createHostSessions(deps: HostSessionsDeps): HostSessions {
   const { link, streams } = deps
-  /** The tabs: every session the host listed or started, until its tab is closed. */
+  /** The panels: every session the host listed or started, until its panel is closed. */
   const records = new Map<number, SessionRecord>()
-  /** The sessions whose tab was closed: an exit that comes after is not theirs to show. */
+  /** The sessions whose panel was closed: an exit that comes after is not theirs to show. */
   const closed = new Set<number>()
   const grids = new Map<number, { cols: number; rows: number }>()
   let focused: readonly number[] = []
@@ -238,6 +238,20 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
     for (const listener of changed) listener()
   }
 
+  /**
+   * Takes what the host lists, which is what runs there. One of `known`, those
+   * that ran before it was asked, that it does not list is lost: a host that
+   * went away tells no exit.
+   */
+  const adoptListed = (rows: readonly P.SessionRecord[], known: readonly SessionRecord[]): void => {
+    const there = new Set(rows.map(({ id }) => id))
+    for (const { id } of known) {
+      const record = records.get(id)
+      if (record !== undefined && isRunning(record) && !there.has(id)) adopt({ ...record, status: 'lost' })
+    }
+    for (const row of rows) adopt(sessionFromHost(row))
+  }
+
   const host = (): Promise<HostConnection> => link.connection()
 
   /** A session the window should show: listed, kept, and its terminal carried. */
@@ -262,7 +276,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
     const record = sessionFromHost(row)
     streams?.close('session:data', record.id)
     dropOpener(record.id)
-    // A session whose tab was closed has nobody to tell. A command a session
+    // A session whose panel was closed has nobody to tell. A command a session
     // started that ended before the host was asked for its list is the one
     // exit nobody was told of (the host lists running sessions only), and it
     // is kept like any other, to show how it ended.
@@ -304,8 +318,9 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         error: failed('sessions:overview')
       })
     ]
+    const known = running()
     const listed = await connection.request('session:list', null)
-    for (const row of listed) adopt(sessionFromHost(row))
+    adoptListed(listed, known)
     await learnStartedElsewhere(connection, listed)
     announce()
     sendFocus()
@@ -325,8 +340,9 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         relistAgain = false
         const connection = link.current()
         if (connection === null) return
+        const known = running()
         const rows = await connection.request('session:list', null)
-        for (const row of rows) adopt(sessionFromHost(row))
+        adoptListed(rows, known)
         await learnStartedElsewhere(connection, rows)
       } while (relistAgain)
     } catch (error) {
@@ -545,7 +561,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         key = randomBytes(32).toString('hex')
         openerKeys.set(id, key)
       }
-      return { key, name: sessionLabel(record) }
+      return { key, name: sessionLabel(record), session: id }
     },
 
     browserSessions: () =>

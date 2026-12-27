@@ -7,11 +7,11 @@ import { readable } from "./errors";
 export interface ConversationResumeDeps {
   /** The grid the new session starts at. */
   grid: () => { cols: number; rows: number };
-  /** Takes the session the host started on `host` and places it in a tab. */
+  /** Takes the session the host started on `host` and places it in a panel. */
   adopt: (host: string, record: SessionRecord) => void;
 }
 
-/** Where the resume of an ended session goes, in place of a tab of its own: what the window's `ConversationResumeDeps` are for the rest. */
+/** Where the resume of an ended session goes, in place of a panel of its own: what the window's `ConversationResumeDeps` are for the rest. */
 export interface ResumePlace extends ConversationResumeDeps {
   /** The session it goes on from, which the host brings back as it was launched; absent where the host lists none. */
   ended?: number;
@@ -32,7 +32,7 @@ export interface ConversationResume {
    * Resumes a conversation on `host`, in the folder it ran in, as `agent`
    * when given, and places the session: the one it started, or the one the
    * host says already runs that conversation (`alreadyRunning`), which it
-   * starts no second time. `place` says where, when not in a new tab.
+   * starts no second time. `place` says where, when not in a new panel.
    * Resolves to null when either is shown, else the
    * sentence it was refused with. It does not wait for one in flight;
    * `exclusive` does.

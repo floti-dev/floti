@@ -4,15 +4,22 @@ import { join } from 'node:path'
 import { fakeClaudeLogs, type FakeClaudeLog } from '../test/world'
 import {
   answer,
+  choose,
   claudeRunIn,
-  closeKeepRunning,
+  closePanel,
   closeWindow,
   expect,
+  expectKept,
+  expectPanels,
   flotiChildren,
+  handleOf,
   mainPid,
+  openSessions,
+  panel,
   processAlive,
   runClipboard,
   sessionIdOf,
+  sessionRow,
   startSession,
   terminalText,
   test,
@@ -22,19 +29,19 @@ import {
 /** How many times `text` is on a session's screen. */
 const count = (screen: string, text: string): number => screen.split(text).length - 1
 
-test('a session starts in a project, takes input and the pane’s size, is drawn again after a reload, and ends', async ({
+test('a session starts in a project, takes input and the panel’s size, is drawn again after a reload, and ends', async ({
   desktop,
   world
 }) => {
   const { window } = desktop
   const id = await startSession(window, 'alpha')
-  const pane = window.getByRole('region', { name: 'First pane' })
+  const alpha = panel(window, 'alpha')
 
   await expect.poll(() => terminalText(window, id)).toContain('Claude Code v2.1.999 (fake)')
-  // The crumb under the tabs names the branch the session is on.
-  await expect(pane.getByText('main', { exact: true })).toBeVisible()
+  // Its header names the branch the session is on.
+  await expect(alpha.getByText(/^Claude Code · alpha · main\b/)).toBeVisible()
 
-  await typeLine(pane, 'hello there')
+  await typeLine(alpha, 'hello there')
   await expect.poll(() => terminalText(window, id)).toContain('You said: hello there')
 
   // The `claude` chosen in Settings, run by the host in the project.
@@ -46,7 +53,7 @@ test('a session starts in a project, takes input and the pane’s size, is drawn
   const history = readFileSync(join(world.claudeDir, 'history.jsonl'), 'utf8')
   expect(history).toContain('"display":"hello there"')
 
-  // The pane's size reaches the agent's terminal.
+  // The panel's size reaches the agent's terminal.
   await desktop.app.evaluate(({ BrowserWindow }) => {
     const [win] = BrowserWindow.getAllWindows()
     const [width, height] = win?.getSize() ?? [1200, 800]
@@ -73,21 +80,25 @@ test('a session starts in a project, takes input and the pane’s size, is drawn
     .toBe(true)
 
   // A reload draws the screen as it was, then streams, with nothing repeated.
+  await expectKept(window, id)
   await window.reload()
-  await expect(window.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
+  await expectPanels(window, ['alpha'])
   await expect.poll(() => terminalText(window, id)).toContain('You said: hello there')
   expect(count(await terminalText(window, id), 'You said: hello there')).toBe(1)
-  await typeLine(pane, 'after the reload')
+  await typeLine(alpha, 'after the reload')
   await expect.poll(() => terminalText(window, id)).toContain('You said: after the reload')
   expect(count(await terminalText(window, id), 'You said: hello there')).toBe(1)
   expect(log()?.received).toEqual(['hello there', 'after the reload'])
 
-  await typeLine(pane, '/exit')
-  await expect(window.getByRole('tab', { name: 'alpha, ended' })).toBeVisible()
-  await expect(pane.getByRole('status')).toContainText('Session ended')
-
-  await pane.getByRole('status').getByRole('button', { name: 'Close tab' }).click()
-  await expect(window.getByRole('tab', { name: /^alpha/ })).toHaveCount(0)
+  await typeLine(alpha, '/exit')
+  await expect(sessionRow(window, 'alpha', 'ended')).toBeVisible()
+  await alpha
+    .getByRole('status')
+    .filter({ hasText: 'Session ended' })
+    .getByRole('button', { name: 'Close panel' })
+    .click()
+  await expect(alpha).toHaveCount(0)
+  await expect(sessionRow(window, 'alpha')).toHaveCount(0)
   await expect(window.getByRole('contentinfo')).toContainText('No sessions running')
 })
 
@@ -97,7 +108,7 @@ test('quitting asks first, and End sessions and quit ends every session, everyth
 }) => {
   const { window } = desktop
   const alpha = await startSession(window, 'alpha')
-  await typeLine(window.getByRole('region', { name: 'First pane' }), '/child')
+  await typeLine(panel(window, 'alpha'), '/child')
   let child = 0
   await expect
     .poll(async () => {
@@ -107,9 +118,8 @@ test('quitting asks first, and End sessions and quit ends every session, everyth
     .toBeGreaterThan(0)
   const run = await claudeRunIn(world, world.projects.alpha)
 
-  // The sessions pane shows the session's process tree and listening ports as the host read them.
-  await window.locator('[data-open-sessions]').click()
-  await window.getByRole('region', { name: 'In Floti' }).locator('[data-session-hosted="true"]').click()
+  // The Sessions page shows the session's process tree and listening ports as the host read them.
+  await (await openSessions(window)).getByRole('region', { name: 'In Floti' }).locator('[data-session-hosted="true"]').click()
   const tree = window.getByRole('region', { name: 'Process tree' })
   await expect(tree.locator(`[data-tree-pid="${String(run.pid)}"]`)).toBeVisible()
   await expect(tree.locator(`[data-tree-pid="${String(child)}"]`)).toBeVisible()
@@ -135,74 +145,72 @@ test('quitting asks first, and End sessions and quit ends every session, everyth
   await expect.poll(() => [main, ...pids, ...floti].filter(processAlive)).toEqual([])
 })
 
-test('a session tab closed keeping its session opens again with its screen, is renamed and ended with confirmation, and one not open here is ended from the sessions pane', async ({
+test('a session whose panel is closed runs on and opens again with its screen, is renamed and ended with confirmation, and one not open here is ended from the Sessions page', async ({
   desktop,
   world
 }) => {
   const { window } = desktop
   const id = await startSession(window, 'alpha')
-  const pane = window.getByRole('region', { name: 'First pane' })
+  const alpha = panel(window, 'alpha')
   const run = await claudeRunIn(world, world.projects.alpha)
   const received = (): string[] => fakeClaudeLogs(world).find((log) => log.pid === run.pid)?.received ?? []
   const ask = (name: string): Locator =>
     window.getByRole('alertdialog', { name: `“${name}” is still running on this PC’s host.` })
 
-  await typeLine(pane, 'before')
+  await typeLine(alpha, 'before')
   await expect.poll(received).toEqual(['before'])
   await expect.poll(() => terminalText(window, id)).toContain('You said: before')
 
-  // Closing the live tab asks first, naming the session and the host it runs
-  // on; Cancel keeps the tab and the process.
-  await pane.getByRole('button', { name: 'Close alpha' }).click()
-  await expect(ask('alpha')).toBeVisible()
-  await ask('alpha').getByRole('button', { name: 'Cancel' }).click()
-  await expect(ask('alpha')).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
-  expect(processAlive(run.pid)).toBe(true)
-
-  // Close tab, keep running: no question, and the session runs on, not open here.
-  await closeKeepRunning(window, pane.getByRole('tab', { name: 'alpha, idle' }), 'alpha')
-  await expect(window.getByRole('tab', { name: /^alpha/ })).toHaveCount(0)
+  // Closing the panel asks nothing: the session runs on, not open here.
+  await closePanel(window, 'alpha')
   await expect(window.getByRole('alertdialog')).toHaveCount(0)
+  await expect(sessionRow(window, 'alpha', 'idle')).toBeVisible()
   expect(processAlive(run.pid)).toBe(true)
-  await window.locator('[data-open-sessions]').click()
+  await openSessions(window)
   const notHere = window.getByRole('region', { name: 'Not open here' })
   await expect(notHere.locator(`[data-not-open-here="${String(id)}"]`)).toContainText('alpha')
 
-  // Open: a tab again, drawing its screen as it is, then streaming and taking input.
+  // Open: a panel again, drawing its screen as it is, then streaming and taking input.
   await notHere.getByRole('button', { name: 'Open alpha' }).click()
-  await expect(pane.getByRole('tab', { name: 'alpha, idle' })).toBeVisible()
-  expect(await sessionIdOf(window, 'alpha, idle')).toBe(id)
+  await expectPanels(window, ['alpha'])
+  expect(await sessionIdOf(window, 'alpha')).toBe(id)
   await expect.poll(() => terminalText(window, id)).toContain('You said: before')
   expect(count(await terminalText(window, id), 'You said: before')).toBe(1)
 
   // The rename field takes the keyboard while it is open.
-  await pane.getByRole('tab', { name: 'alpha, idle' }).dblclick()
-  const field = pane.getByRole('textbox', { name: 'Rename this tab' })
+  await handleOf(alpha).dblclick()
+  const field = window.getByRole('textbox', { name: 'Rename this session' })
   await expect(field).toBeFocused()
   await field.pressSequentially('review')
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('review')
   await field.press('Enter')
-  await expect(pane.getByRole('tab', { name: 'review, idle' })).toBeVisible()
+  await expect(sessionRow(window, 'review', 'idle')).toBeVisible()
   await expect(field).toHaveCount(0)
+  const review = panel(window, 'review')
 
   // Had any of the rename's keys reached the session, they would be on the
   // front of this line.
-  await typeLine(pane, 'after')
+  await typeLine(review, 'after')
   await expect.poll(received).toEqual(['before', 'after'])
 
-  // Closing asks again, by the new name; agreeing ends the session and takes its tab away.
-  await pane.getByRole('button', { name: 'Close review' }).click()
+  // Ending it asks first, naming the session and the host it runs on. Cancel
+  // keeps the panel and the process; agreeing ends the one and takes the other away.
+  await choose(review, 'End session')
+  await ask('review').getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask('review')).toHaveCount(0)
+  await expect(review).toBeVisible()
+  expect(processAlive(run.pid)).toBe(true)
+  await choose(review, 'End session')
   await ask('review').getByRole('button', { name: 'End session' }).click()
-  await expect(window.getByRole('tab', { name: /^review/ })).toHaveCount(0)
+  await expect(review).toHaveCount(0)
   await expect.poll(() => processAlive(run.pid)).toBe(false)
 
-  // A session not open here is ended from the sessions pane, after the same question.
+  // A session not open here is ended from the Sessions page, after the same question.
   const beta = await startSession(window, 'beta')
   const betaRun = await claudeRunIn(world, world.projects.beta)
-  await closeKeepRunning(window, pane.getByRole('tab', { name: 'beta, idle' }), 'beta')
-  await pane.getByRole('tab', { name: 'Sessions' }).click()
+  await closePanel(window, 'beta')
+  await openSessions(window)
   await notHere.getByRole('button', { name: 'End beta' }).click()
   await ask('beta').getByRole('button', { name: 'Cancel' }).click()
   await expect(notHere.locator(`[data-not-open-here="${String(beta)}"]`)).toBeVisible()
@@ -215,8 +223,8 @@ test('a session tab closed keeping its session opens again with its screen, is r
 })
 
 /** Where `text` is drawn in a session's terminal: the middle of its second cell, in window coordinates. */
-async function pointAt(pane: Locator, sessionId: number, text: string): Promise<{ x: number; y: number }> {
-  const terminal = await pane.page().evaluate(
+async function pointAt(shown: Locator, sessionId: number, text: string): Promise<{ x: number; y: number }> {
+  const terminal = await shown.page().evaluate(
     (key) =>
       (
         window as unknown as {
@@ -227,7 +235,7 @@ async function pointAt(pane: Locator, sessionId: number, text: string): Promise<
         .sessions.find((s) => s.key === key),
     String(sessionId)
   )
-  const screen = await pane.locator('.xterm-screen').boundingBox()
+  const screen = await shown.locator('.xterm-screen').boundingBox()
   const row = terminal?.lines.findIndex((line) => line.includes(text)) ?? -1
   if (terminal === undefined || screen === null || row < 0) throw new Error(`${text} is not on screen`)
   const column = (terminal.lines[row] ?? '').indexOf(text) + 1
@@ -244,20 +252,20 @@ test('a word copied from a session goes to the clipboard, and pastes back into t
   const word = 'clip-4821'
 
   const id = await startSession(window, 'alpha')
-  const pane = window.getByRole('region', { name: 'First pane' })
+  const alpha = panel(window, 'alpha')
   const run = await claudeRunIn(world, world.projects.alpha)
   const received = (): string[] => fakeClaudeLogs(world).find((log) => log.pid === run.pid)?.received ?? []
 
-  await typeLine(pane, `copy ${word} please`)
+  await typeLine(alpha, `copy ${word} please`)
   await expect.poll(() => terminalText(window, id)).toContain(`You said: copy ${word} please`)
 
   // A double-click selects the word, as in any terminal, and the copy key copies it.
-  const at = await pointAt(pane, id, `${word} please`)
+  const at = await pointAt(alpha, id, `${word} please`)
   await window.mouse.dblclick(at.x, at.y)
   // Cmd on a Mac, where every Ctrl chord is the program's.
   await window.keyboard.press('ControlOrMeta+c')
   await expect.poll(clipboard).toBe(word)
-  await expect(pane.locator('[data-clipboard-notice]')).toHaveCount(0)
+  await expect(alpha.locator('[data-clipboard-notice]')).toHaveCount(0)
 
   // Pasted at the prompt and sent: the session hears the word once.
   await window.keyboard.press('ControlOrMeta+v')
@@ -292,12 +300,12 @@ test('a link in a session opens on Ctrl+click, once, wherever focus was, and a p
   const bare = 'https://example.test/bare'
 
   const id = await startSession(window, 'alpha')
-  const pane = window.getByRole('region', { name: 'First pane' })
+  const alpha = panel(window, 'alpha')
   const run = await claudeRunIn(world, world.projects.alpha)
   const mouse = (): string[] => fakeClaudeLogs(world).find((log) => log.pid === run.pid)?.mouse ?? []
 
   // Like Claude Code's fullscreen interface, the session asks for the mouse.
-  await typeLine(pane, '/links')
+  await typeLine(alpha, '/links')
   await expect.poll(() => terminalText(window, id)).toContain(`Or see ${bare} for more.`)
   // The fake draws a hyperlink only when told the terminal shows them; as
   // plain text the address would follow the words on the same line.
@@ -305,23 +313,23 @@ test('a link in a session opens on Ctrl+click, once, wherever focus was, and a p
 
   // Focus elsewhere in the window first: the case where the session took the
   // press for the one that activated its window, and opened nothing.
-  const filter = window.getByRole('textbox', { name: 'Filter projects and sessions' })
-  await filter.click()
-  await ctrlClick(window, await pointAt(pane, id, 'Read the docs'))
+  const search = window.getByRole('textbox', { name: 'Find group or session' })
+  await search.click()
+  await ctrlClick(window, await pointAt(alpha, id, 'Read the docs'))
   await expect.poll(opened).toEqual([docs])
-  await ctrlClick(window, await pointAt(pane, id, bare))
+  await ctrlClick(window, await pointAt(alpha, id, bare))
   await expect.poll(opened).toEqual([docs, bare])
 
-  // Off the pane and straight back onto the cell it left from, where xterm on
+  // Off the panel and straight back onto the cell it left from, where xterm on
   // its own finds no link: the browser opened over the window, say, and the
   // pointer is where it was when the window comes back.
-  await filter.hover()
-  await ctrlClick(window, await pointAt(pane, id, bare))
+  await search.hover()
+  await ctrlClick(window, await pointAt(alpha, id, bare))
   await expect.poll(opened).toEqual([docs, bare, bare])
 
   // A plain click on the link is the session's: it is sent the press and the
   // release, with no modifier, and nothing opens.
-  const plain = await pointAt(pane, id, 'Read the docs')
+  const plain = await pointAt(alpha, id, 'Read the docs')
   await window.mouse.click(plain.x, plain.y)
   await expect.poll(mouse).toHaveLength(2)
   expect(mouse().map((report) => report.slice(1))).toEqual([

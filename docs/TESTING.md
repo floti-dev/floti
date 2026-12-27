@@ -165,9 +165,10 @@ Key harness locations (internals and flags are documented in code comments):
   `browser-electron.ts`, `electron-fixture.ts`, `hosted.ts`,
   `history-fixture.ts`, `overlay-world.ts`, `mcp-client.ts`, `self-signed.ts`).
 - `packages/desktop/e2e/` — happy-path workflow specs and `e2e/desktop.ts`
-  fixture (`world`, `desktop`, `relaunch`). Query by role/accessible name
-  (`window.__flotiTerminals()` and `data-pane-attention` are the only read-only
-  exceptions).
+  fixture (`world`, `desktop`, `relaunch`). Its helpers find and open a session,
+  a panel, a page, a capsule and a group by role and accessible name; a spec uses
+  those rather than markup of its own. What has no role or name is read from a
+  `data-*` marker, and a terminal's text from `window.__flotiTerminals()`.
 
 ## Rules for every test
 

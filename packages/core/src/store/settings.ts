@@ -34,6 +34,8 @@ import {
   REMOTE_HOST_ID_MAX,
   remoteHostsProblem,
   storedRemoteHosts,
+  SESSION_VIEWS,
+  SESSION_VIEWS_MAX,
   TERMINAL_CURSOR_STYLES,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
@@ -41,6 +43,7 @@ import {
   THEME_ID_MAX_LENGTH,
   THEME_ID_PATTERN,
   THEME_PREFERENCES,
+  isPanelKey,
   isPushRelay,
   isRelay,
   REACH_SSH_PORT,
@@ -307,41 +310,6 @@ const QUIT_SESSIONS_HOSTS_MAX = 64
 /** Room for a key's fingerprint or address; not a statement about what keys look like. */
 const QUIT_SESSIONS_HOST_KEY_MAX = 200
 
-/** The most children one parent's arrangement names in a list; a family is a handful, and this bounds a hand edit. */
-const FAMILY_LIST_MAX = 500
-
-/**
- * Why a saved layout's `families` are not parents' arrangements, or null when
- * they are: an object holding at most one entry for each of the layout's
- * `tabs`, each entry lists (`order`, `shrunk`, `closed`, `opened`, `seen`,
- * `screens`) of child session ids. Refused whole, like the tree it sits beside.
- */
-function familiesProblem(value: unknown, tabs: number): string | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return `expected the parents' arrangements, got ${describe(value)}`
-  }
-  const entries = Object.entries(value)
-  if (entries.length > tabs) {
-    return `expected an arrangement for at most each of ${String(tabs)} tabs, got ${String(entries.length)}`
-  }
-  for (const [tab, state] of entries) {
-    if (typeof state !== 'object' || state === null || Array.isArray(state)) {
-      return `expected an arrangement for ${JSON.stringify(tab)}, got ${describe(state)}`
-    }
-    for (const list of ['order', 'shrunk', 'closed', 'opened', 'seen', 'screens'] as const) {
-      const ids = (state as Record<string, unknown>)[list]
-      if (ids === undefined) continue
-      if (!Array.isArray(ids) || ids.length > FAMILY_LIST_MAX) {
-        return `expected up to ${String(FAMILY_LIST_MAX)} session ids in ${list}, got ${describe(ids)}`
-      }
-      if (!ids.every((id) => Number.isInteger(id) && (id as number) > 0)) {
-        return `expected every session id in ${list} to be a positive whole number`
-      }
-    }
-  }
-  return null
-}
-
 /**
  * Why a saved pane tree is not one, or null when it is, counting its groups
  * and tabs into `count` as it goes.
@@ -521,7 +489,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
     if (typeof value !== 'object' || Array.isArray(value)) {
       return `expected a pane layout or null, got ${describe(value)}`
     }
-    const { root, focused, families } = value as Record<string, unknown>
+    const { root, focused } = value as Record<string, unknown>
     const count = { groups: 0, panes: 0 }
     const problem = paneTreeProblem(root, 0, count)
     if (problem !== null) return problem
@@ -533,7 +501,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
     if (count.groups > Math.max(1, count.panes)) {
       return `expected every group to hold a tab, got ${String(count.groups)} groups for ${String(count.panes)} tabs`
     }
-    return families === undefined ? null : familiesProblem(families, count.panes)
+    return null
   },
 
   /** A timestamp, or null for "has not happened". Parsed, not pattern-matched. */
@@ -620,6 +588,9 @@ export const SETTING_VALIDATORS: SettingValidators = {
   filesWrap: (value) =>
     typeof value === 'boolean' ? null : `expected true or false, got ${describe(value)}`,
 
+  panelKey: (value) =>
+    value === null || (typeof value === 'string' && isPanelKey(value)) ? null : `expected a key such as Ctrl+Space or null, got ${describe(value)}`,
+
   /**
    * Known destinations and plugins' rail ids (`plugin:<id>`), each once.
    * `settings` is refused because it is not in `RAIL_DESTINATIONS` - the rail
@@ -699,8 +670,6 @@ export const SETTING_VALIDATORS: SettingValidators = {
   agentDepth: boundedInteger(AGENT_DEPTH),
   agentStartsPerParent: boundedInteger(AGENT_STARTS_PER_PARENT),
   agentCommandsPerParent: boundedInteger(AGENT_COMMANDS_PER_PARENT),
-  showChildrenInParentTab: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
-  showCommandsInParentTab: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
 
   /**
    * A backend's id. The plain backend is not one: it runs a command line, not
@@ -710,7 +679,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
     if (typeof value !== 'string' || !BACKEND_ID_PATTERN.test(value)) {
       return `expected a program's id, got ${describe(value)}`
     }
-    if (value === PLAIN_BACKEND) return `expected a program's id, got the plain tab's`
+    if (value === PLAIN_BACKEND) return `expected a program's id, got the plain terminal's`
     return null
   },
 
@@ -782,6 +751,24 @@ export const SETTING_VALIDATORS: SettingValidators = {
       if (since === null || timestampProblem(since) !== null) {
         return `expected an ISO timestamp for ${host}, got ${describe(since)}`
       }
+    }
+    return null
+  },
+
+  newSessionView: oneOf(SESSION_VIEWS),
+
+  sessionViews: (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return `expected an object of sessions to views, got ${describe(value)}`
+    }
+    const entries = Object.entries(value as Record<string, unknown>)
+    if (entries.length > SESSION_VIEWS_MAX) {
+      return `expected at most ${String(SESSION_VIEWS_MAX)} sessions, got ${String(entries.length)}`
+    }
+    for (const [session, view] of entries) {
+      if (!/^.+\/\d+$/.test(session)) return `expected a session, got ${JSON.stringify(session)}`
+      const problem = oneOf(SESSION_VIEWS)(view)
+      if (problem !== null) return problem
     }
     return null
   },

@@ -1,6 +1,8 @@
 import type { ChildMember, SessionRecord, UrgentState } from '@floti/core/types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { confirmChildren, confirmRows, hostQuestionMessage } from './hostTabs'
+
+vi.mock('./terminals', () => ({ releaseTerminal: vi.fn() }))
 
 const child = (id: number, extra: Partial<ChildMember> = {}): ChildMember => ({
   id,

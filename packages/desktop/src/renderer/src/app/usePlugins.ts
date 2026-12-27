@@ -7,14 +7,14 @@ import { readable } from './errors'
 export interface PluginsState {
   /**
    * Every registered folder, in the order it was added. Null until the host
-   * has answered: a restored plugin tab is kept while this is null, and only
+   * has answered: a restored plugin panel is kept while this is null, and only
    * dropped once the list says its plugin is not there.
    */
   list: PluginInfo[] | null
   /**
    * Why the host could not say which plugins there are while `list` is still
    * null. "Could not look" is never read as "no plugins": the list stays
-   * unknown and restored plugin tabs are kept.
+   * unknown and restored plugin panels are kept.
    */
   error: string | null
   /** The plugins that are on - enabled and loaded - by id. Only these have surfaces. */

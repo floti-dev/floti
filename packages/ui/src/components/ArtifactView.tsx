@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from 'react'
+import type { JSX } from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { ArtifactVersion } from '@floti/core/types'
 import { artifactFrame, attachArtifactFrame, detachArtifactFrame, disposeArtifactFrames, useArtifactFrameState } from '../lib/artifactFrames'
@@ -39,10 +39,6 @@ export interface ArtifactViewProps {
   onAsk: (text: string, leave: () => void) => Promise<string | null>
   /** Resolves to why it was not deleted, or null. */
   onDelete: () => Promise<string | null>
-  /** Anybody who has its link can open it, which its bar says. */
-  isPublic?: boolean | undefined
-  /** How it is shared, before Ask for changes. */
-  share?: ReactNode | undefined
 }
 
 /** Where an artifact's page shows. A layout effect: its cleanup is the last moment the frame can be parked. */
@@ -78,7 +74,7 @@ function ArtifactSlot({ frame, url, title, onLoaded }: { frame: string; url: str
  * origin of its own and gets nothing else.
  */
 export function ArtifactView(props: ArtifactViewProps): JSX.Element {
-  const { title, version, versions, page, frame, compact, onVersion, onRetry, onLoaded, asksWhom, onAsk, onDelete, isPublic = false, share } = props
+  const { title, version, versions, page, frame, compact, onVersion, onRetry, onLoaded, asksWhom, onAsk, onDelete } = props
   const [listing, setListing] = useState(false)
   const [menuAt, setMenuAt] = useState<{ of: 'versions' | 'more'; at: DOMRect } | null>(null)
   const [asking, setAsking] = useState<DOMRect | null>(null)
@@ -99,8 +95,8 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
   const toggleMenu = (of: 'versions' | 'more', at: DOMRect): void => setMenuAt((open) => (open?.of === of ? null : { of, at }))
 
   return (
-    <div data-artifact-view className="flex h-full min-h-0 flex-col">
-      <header className={cn(PAGE_BAR, '@container gap-1.5 px-4')}>
+    <div data-artifact-view className="@container/artifact flex h-full min-h-0 flex-col">
+      <header className={cn(PAGE_BAR, '@container gap-0.5 px-2 @[240px]/artifact:gap-1.5 @[240px]/artifact:px-4')}>
         {compact ? (
           <Button
             ref={versionRef}
@@ -130,11 +126,6 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
           )
         )}
         <span className="min-w-0 flex-1" />
-        {isPublic && (
-          <span data-artifact-public className="mr-1 hidden shrink-0 text-secondary text-warn @[380px]:inline">
-            Public
-          </span>
-        )}
         {!compact && (
           <Button
             kind="quiet"
@@ -148,7 +139,6 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
             <span className="hidden @[280px]:inline">{label}</span>
           </Button>
         )}
-        {share}
         <Button
           ref={askRef}
           kind="main"

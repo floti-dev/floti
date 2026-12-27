@@ -52,6 +52,15 @@ export function BranchIcon(props: IconProps): JSX.Element {
   )
 }
 
+export function KeyboardIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M1.75 3.25h12.5v9.5H1.75z" />
+      <path d="M4.25 6.25h.01M6.75 6.25h.01M9.25 6.25h.01M11.75 6.25h.01M5 9.75h6" />
+    </Icon>
+  )
+}
+
 export function WorkspaceIcon(props: IconProps): JSX.Element {
   return (
     <Icon {...props}>
@@ -639,7 +648,7 @@ export function CaretIcon(props: IconProps): JSX.Element {
 /**
  * The browser pane's glyphs.
  *
- * `GlobeIcon` is the pane's mark and the tab's icon. Back and forward are a
+ * `GlobeIcon` is the pane's mark and the page's icon. Back and forward are a
  * mirrored pair rather than one rotated, because a rotation puts the arrowhead
  * on the wrong optical side at 14px. `ExternalIcon` is the handoff to the
  * user's own browser, and `ConsoleIcon` is the chevron-and-caret prompt that
@@ -691,6 +700,15 @@ export function ConsoleIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** A session's chat, the other view of its terminal. */
+export function ChatIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M4.6 2.75h6.8A2.2 2.2 0 0 1 13.6 4.95v4.1a2.2 2.2 0 0 1-2.2 2.2H7.6L4.8 13.5v-2.25h-.2a2.2 2.2 0 0 1-2.2-2.2v-4.1a2.2 2.2 0 0 1 2.2-2.2z" />
+    </Icon>
+  )
+}
+
 /** `</>`, for the per-view DevTools - the first one in Floti. */
 export function DevToolsIcon(props: IconProps): JSX.Element {
   return (
@@ -733,6 +751,35 @@ export function ShareIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** What starts a command: the slash a person types. */
+export function SlashIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M10 3 6 13" />
+    </Icon>
+  )
+}
+
+/** A picture in its frame. */
+export function PictureIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="2" y="2.75" width="12" height="10.5" rx="1.75" />
+      <circle cx="5.5" cy="6.25" r="1" />
+      <path d="m2.5 11.75 3-2.75 2 1.75 3-3.25 3 3" />
+    </Icon>
+  )
+}
+
+/** A square, as every player draws it: stop what is under way. */
+export function StopIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+    </Icon>
+  )
+}
+
 /** Three dots in a row: the browser bar's overflow menu. Filled, so they read at 14px. */
 export function MoreIcon(props: IconProps): JSX.Element {
   return (
@@ -746,7 +793,7 @@ export function MoreIcon(props: IconProps): JSX.Element {
 
 /**
  * What a mark stands for, said in words: the name of an agent CLI with a mark,
- * else what `backendName` calls the backend. Tabs, rows and History use it
+ * else what `backendName` calls the backend. Panels, rows and History use it
  * where the mark is drawn and the name is not.
  */
 export function agentCliName(backend: string): string {

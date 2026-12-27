@@ -4,13 +4,13 @@ import { iconButtonClass } from '../components/IconButton'
 /**
  * A page on the pane it is in (DESIGN.md 3).
  *
- * A pane already has its place on the plane and its tab strip, so a page inside
+ * A pane already has its place on the plane and its header, so a page inside
  * it draws no box of its own. Its bar
- * stands under the strip, and a line parts a list from its detail.
+ * stands under the header, and a line parts a list from its detail.
  */
 
 /**
- * The row directly under a pane's tab strip that holds a page's own controls -
+ * The row directly under a pane's header that holds a page's own controls -
  * scope, filter, counts, refresh. As tall as the strip, so the two read as one
  * header in two rows.
  */

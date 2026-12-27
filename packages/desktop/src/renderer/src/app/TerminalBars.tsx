@@ -6,7 +6,7 @@ import type { TerminalHost } from '../terminal'
 const nothing = (): (() => void) => () => undefined
 
 /**
- * What a terminal's tab lays over its terminal, in the corner: that it has
+ * What a terminal's panel lays over its terminal, in the corner: that it has
  * another device's size, with the way to take it back, and the find bar.
  *
  * Laid over rather than above it: a bar that took room would change the size

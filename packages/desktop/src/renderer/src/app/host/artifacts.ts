@@ -7,11 +7,11 @@ import type { HostAdapter } from './router'
 /**
  * The pages agents made that a host keeps (`crates/host/src/server/features/artifacts`): the list as it changes, and
  * one version's files and picture. A host of an earlier minor version does not serve the channels, and neither does one
- * that is not connected; both read null.
+ * that is not connected; both read null. Nothing is told until the host has answered once, if only that it cannot.
  */
 export function createArtifactsAdapter(link: HostReach, log: (line: string) => void = () => undefined): HostAdapter {
   const listeners = new Set<(list: readonly KeptArtifact[] | null) => void>()
-  let latest: readonly KeptArtifact[] | null = null
+  let latest: readonly KeptArtifact[] | null | undefined
   let subscription: HostSubscription | null = null
 
   const tell = (list: readonly KeptArtifact[] | null): void => {
@@ -48,7 +48,7 @@ export function createArtifactsAdapter(link: HostReach, log: (line: string) => v
     events: {
       'artifacts:list': (listener) => {
         listeners.add(listener)
-        listener(latest)
+        if (latest !== undefined) listener(latest)
         // Listening is reason enough to connect.
         void link.connection().catch(() => undefined)
         return () => {

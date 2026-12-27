@@ -93,7 +93,9 @@ export function sessionFromHost(record: P.SessionRecord): SessionRecord {
     // Absent for a session launched with no mode.
     ...(record.permissionMode == null ? {} : { permissionMode: record.permissionMode }),
     // A host before protocol 2.3 never says.
-    ...(record.launchedAs == null ? {} : { launchedAs: { ...record.launchedAs } })
+    ...(record.launchedAs == null ? {} : { launchedAs: { ...record.launchedAs } }),
+    // Absent for a command child; a host before protocol 4.31 never says.
+    ...(record.thread == null ? {} : { thread: record.thread })
   }
 }
 
@@ -194,6 +196,7 @@ export function activityFromHost(states: readonly P.SessionActivityState[]): Ses
     waitingFor: state.waitingFor,
     message: state.message,
     ...(state.progress === undefined ? {} : { progress: state.progress }),
+    ...(state.prompt === undefined ? {} : { prompt: state.prompt }),
     claudeSessionId: state.conversationId
   }))
 }
@@ -294,7 +297,7 @@ export function effectiveRequestForHost(request: EffectiveViewRequest): P.Effect
 /**
  * The host's offer, with the pane layout this window last saved: the layout is
  * per device (it stays in the desktop's database), and it names each session by the
- * host's row id, which is the id the window's tabs carry.
+ * host's row id, which is the id the window's panels carry.
  */
 export function offerFromHost(offer: P.RestoreOffer, layout: SavedPaneLayout | null): RestoreOffer {
   const sessions: RestorableSession[] = offer.sessions.map((session) => ({

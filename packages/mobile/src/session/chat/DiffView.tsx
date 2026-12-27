@@ -3,12 +3,10 @@ import { useWindowDimensions, View } from 'react-native'
 import type { FileEdit } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Text } from '../../components/Text'
 import { makeStyles, space } from '../../theme'
+import { DIFF_LINES } from '../../../../core/src/chat/clip'
 import { countsSpoken, type DiffLine, type LineCounts, linesOf, pathOf } from '../../../../core/src/chat/diff'
 import { FolderContext } from './folder'
 import { More } from './More'
-
-/** The most lines of a file shown before the rest is asked for. */
-const LINES = 60
 
 /** How many lines were added and removed. */
 export function Counts({ added, removed }: LineCounts) {
@@ -45,13 +43,13 @@ export function Diff({ edit }: { edit: FileEdit }) {
   const { fontScale } = useWindowDimensions()
   const [whole, setWhole] = useState(false)
   const lines = linesOf(edit)
-  const left = whole ? 0 : Math.max(0, lines.length - LINES)
+  const left = whole ? 0 : Math.max(0, lines.length - DIFF_LINES)
   const last = lines.reduce((most, { number }) => Math.max(most, number ?? 0), 0)
   // Without numbers there is no column for them.
   const numbers = last === 0 ? 0 : Math.max(30, String(last).length * DIGIT + 10) * Math.max(1, fontScale)
   return (
     <View style={styles.diff}>
-      {(left > 0 ? lines.slice(0, LINES) : lines).map((line, index) => (
+      {(left > 0 ? lines.slice(0, DIFF_LINES) : lines).map((line, index) => (
         <Line key={index} line={line} numbers={numbers} sign={16 * Math.max(1, fontScale)} />
       ))}
       {left > 0 && (

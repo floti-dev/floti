@@ -35,7 +35,7 @@ export interface BrowserPaneState {
   url: string
   /** The address being loaded from the bar or an agent, until it commits, fails or is stopped. */
   pendingUrl: string | null
-  /** The address the tab was asked for and refused, while it has loaded nothing. */
+  /** The address the page was asked for and refused, while it has loaded nothing. */
   refusedUrl: string | null
   title: string
   host: string
@@ -76,6 +76,14 @@ export const BROWSER_WIDTHS: Array<[string, number | null]> = [
  */
 export const BROWSER_ZOOM = { step: 0.5, min: -3, max: 3 } as const
 
+/** What the bar has room for beside the address, which keeps a width it can be read in. The rest is in More. */
+export const browserBarFits = (width: number): { moves: boolean; actions: boolean } => ({
+  /** Forward and Reload. */
+  moves: width >= 300,
+  /** Share, Find and Open in default browser. */
+  actions: width >= 480
+})
+
 export interface BrowserPaneProps {
   state: BrowserPaneState
   entries: readonly ConsoleEntry[]
@@ -85,9 +93,9 @@ export interface BrowserPaneProps {
    *
    * The pane measures its own placeholder and hands the rectangle up; the
    * caller adds the reasons to hide that the pane cannot know about - a
-   * dialog, the workspace column collapsed, a tab being dragged - and sends it
+   * dialog, the workspace column collapsed, a panel being dragged - and sends it
    * to main. The pane is deliberately not the place those reasons are
-   * collected: it is mounted only while it is the active tab, so it cannot see
+   * collected: it is mounted only while it is on show, so it cannot see
    * three of the four.
    */
   onBounds: (rect: { x: number; y: number; width: number; height: number }) => void
@@ -162,10 +170,10 @@ export interface BrowserPaneProps {
 }
 
 /**
- * A page with nothing in it: a new tab that has not been sent anywhere, is
+ * A page with nothing in it: a new page that has not been sent anywhere, is
  * loading nothing, and has no refusal or problem to show. Its view is clear
  * (main grounds it white only on its first navigation), so the window hides
- * it and the pane says the Browser tab's empty state where the page would be.
+ * it and the pane says the browser's empty state where the page would be.
  */
 export function browserPageBlank(
   state: Pick<BrowserPaneState, 'url' | 'pendingUrl' | 'refusedUrl' | 'loading' | 'problem'>
@@ -176,23 +184,6 @@ export function browserPageBlank(
     state.refusedUrl === null &&
     !state.loading &&
     state.problem === null
-  )
-}
-
-/**
- * The Browser tab with no page to show (DESIGN.md 5, "Empty states"). Open a
- * page puts the caret in an address bar: the blank page's own, or a new page's.
- */
-export function BrowserEmpty({ onOpen }: { onOpen: () => void }): JSX.Element {
-  return (
-    <EmptyState
-      name="browser"
-      icon={<GlobeIcon width={18} height={18} />}
-      title="No pages open"
-      action={{ label: 'Open a page', onClick: onOpen }}
-    >
-      Type an address, or let a session open one.
-    </EmptyState>
   )
 }
 
@@ -211,7 +202,7 @@ export function BrowserEmpty({ onOpen }: { onOpen: () => void }): JSX.Element {
  *
  * **It never reaches the top 36px.** The window hides the native title bar and
  * lets Windows draw the min/max/close buttons there, and a native view is above
- * those too. The layout keeps well clear - a tab strip and this island are
+ * those too. The layout keeps well clear - a panel's header and this island are
  * between - and main clamps the rectangle anyway, because a layout is not a
  * guarantee.
  */
@@ -250,6 +241,24 @@ export function BrowserPane({
   const findRef = useRef<HTMLInputElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const shareRef = useRef<HTMLButtonElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const [fits, setFits] = useState(() => browserBarFits(Infinity))
+  // Measured before it is painted, so that no button is seen to go.
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (bar === null) return undefined
+    const measure = (): void => {
+      const width = bar.clientWidth
+      // Not laid out: nothing to say yet.
+      if (width === 0) return
+      const now = browserBarFits(width)
+      setFits((before) => (before.moves === now.moves && before.actions === now.actions ? before : now))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [])
   /**
    * What is in the address bar, as an override rather than a copy.
    *
@@ -265,7 +274,7 @@ export function BrowserPane({
    * What was entered, from Enter until main has answered. Main's answer
    * carries the address being loaded (`pendingUrl`); until it is here, this is
    * the only thing that knows where the page is going, and without it the bar
-   * would show the old address - or nothing, on a new tab - in between.
+   * would show the old address - or nothing, on a new page - in between.
    * `submissions` makes sure only the newest answer clears it.
    */
   const [submitted, setSubmitted] = useState<string | null>(null)
@@ -275,7 +284,7 @@ export function BrowserPane({
   /** What the address bar says when nobody is typing: where the page is going, or where it is. */
   const shown = submitted ?? state.pendingUrl ?? address
   const typed = draft ?? shown
-  /** A new tab nothing has been sent to yet: the empty state stands where the page would be. */
+  /** A new page nothing has been sent to yet: the empty state stands where the page would be. */
   const blank = submitted === null && browserPageBlank(state)
   const [suggesting, setSuggesting] = useState(false)
   /** The newest answer to `onSuggest`, for the text it names. */
@@ -430,7 +439,7 @@ export function BrowserPane({
    *
    * `useLayoutEffect` for the first one so the view is placed in the same frame
    * the pane appears in - an effect would put the view one frame behind, which
-   * on a tab switch is a visible flash of the page in the wrong place. After
+   * when it comes back on show is a visible flash of the page in the wrong place. After
    * that a `ResizeObserver` on the placeholder catches a divider drag, the
    * window resize and the console opening; a scroll or a layout change that
    * moves the pane without resizing it is caught by the window listeners, since
@@ -478,6 +487,8 @@ export function BrowserPane({
 
   const retrying = state.retryingUntil !== null
   const zoomed = state.zoomLevel !== 0
+  /** In a narrow bar only More says it. */
+  const showsZoom = zoomed && fits.moves
 
   /**
    * The overflow menu: what a browser keeps out of its bar. Zoom, the width
@@ -485,7 +496,26 @@ export function BrowserPane({
    * once, and the bar read as a dashboard rather than a browser. The keys each
    * row names work from the page too (`shared/browserKeys.ts`).
    */
+  const shared = state.sharedWith
+  const sharable = canShare && state.openedBy === null && state.url !== ''
+  const noRoom: MenuEntry[] = [
+    ...(fits.moves
+      ? []
+      : [
+          { kind: 'item' as const, id: 'forward', label: 'Forward', disabled: !state.canGoForward },
+          { kind: 'item' as const, id: 'reload', label: state.loading ? 'Stop loading' : 'Reload' }
+        ]),
+    ...(fits.actions
+      ? []
+      : [
+          ...(sharable ? [{ kind: 'item' as const, id: 'share', label: shared === null ? 'Share' : `Shared with ${shared.name}` }] : []),
+          { kind: 'item' as const, id: 'find', label: 'Find in page', hint: shortcutLabel('F', { separator: ' ' }) },
+          { kind: 'item' as const, id: 'external', label: 'Open in default browser', disabled: address === '' }
+        ])
+  ]
   const menu: MenuEntry[] = [
+    ...noRoom,
+    ...(noRoom.length === 0 ? [] : [{ kind: 'separator' as const, id: 'after-no-room' }]),
     { kind: 'heading', id: 'zoom-heading', label: `Zoom ${zoomPercent(state.zoomLevel)}` },
     { kind: 'item', id: 'zoom-in', label: 'Zoom in', hint: shortcutLabel('=', { separator: ' ' }), disabled: state.zoomLevel >= BROWSER_ZOOM.max },
     { kind: 'item', id: 'zoom-out', label: 'Zoom out', hint: shortcutLabel('-', { separator: ' ' }), disabled: state.zoomLevel <= BROWSER_ZOOM.min },
@@ -533,14 +563,12 @@ export function BrowserPane({
    * which ones can take a page - running, and started with the tools - is main's
    * to know and changes under the window.
    */
-  const shared = state.sharedWith
-  const sharable = canShare && state.openedBy === null && state.url !== ''
   const openShare = (): void => {
     if (shareMenu !== null) {
       setShareMenu(null)
       return
     }
-    const at = shareRef.current?.getBoundingClientRect()
+    const at = (shareRef.current ?? moreRef.current)?.getBoundingClientRect()
     if (at === undefined) return
     void onShareTargets().then(
       (targets) => setShareMenu({ at, targets }),
@@ -593,8 +621,20 @@ export function BrowserPane({
         ? { text: `“${state.openedBy}” opened this page and can control it.`, stop: false }
         : null
 
+  const toggleFind = (): void => {
+    if (finding) onStopFind()
+    setFinding(!finding)
+  }
+
   const choose = (id: string): void => {
-    if (id === 'zoom-in') onZoom(state.zoomLevel + BROWSER_ZOOM.step)
+    if (id === 'forward') onForward()
+    else if (id === 'reload') {
+      if (state.loading) onStop()
+      else onReload(false)
+    } else if (id === 'share') openShare()
+    else if (id === 'find') toggleFind()
+    else if (id === 'external') onOpenExternal(address)
+    else if (id === 'zoom-in') onZoom(state.zoomLevel + BROWSER_ZOOM.step)
     else if (id === 'zoom-out') onZoom(state.zoomLevel - BROWSER_ZOOM.step)
     else if (id === 'zoom-reset') onZoom(0)
     else if (id === 'console') onToggleConsole()
@@ -610,6 +650,7 @@ export function BrowserPane({
   return (
     <div data-pane="browser" className="flex h-full min-h-0 flex-col">
       <div
+        ref={barRef}
         data-browser-bar
         data-browser-suggestion-count={showingList ? rows.length : 0}
         className={cn(PAGE_BAR, 'gap-2 px-2 py-1')}
@@ -618,20 +659,16 @@ export function BrowserPane({
           <IconButton size="sm" label="Back" disabled={!state.canGoBack} onClick={onBack} data-browser="back">
             <BackIcon width={16} height={16} />
           </IconButton>
-          <IconButton
-            size="sm"
-            label="Forward"
-            disabled={!state.canGoForward}
-            onClick={onForward}
-            data-browser="forward"
-          >
-            <ForwardIcon width={16} height={16} />
-          </IconButton>
+          {fits.moves && (
+            <IconButton size="sm" label="Forward" disabled={!state.canGoForward} onClick={onForward} data-browser="forward">
+              <ForwardIcon width={16} height={16} />
+            </IconButton>
+          )}
           {/* Stop while the page loads, reload once it has, in one place, as
               every browser has it. Shift-click is the hard reload, which is the
               binding every browser already has - and the title says so, because
               a modifier nobody is told about is a feature nobody has. */}
-          {state.loading ? (
+          {fits.moves && (state.loading ? (
             <IconButton size="sm" label="Stop loading" onClick={onStop} data-browser="stop">
               <CloseIcon width={16} height={16} />
             </IconButton>
@@ -644,7 +681,7 @@ export function BrowserPane({
             >
               <RefreshIcon width={16} height={16} />
             </IconButton>
-          )}
+          ))}
         </div>
 
         <div className="relative flex min-w-0 flex-1 items-center">
@@ -728,12 +765,12 @@ export function BrowserPane({
             }}
             className={cn(
               'field h-7 min-w-0 flex-1 rounded-well pl-2.5 font-mono text-code outline-none placeholder:font-sans',
-              zoomed ? 'pr-14' : 'pr-2.5'
+              showsZoom ? 'pr-14' : 'pr-2.5'
             )}
           />
           {/* The zoom, said where a browser says it - in the address bar, only
               when it is not 100% - and a click away from 100% again. */}
-          {zoomed && (
+          {showsZoom && (
             <button
               type="button"
               data-browser="zoom-reset"
@@ -764,7 +801,7 @@ export function BrowserPane({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {sharable && (
+          {fits.actions && sharable && (
             <button
               type="button"
               ref={shareRef}
@@ -797,28 +834,22 @@ export function BrowserPane({
               </span>
             </button>
           )}
-          <IconButton
-            size="sm"
-            label="Find in page"
-            onClick={() => {
-              setFinding((current) => {
-                if (current) onStopFind()
-                return !current
-              })
-            }}
-            data-browser="find"
-          >
-            <SearchIcon width={16} height={16} />
-          </IconButton>
-          <IconButton
-            size="sm"
-            label="Open in default browser"
-            disabled={address === ''}
-            onClick={() => onOpenExternal(address)}
-            data-browser="external"
-          >
-            <ExternalIcon width={16} height={16} />
-          </IconButton>
+          {fits.actions && (
+            <>
+              <IconButton size="sm" label="Find in page" onClick={toggleFind} data-browser="find">
+                <SearchIcon width={16} height={16} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                label="Open in default browser"
+                disabled={address === ''}
+                onClick={() => onOpenExternal(address)}
+                data-browser="external"
+              >
+                <ExternalIcon width={16} height={16} />
+              </IconButton>
+            </>
+          )}
           <IconButton
             size="sm"
             label="More"
@@ -853,7 +884,7 @@ export function BrowserPane({
           label="Share"
           entries={shareEntries}
           at={{ below: shareMenu.at }}
-          anchorRef={shareRef}
+          anchorRef={fits.actions ? shareRef : moreRef}
           minWidth={200}
           layer={layer}
           onSelect={chooseShare}
@@ -961,7 +992,9 @@ export function BrowserPane({
         >
           {blank && (
             <div className="absolute inset-0">
-              <BrowserEmpty onOpen={() => addressRef.current?.focus()} />
+              <EmptyState name="browser" icon={<GlobeIcon width={18} height={18} />} title="New page">
+                Type an address, or let a session open one.
+              </EmptyState>
             </div>
           )}
           {/* The page, as a picture, while the view is off the screen for

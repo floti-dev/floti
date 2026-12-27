@@ -100,12 +100,11 @@ export function restoredPairs(result: RestoreSessionsResult): Map<number, number
 }
 
 /**
- * The sessions a restore brought back that open in a tab of their own when
- * none here shows them. A child whose parent runs is not one: it is drawn in
- * its parent's tab, as when its parent started it. `sessions` are those known
- * before the restore answered.
+ * The sessions a restore brought back that may be shown by themselves. A child
+ * whose parent runs is not one: it is with its parent, as when its parent
+ * started it. `sessions` are those known before the restore answered.
  */
-export function restoredToTabs(result: RestoreSessionsResult, sessions: readonly SessionRecord[]): number[] {
+export function restoredToShow(result: RestoreSessionsResult, sessions: readonly SessionRecord[]): number[] {
   const back = [
     ...result.restored.map(({ launched }) => launched.session),
     ...(result.running ?? []).map(({ session }) => session)
@@ -208,11 +207,11 @@ export function useRestore(reconnects = 0): RestoreState {
 }
 
 /**
- * Whether the Restore tab stays in the layout: while it has an offer or a
+ * Whether the Restore page stays: while it has an offer or a
  * failed read to show, and while it waits - for the first read to answer, or
  * for this PC's host while it cannot be used, when it says so
  * (`RestoreWaitingPane`). Only once a read has answered with nothing left to
- * show does it go, so a saved Restore tab survives a start against a host
+ * show does it go, so the page survives a start against a host
  * that refuses this Floti.
  */
 export function restoreTabKept(state: {
@@ -226,8 +225,8 @@ export function restoreTabKept(state: {
 
 /**
  * Opens the restore page (`open`) once for each failed read of the offer,
- * and not before the saved layout is in (`ready`): a tab opened over none
- * would be saved over the tabs the person had. A failure that comes first
+ * and not before the saved layout is in (`ready`): a page opened over none
+ * would be saved over the panels the person had. A failure that comes first
  * opens it once the layout is in. A Try again that fails again leaves the
  * page where it is, or closed if it was set aside.
  */

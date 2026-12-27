@@ -33,7 +33,7 @@ export interface HostWorkspace {
   sessions: readonly SessionRecord[]
   /** What each of its running sessions is doing, by its row id there. */
   activity: ReadonlyMap<number, SessionActivityState>
-  /** Whether it has listed its sessions yet: until then, a saved tab is not a session that has gone. */
+  /** Whether it has listed its sessions yet: until then, a saved panel is not a session that has gone. */
   listed: boolean
   /** Why its last listing of its sessions failed, until one succeeds or `relist` asks again. */
   listError: string | undefined
@@ -50,7 +50,7 @@ export interface HostWorkspaces {
   writeSettings: (host: string, patch: SettingsPatch) => Promise<string | null>
   /** A session this window started or renamed there, as the host answered; before it lists it. */
   adopt: (host: string, record: SessionRecord) => void
-  /** A session whose tab closed after it ended there. */
+  /** A session whose panel closed after it ended there. */
   forget: (host: string, id: number) => void
 }
 

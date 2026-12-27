@@ -7,24 +7,24 @@ describe('SessionEndedBar', () => {
   it('says the session ended, and for how long it ran, and offers the close rather than doing it', async () => {
     const onClose = vi.fn()
     render(<SessionEndedBar exitCode={0} durationMs={65_000} onClose={onClose} />)
-    const bar = screen.getByRole('status')
+    const bar = screen.getByRole('status', { name: 'Session ended' })
     expect(bar.textContent).toContain('Session ended')
     expect(bar.textContent).toContain('after 1m 5s')
     expect(onClose).not.toHaveBeenCalled()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Close tab' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Close panel' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('names the code of a session that failed', () => {
     render(<SessionEndedBar exitCode={3} durationMs={null} onClose={vi.fn()} />)
-    expect(screen.getByRole('status').textContent).toBe('Session exited with code 3Close tab')
+    expect(screen.getByRole('status').textContent).toBe('Session exited with code 3Close panel')
   })
 
   it('gives a wrapped exit code as the system reports it, in danger', () => {
     render(<SessionEndedBar exitCode={-1073741819} durationMs={null} onClose={vi.fn()} />)
     const bar = screen.getByRole('status')
-    expect(bar.textContent).toBe('Session exited with code -1073741819Close tab')
+    expect(bar.textContent).toBe('Session exited with code -1073741819Close panel')
     expect(bar.textContent).not.toContain('2147483647')
     expect(bar.className).toContain('text-danger')
   })
@@ -42,7 +42,7 @@ describe('SessionEndedBar', () => {
         lost={{ hostName: 'this PC’s host', restoreReady: false, onRestore: vi.fn() }}
       />
     )
-    const lost = screen.getByRole('status').className
+    const lost = screen.getByRole('status', { name: 'Session lost' }).className
     expect(lost).toContain('bg-surface ')
     expect(lost).toContain('text-warn')
   })
@@ -50,7 +50,7 @@ describe('SessionEndedBar', () => {
   it('says a session the host ended was stopped, in the ended tone, whatever number the system gave its termination', () => {
     render(<SessionEndedBar exitCode={2147483647} durationMs={4_000} onClose={vi.fn()} stopped />)
     const bar = screen.getByRole('status')
-    expect(bar.textContent).toBe('Stoppedafter 4sClose tab')
+    expect(bar.textContent).toBe('Stoppedafter 4sClose panel')
     expect(bar.textContent).not.toContain('Session exited with code')
     expect(bar.className).toContain('border-border')
     expect(bar.className).toContain('bg-surface')
@@ -65,7 +65,7 @@ describe('SessionEndedBar', () => {
         <SessionEndedBar exitCode={1} durationMs={4_000} onClose={vi.fn()} stoppedBy={stoppedBy} />
       )
       const bar = screen.getByRole('status')
-      expect(bar.textContent).toBe(`${stoppedBy}after 4sClose tab`)
+      expect(bar.textContent).toBe(`${stoppedBy}after 4sClose panel`)
       expect(bar.textContent).not.toContain('code')
       expect(bar.className).toContain('bg-surface')
       expect(bar.className).toContain('text-fg-muted')
@@ -78,16 +78,16 @@ describe('SessionEndedBar', () => {
   it('still names the code of a program that exited by itself with one other than 0', () => {
     render(<SessionEndedBar exitCode={2} durationMs={null} onClose={vi.fn()} />)
     const bar = screen.getByRole('status')
-    expect(bar.textContent).toBe('Session exited with code 2Close tab')
+    expect(bar.textContent).toBe('Session exited with code 2Close panel')
     expect(bar.className).toContain('text-danger')
   })
 
   it('says only that it ended when no exit code was observed', () => {
     render(<SessionEndedBar exitCode={null} durationMs={800} onClose={vi.fn()} />)
-    expect(screen.getByRole('status').textContent).toBe('Session endedafter 800msClose tab')
+    expect(screen.getByRole('status').textContent).toBe('Session endedafter 800msClose panel')
   })
 
-  it('says a session lost with its host was lost, and offers Restore beside Close tab once the host offers it back', async () => {
+  it('says a session lost with its host was lost, and offers Restore beside Close panel once the host offers it back', async () => {
     const onRestore = vi.fn()
     const onClose = vi.fn()
     const { rerender } = render(
@@ -99,7 +99,7 @@ describe('SessionEndedBar', () => {
       />
     )
     const bar = screen.getByRole('status')
-    expect(bar.textContent).toBe('Session lost on this PC’s hostResumeClose tab')
+    expect(bar.textContent).toBe('Session lost on this PC’s hostResumeClose panel')
     // Not yet offered: the host has not come back.
     expect(screen.getByRole('button', { name: 'Resume' })).toHaveProperty('disabled', true)
 
@@ -113,7 +113,7 @@ describe('SessionEndedBar', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
     expect(onRestore).toHaveBeenCalledTimes(1)
-    await userEvent.click(screen.getByRole('button', { name: 'Close tab' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Close panel' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -123,7 +123,7 @@ describe('SessionEndedBar', () => {
       <SessionEndedBar exitCode={3} durationMs={4_000} onClose={vi.fn()} resume={{ ...resume, ...more }} />
     )
     const { rerender } = render(bar())
-    expect(screen.getByRole('status').textContent).toBe('Session exited with code 3after 4sResumeClose tab')
+    expect(screen.getByRole('status').textContent).toBe('Session exited with code 3after 4sResumeClose panel')
     await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
     expect(resume.onResume).toHaveBeenCalledTimes(1)
 

@@ -92,7 +92,7 @@ export interface AgentFix {
 export const CLAUDE_CODE_BACKEND = 'claude-code'
 
 /**
- * The host's plain backend, which runs a command line as a plain tab: a
+ * The host's plain backend, which runs a command line as a plain session: a
  * command child, and an agent file with a command line. It has no status,
  * tools, rules or history of its own.
  */
@@ -108,7 +108,7 @@ export const BACKEND_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 /**
  * What a session's row, the sessions list and History call the backend that
  * ran it, where no descriptor is at hand: the agent's name Floti knows, a
- * plain tab for the plain backend, else the host's id for it.
+ * plain session for the plain backend, else the host's id for it.
  */
 export function backendName(id: string): string {
   if (id === PLAIN_BACKEND) return PLAIN_TAB_NAME

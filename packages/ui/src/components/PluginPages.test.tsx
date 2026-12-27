@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { BROWSER_PAGE_MIME } from './BrowserPages'
 import { PLUGIN_PAGE_MIME, PluginPages, type PluginPagesProps } from './PluginPages'
 import { TAB_MIME } from './TabBar'
 
@@ -75,7 +74,7 @@ describe('PluginPages', () => {
     expect(props.onMove).toHaveBeenCalledWith(PAGES[0]!.id, 1)
 
     fireEvent.drop(last, carrying(TAB_MIME, 'session:4'))
-    fireEvent.drop(last, carrying(BROWSER_PAGE_MIME, 'page:1'))
+    fireEvent.drop(last, carrying('application/x-floti-other', 'page:1'))
     expect(props.onMove).toHaveBeenCalledTimes(1)
   })
 })

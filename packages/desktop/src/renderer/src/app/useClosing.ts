@@ -1,114 +1,73 @@
 import { useCallback } from 'react'
-import {
-  closeTab,
-  findTab,
-  groupById,
-  hostOf,
-  LOCAL_HOST_KEY,
-  paneId,
-  returnsToFamily,
-  type TerminalRef
-} from '@floti/core/types'
-import { heldIn } from './arrangements'
-import { hostSessionTabs } from './bridge'
-import { carriedSessionIds, closeKeepingRunning, type FamilyScope } from './hostTabs'
-import { disposeShell, terminalShellKey } from './pterms'
-import { disposeTerminal } from './terminals'
+import { closePanel, hostOf, paneId, panelsOf, type SessionRef, type TerminalRef } from '@floti/core/types'
+import { closeEverywhere, closePage, isHeld } from './arrangements'
+import { disposeShell, shellRuns, terminalShellKey } from './pterms'
 import type { ArrangementsState } from './useArrangements'
 
 export interface ClosingDeps {
-  arrangements: Pick<ArrangementsState, 'onShow' | 'notShown' | 'commit' | 'commitHeld'>
-  family: FamilyScope | null
-  /** Ends a session, asking first while it runs; its tab goes once it has ended. */
-  endSession: (host: string, id: number) => void
-  /** Whether a terminal is not this device's own, which closing its tab leaves running. */
-  isElsewhere: (ref: TerminalRef) => boolean
-  closePages: () => void
+  arrangements: Pick<ArrangementsState, 'onShow' | 'notShown' | 'page' | 'change' | 'commit'>
+  /** Whether a session has ended, and so is only here to be read. */
+  hasEnded: (session: SessionRef) => boolean
+  /** Forgets a session that has ended. */
+  forget: (session: SessionRef) => void
+  /** Closes a web page, once no panel shows it. */
+  closePage: (page: number) => void
   /** The restore offer, set aside. */
   notNow: () => void
-  /** Forgets what an agent's page in this tab was holding. */
-  forgetAgentPage: (tab: string) => void
+  /** Forgets what an agent's page was holding. */
+  forgetAgentPage: (page: string) => void
 }
 
 export interface Closing {
-  /** Closes the tab with this id on show, ending what goes with it. */
-  closeAny: (tab: string) => void
-  /** Closes a terminal's tab, ending its shell or leaving it running on its host. */
-  closeTerminal: (ref: TerminalRef, keepRunning: boolean) => void
-  /** Closes a session's tab and leaves the session running. */
-  keepRunning: (id: number, host?: string) => void
+  /** Closes a panel on show. Nothing it shows ends with it. */
+  close: (id: string) => void
+  /** Closes the page over the arrangement. */
+  leavePage: () => void
+  /** Ends a terminal and closes its panels. */
+  endTerminal: (ref: TerminalRef) => void
 }
 
 /**
- * Closing a tab, and what ends with it. A tab goes from the arrangement on
- * show. What it held (a shell, pages, a draft, a session's stream) ends with it
- * only where no other arrangement holds the same tab. A session or a terminal
- * that is itself ended goes from every arrangement.
+ * Closing a panel, and what goes with it. A session and a terminal run on, and
+ * the sidebar lists them. What only the panel had - an ended session's last
+ * screen, a web page - goes once no arrangement holds it.
  */
-export function useClosing({
-  arrangements: { onShow, notShown, commit, commitHeld },
-  family,
-  endSession,
-  isElsewhere,
-  closePages,
-  notNow,
-  forgetAgentPage
-}: ClosingDeps): Closing {
-  const keepRunning = useCallback(
-    (id: number, host: string = LOCAL_HOST_KEY) =>
-      closeKeepingRunning(
-        id,
-        host,
-        { release: (session, on) => hostSessionTabs.release(session, on), disposeTerminal, commit },
-        // What is still open here stays on its stream: a child its parent's
-        // tab shows next, and a session another arrangement holds.
-        returnsToFamily(onShow, family?.sessions.get(host) ?? [], id, host, family) ||
-          carriedSessionIds(notShown, host, family).includes(id)
-      ),
-    [commit, onShow, notShown, family]
-  )
+export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage }: ClosingDeps): Closing {
+  const { onShow, notShown, page, change, commit } = arrangements
 
-  const closeTerminal = useCallback(
-    (ref: TerminalRef, keep: boolean) => {
-      const id = paneId(ref)
-      if (keep && heldIn(notShown, id)) {
-        commit((current) => closeTab(current, id))
-        return
-      }
-      void disposeShell(terminalShellKey(ref.id), hostOf(ref), keep)
-      commitHeld((current) => closeTab(current, id))
-    },
-    [commit, commitHeld, notShown]
-  )
-
-  const closeAny = useCallback(
+  const close = useCallback(
     (id: string) => {
-      const at = findTab(onShow, id)
-      const ref = at === null ? undefined : groupById(onShow, at.group)?.tabs[at.index]
+      const ref = panelsOf(onShow).find((each) => paneId(each) === id)
       if (ref === undefined) return
-      if (ref.kind === 'session') {
-        endSession(hostOf(ref), ref.id)
-        return
-      }
+      commit((current) => closePanel(current, id))
+      if (isHeld(notShown, id)) return
+      if (ref.kind === 'session' && hasEnded(ref)) forget(ref)
       if (ref.kind === 'terminal') {
-        // What another device opened is that device's: it runs on.
-        closeTerminal(ref, isElsewhere(ref))
-        return
+        const shell = terminalShellKey(ref.id)
+        void disposeShell(shell, hostOf(ref), shellRuns(shell, hostOf(ref)))
       }
-      if (!heldIn(notShown, id)) {
-        // The shell dies with its tab, not with a render: hiding the page
-        // keeps it, closing the project ends it.
-        if (ref.kind === 'project') void disposeShell(ref.path, hostOf(ref))
-        // Hiding the pane keeps the pages; closing the tab destroys them all.
-        if (ref.kind === 'browser') closePages()
-        if (ref.kind === 'agent' || ref.kind === 'agent-draft') forgetAgentPage(id)
-      }
-      // Closing the offer is "not now", the same as its button.
-      if (ref.kind === 'restore') notNow()
-      commit((current) => closeTab(current, id))
+      if (ref.kind === 'browser' && ref.page !== undefined) closeWebPage(ref.page)
     },
-    [onShow, notShown, commit, endSession, closeTerminal, isElsewhere, closePages, notNow, forgetAgentPage]
+    [onShow, notShown, commit, hasEnded, forget, closeWebPage]
   )
 
-  return { closeAny, closeTerminal, keepRunning }
+  const endTerminal = useCallback(
+    (ref: TerminalRef) => {
+      void disposeShell(terminalShellKey(ref.id), hostOf(ref))
+      change((current) => closeEverywhere(current, paneId(ref)))
+    },
+    [change]
+  )
+
+  const leavePage = useCallback(() => {
+    if (page === null) return
+    // The shell on a project's page ends when that is closed, not when something is opened over it, and not while a panel shows it too.
+    if (page.kind === 'project' && !isHeld([...panelsOf(onShow), ...notShown], paneId(page))) void disposeShell(page.path, hostOf(page))
+    if (page.kind === 'agent' || page.kind === 'agent-draft') forgetAgentPage(paneId(page))
+    // Closing the offer is "not now", the same as its button.
+    if (page.kind === 'restore') notNow()
+    change(closePage)
+  }, [page, onShow, notShown, change, forgetAgentPage, notNow])
+
+  return { close, leavePage, endTerminal }
 }

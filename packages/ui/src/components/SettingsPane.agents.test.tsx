@@ -7,8 +7,7 @@ import { SettingsPane, type SettingsPaneProps } from './SettingsPane'
 
 /**
  * The settings pane's Agents section (the host's agents and the limits on a
- * family), the Tools section's four choices, and the tick in Sessions that
- * shows children in their parent's tab. The other sections are tested in
+ * family), the Tools section's four choices, and what Sessions starts with. The other sections are tested in
  * their own files.
  */
 
@@ -78,6 +77,7 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     onRevealTemplates: vi.fn(),
     filesWrap: s.filesWrap,
     onFilesWrapChange: vi.fn(),
+    panelKey: { value: 'Ctrl+Space', onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: s.browserReach,
     browserSearch: s.browserSearch,
     onBrowserSearchChange: vi.fn(),
@@ -102,10 +102,6 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
       agentStartsPerParent: s.agentStartsPerParent
     },
     onAgentLimitsChange: vi.fn(),
-    showChildrenInParentTab: s.showChildrenInParentTab,
-    showCommandsInParentTab: s.showCommandsInParentTab,
-    onShowChildrenInParentTabChange: vi.fn(),
-    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',
@@ -144,7 +140,6 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
 function Kept({ props }: { props: SettingsPaneProps }): JSX.Element {
   const [sessionAgents, setSessionAgents] = useState(props.sessionAgents)
   const [agentLimits, setAgentLimits] = useState(props.agentLimits)
-  const [inParentTab, setInParentTab] = useState(props.showChildrenInParentTab)
   return (
     <SettingsPane
       {...props}
@@ -152,11 +147,6 @@ function Kept({ props }: { props: SettingsPaneProps }): JSX.Element {
       onSessionAgentsChange={(next) => {
         setSessionAgents(next)
         props.onSessionAgentsChange(next)
-      }}
-      showChildrenInParentTab={inParentTab}
-      onShowChildrenInParentTabChange={(next) => {
-        setInParentTab(next)
-        props.onShowChildrenInParentTabChange(next)
       }}
       agentLimits={agentLimits}
       onAgentLimitsChange={(patch) => {
@@ -281,44 +271,6 @@ describe('SettingsPane - Tools', () => {
   })
 })
 
-describe('SettingsPane - Sessions: children in their parent’s tab', () => {
-  it('keeps the choice, on by default and kept for this device, with no host line', async () => {
-    const props = renderPane({ section: 'sessions' })
-    const sessions = screen.getByRole('region', { name: 'Sessions' })
-    const tick = within(sessions).getByRole('switch', { name: 'Show agents in the tab of the session that started them' })
-    expect(tick.getAttribute('aria-checked')).toBe('true')
-    await userEvent.click(tick)
-    expect(props.onShowChildrenInParentTabChange).toHaveBeenCalledWith(false)
-    expect(tick.getAttribute('aria-checked')).toBe('false')
-    expect(document.querySelector('[data-settings-host-line]')).toBeNull()
-    cleanup()
-
-    const off = renderPane({ section: 'sessions', showChildrenInParentTab: false })
-    const offTick = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('switch', {
-      name: 'Show agents in the tab of the session that started them'
-    })
-    expect(offTick.getAttribute('aria-checked')).toBe('false')
-    await userEvent.click(offTick)
-    expect(off.onShowChildrenInParentTabChange).toHaveBeenCalledWith(true)
-  })
-
-  it('has the commands’ own switch, off by default, and disabled while the first is off', async () => {
-    const name = 'Show commands beside their session'
-    const props = renderPane({ section: 'sessions' })
-    const tick = screen.getByRole('switch', { name })
-    expect(tick.getAttribute('aria-checked')).toBe('false')
-    await userEvent.click(tick)
-    expect(props.onShowCommandsInParentTabChange).toHaveBeenCalledWith(true)
-    cleanup()
-
-    const off = renderPane({ section: 'sessions', showChildrenInParentTab: false })
-    const offTick = screen.getByRole<HTMLButtonElement>('switch', { name })
-    expect(offTick.disabled).toBe(true)
-    await userEvent.click(offTick)
-    expect(off.onShowCommandsInParentTabChange).not.toHaveBeenCalled()
-  })
-})
-
 describe('SettingsPane - Sessions: Default program', () => {
   const setup = (id: string, name: string, installed: boolean): AgentSetup => ({
     id,
@@ -349,6 +301,15 @@ describe('SettingsPane - Sessions: Default program', () => {
     expect(Array.from(picker.options).map((option) => option.textContent)).toEqual(['Claude Code', 'Codex'])
     await userEvent.selectOptions(picker, 'Codex')
     expect(props.onDefaultBackendChange).toHaveBeenCalledWith('codex')
+  })
+
+  it('chooses the view new sessions open in', async () => {
+    const onNewSessionViewChange = vi.fn()
+    renderPane({ section: 'sessions', newSessionView: 'terminal', onNewSessionViewChange })
+    const views = screen.getByRole('radiogroup', { name: 'New sessions open in' })
+    expect(within(views).getByRole('radio', { checked: true }).textContent).toBe('Terminal')
+    await userEvent.click(within(views).getByRole('radio', { name: 'Chat' }))
+    expect(onNewSessionViewChange).toHaveBeenCalledWith('chat')
   })
 
   it('chooses what a phone is told of a session, and keeps a change', async () => {

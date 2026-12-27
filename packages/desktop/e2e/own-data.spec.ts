@@ -11,7 +11,7 @@ import {
 import { appendPrompts, claudeTree, sessionUuid, transcriptFile } from '../test/history-fixture'
 import type { World } from '../test/world'
 import type { OwnDataCopyState } from '../src/shared/ipc'
-import { expect, openHistory, test as base } from './desktop'
+import { expect, openHistory, page, test as base } from './desktop'
 
 /**
  * What only the desktop's own database holds - a conversation it archived whose
@@ -115,7 +115,7 @@ const copyState = (window: Page): Promise<OwnDataCopyState> =>
 /**
  * History names the session as it was named in the desktop, after the mark of
  * the agent CLI that ran it, says its transcript is gone but the conversation
- * was kept, and Enter reads it from the archive in a tab named the same.
+ * was kept, and Enter reads it from the archive on a page named the same.
  */
 async function showsTheArchivedConversation(window: Page): Promise<void> {
   const palette = await openHistory(window)
@@ -127,8 +127,7 @@ async function showsTheArchivedConversation(window: Page): Promise<void> {
   )
   await window.keyboard.press('Enter')
   await expect(palette).toHaveCount(0)
-  await expect(window.getByRole('tab', { name: NAME, exact: true })).toBeVisible()
-  await expect(window.locator('[data-transcript]')).toContainText(REPLY)
+  await expect(page(window, NAME)).toContainText(REPLY)
   await expect(window.getByText(REPLY)).toHaveCount(1)
 }
 

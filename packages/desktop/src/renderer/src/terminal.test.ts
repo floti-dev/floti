@@ -123,7 +123,7 @@ describe('createTerminal preferences', () => {
     expect(latest().options).toMatchObject({ altClickMovesCursor: true })
   })
 
-  it('takes the keyboard as it is made, unless it is a card beside a parent that keeps it', () => {
+  it('takes the keyboard as it is made, unless its panel is not the one in focus', () => {
     const focus = vi.spyOn(Terminal.prototype, 'focus')
     createTerminal(container(), { cols: 80, rows: 24, fit: false }, hooks())
     expect(focus).toHaveBeenCalledTimes(1)
@@ -132,16 +132,16 @@ describe('createTerminal preferences', () => {
     expect(focus).toHaveBeenCalledTimes(1)
   })
 
-  it('draws the outline cursor on a card that was never given the keyboard, without giving it the keyboard', () => {
+  it('draws the outline cursor on a terminal that was never given the keyboard, without giving it the keyboard', () => {
     const focus = vi.spyOn(Terminal.prototype, 'focus')
     createTerminal(container(), { cols: 80, rows: 24, fit: false, focus: false }, hooks())
 
-    const card = latest()
+    const made = latest()
     expect(focus).not.toHaveBeenCalled()
-    expect(card.hasFocus).toBe(false)
+    expect(made.hasFocus).toBe(false)
     // xterm draws no cursor until its terminal has had the keyboard once.
-    expect(card._core.coreService.isCursorInitialized).toBe(true)
-    expect(card.refreshed.at(-1)).toEqual([0, 23])
+    expect(made._core.coreService.isCursorInitialized).toBe(true)
+    expect(made.refreshed.at(-1)).toEqual([0, 23])
   })
 
   it('uses the built-in defaults when it is handed none, whatever the settings say', () => {

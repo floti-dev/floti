@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { Capsules } from './Capsules'
-import type { Capsule } from './types'
+import type { Capsule, PageCapsule } from './types'
 
 const capsule = (id: number, name: string, more: Partial<Capsule> = {}): Capsule => ({
   id,
@@ -21,13 +21,29 @@ const asking = capsule(3, 'Audio check', {
   request: { text: 'cargo test', isCommand: true, answers: ['allowOnce', 'deny'], answered: false, problem: null }
 })
 
-function show(capsules: readonly Capsule[]) {
-  const calls = { onOpen: vi.fn(), onAnswer: vi.fn() }
-  return { ...calls, ...render(<Capsules capsules={capsules} main {...calls} />) }
+function show(capsules: readonly Capsule[], pages: readonly PageCapsule[] = []) {
+  const calls = { onOpen: vi.fn(), onOpenPage: vi.fn(), onAnswer: vi.fn() }
+  return { ...calls, ...render(<Capsules capsules={capsules} pages={pages} main {...calls} />) }
 }
 
 it('draws nothing for a session that started nothing', () => {
   expect(show([]).container.firstChild).toBeNull()
+})
+
+it('says the web pages the session drives, and opens one', async () => {
+  const { onOpenPage } = show([], [{ page: 4, name: 'Costs', site: 'localhost:3000', picture: null }])
+  screen.getByRole('region', { name: 'Web pages' })
+  screen.getByRole('button', { name: '1 web page' })
+  await userEvent.click(screen.getByRole('button', { name: 'Costs, web page, localhost:3000' }))
+  expect(onOpenPage).toHaveBeenCalledWith(4)
+})
+
+it('says that a panel set aside is of a public artifact', async () => {
+  const onOpenPanel = vi.fn()
+  const panels = [{ panel: 'artifact:a', name: 'Costs', icon: { kind: 'artifact' } as const, what: 'Artifact', isPublic: true }]
+  render(<Capsules capsules={[]} pages={[]} panels={panels} main onOpen={vi.fn()} onOpenPage={vi.fn()} onOpenPanel={onOpenPanel} onAnswer={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Costs, Artifact, public' }))
+  expect(onOpenPanel).toHaveBeenCalledWith('artifact:a')
 })
 
 it('says each child with its state, what it does and how long, and opens it', async () => {

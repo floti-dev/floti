@@ -1,50 +1,46 @@
-import type { Page } from '@playwright/test'
-import { expect, startSession, test } from './desktop'
+import type { Locator, Page } from '@playwright/test'
+import { destination, expect, expectPanels, focusedPanel, named, page, panel, startSession, test } from './desktop'
 
 /** A section of Settings, picked in the sidebar the way a person picks it. */
-const section = (window: Page, name: string) =>
+const section = (window: Page, name: string): Locator =>
   window.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name, exact: true })
 
-test('the gear opens Settings as a tab with its sections beside it, Ctrl+Tab walks every tab once from inside a terminal, and a setting changed there survives a restart', async ({
+test('the gear opens Settings over the panels with its sections beside it, Ctrl+Tab goes round the panels from inside a terminal, and a setting changed there survives a restart', async ({
   desktop,
   relaunch
 }) => {
   const { window } = desktop
   await startSession(window, 'alpha')
-  await startSession(window, 'beta')
+  await startSession(window, 'beta', { beside: true })
 
-  await expect(window.getByRole('tab', { name: 'Settings' })).toHaveCount(0)
-  await window.getByRole('button', { name: 'Settings' }).click()
-  await expect(window.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true')
-  // The sections in the sidebar, the first of them in the pane.
+  await destination(window, 'Settings').click()
+  await expect(page(window, 'Settings')).toBeVisible()
+  await expectPanels(window, [])
+  // The sections in the sidebar, the first of them on the page.
   await expect(section(window, 'General')).toHaveAttribute('aria-current', 'page')
   await expect(window.getByRole('heading', { level: 1, name: 'General' })).toBeVisible()
   await section(window, 'Terminal').click()
   await expect(window.getByRole('heading', { level: 1, name: 'Terminal' })).toBeVisible()
-  const strip = ['alpha, idle, on Claude Code', 'beta, idle, on Claude Code', 'Settings']
-  await expect(window.getByRole('tab')).toHaveCount(strip.length)
-  for (const [at, name] of strip.entries()) {
-    await expect(window.getByRole('tab').nth(at)).toHaveAccessibleName(name)
-  }
+  await window.getByRole('button', { name: 'Close Settings' }).click()
+  await expectPanels(window, ['alpha', 'beta'])
 
   // Bound in capture on the window, so a terminal with the focus does not eat it.
-  await window.getByRole('tab', { name: 'alpha, idle' }).click()
-  await window.getByRole('region', { name: 'First pane' }).getByRole('textbox', { name: 'Terminal input' }).focus()
-  for (const next of ['beta, idle, on Claude Code', 'Settings', 'alpha, idle, on Claude Code']) {
+  await panel(window, 'alpha').getByRole('textbox', { name: 'Terminal input' }).focus()
+  await expect(focusedPanel(window)).toHaveAccessibleName(named('alpha'))
+  for (const next of ['beta', 'alpha']) {
     await window.keyboard.press('Control+Tab')
-    await expect(window.getByRole('tab', { selected: true })).toHaveAccessibleName(next)
+    await expect(focusedPanel(window)).toHaveAccessibleName(named(next))
+    await expect(panel(window, next).getByRole('textbox', { name: 'Terminal input' })).toBeFocused()
   }
 
-  await window.getByRole('tab', { name: 'Settings' }).click()
+  await destination(window, 'Settings').click()
   await section(window, 'Appearance').click()
   const compact = window.getByRole('radiogroup', { name: 'Density' }).getByRole('radio', { name: 'Compact' })
   await compact.click()
   await expect(compact).toBeChecked()
 
-  // The Settings tab comes back with the layout, and its Close Settings
-  // button matches the name too, so the rail's gear is named exactly.
   const next = (await relaunch()).window
-  await next.getByRole('button', { name: 'Settings', exact: true }).click()
+  await destination(next, 'Settings').click()
   await section(next, 'Appearance').click()
   await expect(next.getByRole('radiogroup', { name: 'Density' }).getByRole('radio', { name: 'Compact' })).toBeChecked()
 })

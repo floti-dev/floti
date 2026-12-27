@@ -1,5 +1,5 @@
 /**
- * A page's icon, for its tab in the Browser strip.
+ * A page's icon, for its panel and its capsule.
  *
  * Chromium reports a page's icon as candidate addresses (`page-favicon-updated`)
  * and fetches nothing for Floti, so main fetches the one it picks and hands the
@@ -10,9 +10,9 @@
  * Three rules make it safe to fetch an address a page named:
  *
  * - **Never an address the page could not go to.** Every address, the first
- *   and each redirect hop, is checked with the tab's own reach (`allows`)
+ *   and each redirect hop, is checked with the page's own reach (`allows`)
  *   before it is asked for, so a page on a local dev server cannot make main
- *   fetch something its tab is refused, and an agent's local-only tab cannot
+ *   fetch something its page is refused, and an agent's local-only page cannot
  *   reach the internet through its icon.
  * - **Through the browser partition**: the request (`request`, which is
  *   `net.request` on the partition's session) carries the page's own cookies
@@ -34,7 +34,7 @@
 /** The largest icon taken, in bytes. A favicon is a few kilobytes; a 512px PNG touch icon fits. */
 export const FAVICON_BYTES_MAX = 64 * 1024
 
-/** How many icon addresses are remembered, so a tab switch or a second tab on one site fetches nothing. */
+/** How many icon addresses are remembered, so a second page on one site fetches nothing. */
 export const FAVICON_CACHE_MAX = 128
 
 /** Redirect hops followed, each checked against the reach rule. */
@@ -111,7 +111,7 @@ export function createFavicons(options: FaviconOptions): Favicons {
   const cacheMax = options.cacheMax ?? FAVICON_CACHE_MAX
   /**
    * By icon address, least recently used first. A promise rather than a value,
-   * so two tabs reporting the same icon at once share one request.
+   * so two pages reporting the same icon at once share one request.
    */
   const cache = new Map<string, Promise<string | null>>()
 
@@ -157,7 +157,7 @@ export function createFavicons(options: FaviconOptions): Favicons {
 
       let hops = 0
       // Followed only from inside this event, and only to an address the
-      // tab could go to: not following is how the hop is never asked for.
+      // page could go to: not following is how the hop is never asked for.
       request.on('redirect', (_statusCode, _method, redirectUrl) => {
         hops += 1
         if (settled || hops > FAVICON_REDIRECTS_MAX || !isHttp(redirectUrl) || !allows(redirectUrl)) {

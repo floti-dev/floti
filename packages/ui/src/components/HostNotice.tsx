@@ -34,6 +34,14 @@ export interface HostNoticeProps {
   onUpdateFloti: () => void
 }
 
+/** Each state in a word, for the notice's accessible name. */
+const STATE: Record<HostNoticeState['kind'], string> = {
+  updating: 'updating',
+  refused: 'refused',
+  unreachable: 'not reachable',
+  lost: 'stopped'
+}
+
 /** The sentence a notice says, as its strip shows it. */
 function noticeText(notice: HostNoticeState, hostName: string): string {
   switch (notice.kind) {
@@ -50,7 +58,7 @@ function noticeText(notice: HostNoticeState, hostName: string): string {
 
 /**
  * The one place the window says this PC's host cannot be used, or is being
- * updated, or stopped: a strip above the tabs like the version guard, with
+ * updated, or stopped: a strip above the panels like the version guard, with
  * the action that fixes it as its button. Everything that waits on the host
  * says only that it waits. It goes by itself once the host answers, so it has
  * no close.
@@ -70,6 +78,7 @@ export function HostNotice({ hostName, notice, onTryAgain, onUpdateFloti }: Host
   return (
     <NoticeBar
       role="status"
+      aria-label={`Host ${STATE[notice.kind]}`}
       data-host-notice={notice.kind}
       className="h-auto min-h-9 py-1.5"
       mark={<WarnIcon width={14} height={14} className="text-warn" />}

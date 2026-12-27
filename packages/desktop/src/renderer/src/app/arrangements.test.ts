@@ -1,81 +1,234 @@
 import { describe, expect, it } from 'vitest'
-import { closeTab, EMPTY_LAYOUT, openTab, paneId, splitWith, type PaneLayout, type PaneRef } from '@floti/core/types'
+import {
+  closePanel,
+  EMPTY_ARRANGEMENT,
+  focusedPanel,
+  hasPanel,
+  marksOf,
+  openPanel,
+  paneId,
+  panelsOf,
+  sessionRef,
+  type Arrangement,
+  type PanelRef
+} from '@floti/core/types'
 import {
   arrangementOnShow,
   changeHeld,
   changeOnShow,
-  holdArrangement,
-  reconcileArrangements,
-  showArrangement,
-  WINDOW_ARRANGEMENT,
-  windowOnly,
+  closeEverywhere,
+  closePage,
+  groupKey,
+  groupMade,
+  heldPanels,
+  isOnShowFor,
+  KEPT_LIVE,
+  livePanels,
+  looseKey,
+  NO_ARRANGEMENTS,
+  openFor,
+  openFromPage,
+  openHere,
+  openPage,
+  sessionsReplaced,
+  settledWindow,
+  showChild,
+  showGroup,
+  showHolding,
+  showSession,
+  takenUp,
   type Arrangements
 } from './arrangements'
 
-const session = (id: number): PaneRef => ({ kind: 'session', id })
-const BROWSER: PaneRef = { kind: 'browser' }
-/** Two panes side by side, a tab in each. */
-const pair = (left: PaneRef, right: PaneRef): PaneLayout =>
-  splitWith(openTab(openTab(EMPTY_LAYOUT, left), right), paneId(right), 1, 'right')
+const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
+const HERE = { host: 'local' }
+const idsOf = (arrangement: Arrangement | undefined): string[] => panelsOf(arrangement ?? EMPTY_ARRANGEMENT).map(paneId)
+const focusOf = (window: Arrangements): string | null => {
+  const ref = focusedPanel(arrangementOnShow(window))
+  return ref === null ? null : paneId(ref)
+}
+const numbers = ({ all }: Arrangements): number[] =>
+  [...all.values()].flatMap(({ arrangement }) => arrangement.tiled.groups.map((group) => group.id))
 
-const groupIds = ({ all }: Arrangements): number[] => [...all.values()].flatMap((layout) => layout.groups.map((group) => group.id))
-const tabsOf = (layout: PaneLayout | undefined): string[] => layout?.groups.flatMap((group) => group.tabs.map(paneId)) ?? []
-
-const two = holdArrangement(windowOnly(pair(session(1), session(2))), 'other', pair(session(3), session(4)))
+/** Sessions 1 and 2, each shown with a file beside it, 2 on show. */
+const two = openHere(
+  showSession(openHere(showSession(NO_ARRANGEMENTS, sessionRef(1)), file('/work/a.ts'), HERE), sessionRef(2)),
+  file('/work/b.ts'),
+  HERE
+)
 
 describe('the arrangements a window holds', () => {
-  it('number their groups apart, the tree, the focus and the tabs going with them', () => {
-    expect(new Set(groupIds(two)).size).toBe(4)
-    const other = two.all.get('other')!
-    expect(other.root).toMatchObject({ children: other.groups.map((group) => ({ group: group.id })) })
-    expect(other.focused).toBe(other.groups[1]!.id)
-    expect(tabsOf(other)).toEqual(['session:3', 'session:4'])
+  it('show each session as it was left, numbered apart', () => {
+    expect(idsOf(arrangementOnShow(two))).toEqual(['session:2', paneId(file('/work/b.ts'))])
+    const back = showSession(two, sessionRef(1))
+    expect(idsOf(arrangementOnShow(back))).toEqual(['session:1', paneId(file('/work/a.ts'))])
+    expect(back.recent).toEqual(['session:1', 'session:2'])
+    expect(new Set(numbers(back)).size).toBe(4)
   })
 
-  it('stay numbered apart as panes open in one and then in another', () => {
-    const splits = (at: Arrangements): Arrangements =>
-      changeOnShow(at, (layout) => {
-        const target = layout.groups[0]!
-        const opened = openTab(layout, session(layout.nextId + 100), target.id)
-        return splitWith(opened, `session:${String(layout.nextId + 100)}`, target.id, 'bottom')
-      })
-    const after = splits(showArrangement(splits(two), 'other'))
-    expect(groupIds(after)).toHaveLength(6)
-    expect(new Set(groupIds(after)).size).toBe(6)
+  it('focus a session that is on show already, and close the page over it', () => {
+    const child = openPage(showChild(two, sessionRef(3), sessionRef(2)), { kind: 'settings' })
+    const again = showSession(child, sessionRef(3))
+    expect([again.shown, focusOf(again), again.page]).toEqual(['session:2', 'session:3', null])
+    expect(idsOf(arrangementOnShow(again))).toHaveLength(3)
   })
 
-  it('never use an id again for an arrangement put in another’s place', () => {
-    const again = holdArrangement(two, 'other', pair(session(5), session(6)))
-    const before = groupIds(two)
-    expect(again.all.get('other')!.groups.some((group) => before.includes(group.id))).toBe(false)
+  it('show a child beside its parent, on show or not', () => {
+    const child = showChild(two, sessionRef(3), sessionRef(1))
+    expect([child.shown, focusOf(child)]).toEqual(['session:1', 'session:3'])
+    expect(marksOf(arrangementOnShow(child), 'session:3').maker).toEqual(sessionRef(1))
   })
 
-  it('swap which is on show, and keep the one on show for a key that is not held', () => {
-    expect(arrangementOnShow(two)).toBe(two.all.get(WINDOW_ARRANGEMENT))
-    expect(arrangementOnShow(showArrangement(two, 'other'))).toBe(two.all.get('other'))
-    expect(showArrangement(two, 'gone')).toBe(two)
+  it('open a panel beside the session in focus, or in one of no session when nothing is on show', () => {
+    expect(marksOf(arrangementOnShow(two), paneId(file('/work/b.ts'))).maker).toEqual(sessionRef(2))
+    const loose = openHere(NO_ARRANGEMENTS, file('/work/a.ts'), { host: 'build-box' })
+    expect(loose.shown).toBe(looseKey('build-box'))
+    expect(idsOf(arrangementOnShow(loose))).toEqual([paneId(file('/work/a.ts'))])
   })
 
-  it('change apart, or all of them, each told whether it is on show and what the others are', () => {
-    const one = changeOnShow(two, (layout) => closeTab(layout, 'session:1'))
-    expect([...one.all.values()].map(tabsOf)).toEqual([['session:2'], ['session:3', 'session:4']])
-
-    const seen: Array<[boolean, string[][]]> = []
-    changeHeld(two, (layout, { onShow, others }) => {
-      seen.push([onShow, others.map(tabsOf)])
-      return layout
-    })
-    expect(seen).toEqual([
-      [true, [['session:3', 'session:4']]],
-      [false, [['session:1', 'session:2']]]
-    ])
+  it('open one that does not take the keyboard under the page someone is on', () => {
+    const page = openPage(two, { kind: 'settings' })
+    expect(openHere(page, file('/work/c.ts'), { ...HERE, focus: false }).page).toEqual({ kind: 'settings' })
+    expect(openHere(page, file('/work/c.ts'), HERE).page).toBeNull()
   })
 
-  it('drop what is gone from each, and give what has no tab one in the arrangement on show', () => {
-    const drawn = reconcileArrangements(two, (ref) => ref.kind !== 'session' || ref.id !== 4, [BROWSER])
-    expect([...drawn.all.values()].map(tabsOf)).toEqual([['session:1', 'session:2', 'browser'], ['session:3']])
-    // One that another arrangement holds has its tab.
-    const back = reconcileArrangements(showArrangement(drawn, 'other'), () => true, [BROWSER])
-    expect(tabsOf(back.all.get('other'))).toEqual(['session:3'])
+  it('open one for the session that asked, wherever that is, and leave what is on show', () => {
+    const there = openFor(two, { kind: 'artifact', artifact: 'ab' }, [sessionRef(1)])
+    expect(there.shown).toBe('session:2')
+    expect(idsOf(there.all.get('session:1')?.arrangement)).toContain('artifact:ab')
+    expect(focusedPanel(there.all.get('session:1')!.arrangement)).not.toEqual({ kind: 'artifact', artifact: 'ab' })
+  })
+
+  it('say whether what a session opens is seen at once: not from another arrangement, nor under a page', () => {
+    expect(isOnShowFor(two, [sessionRef(2)])).toBe(true)
+    expect(isOnShowFor(two, [sessionRef(9), sessionRef(2)])).toBe(true)
+    expect(isOnShowFor(two, [sessionRef(1), sessionRef(2)])).toBe(false)
+    expect(isOnShowFor(two, [sessionRef(9)])).toBe(false)
+    expect(isOnShowFor(openPage(two, { kind: 'settings' }), [sessionRef(2)])).toBe(false)
+  })
+
+  it('open one for a session nobody has shown beside the one that started it, held behind the others', () => {
+    const there = openFor(two, file('/work/c.ts'), [sessionRef(9), sessionRef(8)])
+    expect(there.recent).toEqual(['session:2', 'session:1', 'session:8'])
+    const { arrangement } = there.all.get('session:8')!
+    expect(marksOf(arrangement, paneId(file('/work/c.ts'))).maker).toEqual(sessionRef(9))
+    expect(new Set(numbers(there)).size).toBe(numbers(there).length)
+  })
+
+  it('come back by a panel one of them holds, and stay as they are for one none does', () => {
+    const back = showHolding(two, paneId(file('/work/a.ts')))
+    expect([back.shown, focusOf(back)]).toEqual(['session:1', paneId(file('/work/a.ts'))])
+    expect(showHolding(two, 'session:99')).toBe(two)
+  })
+
+  it('change apart, or all at once', () => {
+    const one = changeOnShow(two, (now) => closePanel(now, paneId(file('/work/b.ts'))))
+    expect(heldPanels(one).map(paneId)).toEqual(['session:1', paneId(file('/work/a.ts')), 'session:2'])
+    expect(changeHeld(two, (now) => now)).toBe(two)
+    const shared = openHere(two, file('/work/a.ts'), HERE)
+    const gone = closeEverywhere(shared, paneId(file('/work/a.ts')))
+    expect([...gone.all.values()].some(({ arrangement }) => hasPanel(arrangement, paneId(file('/work/a.ts'))))).toBe(false)
+  })
+
+  it('keep the terminals of the one on show and the eight used last', () => {
+    let window = NO_ARRANGEMENTS
+    for (let id = 1; id <= 20; id++) window = showSession(window, sessionRef(id))
+    const kept = Array.from({ length: KEPT_LIVE + 1 }, (_, at) => `session:${String(20 - at)}`)
+    expect(livePanels(window).map(paneId)).toEqual(kept)
+    expect(heldPanels(window)).toHaveLength(20)
+  })
+})
+
+describe('a session in the place of another', () => {
+  it('has its arrangement, and its place in the others', () => {
+    const next = sessionsReplaced(showChild(two, sessionRef(3), sessionRef(2)), new Map([[2, 20], [3, 30]]), 'local')
+    expect([next.shown, next.recent]).toEqual(['session:20', ['session:20', 'session:1']])
+    expect(idsOf(arrangementOnShow(next))).toEqual(expect.arrayContaining(['session:20', 'session:30']))
+    expect(marksOf(arrangementOnShow(next), 'session:30').maker).toEqual(sessionRef(20))
+  })
+
+  it('takes up what was kept for it under the number it had before a restart', () => {
+    const kept = arrangementOnShow(two)
+    const taken = takenUp(kept, sessionRef(7), () => false)
+    expect(idsOf(taken)).toEqual(['session:7', paneId(file('/work/b.ts'))])
+    expect(takenUp(kept, sessionRef(2), () => true)).toBe(kept)
+    // The other one is still there, so this is no return of it.
+    expect(takenUp(kept, sessionRef(7), () => true)).toBe(kept)
+  })
+})
+
+describe('the window as it can be drawn', () => {
+  it('has the one used last before in place of one with nothing left', () => {
+    const left = settledWindow(two, (ref) => ref.kind === 'session' && ref.id === 1)
+    expect([left.shown, left.recent]).toEqual(['session:1', ['session:1']])
+    expect(idsOf(arrangementOnShow(left))).toEqual(['session:1'])
+  })
+
+  it('keeps what else is on show with a session that is gone, until another is shown', () => {
+    const without = (ref: { kind: string; id?: unknown }): boolean => !(ref.kind === 'session' && ref.id === 2)
+    const left = settledWindow(two, without)
+    expect(idsOf(arrangementOnShow(left))).toEqual([paneId(file('/work/b.ts'))])
+    expect(settledWindow(showSession(left, sessionRef(1)), without).all.has('session:2')).toBe(false)
+  })
+
+  it('is the same window when nothing is gone, and closes a page whose thing is', () => {
+    expect(settledWindow(two, () => true)).toBe(two)
+    const page = openPage(two, { kind: 'project', path: '/gone' })
+    expect(settledWindow(page, (ref) => ref.kind !== 'project').page).toBeNull()
+    expect(closePage(two)).toBe(two)
+  })
+})
+
+describe('a web page another page opened', () => {
+  const page = (id: number): PanelRef => ({ kind: 'browser', page: id })
+  const one = openHere(showSession(NO_ARRANGEMENTS, sessionRef(1)), page(1), HERE)
+
+  it('stands beside it, with its owner, and takes the focus from it only when asked to', () => {
+    const quiet = openFromPage(one, page(2), 'browser:1', false)
+    expect(idsOf(arrangementOnShow(quiet))).toEqual(['session:1', 'browser:1', 'browser:2'])
+    expect(focusOf(quiet)).toBe('browser:1')
+    expect(marksOf(arrangementOnShow(quiet), 'browser:2').maker).toEqual(marksOf(arrangementOnShow(one), 'browser:1').maker)
+    expect(focusOf(openFromPage(one, page(2), 'browser:1', true))).toBe('browser:2')
+  })
+
+  it('goes where that one is, though another session is on show', () => {
+    const away = openFromPage(showSession(one, sessionRef(2)), page(2), 'browser:1', true)
+    expect(away.shown).toBe('session:2')
+    expect(idsOf(away.all.get('session:1')?.arrangement)).toContain('browser:2')
+    expect(openFromPage(one, page(2), 'browser:9', true)).toBe(one)
+  })
+})
+
+describe('a group', () => {
+  const same = (arrangement: Arrangement): Arrangement => arrangement
+  const beside = changeOnShow(two, (now) => openPanel(openPanel(now, sessionRef(3)), file('/work/c.ts'), { maker: sessionRef(3) }))
+  const made = groupMade(beside, 'g1', () => false)
+
+  it('is made of what is on show, and leaves the session its arrangement as it was', () => {
+    expect(made.shown).toBe(groupKey('local', 'g1'))
+    expect(idsOf(arrangementOnShow(made))).toEqual(idsOf(arrangementOnShow(beside)))
+    expect(idsOf(made.all.get('session:2')?.arrangement).sort()).toEqual(idsOf(arrangementOnShow(two)).sort())
+    expect(new Set(numbers(made)).size).toBe(numbers(made).length)
+  })
+
+  it('is come back to as it was left', () => {
+    const elsewhere = showSession(made, sessionRef(1))
+    expect(elsewhere.shown).toBe('session:1')
+    const back = showGroup(elsewhere, 'local', 'g1', EMPTY_ARRANGEMENT, same)
+    expect(arrangementOnShow(back).tiled.root).toEqual(arrangementOnShow(made).tiled.root)
+  })
+
+  it('has a session that another group has too, and shows it where it is', () => {
+    const other = showGroup(made, 'local', 'g2', openPanel(EMPTY_ARRANGEMENT, sessionRef(3)), same)
+    expect(focusOf(showSession(other, sessionRef(3)))).toBe('session:3')
+    expect(heldPanels(other).filter((ref) => paneId(ref) === 'session:3')).toHaveLength(1)
+  })
+
+  it('stays with no panels, and goes with its group', () => {
+    const empty = changeOnShow(made, () => EMPTY_ARRANGEMENT)
+    expect(settledWindow(empty, () => true).shown).toBe(groupKey('local', 'g1'))
+    const removed = settledWindow(made, () => true, () => false)
+    expect(removed.shown).toBe('session:2')
+    expect(removed.all.has('session:1')).toBe(true)
   })
 })

@@ -39,7 +39,7 @@ import {
  * locks the backend (`resumeBackend`), and the model, effort and modes
  * shown are that backend's.
  *
- * **An agent file with a command line runs as a plain tab** (B3): on the
+ * **An agent file with a command line runs as a plain terminal** (B3): on the
  * host's plain backend, with no profile, model, effort or mode to choose.
  */
 
@@ -102,7 +102,7 @@ export interface ResolvedLaunch {
   efforts: readonly EffortLevel[]
   /** The modes the Permissions picker offers besides Default. */
   modes: readonly ModeChoice[]
-  /** The command line the agent runs as a plain tab, when it is one; null otherwise. */
+  /** The command line the agent runs as a plain terminal, when it is one; null otherwise. */
   command: string | null
 }
 
@@ -230,7 +230,7 @@ export function effortsOf(backend: InstalledBackend | null, model: string | null
   return own ?? backend.efforts
 }
 
-/** A launch of an agent file with a command line: a plain tab, with nothing to choose. */
+/** A launch of an agent file with a command line: a plain terminal, with nothing to choose. */
 function plainTab(command: string): ResolvedLaunch {
   return {
     backend: PLAIN_BACKEND,
@@ -249,10 +249,10 @@ function plainTab(command: string): ResolvedLaunch {
 
 /**
  * What a launch of an agent file with a command line says before it starts:
- * it runs as a plain tab and gets none of what a session on an agent
+ * it runs as a plain terminal and gets none of what a session on an agent
  * backend gets.
  */
-export const PLAIN_TAB_NOTE = 'Runs as a plain tab, with no tools, rules or history.'
+export const PLAIN_TERMINAL_NOTE = 'Runs as a plain terminal, with no tools, rules or history.'
 
 /**
  * The line that says, before a launch on a backend whose sandbox decides

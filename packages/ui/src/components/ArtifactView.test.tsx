@@ -152,13 +152,3 @@ it('says why a version could not be opened, and tries again', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }))
   expect(props.onRetry).toHaveBeenCalled()
 })
-
-it('says in its bar that it is public, at any width', () => {
-  for (const compact of [false, true]) {
-    const { view } = setup({ compact, isPublic: true })
-    expect(view.container.querySelector('header')?.textContent).toContain('Public')
-    view.unmount()
-  }
-  setup()
-  expect(screen.queryByText('Public')).toBeNull()
-})

@@ -41,6 +41,9 @@ import { TITLEBAR_HEIGHT } from './chrome'
  * straight back (see the `focus` listener), and a blur the bar reports closes
  * the list only when the keyboard is not back in the window (`blurred`).
  *
+ * **The panels' keys** (`keys`) are only read: the layer never has the
+ * keyboard while they are up, and the window closes them.
+ *
  * **Closing.** A pick or Escape in a menu closes it from the layer; a click
  * anywhere else - the page or the window's chrome - takes the keyboard from
  * the layer, and that blur closes it. Each is reported to the window on
@@ -238,7 +241,7 @@ export function createMenuLayer(options: MenuLayerOptions): MenuLayer {
      * its way back is that press's, and keeps the list.
      */
     contents.on('focus', () => {
-      if (layer !== made || open?.content.kind !== 'suggestions') return
+      if (layer !== made || open === null || open.content.kind === 'menu') return
       made.handingBack = true
       // Not inside this event: Chromium is still placing the press's focus,
       // and a focus asked for here was measured to be lost about half the time.

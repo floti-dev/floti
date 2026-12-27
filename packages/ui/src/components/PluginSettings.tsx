@@ -160,7 +160,7 @@ export function PluginsPage({
             // Hidden while the path field is open: the field is the way on.
             action={typing === null ? { label: 'Add a plugin', onClick: startAdding } : undefined}
           >
-            Plugins add panels, tabs and agent tools.
+            Plugins add panels and agent tools.
           </EmptyState>
         ) : (
           <div className="-mx-2.5 flex flex-col gap-px">

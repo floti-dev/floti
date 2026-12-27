@@ -280,6 +280,7 @@ describe('settings', () => {
       terminalShell: join(dir, 'pwsh.exe'),
       projectShellHeightPct: 42,
       filesWrap: true,
+      panelKey: 'Ctrl+KeyB',
       railHidden: ['files', 'browser'],
       transcriptArchiveMaxBytes: 256 * 1024 * 1024,
       updateCheck: false,
@@ -305,14 +306,14 @@ describe('settings', () => {
       agentDepth: 3,
       agentStartsPerParent: 20,
       agentCommandsPerParent: 3,
-      showChildrenInParentTab: false,
-      showCommandsInParentTab: true,
       defaultBackend: 'codex',
       quitSessions: { local: 'keep' },
       hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
       profilesCopiedToHostAt: '2026-10-29T08:00:00.000Z',
       pluginsCopiedToHostAt: '2026-10-30T08:00:00.000Z',
-      noticesSeen: { local: '2026-11-14T20:28:05.253Z', h1: '2026-11-14T23:15:23.444Z' }
+      noticesSeen: { local: '2026-11-14T20:28:05.253Z', h1: '2026-11-14T23:15:23.444Z' },
+      newSessionView: 'chat',
+      sessionViews: { 'local/3': 'chat' }
     } satisfies AppSettings
 
     writeSettings(store, written)
@@ -539,33 +540,6 @@ describe('settings', () => {
       expect(validateSetting('paneLayout', one({ kind: 'session', id: 5, host: 'local' }))).toMatch(/this PC/)
       expect(validateSetting('paneLayout', one({ kind: 'session', id: 5, host: '' }))).toMatch(/host/)
       expect(validateSetting('paneLayout', one({ kind: 'settings', host: 'h-build' }))).toMatch(/no host/)
-    })
-
-    it('keeps how each parent tab arranges its children, and refuses an arrangement that is not one', () => {
-      const withFamilies = (families: unknown) => ({
-        root: { panes: [{ kind: 'session', id: 1 }], activeId: null },
-        focused: 0,
-        families
-      })
-      const arranged = withFamilies({
-        'session:1': { order: [3, 4, 5], shrunk: [4], closed: [6], opened: [8], seen: [9], screens: [7] }
-      })
-      expect(validateSetting('paneLayout', arranged)).toBeNull()
-      writeSettings(store, { paneLayout: arranged as never })
-      expect(readSettings(store).paneLayout).toEqual(arranged)
-
-      expect(validateSetting('paneLayout', withFamilies({}))).toBeNull()
-      expect(validateSetting('paneLayout', withFamilies([]))).toMatch(/arrangements/)
-      expect(validateSetting('paneLayout', withFamilies({ 'session:1': [] }))).toMatch(/arrangement for/)
-      expect(validateSetting('paneLayout', withFamilies({ 'session:1': { order: 'x' } }))).toMatch(/order/)
-      expect(validateSetting('paneLayout', withFamilies({ 'session:1': { shrunk: [0] } }))).toMatch(/shrunk/)
-      expect(validateSetting('paneLayout', withFamilies({ 'session:1': { closed: [1.5] } }))).toMatch(/closed/)
-      expect(validateSetting('paneLayout', withFamilies({ 'session:1': { opened: ['8'] } }))).toMatch(/opened/)
-      expect(validateSetting('paneLayout', withFamilies({ 'session:1': { seen: [-9] } }))).toMatch(/seen/)
-      // More arrangements than the layout has tabs to hold them.
-      expect(
-        validateSetting('paneLayout', withFamilies({ 'session:1': { order: [2] }, 'session:2': { order: [3] } }))
-      ).toMatch(/at most/)
     })
 
     it('reads a value that is neither shape as no layout, and no key for the old divider', () => {
@@ -1050,6 +1024,11 @@ describe('settings validation', () => {
       bad: ['true', 'false', 1, 0, null, {}, []]
     },
     {
+      key: 'panelKey',
+      good: [null, 'Ctrl+Space', 'F9'],
+      bad: ['', 'Space', 'space+ctrl', 1]
+    },
+    {
       // `settings` is the one destination that may never be hidden, so it is
       // refused here rather than trusted to the rail's menu.
       key: 'railHidden',
@@ -1110,6 +1089,16 @@ describe('settings validation', () => {
       key: 'pushRelay',
       good: ['https://push.example', 'https://push.example/floti'],
       bad: ['', 'push.example', 'http://push.example', 'https://me:pw@push.example', null, 4]
+    },
+    {
+      key: 'newSessionView',
+      good: ['terminal', 'chat'],
+      bad: ['', 'Chat', true, null]
+    },
+    {
+      key: 'sessionViews',
+      good: [{}, { 'local/3': 'chat', 'h1/12': 'terminal' }],
+      bad: [null, [], { 'local/3': 'web' }, { local: 'chat' }, Object.fromEntries(Array.from({ length: 201 }, (_, id) => [`local/${String(id)}`, 'chat']))]
     },
     {
       key: 'notifyDefault',
@@ -1202,17 +1191,6 @@ describe('settings validation', () => {
       key: 'agentCommandsPerParent',
       good: [1, 4, 32],
       bad: [0, -1, 33, 4.5, '4', null, NaN, Infinity, true, {}]
-    },
-    {
-      // `'false'` would show the children while the pane read it as off.
-      key: 'showChildrenInParentTab',
-      good: [true, false],
-      bad: ['false', 'true', 0, 1, null, [], {}]
-    },
-    {
-      key: 'showCommandsInParentTab',
-      good: [true, false],
-      bad: ['false', 'true', 0, 1, null, [], {}]
     },
     {
       // An id the launchers look up among the host's backends; the plain
@@ -1418,6 +1396,7 @@ describe('settings validation', () => {
       terminalShell: join(dir, 'cmd.exe'),
       projectShellHeightPct: 45,
       filesWrap: true,
+      panelKey: 'Ctrl+KeyB',
       railHidden: ['browser'],
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       updateCheck: true,
@@ -1428,6 +1407,7 @@ describe('settings validation', () => {
       pushRelay: 'https://push.example',
       notifyDefault: 'needsMe',
       notifyFromComputer: true,
+      newSessionView: 'chat',
       browserReach: 'local',
       browserSearch: 'duckduckgo',
       browserMcp: false,
@@ -1443,8 +1423,6 @@ describe('settings validation', () => {
       agentDepth: 3,
       agentStartsPerParent: 20,
       agentCommandsPerParent: 3,
-      showChildrenInParentTab: false,
-      showCommandsInParentTab: true,
       defaultBackend: 'codex',
       quitSessions: { local: 'keep' },
       hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
@@ -1485,6 +1463,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   terminalShell: join(dir, 'cmd.exe'),
   projectShellHeightPct: 45,
   filesWrap: true,
+  panelKey: 'Ctrl+KeyB',
   railHidden: ['browser'],
   transcriptArchiveMaxBytes: 512 * 1024 * 1024,
   updateCheck: true,
@@ -1510,15 +1489,15 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   agentDepth: 3,
   agentStartsPerParent: 20,
   agentCommandsPerParent: 3,
-  showChildrenInParentTab: false,
-  showCommandsInParentTab: true,
   defaultBackend: 'codex',
   quitSessions: { local: 'keep' },
   hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
   profilesCopiedToHostAt: null,
   pluginsCopiedToHostAt: null,
   walkthrough: null,
-  noticesSeen: {}
+  noticesSeen: {},
+  newSessionView: 'chat',
+  sessionViews: {}
 })
 
 describe('pinned projects', () => {

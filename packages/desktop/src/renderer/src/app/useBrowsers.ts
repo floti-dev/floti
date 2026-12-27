@@ -12,15 +12,6 @@ import type {
 import { desktop } from './bridge'
 import { createPageCovers, NO_STILLS, type Stills, type SuppressReason } from './pageCovers'
 import { lookOfDocument } from './theme'
-import {
-  activatePage,
-  addPage,
-  EMPTY_STRIP,
-  movePage,
-  pagesOf,
-  removePage,
-  type PageStrip
-} from './browserStrip'
 
 /**
  * The window's half of the browser pane.
@@ -30,11 +21,10 @@ import {
  * holds a mirror of what main last said and a route to ask it for something. It
  * is the same relationship `useSessions` has to the pty host.
  *
- * What it does own is the Browser tab's strip: which pages, in what order,
- * and which is in front (`browserStrip.ts`). Main says where a page it made
- * belongs (`browser:opened`); the window arranges it.
+ * Each page is a panel (`usePagePanels.ts`). Main says where a page that the
+ * window did not ask for came from (`browser:opened`).
  *
- * Any number of pages can be on screen, each where its own pane says
+ * Any number of pages can be on screen, each where its own panel says
  * (`sendBounds`). Whether each one's view paints there, and the still left in
  * its place while it does not, is `pageCovers.ts`.
  */
@@ -51,6 +41,9 @@ function withIcon(icons: ReadonlyMap<number, string>, id: number, icon: string |
   return next
 }
 
+const withoutPage = (openings: ReadonlyMap<number, PageOpening>, id: number): ReadonlyMap<number, PageOpening> =>
+  openings.has(id) ? new Map([...openings].filter(([each]) => each !== id)) : openings
+
 /** What the open menu layer does with what the layer reports. */
 interface LayerHandlers {
   pick?: (id: string) => void
@@ -59,22 +52,22 @@ interface LayerHandlers {
   closed: (why: BrowserLayerClosed) => void
 }
 
+/** How a page came that the window did not ask for. */
+export interface PageOpening {
+  /** The page that opened it, or null for a session's. */
+  from: number | null
+  /** Whether the keyboard stays where it is. */
+  background: boolean
+}
+
 export interface BrowserPanesState {
   /** Every live view, keyed by id. Adopted from main on mount. */
   views: Map<number, BrowserState>
-  /** The Browser tab's pages, in strip order. Every id is in `views`. */
-  pages: number[]
-  /** The page in front of the Browser tab, or null when it holds none. */
-  active: number | null
-  activate: (id: number) => void
-  /** A page moved along the strip, to `toIndex` counted after it has left its place. */
-  move: (id: number, toIndex: number) => void
-  /** Every page, closed: the Browser tab closing. */
-  closeAll: () => void
+  /** How the pages came that the window did not ask for. */
+  openings: ReadonlyMap<number, PageOpening>
   /**
-   * The page closed by hand most recently, opened again where it was in the
-   * strip: Ctrl+Shift+T. Its address comes back, not its history. Null when
-   * nothing closed by hand is left to bring back.
+   * The page closed last, opened again: Ctrl+Shift+T. Its address comes back,
+   * not its history. Null when none is left to bring back.
    */
   reopen: () => Promise<BrowserState | null>
   /** A picture of each page whose view is standing down for something drawn over it. */
@@ -109,10 +102,10 @@ export interface BrowserPanesState {
   /**
    * Whether this page is on show.
    *
-   * Separate from `sendBounds` because a tab switch does not move anything: the
-   * pane that was showing is unmounted, so it will never report a rectangle
+   * Separate from `sendBounds` because showing another session does not move anything:
+   * the panel that was showing is unmounted, so it will never report a rectangle
    * again, and the view has to be told to stand down by something that is still
-   * rendering. The last rectangle is kept, so coming back to the tab puts the
+   * rendering. The last rectangle is kept, so coming back to it puts the
    * page straight back where it was rather than at nothing.
    */
   setShowing: (id: number, showing: boolean) => void
@@ -120,7 +113,7 @@ export interface BrowserPanesState {
    * Take every view off the screen, whatever the panes last said, for one
    * `reason` - until that reason says it is over.
    *
-   * A tab drag and a divider drag: the cases that cannot be expressed as a
+   * A panel's drag and a divider drag: the cases that cannot be expressed as a
    * bounds report, because nothing resizes and so nothing re-measures. Each
    * reason is held on its own, so one reason ending never ends another that
    * is still running.
@@ -142,12 +135,12 @@ export interface BrowserPanesState {
    * last one's callbacks.
    */
   menuLayer: MenuLayerPort
-  /** The last problem `browser:open` refused with, for the strip to report. */
+  /** The last problem `browser:open` refused with. */
   error: string | null
   dismissError: () => void
   /**
    * Whether the pane runs in this desktop, asked once: off without Chromium's
-   * sandbox, when the Browser tab shows how to turn it on instead of a page.
+   * sandbox, when a panel shows how to turn it on instead of a page.
    * Available until main has answered.
    */
   availability: BrowserAvailability
@@ -161,21 +154,15 @@ export function useBrowsers(): BrowserPanesState {
   const [icons, setIcons] = useState<ReadonlyMap<number, string>>(() => new Map())
   const [error, setError] = useState<string | null>(null)
   const [availability, setAvailability] = useState<BrowserAvailability>(AVAILABLE)
-  const [strip, setStrip] = useState<PageStrip>(EMPTY_STRIP)
-  /** The strip against the pages main holds, so a page is never drawn that is not there. */
-  const shown = useMemo(() => pagesOf(strip, new Set(views.keys())), [strip, views])
+  const [openings, setOpenings] = useState<ReadonlyMap<number, PageOpening>>(() => new Map())
   const [stills, setStills] = useState<Stills>(NO_STILLS)
-  /**
-   * The pages and the strip as of the last render, for `close`: it records
-   * where a page was, and a callback that read state would be rebuilt on every
-   * change to it - which is every page title.
-   */
-  const latest = useRef({ views, order: shown.order })
+  /** The pages as of the last render, for `close`: read as state, it would be made anew with every page title. */
+  const latest = useRef(views)
   useLayoutEffect(() => {
-    latest.current = { views, order: shown.order }
-  }, [views, shown.order])
-  /** Pages closed by hand, for Ctrl+Shift+T. */
-  const closedPages = useRef<Array<{ url: string; project: string | null; at: number }>>([])
+    latest.current = views
+  }, [views])
+  /** Pages the window closed, for Ctrl+Shift+T. */
+  const closedPages = useRef<Array<{ url: string; project: string | null }>>([])
 
   /** Made once, like the views it speaks for; nothing renders from it but the stills. */
   const [covers] = useState(() =>
@@ -193,15 +180,13 @@ export function useBrowsers(): BrowserPanesState {
   }, [])
 
   // Adopt whatever main is already holding. A renderer reload - dev HMR, or a
-  // render process that died - leaves views with no tab, exactly as it leaves
-  // sessions with no tab, and the same answer applies.
+  // render process that died - leaves views with no panel.
   useEffect(() => {
     void desktop
       .invoke('browser:state', {})
       .then((states) => {
         if (states.length === 0) return
         setViews(new Map(states.map((state) => [state.id, state])))
-        setStrip({ order: states.map((state) => state.id), active: states.at(-1)!.id, openers: new Map() })
       })
       .catch(() => undefined)
   }, [])
@@ -212,7 +197,7 @@ export function useBrowsers(): BrowserPanesState {
     })
     const offOpened = desktop.on('browser:opened', ({ state, after, background }) => {
       setViews((current) => new Map(current).set(state.id, state))
-      setStrip((current) => addPage(current, state.id, { after, background }))
+      setOpenings((current) => new Map(current).set(state.id, { from: after, background }))
     })
     const offClosed = desktop.on('browser:closed', ({ id }) => {
       setViews((current) => {
@@ -220,7 +205,7 @@ export function useBrowsers(): BrowserPanesState {
         next.delete(id)
         return next
       })
-      setStrip((current) => removePage(current, id))
+      setOpenings((current) => withoutPage(current, id))
       setIcons((current) => withIcon(current, id, null))
       covers.forget(id)
     })
@@ -246,26 +231,22 @@ export function useBrowsers(): BrowserPanesState {
     }
   }, [covers])
 
-  /** A page asked for from the window, put at the end of the strip - or at `at` - and in front. */
-  const openPage = useCallback(
-    async (request: { url?: string; project?: string | null }, at?: number): Promise<BrowserState | null> => {
+  /** A page asked for from the window, which opens its panel. */
+  const open = useCallback(
+    async (request: { url?: string; project?: string | null }): Promise<BrowserState | null> => {
       let answer: { state: BrowserState | null; problem: string | null }
       try {
         answer = await desktop.invoke('browser:open', request)
       } catch (err) {
-        // No tab was made, so there is no problem line to write on: this is the
+        // No page was made, so there is no problem line to write on: this is the
         // one browser failure that has to go somewhere else, and `error` is
         // where the cap's refusal already goes.
-        setError(`Floti could not open a browser tab: ${err instanceof Error ? err.message : String(err)}`)
+        setError(`Floti could not open the web page: ${err instanceof Error ? err.message : String(err)}`)
         return null
       }
       if (answer.state !== null) {
         setViews((current) => new Map(current).set(answer.state!.id, answer.state!))
-        // At the end of the strip, or where it was, and in front: a page somebody asked for.
-        setStrip((current) =>
-          addPage(current, answer.state!.id, { after: null, background: false, ...(at === undefined ? {} : { at }) })
-        )
-        // Whatever main already has for this view - a `window.open` tab, or one
+        // Whatever main already has for this view - a `window.open` page, or one
         // adopted after a reload - rather than an empty panel.
         void desktop
           .invoke('browser:console', { id: answer.state.id })
@@ -279,10 +260,6 @@ export function useBrowsers(): BrowserPanesState {
       return answer.state
     },
     []
-  )
-  const open = useCallback(
-    (request: { url?: string; project?: string | null }) => openPage(request),
-    [openPage]
   )
 
   const remember = useCallback((state: BrowserState | null): void => {
@@ -299,8 +276,8 @@ export function useBrowsers(): BrowserPanesState {
    * console. The fault itself is fixed in `browser.ts`; this is the part that
    * says a rejection may not be invisible again.
    *
-   * It lands on the tab's own problem line - the one `BrowserPane` already
-   * paints above the page - because that is where somebody looking at the tab
+   * It lands on the page's own problem line - the one `BrowserPane` already
+   * paints above the page - because that is where somebody looking at the page
    * that failed is already looking. It is a local patch over the mirror rather
    * than a second kind of state: the next `browser:changed` from main replaces
    * it, which is right, since main is the side that knows when the trouble is
@@ -315,7 +292,7 @@ export function useBrowsers(): BrowserPanesState {
           if (view === undefined) return current
           return new Map(current).set(id, {
             ...view,
-            problem: `Floti could not ${doing} this tab: ${detail}`
+            problem: `Floti could not ${doing} this page: ${detail}`
           })
         })
       },
@@ -323,19 +300,18 @@ export function useBrowsers(): BrowserPanesState {
   )
 
   /**
-   * A page closed by hand: the strip's close button, Ctrl+W, the Browser tab
-   * closing. Remembered for Ctrl+Shift+T unless it never went anywhere. A page
-   * main closes - one that closed itself, an agent's, one whose process died -
-   * arrives on `browser:closed` instead and is not offered back: nobody chose
-   * to close it.
+   * A page the window closes: its panel's close button, Ctrl+W, or the next
+   * page opened in its place. Remembered for Ctrl+Shift+T unless it never went
+   * anywhere. A page main closes - one that closed itself, an agent's, one
+   * whose process died - arrives on `browser:closed` and is not brought back.
    */
   const close = useCallback((id: number) => {
-    const page = latest.current.views.get(id)
+    const page = latest.current.get(id)
     if (page !== undefined && page.url !== '' && page.url !== 'about:blank') {
-      closedPages.current.push({ url: page.url, project: page.project, at: latest.current.order.indexOf(id) })
+      closedPages.current.push({ url: page.url, project: page.project })
       if (closedPages.current.length > CLOSED_PAGES_MAX) closedPages.current.shift()
     }
-    void desktop.invoke('browser:close', { id }).catch(() => undefined) // the tab is gone from this map either way
+    void desktop.invoke('browser:close', { id }).catch(() => undefined) // the page is gone from this map either way
     setViews((current) => {
       const next = new Map(current)
       next.delete(id)
@@ -347,26 +323,15 @@ export function useBrowsers(): BrowserPanesState {
       return next
     })
     setIcons((current) => withIcon(current, id, null))
-    setStrip((current) => removePage(current, id))
+    setOpenings((current) => withoutPage(current, id))
     covers.forget(id)
   }, [covers])
-
-  const closeAll = useCallback(() => {
-    // In strip order, so Ctrl+Shift+T brings the last of them back first.
-    for (const id of latest.current.order) close(id)
-  }, [close])
 
   const reopen = useCallback(async (): Promise<BrowserState | null> => {
     const last = closedPages.current.pop()
     if (last === undefined) return null
-    return openPage({ url: last.url, project: last.project }, last.at)
-  }, [openPage])
-
-  const activate = useCallback((id: number) => setStrip((current) => activatePage(current, id)), [])
-  const move = useCallback(
-    (id: number, toIndex: number) => setStrip((current) => movePage(current, id, toIndex)),
-    []
-  )
+    return open(last)
+  }, [open])
 
   const navigate = useCallback(
     (id: number, input: string): Promise<void> =>
@@ -514,17 +479,14 @@ export function useBrowsers(): BrowserPanesState {
             if (current()) desktop.send('browser:layer', { blurred: { turn } })
           }
         }
-      }
+      },
+      openKeys: (content, rect) => begin(content, rect, { closed: () => undefined })
     }
   }, [])
 
   return {
     views,
-    pages: shown.order,
-    active: shown.active,
-    activate,
-    move,
-    closeAll,
+    openings,
     reopen,
     stills,
     entries,

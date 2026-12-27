@@ -9,21 +9,21 @@ import { disposeTerminal, estimateGrid } from './terminals'
  * The renderer's half of session ownership.
  *
  * Main (or the local host) owns the processes and the rows; this holds them
- * for the window, and the layout says which have a tab. The split matters at
- * both ends: a tab closed here does not
+ * for the window, and the layout says which have a panel. The split matters at
+ * both ends: a panel closed here does not
  * decide whether the process died (main confirms first, and the user can say
- * no), and a process that exits on its own does not remove its tab - the
+ * no), and a process that exits on its own does not remove its panel - the
  * scrollback is still worth reading.
  */
 
 export interface SessionsState {
   /**
-   * The desktop's sessions, in tab-strip order: every one this PC's host runs, and
-   * those this window started. Which have a tab is the layout's.
+   * The desktop's sessions, in the order they are listed: every one this PC's host runs, and
+   * those this window started. Which have a panel is the layout's.
    */
   sessions: SessionRecord[]
   /**
-   * Whether the first list has come. Until it has, a saved session tab is
+   * Whether the first list has come. Until it has, a saved session panel is
    * not a session that has gone: nothing has said which sessions there are.
    */
   listed: boolean
@@ -50,19 +50,21 @@ export interface SessionsState {
   /**
    * Takes ownership of a session someone else spawned - a profile launch, which
    * goes out on its own channel because the composition is main's to build.
-   * Idempotent, so a record that has already arrived does not open a second tab.
+   * Idempotent, so a record that has already arrived does not open a second panel.
    */
   adopt: (record: SessionRecord) => void
+  /** Lets go of sessions whose place another took. They ended already, so nothing is asked of the host. */
+  forget: (ids: ReadonlySet<number>) => void
   /** Asks main to end and forget it. Main may ask the user first. */
   close: (id: number) => Promise<boolean>
   /**
-   * The desktop's own label for a tab. Null clears it, and the tab goes back to the
+   * The desktop's own label for a panel. Null clears it, and the panel goes back to the
    * name the CLI was given - which this never changes.
    */
   rename: (id: number, label: string | null) => Promise<void>
   /** Chooses what the user's phones are told of a session; null follows the host's default. Rejects with the host's sentence. */
   setNotify: (id: number, level: NotifyLevel | null) => Promise<void>
-  /** Moves a session tab to `toIndex` within the session tabs. */
+  /** Moves a session panel to `toIndex` within the session panels. */
   reorder: (id: number, toIndex: number) => void
 }
 
@@ -125,7 +127,7 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
     }
     const offs = [
       desktop.on('session:exit', (record) => {
-        // Replaced rather than removed: an exited session keeps its tab and its
+        // Replaced rather than removed: an exited session keeps its panel and its
         // scrollback until someone closes it.
         setSessions((current) => {
           if (current.some((s) => s.id === record.id)) return current.map((s) => (s.id === record.id ? record : s))
@@ -144,7 +146,7 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
       // stale dot until that session happens to move again.
       desktop.on('session:activity', (states) => {
         setActivity(new Map(states.map((state) => [state.id, state])))
-        // A child's report, which its parent's tab shows in its card, and a
+        // A child's report, which its panel shows, and a
         // session's title change with what its agent does, so a window holding a
         // running session lists again whenever the activity moves. The host moves
         // it when a report is made or cleared and when a title is set, and a
@@ -234,6 +236,14 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
     return true
   }, [])
 
+  const forget = useCallback((ids: ReadonlySet<number>) => {
+    for (const id of ids) {
+      closedRef.current.add(id)
+      disposeTerminal(id)
+    }
+    setSessions((current) => (current.some(({ id }) => ids.has(id)) ? current.filter(({ id }) => !ids.has(id)) : current))
+  }, [])
+
   /**
    * The row main answers with is adopted, not the label that was sent - the
    * same shape `settings:write` uses and for the same reason: main normalises
@@ -274,6 +284,7 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
     dismissLaunchError,
     launch,
     adopt,
+    forget,
     close,
     rename,
     setNotify,

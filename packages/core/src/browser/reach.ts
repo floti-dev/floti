@@ -5,7 +5,7 @@
  * In `core/` rather than in `main/browser.ts` because it is the rule two
  * different callers have to agree on, and because it has to be **one
  * function**. The setting decides how far the pane may reach; an agent driving
- * a tab is narrower still, and the two intersect - `browserReachAllows` takes
+ * a page is narrower still, and the two intersect - `browserReachAllows` takes
  * as many restrictions as the caller has and allows a URL only where every one
  * of them does. A second copy of a URL rule written for the agent case is how
  * the two would drift, and the drift would be silent: both would keep saying
@@ -134,7 +134,7 @@ export function browserReachAllows(
  *
  * A function rather than an inline array at two call sites, because there are
  * two call sites - `browser-mcp.ts`'s tool entry and `browser.ts`'s
- * `will-navigate` for a session-opened tab - and "the agent's rule" drifting
+ * `will-navigate` for a session-opened page - and "the agent's rule" drifting
  * between them is the failure `browserReachAllows` was written as one function
  * to prevent, one level up.
  */

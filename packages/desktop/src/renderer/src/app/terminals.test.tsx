@@ -1,7 +1,7 @@
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, familyRoom, gridOf, PARENT_GUTTER_PX, type SessionRecord } from '@floti/core/types'
-import { bridge, remoteBridge, tellSessionGrid } from './bridge.testkit'
+import { DEFAULT_SETTINGS, type SessionRecord } from '@floti/core/types'
+import { bridge, hostSessionLastLines, hostSessionTabs, remoteBridge, tellSessionGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, Terminal } from './terminal.testkit'
 import { TerminalPane } from './TerminalPane'
 import {
@@ -9,8 +9,7 @@ import {
   estimateGrid,
   getTerminal,
   mountTerminal,
-  terminalCell,
-  terminalScrollback
+  releaseTerminal
 } from './terminals'
 import { applyTerminalSettings } from './termprefs'
 
@@ -148,49 +147,6 @@ describe('estimateGrid', () => {
   })
 })
 
-describe('the cell the family view’s room rule reads', () => {
-  it('is the cell estimateGrid measures, so the rule and the terminal count the same columns and rows at the default font and a larger one', () => {
-    for (const [fontSize, ratio] of [
-      [14, 1],
-      [20, 1],
-      [20, 1.5]
-    ] as const) {
-      applyTerminalSettings({ ...DEFAULT_SETTINGS, terminalFontSize: fontSize })
-      setDevicePixelRatio(ratio)
-      const cell = terminalCell()
-      expect(cell).not.toBeNull()
-      expect(estimateGrid(pane(1440, 860))).toEqual(gridOf({ width: 1440, height: 860 }, cell!, terminalScrollback()))
-    }
-  })
-
-  it('is larger at a larger font, so the same floors in columns and rows take more pixels', () => {
-    const small = terminalCell()
-    applyTerminalSettings({ ...DEFAULT_SETTINGS, terminalFontSize: 20 })
-    const large = terminalCell()
-    expect(small).toEqual({ width: 8, height: 17 })
-    expect(large).toEqual({ width: 11, height: 24 })
-  })
-
-  it('judges a pane by the grid a terminal opened in its 55% gets: the parent keeps what estimateGrid says of that share, less its gutter', () => {
-    applyTerminalSettings({ ...DEFAULT_SETTINGS, terminalFontSize: 20 })
-    const room = familyRoom({
-      body: { width: 1800, height: 900 },
-      cell: terminalCell()!,
-      headerHeight: 26,
-      scrollback: terminalScrollback(),
-      children: 2
-    })
-    expect(room.fits).toBe(true)
-    if (!room.fits) return
-    expect(room.parent).toEqual(estimateGrid(pane(1800 * 0.55 - 2 * PARENT_GUTTER_PX, 900 - 2 * PARENT_GUTTER_PX)))
-  })
-
-  it('is null where nothing can be measured, so a pane is not judged by a guess', () => {
-    layout.text(() => ({ width: 0, height: 0 }))
-    expect(terminalCell()).toBeNull()
-  })
-})
-
 describe('a session terminal', () => {
   const resizes = (): unknown[] => bridge.sent('session:resize')
 
@@ -220,6 +176,31 @@ describe('a session terminal', () => {
     expect(host?.element.isConnected).toBe(false)
   })
 
+  it('comes back where it was scrolled to once its host has sent that much again, unless something is typed first', () => {
+    const letGoAt = (viewportY: number) => {
+      mountTerminal(1, pane(700, 350), { windowsBuild: null })
+      Object.assign(Terminal.instances.at(-1)!.buffer.active, { viewportY, baseY: 300 })
+      releaseTerminal(1)
+      mountTerminal(1, pane(700, 350), { windowsBuild: null })
+      const made = Terminal.instances.at(-1)!
+      return { made, sent: (baseY: number) => {
+        Object.assign(made.buffer.active, { viewportY: baseY, baseY })
+        bridge.emit('session:data', { id: 1, data: 'lines' })
+        return made.buffer.active.viewportY
+      } }
+    }
+    const scrolled = letGoAt(120)
+    expect([scrolled.sent(80), scrolled.sent(300), scrolled.sent(310)]).toEqual([80, 120, 310])
+    disposeTerminal(1)
+
+    expect(letGoAt(300).sent(320)).toBe(320)
+    disposeTerminal(1)
+
+    const typed = letGoAt(120)
+    typed.made.type('a')
+    expect(typed.sent(300)).toBe(300)
+  })
+
   it('puts its program’s own copy (OSC 52) on this PC’s clipboard, whichever host the session runs on', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     bridge.answer('clipboard:write', () => ({ outcome: 'copied' }))
@@ -229,15 +210,34 @@ describe('a session terminal', () => {
     disposeTerminal(1, 'build-box')
   })
 
-  it('takes the keyboard when its tab opens, and a card made beside a parent leaves it with the parent', () => {
+  it('takes the keyboard when its panel is the one in focus, and not when it opens beside that', () => {
     const focus = vi.spyOn(Terminal.prototype, 'focus')
+    render(<TerminalPane session={session(2)} active={false} windowsBuild={null} onClose={vi.fn()} />)
+    expect(focus).not.toHaveBeenCalled()
     render(<TerminalPane session={session(1)} active windowsBuild={null} onClose={vi.fn()} />)
     expect(focus).toHaveBeenCalled()
-    focus.mockClear()
+  })
 
-    render(<TerminalPane card session={session(2, { parentId: 1 })} active windowsBuild={null} onClose={vi.fn()} />)
-    expect(Terminal.instances.filter((t) => !t.disposed)).toHaveLength(2)
-    expect(focus).not.toHaveBeenCalled()
+  it.each([{ parentId: 1, command: 'pnpm test' }, {}])('shows what a session last printed where it ended before this window had its screen (%o)', async (of) => {
+    hostSessionLastLines.mockClear()
+    hostSessionLastLines.mockResolvedValue(['1 failed', 'exit 1'])
+    const ended = session(3, { ...of, status: 'exited', exitCode: 1 })
+    render(<TerminalPane session={ended} active windowsBuild={null} onClose={vi.fn()} />)
+    await act(async () => Promise.resolve())
+    expect(hostSessionLastLines).toHaveBeenCalledExactlyOnceWith('local', 3)
+    expect(Terminal.instances.at(-1)?.written).toEqual(['1 failed\r\nexit 1'])
+    disposeTerminal(3)
+  })
+
+  it('says to the session’s host when it has a terminal, and holds nothing for one that is let go without', () => {
+    hostSessionTabs.drawn.length = 0
+    mountTerminal(1, pane(700, 350), { windowsBuild: null })
+    releaseTerminal(1)
+    expect(hostSessionTabs.drawn).toEqual([{ host: 'local', id: 1, hasTerminal: true }, { host: 'local', id: 1, hasTerminal: false }])
+    bridge.emit('session:data', { id: 1, data: 'held' })
+    releaseTerminal(1)
+    mountTerminal(1, pane(700, 350), { windowsBuild: null })
+    expect(Terminal.instances.at(-1)?.written).toEqual([])
   })
 
   it('keeps its grid while hidden at 0x0, and re-measures when it is shown', () => {

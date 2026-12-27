@@ -6,7 +6,7 @@ import {
 } from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { commandTone } from "../lib/sessionstate";
-import { CommandChildIcon } from "./icons";
+import { CommandChildIcon, KeyboardIcon } from "./icons";
 import { StateMark } from "./StateMark";
 
 /** Something on the bar that is pressed: only its words, and a fill under the pointer. */
@@ -56,6 +56,8 @@ export interface StatusBarProps {
    * first. Pressing one opens the setting that decides.
    */
   hosts?: readonly StatusHostItem[] | undefined;
+  /** The panels' key as it reads, while the next key is the panels'. */
+  keysOn?: string | null | undefined;
 }
 
 export interface StatusHostItem {
@@ -134,6 +136,7 @@ export function StatusBar({
   onOpenUpdate,
   plugins = [],
   hosts = [],
+  keysOn = null,
 }: StatusBarProps): JSX.Element {
   const running = sessions.running ?? 0;
   const pending = sessions.pending ?? 0;
@@ -267,6 +270,8 @@ export function StatusBar({
           return (
             <Fragment key={host.id}>
               <span
+                role="group"
+                aria-label={`Host ${host.name} · updating`}
                 data-status-host="updating"
                 data-status-host-id={host.id}
                 className="flex shrink-0 items-center gap-1.5"
@@ -279,10 +284,13 @@ export function StatusBar({
         }
         const versions = away ? null : (host.versions ?? null);
         if (versions !== null) {
+          const word =
+            versions.older === "desktop" ? "host is newer" : "update available";
           return (
             <Fragment key={host.id}>
               <button
                 type="button"
+                aria-label={`Host ${host.name} · ${word}`}
                 data-status-host={
                   versions.older === "host" ? "older" : "update-desktop"
                 }
@@ -292,16 +300,22 @@ export function StatusBar({
                 className={ITEM}
               >
                 <HostRing tone="border-warn" />
-                {host.name} ·{" "}
-                {versions.older === "desktop" ? "host is newer" : "update available"}
+                {host.name} · {word}
               </button>
             </Fragment>
           );
         }
+        const word =
+          unreachable !== null
+            ? "not reachable"
+            : away
+              ? "reconnecting"
+              : `${roundTrip === null ? "" : `${String(roundTrip)} ms · `}quit ${host.quitEnds ? "ends" : "keeps"} sessions`;
         return (
           <Fragment key={host.id}>
             <button
               type="button"
+              aria-label={`Host ${host.name} · ${word}`}
               data-status-host={
                 unreachable !== null
                   ? "unreachable"
@@ -325,12 +339,7 @@ export function StatusBar({
               {away && (
                 <HostRing tone="border-warn" />
               )}
-              {host.name} ·{" "}
-              {unreachable !== null
-                ? "not reachable"
-                : away
-                  ? "reconnecting"
-                  : `${roundTrip === null ? "" : `${String(roundTrip)} ms · `}quit ${host.quitEnds ? "ends" : "keeps"} sessions`}
+              {host.name} · {word}
             </button>
           </Fragment>
         );
@@ -356,6 +365,13 @@ export function StatusBar({
           {item.text}
         </button>
       ))}
+
+      {keysOn !== null && (
+        <span data-status-panel-keys className="flex shrink-0 items-center gap-1.5 text-fg">
+          <KeyboardIcon />
+          {keysOn}
+        </span>
+      )}
     </footer>
   );
 }

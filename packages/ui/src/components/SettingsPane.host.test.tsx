@@ -116,6 +116,7 @@ function base(): SettingsPaneProps {
     onRevealTemplates: vi.fn(),
     filesWrap: s.filesWrap,
     onFilesWrapChange: vi.fn(),
+    panelKey: { value: 'Ctrl+Space', onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: s.browserReach,
     browserSearch: s.browserSearch,
     onBrowserSearchChange: vi.fn(),
@@ -140,10 +141,6 @@ function base(): SettingsPaneProps {
       agentStartsPerParent: s.agentStartsPerParent
     },
     onAgentLimitsChange: vi.fn(),
-    showChildrenInParentTab: s.showChildrenInParentTab,
-    showCommandsInParentTab: s.showCommandsInParentTab,
-    onShowChildrenInParentTabChange: vi.fn(),
-    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',

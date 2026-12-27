@@ -17,8 +17,8 @@ export interface AwayRowView {
   title: string
   /** The sentence saying more. */
   detail: string
-  /** Peek and Open as tab for a child that needs you; Dismiss for a refused start or an error. */
-  actions: ReadonlyArray<{ label: 'Preview' | 'Open as tab' | 'Dismiss'; onPress: () => void }>
+  /** Show for a child that needs you; Dismiss for a refused start or an error. */
+  actions: ReadonlyArray<{ label: 'Show' | 'Dismiss'; onPress: () => void }>
 }
 
 export interface AwayListProps {
@@ -33,7 +33,7 @@ const MARK: Record<AwayTone, SessionState> = { needs: 'waiting', danger: 'error'
 
 /**
  * While you were away on a host: the notices standing there when this window
- * connected, each saying what it is about, with Peek and Open for a child that
+ * connected, each saying what it is about, with Show for a child that
  * needs you and Dismiss for a refused start or an error. The close button
  * closes the list in this window only; the notices stand on the host.
  */
@@ -66,7 +66,7 @@ export function AwayList({ host, rows, onClose }: AwayListProps): JSX.Element {
                   key={action.label}
                   type="button"
                   onClick={action.onPress}
-                  className={cn(NOTICE_BUTTON, action.label === 'Open as tab' ? NOTICE_PRIMARY : NOTICE_PLAIN)}
+                  className={cn(NOTICE_BUTTON, action.label === 'Show' ? NOTICE_PRIMARY : NOTICE_PLAIN)}
                 >
                   {action.label}
                 </button>

@@ -10,15 +10,15 @@ export interface AgentTabProps {
   /** The host as the window names it, and whether it is on another computer. */
   hostName: string
   remote: boolean
-  /** The tab's id: what the page's draft is kept under while it is a tab. */
+  /** The page's key: what its draft is kept under while it is open. */
   tabKey: string
   target: AgentDraftTarget
   /** The host's profiles, by name; null when the window cannot list them. */
   profiles: readonly string[] | null
   onDirtyChange: (dirty: boolean) => void
-  /** Whether the file as read is not an agent: the tab marks it. */
+  /** Whether the file as read is not an agent: its header marks it. */
   onBadChange: (bad: boolean) => void
-  /** A save, a rename, a delete or a reload that the window acts on: the tab, a toast. */
+  /** A save, a rename, a delete or a reload that the window acts on: the page, a toast. */
   onOutcome: (outcome: AgentOutcome) => void
   onCopy: (name: string) => void
   onDiscard: () => void

@@ -1,0 +1,84 @@
+import { useState, type JSX } from 'react'
+import { shortcutLabel } from '../../lib/platform'
+import { cn } from '../../lib/cn'
+import { EmptyState } from '../EmptyState'
+import { Search } from '../Field'
+import { PlusIcon, ServerIcon, TerminalIcon } from '../icons'
+import { rowClass } from '../ListRow'
+import { Menu, type MenuAnchor } from '../Menu'
+import { GroupList, type GroupListProps } from './GroupList'
+import { HostLine, PhaseLine, type HostLineProps, type HostPhase } from './HostLine'
+import { matchingGroups, matchingSessions } from './matching'
+import { SessionList, type SessionListProps } from './SessionList'
+
+export interface SessionsSidebarProps extends SessionListProps {
+  groups: readonly GroupListProps['groups'][number][]
+  onOpenGroup: GroupListProps['onOpen']
+  onAddGroup: GroupListProps['onAdd']
+  /** How this PC's host stands. */
+  local: { name: string; phase: HostPhase; onRelist: () => void }
+  /** The other computers, in the order they were added. */
+  hosts: readonly HostLineProps[]
+  onAddHost: () => void
+  onNewSession: () => void
+}
+
+/** What the Sessions view of the sidebar lists: the groups, the sessions, and the computers there is something to say of. */
+export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
+  const { groups, onOpenGroup, onAddGroup, local, hosts, onAddHost, onNewSession, sessions, ...list } = props
+  const [query, setQuery] = useState('')
+  const [menu, setMenu] = useState<MenuAnchor | null>(null)
+  const isFiltering = query.trim() !== ''
+  const [groupsShown, sessionsShown] = [matchingGroups(groups, query), matchingSessions(sessions, query)]
+  const isLive = local.phase.kind === 'live'
+  return (
+    <>
+      <div className="shrink-0 px-2 pb-1.5">
+        <Search label="Find group or session" value={query} onChange={setQuery} size="sm" spellCheck={false} />
+      </div>
+      <nav
+        aria-label="Groups and sessions"
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+        onContextMenu={(event) => {
+          if (hosts.length > 0) return
+          event.preventDefault()
+          setMenu({ x: event.clientX, y: event.clientY })
+        }}
+      >
+        {groupsShown.length > 0 && <GroupList groups={groupsShown} onOpen={onOpenGroup} onAdd={onAddGroup} />}
+        <SessionList {...list} sessions={sessionsShown} />
+        <PhaseLine phase={local.phase} name={local.name} id="local" onRelist={local.onRelist} />
+        {isFiltering && groupsShown.length + sessionsShown.length === 0 && (
+          <p className="px-2 py-6 text-center text-secondary text-fg-subtle">No match.</p>
+        )}
+        {!isFiltering && isLive && sessions.length === 0 && (
+          <EmptyState
+            name="sessions-empty"
+            size="list"
+            icon={<TerminalIcon width={18} height={18} />}
+            title="No sessions yet"
+            action={{ label: 'New session', keys: shortcutLabel('N'), onClick: onNewSession, secondary: true }}
+          />
+        )}
+        {hosts.map((host) => (
+          <HostLine key={host.id} {...host} />
+        ))}
+        {hosts.length > 0 && (
+          <button type="button" data-add-host onClick={onAddHost} className={cn(rowClass('line'), 'mt-1.5 text-fg-muted hover:text-fg')}>
+            <PlusIcon width={14} height={14} />
+            Add a host
+          </button>
+        )}
+      </nav>
+      {menu !== null && (
+        <Menu
+          label="Sessions"
+          at={menu}
+          entries={[{ kind: 'item', id: 'add-host', label: 'Add a host…', icon: <ServerIcon width={13} height={13} /> }]}
+          onSelect={onAddHost}
+          onDismiss={() => setMenu(null)}
+        />
+      )}
+    </>
+  )
+}

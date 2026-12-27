@@ -36,7 +36,7 @@ export const localHostStep: LocalHostStepStore = createLocalHostStep(window.desk
 /**
  * Whether this PC's host can be used, from main's steps, kept through main's
  * retries: what the window's one notice, the Sessions pane and the Restore
- * tab say while it cannot be (`host/localHostUsable.ts`).
+ * panel say while it cannot be (`host/localHostUsable.ts`).
  */
 export const localHostUsable: LocalHostUsableStore = createLocalHostUsable(localHostStep)
 
@@ -86,6 +86,7 @@ const hostBridges = createHostBridges({
     }
   },
   storage: sessionStorage,
+  lasting: localStorage,
   onFocus: (listener) => window.addEventListener('focus', listener),
   nameOf,
   log
@@ -155,12 +156,14 @@ export const localHostConnection = (): ReturnType<typeof link.connection> => lin
 export const reconnectLocalHost = (): void => link.reconnectNow()
 
 /**
- * Which of a host's sessions have a tab in this window: the layout is this
+ * Which of a host's sessions have a panel in this window: the layout is this
  * device's own, so the window tells that host's connection which terminals to
  * carry. This PC's by default.
  */
 export const hostSessionTabs = {
   show: (ids: readonly number[], host: string = LOCAL_HOST_KEY): void => hostBridges.hostBridge(host).sessions.show(ids),
+  draw: (id: number, hasTerminal: boolean, host: string = LOCAL_HOST_KEY): void =>
+    hostBridges.hostBridge(host).sessions.draw(id, hasTerminal),
   release: (id: number, host: string = LOCAL_HOST_KEY): void => hostBridges.hostBridge(host).sessions.release(id)
 }
 
@@ -186,16 +189,6 @@ export const openTerminals: OpenTerminals = createOpenTerminals((listener) =>
 )
 
 /**
- * Watches one of a host's sessions on a stream of its own that is watch-only
- * (`peek` in `host/sessions.ts`); returns the way to close it.
- */
-export const hostSessionPeek = (
-  host: string,
-  id: number,
-  handlers: Parameters<HostBridge['sessions']['peek']>[1]
-): (() => void) => hostBridges.hostBridge(host).sessions.peek(id, handlers)
-
-/**
  * Follows one of a host's sessions, on every connection to that host while it
  * lasts (`follow` in `host/chats.ts`); its answer ends it.
  */
@@ -206,7 +199,10 @@ export const hostSessionFollow = <C extends FollowedChannel>(
   listener: ChannelListener<C>
 ): { unsubscribe(): void } => hostBridges.hostBridge(host).chats.follow(channel, hostSessionId, listener)
 
-/** What an ended command of one host last printed (`lastLines` in `host/sessions.ts`). */
+/** What a chat asks of a session's host, on the connection there is (`host/chats.ts`). */
+export const hostChats = (host: string): HostBridge['chats'] => hostBridges.hostBridge(host).chats
+
+/** What an ended session of one host last printed (`lastLines` in `host/sessions.ts`). */
 export const hostSessionLastLines = (host: string, id: number): Promise<readonly string[]> =>
   hostBridges.hostBridge(host).sessions.lastLines(id)
 

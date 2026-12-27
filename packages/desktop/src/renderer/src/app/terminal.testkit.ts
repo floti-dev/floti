@@ -154,7 +154,7 @@ export class Terminal {
   readonly unicode = { activeVersion: '6' }
   private readonly bufferListeners = new Set<Listener<{ type: string }>>()
   readonly buffer = {
-    active: { type: 'normal', viewportY: 0, getLine: (): undefined => undefined },
+    active: { type: 'normal', viewportY: 0, baseY: 0, cursorX: 0, cursorY: 0, getLine: (): undefined => undefined },
     onBufferChange: (listener: Listener<{ type: string }>): { dispose: () => void } => {
       this.bufferListeners.add(listener)
       return { dispose: () => this.bufferListeners.delete(listener) }
@@ -165,6 +165,10 @@ export class Terminal {
   screen(type: 'normal' | 'alternate'): void {
     this.buffer.active.type = type
     for (const listener of this.bufferListeners) listener(this.buffer.active)
+  }
+
+  scrollToLine(line: number): void {
+    this.buffer.active.viewportY = line
   }
 
   /** How often it was emptied. */

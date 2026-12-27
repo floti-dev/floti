@@ -11,7 +11,7 @@ import { relativeTo } from './useFiles'
  * the save that writes it back.
  *
  * This is the content viewer's document half, moved to where the documents
- * now open. It is per tab rather than one for the window, because two notes
+ * now open. It is per panel rather than one for the window, because two notes
  * can be on screen at once in two panes, and each keeps its own preview,
  * console and conflict.
  *
@@ -44,7 +44,7 @@ export interface DocumentOptions {
   kind: 'markdown' | 'html'
   /** The editor is open, so the split preview renders the draft. */
   editing: boolean
-  /** A draft this tab left when it was last on screen. */
+  /** A draft this panel left when it was last on screen. */
   parked: ParkedDraft | null
 }
 
@@ -174,7 +174,7 @@ export function useDocument({
     }
   }, [desktop, kind, scopePath, path, version])
 
-  // What this artifact logged, and nothing another tab's did.
+  // What this artifact logged, and nothing another panel's did.
   useEffect(() => {
     if (artifactUrl === null) return undefined
     const base = artifactBase(artifactUrl)

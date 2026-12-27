@@ -16,7 +16,7 @@ export interface HostProfilesProps {
   workspaces: readonly { name: string; path: string }[]
   /** A draft with nothing chosen, rooted at `root`. */
   blank: (root: string, name: string) => ProfileDraft
-  /** A session one of its profiles started there, for the window to give a tab. */
+  /** A session one of its profiles started there, for the window to give a panel. */
   onLaunched: (record: SessionRecord) => void
   /** The pane a launched session is sized for. */
   paneSize: () => HTMLElement | null

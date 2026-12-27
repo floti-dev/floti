@@ -27,7 +27,7 @@ import {
   sessionFromHost
 } from '../../../../shared/host/records'
 import { createHostResources } from '../../../../shared/host/resources'
-import { createTerminalStreams, saysSizeInOrder, type TerminalChannel, type TerminalGrid } from '../../../../shared/host/streams'
+import { createTerminalStreams, type TerminalChannel, type TerminalGrid } from '../../../../shared/host/streams'
 import { USED_EVERY_MS, type DesktopBridge, type SessionConfirmRequest, type StartSessionRequest } from '../../../../shared/ipc'
 import { createLocalEvents } from './events'
 import { forAction, type HostReach } from './history'
@@ -38,14 +38,14 @@ import { createTerminalsAdapter, type HostTerminals, type ShellShelf } from './t
  * Sessions and terminals, over the
  * window's own connection: the host owns each session's process, its row and
  * its terminal, and every client sees every session it runs. Which of them
- * have a tab here is this device's own (its saved layout), so the window says
+ * have a panel here is this device's own (its saved layout), so the window says
  * (`show`) and the adapter carries only those sessions' terminals, each on a
  * stream of its own. The host starts each new stream with a redraw of the
  * terminal's screen as it is, so a page that has just loaded, or a session
  * opened here from the sessions pane, draws what is there and then streams.
- * A tab closed with the session kept running lets its stream go (`release`).
+ * A panel closed with the session kept running lets its stream go (`release`).
  *
- * Asked in the window: the question before a running session's tab is closed,
+ * Asked in the window: the question before a running session is ended,
  * after which the host is told to end it without asking again; a question the
  * host asks for another client's close; and main's question before the desktop quits
  * with sessions running, which main sends on `windowSessions:quitConfirm`
@@ -63,7 +63,7 @@ import { createTerminalsAdapter, type HostTerminals, type ShellShelf } from './t
  *
  * When the host goes without a stop or a quit (it crashed or was killed), its
  * sessions keep running in its session keeper. Each stream ends with the
- * connection, so a tab keeps its last screen and its keys reach nothing, under
+ * connection, so a panel keeps its last screen and its keys reach nothing, under
  * the host-stopped notice. Once the link has reconnected, the new host's list
  * is the word on each: one still running is carried again on a new stream,
  * which starts with the host's redraw of its screen as it is now. One the
@@ -103,16 +103,18 @@ type Question = Omit<SessionConfirmRequest, 'id'>
 
 /** The sessions and terminals adapters, and the way in for a session the host started for someone else. */
 export type SessionsAdapters = HostAdapter[] & {
-  /** A session the host started for a plugin: kept with the window's tabs, its terminal carried. */
+  /** A session the host started for a plugin: listed in the window, its terminal carried. */
   adopt(row: P.SessionRecord): SessionRecord
   /**
-   * The sessions this window shows: those with a tab, and the children a
-   * parent's tab shows. Each running one not carried yet is carried from here
-   * on, on a new stream that starts with its screen, and one the last call named
-   * that this does not is let go.
+   * The sessions this window shows: those on show, and those used
+   * last. Each running one that has a terminal here (`draw`) is carried from
+   * here on, on a new stream that starts with its screen, and one the last
+   * call named that this does not is let go.
    */
   show(ids: readonly number[]): void
-  /** A tab closed with its session kept running: its terminal is no longer carried. */
+  /** Whether session `id` has a terminal here: without one, what its stream brings has nowhere to go. */
+  draw(id: number, hasTerminal: boolean): void
+  /** A panel closed with its session kept running: its terminal is no longer carried. */
   release(id: number): void
   /**
    * Calls `listener` with the size a carried session's or plain terminal's
@@ -126,21 +128,7 @@ export type SessionsAdapters = HostAdapter[] & {
   /** Calls `listener` whenever `terminals` changes; returns the stop. */
   onTerminals(listener: () => void): () => void
   /**
-   * Watches session `id` on a stream of its own that opens `watch`-only: the
-   * host sends its screen as it is and then its live output, and takes no keys
-   * and no size from it, so the child is neither typed into nor resized. For a
-   * running session this window carries no terminal of, which a peek shows.
-   * `size` is told the child's grid before any data, so the screen is drawn at
-   * the size it was made at, and again before the screen drawn afresh at
-   * another. A host before protocol 4.23 is asked it first (`session:size`),
-   * once; for one that cannot say (protocol 2.0) `size` is told null and the
-   * stream opens.
-   * `closed` is called once when the host or the connection ends the stream;
-   * the returned function closes it from here and then says nothing.
-   */
-  peek(id: number, handlers: PeekHandlers): () => void
-  /**
-   * What command child `id` last printed, once it has ended
+   * What session `id` last printed, once it has ended
    * (`session:lastLines`, protocol 4.24), the oldest line first. None when it
    * printed nothing, when the host no longer keeps it, and when the host cannot
    * say.
@@ -148,18 +136,10 @@ export type SessionsAdapters = HostAdapter[] & {
   lastLines(id: number): Promise<readonly string[]>
 }
 
-/** What a watch-only stream tells the window. */
-export interface PeekHandlers {
-  /** The grid the child's terminal has, before the screen drawn at it; null when the host cannot say. */
-  size?(grid: { cols: number; rows: number } | null): void
-  data(text: string): void
-  closed(reason: string | null): void
-}
-
 const isRunning = (record: SessionRecord): boolean => record.status === 'running'
 
 /**
- * What closing a running session's tab says it does: it stops the session in
+ * What ending a running session says it does: it stops the session in
  * its folder and, when it has running children that end with it, how many,
  * leading to the list the question draws under it.
  */
@@ -217,10 +197,13 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
 
   /** Every session the host listed or this window started, until it is ended here. */
   const records = new Map<number, SessionRecord>()
-  /** The sessions whose tab was closed: an exit that comes after is not theirs to show. */
+  /** The sessions whose panel was closed: an exit that comes after is not theirs to show. */
   const closed = new Set<number>()
-  /** The sessions with a tab in this window, whose terminals are carried while they run. */
+  /** The sessions this window started or has shown, until it closes them: the user is told of their end. */
+  const opened = new Set<number>()
+  /** Those shown now or used last, and those with a terminal here. One in both is carried while it runs. */
   const shown = new Set<number>()
+  const drawn = new Set<number>()
   let focused: readonly number[] = []
   let states: SessionActivityState[] = []
   let overview: SessionsOverview = { sessions: [], readAtMs: 0 }
@@ -256,16 +239,32 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   /** The sessions whose size the user took back here from another device, by the connection that asked. */
   const taken = new Map<number, HostConnection>()
 
-  /** Carries a session's terminal while it runs and has a tab here, at the size its terminal asked for. */
+  /** Carries a session's terminal while it runs, is shown and has a terminal here, at the size its terminal asked for. */
   const carry = (record: SessionRecord): void => {
-    if (!isRunning(record) || !shown.has(record.id)) return
+    if (!isRunning(record) || !shown.has(record.id) || !drawn.has(record.id)) return
     streams.open('session:data', record.id)
     sendSize(record.id)
   }
 
-  /** A session started here, which opens in a tab here. */
-  const adopt = (record: SessionRecord): SessionRecord => {
+  /** How many starts wait for the host's answer, and the exits heard meanwhile of sessions not known here. */
+  let starting = 0
+  const early = new Map<number, SessionRecord>()
+  /** Runs a start. An agent that exits at once can be told before the answer that names it, so its exit is held for `adopt`. */
+  const start = async <T>(run: () => Promise<T>): Promise<T> => {
+    starting += 1
+    try {
+      return await run()
+    } finally {
+      starting -= 1
+      if (starting === 0) early.clear()
+    }
+  }
+
+  /** A session started here, which opens in a panel here, as it ended if it already has. */
+  const adopt = (started: SessionRecord): SessionRecord => {
+    const record = early.get(started.id) ?? started
     records.set(record.id, record)
+    opened.add(record.id)
     shown.add(record.id)
     carry(record)
     return record
@@ -447,10 +446,13 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     const record = sessionFromHost(row)
     streams.close('session:data', record.id)
     forgetSize(record.id)
-    // A session whose tab was closed has nobody to tell. A command a session started that
+    // A session whose panel was closed has nobody to tell. A command a session started that
     // ended before the window was told of it is the one exit nobody was told of (the host
     // lists running sessions only), and it is kept like any other, to show how it ended.
-    if (!records.has(record.id) && (!isCommandChild(record) || closed.has(record.id))) return
+    if (!records.has(record.id) && (!isCommandChild(record) || closed.has(record.id))) {
+      if (starting > 0) early.set(record.id, record)
+      return
+    }
     records.set(record.id, record)
     events.tell('session:exit', record)
   }
@@ -480,7 +482,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       connection.subscribe('session:notify', {
         event: (row) => {
           const record = sessionFromHost(row)
-          if (shown.has(record.id)) own.send('windowSessions:notify', record)
+          if (opened.has(record.id)) own.send('windowSessions:notify', record)
         },
         error: failed('session:notify')
       }),
@@ -553,41 +555,42 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
 
   const sessions: HostAdapter = {
     requests: {
-      'session:start': startPlain,
-      'session:launch': async (req) => {
-        const launched = launchedFromHost(
-          await (
+      'session:start': (req) => start(() => startPlain(req)),
+      'session:launch': (req) =>
+        start(async () => {
+          const launched = launchedFromHost(
+            await (
+              await act()
+            ).request('session:launch', launchRequestToHost(req))
+          )
+          return { ...launched, session: adopt(launched.session) }
+        }),
+      'profile:launch': (req) =>
+        start(async () => {
+          const launched = launchedProfileFromHost(
+            await (await act()).request('profile:launch', { profileId: req.profileId, cols: req.cols, rows: req.rows })
+          )
+          return { ...launched, session: adopt(launched.session) }
+        }),
+      'history:resume': (req) =>
+        start(async () => {
+          const resumed = await (
             await act()
-          ).request('session:launch', launchRequestToHost(req))
-        )
-        adopt(launched.session)
-        return launched
-      },
-      'profile:launch': async (req) => {
-        const launched = launchedProfileFromHost(
-          await (await act()).request('profile:launch', { profileId: req.profileId, cols: req.cols, rows: req.rows })
-        )
-        adopt(launched.session)
-        return launched
-      },
-      'history:resume': async (req) => {
-        const resumed = await (
-          await act()
-        ).request('history:resume', {
-          sessionId: req.sessionId,
-          ...(req.agent == null ? {} : { agent: req.agent }),
-          ...(req.session === undefined ? {} : { session: req.session }),
-          cols: req.cols,
-          rows: req.rows
-        })
-        const session = adopt(sessionFromHost(resumed.session))
-        return {
-          session,
-          history: historySessionFromHost(resumed.history),
-          ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {}),
-          ...(resumed.warnings === undefined ? {} : { warnings: resumed.warnings })
-        }
-      },
+          ).request('history:resume', {
+            sessionId: req.sessionId,
+            ...(req.agent == null ? {} : { agent: req.agent }),
+            ...(req.session === undefined ? {} : { session: req.session }),
+            cols: req.cols,
+            rows: req.rows
+          })
+          const session = adopt(sessionFromHost(resumed.session))
+          return {
+            session,
+            history: historySessionFromHost(resumed.history),
+            ...(resumed.alreadyRunning === true ? { alreadyRunning: true } : {}),
+            ...(resumed.warnings === undefined ? {} : { warnings: resumed.warnings })
+          }
+        }),
       'session:restorable': async () => {
         // A host that cannot be reached could not say what it holds: that is
         // could not read, never nothing to offer, so an offer already shown stays.
@@ -595,19 +598,19 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         if (offer === null) return null
         return offerFromHost(offer, await own.invoke('windowSessions:lostLayout'))
       },
-      'session:restore': async (req) => {
-        const result = await (await act()).request('session:restore', { sessions: req.sessions })
-        const restored = result.restored.map(({ from, launched }) => {
-          const mapped = launchedFromHost(launched)
-          adopt(mapped.session)
-          return { from, launched: mapped }
-        })
-        const running = (result.running ?? []).map(({ from, session }) => ({
-          from,
-          session: adopt(sessionFromHost(session))
-        }))
-        return { restored, failed: result.failed, ...(running.length === 0 ? {} : { running }) }
-      },
+      'session:restore': (req) =>
+        start(async () => {
+          const result = await (await act()).request('session:restore', { sessions: req.sessions })
+          const restored = result.restored.map(({ from, launched }) => {
+            const mapped = launchedFromHost(launched)
+            return { from, launched: { ...mapped, session: adopt(mapped.session) } }
+          })
+          const running = (result.running ?? []).map(({ from, session }) => ({
+            from,
+            session: adopt(sessionFromHost(session))
+          }))
+          return { restored, failed: result.failed, ...(running.length === 0 ? {} : { running }) }
+        }),
       'session:close': async (req) => {
         const entry = records.get(req.id)
         if (entry === undefined) return { closed: true }
@@ -640,6 +643,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         if (req.keep === true) return { closed: true }
         records.delete(req.id)
         closed.add(req.id)
+        opened.delete(req.id)
         shown.delete(req.id)
         streams.close('session:data', req.id)
         forgetSize(req.id)
@@ -790,17 +794,27 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     adopt: (row: P.SessionRecord) => adopt(sessionFromHost(row)),
     show: (ids: readonly number[]) => {
       const next = new Set(ids)
-      // A child its parent's tab stopped showing (the pane lost its room, the
-      // setting went off, the parent's tab closed) is no longer carried.
+      // One that went off show, and is no longer among those used last, is no longer carried.
       for (const id of named) if (!next.has(id)) release(id)
       named = next
       for (const id of ids) {
+        opened.add(id)
         shown.add(id)
         const record = records.get(id)
         if (record !== undefined) carry(record)
       }
     },
     release,
+    draw: (id: number, hasTerminal: boolean) => {
+      if (!hasTerminal) {
+        drawn.delete(id)
+        streams.close('session:data', id)
+        return
+      }
+      drawn.add(id)
+      const record = records.get(id)
+      if (record !== undefined) carry(record)
+    },
     terminals: terminals.terminals,
     onTerminals: terminals.onTerminals,
     onGrid: (listener: (id: number, grid: TerminalGrid, channel: TerminalChannel) => void) => {
@@ -813,78 +827,6 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         .then(
           ({ lines }) => lines,
           () => []
-        ),
-    peek: (id: number, handlers: PeekHandlers) => {
-      const connection = current
-      if (connection === null) {
-        queueMicrotask(() => handlers.closed(`${hostName()} is not connected.`))
-        return () => undefined
-      }
-      const follows = saysSizeInOrder(connection.welcome.protocol)
-      let open = true
-      let stream: { close(): void } | null = null
-      const begin = (): void => {
-        if (!open) return
-        const decoder = new TextDecoder('utf-8')
-        let drawn: TerminalGrid | null = null
-        const mine = connection.openStream(
-          'session:data',
-          follows ? { id, watch: true, follow: {} } : { id, watch: true },
-          {
-            state: ({ cols, rows, fill }) => {
-              if (!open || stream !== mine) return
-              if (drawn?.cols === cols && drawn.rows === rows) return
-              if (fill === undefined && drawn !== null) {
-                // The child has another size: its screen is asked for afresh, drawn at it.
-                mine.close()
-                begin()
-                return
-              }
-              drawn = { cols, rows }
-              handlers.size?.({ cols, rows })
-            },
-            data: (bytes) => {
-              if (!open || stream !== mine) return
-              const text = decoder.decode(bytes, { stream: true })
-              if (text !== '') handlers.data(text)
-            },
-            close: (reason) => {
-              if (!open || stream !== mine) return
-              open = false
-              const rest = decoder.decode()
-              if (rest !== '') handlers.data(rest)
-              handlers.closed(reason)
-            }
-          }
         )
-        stream = mine
-      }
-      if (follows) {
-        begin()
-        return () => {
-          if (!open) return
-          open = false
-          stream?.close()
-        }
-      }
-      // The grid first, so the screen the stream starts with is drawn at its
-      // own size. A host that cannot say, or a session that has gone, opens the
-      // stream all the same: it answers for the session itself.
-      void connection.request('session:size', { id }).then(
-        (grid) => {
-          if (open) handlers.size?.({ cols: grid.cols, rows: grid.rows })
-          begin()
-        },
-        () => {
-          if (open) handlers.size?.(null)
-          begin()
-        }
-      )
-      return () => {
-        if (!open) return
-        open = false
-        stream?.close()
-      }
-    }
   })
 }

@@ -1,10 +1,6 @@
 import {
   LOCAL_HOST_KEY,
-  fromSaved,
-  sessionRef,
   type ChildMember,
-  type PaneLayout,
-  type PlaceScope,
   type StandingNotice
 } from '@floti/core/types'
 import { act, renderHook } from '@testing-library/react'
@@ -41,15 +37,11 @@ const hostWith = (notices: StandingNotice[], atConnect: StandingNotice[] = []): 
   }
 ]
 
-/** The parent's tab is not open here, so every child has nowhere on screen. */
-const elsewhere: PaneLayout = fromSaved({ root: { panes: [sessionRef(9)], activeId: null }, focused: 0 })
-const scope: PlaceScope = { enabled: true, roomOf: () => true, capacityOf: () => 2, commandCards: false }
-
 function mount(initial: HostAttention<ChildMember>[], front: { value: boolean }) {
   const told: NeedsYouAlert[] = []
   const view = renderHook(
     ({ hosts }) =>
-      useNeedsYou({ hosts, layout: elsewhere, scope, inFront: () => front.value, notify: (alert) => told.push(alert) }),
+      useNeedsYou({ hosts, isInView: () => false, inFront: () => front.value, notify: (alert) => told.push(alert) }),
     { initialProps: { hosts: initial } }
   )
   return { ...view, told }

@@ -31,7 +31,7 @@ it('tells a host’s artifacts as they change, answers what is asked of one, and
 
   connection.snapshot('artifacts:list', { artifacts: [] })
   connection.push('artifacts:list', { artifacts: [PAGE] })
-  expect(told).toEqual([null, [], [PAGE]])
+  expect(told).toEqual([[], [PAGE]])
 
   expect(await adapter.requests?.['artifacts:versions']?.({ artifact: PAGE.id })).toEqual([])
   expect(await adapter.requests?.['artifacts:picture']?.({ artifact: PAGE.id, version: 2 })).toEqual(picture)

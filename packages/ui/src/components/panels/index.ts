@@ -1,8 +1,12 @@
 export { Capsules, type CapsulesProps } from './Capsules'
 export { capsulesOf } from './capsuleGroups'
 export { DropTarget, type DropTargetProps } from './DropTarget'
-export { PanelAction, PanelHeader, type PanelHeaderProps } from './PanelHeader'
+export { GroupBar, KeepGroupBar, type GroupBarProps, type KeepGroupBarProps } from './GroupBar'
+export { PageHeader, type PageHeaderProps } from './PageHeader'
+export { PanelHeader, type PanelAction, type PanelHeaderProps, type PanelPopup } from './PanelHeader'
+export { PanelKeyList, type PanelKeyListProps } from './PanelKeyList'
 export { PanelMenu, type PanelMenuProps } from './PanelMenu'
+export { panelName } from './panelState'
 export { PANEL_MIME, usePanelDrag, type PanelDragProps } from './usePanelDrag'
 export type {
   BesideEntry,
@@ -11,6 +15,8 @@ export type {
   CapsuleAnswer,
   CapsuleRequest,
   Landing,
+  PageCapsule,
+  PanelCapsule,
   PanelIcon,
   PanelState,
   PanelSubject

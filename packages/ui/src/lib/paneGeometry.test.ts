@@ -2,15 +2,18 @@ import { describe, expect, it } from 'vitest'
 import type { PaneNode } from '@floti/core/types'
 import {
   dragShares,
-  dropZoneAt,
   gridGeometry,
   minExtent,
+  floatingAt,
+  floatingBox,
+  movedBox,
+  nudged,
+  sizedBox,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
   sashesOf,
   splitAt,
-  withShares,
-  type PaneDropZone
+  withShares
 } from './paneGeometry'
 
 // 1 | 2
@@ -89,6 +92,47 @@ describe('dragShares', () => {
   })
 })
 
+describe('a floating panel', () => {
+  const room = { width: 1000, height: 800 }
+  const box = { left: 200, top: 100, width: 400, height: 300 }
+
+  it('is drawn inside the room and no smaller than a panel may be, and is kept as shares', () => {
+    expect(floatingBox({ x: 0.2, y: 0.125, width: 0.4, height: 0.375 }, room)).toEqual(box)
+    expect(floatingAt(box, room)).toEqual({ x: 0.2, y: 0.125, width: 0.4, height: 0.375 })
+    expect(floatingBox({ x: 0.9, y: 0.9, width: 0.1, height: 0.1 }, room)).toEqual({ left: 800, top: 660, width: 200, height: 140 })
+    expect(floatingBox({ x: 0, y: 0, width: 0.1, height: 0.1 }, { width: 150, height: 100 })).toEqual({ left: 0, top: 0, width: 150, height: 100 })
+  })
+
+  it('moves as far as the room goes', () => {
+    expect(movedBox(box, 50, -20, room)).toEqual({ ...box, left: 250, top: 80 })
+    expect(movedBox(box, 5000, -5000, room)).toEqual({ ...box, left: 600, top: 0 })
+  })
+
+  it('is sized by the edges held, the others staying', () => {
+    expect(sizedBox(box, ['right', 'bottom'], 50, 60, room)).toEqual({ ...box, width: 450, height: 360 })
+    expect(sizedBox(box, ['left', 'top'], 50, 60, room)).toEqual({ left: 250, top: 160, width: 350, height: 240 })
+    expect(sizedBox(box, ['left'], 5000, 60, room)).toEqual({ left: 400, top: 100, width: 200, height: 300 })
+    expect(sizedBox(box, ['right', 'bottom'], 5000, -5000, room)).toEqual({ ...box, width: 800, height: 140 })
+  })
+})
+
+describe('nudged', () => {
+  const box = { width: 1000, height: 1000, gap: 0 }
+  it('moves the divider after a panel the way of the key, and the one before the last of a row', () => {
+    expect(nudged(GRID, 1, 'right', 50, box)).toEqual({ path: [], sizes: [0.55, 0.45] })
+    expect(nudged(GRID, 1, 'left', 50, box)?.sizes).toEqual([0.45, 0.55])
+    // The nearest split along the key's own axis.
+    expect(nudged(GRID, 3, 'left', 50, box)).toEqual({ path: [], sizes: [0.45, 0.55] })
+    expect(nudged(GRID, 3, 'top', 50, box)).toEqual({ path: [1], sizes: [0.25, 0.75] })
+  })
+
+  it('stops at the least a panel needs, and does nothing without a divider that way', () => {
+    expect(nudged(GRID, 1, 'left', 900, box)?.sizes).toEqual([0.2, 0.8])
+    expect(nudged(GRID, 1, 'top', 50, box)).toBeNull()
+    expect(nudged({ group: 1 }, 1, 'left', 50, box)).toBeNull()
+  })
+})
+
 describe('withShares and splitAt', () => {
   it('finds a split by path and gives it new shares, leaving the rest alone', () => {
     expect(splitAt(GRID, [1])?.sizes).toEqual([0.3, 0.7])
@@ -98,31 +142,5 @@ describe('withShares and splitAt', () => {
     expect(splitAt(changed, [1])?.sizes).toEqual([0.6, 0.4])
     expect(splitAt(changed, [])?.sizes).toEqual([0.5, 0.5])
     expect(withShares({ group: 1 }, [], [1])).toEqual({ group: 1 })
-  })
-})
-
-describe('dropZoneAt', () => {
-  const all = (): boolean => true
-  const zone = (x: number, y: number, allows: (zone: PaneDropZone) => boolean = all): PaneDropZone | null =>
-    dropZoneAt(x, y, 900, 600, allows)
-
-  it('is a side within a third of it, and the middle otherwise', () => {
-    expect(zone(450, 300)).toBe('center')
-    expect(zone(100, 300)).toBe('left')
-    expect(zone(800, 300)).toBe('right')
-    expect(zone(450, 50)).toBe('top')
-    expect(zone(450, 550)).toBe('bottom')
-  })
-
-  it('takes the nearer side at a corner, measured as a share of each', () => {
-    expect(zone(60, 150)).toBe('left')
-    expect(zone(250, 30)).toBe('top')
-  })
-
-  it('passes over a side it may not use, for the next nearest and then the middle', () => {
-    expect(zone(60, 150, (candidate) => candidate !== 'left')).toBe('top')
-    expect(zone(100, 300, (candidate) => candidate !== 'left')).toBe('center')
-    expect(zone(450, 300, (candidate) => candidate !== 'center')).toBeNull()
-    expect(dropZoneAt(1, 1, 0, 600, all)).toBeNull()
   })
 })

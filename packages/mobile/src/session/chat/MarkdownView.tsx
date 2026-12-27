@@ -6,7 +6,7 @@ import { Text } from '../../components/Text'
 import { useCopy } from '../../components/useCopy'
 import { useOpenLink } from '../../pages'
 import { makeStyles, MONO, radius, space, type } from '../../theme'
-import { clip, type Limit } from '../../../../core/src/chat/clip'
+import { clip, CODE } from '../../../../core/src/chat/clip'
 import { CELL_EDGE, columnWidths } from '../../../../core/src/chat/columns'
 import type { Block, Span } from '../../../../core/src/chat/markdown'
 import { More } from './More'
@@ -132,9 +132,6 @@ function SpanView({ span }: { span: Span }) {
     </Text>
   )
 }
-
-/** The most of a code block shown before the rest is asked for. Copy takes all of it. */
-const CODE: Limit = { lines: 60, characters: 4_000 }
 
 function CodeBlock({ language, text }: { language: string; text: string }) {
   const styles = useStyles()

@@ -5,6 +5,7 @@ import {
   shell,
   WebContentsView,
   type BrowserWindow,
+  type Input,
   type Session,
   type WebContents,
   type WebPreferences,
@@ -51,7 +52,7 @@ import {
  *
  * **So the view is main-owned state, like a pty.** React paints a placeholder
  * rectangle and sends its bounds; everything about lifetime is here. That is
- * not tidiness: the workspace strip unmounts a pane on every tab switch, and a
+ * not tidiness: the window unmounts a panel each time another session is shown, and a
  * view destroyed on unmount is a page whose scroll position, form state and
  * session cookie are gone every time somebody looks at something else.
  *
@@ -74,7 +75,7 @@ import {
  *
  * **Hiding is `setVisible(false)`, and that was measured.** A native view
  * paints above all renderer DOM, so it has to get out of the way whenever a
- * dialog is up; and an agent will drive a tab the user is not looking at
+ * dialog is up; and an agent will drive a page the user is not looking at
  * (M17), so whatever hides it must leave it capturable, scriptable and
  * clickable. The spike run for this milestone put a `WebContentsView` through
  * all three states on Electron 43.3.0 - shown, `setVisible(false)`, and parked
@@ -85,7 +86,7 @@ import {
  * mechanism, because it is the one that also stops the view painting;
  * `BROWSER_LIVE_WHILE_HIDDEN` below is that answer pinned where the code is.
  *
- * **And a sixth thing, which M17 added.** A tab a session opened is never
+ * **And a sixth thing, which M17 added.** A page a session opened is never
  * mounted by the window, so it never reports a rectangle and its document would
  * never paint - and every one of the three guarantees above turns out to have
  * required a document that has painted once. `AGENT_PEEK` is the answer and the
@@ -117,17 +118,19 @@ export const BROWSER_LIVE_WHILE_HIDDEN = true
 export const BROWSER_PARTITION = 'persist:floti-browser'
 
 /**
- * Which session opened a tab, and the identity a tool is checked against.
+ * Which session opened a page, and the identity a tool is checked against.
  *
  * `key` is the session's bearer token and is never shown anywhere: it is what
- * makes "only a tab this session opened" a comparison rather than a promise,
- * and it cannot be guessed or spoofed from inside a page. `name` is the tab's
- * label - the thing a person reads in the strip and the whole of the
+ * makes "only a page this session opened" a comparison rather than a promise,
+ * and it cannot be guessed or spoofed from inside a page. `name` is the page's
+ * label - the thing a person reads in the panel's header and the whole of the
  * attribution affordance.
  */
 export interface BrowserOpener {
   key: string
   name: string
+  /** Its number on this PC's host, for the window. */
+  session: number
 }
 
 /** A share: the session's identity for the tools, and its id for the window. */
@@ -139,15 +142,15 @@ export interface BrowserShareTo {
 /**
  * The rectangle a view gets when **nothing is looking at it**.
  *
- * A tab the window has mounted reports its own rectangle every frame. A tab an
- * agent opened has no pane at all - the workspace strip only mounts the pane
- * for the tab in front - so without this it would sit at the 0x0 every view is
- * constructed with, and every claim M17 makes about a tab nobody is looking at
+ * A page the window has mounted reports its own rectangle every frame. A page an
+ * agent opened has no pane at all - the window only mounts the panel
+ * for the page in front - so without this it would sit at the 0x0 every view is
+ * constructed with, and every claim M17 makes about a page nobody is looking at
  * would be a claim about a view with no pixels: a screenshot of nothing, a
  * click at a coordinate outside the page, a layout that never ran.
  *
  * So an agent-opened view is given a page-sized rectangle up front, hidden. It
- * is replaced the moment the user brings that tab to the front and the pane
+ * is replaced the moment the user brings that page to the front and the pane
  * starts reporting - this is the *floor*, not a second layout.
  */
 const AGENT_VIEW_SIZE = { width: 1280, height: 800 }
@@ -198,7 +201,7 @@ const AGENT_VIEW_SIZE = { width: 1280, height: 800 }
  *
  * `BR-33` is what says all of it still holds, and it reads the screen rather
  * than this file: the window is photographed while every tool runs against the
- * tab, and the page's colour must appear nowhere in it.
+ * page, and the page's colour must appear nowhere in it.
  */
 const AGENT_PEEK = 2
 /** A page that never finishes loading is still a page. Past this it is hidden
@@ -260,18 +263,18 @@ interface View {
   /** What the pane should say is wrong, or null. */
   problem: string | null
   /**
-   * The address this tab was last asked for and refused, or null. It is what
-   * the address bar shows and the tab is named after while the view has loaded
-   * nothing, so a tab opened at an address the reach rule turned away says
+   * The address this page was last asked for and refused, or null. It is what
+   * the address bar shows and the page is named after while the view has loaded
+   * nothing, so a page opened at an address the reach rule turned away says
    * which one; once a page has loaded, the page's own address is the truth.
    */
   refused: string | null
   /**
-   * The address this tab was asked to load - from the bar, or by an agent's
+   * The address this page was asked to load - from the bar, or by an agent's
    * open or navigate - from the moment it was asked until the navigation
    * commits, fails, is stopped or is superseded; null otherwise. What the bar
    * shows meanwhile, because `getURL()` is the last *committed* address: `''`
-   * on a new tab and the old page's on an open one until the response arrives
+   * on a new page and the old page's on an open one until the response arrives
    * (measured on Electron 43.3.0).
    *
    * Only `load` sets it. A navigation a page started itself - a link, a form,
@@ -285,13 +288,13 @@ interface View {
   find: { query: string; matches: number; active: number } | null
   /** The id `findInPage` returned for the newest search. Results for any other are stale. */
   findRequest: number | null
-  /** The session that opened this tab, or null when the user did. */
+  /** The session that opened this page, or null when the user did. */
   openedBy: BrowserOpener | null
   /** Set once the session in `openedBy` has ended (`revoke`). Its name stays; its reach does not. */
   openerEnded: boolean
   /**
-   * The session the user let read and drive this tab, and that session's id
-   * for the window. Only ever on a tab the user opened, and gone the moment
+   * The session the user let read and drive this page, and that session's id
+   * for the window. Only ever on a page the user opened, and gone the moment
    * that session ends.
    */
   sharedWith: BrowserShareTo | null
@@ -299,7 +302,7 @@ interface View {
   attached: boolean
   /**
    * Whether this view is sitting outside the window because nothing has ever
-   * reported a rectangle for it. True only for a tab an agent opened that the
+   * reported a rectangle for it. True only for a page an agent opened that the
    * user has not brought to the front; `bounds()` clears it for good.
    */
   parked: boolean
@@ -308,7 +311,7 @@ interface View {
    * `sendInputEvent` raises `before-input-event` and `before-mouse-event`
    * synchronously (both measured on Electron 43.3.0), so a key an agent
    * presses or a click it makes arrives while this is above zero. A key is
-   * then the page's, never a Browser tab command: an agent pressing Ctrl+T
+   * then the page's, never a browser command: an agent pressing Ctrl+T
    * must not open the user a page, nor Ctrl+W close one. A click is no press
    * of the user's: it leaves the address suggestions open.
    */
@@ -353,6 +356,8 @@ export interface BrowserHost {
   reload(id: number, hard: boolean): BrowserState | null
   /** Stop the load in progress, and any retry: the bar goes back to the committed address. */
   stop(id: number): BrowserState | null
+  /** Gives a page the keyboard. */
+  focus(id: number): void
   close(id: number): void
   states(id?: number): BrowserState[]
   evaluate(id: number, source: string): Promise<{ ok: boolean; value: string; error: string | null }>
@@ -392,8 +397,8 @@ export interface BrowserHost {
   // -------------------------------------------------------------------------
 
   /**
-   * Open a tab **for a session**, at a URL that has already been through the
-   * reach rule. The tab carries the session's name and is hidden, with a
+   * Open a page **for a session**, at a URL that has already been through the
+   * reach rule. The page carries the session's name and is hidden, with a
    * rectangle, because nothing is looking at it.
    */
   openFor(
@@ -401,7 +406,7 @@ export interface BrowserHost {
     url: string
   ): Promise<{ state: BrowserState | null; problem: string | null }>
   /**
-   * Navigate a tab the session opened or the user shared with it. Refuses
+   * Navigate a page the session opened or the user shared with it. Refuses
    * anything else, in a sentence.
    */
   navigateFor(
@@ -409,24 +414,24 @@ export interface BrowserHost {
     id: number,
     url: string
   ): { state: BrowserState | null; problem: string | null }
-  /** Close a tab the session opened. Refuses anything else, in a sentence. */
+  /** Close a page the session opened. Refuses anything else, in a sentence. */
   closeFor(opener: BrowserOpener, id: number): { closed: boolean; problem: string | null }
   /** Who opened a view, or null. The comparison behind `closeFor`. */
   openerOf(id: number): BrowserOpener | null
   /** The session the user shared a view with, or null. */
   sharedWith(id: number): BrowserOpener | null
   /**
-   * Let a session read and drive a tab the user opened, or (`null`) take it
+   * Let a session read and drive a page the user opened, or (`null`) take it
    * back. One share at a time; a new one replaces the old. Answered unchanged
-   * for a tab an agent opened, which is its session's already, and for a
+   * for a page an agent opened, which is its session's already, and for a
    * session `sessionOpener` does not answer for.
    */
   share(id: number, session: number | null): BrowserState | null
-  /** The sessions a tab can be shared with right now. */
+  /** The sessions a page can be shared with right now. */
   shareTargets(): BrowserShare[]
   /**
-   * A session has ended and its token with it: every tab shared with it is
-   * taken back, and the tabs it opened stop saying it can drive them.
+   * A session has ended and its token with it: every page shared with it is
+   * taken back, and the pages it opened stop saying it can drive them.
    */
   revoke(key: string): void
   /** The view's rectangle and page-side size, for aiming input at it. */
@@ -473,12 +478,12 @@ export interface BrowserHostOptions {
   onChanged: (state: BrowserState) => void
   /**
    * A page the window did not ask for: a page's `window.open`, or an agent's.
-   * Also a page the window already has, brought to the front of the strip: the
+   * Also a page the window already has, brought to the front: the
    * one a popup window opened from, when that popup closes.
    */
   onOpened: (opened: BrowserOpened) => void
   onClosed: (id: number) => void
-  /** A Browser tab key pressed with the caret in a page - see `before-input-event` in `create`. */
+  /** A browser key pressed with the caret in a page - see `before-input-event` in `create`. */
   onCommand: (command: BrowserCommandEvent) => void
   /**
    * The OS whose browser keys a page's key presses are read against
@@ -495,7 +500,7 @@ export interface BrowserHostOptions {
    * A session's identity at the tool endpoint, by the id the window names it
    * by - or null for one that cannot take a share: ended, started without the
    * tools, or the tools switched off. The token comes in here and goes no
-   * further than the tab it is shared on.
+   * further than the page it is shared on.
    */
   sessionOpener: (session: number) => BrowserOpener | null
   /** Every session `sessionOpener` answers for. */
@@ -514,9 +519,11 @@ export interface BrowserHostOptions {
    * agent's click. The menu layer closes the address suggestions on it
    * (`menuLayer.ts`).
    */
-  onPagePress?: () => void
+  onPagePress?: (id: number) => void
   /** A person's input of type `type` reached a page; never an agent's (`lastUse.ts`). */
   onPageInput?: (type: string) => void
+  /** A key a person pressed in a page, before the page and the browser's own keys. True when it was taken. */
+  onPageKey?: (contents: WebContents, event: { preventDefault: () => void }, input: Input) => boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -569,7 +576,7 @@ export function browserWillNavigate(webContentsId: number, url: string): boolean
  * What a browser view gets is one of two answers, chosen by what the page
  * actually asked for:
  *
- *   - a **page in the Browser tab**, for `target="_blank"`, a plain
+ *   - a **page in the browser**, for `target="_blank"`, a plain
  *     `window.open` and a middle click. The page adopts the web contents
  *     Chromium made for it, so `window.open` returns a live handle and the new
  *     page keeps `window.opener` - see `adoptPage`;
@@ -580,9 +587,9 @@ export function browserWillNavigate(webContentsId: number, url: string): boolean
  * Both keep the opener, and that is the point of both. A popup OAuth flow is
  * two things: `window.open` must return a live handle, and the opened page
  * must reach the opener through `window.opener.postMessage` to hand back the
- * code. A page loaded fresh into a new tab had neither - the library reported
+ * code. A page loaded fresh into a new page had neither - the library reported
  * a blocked popup or never heard back, and the next attempt opened another
- * tab. Nothing else about the posture moves: the popup and the page are on
+ * page. Nothing else about the posture moves: the popup and the page are on
  * the same partition with the same permissions, refused downloads and
  * loopback-only certificate rule, they are exempted through the same registry
  * by id, and every navigation they make goes through `browserReachAllows`
@@ -618,7 +625,7 @@ interface InternalHost {
   ): WindowOpenHandlerResponse
   /** A download this partition refused, so every open pane can say so. */
   noteDownload(url: string): void
-  /** Whether these are a page in the Browser tab: a view's contents, not a popup's. */
+  /** Whether these are a page's view: a view's contents, not a popup's. */
   isPage(webContentsId: number): boolean
 }
 
@@ -656,7 +663,7 @@ export function browserSession(): Session {
    *
    * Writing to the clipboard, for the Copy buttons every docs site and
    * dashboard has, and the whole screen, for a video or a slide deck. Both go
-   * only to a page in the Browser tab that has the keyboard: Chromium already
+   * only to a page in the browser that has the keyboard: Chromium already
    * wants a click for either, and the focus test is what keeps them from a
    * page an agent is clicking in the background, and from popups, which are
    * sign-in windows and need neither. Measured on Electron 43.3.0: a Copy
@@ -726,16 +733,16 @@ export function flushBrowserCookies(): Promise<void> {
   return flushCookies(configured.cookies, keeper.settled())
 }
 
-/** What a page in the Browser tab may be granted. See `browserSession`. */
+/** What a page in the browser may be granted. See `browserSession`. */
 const BROWSER_PERMISSIONS: ReadonlySet<string> = new Set(['clipboard-sanitized-write', 'fullscreen'])
 
-/** Whether these web contents are a page in some host's Browser tab. */
+/** Whether these web contents are a page in some host's browser. */
 function isPage(webContentsId: number): boolean {
   for (const host of hosts) if (host.isPage(webContentsId)) return true
   return false
 }
 
-/** One of the two permissions, asked for by a page in the Browser tab that has the keyboard. */
+/** One of the two permissions, asked for by a page in the browser that has the keyboard. */
 function pageMay(contents: WebContents, permission: string): boolean {
   return (
     BROWSER_PERMISSIONS.has(permission) &&
@@ -777,7 +784,7 @@ function viewPreferences(): WebPreferences {
 /**
  * The host part of a URL, or the empty string.
  *
- * A view can legitimately be at `about:blank` - that is what a new tab is - and
+ * A view can legitimately be at `about:blank` - that is what a new page is - and
  * at a URL Chromium is still resolving, so this has to answer rather than throw.
  */
 /** What a refused input is remembered as: the address as typed, or nothing for an empty one. */
@@ -890,7 +897,7 @@ function contentsOf(entry: View): WebContents | null {
 
 /** What opening a page answers while the pane is off. */
 export const BROWSER_OFF_PROBLEM =
-  "Floti is running without Chromium's sandbox, so it opens no web page. The Browser tab says how to turn the sandbox on."
+  "Floti is running without Chromium's sandbox, so it opens no web page. The browser says how to turn the sandbox on."
 
 export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   const views = new Map<number, View>()
@@ -903,7 +910,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   const viewFor = (id: number): View | null => views.get(id) ?? null
 
-  /** Every rule a tab's navigations answer to: the pane's reach, and an agent's on a tab a session opened. */
+  /** Every rule a page's navigations answer to: the pane's reach, and an agent's on a page a session opened. */
   const restrictionsFor = (entry: View): BrowserReach[] =>
     entry.openedBy === null ? [reach()] : agentReach(reach(), settings().browserMcpLocalOnly)
 
@@ -928,7 +935,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
    * A view **and** the web contents behind it, or null if either is missing.
    *
    * Every operation that actually touches a page goes through this rather than
-   * through `viewFor`, so "there is no tab with that id" and "that tab's page
+   * through `viewFor`, so "there is no page with that id" and "that page's page
    * closed itself" reach the same answer at the same place - see `contentsOf`
    * for what the second one used to do instead.
    */
@@ -966,8 +973,9 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       find: entry.find,
       project: entry.project,
       // The name, never the key. This crosses to the renderer and is painted
-      // in the tab strip; the token it is derived from stays in this process.
+      // in the panel's header; the token it is derived from stays in this process.
       openedBy: entry.openedBy?.name ?? null,
+      openerSession: entry.openedBy?.session ?? null,
       openerRunning: entry.openedBy !== null && !entry.openerEnded,
       sharedWith:
         entry.sharedWith === null
@@ -1086,8 +1094,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     }
     const wc = contentsOf(entry)
     if (wc === null) {
-      // A tab whose page closed itself, asked to go somewhere. Nothing can be
-      // loaded into web contents that are gone, and the tab is on its way out
+      // A page whose page closed itself, asked to go somewhere. Nothing can be
+      // loaded into web contents that are gone, and the page is on its way out
       // anyway - what it may not do is fail silently, which is what the
       // swallowed `TypeError` here used to do.
       stopRetry(entry)
@@ -1173,8 +1181,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   /**
    * The popup windows browser views have open, keyed by their `webContents.id`.
    *
-   * A popup is not a tab and deliberately has no entry in `views`: it has no
-   * pane, no address bar, no console and no place in the strip. What it does
+   * A popup is not one of the window's pages and deliberately has no entry in `views`: it has no
+   * pane, no address bar, no console and no panel. What it does
    * have is the thing that made it necessary - a live `window.opener` back to
    * the page that opened it - and everything the desktop asks of a browser view:
    * an entry in the `exempt` registry so the app-global guard knows it, and a
@@ -1207,7 +1215,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   const destroy = (entry: View, tellTheWindow: boolean): void => {
     // Idempotent, because it now has three callers that can race: the pane's
     // close button, a render process that died, and a page that closed itself.
-    // Telling the window twice would be a second `browser:closed` for a tab
+    // Telling the window twice would be a second `browser:closed` for a page
     // that is already gone.
     if (!views.has(entry.id)) return
     stopRetry(entry)
@@ -1403,7 +1411,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     })
     /*
      * The page's icon. Chromium names candidates, best first, and fetches
-     * nothing for us; `favicons` picks one the tab's reach allows and fetches
+     * nothing for us; `favicons` picks one the page's reach allows and fetches
      * it through the partition. An icon that lands after the page reported
      * another, or went to another site, is dropped.
      */
@@ -1502,14 +1510,14 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     wc.on('devtools-closed', () => announce(entry))
 
     /*
-     * The Browser tab's keys, pressed with the caret in the page.
+     * The browser's keys, pressed with the caret in the page.
      *
      * Keys typed into a page go to that page's process, so the window never
      * sees them, and Ctrl+W in a page that did nothing was the clearest way the
      * pane felt like something other than a browser. Main reads them here,
      * before the page does, from the table both sides share
      * (`shared/browserKeys.ts`), swallows the ones that are the browser's, and
-     * hands the command to the window, which owns the strip, the find field and
+     * hands the command to the window, which owns the panels, the find field and
      * the address bar - giving the window the keyboard first when the answer is
      * drawn there. An agent's keys (`agentInput`) and every other key are the
      * page's; a held key repeats only where repeating means something.
@@ -1517,6 +1525,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     wc.on('before-input-event', (event, input) => {
       if (entry.agentInput === 0) options.onPageInput?.(input.type)
       if (input.type !== 'keyDown' || entry.agentInput > 0) return
+      if (options.onPageKey?.(wc, event, input) === true) return
       const command = browserKeyCommand(input, platform)
       if (command === null) return
       // Escape is the browser's only while there is a load to stop. Otherwise
@@ -1536,7 +1545,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     wc.on('before-mouse-event', (_event, mouse) => {
       if (entry.agentInput > 0) return
       options.onPageInput?.(mouse.type)
-      if (mouse.type === 'mouseDown') options.onPagePress?.()
+      if (mouse.type === 'mouseDown') options.onPagePress?.(entry.id)
     })
 
     // The wheel raises neither event above.
@@ -1550,7 +1559,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     wc.on('leave-html-full-screen', () => leaveFullscreen(entry))
 
     // A page whose render process died leaves a view that paints nothing and
-    // answers nothing. The tab goes with it rather than sitting there.
+    // answers nothing. The page goes with it rather than sitting there.
     wc.on('render-process-gone', () => {
       destroy(entry, true)
     })
@@ -1559,7 +1568,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
      * And a page that closed **itself**.
      *
      * `window.close()` is not an edge case: it is the last thing every OAuth
-     * popup does, and a page the desktop turned into a tab can do it as freely as one
+     * popup does, and a page the desktop gave a panel can do it as freely as one
      * in a window. Chromium destroys the web contents and Electron leaves
      * `view.webContents` undefined - so without this listener the entry stayed
      * in `views` with nothing behind it, and the next thing to touch it threw.
@@ -1570,7 +1579,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
      * saying why.
      *
      * `destroyed` rather than `closed`: `closed` is the page's *request*, and
-     * this has to be the fact. The tab goes, exactly as it does for a render
+     * this has to be the fact. The page goes, exactly as it does for a render
      * process that died, and for the same reason - there is no page left.
      */
     wc.once('destroyed', () => {
@@ -1622,8 +1631,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
      * the contents that called `window.open`, which is this popup and not the
      * view, so without this listener the second window was made but never
      * registered, and the guard refused every redirect inside it. It joins
-     * under the same owner, so it is held to that tab's reach and counted
-     * toward that tab's cap, however deep the chain goes.
+     * under the same owner, so it is held to that page's reach and counted
+     * toward that page's cap, however deep the chain goes.
      */
     cwc.on('did-create-window', (grandchild: BrowserWindow, details: { url: string }) => {
       registerPopup(owner, grandchild, details.url, child)
@@ -1635,7 +1644,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
      * A popup has no address bar - that is what makes it a popup - and a window
      * asking for a password with nothing on it saying where it came from is the
      * shape of every credential phish there has ever been. The desktop cannot give it
-     * an address bar without making it a tab, so it puts the host where the
+     * an address bar without giving it a panel, so it puts the host where the
      * window does have room. `preventDefault` because the page sets this title
      * on every navigation and would otherwise take the host straight back off.
      */
@@ -1655,7 +1664,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     /*
      * What the pane says about it.
      *
-     * A popup is a window the user did not open by hand, so the tab it came
+     * A popup is a window the user did not open by hand, so the page it came
      * from names it - and names it again when it goes, because "the sign-in
      * window closed" is the event the page is waiting for and the one worth
      * seeing in the console when it does not work.
@@ -1711,10 +1720,10 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   /**
    * Where the keyboard goes when a popup that had it closes: back to what
    * opened it, as a browser does. A popup opened by a popup that is still open
-   * hands it to that window. Otherwise the tab that opened the chain comes to
-   * the front of the strip and takes the keyboard, so the page that was
+   * hands it to that window. Otherwise the page that opened the chain comes to
+   * the front and takes the keyboard, so the page that was
    * waiting for the sign-in is the one in front when it finishes. Nothing,
-   * when that tab is gone: a popup also closes because the tab that opened it
+   * when that page is gone: a popup also closes because the page that opened it
    * did.
    */
   const returnFromPopup = (owner: View, opener: BrowserWindow | null): void => {
@@ -1798,7 +1807,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     // actually happened rather than been scheduled.
     await new Promise((resolve) => setTimeout(resolve, 120))
     if (contentsOf(entry) === null) return
-    // `parked` is cleared by `bounds()`, so a user who brought this tab to the
+    // `parked` is cleared by `bounds()`, so a user who brought this page to the
     // front during the prime keeps it: the window's rectangle wins over this.
     if (!entry.parked) return
     entry.view.setVisible(false)
@@ -1812,7 +1821,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   /**
    * A page's `target="_blank"`, plain `window.open` or middle click, as a page
-   * in the Browser tab.
+   * in the browser.
    *
    * Electron hands over the web contents Chromium already made for the new
    * page (`createWindow`), and the view **adopts** them rather than loading
@@ -1820,7 +1829,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
    * page has `window.opener`, and the `window.open` that made it got a live
    * handle back. Loading the address fresh - what this did before - gave the
    * page neither, so a library reported a blocked popup or never heard back,
-   * and its next attempt opened another tab. Measured on Electron 43.3.0.
+   * and its next attempt opened another page. Measured on Electron 43.3.0.
    *
    * A middle click arrives with no web contents: Chromium opens those from
    * the link itself, with no opener to keep, so that one is loaded here.
@@ -1850,7 +1859,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   /** The cap, said on the page that tried to open one more. */
   const refuseOverCap = (entry: View, url: string): WindowOpenHandlerResponse => {
-    entry.problem = `A page tried to open a tab, but Floti holds at most ${String(BROWSER_TABS_MAX)} browser tabs. Close one first.`
+    entry.problem = `A page tried to open another, but Floti holds at most ${String(BROWSER_TABS_MAX)} web pages. Close one first.`
     log(entry, {
       level: 'warning',
       message: `window.open(${url}) refused: ${String(BROWSER_TABS_MAX)} tabs is the cap`,
@@ -1883,19 +1892,19 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * The intersection, in the second of its two places.
        *
        * `will-navigate` is what a *page* does - a link, a redirect, a
-       * `location.href` an agent set through `browser_evaluate`. For a tab a
+       * `location.href` an agent set through `browser_evaluate`. For a page a
        * session opened, the agent's restriction applies to that too, or
        * `browserMcpLocalOnly` would be a rule about the tool names rather
-       * than about where the agent's tabs may go. Both calls compose through
+       * than about where the agent's pages may go. Both calls compose through
        * `agentReach`, so the two cannot drift.
        *
        * The pane's own navigation does not come through here at all -
        * Electron does not emit `will-navigate` for `loadURL` - which is why
-       * "the pane may still go there by hand" stays true on the same tab.
+       * "the pane may still go there by hand" stays true on the same page.
        *
        * A popup arrives here as its **owner**, which is what `openerFor`
-       * answers, so a sign-in window is held to the reach of the tab that
-       * opened it and a refusal is said on that tab - the only surface a popup
+       * answers, so a sign-in window is held to the reach of the page that
+       * opened it and a refusal is said on that page - the only surface a popup
        * has to say anything on.
        */
       const restrictions =
@@ -1922,8 +1931,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * The reach rule, before anything is created.
        *
        * Same call, same composition as `load` and `allowNavigation`: a popup
-       * can never take a page somewhere the tab that opened it could not go,
-       * and an agent's tab composes `agentReach` here too.
+       * can never take a page somewhere the page that opened it could not go,
+       * and an agent's page composes `agentReach` here too.
        */
       const restrictions =
         entry.openedBy === null ? [reach()] : agentReach(reach(), settings().browserMcpLocalOnly)
@@ -1947,7 +1956,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * for `popup`, which is a popup and nothing else - a sign-in dialog, a
        * picker, a payment sheet. `target="_blank"`, a plain `window.open` and a
        * middle click arrive as `foreground-tab` and `background-tab`, and those
-       * *are* tabs. A shift-click is `new-window` with no features: a page,
+       * get panels. A shift-click is `new-window` with no features: a page,
        * because nothing in it asked for a dialog's shape.
        *
        * A page an agent opened gets a window only while a person is in it:
@@ -2001,7 +2010,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       return {
         action: 'allow',
         // The popup goes when the page that opened it goes. A sign-in window
-        // outliving the tab it belongs to is a window nothing can close and
+        // outliving the page it belongs to is a window nothing can close and
         // nothing can explain.
         outlivesOpener: false,
         overrideBrowserWindowOptions: {
@@ -2039,7 +2048,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       if (views.size >= BROWSER_TABS_MAX) {
         return {
           state: null,
-          problem: `Floti holds at most ${String(BROWSER_TABS_MAX)} browser tabs. Close one first.`
+          problem: `Floti holds at most ${String(BROWSER_TABS_MAX)} web pages. Close one first.`
         }
       }
       const entry = create(project ?? null)
@@ -2127,6 +2136,11 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       return announce(entry)
     },
 
+    focus(id) {
+      const entry = viewFor(id)
+      if (entry !== null) contentsOf(entry)?.focus()
+    },
+
     close(id) {
       const entry = viewFor(id)
       if (entry !== null) destroy(entry, false)
@@ -2140,7 +2154,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     async evaluate(id, source) {
       const live = liveFor(id)
-      if (live === null) return { ok: false, value: '', error: 'That browser tab is gone.' }
+      if (live === null) return { ok: false, value: '', error: 'That web page is gone.' }
       try {
         // `true` for a user gesture, because an expression typed into a console
         // is one - without it a page's own `requestFullscreen`-shaped APIs
@@ -2300,7 +2314,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       // laid out at that size; where the view goes back to is where it was.
       if (entry.fullscreen !== null) return
 
-      // The window has a pane for this tab, so it is no longer parked and never
+      // The window has a pane for this page, so it is no longer parked and never
       // will be again: from here it hides and shows like every other view.
       entry.parked = false
       entry.placed = { x, y, width, height, visible: payload.visible }
@@ -2310,7 +2324,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        *
        * `setVisible(false)` rather than parking the view outside the window,
        * and the spike above is why that choice is available: it leaves the page
-       * capturable, scriptable and clickable, which is what M17 needs of a tab
+       * capturable, scriptable and clickable, which is what M17 needs of a page
        * nobody is looking at. It also stops the view painting, which parking
        * does not, so it is the one of the two that is actually a *hide*.
        */
@@ -2339,7 +2353,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
           state: null,
           problem: `Floti is already holding ${String(
             BROWSER_TABS_MAX
-          )} browser tabs, which is the cap. Close one of yours with browser_close, or ask the user to close one of theirs.`
+          )} web pages, which is the cap. Close one of yours with browser_close, or ask the user to close one of theirs.`
         }
       }
       const entry = create(null, opener)
@@ -2365,11 +2379,11 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     closeFor(opener, id) {
       const entry = viewFor(id)
       if (entry === null) return { closed: false, problem: unknownTab(id) }
-      // A shared tab is still the user's: it was shared to be read and
+      // A shared page is still the user's: it was shared to be read and
       // driven, and closing it is theirs.
       if (entry.openedBy?.key !== opener.key) return { closed: false, problem: notYours(id, entry, opener) }
-      // `true`, so the window is told: an agent-opened tab is in the strip like
-      // any other, and a tab left painting nothing would be one the user has to
+      // `true`, so the window is told: an agent-opened page has a panel like
+      // any other, and one left painting nothing would be one the user has to
       // close by hand.
       destroy(entry, true)
       return { closed: true, problem: null }
@@ -2521,8 +2535,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       if (live === null) return
       const wc = live.wc
       const mods = [...modifiers]
-      // The page's key, even when it is one of the Browser tab's: an agent
-      // pressing Ctrl+W is driving the page, not closing the user's tab.
+      // The page's key, even when it is one of the browser's: an agent
+      // pressing Ctrl+W is driving the page, not closing the user's page.
       asAgent(live.entry, () => {
         wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: mods })
         // Only for an unmodified printable key, or Ctrl+A would insert an "a".
@@ -2552,16 +2566,16 @@ const AGENT_WHEELS_MAX = 20
  */
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 120))
 
-/** The two refusals a tool makes about a tab, as whole sentences. */
+/** The two refusals a tool makes about a page, as whole sentences. */
 const unknownTab = (id: number): string =>
-  `There is no browser tab ${String(id)} in Floti. Call browser_tabs to see what is open.`
+  `There is no web page ${String(id)} in Floti. Call browser_tabs to see what is open.`
 
 const notYours = (id: number, entry: View, asking: BrowserOpener): string =>
   entry.openedBy !== null
-    ? `Browser tab ${String(id)} belongs to the session "${entry.openedBy.name}". A session may only drive the tabs it opened itself and the ones the user shares with it.`
+    ? `Web page ${String(id)} belongs to the session "${entry.openedBy.name}". A session may only drive the tabs it opened itself and the ones the user shares with it.`
     : entry.sharedWith?.opener.key === asking.key
-      ? `Browser tab ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
-      : `Browser tab ${String(id)} was opened by the user and is not shared with this session. Open your own with browser_open, or ask the user to share it from the Share button in Floti's browser bar.`
+      ? `Web page ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
+      : `Web page ${String(id)} was opened by the user and is not shared with this session. Open your own with browser_open, or ask the user to share it from the Share button in Floti's browser bar.`
 
 /**
  * What a value evaluated to, as a string the panel can print.

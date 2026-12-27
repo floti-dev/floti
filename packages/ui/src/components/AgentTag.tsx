@@ -13,24 +13,20 @@ export interface AgentTagProps {
    */
   gone?: boolean | undefined
   className?: string | undefined
-  /** The crumb names its tag for the drivers (`data-crumb="tag"`). */
-  'data-crumb'?: string | undefined
-  'data-crumb-tag'?: string | undefined
 }
 
 /**
  * The agent tag: marks a session started as an agent everywhere it is named,
- * after its name (on its tab, its row in the Sessions tree, the sessions pane
- * and History) and leading its crumb. The session is named after its folder,
+ * after its name (its row in the Sessions tree, the sessions pane and
+ * History). The session is named after its folder,
  * as any session is; the tag says what it was started as.
  */
-export function AgentTag({ name, gone = false, className, ...data }: AgentTagProps): JSX.Element {
+export function AgentTag({ name, gone = false, className }: AgentTagProps): JSX.Element {
   return (
     <span
       data-agent-tag={name}
       data-agent-gone={gone ? 'true' : undefined}
       className={cn(TAG, gone && 'text-off', className)}
-      {...data}
     >
       {name}
     </span>

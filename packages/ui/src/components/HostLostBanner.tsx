@@ -17,8 +17,8 @@ export interface HostLostBannerProps {
 }
 
 /**
- * Over the tab of a session on a host whose link dropped: the session keeps
- * running there, the tab keeps its last screen dimmed under this, and keys
+ * Over the panel of a session on a host whose link dropped: the session keeps
+ * running there, the panel keeps its last screen dimmed under this, and keys
  * reach nothing until the link is back. Reconnect now tries at once rather
  * than after the wait. When ssh or the command could not get in, it shows
  * the last line it wrote, unedited, and the line to try by hand, where ssh

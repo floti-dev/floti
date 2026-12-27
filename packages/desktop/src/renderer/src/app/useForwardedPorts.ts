@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ForwardedPort } from '../../../shared/ipc'
 import { desktop } from './bridge'
 
-/** What the window asks of the Browser tab: a page at `url`, belonging to no project. */
+/** What the window asks of the browser: a page at `url`, belonging to no project. */
 export type OpenBrowserPage = (request: { url: string; project: null }) => void
 
 export interface ForwardedPorts {
@@ -12,7 +12,7 @@ export interface ForwardedPorts {
   portProblems: ReadonlyMap<string, string>
   /**
    * Open in browser on port `port` of session `session` on host `host`, whose
-   * row is `key`: main forwards it to this PC's loopback, and the Browser tab
+   * row is `key`: main forwards it to this PC's loopback, and the browser
    * opens that address. What went wrong is kept under `key`.
    */
   openRemotePort: (host: string, session: number, key: string, port: number) => void
@@ -22,7 +22,7 @@ export interface ForwardedPorts {
 export const forwardedAddress = (forward: ForwardedPort): string => `http://localhost:${String(forward.local)}/`
 
 /**
- * The window's half of a remote session's forwarded ports. The Browser tab
+ * The window's half of a remote session's forwarded ports. The browser
  * opens the forwarded address through `openPage`, which goes through
  * `browser:open`, so it meets the reach rule a typed address does.
  */

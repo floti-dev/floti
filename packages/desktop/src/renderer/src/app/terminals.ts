@@ -6,8 +6,8 @@ import {
   type TerminalHost,
   type TerminalReport
 } from '../terminal'
-import { LOCAL_HOST_KEY, gridOf, type CellSize } from '@floti/core/types'
-import { bridgeFor, desktop } from './bridge'
+import { LOCAL_HOST_KEY, gridOf } from '@floti/core/types'
+import { bridgeFor, desktop, hostSessionTabs } from './bridge'
 import { attachSessionSink, forgetSession } from './sessionStream'
 import { onTerminalPrefs, terminalPrefs } from './termprefs'
 
@@ -17,14 +17,14 @@ import { onTerminalPrefs, terminalPrefs } from './termprefs'
  * A terminal is not a rendering of state - it *is* the state. Ten thousand
  * lines of scrollback, the alternate buffer a `/resume` picker is drawing in,
  * the selection someone is halfway through making: none of it can be rebuilt
- * from props, so none of it may depend on a component staying mounted. Tab
- * reordering moves panes around the tree and React's StrictMode remounts every
+ * from props, so none of it may depend on a component staying mounted.
+ * Moving a panel redraws it elsewhere in the tree and React's StrictMode remounts every
  * effect twice in development; either would wipe a session's history if the
  * terminal lived in a `useEffect`.
  *
  * So the component only says *where* a session's terminal should appear. The
  * terminal, its output subscription and its lifetime live here, and end when
- * the tab is closed rather than when a render happens to unmount a node.
+ * the panel is closed rather than when a render happens to unmount a node.
  *
  * A session is its host and its row id there (this PC's host is
  * `LOCAL_HOST_KEY`, the default): each host numbers its own sessions, so a
@@ -37,12 +37,15 @@ interface Pane {
   on: string
   id: number
   host: TerminalHost
-  /** The terminal's own element, moved between containers as tabs change. */
+  /** The terminal's own element, moved between containers as panels change. */
   element: HTMLDivElement
   detach: () => void
 }
 
 const panes = new Map<string, Pane>()
+
+/** The line at the top of each terminal that was let go while it was scrolled up. */
+const scrolledTo = new Map<string, number>()
 
 /** One session's key across every host. */
 const keyOf = (host: string, id: number): string => `${host}\n${String(id)}`
@@ -53,7 +56,7 @@ const keyOf = (host: string, id: number): string => `${host}\n${String(id)}`
  * looking at the thing they are going to read in it.
  *
  * A hidden pane is included and refits to nothing: its container is 0x0 while
- * another tab is in front, and `applyFit` refuses to act on that. It re-measures
+ * another arrangement is on show, and `applyFit` refuses to act on that. It re-measures
  * when it comes back, which is the same path a window resize already takes.
  */
 onTerminalPrefs((prefs) => {
@@ -63,11 +66,7 @@ onTerminalPrefs((prefs) => {
 export interface MountOptions {
   /** From `app:info`; picks xterm's ConPTY quirk handling. */
   windowsBuild: number | null
-  /**
-   * Whether a terminal made by this call takes the keyboard. A child's card in
-   * its parent's tab says false, because its parent keeps the caret. Only the
-   * call that makes the terminal reads it.
-   */
+  /** Whether a terminal made by this call takes the keyboard: false for a panel that is not in focus. Only the call that makes it reads this. */
   focus?: boolean
 }
 
@@ -99,17 +98,20 @@ export function mountTerminal(
     {
       // Corrected by the fit below before the first frame; the pty was opened
       // at whatever `estimateGrid` guessed and takes the real size from here.
-      // Behind another tab there is nothing to fit to, and the terminal takes
+      // Off screen there is nothing to fit to, and the terminal takes
       // the size the host says its program draws for (`drawnAt`).
       cols: 100,
       rows: 30,
       fit: true,
       programClipboard: true,
       ...(opts.windowsBuild !== null ? { windowsBuild: opts.windowsBuild } : {}),
-      ...(opts.focus === false ? { focus: false } : {})
+      focus: opts.focus ?? true
     },
     {
-      onInput: (data) => session.send('session:input', { id, data }),
+      onInput: (data) => {
+        scrolledTo.delete(key)
+        session.send('session:input', { id, data })
+      },
       onResize: (cols, rows) => session.send('session:resize', { id, cols, rows }),
       onTakeSize: (cols, rows) => session.send('session:takeSize', { id, cols, rows }),
       readClipboard: () => desktop.invoke('clipboard:read'),
@@ -124,8 +126,13 @@ export function mountTerminal(
     id,
     host,
     element,
-    detach: attachSessionSink(id, { write: (data) => host.term.write(data), grid: host.drawnAt }, on)
+    detach: attachSessionSink(
+      id,
+      { write: (data) => host.term.write(data, () => scrollBack(key, host)), grid: host.drawnAt },
+      on
+    )
   })
+  hostSessionTabs.draw(id, true, on)
   return host
 }
 
@@ -133,15 +140,35 @@ export function getTerminal(id: number, on: string = LOCAL_HOST_KEY): TerminalHo
   return panes.get(keyOf(on, id))?.host
 }
 
-/** Ends a terminal for good. Called when its tab closes, not when it unmounts. */
+/** Puts a terminal made anew where it was scrolled to, once its host has sent that much of it again. */
+function scrollBack(key: string, { term }: TerminalHost): void {
+  const line = scrolledTo.get(key)
+  if (line === undefined || term.buffer.active.baseY < line) return
+  scrolledTo.delete(key)
+  term.scrollToLine(line)
+}
+
+/** Lets go of the terminal of a session that is not on show: the next one made for it comes back where this one was. */
+export function releaseTerminal(id: number, on: string = LOCAL_HOST_KEY): void {
+  const screen = panes.get(keyOf(on, id))?.host.term.buffer.active
+  disposeTerminal(id, on)
+  if (screen !== undefined && screen.type === 'normal' && screen.viewportY < screen.baseY)
+    scrolledTo.set(keyOf(on, id), screen.viewportY)
+}
+
+/** Ends a terminal for good, as its session goes. */
 export function disposeTerminal(id: number, on: string = LOCAL_HOST_KEY): void {
   const key = keyOf(on, id)
+  scrolledTo.delete(key)
   const pane = panes.get(key)
-  if (!pane) return
-  panes.delete(key)
-  pane.detach()
-  pane.host.dispose()
-  pane.element.remove()
+  if (pane) {
+    hostSessionTabs.draw(id, false, on)
+    panes.delete(key)
+    pane.detach()
+    pane.host.dispose()
+    pane.element.remove()
+  }
+  // Whether or not it had a terminal: what came for it is held until one is made.
   forgetSession(id, on)
 }
 
@@ -152,7 +179,7 @@ export function disposeTerminal(id: number, on: string = LOCAL_HOST_KEY): void {
  * Measured with the terminal's own font rather than assumed, so the pty starts
  * within a column or so of the grid the pane settles on. It is an estimate on
  * purpose: the pane reports its real size the moment it mounts, and waiting for
- * that before spawning would mean a tab that sits empty until React has
+ * that before spawning would mean a panel that sits empty until React has
  * committed.
  *
  * "The terminal's own font" is now whatever the settings say, not what the
@@ -171,23 +198,7 @@ export function estimateGrid(container: HTMLElement | null): { cols: number; row
   const cell = measureCell(prefs)
   if (cell === null) return fallback
 
-  // The same arithmetic the family view's room rule runs (`gridOf`), so a pane
-  // the rule calls wide enough for 80 columns is one a terminal fits 80 in.
   return gridOf({ width, height }, cell, prefs.scrollback)
-}
-
-/**
- * One cell of this device's terminal font as `estimateGrid` measures it, or
- * null when it cannot be measured. The family view's room rule reads it, so a
- * larger font in Settings needs more pixels for the same floors in columns.
- */
-export function terminalCell(prefs: { fontFamily: string; fontSize: number } = terminalPrefs()): CellSize | null {
-  return measureCell(prefs)
-}
-
-/** The lines of scrollback this device's terminals keep, which decide the ruler's strip (`gridOf`). */
-export function terminalScrollback(): number {
-  return terminalPrefs().scrollback
 }
 
 /** Enough characters that a sub-pixel advance averages out, as xterm uses. */

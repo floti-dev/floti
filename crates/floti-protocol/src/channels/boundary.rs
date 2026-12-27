@@ -59,6 +59,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "the client's main process telling its window that the user is at it; the window tells each host on client:used",
     ),
     outside(
+        "panelKeys:*",
+        "the key for the panels and the ones after it, which the client's main process takes before what has the keyboard in its window sees them",
+    ),
+    outside(
         "plugins:theme",
         "the theme plugin pages see is the theme of the window framing them",
     ),
@@ -119,6 +123,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
     outside(
         "artifactView:*",
         "a picture of the part of the client's own window that shows an artifact's page, taken by its main process; the window sends the host what it took over artifacts:picture",
+    ),
+    outside(
+        "ownArrangements:*",
+        "where the panels of each session stand on this device, which its main process keeps in desktop.db and only the client's window reads",
     ),
     outside(
         "ownData:*",

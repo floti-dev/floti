@@ -1,6 +1,5 @@
 export { AppShell, type AppShellProps } from './components/AppShell'
 export {
-  BrowserEmpty,
   BrowserPane,
   browserPageBlank,
   BROWSER_WIDTHS,
@@ -58,7 +57,7 @@ export {
   type EditorStatus
 } from './components/CodeEditor'
 export { FilesEmpty, FilesRootPicker, FilesStatusNote, FilesTree, type FilesTreeProps } from './components/FilesTree'
-export { FileActions, FileCrumb, FileView, type FileViewProps } from './components/FileView'
+export { FileCrumb, FileView, type FileViewProps } from './components/FileView'
 export {
   QuickOpenDialog,
   type QuickOpenAt,
@@ -78,7 +77,7 @@ export {
   type LauncherHost,
   type NewSessionDialogProps
 } from './components/NewSessionDialog'
-export { NewTabMenu, sessionBackends, type NewTabMenuProps } from './components/NewTabMenu'
+export { SessionMenu, sessionBackends, type SessionMenuProps } from './components/SessionMenu'
 export {
   SaveAsTemplateDialog,
   type SaveAsTemplateDialogProps
@@ -185,67 +184,28 @@ export {
 } from './components/ProfileEditor'
 export { ProfileList, type ProfileListHost, type ProfileListProps } from './components/ProfileList'
 export { ProjectPane, type ProjectPaneProps } from './components/ProjectPane'
-export {
-  ProjectRow,
-  SessionRow,
-  type ProjectRowProps,
-  type SessionRowProps
-} from './components/ProjectRow'
-export {
-  PaneActions,
-  PaneCrumb,
-  PaneGroup,
-  paneName,
-  type CrumbChip,
-  type CrumbParent,
-  type CrumbTag,
-  type CrumbTone,
-  type PaneCrumbProps,
-  type PaneGroupProps
-} from './components/PaneGroup'
 export { ChildMarkIcon, type ChildMarkView } from './components/ChildMark'
+export { ReportNote, type ReportNoteProps } from './components/ReportNote'
 export { AwayList, type AwayListProps, type AwayRowView, type AwayTone } from './components/AwayList'
+export type { LauncherProjectActions } from './components/LauncherProjects'
 export { LimitNotice, type LimitNoticeProps } from './components/LimitNotice'
+export { HistoryToast, type HistoryToastProps } from './components/HistoryToast'
 export { NeedsYouToast, type NeedsYouToastProps } from './components/NeedsYouToast'
-export type { ServerLinksProps } from './components/ServerLinks'
-export { ChildPeek, type ChildPeekProps, type PeekScreenRoom, type PeekTone } from './components/ChildPeek'
+export { PaneGrid, type FloatingPane, type PaneGridProps } from './components/PaneGrid'
 export {
-  ChildHeader,
-  FAMILY_HEADER_PX,
-  FamilyCard,
-  FamilyFrame,
-  FamilyKids,
-  ReportNote,
-  type ChildHeaderProps,
-  type ChildHeaderShape,
-  type FamilyFrameProps,
-  type FamilyKidsProps,
-  type ReportNoteProps
-} from './components/FamilyView'
-export { PaneDrop, type PaneDropProps } from './components/PaneDrop'
-export { PaneGrid, type PaneGridProps } from './components/PaneGrid'
-export {
+  floatingAt,
+  floatingBox,
+  minExtent,
+  movedBox,
+  nudged,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
   PANES_MOVED_EVENT,
-  type PaneDropZone
+  sizedBox,
+  type Box as PaneBox,
+  type Room
 } from './lib/paneGeometry'
 export { Rail, RAIL_ICON, type RailItem, type RailProps } from './components/Rail'
-export {
-  SessionTree,
-  sessionTreeHostProps,
-  type SessionTreeHostProps,
-  type SessionTreeProps,
-  type TreeHost,
-  type TreeHostActions,
-  type TreeHostFailure,
-  type LocalStartupStep,
-  type TreeHostPhase,
-  type TreeNotice,
-  type TreeNoticeActions,
-  type TreeReveal,
-  type TreeSession
-} from './components/SessionTree'
 export {
   SessionEndedBar,
   formatDuration,
@@ -289,12 +249,6 @@ export { StatusBar, type StatusBarProps, type StatusHostItem, type StatusPluginI
 export { TabBar, type Tab, type TabBarProps, type TabIndicator } from './components/TabBar'
 export { SESSION_STATE_LABEL, type SessionState } from './lib/sessionstate'
 export { placePopup, POPUP_MARGIN, type PopupAnchor } from './lib/popup'
-export {
-  BROWSER_PAGE_MIME,
-  BrowserPages,
-  type BrowserPage,
-  type BrowserPagesProps
-} from './components/BrowserPages'
 export {
   PLUGIN_PAGE_MIME,
   PluginPages,
@@ -345,5 +299,10 @@ export {
 export { formatAge, formatBytes, formatMoment } from './lib/time'
 export { AgentList, NewAgentButton, type AgentListProps, type NewAgentButtonProps } from './components/AgentList'
 export { AgentPage, type AgentPageProps, type AgentExternalChange } from './components/AgentPage'
+export * from './components/chat'
+export { LineToast, type LineToastProps } from './components/LineToast'
 export { UndoToast, type UndoToastProps } from './components/UndoToast'
 export * from './components/panels'
+export * from './components/sessionList'
+export { PROJECT_KIND_ICON } from './lib/projectIcons'
+export { FOCUS_RING_ROOM } from './lib/focusRing'

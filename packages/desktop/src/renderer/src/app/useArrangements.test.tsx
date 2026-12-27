@@ -1,98 +1,226 @@
 import { useMemo } from 'react'
-import { act, cleanup, render, renderHook } from '@testing-library/react'
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  activeRef,
-  closeTab,
+  arrangementOf,
   EMPTY_LAYOUT,
+  focusedPanel,
+  focusPanel,
+  openPanel,
   openTab,
   paneId,
+  panelsOf,
+  placePanel,
+  sessionRef,
+  standingPanels,
   toSaved,
-  type PaneLayout,
-  type PaneRef,
-  type SavedPaneLayout
+  toSavedArrangement,
+  type Arrangement,
+  type PanelRef
 } from '@floti/core/types'
 import type { BrowserState } from '../../../shared/ipc'
 import { FakeChannel } from '../plugins/page.testkit'
-import { holdArrangement, showArrangement, WINDOW_ARRANGEMENT } from './arrangements'
+import { closeEverywhere } from './arrangements'
 import { bridge } from './bridge.testkit'
 import { useCarriedSessions } from './hostTabs'
 import { PluginFrame } from './PluginFrame'
 import { pluginTabKey, resetPluginFrames } from './pluginFrames'
-import { SAVE_PANES_MS, useArrangements, useSavedPanes, type ArrangementsState } from './useArrangements'
+import type { EarlierTabs } from './keptArrangements'
+import { SAVE_PANES_MS, useArrangements, type ArrangementsDeps, type ArrangementsState } from './useArrangements'
 import { useBrowserShowing } from './useBrowserShowing'
 import { useHeldFrames } from './useHeldFrames'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
+vi.mock('./terminals', () => ({ releaseTerminal: vi.fn() }))
 
-const session = (id: number): PaneRef => ({ kind: 'session', id })
-const BROWSER: PaneRef = { kind: 'browser' }
-const layoutOf = (...refs: PaneRef[]): PaneLayout => refs.reduce((layout, ref) => openTab(layout, ref), EMPTY_LAYOUT)
-const tabsOf = (layout: PaneLayout): string[] => layout.groups.flatMap((group) => group.tabs.map(paneId))
+const session = (id: number): PanelRef => ({ kind: 'session', id })
+const BROWSER: PanelRef = { kind: 'browser' }
+const FILE: PanelRef = { kind: 'file', root: '/work', path: '/work/a.ts' }
+const idsOf = (arrangement: Arrangement): string[] => panelsOf(arrangement).map(paneId)
 const always = (): boolean => true
-const NOTHING: readonly PaneRef[] = []
 
 afterEach(cleanup)
 
+const NONE_BEFORE: EarlierTabs = { saved: null, ownerOf: () => null }
+
+/** The window's arrangements, over a database that keeps these, with these sessions listed. */
+function start(kept: Array<{ host?: string; owner: string; arrangement: Arrangement }>, listed: number[], more: Partial<ArrangementsDeps> = {}) {
+  bridge.answer('ownArrangements:read', () => ({
+    kept: kept.map(({ host = 'local', owner, arrangement }) => ({ host, owner, layout: toSavedArrangement(arrangement) })),
+    tabsBroughtOver: true
+  }))
+  const deps: ArrangementsDeps = {
+    exists: (ref) => ref.kind !== 'session' || listed.includes(ref.id),
+    ownerOf: ({ id }) => `c${String(id)}`,
+    sessionOf: (_, owner) => listed.filter((id) => `c${String(id)}` === owner).map((id) => sessionRef(id))[0] ?? null,
+    earlier: NONE_BEFORE,
+    ...more
+  }
+  return renderHook((props: ArrangementsDeps) => useArrangements(props), { initialProps: deps })
+}
+
 describe('the window’s arrangements', () => {
-  const start = (saved: SavedPaneLayout | null) =>
-    renderHook((props: { saved: SavedPaneLayout | null }) => useArrangements({ ...props, keep: always, extra: NOTHING }), {
-      initialProps: { saved }
-    })
+  beforeEach(() => bridge.reset())
 
-  it('are the saved one until something is arranged, and this run’s own from then on', () => {
-    const { result, rerender } = start(null)
-    expect(tabsOf(result.current.onShow)).toEqual([])
-    rerender({ saved: toSaved(layoutOf(session(1), session(2))) })
-    expect(tabsOf(result.current.onShow)).toEqual(['session:1', 'session:2'])
-    expect(result.current.held).toEqual([result.current.onShow])
-    expect(result.current.notShown).toEqual([])
-
-    act(() => {
-      result.current.commit((layout) => closeTab(layout, 'session:1'))
-      result.current.commit((layout) => openTab(layout, session(3)))
-    })
-    rerender({ saved: toSaved(layoutOf(session(9))) })
-    expect(tabsOf(result.current.onShow)).toEqual(['session:2', 'session:3'])
+  it('begin with the session used last that is still there, as it was left', async () => {
+    const left = openPanel(arrangementOf(session(1)), FILE, { maker: sessionRef(1) })
+    const { result } = start([{ owner: 'c2', arrangement: arrangementOf(session(2)) }, { owner: 'c1', arrangement: left }], [1])
+    expect(result.current.settled).toBe(false)
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(idsOf(result.current.onShow)).toEqual(['session:1', paneId(FILE)])
   })
 
-  it('save the window’s one, whichever is on show', () => {
-    const { result } = start(toSaved(layoutOf(session(1))))
-    act(() => result.current.arrange((all) => showArrangement(holdArrangement(all, 'other', layoutOf(session(2))), 'other')))
-    expect(tabsOf(result.current.onShow)).toEqual(['session:2'])
-    expect(tabsOf(result.current.ofWindow)).toEqual(['session:1'])
+  it('lead back to what was open with no session until it is empty or removed', async () => {
+    const before = openPanel(arrangementOf(FILE), session(3), { maker: null })
+    const kept = [{ owner: 'c1', arrangement: arrangementOf(session(1)) }, { owner: 'open-before', arrangement: before }]
+    const { result } = start(kept, [1])
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    // The session that is gone is not counted.
+    expect([...result.current.loose].map(([host, all]) => [host, idsOf(all)])).toEqual([['local', [paneId(FILE)]]])
+    act(() => result.current.showLoose('local'))
+    expect(idsOf(result.current.onShow)).toEqual([paneId(FILE)])
+    act(() => result.current.show(sessionRef(1)))
+    expect(result.current.loose.size).toBe(1)
+    act(() => result.current.removeLoose('local'))
+    expect(result.current.loose.size).toBe(0)
+    expect(result.current.shown).toBe('session:1')
+    expect(bridge.invoked('ownArrangements:remove')).toEqual([{ host: 'local', owner: 'open-before' }])
+
+    cleanup()
+    bridge.reset()
+    const again = start(kept, [1]).result
+    await waitFor(() => expect(again.current.settled).toBe(true))
+    act(() => again.current.showLoose('local'))
+    act(() => again.current.change((all) => closeEverywhere(all, paneId(FILE))))
+    expect(again.current.loose.size).toBe(0)
+    act(() => again.current.open(BROWSER, { host: 'local' }))
+    expect(idsOf(again.current.onShow)).not.toContain(paneId(FILE))
+  })
+
+  it('draw no panel under its least width: what was kept so is brought to the room, and one opened takes the place of the one longest out of focus', async () => {
+    const file = (name: string): PanelRef => ({ kind: 'file', root: '/work', path: `/work/${name}` })
+    const [a, b, c] = [file('a'), file('b'), file('c')]
+    const row = [a, b].reduce((all, ref) => placePanel(all, ref, null, 'right'), arrangementOf(session(1)))
+    const { result } = start([{ owner: 'c1', arrangement: row }], [1], { roomOf: () => ({ width: 640, height: 300, gap: 1 }) })
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(standingPanels(result.current.onShow)).toHaveLength(3)
+    expect(result.current.onShow.tiled.root).toMatchObject({ sizes: expect.arrayContaining([expect.closeTo(200 / 638, 2)]) as unknown })
+    act(() => result.current.commit((now) => focusPanel(focusPanel(now, paneId(a)), 'session:1')))
+    act(() => result.current.commit((now) => placePanel(now, c, null, 'right')))
+    expect(standingPanels(result.current.onShow).map(paneId)).toEqual(['session:1', a, c].map((ref) => (typeof ref === 'string' ? ref : paneId(ref))))
+    expect(result.current.onShow.aside.map(paneId)).toEqual([paneId(b)])
+  })
+
+  it('mark what comes on show, whatever is set aside for it, and leave the mark where an agent opens', async () => {
+    const terminal = (id: number): PanelRef => ({ kind: 'terminal', id, path: '/work' })
+    const { result } = start([{ owner: 'c1', arrangement: arrangementOf(session(1)) }], [1, 2, 3], { roomOf: () => ({ width: 640, height: 300, gap: 1 }) })
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    const marked = (): string => paneId(focusedPanel(result.current.onShow)!)
+    const how = { maker: sessionRef(1), host: 'local' }
+    const ways: Array<[PanelRef, () => void]> = [
+      ...[1, 2, 3, 4, 5].map((id): [PanelRef, () => void] => [terminal(id), () => result.current.open(terminal(id), how)]),
+      [FILE, () => result.current.open(FILE, how)],
+      [BROWSER, () => result.current.open(BROWSER, { ...how, keep: true })],
+      [terminal(1), () => result.current.commit((now) => focusPanel(now, 'terminal:1'))],
+      [terminal(2), () => result.current.commit((now) => openPanel(now, terminal(2), { maker: sessionRef(1) }))],
+      [session(2), () => result.current.showBeside(sessionRef(2), sessionRef(1))],
+      [session(3), () => result.current.commit((now) => placePanel(now, session(3), 'session:1', 'right'))]
+    ]
+    for (const [ref, comes] of ways) {
+      act(comes)
+      expect(marked()).toBe(paneId(ref))
+    }
+    expect(result.current.onShow.aside.length).toBeGreaterThan(5)
+    act(() => result.current.openFor(terminal(9), [sessionRef(1)]))
+    expect(standingPanels(result.current.onShow).map(paneId)).toContain('terminal:9')
+    expect(marked()).toBe('session:3')
+  })
+
+  it('wait to show one until it is known which sessions there are, and show none when none is left', async () => {
+    const { result, rerender } = start([{ owner: 'c1', arrangement: arrangementOf(session(1)) }], [], { earlier: null })
+    await act(async () => Promise.resolve())
+    expect(result.current.settled).toBe(false)
+    rerender({ exists: () => false, ownerOf: () => '', sessionOf: () => null, earlier: NONE_BEFORE })
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(result.current.shown).toBeNull()
+  })
+
+  it('show a session pressed in the meantime, in what was kept for it', async () => {
+    const left = openPanel(arrangementOf(session(1)), FILE, { maker: sessionRef(1) })
+    const { result } = start([{ owner: 'c2', arrangement: arrangementOf(session(2)) }, { owner: 'c1', arrangement: left }], [1, 2])
+    await waitFor(() => expect(result.current.shown).toBe('session:2'))
+    act(() => result.current.show(sessionRef(1)))
+    expect(idsOf(result.current.onShow)).toEqual(['session:1', paneId(FILE)])
+    expect(result.current.notShown).toEqual([session(2)])
+  })
+
+  it('show a session on another computer in what was kept under its row, once that computer says its conversation', async () => {
+    const left = openPanel(arrangementOf(sessionRef(7, 'build-box')), FILE, { maker: sessionRef(7, 'build-box') })
+    bridge.answer('ownArrangements:rename', () => undefined)
+    bridge.answer('ownArrangements:write', () => undefined)
+    const { result } = start([{ host: 'build-box', owner: 'row-7', arrangement: left }], [7])
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    act(() => result.current.show(sessionRef(7, 'build-box')))
+    expect(idsOf(result.current.onShow)).toEqual([paneId(sessionRef(7, 'build-box')), paneId(FILE)])
+    expect(bridge.invoked('ownArrangements:rename')).toEqual([{ host: 'build-box', from: 'row-7', to: 'c7' }])
+  })
+
+  it('compose two changes in one event, and say whether a panel could be brought forward', async () => {
+    const { result } = start([], [1, 2, 3])
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    act(() => {
+      result.current.show(sessionRef(1))
+      result.current.showBeside(sessionRef(3), sessionRef(1))
+      result.current.show(sessionRef(2))
+    })
+    expect(result.current.shown).toBe('session:2')
+    let found = [false, false]
+    act(() => void (found = [result.current.reveal('session:3'), result.current.reveal('session:9')]))
+    expect(found).toEqual([true, false])
+    expect(result.current.shown).toBe('session:1')
+  })
+
+  it('bring over the tabs of an earlier build before the first is shown', async () => {
+    bridge.answer('ownArrangements:bringOver', () => true)
+    const saved = toSaved(openTab(EMPTY_LAYOUT, session(1)))
+    bridge.answer('ownArrangements:read', () => ({ kept: [], tabsBroughtOver: false }))
+    const { result } = renderHook(() =>
+      useArrangements({
+        exists: always,
+        ownerOf: () => 'c1',
+        sessionOf: () => sessionRef(1),
+        earlier: useMemo(() => ({ saved, ownerOf: () => 'c1' }), [])
+      })
+    )
+    await waitFor(() => expect(result.current.shown).toBe('session:1'))
   })
 })
 
-describe('saving the panes', () => {
-  beforeEach(() => void vi.useFakeTimers())
+describe('keeping the arrangements', () => {
+  beforeEach(() => {
+    bridge.reset()
+    vi.useFakeTimers()
+  })
   afterEach(() => void vi.useRealTimers())
 
-  it('writes the last of a run of changes once, and nothing before settings are read or for what is stored', () => {
-    const write = vi.fn()
-    const { rerender } = renderHook(
-      ({ layout, saved, loaded }: { layout: PaneLayout; saved: SavedPaneLayout | null; loaded: boolean }) =>
-        useSavedPanes(layout, saved, loaded, write),
-      { initialProps: { layout: layoutOf(session(1)), saved: null as SavedPaneLayout | null, loaded: false } }
-    )
-    vi.advanceTimersByTime(SAVE_PANES_MS)
-    expect(write).not.toHaveBeenCalled()
-
-    rerender({ layout: layoutOf(session(1)), saved: null, loaded: true })
-    vi.advanceTimersByTime(SAVE_PANES_MS - 1)
-    const last = layoutOf(session(1), session(2))
-    rerender({ layout: last, saved: null, loaded: true })
-    vi.advanceTimersByTime(SAVE_PANES_MS)
-    expect(write.mock.calls).toEqual([[toSaved(last)]])
-
-    rerender({ layout: last, saved: toSaved(last), loaded: true })
-    vi.advanceTimersByTime(SAVE_PANES_MS)
-    expect(write).toHaveBeenCalledTimes(1)
+  it('writes the last of a run of changes once, and nothing before what was kept is read', async () => {
+    const { result } = start([], [1])
+    bridge.answer('ownArrangements:write', () => undefined)
+    act(() => result.current.show(sessionRef(1)))
+    await act(async () => Promise.resolve())
+    await act(async () => Promise.resolve())
+    act(() => void vi.advanceTimersByTime(SAVE_PANES_MS - 1))
+    expect(bridge.invoked('ownArrangements:write')).toEqual([])
+    act(() => result.current.open(FILE, { host: 'local' }))
+    act(() => void vi.advanceTimersByTime(SAVE_PANES_MS))
+    const [only, ...rest] = bridge.invoked('ownArrangements:write')
+    expect(rest).toEqual([])
+    expect(only).toEqual({ host: 'local', owner: 'c1', layout: toSavedArrangement(result.current.onShow) })
   })
 })
 
 describe('an arrangement held and not on show', () => {
-  const tab = (name: string): Extract<PaneRef, { kind: 'plugin' }> => ({ kind: 'plugin', plugin: 'sample', tab: name, params: {}, title: null })
+  const tab = (name: string): Extract<PanelRef, { kind: 'plugin' }> => ({ kind: 'plugin', plugin: 'sample', tab: name, params: {}, title: null })
   const page = { id: 1, url: 'http://localhost:3000/' } as BrowserState
   const views = new Map([[1, page]])
 
@@ -120,18 +248,20 @@ describe('an arrangement held and not on show', () => {
     const carried = vi.fn()
     const showing = vi.fn()
     const now = {} as { state: ArrangementsState }
+    const connected: string[] = []
+    const ended: PanelRef[] = []
     function Window(): React.JSX.Element {
-      const state = useArrangements({ saved: null, keep: always, extra: [BROWSER] })
+      const state = useArrangements({ exists: always, ownerOf: ({ id }) => `c${String(id)}`, sessionOf: () => null, earlier: NONE_BEFORE })
       now.state = state
-      const front = state.onShow.groups.map(activeRef)
-      useCarriedSessions(state.held, [], carried)
+      const front = panelsOf(state.onShow)
+      useCarriedSessions(state.live, ended, connected, carried)
       useHeldFrames(state.held)
-      const browserShown = front.some((ref) => ref?.kind === 'browser')
+      const browserShown = front.some((ref) => ref.kind === 'browser')
       useBrowserShowing({ views, setShowing: showing }, useMemo(() => new Set(browserShown ? [1] : []), [browserShown]))
       return (
         <>
           {front.map((ref) =>
-            ref?.kind !== 'plugin' ? null : (
+            ref.kind !== 'plugin' ? null : (
               <PluginFrame
                 key={paneId(ref)}
                 pluginName="Sample"
@@ -156,35 +286,39 @@ describe('an arrangement held and not on show', () => {
     return { carried, showing, now, frame, parked: () => document.querySelector('[data-frame-parking]') }
   }
 
-  it('keeps its terminals’ streams, its plugin’s frame and its web page, and ends them once nothing holds them', () => {
+  it('keeps its streams, its plugin’s frame and its web page, and ends them once nothing holds them', () => {
     const { carried, showing, now, frame, parked } = openWindow()
-    act(() => now.state.commit((layout) => openTab(openTab(openTab(layout, session(1)), BROWSER), tab('board'))))
+    act(() => {
+      now.state.show(sessionRef(1))
+      now.state.open(BROWSER, { host: 'local', keep: true })
+      now.state.open(tab('board'), { host: 'local', keep: true })
+    })
     const board = frame('board')
     expect(board).not.toBeNull()
+    expect(showing).toHaveBeenLastCalledWith(1, true)
 
-    // Another arrangement comes on show.
-    act(() =>
-      now.state.arrange((all) => showArrangement(holdArrangement(all, 'other', layoutOf(session(2), tab('notes'))), 'other'))
-    )
-    expect(tabsOf(now.state.onShow)).toEqual(['session:2', paneId(tab('notes'))])
+    // Another session comes on show.
+    act(() => {
+      now.state.show(sessionRef(2))
+      now.state.open(tab('notes'), { host: 'local' })
+    })
+    expect(idsOf(now.state.onShow)).toEqual(['session:2', paneId(tab('notes'))])
     expect(carried).toHaveBeenLastCalledWith([1, 2], 'local')
     // The same page, parked and not loaded again.
     expect(frame('board')).toBe(board)
     expect(parked()?.contains(board)).toBe(true)
-    expect(frame('notes')).not.toBeNull()
     expect(showing).toHaveBeenLastCalledWith(1, false)
 
     // And back.
     const notes = frame('notes')
-    act(() => now.state.arrange((all) => showArrangement(all, WINDOW_ARRANGEMENT)))
+    act(() => now.state.show(sessionRef(1)))
     expect(frame('board')).toBe(board)
     expect(parked()?.contains(board)).toBe(false)
     expect(parked()?.contains(notes)).toBe(true)
-    act(() => now.state.commit((layout) => openTab(layout, BROWSER)))
     expect(showing).toHaveBeenLastCalledWith(1, true)
 
     // Gone from every arrangement: the stream and the frame end.
-    act(() => now.state.commitHeld((layout) => closeTab(closeTab(layout, 'session:2'), paneId(tab('notes')))))
+    act(() => now.state.change((all) => closeEverywhere(closeEverywhere(all, 'session:2'), paneId(tab('notes')))))
     expect(carried).toHaveBeenLastCalledWith([1], 'local')
     expect(frame('notes')).toBeNull()
     expect(frame('board')).toBe(board)

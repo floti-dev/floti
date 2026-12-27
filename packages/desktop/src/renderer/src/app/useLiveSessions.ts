@@ -10,7 +10,7 @@ import { readable } from './errors'
  * Two facts with two different costs, so two channels and two lifetimes.
  *
  * The **overview** is machine-wide and effectively free - main is already
- * reading Claude Code's registry every 750ms for the tab dots, and this is the
+ * reading Claude Code's registry every 750ms for the panel dots, and this is the
  * same `readdir`. It is subscribed for the whole life of the window, because
  * the launch-time warning needs it on the project pane and not only on the
  * sessions pane.

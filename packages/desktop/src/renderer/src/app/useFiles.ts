@@ -6,21 +6,21 @@ import { readable } from './errors'
 
 /**
  * The Files view's window half: the sidebar's project, its tree and git
- * status, the files open in tabs, the list Ctrl+P searches, and the watches
+ * status, the files open in panels, the list Ctrl+P searches, and the watches
  * that keep all of it current while a session changes the files under it.
  *
  * What is watched is exactly what is on screen - the sidebar's project while
- * the sidebar shows it, and the project of each file tab in front of a pane -
+ * the sidebar shows it, and the project of each file panel on show -
  * and main is told the whole set every time it changes, so nothing is watched
  * on behalf of a view nobody is looking at.
  *
  * The sidebar shows one host's folders (`host`, this PC's by default) and
- * reads them through that host's bridge only. A file tab is read and watched
+ * reads them through that host's bridge only. A file panel is read and watched
  * on the host it was opened from, whichever host the sidebar shows, and each
  * host is told only its own folders to watch.
  */
 
-/** A file tab's file, as last read. */
+/** A file panel's file, as last read. */
 export interface FileTabState {
   view: FileView | null
   /** The read itself failed; `view` keeps whatever was read before. */
@@ -53,7 +53,7 @@ export interface FilesState {
    */
   reveal: (root: string, path: string, itself?: boolean) => void
   status: FilesStatus | null
-  /** Each file tab's file, keyed by `fileKey`. */
+  /** Each file panel's file, keyed by `fileKey`. */
   tabs: ReadonlyMap<string, FileTabState>
   /** The host the sidebar's folders, and Ctrl+P's list, are on. */
   host: string
@@ -68,7 +68,7 @@ export interface FilesState {
   editor: string | null
 }
 
-/** A file tab on screen: its project, its path, and its host when that is not this PC. */
+/** A file panel on screen: its project, its path, and its host when that is not this PC. */
 export interface ShownFile {
   root: string
   path: string
@@ -82,7 +82,7 @@ export interface FilesOptions {
   active: boolean
   /** The folder on `host` of whatever is in front of the focused pane; the sidebar follows it. */
   follow: string | null
-  /** The file tabs in front of a pane - the ones worth reading and watching. */
+  /** The file panels on show - the ones worth reading and watching. */
   shown: readonly ShownFile[]
   /**
    * Changes whenever the folders the desktop knows may have - each scan's result. The
@@ -96,7 +96,7 @@ export interface FilesOptions {
 const keyOf = (path: string): string => path.replace(/[\\/]+$/, '').toLowerCase()
 
 /**
- * The key a file tab's state is held under in `FilesState.tabs`: its path, and
+ * The key a file panel's state is held under in `FilesState.tabs`: its path, and
  * its host when that is not this PC, so the same path on two hosts is two
  * files.
  */
@@ -336,17 +336,17 @@ export function useFiles({ host = LOCAL_HOST_KEY, active, follow, shown, revisio
   )
 
   // -------------------------------------------------------------------------
-  // File tabs
+  // File panels
   // -------------------------------------------------------------------------
 
   /*
-   * The latest ask for each file tab. The host answers reads side by side, so
+   * The latest ask for each file panel. The host answers reads side by side, so
    * an older read can land after a newer one; only the latest ask's answer is
    * kept.
    */
   const readTickets = useRef(new Map<string, number>())
 
-  /** A file tab's file, read on the host it was opened from. */
+  /** A file panel's file, read on the host it was opened from. */
   const readFile = useCallback((fileHost: string, fileRoot: string, path: string) => {
     const key = fileKey(path, fileHost)
     const ticket = (readTickets.current.get(key) ?? 0) + 1
@@ -367,8 +367,8 @@ export function useFiles({ host = LOCAL_HOST_KEY, active, follow, shown, revisio
   }, [])
 
   /*
-   * Each file tab in front of a pane is read when it comes to the front - a
-   * tab that sat behind another while a session edited its file is current
+   * Each file panel on show is read when it comes there - a
+   * panel that was off screen while a session edited its file is current
    * the moment it is looked at - and again whenever the watch says it moved.
    */
   const shownKey = shown.map((tab) => `${hostOfShown(tab)}\u0000${tab.root}\u0000${tab.path}`).join('\u0001')
@@ -384,7 +384,7 @@ export function useFiles({ host = LOCAL_HOST_KEY, active, follow, shown, revisio
   // Watching
   // -------------------------------------------------------------------------
 
-  /** What each host is to watch: the sidebar's project on its host, and each file tab's project on its own. */
+  /** What each host is to watch: the sidebar's project on its host, and each file panel's project on its own. */
   const watchedKey = useMemo(() => {
     const byHost = new Map<string, Map<string, string>>()
     const add = (on: string, at: string): void => {
@@ -429,7 +429,7 @@ export function useFiles({ host = LOCAL_HOST_KEY, active, follow, shown, revisio
     activeRef.current = active
   }, [active])
 
-  /** The hosts whose changes are heard: the sidebar's, and each file tab's. */
+  /** The hosts whose changes are heard: the sidebar's, and each file panel's. */
   const heardKey = useMemo(
     () => [...new Set([host, ...shown.map(hostOfShown)])].sort().join('\u0000'),
     [host, shown]

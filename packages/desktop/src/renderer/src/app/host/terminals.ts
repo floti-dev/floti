@@ -12,10 +12,10 @@ import type { HostAdapter } from './router'
  * and then streams.
  *
  * Every shell this window opens is its own: a project's page has the one this
- * window opened for that folder, never one another device or tab has there. The
+ * window opened for that folder, never one another device or panel has there. The
  * shells it had are kept in its session storage, which a reload keeps, and
  * given back to the first asks for their folder, one each, before any new shell
- * is opened.
+ * is opened. A page's own shell is found again after a restart of the app too.
  *
  * A host numbers its terminals from the start again when it starts anew, so a
  * terminal is known by its number and when it started together. After a
@@ -23,10 +23,12 @@ import type { HostAdapter } from './router'
  * has said it is the same.
  */
 
-/** Where the window keeps its terminal tabs' shells across a reload: its session storage. */
+/** Where the window keeps its terminal panels' shells across a reload: its session storage. */
 export interface ShellShelf {
   read(): string | null
   write(text: string): void
+  /** Where the shells of projects' pages are kept across a restart of the app as well, where they are. */
+  lasting?: Omit<ShellShelf, 'lasting'> | undefined
 }
 
 export interface TerminalsAdapterDeps {
@@ -43,7 +45,7 @@ interface Shell {
   id: number
   path: string
   shell: string
-  /** A terminal tab's, rather than a project's page's. */
+  /** A terminal panel's, rather than a project's page's. */
   separate: boolean
   /** When it started, as its host says it; null until it has, and where it cannot. */
   startedAtMs: number | null
@@ -52,7 +54,7 @@ interface Shell {
 const SHELF_KEY_VERSION = 1
 
 function readShelf(shelf: ShellShelf | null): Shell[] {
-  const text = shelf?.read() ?? null
+  const text = shelf?.read() ?? shelf?.lasting?.read() ?? null
   if (text === null) return []
   try {
     const parsed = JSON.parse(text) as { version?: unknown; shells?: unknown }
@@ -88,7 +90,7 @@ const ranOn = (shell: Shell, now: PlainTerminal | undefined): boolean =>
 export interface HostTerminals {
   /** The host's list, or null until it has said one. One that cannot (before protocol 4.23) never does. */
   open: readonly PlainTerminal[] | null
-  /** The terminals drawn in this window, in a tab of their own or on a project's page. */
+  /** The terminals drawn in this window, in a panel of their own or on a project's page, and those of pages that are not open now. */
   here: ReadonlySet<number>
   /** This device's key on that host, as `openedBy` names a device. */
   device: string | null
@@ -118,9 +120,9 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
   /**
    * The connection to open a shell on. While the host refuses this window's
    * protocol (a protocol-1.x host before Restart host to update replaces it),
-   * a tab's shell waits for the host that connects next rather than failing:
-   * the tab mounted once, and its shell is opened, or the folder's shell the
-   * keeper kept running is joined, when the carried host connects. A tab
+   * a panel's shell waits for the host that connects next rather than failing:
+   * the panel mounted once, and its shell is opened, or the folder's shell the
+   * keeper kept running is joined, when the carried host connects. A panel
    * (`waits`) waits the same way for a host that is not connected yet.
    */
   const reached = (waits: boolean): Promise<HostConnection> =>
@@ -137,6 +139,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     if (deps.shelf === null) return
     const shells = [...open.values(), ...waiting]
     deps.shelf.write(JSON.stringify({ version: SHELF_KEY_VERSION, shells }))
+    deps.shelf.lasting?.write(JSON.stringify({ version: SHELF_KEY_VERSION, shells: shells.filter(({ separate }) => !separate) }))
   }
 
   /**
@@ -147,6 +150,14 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
   const sizes = new Map<number, { cols: number; rows: number }>()
 
   let listed: HostTerminals = { open: null, here: new Set(), device: null }
+  /** A page's shell from before a reload or a restart is still that page's, which has it when it is opened. */
+  const hereNow = (terminals: readonly PlainTerminal[] | null): Set<number> =>
+    new Set([
+      ...open.keys(),
+      ...waiting.flatMap(({ id, separate, startedAtMs }) =>
+        !separate && terminals?.some((each) => each.id === id && each.startedAtMs === startedAtMs) === true ? [id] : []
+      )
+    ])
   const listListeners = new Set<() => void>()
   const list = (change: Partial<HostTerminals>): void => {
     listed = { ...listed, ...change }
@@ -170,7 +181,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
 
   const carry = (shell: Shell): void => {
     open.set(shell.id, shell)
-    list({ here: new Set(open.keys()) })
+    list({ here: hereNow(listed.open) })
     keep()
     streams.open('pterm:data', shell.id)
   }
@@ -180,7 +191,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     unproven.delete(id)
     keep()
     taken.delete(id)
-    list({ here: new Set(open.keys()) })
+    list({ here: hereNow(listed.open) })
     sizes.delete(id)
     streams.close('pterm:data', id)
   }
@@ -236,7 +247,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     const heard = (terminals: readonly PlainTerminal[]): void => {
       prove(terminals, connection)
       learnStarts(terminals)
-      list({ open: terminals, device: device ?? null })
+      list({ open: terminals, here: hereNow(terminals), device: device ?? null })
       listSaid = true
       listHeard()
     }

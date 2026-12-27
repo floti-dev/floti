@@ -1,7 +1,9 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useRef, useState } from 'react'
 import type { ArtifactLink } from '@floti/core/types'
 import { expect, it, vi } from 'vitest'
+import { overlayOpen } from '../lib/overlay'
 import { ArtifactSharing, type ArtifactSharingProps } from './ArtifactSharing'
 
 const link = (patch: Partial<ArtifactLink> = {}): ArtifactLink => ({
@@ -12,6 +14,17 @@ const link = (patch: Partial<ArtifactLink> = {}): ArtifactLink => ({
   settling: false,
   ...patch
 })
+/** The popup under a button that opens it, as its panel's header does. */
+function Shared(props: ArtifactSharingProps) {
+  const [at, setAt] = useState<DOMRect | null>(null)
+  const anchorRef = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <button ref={anchorRef} aria-label="Share" onClick={(event) => setAt(event.currentTarget.getBoundingClientRect())} />
+      {at !== null && <ArtifactSharing {...props} at={at} anchorRef={anchorRef} onDismiss={() => setAt(null)} />}
+    </>
+  )
+}
 const setup = async (patch: Partial<ArtifactSharingProps> = {}) => {
   const props = {
     title: 'Build times',
@@ -25,7 +38,7 @@ const setup = async (patch: Partial<ArtifactSharingProps> = {}) => {
     ...patch
   } satisfies ArtifactSharingProps
   const user = userEvent.setup()
-  const view = render(<ArtifactSharing {...props} />)
+  const view = render(<Shared {...props} />)
   await user.click(screen.getByRole('button', { name: 'Share' }))
   const links = (name: string) => within(screen.getByRole('region', { name }))
   return { props, user, view, links }
@@ -48,6 +61,15 @@ it('opens, copies and stops each link on its own', async () => {
   expect(props.onShare).toHaveBeenLastCalledWith(false, false)
 })
 
+it('is an overlay while it is open, so that no web page is drawn over it and the panels’ keys rest', async () => {
+  const { user } = await setup()
+  expect(overlayOpen()).toBe(true)
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Share' }))
+  expect(overlayOpen()).toBe(false)
+})
+
 it('shares for one audience at a time and says why it was refused', async () => {
   let answer: (why: string | null) => void = () => undefined
   const onShare = vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve)))
@@ -56,6 +78,8 @@ it('shares for one audience at a time and says why it was refused', async () => 
   await user.click(links('Public').getByRole('button', { name: 'Share publicly' }))
   expect(onShare).toHaveBeenCalledExactlyOnceWith(true, true)
   expect(links('Public').getByText('Sharing…')).toBeTruthy()
+  // Escape still closes it: the button that was pressed is off and cannot hold the keyboard.
+  expect(document.activeElement).toBe(screen.getByRole('dialog'))
   expect(links('Tailnet').getByRole<HTMLButtonElement>('button', { name: 'Share on tailnet' }).disabled).toBe(true)
   await act(async () => answer('No port is free.'))
   expect(screen.getByRole('alert').textContent).toBe('No port is free.')

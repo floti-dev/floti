@@ -133,7 +133,7 @@ describe('History with nothing typed', () => {
       ])
     })
     const mark = (row: number): Element | null | undefined => options()[row]?.querySelector('[data-history-backend]')
-    // A plain tab has no brand: the generic agent icon, announced by its name.
+    // A plain terminal has no brand: the generic agent icon, announced by its name.
     expect(mark(0)?.getAttribute('data-backend-mark')).toBe('generic')
     expect(mark(0)?.getAttribute('aria-label')).toBe('Plain tab')
     expect(mark(1)?.getAttribute('data-backend-mark')).toBe('claude-code')

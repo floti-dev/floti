@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, waitFor, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { PanelAction, PanelHeader, type PanelHeaderProps } from './PanelHeader'
+import { PanelHeader, type PanelHeaderProps, type PanelPopup } from './PanelHeader'
 import type { PanelSubject } from './types'
 import { PANEL_MIME } from './usePanelDrag'
 
@@ -24,6 +24,11 @@ it('names the panel, its state and its parent', () => {
   screen.getByText('Needs you · Clip editor · Child session')
 })
 
+it('says that an artifact is public, before whose it is', () => {
+  show({ subject: { name: 'Costs', icon: { kind: 'artifact' }, owner: 'CI cache', facts: ['Artifact'], isPublic: true } })
+  expect(screen.getByTitle('Public · CI cache · Artifact').textContent).toBe('PublicCI cache · Artifact')
+})
+
 it('says a quiet state to a screen reader only', () => {
   show({ subject: { ...child, state: 'busy' } })
   screen.getByText('Clip editor · Child session')
@@ -37,7 +42,7 @@ it('offers only what the panel can do', () => {
 
 it('does what its buttons say', async () => {
   const [onKeep, onZoom, onFloat, view] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()]
-  const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, floating: true, actions: <PanelAction label="Terminal" icon={null} onPress={view} /> })
+  const { onClose } = show({ onKeep, onZoom, onFloat, zoomed: true, floating: true, actions: [{ id: 'view', label: 'Terminal', icon: null, onPress: view }] })
   for (const name of ['Terminal', 'Keep', 'Stop floating', 'Restore panels', 'Close Waveform']) await userEvent.click(screen.getByRole('button', { name }))
   for (const each of [view, onKeep, onFloat, onZoom, onClose]) expect(each).toHaveBeenCalledOnce()
 })
@@ -53,6 +58,37 @@ it('has everything but the cross in one menu too, for a narrow panel', async () 
   await userEvent.click(more)
   await userEvent.click(screen.getByRole('menuitem', { name: 'File' }))
   expect(onOpen).toHaveBeenCalledWith('file')
+})
+
+it('has its own actions in its menu too, for the narrowest panel, and opens what they open from there', async () => {
+  const onPress = vi.fn()
+  const popup = ({ anchorRef, onDismiss }: PanelPopup) => (
+    <div role="dialog" aria-label={`From ${anchorRef.current?.getAttribute('aria-label') ?? ''}`}>
+      <button onClick={onDismiss}>Done</button>
+    </div>
+  )
+  show({
+    actions: [
+      { id: 'view', label: 'Terminal', icon: null, onPress },
+      { id: 'share', label: 'Share', icon: null, popup }
+    ],
+    onZoom: vi.fn(),
+    menu: { entries: [{ kind: 'item', id: 'end', label: 'End session' }], onSelect: vi.fn() }
+  })
+  const all = screen.getByRole('button', { name: 'Panel menu' })
+  await userEvent.click(all)
+  expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Terminal', 'Share', 'Zoom', 'End session'])
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }))
+  expect(onPress).toHaveBeenCalledOnce()
+  await userEvent.click(all)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Share' }))
+  screen.getByRole('dialog', { name: 'From Panel menu' })
+  await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Share' }))
+  screen.getByRole('dialog', { name: 'From Share' })
+  await userEvent.click(screen.getByRole('button', { name: 'Share' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('opens a kind of panel beside it by keyboard, and not one that cannot be opened', async () => {
@@ -83,7 +119,7 @@ it('is moved by an arrow key on its handle', () => {
   expect(onMove.mock.calls).toEqual([['bottom']])
 })
 
-it('is dragged by its header, with its name at the pointer', () => {
+it('is dragged by its header, with its name at the pointer', async () => {
   const { onDragging } = show()
   const heading = screen.getByRole('heading')
   fireEvent.pointerDown(heading)
@@ -94,6 +130,43 @@ it('is dragged by its header, with its name at the pointer', () => {
   expect(dataTransfer.setData).toHaveBeenCalledWith(PANEL_MIME, 'panel-1')
   expect(dataTransfer.setDragImage.mock.calls[0]?.[0]).toBe(ghost)
   fireEvent.dragEnd(heading)
-  expect(onDragging.mock.calls).toEqual([[true], [false]])
+  await waitFor(() => expect(onDragging.mock.calls).toEqual([[true], [false]]))
   expect(document.querySelector('[data-panel-ghost]')).toBeNull()
+})
+
+it('is let go by a drop that redraws it elsewhere, whose dragend nobody hears', async () => {
+  const { onDragging } = show()
+  fireEvent.dragStart(screen.getByRole('heading'), { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } })
+  cleanup()
+  fireEvent.drop(document.body)
+  await waitFor(() => expect(onDragging.mock.calls).toEqual([[true], [false]]))
+  fireEvent.pointerDown(document.body)
+  expect(onDragging).toHaveBeenCalledTimes(2)
+})
+
+it('has what only its kind does behind its own dots, and renames in place', async () => {
+  const [onSelect, onRename] = [vi.fn(), vi.fn()]
+  show({ menu: { entries: [{ kind: 'item', id: 'end', label: 'End session' }], onSelect }, onRename })
+  const [own] = screen.getAllByRole('button', { name: 'More' })
+  await userEvent.click(own!)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'End session' }))
+  expect(onSelect).toHaveBeenCalledWith('end')
+  await userEvent.click(own!)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+  await userEvent.clear(screen.getByRole('textbox'))
+  await userEvent.keyboard('Loudness{Enter}')
+  expect(onRename.mock.calls).toEqual([['Loudness']])
+  await userEvent.dblClick(screen.getByRole('heading', { name: 'Waveform' }))
+  await userEvent.keyboard('x{Escape}')
+  expect(onRename).toHaveBeenCalledOnce()
+})
+
+it('draws a plugin’s icon in the header’s own colour, and a web page’s as it is', () => {
+  const picture = 'data:image/svg+xml,%3Csvg/%3E'
+  const plugin = show({ subject: { name: 'New item', icon: { kind: 'plugin', picture }, owner: null, facts: ['Sample'] } })
+  expect(plugin.container.querySelector('img')).toBeNull()
+  expect(plugin.container.querySelector('.bg-current')).not.toBeNull()
+  plugin.unmount()
+  const page = show({ subject: { name: 'Docs', icon: { kind: 'page', picture }, owner: null, facts: [] } })
+  expect(page.container.querySelector('img')?.getAttribute('src')).toBe(picture)
 })

@@ -1,8 +1,8 @@
-import type { JSX } from 'react'
-import type { ArtifactShare as Links, SharesStatus } from '@floti/core/types'
-import { ArtifactSharing, type ArtifactSharingProps } from '@floti/ui'
+import type { ArtifactShare as Links, KeptArtifact, SessionRecord, SharesStatus } from '@floti/core/types'
+import { ArtifactSharing, ShareIcon, type ArtifactSharingProps, type PanelAction } from '@floti/ui'
 import { bridgeFor } from './bridge'
 import { readable } from './errors'
+import { isMadeBy } from './sessionOwners'
 
 /** The links of an artifact, or undefined while it has none. */
 export const linksOf = (status: SharesStatus | undefined, artifact: string): Links | undefined =>
@@ -12,6 +12,13 @@ export const linksOf = (status: SharesStatus | undefined, artifact: string): Lin
 export const isPublic = (status: SharesStatus | undefined, artifact: string): boolean =>
   (linksOf(status, artifact)?.public?.phase ?? 'private') !== 'private'
 
+/** The public artifacts a session made, by their titles. */
+export const publicTitles = (
+  status: SharesStatus | undefined,
+  kept: readonly KeptArtifact[] | undefined,
+  session: Pick<SessionRecord, 'id' | 'thread'>
+): readonly string[] => (kept ?? []).filter((each) => isMadeBy(each, session) && isPublic(status, each.id)).map(({ title }) => title)
+
 export interface ArtifactShareProps extends Pick<ArtifactSharingProps, 'title' | 'onOpen' | 'onCopy' | 'onSettings'> {
   host: string
   artifact: string
@@ -19,20 +26,28 @@ export interface ArtifactShareProps extends Pick<ArtifactSharingProps, 'title' |
   status: SharesStatus | undefined
 }
 
-/** An artifact's Share, asked of the host that keeps it. Nothing while that host does not say what it shares. */
-export function ArtifactShare({ host, artifact, status, ...rest }: ArtifactShareProps): JSX.Element | null {
-  if (status === undefined) return null
-  return (
-    <ArtifactSharing
-      {...rest}
-      on={status.on}
-      problem={status.problem}
-      share={linksOf(status, artifact)}
-      onShare={(share, isPublic) =>
-        bridgeFor(host)
-          .invoke('artifacts:share', { artifact, share, public: isPublic })
-          .then(() => null, readable)
-      }
-    />
-  )
+/** An artifact's Share, asked of the host that keeps it. None while that host does not say what it shares. */
+export function shareActions({ host, artifact, status, ...rest }: ArtifactShareProps): PanelAction[] {
+  if (status === undefined) return []
+  return [
+    {
+      id: 'share',
+      label: 'Share',
+      icon: <ShareIcon width={14} height={14} />,
+      popup: (from) => (
+        <ArtifactSharing
+          {...rest}
+          {...from}
+          on={status.on}
+          problem={status.problem}
+          share={linksOf(status, artifact)}
+          onShare={(share, isPublic) =>
+            bridgeFor(host)
+              .invoke('artifacts:share', { artifact, share, public: isPublic })
+              .then(() => null, readable)
+          }
+        />
+      )
+    }
+  ]
 }

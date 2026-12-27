@@ -7,10 +7,21 @@ import type { RemoteHostAdder } from './host/remote-add'
 import { readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
-import { pluginThemeOf, type AppSettings } from '@floti/core'
+import {
+  bringTabsOver,
+  pluginThemeOf,
+  pruneArrangements,
+  readArrangements,
+  removeArrangement,
+  renameArrangementOwner,
+  tabsWereBroughtOver,
+  writeArrangement,
+  type AppSettings
+} from '@floti/core'
 import { remoteHostsProblem, type SshConfigHosts, type WalkthroughStep, type WslDistroList } from '@floti/core/types'
 import type { BrowserHost } from './browser'
 import type { MenuLayer } from './menuLayer'
+import type { PanelKeys } from './panelKeys'
 import type { BrowserMcpHost } from './browser-mcp'
 import type { FilesService } from './files'
 import { applyWindowTheme } from './chrome'
@@ -130,6 +141,8 @@ export interface IpcContext {
   browsers: BrowserHost
   /** The browser's menu layer: the bar's menus drawn over a live page (`menuLayer.ts`). */
   menuLayer: MenuLayer
+  /** The panels' key and the ones after it (`panelKeys.ts`). */
+  panelKeys: PanelKeys
   /**
    * Answers the browser calls the host relays for its sessions; see
    * `browser-mcp.ts`. Nothing on any channel reaches it, and nothing ever
@@ -346,6 +359,16 @@ export function registerIpc(ctx: IpcContext): void {
     'artifactView:pressedAgo': (_payload, event) => pressedAgo(event.sender),
     'walkthrough:openShell': () => ctx.walkthrough.openShell(),
     'walkthrough:open': ({ step }) => ctx.walkthrough.open(step),
+    'ownArrangements:read': () => {
+      pruneArrangements(services.store)
+      return { kept: readArrangements(services.store), tabsBroughtOver: tabsWereBroughtOver(services.store) }
+    },
+    'ownArrangements:write': (kept) => writeArrangement(services.store, kept),
+    'ownArrangements:remove': ({ host, owner }) => removeArrangement(services.store, host, owner),
+    'ownArrangements:rename': ({ host, from, to }) => {
+      renameArrangementOwner(services.store, host, from, to)
+    },
+    'ownArrangements:bringOver': ({ kept }) => bringTabsOver(services.store, kept),
     'ownData:state': () => ctx.ownData.state(),
     'windowSessions:lostLayout': () => services.lost.layout,
     'windowSessions:hostSessionCount': () => ctx.localHost.sessionCount(),
@@ -417,7 +440,7 @@ export function registerIpc(ctx: IpcContext): void {
       return { path: result.canceled ? null : (result.filePaths[0] ?? null) }
     },
 
-    'path:chooseFile': async ({ title }, event) => {
+    'path:chooseFile': async ({ title, any = false }, event) => {
       const heading = title ?? 'Choose a program'
       if (ctx.chooseFile) return { path: ctx.chooseFile(heading) }
       const win = windowOf(event.sender, ctx.window())
@@ -425,7 +448,7 @@ export function registerIpc(ctx: IpcContext): void {
         title: heading,
         properties: ['openFile'],
         filters:
-          process.platform === 'win32'
+          process.platform === 'win32' && !any
             ? [
                 { name: 'Programs', extensions: ['exe', 'cmd', 'bat'] },
                 { name: 'All files', extensions: ['*'] }
@@ -502,7 +525,8 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:shareTargets': () => ctx.browsers.shareTargets(),
     'browser:availability': () => ctx.browsers.availability,
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
-    'browser:suggest': ({ text }) => ctx.browsers.suggest(text)
+    'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
+    'panelKeys:record': () => ctx.panelKeys.record()
   }
 
   const sends: SendHandlers = {
@@ -537,6 +561,9 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:stop': ({ id }) => {
       ctx.browsers.stop(id)
     },
+    'browser:focus': ({ id }) => ctx.browsers.focus(id),
+    'panelKeys:leave': () => ctx.panelKeys.leave(),
+    'panelKeys:usable': (isUsable) => ctx.panelKeys.usable(isUsable),
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },

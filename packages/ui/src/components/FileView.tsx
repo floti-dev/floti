@@ -3,15 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorHighlight, FileChangeState, FileView as FileViewData } from '@floti/core'
 import { changedLineSet, describeFileChanges } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { COPY_REFUSED, copyPathLabel, useCopyFeedback } from '../lib/copyFeedback'
 import { languageName } from '../lib/languages'
 import { FOOT_BUTTON, PANE_FOOT } from '../lib/paneFoot'
 import { showInFileManager } from '../lib/platform'
 import { formatBytes } from '../lib/time'
 import { Button } from './Button'
 import { CodeEditor, type CodeEditorHandle, type EditorLineMarks, type EditorStatus } from './CodeEditor'
-import { IconButton } from './IconButton'
-import { CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
+import { CodeIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
 
 /**
  * A file, read beside the session changing it.
@@ -21,9 +19,8 @@ import { CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon 
  * lines that differ from the last commit on the tint of an added line, and a
  * status line along the bottom saying where the caret is and what the file is.
  *
- * Three pieces, exported separately because they live in three places: the
- * body is the pane's contents, the crumb is the row under the tab strip, and
- * the actions sit at the end of the strip itself.
+ * Two pieces, exported separately because they live in two places: the
+ * body is the pane's contents, the crumb is the row above it.
  */
 
 export interface FileViewProps {
@@ -132,13 +129,7 @@ export function FileView({
     </div>
   )
 
-  if (!view.exists) {
-    return (
-      <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="File moved or deleted">
-        {handOff}
-      </Notice>
-    )
-  }
+  if (!view.exists) return <FileMissing>{handOff}</FileMissing>
   if (view.binary) {
     return (
       <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="Not a text file">
@@ -157,7 +148,7 @@ export function FileView({
   }
 
   return (
-    <div data-file-view-pane={view.relPath} className="flex h-full min-h-0 flex-col">
+    <div data-file-view-pane={view.relPath} className="@container flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 pt-1">
         <CodeEditor
           surface="file"
@@ -175,12 +166,12 @@ export function FileView({
           ref={editorRef}
         />
       </div>
-      <footer className={cn(PANE_FOOT, 'gap-3.5')}>
+      <footer className={cn(PANE_FOOT, 'gap-3.5 whitespace-nowrap')}>
         <span data-file-caret>
           Ln {caret.line}, Col {caret.column}
         </span>
-        <span>{languageName(status?.language ?? 'plaintext')}</span>
-        {view.eol !== null && <span title="Line endings">{view.eol === 'mixed' ? 'Mixed line endings' : view.eol}</span>}
+        <span className="hidden @[360px]:inline">{languageName(status?.language ?? 'plaintext')}</span>
+        {view.eol !== null && <span className="hidden @[360px]:inline" title="Line endings">{view.eol === 'mixed' ? 'Mixed line endings' : view.eol}</span>}
         <span className="flex-1" />
         <button
           type="button"
@@ -192,7 +183,7 @@ export function FileView({
           <WrapIcon width={12} height={12} />
           Wrap
         </button>
-        <span>Read only</span>
+        <span className="hidden @[360px]:inline">Read only</span>
       </footer>
     </div>
   )
@@ -200,6 +191,15 @@ export function FileView({
 
 /** The editor is read-only, so there is nothing to do with a change. */
 const noEdit = (): void => undefined
+
+/** A file that is not on disk. */
+export function FileMissing({ children }: { children?: ReactNode }): JSX.Element {
+  return (
+    <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="File moved or deleted">
+      {children}
+    </Notice>
+  )
+}
 
 function Notice({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }): JSX.Element {
   return (
@@ -217,9 +217,8 @@ function Notice({ icon, title, children }: { icon: ReactNode; title: string; chi
  * The row under a file's tab: where it is in its project, and how it stands
  * against the last commit.
  *
- * The file's own name is the one thing here that must survive a narrow pane,
- * so the folders above it give way first and the sentence about git drops to
- * its short form - below 520px of crumb, measured on the crumb itself, since a
+ * In a narrow pane the folders give way first and then the end of the file's
+ * name, and the sentence about git drops to its short form - below 520px of crumb, measured on the crumb itself, since a
  * pane beside a session is a fraction of the window.
  */
 export function FileCrumb({
@@ -242,15 +241,19 @@ export function FileCrumb({
     >
       <div className="flex w-full min-w-0 items-center gap-3">
         <span className="flex min-w-0 items-center gap-1 font-mono" title={relPath}>
-          {parts.slice(0, -1).map((part, index) => (
-            <span key={`${String(index)}:${part}`} className="flex min-w-0 shrink items-center gap-1">
-              <span className="min-w-0 truncate">{part}</span>
-              <span aria-hidden className="shrink-0">
-                ›
-              </span>
+          {parts.length > 1 && (
+            <span className="flex min-w-0 shrink-[9999] items-center gap-1 overflow-hidden">
+              {parts.slice(0, -1).map((part, index) => (
+                <span key={`${String(index)}:${part}`} className="flex min-w-0 shrink items-center gap-1">
+                  <span className="min-w-0 truncate">{part}</span>
+                  <span aria-hidden className="shrink-0">
+                    ›
+                  </span>
+                </span>
+              ))}
             </span>
-          ))}
-          <span className="shrink-0 text-fg-muted">{parts.at(-1)}</span>
+          )}
+          <span className="min-w-0 truncate text-fg-muted">{parts.at(-1)}</span>
         </span>
         <span className="flex-1" />
         {said !== null && (
@@ -258,7 +261,9 @@ export function FileCrumb({
             data-file-changes={changes?.kind}
             title={changes?.kind === 'unknown' ? `${said.text}: ${changes.reason}` : said.text}
             className={cn(
-              'flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap',
+              'min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap',
+              // Beside a switch there is no room for both in a narrow pane.
+              trailing === undefined ? 'flex' : 'hidden @[400px]:flex',
               said.marked ? 'text-fg-muted' : 'text-fg-subtle'
             )}
           >
@@ -269,62 +274,6 @@ export function FileCrumb({
         )}
         {trailing !== undefined && <div className="flex shrink-0 items-center">{trailing}</div>}
       </div>
-    </div>
-  )
-}
-
-/**
- * The hand-offs, at the end of a file tab's strip: VS Code, Explorer and the
- * path. VS Code is named because it is the editor the file goes to; the other
- * two are glyphs every Windows user reads without a word.
- */
-export function FileActions({
-  path,
-  onOpenInEditor,
-  onReveal,
-  onCopyPath
-}: {
-  path: string
-  /** Null where VS Code is not installed; the button says so rather than vanishing. */
-  onOpenInEditor: (() => void) | null
-  /** Shows a path in this PC's file manager; absent for a host on another computer, whose paths are not here. */
-  onReveal?: ((path: string) => void) | undefined
-  /** Resolves false when the clipboard refused it. */
-  onCopyPath: (path: string) => Promise<boolean>
-}): JSX.Element {
-  const [copy, pressCopy] = useCopyFeedback(() => onCopyPath(path))
-
-  return (
-    <div className="mr-1 flex items-center gap-0.5" data-file-actions>
-      {copy === 'refused' && (
-        <span role="status" className="mr-1 truncate text-secondary text-danger" title={COPY_REFUSED}>
-          Not copied
-        </span>
-      )}
-      <Button
-        kind="quiet"
-        size="sm"
-        icon={<CodeIcon width={16} height={16} />}
-        onClick={onOpenInEditor ?? undefined}
-        disabled={onOpenInEditor === null}
-        title={onOpenInEditor === null ? 'VS Code is not installed on this PC' : 'Open in VS Code at the current line'}
-      >
-        Open in VS Code
-      </Button>
-      {onReveal !== undefined && (
-        <IconButton size="sm" label={showInFileManager()} onClick={() => onReveal(path)}>
-          <FolderIcon width={16} height={16} />
-        </IconButton>
-      )}
-      <IconButton size="sm" label={copyPathLabel(copy)} onClick={pressCopy}>
-        {copy === 'copied' ? (
-          <CheckIcon width={16} height={16} className="text-success" />
-        ) : copy === 'refused' ? (
-          <WarnIcon width={16} height={16} className="text-danger" />
-        ) : (
-          <CopyIcon width={16} height={16} />
-        )}
-      </IconButton>
     </div>
   )
 }

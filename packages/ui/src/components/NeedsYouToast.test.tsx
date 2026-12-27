@@ -11,15 +11,14 @@ function toast(overrides: Partial<NeedsYouToastProps> = {}): NeedsYouToastProps 
   return {
     name: 'worker-2',
     detail: 'It is waiting on a permission prompt. Started by api-refactor.',
-    action: { label: 'Show', onPress: vi.fn() },
-    onOpen: vi.fn(),
+    onShow: vi.fn(),
     onClose: vi.fn(),
     ...overrides
   }
 }
 
 describe('the needs-you toast', () => {
-  it('S10: names the child, what it waits on and who started it, and offers Show and Open as tab', async () => {
+  it('S10: names the child, what it waits on and who started it, and offers Show', async () => {
     const props = toast()
     render(<NeedsYouToast {...props} />)
     const status = screen.getByRole('status')
@@ -27,21 +26,8 @@ describe('the needs-you toast', () => {
     expect(status.textContent).toContain(
       'It is waiting on a permission prompt. Started by api-refactor.'
     )
-    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull()
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Show' }))
-    expect(props.action.onPress).toHaveBeenCalledTimes(1)
-    await user.click(screen.getByRole('button', { name: 'Open as tab' }))
-    expect(props.onOpen).toHaveBeenCalledTimes(1)
-  })
-
-  it('S11: offers Peek in place of Show for a child with nowhere on screen', async () => {
-    const props = toast({ action: { label: 'Preview', onPress: vi.fn() } })
-    render(<NeedsYouToast {...props} />)
-    expect(screen.queryByRole('button', { name: 'Show' })).toBeNull()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Preview' }))
-    expect(props.action.onPress).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: 'Open as tab' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(props.onShow).toHaveBeenCalledTimes(1)
   })
 
   it('S10: is 330px wide', () => {
@@ -63,7 +49,7 @@ describe('the needs-you toast', () => {
   })
 })
 
-const NO_ACTIONS = { peek: vi.fn(), open: vi.fn(), dismiss: vi.fn(), dismissError: vi.fn() }
+const NO_ACTIONS = { show: vi.fn(), dismiss: vi.fn(), dismissError: vi.fn() }
 
 const rowsOf = (actions: typeof NO_ACTIONS): AwayRowView[] => [
   {
@@ -72,8 +58,7 @@ const rowsOf = (actions: typeof NO_ACTIONS): AwayRowView[] => [
     title: 'worker-2 needs you',
     detail: 'Waiting on a permission prompt since 03:12. Started by api-refactor, which was told.',
     actions: [
-      { label: 'Preview', onPress: actions.peek },
-      { label: 'Open as tab', onPress: actions.open }
+      { label: 'Show', onPress: actions.show }
     ]
   },
   {
@@ -93,8 +78,8 @@ const rowsOf = (actions: typeof NO_ACTIONS): AwayRowView[] => [
 ]
 
 describe('While you were away', () => {
-  it('S15: lists each notice with what it is about, Peek and Open as tab for a child that needs you and Dismiss for a refused start or an error', async () => {
-    const actions = { peek: vi.fn(), open: vi.fn(), dismiss: vi.fn(), dismissError: vi.fn() }
+  it('S15: lists each notice with what it is about, Show for a child that needs you and Dismiss for a refused start or an error', async () => {
+    const actions = { show: vi.fn(), dismiss: vi.fn(), dismissError: vi.fn() }
     render(<AwayList host="home-server" rows={rowsOf(actions)} onClose={vi.fn()} />)
     const list = screen.getByRole('region', { name: 'While you were away' })
     expect(list.textContent).toContain('While you were away on home-server')
@@ -102,17 +87,15 @@ describe('While you were away', () => {
     expect(rows.map((each) => each.getAttribute('data-away-row'))).toEqual(['a', 'b', 'c'])
     expect(rows[0]!.textContent).toContain('worker-2 needs you')
     expect(rows[0]!.textContent).toContain('since 03:12')
-    expect([...rows[0]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Preview', 'Open as tab'])
+    expect([...rows[0]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Show'])
     expect([...rows[1]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Dismiss'])
     expect([...rows[2]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Dismiss'])
 
     const user = userEvent.setup()
     await user.click(rows[0]!.querySelectorAll('button')[0]!)
-    await user.click(rows[0]!.querySelectorAll('button')[1]!)
     await user.click(rows[1]!.querySelector('button')!)
     await user.click(rows[2]!.querySelector('button')!)
-    expect(actions.peek).toHaveBeenCalledTimes(1)
-    expect(actions.open).toHaveBeenCalledTimes(1)
+    expect(actions.show).toHaveBeenCalledTimes(1)
     expect(actions.dismiss).toHaveBeenCalledTimes(1)
     expect(actions.dismissError).toHaveBeenCalledTimes(1)
   })

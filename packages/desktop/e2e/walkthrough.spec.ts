@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { openStore, readSettings } from '@floti/core'
 import { seedSettings } from '../test/world'
-import { expect, test as base } from './desktop'
+import { expect, findProject, panels, test as base } from './desktop'
 
 /**
  * The guided first run, from a first start to the shell's home screen.
@@ -24,7 +24,7 @@ const test = base.extend({
   }
 })
 
-test('a first start walks from Welcome to the home screen with a new Starter workspace selected', async ({ desktop, world }) => {
+test('a first start walks from Welcome to the home screen with a new Starter workspace to start in', async ({ desktop, world }) => {
   const { app } = desktop
   const setup = desktop.window
   await desktop.app.evaluate(({ dialog }, folder) => {
@@ -66,13 +66,13 @@ test('a first start walks from Welcome to the home screen with a new Starter wor
   await expect(shell.getByText('Step 5 of 5')).toBeVisible()
   await shell.getByRole('button', { name: 'Continue' }).click()
 
-  // Done: the home screen, with no tab open and no session started, and the
-  // workspace selected in the sidebar.
+  // Done: the home screen, with no panel open and no session started, and the
+  // workspace in the launcher.
   await expect(shell.getByRole('heading', { name: 'Around the window' })).toBeHidden()
   await expect(shell.locator('[data-welcome-pane]')).toBeVisible()
-  await expect(shell.getByRole('tab', { name: /my-work/ })).toHaveCount(0)
-  await expect(shell.getByTitle(workspace, { exact: true }).and(shell.locator('[aria-current="true"]'))).toBeVisible()
-  await expect(shell.getByRole('button', { name: 'Start a session in my-work' })).toBeAttached()
+  await expect(panels(shell)).toHaveCount(0)
+  const { row } = await findProject(shell, 'my-work')
+  await expect(row.getByRole('button', { name: 'Start a session in my-work' })).toBeVisible()
   // Read beside the running app: the walkthrough is not due again.
   const store = openStore({ file: join(world.dataDir, 'desktop.db') })
   try {

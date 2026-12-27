@@ -121,6 +121,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onRevealTemplates: vi.fn(),
     filesWrap: false,
     onFilesWrapChange: vi.fn(),
+    panelKey: { value: 'Ctrl+Space', onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: 'web',
     browserSearch: 'google',
     onBrowserSearchChange: vi.fn(),
@@ -145,10 +146,6 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
       agentStartsPerParent: 16
     },
     onAgentLimitsChange: vi.fn(),
-    showChildrenInParentTab: true,
-    showCommandsInParentTab: false,
-    onShowChildrenInParentTabChange: vi.fn(),
-    onShowCommandsInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',
@@ -198,7 +195,7 @@ describe('SettingsPane', () => {
     // for a section of one group, and none for a first group the title
     // already introduces (Browser's pane, Agents' overview).
     const sections: Array<[SettingsSectionId, string, string[], string[]]> = [
-      ['general', 'General', ['Walkthrough'], []],
+      ['general', 'General', ['Keyboard', 'Walkthrough'], ['Keyboard', 'Walkthrough']],
       ['appearance', 'Appearance', ['Appearance'], []],
       ['terminal', 'Terminal', ['Terminal'], []],
       ['sessions', 'Sessions', ['Sessions'], []],
@@ -226,6 +223,7 @@ describe('SettingsPane', () => {
         ['button', 'Clear override'],
         ['button', 'Check again']
       ],
+      Keyboard: [['button', 'Ctrl+Space']],
       Walkthrough: [['button', 'Show the walkthrough']],
       Folders: [
         ['button', 'Stop scanning C:\\work\\my repos'],
@@ -240,7 +238,7 @@ describe('SettingsPane', () => {
         ['checkbox', 'Use system appearance'],
         ['button', 'Duplicate Nocturne'],
         ['button', 'Open folder'],
-        ['button', 'Increase space between panes'],
+        ['button', 'Increase space between panels'],
         ['button', 'Decrease corner radius'],
         ['radiogroup', 'Density'],
         ['radiogroup', 'Accent']
@@ -256,7 +254,6 @@ describe('SettingsPane', () => {
       ],
       Sessions: [
         ['switch', 'Resume sessions after a crash without asking'],
-        ['switch', 'Show agents in the tab of the session that started them'],
         ['combobox', 'When you quit Floti'],
         ['button', 'Stop host']
       ],
@@ -434,7 +431,7 @@ describe('SettingsPane', () => {
       const { props } = renderPane({ section: 'workspace', pinnedProjects: pins })
       const workspace = group('Folders')
 
-      expect(within(workspace).queryByText('Star a project in the sidebar to pin it.')).toBeNull()
+      expect(within(workspace).queryByText('Pin a project in New session.')).toBeNull()
       for (const pin of pins) expect(within(workspace).getByText(pin)).toBeTruthy()
 
       await userEvent.click(within(workspace).getByRole('button', { name: 'Unpin E:\\unplugged\\tools' }))
@@ -443,7 +440,7 @@ describe('SettingsPane', () => {
 
     it('says so when nothing is pinned', () => {
       renderPane({ section: 'workspace', pinnedProjects: [] })
-      expect(within(group('Folders')).getByText('Star a project in the sidebar to pin it.')).toBeTruthy()
+      expect(within(group('Folders')).getByText('Pin a project in New session.')).toBeTruthy()
     })
   })
 
@@ -527,9 +524,9 @@ describe('SettingsPane', () => {
         appearance: { ...APPEARANCE, paneGap: 6, cornerRadius: CORNER_RADIUS.max }
       })
 
-      await userEvent.click(screen.getByRole('button', { name: 'Increase space between panes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Increase space between panels' }))
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ paneGap: 7 })
-      await userEvent.click(screen.getByRole('button', { name: 'Decrease space between panes' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Decrease space between panels' }))
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ paneGap: 5 })
 
       expect(screen.getByRole('button', { name: 'Increase corner radius' })).toHaveProperty('disabled', true)

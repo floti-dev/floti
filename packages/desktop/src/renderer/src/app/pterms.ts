@@ -17,8 +17,8 @@ import { onTerminalPrefs, terminalPrefs } from './termprefs'
  * with it.
  *
  * Keyed by project path: one shell per project, created the first time its
- * pane mounts and killed when the project's tab closes. A terminal tab's shell
- * is keyed by the tab instead (`terminalShellKey`) and opened `separate`, so
+ * pane mounts and killed when the project's page closes. A terminal panel's shell
+ * is keyed by the panel instead (`terminalShellKey`) and opened `separate`, so
  * two of them on one folder are two shells.
  *
  * Each shell runs on a host: this PC's by default, or a host on another
@@ -27,7 +27,7 @@ import { onTerminalPrefs, terminalPrefs } from './termprefs'
  * key or a stream: a pty id is each host's own.
  */
 
-/** The registry key of a terminal tab's shell. No folder path looks like it. */
+/** The registry key of a terminal panel's shell. No folder path looks like it. */
 export const terminalShellKey = (id: number): string => `terminal:${String(id)}`
 
 interface ShellPane {
@@ -84,7 +84,7 @@ export function onShellsChange(listener: () => void): () => void {
 /**
  * Whether the shell under `key` went with the host it ran in. Its screen
  * stays, with input off, until a new shell is opened in its place
- * (`reopenShell`) or its tab closes.
+ * (`reopenShell`) or its panel closes.
  */
 export function shellLost(key: string, host: string = LOCAL_HOST_KEY): boolean {
   return panes.get(registryKey(key, host))?.lost === true
@@ -134,9 +134,11 @@ export interface MountShellOptions {
   shell?: string | null
   /**
    * The registry key, for a shell that is not the project's own: a terminal
-   * tab's (`terminalShellKey`). Absent means the path, and the project shell.
+   * panel's (`terminalShellKey`). Absent means the path, and the project shell.
    */
   key?: string
+  /** Whether a terminal made by this call takes the keyboard: false for a panel that is not in focus. */
+  focus?: boolean
   /** A terminal that is open on the host already, as it lists it, to join rather than open another. */
   join?: { id: number; startedAtMs: number | null }
   /** The host the folder is on; this PC's when absent. */
@@ -188,7 +190,7 @@ function park(container: HTMLElement, pane: ShellPane): MountedShell {
 
 /** The shells being opened, by registry key: a pane that asks for one meanwhile waits for it. */
 const opening = new Map<string, Promise<MountedShell | null>>()
-/** The keys whose shell is being replaced by a new one (`reopenShell`), until that is open or its tab closes. */
+/** The keys whose shell is being replaced by a new one (`reopenShell`), until that is open or its panel closes. */
 const replacing = new Set<string>()
 
 /** Runs `open` for `key` once whatever is opening under it has. */
@@ -239,10 +241,10 @@ async function openShell(
     ...(opts.key === undefined ? {} : { separate: true }),
     ...(opts.join === undefined ? {} : { join: opts.join })
   })
-  // The pane that asked may be gone by now - a tab closed, or a project
+  // The pane that asked may be gone by now - a panel closed, or a project
   // switched away from while the pty was opening. Parking into a box React has
   // already dropped would take the shell out of whatever box is on screen. A
-  // project's shell is found again by its folder; a tab's has no other way back,
+  // project's shell is found again by its folder; a panel's has no other way back,
   // so it is let go: ended, or left running where it was only joined.
   if (!container.isConnected) {
     if (opts.key !== undefined) {
@@ -268,6 +270,7 @@ async function openShell(
       cols: opts.cols,
       rows: opts.rows,
       fit: true,
+      focus: opts.focus ?? true,
       programClipboard: true,
       ...(opts.windowsBuild !== null ? { windowsBuild: opts.windowsBuild } : {})
     },
@@ -331,7 +334,7 @@ async function openShell(
   return described(pane)
 }
 
-/** A project shell by its path, or a terminal tab's by `terminalShellKey`, on `host` (this PC's by default). */
+/** A project shell by its path, or a terminal panel's by `terminalShellKey`, on `host` (this PC's by default). */
 export function getShell(key: string, host: string = LOCAL_HOST_KEY): TerminalHost | undefined {
   return panes.get(registryKey(key, host))?.host
 }
@@ -353,7 +356,7 @@ export function openedByWindow(key: string, host: string = LOCAL_HOST_KEY): bool
 }
 
 /**
- * Lets go of the shell when its project's tab, or its own, closes, and ends it
+ * Lets go of the shell when its project's page, or its own panel, closes, and ends it
  * on the host it runs on, unless `keep` leaves it running there.
  */
 export function disposeShell(key: string, host: string = LOCAL_HOST_KEY, keep = false): Promise<void> {
@@ -377,7 +380,7 @@ export function disposeShell(key: string, host: string = LOCAL_HOST_KEY, keep = 
  * A shell cannot change what it is running, so this is a kill and a respawn -
  * and the close is awaited rather than fired off, because a folder's own shell
  * is found by its path and the reopen would otherwise be handed the one about
- * to go. The key is held throughout (`holdsShell`): its tab stays, though its
+ * to go. The key is held throughout (`holdsShell`): its panel stays, though its
  * host lists neither the old shell nor the new one meanwhile.
  */
 export async function reopenShell(

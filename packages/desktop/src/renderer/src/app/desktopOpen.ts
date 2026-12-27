@@ -1,22 +1,24 @@
-import { LOCAL_HOST_KEY, type PaneRef } from '@floti/core/types'
+import { LOCAL_HOST_KEY, type PanelRef } from '@floti/core/types'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@floti/ui'
 import type * as P from '../../../shared/host/protocol'
+import type { AgentView } from './useAgentViews'
 import { artifactRef } from './artifacts'
 import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
  * `desktop_open`, as the window carries it out: what a session's agent asked
- * to show the user, beside that session's tab, the keyboard left where it was.
+ * to show the user, beside that session, the keyboard left where it was.
  *
  * The host has already resolved and checked every path: it sends a
  * `DesktopOpen` naming the known folder holding a path and the path. So the
- * window only places what it is told. A file, a project's page and a Settings
- * tab open beside the caller's tab as the preview, which the next one the
- * agent opens replaces until the user keeps it (`openBesideAsPreview` in
- * `panes.ts`), or beside the focused pane when the caller's tab is not in
- * this window; Files is the
- * sidebar, pointed at the folder; History is the window's palette, which opens
- * over everything and takes the keyboard until it is closed.
+ * window only places what it is told. A file, an artifact, a project and
+ * Settings open beside the caller in its reused spot, where the next one the
+ * agent opens takes their place until the user keeps them. Files is the
+ * sidebar, pointed at the folder. History is a palette that takes the
+ * keyboard, so the user opens it, from a notice.
+ *
+ * For a caller that is not on show, nothing on show changes: what opens stands
+ * in its arrangement, and the rest waits there (`useAgentViews`).
  *
  * The answer is the sentence the agent reads, then the same as JSON for
  * `floti desktop open --json`.
@@ -25,32 +27,20 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 /** What the window does for `desktop_open`, given by the app. */
 export interface DesktopOpenWindow {
   /**
-   * The tab showing `session` of `host` in this window: its own tab, or the
-   * tab of the nearest session above it, which shows it among its children.
-   * Null when neither is here.
+   * Opens `ref` beside `session` of `host`, in the arrangement that has it, in
+   * its reused spot; the focus stays where it is.
    */
-  anchorOf(host: string, session: number): string | null
-  /**
-   * Opens `ref` beside tab `anchor`, the focused pane standing in for null, as
-   * the preview the next one replaces; the focus stays where it is.
-   */
-  openBeside(ref: PaneRef, anchor: string | null): void
-  /** The file at `path` of `host` opens scrolled to `line`. */
-  revealLine(host: string, path: string, line: number): void
-  /** Points the Files view at `root` of `host` with the folder `path` opened. */
-  showFolder(host: string, root: string, path: string): void
-  /** Opens the History palette on `host` with `search` typed in. */
-  showHistory(host: string, search: string): void
-  /** The artifact in `ref`'s tab shows its newest version from now on, whichever was picked there. */
-  showNewestVersion(ref: PaneRef): void
-  /** Settings shows `section` from now on. */
-  showSettingsSection(section: SettingsSectionId): void
+  openBeside(ref: PanelRef, host: string, session: number): void
+  /** Shows `view` for `session` of `host`: now, or once that session is on show. */
+  show(view: AgentView, host: string, session: number): void
+  /** Whether what opens for `session` of `host` is seen at once. */
+  isOnShow(host: string, session: number): boolean
 }
 
-/** Where a tab went, as the answer says it. */
-type Beside = 'yourTab' | 'focusedPane'
+/** Said after what opened for a session the user is not looking at. */
+const WAITS = ' Your session is not on show, so the user sees it when they go to it.'
 
-const text = (sentence: string, structured: Record<string, unknown>): DesktopToolResult => ({
+const said = (sentence: string, structured: Record<string, unknown>): DesktopToolResult => ({
   content: [
     { type: 'text', text: sentence },
     { type: 'text', text: JSON.stringify(structured) }
@@ -61,11 +51,8 @@ const refused = (sentence: string): DesktopToolResult => ({ content: [{ type: 't
 
 const onHost = (host: string): { host?: string } => (host === LOCAL_HOST_KEY ? {} : { host })
 
-/** The last part of a path, as a tab names it. */
+/** The last part of a path, as a panel names it. */
 const baseName = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
-
-const besideWords = (beside: Beside): string =>
-  beside === 'yourTab' ? 'beside your tab' : 'beside the pane in front, because your tab is not in this window'
 
 const SECTION_IDS: ReadonlySet<string> = new Set(SETTINGS_SECTIONS.map((section) => section.id))
 
@@ -101,60 +88,58 @@ export function openForAgent(call: DesktopCall, window: DesktopOpenWindow): Prom
   return Promise.resolve().then(() => {
     const target = targetOf(call.arguments)
     if (target === null) return refused('Floti’s window could not read what to open. Nothing opened.')
-    const anchor = window.anchorOf(call.host, call.session)
-    const beside: Beside = anchor === null ? 'focusedPane' : 'yourTab'
+    const waits = window.isOnShow(call.host, call.session) ? '' : WAITS
+    const text = (sentence: string, structured: Record<string, unknown>): DesktopToolResult => said(sentence + waits, structured)
+    const openBeside = (ref: PanelRef): void => window.openBeside(ref, call.host, call.session)
+    const show = (view: AgentView): void => window.show(view, call.host, call.session)
     switch (target.view) {
       case 'file': {
-        const ref: PaneRef = { kind: 'file', root: target.root, path: target.path, ...onHost(call.host) }
-        if (target.line !== undefined) window.revealLine(call.host, target.path, target.line)
-        window.openBeside(ref, anchor)
+        const ref: PanelRef = { kind: 'file', root: target.root, path: target.path, ...onHost(call.host) }
+        if (target.line !== undefined) show({ view: 'line', host: call.host, path: target.path, line: target.line })
+        openBeside(ref)
         const at = target.line === undefined ? '' : `, at line ${String(target.line)}`
-        return text(`Opened ${baseName(target.path)} ${besideWords(beside)}${at}.`, {
+        return text(`Opened ${baseName(target.path)} beside your session${at}.`, {
           opened: 'file',
           path: target.path,
-          ...(target.line === undefined ? {} : { line: target.line }),
-          beside
+          ...(target.line === undefined ? {} : { line: target.line })
         })
       }
       case 'folder':
-        window.showFolder(call.host, target.root, target.path)
+        show({ view: 'folder', host: call.host, root: target.root, path: target.path })
         return text(
           `Showed ${baseName(target.path)} in the Files view, on ${target.root}, with its changed files marked.`,
           { opened: 'folder', root: target.root, path: target.path }
         )
       case 'project':
-        window.openBeside({ kind: 'project', path: target.path, ...onHost(call.host) }, anchor)
-        return text(`Opened the page of ${baseName(target.path)} ${besideWords(beside)}.`, {
+        openBeside({ kind: 'project', path: target.path, ...onHost(call.host) })
+        return text(`Opened the page of ${baseName(target.path)} beside your session.`, {
           opened: 'project',
-          path: target.path,
-          beside
+          path: target.path
         })
       case 'history':
-        window.showHistory(call.host, target.search)
+        show({ view: 'history', host: call.host, session: call.session, search: target.search })
         return text(
-          `Opened History${target.search === '' ? '' : ` searching for “${target.search}”`}. It takes the keyboard until the user closes it.`,
+          `Gave the user a notice whose Show opens History${target.search === '' ? '' : `, searching for “${target.search}”`}.`,
           { opened: 'history', search: target.search }
         )
       case 'settings': {
         const section = target.section as SettingsSectionId | undefined
-        if (section !== undefined) window.showSettingsSection(section)
-        window.openBeside({ kind: 'settings' }, anchor)
+        if (section !== undefined) show({ view: 'section', section })
+        openBeside({ kind: 'settings' })
         const label = SETTINGS_SECTIONS.find((each) => each.id === section)?.label
-        return text(`Opened Settings${label === undefined ? '' : ` on ${label}`} ${besideWords(beside)}.`, {
+        return text(`Opened Settings${label === undefined ? '' : ` on ${label}`} beside your session.`, {
           opened: 'settings',
-          ...(section === undefined ? {} : { section }),
-          beside
+          ...(section === undefined ? {} : { section })
         })
       }
       case 'artifact': {
         const ref = artifactRef(call.host, target.id)
-        window.showNewestVersion(ref)
-        window.openBeside(ref, anchor)
-        return text(`Opened version ${String(target.version)} of the artifact ${besideWords(beside)}.`, {
+        show({ view: 'newest', ref })
+        openBeside(ref)
+        return text(`Opened version ${String(target.version)} of the artifact beside your session.`, {
           opened: 'artifact',
           id: target.id,
-          version: target.version,
-          beside
+          version: target.version
         })
       }
     }

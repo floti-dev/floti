@@ -44,7 +44,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   connection asked for before them, so a start asked just before a quit
   ends with it rather than outliving it. No blocking work waits on a
   person, so neither can. Reads answer side by side, so
-  two reads of one file can land out of order: the Files view's file tabs
+  two reads of one file can land out of order: the file panels
   (`useFiles`) and a document's reload (`useDocument`) keep only the latest
   ask's answer. The window sends `git:refresh` each time it gets the focus
   back; one refresh runs at a time, and those asked for while it runs share
@@ -107,14 +107,14 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   `server/features/terminals.rs`): its folder, shell, title, start, the device
   that opened it, the programs its shell runs, read from the process table
   only while a client is subscribed, and what its program reports about itself. The desktop lists them in the sessions
-  tree and names a terminal's tab by what runs in it (`app/plainTerminals.ts`).
+  tree and names a terminal's panel by what runs in it (`app/plainTerminals.ts`).
   A host that starts anew uses its ids again, so a terminal is known by its id
-  and its start together: a tab is saved with both and joins its terminal again
+  and its start together: a panel is saved with both and joins its terminal again
   at the next start, or goes when the host no longer has it. After a reconnect
   a shell is carried on once the host's list has it, and is lost otherwise, as
   on a host that cannot list its terminals (`app/host/terminals.ts`). A
   project's page has a shell this window opened for it, never another device's.
-  Closing a tab ends a terminal this device opened and leaves any other, and
+  Closing its panel ends a terminal this device opened and leaves any other, and
   one nobody is known to have opened, running.
   Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
   (this PC's is `local`, End when absent; a remote host's is its id, Keep when
@@ -161,14 +161,14 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   on the client-only `hostLink:step`, answers the one under way on
   `hostLink:currentStep`, and the window keeps it in one store
   (`renderer/src/app/host/localHostStep.ts`). Until the window's layout
-  arrives, the main area shows those steps in place of empty panes
+  arrives, the main area shows those steps in place of empty panels
   (`StartupSteps`), stepping aside while the host cannot be used, when
   an empty layout shows a wait (`StartupWaiting`) instead of the welcome page. A local host that refuses the
   desktop and was not updated, or that cannot be reached, is said once: the
   window's one notice (`HostNotice` in the banner slot, read from
   `localHostUsable.ts`) gives the sentence and the action as a button (Try
   again, or Update Floti for a host newer than the desktop), and the
-  Sessions pane and the Restore tab say they wait for the host. The window's
+  Sessions pane and the restore offer say they wait for the host. The window's
   reads wait rather than fail: main answers a page's `hostLink:open` only
   once its own link has a host (`HostLink.usable`), main's link tries a failed
   connect again on its own backoff (`retryFailedConnects`), and only that
@@ -177,7 +177,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   answer with what Floti keeps itself (its own settings, its build) answer
   without the host meanwhile, and what a person starts (a launch, a write, a
   restore) fails at once with one short sentence pointing at the notice
-  (`connectionForAction`). A saved Restore tab stays while it waits. A remote host keeps its own state in its tree
+  (`connectionForAction`). The restore offer stays while it waits. A remote host keeps its own state in its tree
   header. An update of floti on another host runs
   `floti update` there where that floti has it (over the host's connection
   with `update:install`, or over its login), which relaunches the host
@@ -201,8 +201,8 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   (`exec` on macOS and Linux, a new process on Windows that waits for the old
   one to end) and exits, and the new host takes the keeper back, or, when it
   does not speak the keeper's link version, ends it and offers its sessions
-  back in their tabs ([PACKAGING.md](PACKAGING.md#the-handover)). When the
-  connection ends without a stop or a quit, the window keeps each tab's
+  back where they were ([PACKAGING.md](PACKAGING.md#the-handover)). When the
+  connection ends without a stop or a quit, the window keeps each session's
   screen, dimmed with input off, and Floti starts a new host if a desktop
   started the one that died, then reconnects. The new host's list decides
   each: a session or shell it still runs is carried again from its redraw, and
@@ -271,8 +271,8 @@ means it is not showing.
 - Step 5, the last, runs in the shell's main area
   (`setup/ShellWalkthrough.tsx`), with the workspace selected in the sidebar.
   Continue or Skip sets `walkthrough` to null and leaves the shell on its home
-  screen, the main area with no tab open, with that workspace still selected
-  until a tab opens. The walkthrough starts no session; the first one starts
+  screen, the main area with nothing open, with that workspace still selected
+  until something opens. The walkthrough starts no session; the first one starts
   the way every later one does.
 - Closing either window leaves the step where it was, so the next start
   resumes there. Settings > General's Show the walkthrough sends
@@ -395,7 +395,7 @@ the app: the host is removed and added again.
 
 A localhost link in a chat or a terminal opens the server on the host's
 computer. The core asks the host for that port of every running session at once,
-the one the link is in first, then its family, then the rest, and takes the
+the one the link is in first, then its session tree, then the rest, and takes the
 first that listens (`ports.rs`). It then listens on the phone's `127.0.0.1`, at
 the same port number where that is free, and carries each connection as a
 `sessions:port` stream on the newest connection to the host, so an open page
@@ -608,10 +608,10 @@ view and have nothing to do with it.
   versions and pictures over its connection.
 - An artifact's frame lives outside React (`ui/src/lib/artifactFrames.ts`),
   moved and parked as a plugin's is (`frameParking.ts`), so a page keeps its
-  state behind another tab and in another pane. It ends when another version
+  state while another session is on show and in another panel. It ends when another version
   takes its place, or once no arrangement holds the artifact (`useHeldFrames`).
-- `ArtifactGrid` and `ArtifactView` (`packages/ui`) know nothing of tabs;
-  `ArtifactsPane` and `ArtifactPane` feed them. A tab follows the newest
+- `ArtifactGrid` and `ArtifactView` (`packages/ui`) know nothing of panels;
+  `ArtifactsPane` and `ArtifactPane` feed them. A panel follows the newest
   version until another is picked in it, or an agent publishes the next.
 - A version's picture is a part of the window (`artifactView:capture`), taken
   once its page has loaded and settled with nothing drawn over it, and sent to
@@ -619,7 +619,7 @@ view and have nothing to do with it.
 - Ask for changes is a turn for the session that made the version
   (`session:enqueue`): typed in when it runs, after a resume when it has ended,
   and into a session the launcher starts when its conversation is gone.
-- An artifact's tab is written down as `{kind: 'content', shows: …}`, a kind every
+- An artifact's panel is written down as `{kind: 'content', shows: …}`, a kind every
   earlier build accepts and drops, since one it does not know has it refuse the
   whole layout (`StoredArtifact` in `panes.ts`).
 
@@ -678,7 +678,7 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   one registration per device and forgets it after 60 days without another.
 - How much is told of a session is its level: Every response (it finished, it
   needs its user, its agent's own messages), Only when it needs me (all but that
-  it finished) or Off. The user chooses it in the tab's menu or on a phone
+  it finished) or Off. The user chooses it in the menu of the session's header or on a phone
   (`session:setNotify`), and it is on the session's row, so it is the same on
   every device and goes on with the conversation. While nobody chose one it
   follows the host's `notifyDefault`, and a session another session started then
@@ -716,60 +716,81 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - An answer given from a notification may be sent twice. `session:enqueue` with
   the same `once` queues one message and answers its id again.
 
-## Tabs, panes and families
+## Arrangements and panels
 
-- A window holds arrangements of panes and has one of them on show
-  (`app/arrangements.ts`, `useArrangements`); it has one now. Whatever is held is
-  open: streams, plugin frames, shells and web pages end by `held`, never by
-  what is drawn. Drawing, focus, sizes and where a tab lands read `onShow`. A
-  group's id is its own across all of them.
-- Every client sees every session in the host, and tabs, panes and splits are
-  kept per device: `paneLayout` stays in `desktop.db` and never reaches the host.
-  A window gives a tab only to a session its saved layout names or that it
-  opened. A running child of a session it has a tab for is shown inside that
-  tab while "Show agents in the tab of the session that started them" is on and the pane has room
-  (`familyRoom`), and counts as open here, so the window's connection carries
-  its terminal (`shownSessionIds`) along with those of the sessions that have
-  a tab. A running child's pane there can be closed without ending it: it
-  keeps running, is not open here (its terminal is not carried), and is shown
-  as a child with no room is, by its chip in the parent's crumb and its row in
-  the tree, whose peek's Open puts it back where it was (its Open as tab gives
-  it a tab; Open never does). A command a session runs is put away like that
-  from its start, so starting one never resizes the parent: it has a card only
-  once its peek's Open gave it one here, or while "Show commands beside their
-  session" is on (off by default). `isOut` in `core/layout/familyState.ts` is
-  the one rule every reader asks. Which children are shown, shrunk, closed,
-  opened or given tabs is this device's `paneLayout` (`families`) and never reaches
-  the host. Every other running session is in the sessions pane as not open
-  here, with Open (a tab whose screen comes through the host's attach, never a
-  second restore path) and End. A child with nowhere on screen here, running
-  or ended, has a peek instead (from its row, or its chip in the parent's
-  crumb): its screen comes through the host's watch-only attach
-  (`session:data` opened with `watch`), which takes no keys and no size, so a
-  peek never types into the child or resizes it; it is drawn at the grid the
-  host reports (`session:size`); its Open as tab is the attach above and
-  closes the peek. A command that ended with none of its screen sent to the
-  window has its last lines there, read once from the host
-  (`session:lastLines`, protocol 4.24), which keeps the last 40 of any session
-  in memory. A phone shows an ended session's when it did not follow its
-  terminal to the end. A client reads them; no agent tool reads an agent
-  session's. Closing a running session's tab asks first, naming its
-  host, which the window names, and the children that end with it and any
-  started to outlive it; its button counts what it ends (End 4 sessions).
-  Close tab, keep running in the tab's menu ends nothing, and puts a child
-  back in its parent's family view, or a command that had no card there back
-  to its chip.
-- A session that has exited, by itself or stopped, has no row in the
-  Sessions tree on any device, a kept child and a command child included
-  (`inSessionTree` in `core/layout/family.ts`). One whose tab is in front of a
-  pane on screen when it ends keeps its row until the user moves away from it,
-  so the end is seen; its tab stays until it is closed. A lost session (its
+- A window shows one session at a time as its **arrangement**: the session's
+  panel and the panels opened beside it (`core/layout/arrangement`), side by side
+  (`tiled`) or floating over those (`floating`). It holds the
+  arrangement of every session it has shown since it started, and one a host for
+  what was opened with no session on show (`app/arrangements.ts`,
+  `useArrangements`), and has one of them on show. Whatever is held is open:
+  plugin frames, shells and web pages end by `held`, never by what is drawn.
+  Terminals and streams are carried for the one on show and the eight used last
+  (`KEPT_LIVE`); one that comes back after that is drawn from the host's screen.
+  Drawing, focus and sizes read `onShow`. A panel's number is its own across all
+  of them.
+- No panel is drawn under its least size while another can be set aside
+  (`aside`, `app/panels/panelRoom.ts`): the one longest out of focus is, as a
+  capsule of its session, and is still open. This is done as an arrangement comes
+  on show or its panels change, and not as the window is sized.
+- Every client sees every session in the host. Arrangements are kept per device,
+  a row each in `desktop.db`'s `arrangements` table (`keptArrangements.ts`), and
+  never reach the host. A row is kept by its owner, which outlives the session's row id (`ownerName` in
+  `sessionOwners.ts`), so a session that comes back after a crash has its panels
+  again. A layout in `paneLayout` is brought over once and left as it was
+  (`core/layout/arrangement/fromTabs.ts`).
+- A group is an arrangement with sessions of one computer side by side. Which
+  sessions and panels it has is the host's (Panels and groups); where they stand
+  is each device's, kept under `group:<id>` (`groupOwner`). `app/groups/sync.ts`
+  brings the two together: a panel the host adds or takes away is added or taken
+  away here, and one opened or closed here is told to the host. A web page is
+  left out, as each device opens its own. A session in two groups is one session
+  drawn by both arrangements, of which one is on show.
+- Nothing in an arrangement is taken for gone before its host has told what is
+  there: its sessions and terminals, and for a group its panels too. Until then
+  the arrangement is neither changed by what is missing nor saved. A session in
+  the restore offer keeps its place until the offer is answered, and one that
+  comes back in another row stands where it stood, and the row it ended in goes
+  (`wentOnAs`, by `thread`).
+- What is read one after another opens in its session's one reused spot; a
+  session, a command and a terminal have a panel each. What an agent opens goes
+  in that agent's session's arrangement, on show or not, and never takes the
+  keyboard (`openFor`). A session already on show is focused and never drawn
+  twice.
+- A project, the sessions pane, settings, an agent, a past conversation and the
+  restore offer belong to no session: each is a page over the arrangement
+  (`PageKind`), and the arrangement is held under it as it was.
+- Closing a panel ends nothing that runs: a session and a plain terminal keep
+  their rows in the sidebar, which bring the panel back. What only the panel had
+  goes once no arrangement holds it (`useClosing.ts`): an ended session's row, a
+  web page no running session drives. A terminal ends by End terminal in its
+  header's menu. A session ends by End session in its header's menu, by its
+  row's, or by what it runs, and the window asks first, naming its host and the
+  children that end with it and any started to outlive it; the button counts
+  what it ends (End 4 sessions).
+- What a session started is under its terminal as capsules
+  (`app/panels/SessionCapsules.tsx`), which open as panels of its arrangement. A
+  child that starts opens no panel. A command that failed (it exited with a code
+  other than 0 and nobody stopped it) keeps its capsule until it was looked at
+  here, or the same session starts a later command (`lastFailedCommands`,
+  `useFailedCommands`). A session that ended while it had no terminal in the
+  window has its last lines in its panel, read once from the host
+  (`session:lastLines`, protocol 4.24), which keeps the last 40 of any session in
+  memory. A phone shows an ended session's when it did not follow its terminal to
+  the end. A client reads them; no agent tool reads an agent session's.
+- A session a person started that has exited keeps its row in the desktop's
+  sidebar, on show or not, until the user closes it: the row leads to what it
+  last showed and to its Resume (`inSessionTree` in `core/layout/family.ts`).
+  One a person ended, from any device, and a child that has exited, a kept
+  child and a command child included, have no row. One of those on show when it
+  ends keeps its row until the user moves away from it, so the end is seen; its
+  panel stays until it is closed. A lost session (its
   host died or restarted under it) keeps its row as the restore offer. Every
   ended session is still in History, and a stopped child is still its parent's
   to resume by name, which gives it a row again. Each device applies the rule
-  to the host's rows, because which tab is in front is the device's own.
+  to the host's rows, because what is on show is the device's own.
 - Resume in an ended session's bar resumes its conversation (`history:resume`)
-  into the same tab and closes the ended one (`resumeEnded.ts`). The request
+  into the same panel and closes the ended one (`resumeEnded.ts`). The request
   names the ended session, and the host brings it back as it was launched, from
   its row, through the same code as the restore offer (`Hosted::reopen`);
   History names only a conversation and resumes it with no profile or mode. A
@@ -781,21 +802,16 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   so it is neither kept nor told to a phone, unless the child was started to
   outlive that parent and had when it crashed (`records::users_crash`). It asks an older host how the sessions
   missing from its list ended (`session:endings`).
-- A session is called the same everywhere a window names it - its tab, its
-  pane, its tree row, the dialog before it is ended - by `sessionLabel` in
+- A session is called the same everywhere a window names it - its
+  panel, its capsule, its tree row, the dialog before it is ended - by `sessionLabel` in
   `core/types.ts`: the name a person gave it (`label`), else the title its
   agent gave it (`session_title`), else its `-n` name; a child keeps the `-n`
   name its parent gave it over its own title. The Sessions pane alone names it
   by the given name (`sessionGivenName`) and draws the title beside it, and
   History has its own rule (`historyTitle`).
-- A child that has exited, by itself or stopped, kept or not, leaves its
-  parent's family view and the parent's crumb at once (`inFamilyTree`), and
-  its parent still hears how it ended. A command that failed (it exited with a
-  code other than 0 and nobody stopped it) keeps its chip in the crumb until
-  its peek was opened and closed on this device (`seen` in `families`), the
-  same parent starts a later command, or the parent ends
-  (`crumbFamiliesHere`). A lost child stays there as a header
-  with no Close. When a parent ends, a running child started to outlive it
+- A child that has exited, by itself or stopped, kept or not, has no capsule but
+  while its panel is on show, and its parent still hears how it ended. A lost
+  child keeps its own. When a parent ends, a running child started to outlive it
   stays as a top-level row naming it.
 
 ## Live sessions
@@ -915,12 +931,12 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   memory, and lets go of it when the size changes (`session/track.rs`); a
   position means nothing to the host's next process. The desktop's terminal has
   the size it is told and no other, taken in order with the output: what fits
-  its pane is only reported (`drawnAt` in the renderer's `terminal.ts`). Another
-  device's size is drawn as it is, smaller where the pane has no room and
-  scrolled in the pane, from its last rows, where the smallest letters are too
+  its panel is only reported (`drawnAt` in the renderer's `terminal.ts`). Another
+  device's size is drawn as it is, smaller where the panel has no room and
+  scrolled in the panel, from its last rows, where the smallest letters are too
   large, with
-  "Fit here" to take it back (`session:takeSize`, given back when the tab
-  closes).
+  "Fit here" to take it back (`session:takeSize`, given back when the window
+  lets go of the terminal).
 - One client answers a program's queries (`answerer` in `session/live.rs`), as
   a second answer would be read as keys typed: a computer attached to type,
   else a phone attached to type. Computers that do not follow the terminal each
@@ -937,20 +953,23 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - `will-navigate` and `setWindowOpenHandler` are denied on every web-contents
   in `main/index.ts`. Browser views are exempted by a `webContents.id` registry
   read inside those guards. Widen the registry, never the guard.
-- Pages live in one Browser tab, in its own strip (`browserStrip.ts`), never
-  among a pane's tabs.
+- Each web page has a panel of its own, in the arrangement of the session it was
+  opened beside. One opened from another page stands with it, and one an agent
+  opens stands beside its session without the keyboard. A page whose panel is
+  closed is closed too, unless a running session drives it: then it is a capsule
+  of that session (`usePagePanels.ts`).
 - From a browser view, a `window.open` with features opens a real popup
-  window; `_blank` and a plain `window.open` open a page in the Browser tab
+  window; `_blank` and a plain `window.open` open a page in a panel
   that adopts the web contents Chromium made (`createWindow`), so both keep
   `window.opener` (OAuth needs it), and a middle-click loads its link in a new
-  page there. Both share the partition,
+  page beside it. Both share the partition,
   permissions, reach rule and exemption registry. A popup shows its host in
   its title bar. A page an agent opened gets a popup only while it has the
   keyboard (a person signing in on it); while the agent drives it in the
   background, its opens are more of its pages. A popup's own popups join the
-  registry under the tab that opened the chain, with its reach and cap. When a
+  registry under the page that opened the chain, with its reach and cap. When a
   popup that has the keyboard closes, the keyboard goes back to the popup that
-  opened it, or else that tab comes to the front of the strip and takes it. A
+  opened it, or else that page's panel takes it. A
   popup closing without the keyboard (the user went elsewhere, or Floti is
   minimised or behind another app) moves nothing.
 - Sign-ins survive a restart. `browserSession()` installs `keepSignIns`
@@ -966,24 +985,26 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   them only through `contentsOf` in `browser.ts`. `registerIpc` wraps every
   send handler, because a throw there is an uncaught main-process exception.
 - Any number of pages can be on screen, each a `BrowserPage` with its own bar.
-  `useBrowserShowing` is told which are on show; today that is the page in
-  front of the Browser tab.
+  `useBrowserShowing` is told which are on show: those whose panel is drawn,
+  and none while a page of Floti's lies over the arrangement.
 - A native view paints over all DOM, so it hides while anything is drawn over
   it and leaves a still of the page in its place (`browser:snapshot`).
   `pageCovers.ts` decides it for each page: a dialog or a menu
-  (`ui/src/lib/overlay.ts`), a tab drag or a divider drag covers every page;
-  something floating over the panes says its rectangle
+  (`ui/src/lib/overlay.ts`), a panel being dragged or a divider drag covers every page;
+  something floating over the panels says its rectangle
   (`ui/src/lib/floating.ts`) and covers the pages it lies over, while the
-  others run on. The attention toasts (needs you, While you were away)
+  others run on. A floating panel says its level and the page it shows as well,
+  so that page stands down only for what is above it. `PaneGrid` draws a
+  floating panel in the same kind of slot as a tiled one and under the same
+  number, so lifting it mounts nothing anew. The attention toasts (needs you, While you were away)
   are drawn clear of the view while the sidebar shows, and hide it as a dialog
   does while the sidebar is hidden. The view never enters the top 36px, where
   Windows draws the window controls, except in fullscreen, when the page has
   the whole window and there is no title bar.
-- A blank page (a new tab sent nowhere yet: no address, nothing pending,
+- A blank page (a new one sent nowhere yet: no address, nothing pending,
   loading, refused or wrong; `browserPageBlank` in `BrowserPane.tsx`) is kept
   off the screen too. Its view is clear until its first navigation, and a
-  clear view still takes clicks, so the Browser tab's empty state ("No pages
-  open", whose Open a page puts the caret in the address bar) is drawn where
+  clear view still takes clicks, so an empty state ("New page") is drawn where
   the page would be and the view comes back the moment an address is sent.
 - The bar's own menus (More, Share) and the address suggestions are drawn
   over the live page instead, in the **menu layer** (`main/menuLayer.ts`):
@@ -1023,14 +1044,27 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   a press on the opening control is left to that control's click, which
   closes the menu. An overlay opening (a dialog Floti opens on its own, drawn
   in the window under the layer) closes a layered menu or the suggestions,
-  and leaves the dialog its focus. A window resize or a pane move closes it
-  from the window, and the Browser tab leaving the screen unmounts the menu,
+  and leaves the dialog its focus. A window resize or a panel move closes it
+  from the window, and the page's panel leaving the screen unmounts the menu,
   which closes it. These menus are no overlay: no still, nothing stands down.
   Dialogs and every other menu keep the still.
 - The browser's keys are one table (`shared/browserKeys.ts`): main reads it in
   `before-input-event` for a key pressed in a page, the window for a key in
   Floti's chrome, and both run the window's one dispatch. A key an agent sends
   (`agentInput`) is always the page's.
+- The panels' key and the keys after it are taken in main too
+  (`main/panelKeys.ts`), in the `before-input-event` of the window and of every
+  page, before the browser's keys and by the key's `code`, so they work in a
+  terminal, a web page, a plugin's page and an artifact, and the keyboard never
+  leaves what has it. Main keeps whether they are on and which key it is; the
+  table is `shared/panelKeys.ts`; the window hears `panelKeys:state` and does what
+  was asked (`usePanelKeys`). A key taken reaches no page, its repeats included,
+  and the second press of the panels' key is let through as it is. While no
+  panel is there to act on - a page or a dialog is over them - the window has
+  told main so (`panelKeys:usable`), and the key is the program's. A key an
+  agent sends is never one of them. The list of keys is drawn in the window
+  and, over a web page, in the menu layer, which hands the keyboard back for it
+  as it does for the suggestions.
 - The console is closed until it is asked for: nothing is drawn under the page,
   no row and no count. The More menu's Console item and Ctrl+Shift+J
   (Cmd+Option+J on macOS) open and close it, as the `console` command in
@@ -1041,9 +1075,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   never on a page an agent drives in the background. On Windows and Linux
   the window gets an `app-command` and main sends it with where the pointer was
   (`browser:pointerCommand`); the window finds the page on show whose view or
-  bar (in the Browser tab, its strip too) the pointer is over, in the focused
-  pane or not (`useBrowserPointerCommands`). On macOS, which has no
-  `app-command`, a DOM `mouseup` with button 3 or 4 on the tab's strip and bar
+  bar the pointer is over, in the panel in focus or not (`useBrowserPointerCommands`). On macOS, which has no
+  `app-command`, a DOM `mouseup` with button 3 or 4 on the page's bar
   does the same, and over a page nothing reads the buttons. A press is handled
   by one of the two paths, never both.
 - The address bar shows `pendingUrl` while a load is under way, and `url`
@@ -1094,7 +1127,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   rectangle is measured from it, and it is the listbox the bar's
   `aria-controls` and `aria-activedescendant` point into, so assistive
   technology follows the keys' highlight by the option ids it always had.
-  The list moves with the bar on a resize or a pane move rather than
+  The list moves with the bar on a resize or a panel move rather than
   closing.
 - Stop (`browser:stop`, `stop` in `browser.ts`) stops the load and any quiet
   reconnect. The reload button turns into Stop while a page loads. Escape
@@ -1102,13 +1135,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Escape only while the page is loading and is not fullscreen; otherwise it
   stays the page's. The window never takes Escape as a command
   (`COMMANDS_FOR_THE_PAGE_ONLY`).
-- While the page in front loads (`BrowserState.loading`), a 2px indeterminate
-  line runs under the address bar; Electron reports no load progress. A page's
-  tab shows a spinner while it loads, then its site's icon, else the globe.
+- While a page loads (`BrowserState.loading`), a 2px indeterminate line runs
+  under its address bar; Electron reports no load progress. A page's
+  panel and its capsule have its site's icon, else the globe.
   The icon travels on its own `browser:favicon` event (`{ id, icon }`, a
   `data:` URL or null), never in `BrowserState`, and only when it changes:
   `page-favicon-updated` names candidates, `main/favicons.ts` fetches the first
-  the tab's reach allows (see [SECURITY.md](SECURITY.md#browser-pane)) and
+  the page's reach allows (see [SECURITY.md](SECURITY.md#browser-pane)) and
   caches it by icon address, and a navigation to another origin clears it. An
   icon fetched for a page that has since moved on is dropped. A renderer that
   reloads shows the globe until each page next reports its icon.
@@ -1187,7 +1220,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   records, or the record `floti hook` writes into the launch folder. Each
   adapter names one source (`AgentBackend::status_origin`), which wins; OSC
   7501 reports fill in only while it says nothing, and a session with none of
-  them shows the plain tab. For Claude Code the source is
+  them shows no state. For Claude Code the source is
   `~/.claude/sessions/<pid>.json`. An agent that writes OSC 7501 itself
   (`StatusOrigin::OwnReports`, Codex and Antigravity) is what it reports, from
   the `idle` it writes once it takes input; its hook's record
@@ -1201,7 +1234,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   agent's pid it names; Claude Code's also by when the process with its pid
   started, since after a crash another program may have the pid; Linux keeps no
   start that setting the clock does not move, so there the pid alone counts), and
-  anything that cannot be interpreted degrades to the plain tab.
+  anything that cannot be interpreted leaves the session without a state.
 - A command child and a plain terminal show only what their program reports
   over OSC 7501. A command's report travels as any session's activity does
   (`session:activity`, with `progress` from protocol 4.25), and once it exits
@@ -1230,7 +1263,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   tree, the Sessions page and `sessions_list`. A backend with background
   sessions says what shows and stops one (`AgentBackend::background`,
   `BackgroundSessions`); Codex has none. Open (`session:openBackground`)
-  starts a plain tab in the record's folder running the agent's own attach
+  starts a session on the plain backend in the record's folder running the agent's own attach
   (`claude attach <job>`), and Floti draws nothing of it. Stop
   (`session:stopBackground`) runs the agent's own stop (`claude stop
   <job>`), which keeps the conversation, with no window and a bound. Both act
@@ -1280,7 +1313,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   minute after the last TUI showing it ends, so an outside Codex session
   stays listed that long. The activity pass remembers the conversations
   hosted sessions were in, so a hosted session's thread is never listed as
-  started elsewhere after its tab closes; it is forgotten once Codex lets it
+  started elsewhere after it is closed; it is forgotten once Codex lets it
   go. Asking the OS costs a Restart Manager session on Windows, so the
   registry is read on a cadence of its own (every 3 s, on a thread of its
   own), one question over all the lock files first and file by file only
@@ -1802,7 +1835,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   narrows by `setup:status` as before. `setup:status` itself runs a program's
   `--version` only when the file it runs changed (`KeptVersion`), and its
   sign-in check each time.
-- A pane's `+` menu has one session row per backend installed on the host it
+- Session in a panel's Open beside has one session row per backend installed on the host it
   opens on, by name, the default first with Ctrl+N's hint; each opens the
   session popover on its backend. Until the host has answered once the menu
   has one Session row, and the launchers start on the default and name it.
@@ -1855,11 +1888,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   neither: a launch says nothing about the parts it leaves out.
 - A session's row, the sessions pane and History name the backend that ran it
   where it is not Claude Code, and History's preview names it always, with
-  the command it resumes with (`resumeCommand`). A plain
-  tab, an agent file's command line run on the plain backend, wears the
-  terminal glyph a command child does and says it is a plain tab while its
-  program reports nothing over OSC 7501; while it reports, it shows that, with
-  the row naming it a plain tab.
+  the command it resumes with (`resumeCommand`). An
+  agent file's command line, run on the plain backend, wears the terminal
+  glyph and names no program; it has a state only while its program reports one
+  over OSC 7501.
 
 ## Processes and ports
 

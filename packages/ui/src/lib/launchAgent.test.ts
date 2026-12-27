@@ -365,7 +365,7 @@ describe('resolveLaunch with two backends installed', () => {
     expect(launch.models).toEqual(['small', 'large', 'custom-7'])
   })
 
-  it('runs an agent with a command line as a plain tab, with nothing to choose', () => {
+  it('runs an agent with a command line as a plain terminal, with nothing to choose', () => {
     const watcher = agent('watcher', { command: 'npm run watch', backends: ['shell'], profile: 'orbit' })
     const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: watcher, installed, profiles: [folders], folderProfile: folders, touched: {} })
     expect(launch).toEqual({

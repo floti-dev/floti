@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Terminal } from '@xterm/xterm'
 import { DEFAULT_SETTINGS, type DetectedShell } from '@floti/core/types'
 import { bridge, tellGrid } from './bridge.testkit'
 import { findInFocusedTerminal } from '../terminal'
@@ -76,7 +77,7 @@ describe('ProjectShellPane', () => {
     )
     applyTerminalSettings({ ...DEFAULT_SETTINGS, terminalFontSize: 20 })
 
-    render(<ProjectShellPane path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
+    render(<ProjectShellPane focused path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
       container: box('alpha')
     })
 
@@ -85,8 +86,17 @@ describe('ProjectShellPane', () => {
     await waitFor(() => expect(bridge.invoked('pterm:open')).toEqual([{ path: ALPHA, cols: 89, rows: 25 }]))
   })
 
+  it('leaves the keyboard where it is when its page opens beside the panel in focus', async () => {
+    const focus = vi.spyOn(Terminal.prototype, 'focus')
+    render(<ProjectShellPane path={ALPHA} windowsBuild={null} visible focused={false} shells={SHELLS} heightPct={30} />, { container: box('alpha') })
+    await waitFor(() => expect(getShell(ALPHA)).toBeDefined())
+    expect(focus).not.toHaveBeenCalled()
+    render(<ProjectShellPane path={BETA} windowsBuild={null} visible focused shells={SHELLS} heightPct={30} />, { container: box('beta') })
+    await waitFor(() => expect(focus).toHaveBeenCalled())
+  })
+
   it('has the find bar and Fit here, as a terminal’s tab has', async () => {
-    render(<ProjectShellPane path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
+    render(<ProjectShellPane focused path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
       container: box('alpha')
     })
     await waitFor(() => expect(getShell(ALPHA)).toBeDefined())
@@ -107,10 +117,10 @@ describe('ProjectShellPane', () => {
     const user = userEvent.setup()
     const alpha = box('alpha')
     const beta = box('beta')
-    render(<ProjectShellPane path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
+    render(<ProjectShellPane focused path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
       container: alpha
     })
-    render(<ProjectShellPane path={BETA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
+    render(<ProjectShellPane focused path={BETA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
       container: beta
     })
     await within(alpha).findByTitle(PWSH)
@@ -121,7 +131,7 @@ describe('ProjectShellPane', () => {
       [BETA, undefined]
     ])
 
-    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this pane' }), 'bash.exe')
+    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this page' }), 'bash.exe')
 
     await within(alpha).findByTitle(BASH)
     expect(within(beta).getByTitle(PWSH)).toBeDefined()
@@ -133,7 +143,7 @@ describe('ProjectShellPane', () => {
     ])
 
     // "Default" goes back to whatever the setting says, by asking for nothing.
-    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this pane' }), 'Default')
+    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this page' }), 'Default')
     await within(alpha).findByTitle(PWSH)
     expect(bridge.invoked('pterm:open').at(-1)).not.toHaveProperty('shell')
     expect(screen.getAllByTitle(PWSH)).toHaveLength(2)
@@ -142,7 +152,7 @@ describe('ProjectShellPane', () => {
   it('says its shell was lost with the host and starts a new one in the project on request', async () => {
     const user = userEvent.setup()
     const alpha = box('alpha')
-    render(<ProjectShellPane path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
+    render(<ProjectShellPane focused path={ALPHA} windowsBuild={null} visible shells={SHELLS} heightPct={30} />, {
       container: alpha
     })
     await within(alpha).findByTitle(PWSH)

@@ -66,7 +66,7 @@ export function windowChromeFor(
  * terminal's Ctrl+C. So a Mac gets the app menu and the Edit menu every app
  * has, and a Window menu with Minimize and Zoom, and nothing else: no Close,
  * Reload, Developer Tools or any item whose key one of the desktop's own Cmd
- * shortcuts uses (Cmd+W, Cmd+R and Cmd+Option+I are the Browser tab's).
+ * shortcuts uses (Cmd+W, Cmd+R and Cmd+Option+I are the browser's).
  * Accelerators are written out, though the roles carry the same ones, so the
  * keys the menu takes can be read here and checked against the desktop's.
  *

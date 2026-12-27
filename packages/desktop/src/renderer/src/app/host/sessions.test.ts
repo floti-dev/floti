@@ -17,7 +17,7 @@ import {
 } from '../../../../shared/ipc'
 import type { HostAdapter } from './router'
 import { HOST_UNUSABLE_FOR_ACTIONS } from './link'
-import { createSessionsAdapters } from './sessions'
+import { createSessionsAdapters, type SessionsAdapterDeps, type SessionsAdapters } from './sessions'
 
 const UNREACHABLE = 'No local host answered on its socket.'
 
@@ -72,14 +72,23 @@ interface Shelf {
   text: string | null
 }
 
-function world(options: { connection?: FakeConnection | null; listed?: P.SessionRecord[]; shelf?: Shelf } = {}) {
+/** The adapters of a window in which every session has a terminal, but where `terminals` is false. */
+function sessionsAdapters(deps: SessionsAdapterDeps, terminals = true): SessionsAdapters {
+  const adapters = createSessionsAdapters(deps)
+  if (terminals) for (let id = 1; id < 100; id++) adapters.draw(id, true)
+  return adapters
+}
+
+function world(
+  options: { connection?: FakeConnection | null; listed?: P.SessionRecord[]; shelf?: Shelf; terminals?: boolean } = {}
+) {
   const connection = options.connection === undefined ? new FakeConnection() : options.connection
   connection?.answer('session:list', () => options.listed ?? []).answer('session:start', () => row())
   const link = fakeReach(connection, UNREACHABLE)
   const bridge = ownBridge()
   const front = { value: true, listeners: [] as Array<() => void> }
   const shelf = options.shelf ?? { text: null }
-  const adapters = createSessionsAdapters({
+  const adapters = sessionsAdapters({
     link,
     own: bridge.own,
     front: { focused: () => front.value, onChange: (listener) => front.listeners.push(listener) },
@@ -89,7 +98,7 @@ function world(options: { connection?: FakeConnection | null; listed?: P.Session
         shelf.text = text
       }
     }
-  })
+  }, options.terminals)
   const setFront = (value: boolean): void => {
     front.value = value
     for (const listener of front.listeners) listener()
@@ -372,124 +381,17 @@ describe('sessions over the window’s own connection', () => {
     })
   })
 
-  describe('a peek at a child', () => {
-    it('S4: watches the child on a stream of its own that opens watch-only, and draws its screen and live output', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      await ask(adapters, 'session:list')
-      const heard: string[] = []
-      const ended: Array<string | null> = []
-      adapters.peek(8, { data: (text) => heard.push(text), closed: (reason) => ended.push(reason) })
-      await settle()
-      const [stream] = connection.streamsFor('session:data', 8)
-      expect(stream?.params).toEqual({ id: 8, watch: true })
-      stream?.send('\x1b[H\x1b[2Jscreen as it is')
-      stream?.send(new Uint8Array([0xe2, 0x9c]))
-      stream?.send(new Uint8Array([0x93]))
-      expect(heard).toEqual(['\x1b[H\x1b[2Jscreen as it is', '✓'])
-      expect(ended).toEqual([])
+  it('reads what an ended command last printed, and none from a host that cannot say', async () => {
+    const { adapters, connection } = world()
+    connection.answer('session:lastLines', () => ({ lines: ['1 failed', 'exit 1'] }))
+    expect(await adapters.lastLines(8)).toEqual(['1 failed', 'exit 1'])
+    expect(connection.payloads('session:lastLines')).toEqual([{ hostSessionId: 8 }])
+
+    const { adapters: older, connection: old } = world()
+    old.answer('session:lastLines', () => {
+      throw new Error('Floti protocol 4.23 has no channel `session:lastLines`.')
     })
-
-    it('S4: sends the child no keys and no size, and carries no terminal of the window’s for it', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      await ask(adapters, 'session:list')
-      const stop = adapters.peek(8, { data: () => undefined, closed: () => undefined })
-      await settle()
-      expect(connection.streamsFor('session:data', 8)).toHaveLength(1)
-      expect(connection.streamsFor('session:data', 8)[0]?.written).toEqual([])
-      expect(connection.payloads('session:resize')).toEqual([])
-      stop()
-      expect(connection.streamsFor('session:data', 8)[0]?.written).toEqual([])
-      expect(connection.payloads('session:resize')).toEqual([])
-    })
-
-    it('closes its stream from here without telling the peek, and tells it once when the host ends the stream', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      await ask(adapters, 'session:list')
-      const ended: Array<string | null> = []
-      const stop = adapters.peek(8, { data: () => undefined, closed: (reason) => ended.push(reason) })
-      await settle()
-      stop()
-      expect(connection.streamsFor('session:data', 8)[0]?.closed).toBe(true)
-      expect(ended).toEqual([])
-
-      adapters.peek(8, { data: () => undefined, closed: (reason) => ended.push(reason) })
-      await settle()
-      connection.streamsFor('session:data', 8)[1]?.end(null)
-      connection.streamsFor('session:data', 8)[1]?.end(null)
-      expect(ended).toEqual([null])
-    })
-
-    it('S1: asks the child’s grid first and tells it before any data, and opens the stream telling no grid when the host cannot say', async () => {
-      const { adapters, connection } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      connection.answer('session:size', () => ({ cols: 100, rows: 30 }))
-      await ask(adapters, 'session:list')
-      const heard: string[] = []
-      adapters.peek(8, {
-        size: (grid) => heard.push(`${grid?.cols}x${grid?.rows}`),
-        data: (text) => heard.push(text),
-        closed: () => undefined
-      })
-      await settle()
-      expect(connection.payloads('session:size')).toEqual([{ id: 8 }])
-      connection.streamsFor('session:data', 8)[0]?.send('screen')
-      expect(heard).toEqual(['100x30', 'screen'])
-
-      // A host with no such channel: the stream opens, and the grid told is none.
-      const { adapters: older, connection: old } = world({ listed: [row({ id: 8, name: 'worker', parentId: 7 })] })
-      old.answer('session:size', () => {
-        throw new Error('The host has no such channel.')
-      })
-      await ask(older, 'session:list')
-      const sizes: string[] = []
-      older.peek(8, { size: (grid) => sizes.push(String(grid?.cols ?? null)), data: () => undefined, closed: () => undefined })
-      await settle()
-      expect(old.streamsFor('session:data', 8)).toHaveLength(1)
-      expect(sizes).toEqual(['null'])
-    })
-
-    it('draws the child’s screen afresh when another device gives it another size', async () => {
-      const { adapters, connection } = world({
-        connection: new FakeConnection(['terminal'], { major: 4, minor: 23 }),
-        listed: [row({ id: 8, name: 'worker', parentId: 7 })]
-      })
-      await ask(adapters, 'session:list')
-      const heard: string[] = []
-      adapters.peek(8, {
-        size: (grid) => heard.push(`${String(grid?.cols)}x${String(grid?.rows)}`),
-        data: (text) => heard.push(text),
-        closed: () => heard.push('closed')
-      })
-      const [first] = connection.streamsFor('session:data', 8)
-      first?.state({ cols: 100, rows: 30, fill: { kind: 'whole', bytes: 4 } })
-      first?.send('wide')
-      first?.state({ cols: 45, rows: 50 })
-      first?.send('late')
-      const [, second] = connection.streamsFor('session:data', 8)
-      second?.state({ cols: 45, rows: 50, fill: { kind: 'whole', bytes: 6 } })
-      second?.send('narrow')
-      expect(heard).toEqual(['100x30', 'wide', '45x50', 'narrow'])
-    })
-
-    it('reads what an ended command last printed, and none from a host that cannot say', async () => {
-      const { adapters, connection } = world()
-      connection.answer('session:lastLines', () => ({ lines: ['1 failed', 'exit 1'] }))
-      expect(await adapters.lastLines(8)).toEqual(['1 failed', 'exit 1'])
-      expect(connection.payloads('session:lastLines')).toEqual([{ hostSessionId: 8 }])
-
-      const { adapters: older, connection: old } = world()
-      old.answer('session:lastLines', () => {
-        throw new Error('Floti protocol 4.23 has no channel `session:lastLines`.')
-      })
-      expect(await older.lastLines(8)).toEqual([])
-    })
-
-    it('says so when there is no connection to watch on, and opens no stream', async () => {
-      const { adapters } = world({ connection: null })
-      const ended: Array<string | null> = []
-      adapters.peek(8, { data: () => undefined, closed: (reason) => ended.push(reason) })
-      await settle()
-      expect(ended).toEqual(['this PC’s host is not connected.'])
-    })
+    expect(await older.lastLines(8)).toEqual([])
   })
 
   it('tells the size a session’s screen was drawn for before the screen, and holds what comes sooner', async () => {
@@ -622,6 +524,34 @@ describe('sessions over the window’s own connection', () => {
       { channel: 'windowSessions:notify', payload: expect.objectContaining({ id: 7, exitCode: 1 }) }
     ])
     expect(connection.streamsFor('session:data', 7)[0]?.closed).toBe(true)
+  })
+
+  it('carries a session shown here, or started here, only while it has a terminal here', async () => {
+    const { adapters, connection } = world({ listed: [row({ id: 9 })], terminals: false })
+    await ask(adapters, 'session:start', { cwd: '/work dir/app', projectPath: null, cols: 100, rows: 30 })
+    await ask(adapters, 'session:list')
+    adapters.show([7, 9])
+    expect([7, 9].flatMap((id) => connection.streamsFor('session:data', id))).toEqual([])
+
+    adapters.draw(9, true)
+    expect(connection.streamsFor('session:data', 9)).toHaveLength(1)
+    adapters.draw(9, false)
+    expect(connection.streamsFor('session:data', 9)[0]?.closed).toBe(true)
+    expect(connection.streamsFor('session:data', 7)).toEqual([])
+  })
+
+  it('hands main the word on a session it no longer shows, until that one is closed here', async () => {
+    const { adapters, connection, bridge } = world({ listed: [row()] })
+    await ask(adapters, 'session:list')
+    adapters.show([7])
+    adapters.show([])
+    const ended = row({ status: 'exited', exitCode: 1 })
+    connection.push('session:notify', ended)
+    expect(bridge.sent).toHaveLength(1)
+    connection.push('session:exit', ended)
+    await ask(adapters, 'session:close', { id: 7 })
+    connection.push('session:notify', ended)
+    expect(bridge.sent).toHaveLength(1)
   })
 
   it('brings a session’s tab forward when its notification is clicked, and when the host says so', async () => {
@@ -814,6 +744,18 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.streamsFor('session:data', 7)).toHaveLength(1)
   })
 
+  it('shows a session as it ended when it exited before the answer that started it', async () => {
+    const { adapters, connection } = world()
+    connection.answer('session:restore', () => {
+      connection.push('session:exit', row({ id: 9, status: 'exited', exitCode: 1 }))
+      return { restored: [{ from: 4, launched: { session: row({ id: 9 }), overlays: [], composedInstructions: false, notTaken: [], warnings: [] } }], failed: [] }
+    })
+    const { restored } = await ask(adapters, 'session:restore', { sessions: [{ id: 4, cols: 80, rows: 24 }] })
+    expect(restored[0]?.launched.session).toMatchObject({ id: 9, status: 'exited', exitCode: 1 })
+    expect(connection.streamsFor('session:data', 9)).toEqual([])
+    await expect(ask(adapters, 'session:list')).resolves.toEqual([expect.objectContaining({ id: 9, status: 'exited' })])
+  })
+
   it('hands on a restore’s sessions already running, and an offered row’s unreadable title and profile', async () => {
     const { adapters, connection } = world()
     connection
@@ -861,7 +803,7 @@ describe('sessions over the window’s own connection', () => {
     const first = new FakeConnection().answer('session:list', () => [row()])
     const link = reconnectingReach(first)
     const { own } = ownBridge()
-    const adapters = createSessionsAdapters({ link, own, front: { focused: () => true, onChange: () => undefined }, shelf: null })
+    const adapters = sessionsAdapters({ link, own, front: { focused: () => true, onChange: () => undefined }, shelf: null })
     await ask(adapters, 'session:list')
     adapters.show([7])
     expect(first.streamsFor('session:data', 7)).toHaveLength(1)
@@ -879,7 +821,7 @@ describe('sessions over the window’s own connection', () => {
       .answer('session:start', () => new Promise<P.SessionRecord>(() => undefined) as unknown as P.SessionRecord)
     const link = reconnectingReach(first)
     const { own } = ownBridge()
-    const adapters = createSessionsAdapters({
+    const adapters = sessionsAdapters({
       link,
       own,
       front: { focused: () => true, onChange: () => undefined },
@@ -960,7 +902,7 @@ describe('sessions over the window’s own connection', () => {
       ])
       const link = reconnectingReach(first)
       const { own } = ownBridge()
-      const adapters = createSessionsAdapters({
+      const adapters = sessionsAdapters({
         link,
         own,
         front: { focused: () => true, onChange: () => undefined },
@@ -1320,7 +1262,7 @@ describe('sessions over the window’s own connection', () => {
         onEnded: () => undefined
       }
       const { own } = ownBridge()
-      const adapters = createSessionsAdapters({
+      const adapters = sessionsAdapters({
         link,
         own,
         front: { focused: () => true, onChange: () => undefined },
@@ -1504,6 +1446,41 @@ describe('plain terminals over the window’s own connection', () => {
     expect(after.connection.streamsFor('pterm:data', 20)).toHaveLength(1)
   })
 
+  it('has the shell of a project’s page for that page after a restart of the app, and never as a terminal of nobody here', async () => {
+    let next = 20
+    const opening = () => new FakeConnection().answer('pterm:open', () => ({ id: next++, shell: 'bash', requested: null, problem: null }))
+    const lasting: Shelf = { text: null }
+    const started = () => {
+      const connection = opening()
+      const adapters = sessionsAdapters({
+        link: fakeReach(connection.answer('session:list', () => []), UNREACHABLE),
+        own: ownBridge().own,
+        front: { focused: () => true, onChange: () => undefined },
+        shelf: { read: () => null, write: () => undefined, lasting: { read: () => lasting.text, write: (text) => (lasting.text = text) } }
+      })
+      return { connection, adapters }
+    }
+    const page = { path: '/work dir/app', cols: 80, rows: 24 }
+    const before = started()
+    await ask(before.adapters, 'pterm:open', page)
+    await ask(before.adapters, 'pterm:open', { ...page, separate: true })
+    before.connection.snapshot('pterm:list', [listed(20), listed(21)])
+
+    const after = started()
+    await ask(after.adapters, 'session:list')
+    after.connection.snapshot('pterm:list', [listed(20), listed(21)])
+    // The panel's terminal is found by its panel, which the page's has not.
+    expect([...after.adapters.terminals().here]).toEqual([20])
+    expect((await ask(after.adapters, 'pterm:open', page)).id).toBe(20)
+    expect([...after.adapters.terminals().here]).toEqual([20])
+
+    // Its number is another terminal's once the host started anew.
+    const anew = started()
+    await ask(anew.adapters, 'session:list')
+    anew.connection.snapshot('pterm:list', [listed(20, { startedAtMs: 9000 })])
+    expect([...anew.adapters.terminals().here]).toEqual([])
+  })
+
   it('gives a page no shell that has its last one’s number after the host started anew', async () => {
     const opening = (id: number) => new FakeConnection().answer('pterm:open', () => ({ id, shell: 'bash', requested: null, problem: null }))
     const shelf: Shelf = { text: null }
@@ -1583,7 +1560,7 @@ describe('plain terminals over the window’s own connection', () => {
     const connection = new FakeConnection().answer('session:list', () => [])
     const listeners: Array<(connection: HostConnection) => void> = []
     let up = false
-    const adapters = createSessionsAdapters({
+    const adapters = sessionsAdapters({
       link: {
         connection: () => (up ? Promise.resolve(connection.asConnection()) : Promise.reject(new Error(UNREACHABLE))),
         onConnected: (listener) => listeners.push(listener)
@@ -1623,7 +1600,7 @@ describe('plain terminals over the window’s own connection', () => {
       const link = reconnectingReach(first)
       const { own } = ownBridge()
       const shelf: Shelf = { text: null }
-      const adapters = createSessionsAdapters({
+      const adapters = sessionsAdapters({
         link,
         own,
         front: { focused: () => true, onChange: () => undefined },
@@ -1798,7 +1775,7 @@ describe('actions while this PC’s host cannot be used', () => {
       .answer('session:restore', () => ({ restored: [], failed: [] }))
     const link = unusableReach(connection, HOST_UNUSABLE_FOR_ACTIONS)
     const bridge = ownBridge()
-    const adapters = createSessionsAdapters({
+    const adapters = sessionsAdapters({
       link,
       own: bridge.own,
       front: { focused: () => true, onChange: () => undefined },

@@ -21,7 +21,7 @@ export interface RestorePaneProps {
   /** The clock, for the time column. */
   now: number
   /**
-   * The sessions ticked when the pane opens, such as the one a lost tab's
+   * The sessions ticked when the pane opens, such as the one a lost panel's
    * Restore asked for; every one that can come back when not given.
    */
   preselected?: readonly number[]
@@ -81,7 +81,7 @@ function lastSaid(at: number, now: number): string {
  *
  * A page in a pane rather than a dialog, because it is the first thing a
  * start after a crash has to say and somebody may want to look at the rest of
- * the window before answering. Closing its tab is "not now", the same as the
+ * the window before answering. Closing it is "not now", the same as the
  * button.
  *
  * A session that cannot come back is listed anyway, unticked and greyed with
@@ -349,7 +349,7 @@ function Row({
           <span className="flex min-w-0 items-center gap-2">
             <span className={cn('min-w-0 truncate', on ? 'text-fg' : 'text-fg-muted')}>{session.title ?? session.name}</span>
             {session.titleUnreadable === true && (
-              // Its tab's name stands in: History's name for it is not known,
+              // Its panel's name stands in: History's name for it is not known,
               // which is not the same as it having none.
               <span
                 data-restore-title-unreadable

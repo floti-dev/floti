@@ -276,6 +276,19 @@ describe('ContentDocumentPane: an HTML artifact', () => {
     expect(props.onOpenWikilink).toHaveBeenCalledWith('second', null)
   })
 
+  it('says of a file that is not there what the plain view says, and nothing else', async () => {
+    const there = await documentOf('notes/alpha.md')
+    const gone = { ...there, content: { ...there.content, exists: false, content: '' }, rendered: null, error: 'That file is not there any more.' }
+    const { rerender } = render(<ContentDocumentPane {...paneProps(gone)} />)
+    expect(screen.getByRole('status').textContent).toBe('File moved or deleted')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body.textContent).not.toContain('Rendering')
+
+    rerender(<ContentDocumentPane {...paneProps({ ...gone, content: there.content, error: 'It is a folder.' })} />)
+    expect(screen.getByRole('alert').textContent).toBe('This file could not be shown: It is a folder.')
+    expect(document.body.textContent).not.toContain('Rendering')
+  })
+
   it('counts what the artifact logged as errors', async () => {
     render(
       <ContentDocumentPane

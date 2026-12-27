@@ -1,20 +1,15 @@
 import {
-  childPlace,
   isCommandChild,
-  needsYouToast,
   type ChildMember,
-  type NeedsYouToast,
-  type PaneLayout,
-  type PlaceScope,
   type StandingNotice
 } from '@floti/core/types'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NoticesView } from './host/notices'
 import { noticeKey } from './host/notices'
 
 /**
  * A child that needs a person, as this window tells them of it: a toast for
- * one that is not on screen as a card or a tab, and an OS notification while
+ * one that is not on screen, and an OS notification while
  * the window is not in front. The host keeps the notices (`notices:changed`)
  * and ends a needs-you notice when its child stops waiting, so a toast is
  * derived from them and is gone by itself when the child answers.
@@ -27,7 +22,7 @@ export interface HostAttention<T extends ChildMember> {
   sessions: readonly T[]
 }
 
-/** One toast: a child that needs a person, who started it, what it waits on, and the one thing the toast offers besides Open as tab. */
+/** One toast: a child that needs a person, who started it and what it waits on. */
 export interface NeedsYouToastView {
   /** Names this toast in this window; a child that waits again is a new one. */
   key: string
@@ -38,9 +33,10 @@ export interface NeedsYouToastView {
   waitsOn: string
   /** The session that started it. */
   startedBy: string
-  /** `show` swaps a child shown as a header into its parent's family view; `peek` opens its peek. */
-  action: NeedsYouToast
 }
+
+/** Whether a child is on screen: as a panel, or as a capsule of the session that started it. */
+export type InView<T extends ChildMember> = (host: string, child: T) => boolean
 
 const toastKey = (host: string, notice: StandingNotice): string => `${host}\n${noticeKey(notice)}`
 
@@ -58,16 +54,15 @@ function needsYouOf<T extends ChildMember>(attention: HostAttention<T>): Array<{
 }
 
 /**
- * The toasts to show: one for each needs-you notice whose child is a header,
- * a chip or on screen nowhere (`needsYouToast`), and none for a child shown as
- * a card or with a tab, whose warn edge says it, and none for one that stood when
+ * The toasts to show: one for each needs-you notice whose child is on screen
+ * nowhere, none for one whose panel or capsule is (`isInView`), which says it
+ * there, and none for one that stood when
  * the window connected: While you were away lists it. `closed` holds the toasts the
  * user closed in this window.
  */
 export function needsYouToasts<T extends ChildMember>(
   hosts: readonly HostAttention<T>[],
-  layout: PaneLayout,
-  scope: PlaceScope,
+  isInView: InView<T>,
   closed: ReadonlySet<string>
 ): NeedsYouToastView[] {
   const toasts: NeedsYouToastView[] = []
@@ -75,16 +70,14 @@ export function needsYouToasts<T extends ChildMember>(
     for (const { notice, child } of needsYouOf(attention)) {
       const key = toastKey(attention.host, notice)
       if (closed.has(key) || attention.notices.atConnect.has(noticeKey(notice))) continue
-      const action = needsYouToast(childPlace(layout, attention.sessions, attention.host, child.id, scope))
-      if (action === null) continue
+      if (isInView(attention.host, child)) continue
       toasts.push({
         key,
         host: attention.host,
         childId: child.id,
         childName: notice.childName ?? '',
         waitsOn: notice.text,
-        startedBy: notice.parentName,
-        action
+        startedBy: notice.parentName
       })
     }
   }
@@ -154,8 +147,7 @@ export function needsYouKeys(hosts: ReadonlyArray<Pick<HostAttention<ChildMember
 
 export interface UseNeedsYouDeps<T extends ChildMember> {
   hosts: readonly HostAttention<T>[]
-  layout: PaneLayout
-  scope: PlaceScope
+  isInView: InView<T>
   /** Whether the window is in front. */
   inFront: () => boolean
   /** Hands main the notification to show (`windowSessions:needsYou`). */
@@ -175,7 +167,7 @@ export interface NeedsYou {
  * was in front is not shown when the window is left.
  */
 export function useNeedsYou<T extends ChildMember>(deps: UseNeedsYouDeps<T>): NeedsYou {
-  const { hosts, layout, scope } = deps
+  const { hosts, isInView } = deps
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const seen = useRef<Set<string>>(new Set())
   const latest = useRef(deps)
@@ -183,12 +175,7 @@ export function useNeedsYou<T extends ChildMember>(deps: UseNeedsYouDeps<T>): Ne
     latest.current = deps
   })
 
-  const toasts = useMemo(
-    () => needsYouToasts(hosts, layout, scope, closed),
-    // `scope` is rebuilt each render by the caller and means the same until the layout or sessions change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hosts, layout, scope.enabled, scope.roomOf, scope.capacityOf, scope.commandCards, closed]
-  )
+  const toasts = needsYouToasts(hosts, isInView, closed)
 
   useEffect(() => {
     const { inFront, notify } = latest.current

@@ -16,22 +16,19 @@ export interface NeedsYouToastProps {
   name: string
   /** What it waits on and who started it, in a sentence. */
   detail: string
-  /** The one thing besides Open as tab: Show swaps a header into the family view, Peek opens the peek. */
-  action: { label: 'Show' | 'Preview'; onPress: () => void }
-  onOpen: () => void
+  onShow: () => void
   onClose: () => void
 }
 
 /**
- * A child that needs a person, for one that is not on screen as a card or a
- * tab: its name, what it waits on and who started it, with Show (a child in a
- * shrunk header) or Peek (a child with nowhere on screen), Open as tab, and a
- * close button that closes it in this window.
+ * A child that needs a person, for one that is on screen neither as a panel
+ * nor as a capsule: its name, what it waits on and who started it, with Show,
+ * and a close button that closes it in this window.
  *
  * Not an overlay: the window draws the stack of notices where no browser view
  * reaches, so a toast does not stand the page down.
  */
-export function NeedsYouToast({ name, detail, action, onOpen, onClose }: NeedsYouToastProps): JSX.Element {
+export function NeedsYouToast({ name, detail, onShow, onClose }: NeedsYouToastProps): JSX.Element {
   return (
     <div
       role="status"
@@ -47,16 +44,8 @@ export function NeedsYouToast({ name, detail, action, onOpen, onClose }: NeedsYo
       </div>
       <p className="m-0 text-secondary text-fg-muted">{detail}</p>
       <div className="mt-1 flex gap-1.5">
-        <button
-          type="button"
-          data-toast-action={action.label}
-          onClick={action.onPress}
-          className={cn(NOTICE_BUTTON, NOTICE_PLAIN)}
-        >
-          {action.label}
-        </button>
-        <button type="button" data-toast-open onClick={onOpen} className={cn(NOTICE_BUTTON, NOTICE_PRIMARY)}>
-          Open as tab
+        <button type="button" data-toast-show onClick={onShow} className={cn(NOTICE_BUTTON, NOTICE_PRIMARY)}>
+          Show
         </button>
       </div>
     </div>

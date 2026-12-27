@@ -1068,7 +1068,7 @@ mod tests {
         }
         // The instructions say what each view is for.
         for view in [
-            "file's tab",
+            "a file shows",
             "Files view",
             "project's page",
             "History",

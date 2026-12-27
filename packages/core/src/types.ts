@@ -12,6 +12,7 @@
 
 // Imported as well as re-exported: `AppSettings.browserReach` names it, and
 // a re-export alone does not bring a name into this file's scope.
+import type { SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
 import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
@@ -19,6 +20,8 @@ import { DEFAULT_THEME_ID, type ThemePreference } from './theme/themes'
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
 import { LOCAL_HOST_KEY, type RemoteHost } from './hosts'
+
+export type { SessionPrompt }
 
 /**
  * The browser pane's URL rules, re-exported here rather than from the package
@@ -79,22 +82,18 @@ export * from './theme/themes'
  * The pane layout, re-exported for the same reason: the renderer arranges tabs
  * into groups with it on every render. `layout/panes.ts` imports nothing but a
  * type from this file, the host key from `hosts.ts`, which is as pure, and the
- * family modules beside it, which import nothing at all. The family view's
- * room rule, state and layout operations are re-exported with it: the window
- * draws and arranges the family view from them.
+ * modules beside it, which import nothing at all.
  */
 export * from './layout/panes'
 export * from './layout/pluginPages'
 export * from './layout/family'
-export * from './layout/familyRoom'
+export * from './layout/closeParent'
+export * from './layout/grid'
 export * from './layout/pending'
 export * from './layout/crash'
 export * from './layout/reported'
-export * from './layout/familyState'
 export * from './layout/familyReport'
 export * from './layout/listed'
-export * from './layout/familyView'
-export * from './layout/childPlace'
 export * from './layout/arrangement'
 
 /**
@@ -138,6 +137,7 @@ export * from './sshConfig'
  * only once it is first asked, never at load.
  */
 export * from './settingsTable'
+export * from './panelKey'
 
 /**
  * What the editors do when you press a key.
@@ -316,7 +316,7 @@ export interface SessionRecord {
   label: string | null
   /**
    * What the session is doing, in its agent's words (`session_title`): one
-   * line of at most 60 characters. Its tab and tree row show it when nobody
+   * line of at most 60 characters. Its panel and tree row show it when nobody
    * named the session (`sessionLabel`), and the Sessions pane draws it beside
    * the name. Absent until the agent sets one, and from a host before
    * protocol 2.2.
@@ -382,7 +382,7 @@ export interface SessionRecord {
   agent?: string | null
   /**
    * The backend running it, by the host's id (`claude-code`, `shell` for a
-   * plain tab). Absent from a record made before the window heard it.
+   * plain session). Absent from a record made before the window heard it.
    */
   backend?: string
   /**
@@ -394,9 +394,8 @@ export interface SessionRecord {
   /**
    * Whether the host ended it - its parent stopped it, a person ended it, or
    * the host went down with it - as against its agent exiting by itself. Only
-   * a session that has ended carries it, and absent reads as false: the end of
-   * a child reads "Stopped" when it is set and "Done" when it is not
-   * (`endedHeaderText`).
+   * a session that has ended carries it, and absent reads as false: a session
+   * that was stopped has no exit code to show (`stoppedText`).
    */
   stopped?: boolean
   /**
@@ -409,8 +408,7 @@ export interface SessionRecord {
   /**
    * Whether the host keeps this stopped child for its parent to resume: its
    * parent stopped it with keep, or a person stopped it. No view reads it: a
-   * child that has exited leaves the Sessions tree (`inSessionTree`) and its
-   * parent's family view (`inFamilyTree`) either way. Cleared when it is
+   * child that has exited leaves the sidebar (`inSessionTree`) either way. Cleared when it is
    * resumed. Absent reads false, as it does from a host before protocol 2.2.
    */
   kept?: boolean
@@ -430,6 +428,12 @@ export interface SessionRecord {
    * from before it, and from a host before protocol 2.3.
    */
   launchedAs?: LaunchedAs
+  /**
+   * Its lasting id, the same through a crash, a resume and a cleared
+   * conversation: what a group knows it by. Absent for a command child and
+   * from a host before protocol 4.31.
+   */
+  thread?: string
 }
 
 /** What a session was launched with, as its launch composed it. */
@@ -528,7 +532,7 @@ export interface SessionRegistryEntry {
    * Those two are deliberately the same value here and are told apart by
    * `rawStatus`: both mean "Floti has nothing to say", which is the only honest
    * answer to a status it cannot interpret. A CLI that renames one of the four
-   * therefore degrades to painting what the tab painted before this existed,
+   * therefore degrades to painting what the panel painted before this existed,
    * never to a guess.
    */
   activity: SessionActivity | null
@@ -556,11 +560,11 @@ export interface SessionRegistryEntry {
 }
 
 /**
- * What one of Floti's own sessions is doing, ready for the tab.
+ * What one of Floti's own sessions is doing, ready for the panel.
  *
  * Null activity is the ordinary state, not an error: a session whose registry
  * record has not appeared yet, whose process cannot be proved alive, or that is
- * publishing a status this build does not know. All three paint what the tab
+ * publishing a status this build does not know. All three paint what the panel
  * painted before any of this existed.
  */
 export interface SessionActivityState {
@@ -582,6 +586,8 @@ export interface SessionActivityState {
   message: string | null
   /** How far a `busy` session's program says it is, 0 to 100. Absent where it does not say. */
   progress?: number
+  /** The question a `waiting` session has open, where its host knows what it asks. */
+  prompt?: SessionPrompt
   /**
    * The conversation id the registry is currently reporting under.
    *
@@ -598,10 +604,10 @@ export interface SessionActivityState {
 export interface RestorableSession {
   /** Its row, now `lost`. */
   id: number
-  /** What its tab said: `sessionLabel` of the row. */
+  /** What its panel said: `sessionLabel` of the row. */
   name: string
   cwd: string
-  /** The branch it was started on, as its tab's crumb had it. */
+  /** The branch it was started on, as it was listed. */
   branch: string | null
   /** The profile it was launched from, by name, or null for none. */
   profile: string | null
@@ -636,7 +642,7 @@ export interface RestorableSession {
 
 /** What a crash took, offered back once at the next start. */
 export interface RestoreOffer {
-  /** In the order their tabs were in. */
+  /** In the order their panels were in. */
   sessions: RestorableSession[]
   /**
    * How many more the record calls lost whose conversation is still running -
@@ -730,7 +736,7 @@ export interface LiveSession {
   /**
    * A session its agent runs in the background, with no terminal of its own
    * (Claude Code's `claude --bg`), or null for any other. Open shows it in a
-   * tab through the agent's own attach, and Stop ends it through its own stop.
+   * panel through the agent's own attach, and Stop ends it through its own stop.
    */
   background: BackgroundJob | null
   /**
@@ -883,12 +889,12 @@ export interface SessionResources {
  * What to call a session on screen: the name a person gave it, else the title
  * its agent gave it (`session_title`), else its `-n` name. A child's `-n` name
  * is the one its parent gave it, and it is kept like a person's: a lead reports
- * on its children by those names, so their tabs must say them too.
+ * on its children by those names, so their panels must say them too.
  *
  * One function rather than the rule written out at each call site, and that is
- * the whole reason it exists. A session is named in many places - the tab, the
- * sidebar's tree row, the tab's hover hint, the confirmation before it is ended
- * - and the failure a shared helper prevents is the one where the tab says "PR
+ * the whole reason it exists. A session is named in many places - the panel, the
+ * sidebar's tree row, the panel's hover hint, the confirmation before it is ended
+ * - and the failure a shared helper prevents is the one where the panel says "PR
  * review", the dialog asking to end it says "dev 2", and the user has to work
  * out that those are the same session before answering a question whose cost is
  * whatever the session had not finished saying.
@@ -910,7 +916,7 @@ export function sessionLabel(session: Pick<SessionRecord, 'name' | 'label' | 'ti
 /**
  * The name a session was given, by a person (`label`) or at launch (`name`),
  * leaving its agent's title out: for a surface that draws the title beside the
- * name, and for the tab's hover hint under a tab that shows the title.
+ * name, and for the panel's hover hint under a panel that shows the title.
  */
 export function sessionGivenName(session: Pick<SessionRecord, 'name' | 'label'>): string {
   return session.label ?? session.name
@@ -1076,7 +1082,7 @@ export interface HistoryMatchLine {
  * The cap on a hand-given session name.
  *
  * Long enough for a sentence about what a session was, short enough that the
- * list stays a list. `sanitizeSessionName`'s 60 is a tab's width; this is a
+ * list stays a list. `sanitizeSessionName`'s 60 is a panel's width; this is a
  * row's, and the row is wider. Here rather than beside the write because the
  * field enforcing it is in the renderer and the write enforcing it is in main -
  * one number, imported by both, or the field lets you type what the write will
@@ -1089,7 +1095,7 @@ export const HISTORY_NAME_MAX = 120
  * else the title its agent gave it, else the one derived from its prompts.
  *
  * `sessionLabel`'s twin, and it exists for the same reason - the list row, the
- * detail heading and the tab a resume opens all name the same session, and a
+ * detail heading and the panel a resume opens all name the same session, and a
  * `label ?? agentTitle ?? title` written out three times is three places for
  * them to disagree. In `types.ts` because the renderer imports it (CLAUDE.md
  * "Boundaries").
@@ -1303,7 +1309,7 @@ export interface LaunchAgent {
   cannotRun: string | null
   /**
    * The command line it runs when it is one: such an agent starts as a plain
-   * tab, with no tools, rules, history or workspace parts. Null for an agent
+   * panel, with no tools, rules, history or workspace parts. Null for an agent
    * that runs on an agent backend.
    */
   command: string | null
@@ -1582,6 +1588,8 @@ export const AGENT_COMMANDS_PER_PARENT = { min: 1, max: 32, default: 4 } as cons
 
 /**
  * The rail's destinations that can be hidden, in the order the rail draws them.
+ * `files` and `browser` are no longer on it, and stay here so that a list saved
+ * with them is still taken, by this build and by an older one.
  *
  * Settings is not one, and leaving it out of this list is the whole mechanism:
  * `railHidden` is validated against it, so no write can hide the one way back
@@ -1846,7 +1854,7 @@ export interface AppSettings {
    * ends every session, so on an ordinary start a saved session names nothing
    * and is dropped before it is drawn; after a crash, this is where the restore
    * offer finds the pane each one was in (`SavedPane`, `placeRestored`).
-   * Browser tabs are not written down at all. A group that held only sessions
+   * Web pages are not written down at all. A group that held only sessions
    * is restored as no group at all.
    *
    * It replaced `workspaceTabs`, the single strip the window had before it had
@@ -1949,9 +1957,12 @@ export interface AppSettings {
    * wraps, because a paragraph is one very long line.
    *
    * The toggle in a file's status line writes this, so the choice holds for
-   * the next file and the next start rather than resetting per tab.
+   * the next file and the next start rather than resetting per panel.
    */
   filesWrap: boolean
+
+  /** The key Floti takes for its panels, as `panelKey.ts` writes it. Null for this OS's standard one. */
+  panelKey: string | null
 
   /**
    * Destinations taken off the rail, by a right-click on it.
@@ -2128,7 +2139,7 @@ export interface AppSettings {
   /**
    * Whether the sessions a host starts can use Floti's window: the host's
    * floti-desktop tools and `floti desktop`, which open a file beside the
-   * session's tab, Files on a folder, a project's page, History or a Settings
+   * session's panel, Files on a folder, a project's page, History or a Settings
    * section, and read and change the settings (`settingsTable.ts`). Told to the
    * host like the other families' switches; off, a session started from then
    * on has no route, entry or tool, and a running one is answered 404. On by
@@ -2176,21 +2187,6 @@ export interface AppSettings {
    * slots and an agent child takes none of this one.
    */
   agentCommandsPerParent: number
-  /**
-   * Whether a parent's tab shows its running children beside its terminal while
-   * its pane has room, or the parent shows alone with its children in the tree
-   * and in its crumb. Kept on this device with the rest of its layout and never
-   * told to a host: which children a window shows is that window's own choice.
-   * On by default, because watching children work is what starting them is for.
-   */
-  showChildrenInParentTab: boolean
-  /**
-   * Whether a command a session starts has a card in that tab as an agent has,
-   * or is a chip in the crumb and a row in the tree until the user opens it.
-   * Kept on this device, and nothing while `showChildrenInParentTab` is off.
-   * Off by default: a test run or a server is worth finding, not watching.
-   */
-  showCommandsInParentTab: boolean
   /**
    * The agent CLI a launch that names no backend runs on: the "+" menu's
    * first row, the session popover, Ctrl+N, a project's Start, a profile on
@@ -2261,6 +2257,28 @@ export interface AppSettings {
    * each device has seen what it has seen. Bounded by `NOTICES_SEEN_HOSTS_MAX`.
    */
   noticesSeen: Readonly<Record<string, string>>
+  /** Which view a new session opens in. */
+  newSessionView: SessionView
+  /**
+   * The view the user last chose for a session, by `sessionViewKey`, oldest
+   * first. State, and not in the settings pane. Bounded by
+   * `SESSION_VIEWS_MAX`.
+   */
+  sessionViews: Readonly<Record<string, SessionView>>
+}
+
+/** A session's two views: its agent's own terminal, and its conversation as a chat. */
+export const SESSION_VIEWS = ['terminal', 'chat'] as const
+export type SessionView = (typeof SESSION_VIEWS)[number]
+export const SESSION_VIEWS_MAX = 200
+
+/** What a session is kept under in `sessionViews`: its host's key and its row there. */
+export const sessionViewKey = (host: string, session: number): string => `${host}/${String(session)}`
+
+/** `views` with the one chosen for a session, without the oldest past the most kept. */
+export function withSessionView(views: AppSettings['sessionViews'], key: string, view: SessionView): AppSettings['sessionViews'] {
+  const others = Object.entries(views).filter(([each]) => each !== key)
+  return Object.fromEntries([...others, [key, view] as const].slice(-SESSION_VIEWS_MAX))
 }
 
 /** A step of the guided first run: 1 Welcome to 5 Around the window. */
@@ -2425,6 +2443,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   projectShellHeightPct: PROJECT_SHELL_HEIGHT_PCT.default,
   // Off, following the config editor rather than the prose one - see the field.
   filesWrap: false,
+  panelKey: null,
   railHidden: [],
   transcriptArchiveMaxBytes: TRANSCRIPT_ARCHIVE_BYTES.default,
   updateCheck: true,
@@ -2472,8 +2491,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentDepth: AGENT_DEPTH.default,
   agentStartsPerParent: AGENT_STARTS_PER_PARENT.default,
   agentCommandsPerParent: AGENT_COMMANDS_PER_PARENT.default,
-  showChildrenInParentTab: true,
-  showCommandsInParentTab: false,
   // `CLAUDE_CODE_BACKEND`, written out: this module is loaded before the one
   // that declares it is evaluated.
   defaultBackend: 'claude-code',
@@ -2484,7 +2501,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hosts: [],
   profilesCopiedToHostAt: null,
   pluginsCopiedToHostAt: null,
-  noticesSeen: {}
+  noticesSeen: {},
+  newSessionView: 'terminal',
+  sessionViews: {}
 }
 
 // ---------------------------------------------------------------------------
@@ -3423,6 +3442,8 @@ export interface KeptArtifact {
   version: number
   /** The row id of the session that made the newest version, whose record may be gone, or null. */
   session: number | null
+  /** The lasting id of that session (`SessionRecord.thread`), or absent where its host does not say. */
+  thread?: string
   /** What that session was called then, or null. */
   sessionTitle: string | null
   backend: string

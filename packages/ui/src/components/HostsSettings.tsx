@@ -66,7 +66,7 @@ import { Action, Divider, Group, Select } from './SettingsKit'
  * versions, a notice says which is behind, naming both. An older host, one on
  * protocol 1.x included, is offered Restart host to update, which says what
  * it ends before anything happens; for a 1.x host it says every session and
- * terminal keeps running in its tab. A desktop behind its host is told to update
+ * terminal keeps running in its panel. A desktop behind its host is told to update
  * the desktop. Nothing is restarted without the user's click.
  */
 

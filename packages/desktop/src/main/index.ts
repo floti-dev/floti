@@ -16,6 +16,7 @@ import { appCommandBrowserCommand } from '../shared/browserKeys'
 import {
   addPluginFolder,
   openBrowserHistory,
+  panelKeyIn,
   pluginThemeOf,
   quitEndsSessions,
   WALKTHROUGH_SETUP_LAST,
@@ -64,6 +65,7 @@ import {
 import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
 import { createLastUse, followInput } from './lastUse'
 import { createMenuLayer } from './menuLayer'
+import { createPanelKeys } from './panelKeys'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
 import { followHostUpdate } from './update'
@@ -222,7 +224,7 @@ protocol.registerSchemesAsPrivileged([
  * view, and that is still the whole of the app's own posture - the window, the
  * spike page and an artifact frame cannot open anything, ever. A browser view
  * gets its answer from `browserWindowOpen`, which turns `target="_blank"` and a
- * plain `window.open` into a page in the Browser tab and a sized `window.open`
+ * plain `window.open` into a page in the browser and a sized `window.open`
  * into a real popup window - both keeping `window.opener`, on the same
  * partition, under the same reach rule, in the same registry.
  *
@@ -550,7 +552,7 @@ function startApp(options: AppOptions = {}): void {
 
   /*
    * The window's own connection to the local host. No other page - a plugin
-   * frame, an artifact frame, a page in the Browser tab - may open one.
+   * frame, an artifact frame, a page in the browser - may open one.
    */
   const isWindow = (page: BrowserWindow | null, id: number): boolean =>
     page !== null && !page.isDestroyed() && page.webContents.id === id
@@ -661,6 +663,13 @@ function startApp(options: AppOptions = {}): void {
     onEvent: (event) => emit(win, 'browser:layer-event', event)
   })
 
+  /** The panels' key and the ones after it, taken before what has the keyboard sees them. */
+  const panelKeys = createPanelKeys({
+    panelKey: () => panelKeyIn(services.settings.panelKey, process.platform === 'darwin'),
+    window: () => (win === null || win.isDestroyed() ? null : win.webContents),
+    tell: (state) => emit(win, 'panelKeys:state', state)
+  })
+
   /** Whether somebody is at this window, which it tells every host it reaches. */
   const lastUse = createLastUse({
     now: () => Date.now(),
@@ -674,7 +683,7 @@ function startApp(options: AppOptions = {}): void {
    * Settings are read through a function and written through one, for the two
    * different reasons both shapes exist elsewhere in this file. The reach
    * posture can change while a view is open, so a captured value would make it
-   * a property of when the tab was made. And the addresses a view has been to
+   * a property of when the panel was made. And the addresses a view has been to
    * are written by *main*, because main is the side that knows a navigation
    * succeeded - a redirect, a retry that finally connected and a `window.open`
    * are all invisible to a window that only saw what it asked for.
@@ -682,8 +691,13 @@ function startApp(options: AppOptions = {}): void {
   const browsers: BrowserHost = createBrowserHost({
     window: () => win,
     onViewRaised: () => menuLayer.raise(),
-    onPagePress: () => menuLayer.pagePressed(),
+    onPagePress: (id) => {
+      menuLayer.pagePressed()
+      panelKeys.leave()
+      emit(win, 'browser:pressed', { id })
+    },
     onPageInput: (type) => lastUse.input(type),
+    onPageKey: (contents, event, input) => panelKeys.press(contents, event, input),
     settings: () => services.settings,
     writeSettings: (patch) => {
       const next = updateSettings(services, patch)
@@ -727,6 +741,7 @@ function startApp(options: AppOptions = {}): void {
     pageLinks,
     browsers,
     menuLayer,
+    panelKeys,
     browserMcp,
     // The folders the window's picker chose go to the host's scan roots.
     workspace: desktopHost.workspace,
@@ -819,7 +834,7 @@ function startApp(options: AppOptions = {}): void {
     // The mouse's back and forward buttons arrive as an `app-command` on Windows
     // and Linux (macOS has none; the window reads the buttons itself). Main only
     // says where the pointer was: which page is in front, and whether the pointer
-    // is over the Browser tab, is the window's.
+    // is over the browser, is the window's.
     shellWindow.on('app-command', (_event, appCommand) => {
       const command = appCommandBrowserCommand(appCommand)
       if (command === null) return
@@ -831,13 +846,18 @@ function startApp(options: AppOptions = {}): void {
     shellWindow.on('focus', () => lastUse.front())
     followInput(shellWindow.webContents, (type) => lastUse.input(type))
     followPresses(shellWindow.webContents)
+    shellWindow.webContents.on('before-input-event', (event, input) => panelKeys.press(shellWindow.webContents, event, input))
+    shellWindow.webContents.on('before-mouse-event', (_event, mouse) => {
+      if (mouse.type === 'mouseDown') panelKeys.pressed()
+    })
+    shellWindow.on('blur', () => panelKeys.leave())
 
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)
 
     /**
      * Closing the window ends every hosted session, so it asks first - once, for
-     * all of them, rather than a dialog per tab - through the quit gate, so a
+     * all of them, rather than a dialog per panel - through the quit gate, so a
      * quit already agreed to from the menu is not asked about again.
      *
      * `close` is also the last moment the window still exists, so this is where
@@ -994,7 +1014,7 @@ function startApp(options: AppOptions = {}): void {
      * torn down after the store closed would be a `did-navigate` writing a
      * remembered URL into a shut database).
      *
-     * A tab closed by hand goes through `browser:close`; this is the sweep for
+     * A panel closed by hand goes through `browser:close`; this is the sweep for
      * whatever is still open when the app ends. Both end at the same
      * `destroy()`.
      */

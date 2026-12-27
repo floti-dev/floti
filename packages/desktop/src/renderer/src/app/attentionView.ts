@@ -1,5 +1,5 @@
 import { waitsOnLine, waitsOnPhrase, type StandingNotice } from '@floti/core/types'
-import type { AwayRowView, TreeNotice } from '@floti/ui'
+import type { AwayRowView, SidebarNotice } from '@floti/ui'
 import type { NeedsYouToastView } from './needsYou'
 
 /**
@@ -56,10 +56,8 @@ export function awayDetail(notice: StandingNotice): string {
 }
 
 export interface AwayActions {
-  /** Peek: the child where it is on screen here, or its peek. */
+  /** Shows the child beside the session that started it. */
   show: (childId: number) => void
-  /** Open as tab: the child as a tab. */
-  open: (childId: number) => void
   dismiss: (id: string) => void
 }
 
@@ -74,10 +72,7 @@ export function awayRows(away: readonly StandingNotice[], actions: AwayActions):
       detail: awayDetail(notice),
       actions:
         notice.kind === 'needs-you' && childId !== null
-          ? [
-              { label: 'Preview', onPress: () => actions.show(childId) },
-              { label: 'Open as tab', onPress: () => actions.open(childId) }
-            ]
+          ? [{ label: 'Show', onPress: () => actions.show(childId) }]
           : [{ label: 'Dismiss', onPress: () => actions.dismiss(notice.id) }]
     }
   })
@@ -119,7 +114,7 @@ export function limitSentence(notice: StandingNotice): string {
 export function limitNoticesByParent(
   notices: readonly StandingNotice[],
   keyOf: (notice: StandingNotice) => string
-): Map<number, TreeNotice> {
+): Map<number, SidebarNotice> {
   const newest = new Map<number, StandingNotice>()
   for (const notice of notices) {
     if (notice.kind !== 'limit') continue

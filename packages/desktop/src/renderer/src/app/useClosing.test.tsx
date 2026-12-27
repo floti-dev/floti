@@ -1,128 +1,117 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { EMPTY_LAYOUT, openTab, paneId, toSaved, type PaneLayout, type PaneRef, type TerminalRef } from '@floti/core/types'
-import { holdArrangement } from './arrangements'
-import { bridge, hostSessionTabs } from './bridge.testkit'
+import { arrangementOf, EMPTY_ARRANGEMENT, openPanel, panelsOf, type PanelRef, type TerminalRef } from '@floti/core/types'
+import { arrangementOnShow, closeEverywhere, type Arrangements, type PageRef } from './arrangements'
 import { disposeShell } from './pterms'
-import { disposeTerminal } from './terminals'
-import { useArrangements } from './useArrangements'
 import { useClosing } from './useClosing'
 
-vi.mock('./bridge', () => import('./bridge.testkit'))
-vi.mock('./pterms', () => ({ disposeShell: vi.fn(() => Promise.resolve()), terminalShellKey: (id: number) => `terminal:${String(id)}` }))
-vi.mock('./terminals', () => ({ disposeTerminal: vi.fn() }))
+vi.mock('./pterms', () => ({
+  disposeShell: vi.fn(() => Promise.resolve()),
+  shellRuns: () => true,
+  terminalShellKey: (id: number) => `terminal:${String(id)}`
+}))
 
-const always = (): boolean => true
-const NONE: readonly PaneRef[] = []
-const layoutOf = (...refs: PaneRef[]): PaneLayout => refs.reduce((layout, ref) => openTab(layout, ref), EMPTY_LAYOUT)
-const tabsOf = (layout: PaneLayout): string[] => layout.groups.flatMap((group) => group.tabs.map(paneId))
-
-const session: PaneRef = { kind: 'session', id: 7 }
+const session: PanelRef = { kind: 'session', id: 7 }
 const terminal: TerminalRef = { kind: 'terminal', id: 3, path: '/work/alpha', pterm: 5 }
-const project: PaneRef = { kind: 'project', path: '/work/alpha' }
-const browser: PaneRef = { kind: 'browser' }
-const draft: PaneRef = { kind: 'agent-draft', id: 1, copyOf: null }
+const browser: PanelRef = { kind: 'browser', page: 3 }
 
-const release = vi.spyOn(hostSessionTabs, 'release')
-
-/** The window with `tab` in the arrangement on show and, where `elsewhere`, in another that is not. */
-function openWindow(tab: PaneRef, elsewhere: boolean, foreign = false) {
-  const saved = toSaved(EMPTY_LAYOUT)
-  const did = { endSession: vi.fn(), closePages: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn() }
-  const { result } = renderHook(() => {
-    const arrangements = useArrangements({ saved, keep: always, extra: NONE })
-    return { arrangements, ...useClosing({ arrangements, family: null, isElsewhere: () => foreign, ...did }) }
-  })
-  act(() => {
-    result.current.arrangements.commit((layout) => openTab(layout, tab))
-    if (elsewhere) result.current.arrangements.arrange((all) => holdArrangement(all, 'other', layoutOf(tab)))
-  })
-  /** Where the tab still is. */
-  const left = () => ({
-    onShow: tabsOf(result.current.arrangements.onShow).length > 0,
-    other: result.current.arrangements.notShown.some((layout) => tabsOf(layout).length > 0)
-  })
-  return { did, left, close: () => act(() => result.current.closeAny(paneId(tab))), result }
+/** The window with these panels on show, `elsewhere` in another arrangement, and `page` over it. */
+function openWindow(panels: PanelRef[], { elsewhere = [], page = null, ended = false }: { elsewhere?: PanelRef[]; page?: PageRef | null; ended?: boolean } = {}) {
+  let onShow = panels.reduce((now, ref) => openPanel(now, ref, { maker: null, keep: true }), EMPTY_ARRANGEMENT)
+  let window: Arrangements = {
+    all: new Map(elsewhere.map((ref) => ['other', { session: null, host: 'local', arrangement: arrangementOf(ref) }])),
+    shown: null,
+    page,
+    recent: ['other']
+  }
+  const did = { forget: vi.fn(), closePage: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn() }
+  const { result } = renderHook(() =>
+    useClosing({
+      arrangements: {
+        onShow,
+        notShown: elsewhere,
+        page,
+        commit: (op) => void (onShow = op(onShow)),
+        change: (op) => void (window = op(window))
+      },
+      hasEnded: () => ended,
+      ...did
+    })
+  )
+  return { did, result, onShow: () => panelsOf(onShow), window: () => window }
 }
 
-beforeEach(() => {
-  vi.clearAllMocks()
-  bridge.reset()
-})
+beforeEach(() => vi.clearAllMocks())
 
-describe('closing a tab', () => {
-  const ends = (kind: PaneRef['kind'], did: ReturnType<typeof openWindow>['did']) =>
-    ({ project: vi.mocked(disposeShell), browser: did.closePages, 'agent-draft': did.forgetAgentPage })[kind as 'project']
-
-  it.each([project, browser, draft])('ends what a $kind tab held', (tab) => {
-    const { did, left, close } = openWindow(tab, false)
-    close()
-    expect(ends(tab.kind, did)).toHaveBeenCalledTimes(1)
-    expect(left()).toEqual({ onShow: false, other: false })
+describe('closing a panel', () => {
+  it('ends no session and no terminal: both run on', () => {
+    const { did, result, onShow } = openWindow([session, terminal])
+    act(() => result.current.close('session:7'))
+    act(() => result.current.close('terminal:3'))
+    expect(onShow()).toEqual([])
+    expect(did.forget).not.toHaveBeenCalled()
+    // The shell is let go of, and left running.
+    expect(disposeShell).toHaveBeenCalledExactlyOnceWith('terminal:3', 'local', true)
   })
 
-  it.each([project, browser, draft])('leaves what a $kind tab held to the other arrangement that has it', (tab) => {
-    const { did, left, close } = openWindow(tab, true)
-    close()
-    expect(ends(tab.kind, did)).not.toHaveBeenCalled()
-    expect(left()).toEqual({ onShow: false, other: true })
+  it('forgets a session that has ended, and closes the web pages', () => {
+    const { did, result } = openWindow([session, browser], { ended: true })
+    act(() => result.current.close('session:7'))
+    act(() => result.current.close('browser:3'))
+    expect(did.forget).toHaveBeenCalledExactlyOnceWith(session)
+    expect(did.closePage.mock.calls).toEqual([[3]])
   })
 
-  it('asks for a session’s end, and leaves its tab until it has ended', () => {
-    const { did, left, close } = openWindow(session, false)
-    close()
-    expect(did.endSession).toHaveBeenCalledWith('local', 7)
-    expect(left().onShow).toBe(true)
-  })
-
-  it('sets the restore offer aside', () => {
-    const { did, left, close } = openWindow({ kind: 'restore' }, false)
-    close()
-    expect(did.notNow).toHaveBeenCalledTimes(1)
-    expect(left().onShow).toBe(false)
-  })
-
-  it('does nothing for a tab that is not on show', () => {
-    const { did, left, result } = openWindow(browser, false)
-    act(() => result.current.closeAny('session:99'))
-    expect(did.closePages).not.toHaveBeenCalled()
-    expect(left().onShow).toBe(true)
-  })
-})
-
-describe('closing a terminal’s tab', () => {
-  it('ends this device’s own shell, and its tab goes from every arrangement', () => {
-    const { left, close } = openWindow(terminal, true)
-    close()
-    expect(disposeShell).toHaveBeenCalledWith('terminal:3', 'local', false)
-    expect(left()).toEqual({ onShow: false, other: false })
-  })
-
-  it('lets go of one another device opened and leaves it running', () => {
-    const { left, close } = openWindow(terminal, false, true)
-    close()
-    expect(disposeShell).toHaveBeenCalledWith('terminal:3', 'local', true)
-    expect(left().onShow).toBe(false)
-  })
-
-  it('holds on to one left running that another arrangement has', () => {
-    const { left, close } = openWindow(terminal, true, true)
-    close()
+  it('ends the shell of a project’s page that closes, unless a panel shows the project too', () => {
+    const project = { kind: 'project', path: '/work/alpha' } as const
+    const both = openWindow([session, project], { page: project })
+    act(() => both.result.current.leavePage())
     expect(disposeShell).not.toHaveBeenCalled()
-    expect(left()).toEqual({ onShow: false, other: true })
+    const alone = openWindow([session], { page: project })
+    act(() => alone.result.current.leavePage())
+    expect(disposeShell).toHaveBeenCalledExactlyOnceWith('/work/alpha', 'local')
+  })
+
+  it.each([session, browser, terminal])('leaves what a $kind panel had to another arrangement that holds it', (ref) => {
+    const { did, result, onShow } = openWindow([ref], { elsewhere: [ref], ended: true })
+    act(() => result.current.close(ref.kind === 'browser' ? 'browser:3' : `${ref.kind}:${String((ref as TerminalRef).id)}`))
+    expect(onShow()).toEqual([])
+    for (const each of [did.forget, did.closePage, disposeShell]) expect(each).not.toHaveBeenCalled()
+  })
+
+  it('does nothing for a panel that is not on show', () => {
+    const { did, result, onShow } = openWindow([browser])
+    act(() => result.current.close('session:99'))
+    expect(onShow()).toEqual([browser])
+    expect(did.closePage).not.toHaveBeenCalled()
   })
 })
 
-describe('Close tab, keep running', () => {
-  it.each([
-    { elsewhere: false, times: 1 },
-    { elsewhere: true, times: 0 }
-  ])('lets go of the stream and the terminal only where no other arrangement has it ($elsewhere)', ({ elsewhere, times }) => {
-    const { did, left, result } = openWindow(session, elsewhere)
-    act(() => result.current.keepRunning(7))
-    expect(release).toHaveBeenCalledTimes(times)
-    expect(disposeTerminal).toHaveBeenCalledTimes(times)
-    expect(did.endSession).not.toHaveBeenCalled()
-    expect(left()).toEqual({ onShow: false, other: elsewhere })
+it('ending a terminal ends its shell and closes it in every arrangement', () => {
+  const { result, window } = openWindow([], { elsewhere: [terminal] })
+  act(() => result.current.endTerminal(terminal))
+  expect(disposeShell).toHaveBeenCalledExactlyOnceWith('terminal:3', 'local')
+  expect(window()).toEqual(closeEverywhere(window(), 'terminal:3'))
+  expect(panelsOf(arrangementOnShow({ ...window(), shown: 'other' }))).toEqual([])
+})
+
+describe('closing the page over the panels', () => {
+  it.each<[PageRef, () => unknown]>([
+    [{ kind: 'project', path: '/work/alpha' }, () => vi.mocked(disposeShell).mock.calls],
+    [{ kind: 'settings' }, () => [[]]]
+  ])('ends what a $kind page held', (page, ended) => {
+    const { result, window } = openWindow([], { page })
+    act(() => result.current.leavePage())
+    expect(window().page).toBeNull()
+    expect(ended()).toHaveLength(1)
+  })
+
+  it('forgets an agent’s draft, and sets the restore offer aside', () => {
+    const draft = openWindow([], { page: { kind: 'agent-draft', id: 1, copyOf: null } })
+    act(() => draft.result.current.leavePage())
+    expect(draft.did.forgetAgentPage).toHaveBeenCalledOnce()
+    const restore = openWindow([], { page: { kind: 'restore' } })
+    act(() => restore.result.current.leavePage())
+    expect(restore.did.notNow).toHaveBeenCalledOnce()
   })
 })

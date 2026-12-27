@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useMemo, useRef, type JSX } from 'react'
+import type { Published } from '@floti/core/chat'
+import {
+  CLAUDE_CODE_BACKEND,
+  PLAIN_BACKEND,
+  reportNote,
+  type KeptArtifact,
+  type SessionActivityState,
+  type SessionRecord,
+  type SessionView
+} from '@floti/core/types'
+import { agentCliName, Chat, ChatIcon, ConsoleIcon, HostLostBanner, ReportNote, type PanelAction } from '@floti/ui'
+import { useSessionChat } from '../chat/useSessionChat'
+import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
+import { asksHere, SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
+
+export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'panels' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage' | 'onOpenPanel'> {
+  host: string
+  session: SessionRecord
+  /** Its keyboard is here. */
+  focused: boolean
+  view: SessionView
+  /** What the terminal is given beside its session. */
+  terminal: Omit<TerminalPaneProps, 'session' | 'host' | 'active'>
+  activity: SessionActivityState | null
+  /** The pages its host keeps, or undefined while that is not known. */
+  artifacts: readonly KeptArtifact[] | undefined
+  onOpenChild: (child: number) => void
+  onView: (host: string, session: number, view: SessionView) => void
+  onOpenArtifact: (host: string, session: number, artifact: Published) => void
+  /** Opens a file the chat names, from the session's folder on or whole. */
+  onOpenFile: (host: string, session: Pick<SessionRecord, 'id' | 'cwd'>, path: string, line: number | null) => void
+  /** Says why something asked for in the chat was not done. */
+  onTrouble: (why: string) => void
+}
+
+/** A session's panel: its terminal or its chat, under what it last reported and with what it started. */
+export function SessionPanel(props: SessionPanelProps): JSX.Element {
+  const { host, session, focused, view, terminal, family, pages, panels, nowOf, isOpen, now, onOpenChild, onOpenPage, onOpenPanel } = props
+  const note = reportNote(session)
+  return (
+    <div className="absolute inset-0 flex flex-col">
+      {/* A later report is another note, which starts folded. */}
+      {note !== null && <ReportNote key={note.at} label={note.label} text={note.text} />}
+      {view === 'chat' ? (
+        <ChatView {...props} />
+      ) : (
+        <>
+          <div className="relative min-h-0 flex-1">
+            <TerminalPane session={session} host={host} active={focused} {...terminal} />
+          </div>
+          <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused} onOpen={onOpenChild} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function ChatView({
+  host,
+  session,
+  focused,
+  terminal,
+  activity,
+  artifacts,
+  family,
+  pages,
+  panels,
+  nowOf,
+  isOpen,
+  now,
+  onOpenChild,
+  onOpenPage,
+  onOpenPanel,
+  onView,
+  onOpenArtifact,
+  onOpenFile,
+  onTrouble
+}: SessionPanelProps): JSX.Element {
+  const { id, cwd, status } = session
+  const { onResume, lost, hostLost } = terminal
+  const backend = session.backend ?? CLAUDE_CODE_BACKEND
+  const box = useRef<HTMLTextAreaElement>(null)
+  const isRunning = status === 'running'
+  // The one main button is in the session's own question, or in the first capsule that asks, or in its message box.
+  const asks = isRunning && activity?.activity === 'waiting'
+  const childAsks = asksHere(family, nowOf)
+
+  const resume = (): void => {
+    void onResume?.()?.then((why) => {
+      if (why !== null) onTrouble(why)
+    })
+  }
+  const restore = status === 'lost' && lost?.restoreReady === true ? lost.onRestore : null
+
+  const chat = useSessionChat({
+    host,
+    session,
+    agent: { backend, name: backend === PLAIN_BACKEND ? (session.agent ?? agentCliName(backend)) : agentCliName(backend) },
+    activity,
+    since: nowOf(session).since,
+    artifacts: useMemo(() => (artifacts === undefined ? null : new Map(artifacts.map((each) => [each.id, each.title]))), [artifacts]),
+    main: focused && (asks || !childAsks),
+    onResume: restore ?? (onResume === undefined ? null : resume),
+    onTerminal: useCallback(() => onView(host, id, 'terminal'), [onView, host, id]),
+    onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
+    onOpenFile: useCallback((path: string, line: number | null) => onOpenFile(host, { id, cwd }, path, line), [onOpenFile, host, id, cwd]),
+    above: (pages.length > 0 || panels.length > 0 || (family !== undefined && family.children.length > 0)) && (
+      <SessionCapsules {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused && !asks} onOpen={onOpenChild} over="message" />
+    ),
+    boxRef: box
+  })
+
+  useEffect(() => {
+    if (focused && isRunning) box.current?.focus({ preventScroll: true })
+  }, [focused, isRunning])
+
+  return (
+    <>
+      {isRunning && hostLost !== undefined && <HostLostBanner {...hostLost} />}
+      <div className="@container-size relative min-h-0 flex-1">
+        <Chat {...chat} />
+      </div>
+    </>
+  )
+}
+
+/** The switch in a session's header, named by the view it goes to. */
+export const viewSwitch = (view: SessionView, onView: (view: SessionView) => void): PanelAction =>
+  view === 'chat'
+    ? { id: 'view', label: 'Terminal', icon: <ConsoleIcon width={15} height={15} />, onPress: () => onView('terminal') }
+    : { id: 'view', label: 'Chat', icon: <ChatIcon width={15} height={15} />, onPress: () => onView('chat') }

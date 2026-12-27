@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DiffHunk, FileEdit } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { countsSpoken, linesOf, pathOf, totalOf, verbOf, within } from './diff'
+import { changedAt, countsSpoken, linesOf, pathOf, totalOf, verbOf, within } from './diff'
 
 const file = (more: Partial<FileEdit> = {}): FileEdit => ({
   path: 'src/a.ts',
@@ -62,6 +62,16 @@ it('shows a path from the session’s folder on, and one outside it whole', () =
     ['/work/shop/a.ts', null, '/work/shop/a.ts']
   ]
   for (const [path, folder, shown] of cases) expect(within(path, folder), path).toBe(shown)
+})
+
+it('says where the first change is in the file as it is now', () => {
+  const at = (lines: string[], newStart?: number) => changedAt(file({ hunks: [{ lines, ...(newStart !== undefined && { newStart }) }] }))
+  expect(at([' a', ' b', '-c', '+d'], 4)).toBe(6)
+  // The whole file taken out.
+  expect(at(['-a'], 0)).toBe(1)
+  expect(at([' a', '+b'])).toBeNull()
+  expect(changedAt(file())).toBeNull()
+  expect(changedAt(file({ change: 'added', hunks: [{ newStart: 1, lines: ['+a'] }] }))).toBeNull()
 })
 
 describe('the head of an edit', () => {

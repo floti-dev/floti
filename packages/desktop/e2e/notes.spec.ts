@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test as base } from './desktop'
+import { expect, expectPanels, openFiles, panel, test as base } from './desktop'
 
 /**
  * A project's notes in the Files view: a note rendered and followed by its
@@ -37,19 +37,10 @@ const test = base.extend({
 
 /** The Files view on the alpha project, with its notes folder open in the tree. */
 async function openNotes(window: Page): Promise<void> {
-  await window.getByRole('button', { name: 'Files', exact: true }).click()
-  const picker = window.getByRole('button', { name: 'Project', exact: true })
-  // Only when it is not already the project on screen.
-  if ((await picker.textContent()) !== 'alpha') {
-    await picker.click()
-    await window.getByRole('listbox', { name: 'Projects' }).getByRole('option', { name: 'alpha', exact: true }).click()
-  }
-  await expect(picker).toHaveText('alpha')
-  await files(window).getByRole('button', { name: /^notes\b/ }).click()
+  await (await openFiles(window, 'alpha')).getByRole('button', { name: /^notes\b/ }).click()
 }
 
 const files = (window: Page) => window.getByRole('group', { name: 'Project files' })
-const pane = (window: Page) => window.getByRole('region', { name: 'First pane' })
 
 test('a note opens rendered, and its wikilink opens the note it names', async ({ desktop }) => {
   const { window } = desktop
@@ -62,12 +53,11 @@ test('a note opens rendered, and its wikilink opens the note it names', async ({
   await window.getByRole('link', { name: 'second', exact: true }).click()
   await expect(window.getByRole('heading', { level: 1, name: 'Second note' })).toBeVisible()
   await expect(window.getByText('You followed the link.')).toBeVisible()
-  // A wikilink opens beside the note, as a tab that stays.
-  await expect(pane(window).getByRole('tab', { name: 'second.md' })).toBeVisible()
-  await expect(pane(window).getByRole('tab', { name: 'first.md' })).toBeVisible()
+  // A wikilink opens beside the note it is in.
+  await expectPanels(window, ['first.md', 'second.md'])
 })
 
-test('a note is edited beside its preview, keeps its draft behind another tab, and saves to disk', async ({
+test('a note is edited beside its preview, keeps its draft while another note opens, and saves to disk', async ({
   desktop,
   world
 }) => {
@@ -75,7 +65,8 @@ test('a note is edited beside its preview, keeps its draft behind another tab, a
   const path = join(world.projects.alpha, 'notes', 'first.md')
   await openNotes(window)
   await files(window).getByRole('button', { name: /^first\.md/ }).click()
-  const modes = window.getByRole('radiogroup', { name: 'Show as' })
+  const first = panel(window, 'first.md')
+  const modes = first.getByRole('radiogroup', { name: 'Show as' })
 
   // Source is the plain file view, read-only.
   await modes.getByRole('radio', { name: 'Source' }).click()
@@ -89,21 +80,21 @@ test('a note is edited beside its preview, keeps its draft behind another tab, a
   await expect(window.getByText('Unsaved changes')).toBeVisible()
   // The preview is drawn from the draft.
   await expect(window.locator('[data-content-body]').getByText('Written in Floti.')).toBeVisible()
-  // The tab says there is something unsaved where its close button sits.
-  await expect(pane(window).getByRole('button', { name: 'Close first.md, unsaved changes' })).toBeVisible()
+  // Its header says so too.
+  await expect(first.getByText('alpha · Not saved')).toBeVisible()
 
-  // Behind another tab and back: the draft is still there.
+  // Another note opens beside it, not in its place: the draft is still there.
   await files(window).getByRole('button', { name: /^second\.md/ }).dblclick()
   await expect(window.getByRole('heading', { level: 1, name: 'Second note' })).toBeVisible()
-  await pane(window).getByRole('tab', { name: 'first.md' }).click()
+  await expectPanels(window, ['first.md', 'second.md'])
   await expect(editor).toHaveValue(EDITED)
 
-  await window.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(window.getByText('Saved', { exact: true })).toBeVisible()
+  await first.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(first.getByText('Saved', { exact: true })).toBeVisible()
   expect(readFileSync(path, 'utf8')).toBe(EDITED)
-  await expect(pane(window).getByRole('button', { name: 'Close first.md', exact: true })).toBeVisible()
+  await expect(first.getByText('alpha · Not saved')).toHaveCount(0)
   // The write was snapshotted first, so the version before it is one click back.
-  await expect(window.getByRole('button', { name: '1 version' })).toBeVisible()
+  await expect(first.getByRole('button', { name: '1 version' })).toBeVisible()
 })
 
 test('Ctrl+Shift+F finds a note by what it says and opens it with the words marked', async ({ desktop }) => {

@@ -17,11 +17,9 @@ import {
   closePluginPage,
   frontPluginPage,
   movePluginPage,
-  openPluginPage,
-  openPluginPageIds,
   placePluginPage,
-  pluginPagesTab,
-  retitlePluginSurface
+  retitlePluginSurface,
+  type PluginPagesRef
 } from './pluginPages'
 
 const page = (id: string | null, title: string | null = null): PluginPage => ({
@@ -31,6 +29,16 @@ const page = (id: string | null, title: string | null = null): PluginPage => ({
 })
 const pageId = (id: string | null): string => pluginPageId('trackr', page(id))
 const session = (id: number): PaneRef => ({ kind: 'session', id })
+
+/** The plugin's pages tab, or null. */
+const pluginPagesTab = (layout: PaneLayout, plugin: string): PluginPagesRef | null =>
+  layout.groups.flatMap((group) => group.tabs).find(
+    (ref): ref is PluginPagesRef => ref.kind === 'plugin-pages' && ref.plugin === plugin
+  ) ?? null
+
+/** The layout with a page opened to keep. */
+const openPluginPage = (layout: PaneLayout, plugin: string, opening: PluginPage): PaneLayout =>
+  placePluginPage(layout, plugin, opening, null, true).layout
 
 /** The layout with these pages opened one after another, in a window holding one session. */
 function opened(...ids: Array<string | null>): PaneLayout {
@@ -145,11 +153,6 @@ describe('a plugin with a page strip', () => {
     const ref: PaneRef = { kind: 'plugin', plugin: 'sample', tab: 'item', params: {}, title: null }
     const layout = retitlePluginSurface(openTab(fromSaved(null), ref), paneId(ref), 'Second item')
     expect(layout.groups[0]!.tabs[0]).toEqual({ ...ref, title: 'Second item' })
-  })
-
-  it('names every page open, for the frames that must stay', () => {
-    expect(openPluginPageIds(opened(null, 'TC-1'))).toEqual(new Set([pageId(null), pageId('TC-1')]))
-    expect(openPluginPageIds(opened())).toEqual(new Set())
   })
 
   it('is written down and read back with its pages and the one in front', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SessionRecord } from '@floti/core'
 import { FakeConnection, fakeLink } from '../../../test/host-connection'
 import type { ConfirmRequest } from './session-host'
@@ -94,6 +94,20 @@ function world(
 }
 
 describe('sessions through the local host', () => {
+  it('counts none of the sessions a host took with it when it went, once another lists what runs', async () => {
+    const listed = [row(), row({ id: 8 })]
+    const w = world({ listed, mainOnly: true })
+    await w.connect()
+    expect(w.host.sessions.list().map(({ status }) => status)).toEqual(['running', 'running'])
+    listed.splice(0, 2, row({ id: 9 }))
+    w.connection.snapshot('session:activity', [])
+    await vi.waitFor(() =>
+      expect(w.host.sessions.list().map(({ id, status }) => [id, status])).toEqual([[7, 'lost'], [8, 'lost'], [9, 'running']])
+    )
+    await w.host.askQuit()
+    expect(w.asked[0]?.sessions.map(({ id }) => id)).toEqual([9])
+  })
+
   it('starts a session naming no backend, so the host’s order picks it, in its folder and carries its terminal from the start', async () => {
     const w = world()
     w.connection.answer('session:start', () => row())
@@ -709,7 +723,7 @@ describe('sessions through the local host', () => {
 
       const app = w.host.sessions.browserOpener(7)
       const api = w.host.sessions.browserOpener(8)
-      expect(app).toEqual({ key: expect.stringMatching(/^[0-9a-f]{64}$/) as string, name: 'app' })
+      expect(app).toEqual({ key: expect.stringMatching(/^[0-9a-f]{64}$/) as string, name: 'app', session: 7 })
       expect(api?.name).toBe('api')
       expect(api?.key).not.toBe(app?.key)
       // Asked again, the same identity: a tab it opened stays its own.
@@ -721,7 +735,7 @@ describe('sessions through the local host', () => {
       // The label is the tab's name now; the key does not move with it.
       w.connection.answer('session:rename', ({ id, label }) => row({ id, label }))
       w.host.sessions.rename({ id: 7, label: 'frontend' })
-      expect(w.host.sessions.browserOpener(7)).toEqual({ key: app?.key, name: 'frontend' })
+      expect(w.host.sessions.browserOpener(7)).toEqual({ key: app?.key, name: 'frontend', session: 7 })
 
       // The share menu: every running session, by id and label.
       expect(w.host.sessions.browserSessions()).toEqual([

@@ -6,7 +6,7 @@ import { PluginCallError } from './errors'
 /**
  * The bridge calls that concern only the page on screen, answered by the desktop
  * that draws it wherever its plugin's other calls are answered: opening one of
- * the plugin's tabs, and opening an `https` link in the Browser tab.
+ * the plugin's tabs, and opening an `https` link in the browser.
  *
  * With the desktop keeping its plugins (`host.ts`) and with the local host keeping
  * them (`host/plugins.ts`), these are the same checks: a tab the manifest
@@ -65,7 +65,7 @@ export function createClientCalls(deps: ClientCallsDeps): ClientCalls {
   }
 
   /*
-   * An `https` address, in the Browser tab. The relay lets it through only on
+   * An `https` address, in the browser. The relay lets it through only on
    * a click or key press the user just made. This checks only that it is an
    * address; the window opens it the way it opens any page, so the reach rule
    * a typed address meets is the one this meets, and a refusal is said on the

@@ -89,9 +89,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   only the families its launch was given (404 otherwise). A call made with
   none attached, or waiting on a client that leaves, fails at once saying no
   browser is attached. Nothing there waits on a timer.
-- A tool drives the tabs its own session opened and a tab the user shared with
+- A tool drives the web pages its own session opened and one the user shared with
   it from the Share button, and only while the page is within `agentReach`. A
-  share is one session per tab, made by session id (the window never sees a
+  share is one session per page, made by session id (the window never sees a
   token), never inherited by a page the shared one opens, and revoked when
   the session ends. `browser_tabs` lists all; `browser_close` closes only the
   session's own.
@@ -99,12 +99,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 ## floti-desktop
 
 - `desktop_open` (`crates/host/src/server/desktop_tools.rs`) opens one of
-  Floti's views for the user: `file` (a path and an optional line: a file tab
-  beside the caller's tab, scrolled to the line), `folder` (the Files view on
+  Floti's views for the user: `file` (a path and an optional line: the file
+  beside the caller, scrolled to the line), `folder` (the Files view on
   the known folder holding it, that folder opened, its changed files marked),
   `project` (the page of the workspace or project holding it, beside the
-  caller's tab), `history` (the History palette with a search typed in) or
-  `settings` (a Settings tab on a section, beside the caller's tab). The
+  caller), `history` (a notice whose Show opens the History palette with a search
+  typed in) or `settings` (Settings on a section, beside the caller). The
   family's instructions say in a sentence what each view is for.
 - Paths are the host's to judge. A relative path is resolved against the
   caller's folder, folded, and must sit under a folder the host knows
@@ -121,9 +121,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   on a remote host opens that host's views in the window attached to it;
   main's link does not declare it. The window answers by tool name
   (`renderer/src/app/host/desktopTools.ts`, `app/desktopOpen.ts`).
-- Which window: the one showing the caller's tab, where a child shown inside
-  its parent's tab counts as shown there; else one on the device that started
-  the caller (for a child, the nearest session above it that a device
+- Which window: the one showing the caller, where a child is shown as a panel
+  or a capsule; else one on the device that started the caller (for a child, the nearest session above it that a device
   started); else the one most recently in front. Ties go to the one most
   recently in front, then to the one attached longest. What each window shows
   comes from `session:focus`, which every host is told by the window, and the
@@ -131,18 +130,19 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   4.3), when it gains or loses focus. A window that says it is behind keeps
   its sessions on screen for this choice and watches none of them for an
   exit's notification.
-- What opens is shown beside the caller's tab without moving the focus
-  (`openBeside` in `packages/core/src/layout/panes.ts`): the pane beside the
-  one holding it, or a new pane on its right when it has none or its
-  neighbour is the focused pane, so the focused pane keeps its front tab and
-  the keyboard, and the user keeps typing to the session. A tab already open
-  in the focused pane behind its front moves beside rather than coming to
-  the front there. A tab opens as the preview (`openBesideAsPreview`): the
-  next one the agent opens takes its place, until the user keeps it as any
-  preview is kept. A line is scrolled to without taking the keyboard. When
-  the caller's tab is not in that window, it opens beside the focused pane.
-  History is the window's palette, so it opens over the window and takes the
-  keyboard until it is closed, which gives it back to where it was.
+- What opens is shown beside the caller without moving the focus (`openFor` in
+  the desktop's `app/arrangements.ts`): in the arrangement the caller is in, on
+  show or not, in its reused spot, where the next one the agent opens takes its
+  place until the user keeps it. The user keeps typing where they were, and a
+  panel they are in is never taken: it is kept, and the new one opens beside it.
+  A project's page and Settings stand there too, as panels; only the user's own
+  click opens them as a page over the panels. A line is scrolled to without
+  taking the keyboard. History is a palette that takes the keyboard, so the
+  user gets a notice, and its Show opens it.
+  While the caller is not on show, or a page is over the panels, nothing on show
+  changes: the panel stands in the caller's arrangement, and the line, the
+  folder in Files, the section of Settings and the notice wait until the user
+  goes to it (`app/useAgentViews.ts`). The answer says that it waits.
 - A launch is given the family only while a window that takes its calls is
   attached, and only while `desktopMcp` is on (Settings > Floti host > Tools, kept
   per host, on by default). A call with none attached, or waiting on a window that leaves,
@@ -248,7 +248,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   conversation id or child command line. The shaping types have no field for
   them. The sessions pane may show command lines to the user.
 - Listing is machine-wide. Detail of a session the host did not spawn gives
-  its pid, name, folder, status and version and says so; its Floti tab, start
+  its pid, name, folder, status and version and says so; its Floti number, start
   time, branch, profile, overlays, process tree and ports are only for
   sessions it spawned. A session its agent runs in the background says
   Background and whether a terminal shows it, never its job id (the start
@@ -259,8 +259,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   conversation id (Codex's thread id); `session_detail` takes that handle,
   or a pid that is one session's own. A pid an agent shares between sessions
   (Codex's server) is said as such and names none of them. No tool takes the
-  caller's id: the caller is its token. A hosted session's number (its Floti
-  tab) is what `sessions_send` takes as the recipient.
+  caller's id: the caller is its token. A hosted session's number is
+  what `sessions_send` takes as the recipient.
 - `floti-sessions` is awareness, the caller's own title, peer messages,
   notifications to the user and links to the caller's own servers: it
   waits on no session, reads none, stops or interrupts none, and returns no
@@ -275,8 +275,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   The title is kept on the row in `floti.db`, inherited by a new row of the
   same conversation, carried to History by conversation (protocol 2.2's
   optional `title` and `agentTitle`) and shown by the sessions pane beside
-  the name. A session nobody named by hand shows it on its tab, its pane and
-  its tree row in place of the folder's name, except a child, which keeps the
+  the name. A session nobody named by hand shows it on its panel, its
+  capsule and its tree row in place of the folder's name, except a child, which keeps the
   name its parent gave it. History calls a conversation by its hand-given name, else its
   agent's title, else the title of its first prompt that says something.
 - `sessions_send` (`floti session send [--wait] <number> <text>` from the
@@ -322,9 +322,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   [ARCHITECTURE.md](ARCHITECTURE.md#notifications-sent-to-a-phone) says what
   becomes of it.
 - `share_link` (`floti session share [--public] <port>|--artifact <id>`) makes a
-  link to a server the caller's family runs or to an artifact, or answers the
+  link to a server the caller's session tree runs or to an artifact, or answers the
   one there is, and `share_stop` (`floti session unshare <port>|--artifact <id>`)
-  ends it. The family is the session at the top
+  ends it. The tree is the session at the top
   and every one under it; a port of any other session is refused as one nothing
   listens on. A server that is no page is shared too, a debugger's never. With `public` the link opens
   for anyone on the internet: the description says to use it when the user wants
@@ -396,9 +396,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `floti-agents` (`server/floti_agents.rs`, the work in
   `server/hosted/children.rs`) is the host's own family: it works with no
   client attached, a client quitting reaches a child only through its parent,
-  and a child never adds a tab or a pane to a window. It is given to a launch
-  while `sessionAgents` is on and the launch's profile does not turn it off;
-  off, or an excluded profile, is no route (404), no entry and no tool. Every
+  and a child that starts never opens a panel in a window: it is a capsule in
+  its parent's. It is given to a launch while `sessionAgents` is on and the
+  launch's profile does not turn it off; off, or an excluded profile, is no route (404), no entry and no tool. Every
   name a tool is given is resolved among the caller's own children only, and
   anything else is not found. A start is judged before anything runs: the
   agent it starts and a backend that agent allows, a folder Floti tracks on
@@ -730,7 +730,7 @@ The queue below also carries the peer messages of `sessions_send`
   in the offer: it has no conversation to resume, and its parent hears that it
   was cut off.
 - A child restored while its parent is not running is a session of its own: it
-  opens in a tab, runs on, and keeps its link and its news for its parent.
+  has a row in the sidebar, runs on, and keeps its link and its news for its parent.
   When the parent's conversation is reopened, from the offer or from History,
   the child is its again and ends with it or outlives it as it was started to.
 - A command child is not brought back. Its parent hears that it was lost, as
@@ -772,7 +772,7 @@ The queue below also carries the peer messages of `sessions_send`
   one program and its arguments, quoted for that shell; one word is the whole
   command line. The child is named `--name`, else its program's file name made
   unique among the caller's children. Its row has the parent's links and the
-  command and no agent; it has no agent token, no family entry and no tab, and
+  command and no agent; it has no agent token, no tool family and no row in the sidebar, and
   counts toward no agent limit. It ends when its command exits, or with its
   parent, or at `floti agent stop`. Its parent is told the exit code and the
   last 40 lines of its screen with the exit (`Screen::last_lines`, kept before
@@ -881,7 +881,7 @@ The queue below also carries the peer messages of `sessions_send`
   and restores it without the agent only when asked (`withoutAgent`); a
   restore of one that is gone reopens it without the agent and says so. A
   session taken back from the keeper is composed by nothing: it never stopped.
-- An agent file with a `command` line is a plain tab a person starts from the
+- An agent file with a `command` line is a plain session a person starts from the
   launcher: `agents:list` gives it the plain backend (`shell`) alone, and a
   launch runs its line through the user's shell on the plain backend, with
   its `submit` and `stop` keys, in the folder picked

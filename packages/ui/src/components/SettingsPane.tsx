@@ -37,6 +37,9 @@ import {
   type TerminalCursorStyle,
   type TerminalTextSmoothing,
   type Density,
+  SESSION_VIEW_LABELS,
+  SESSION_VIEWS,
+  type SessionView,
   type ThemeDefinition,
   type ThemeKind,
   type ThemeListing,
@@ -68,6 +71,7 @@ import {
   useDraft
 } from './SettingsKit'
 import { IconButton } from './IconButton'
+import { PanelKeySetting, type PanelKeySettingProps } from './PanelKeySetting'
 import { Segmented } from './Segmented'
 import { Switch } from './Switch'
 import { TextInput } from './Field'
@@ -150,6 +154,8 @@ export interface SettingsPaneProps {
   onClearAgentOverride: (backend: string) => void
   /** Starts the guided first run again at step 1, in its own window. */
   onShowWalkthrough: () => void
+  /** The panels' key, and what asks for another. */
+  panelKey: PanelKeySettingProps
 
   roots: string[]
   /** What the current roots turned up, so "it worked" is visible here. */
@@ -311,14 +317,12 @@ export interface SettingsPaneProps {
   agentsOverview?: AgentsOverview | undefined
   agentLimits: AgentLimitSettings
   onAgentLimitsChange: (patch: Partial<AgentLimitSettings>) => void
-  /** Whether a parent's tab shows its running children beside its terminal. Kept on this device. */
-  showChildrenInParentTab: boolean
-  onShowChildrenInParentTabChange: (next: boolean) => void
-  showCommandsInParentTab: boolean
-  onShowCommandsInParentTabChange: (next: boolean) => void
   /** The agent CLI the launchers start on until another is picked (`defaultBackend`), kept on this device. */
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
+  /** The view new sessions open in; no row without it. */
+  newSessionView?: SessionView | undefined
+  onNewSessionViewChange?: ((next: SessionView) => void) | undefined
   /** What a phone is told of a session nobody chose a level for, kept on the shown host. */
   notifyDefault: NotifyLevel
   onNotifyDefaultChange: (next: NotifyLevel) => void
@@ -443,6 +447,7 @@ export function SettingsPane({
   onLocateAgent,
   onClearAgentOverride,
   onShowWalkthrough,
+  panelKey,
   roots,
   projectCount,
   scanning,
@@ -503,12 +508,10 @@ export function SettingsPane({
   agentsOverview,
   agentLimits,
   onAgentLimitsChange,
-  showChildrenInParentTab,
-  onShowChildrenInParentTabChange,
-  showCommandsInParentTab,
-  onShowCommandsInParentTabChange,
   defaultBackend,
   onDefaultBackendChange,
+  newSessionView,
+  onNewSessionViewChange,
   notifyDefault,
   onNotifyDefaultChange,
   notifyFromComputer,
@@ -539,7 +542,7 @@ export function SettingsPane({
   // These hold more than one group each and keep their headings; every other
   // section is one group, whose title is the page's and whose hint is the line
   // under it.
-  const sole = !['workspace', 'agents', 'programs', 'browser'].includes(section)
+  const sole = !['general', 'workspace', 'agents', 'programs', 'browser'].includes(section)
 
   return (
     <SettingsPage
@@ -569,13 +572,18 @@ export function SettingsPane({
       )}
 
       {section === 'general' && (
-        <Group name="walkthrough" title="Walkthrough">
-          <Actions>
-            <Action data-settings-show-walkthrough onClick={onShowWalkthrough}>
-              Show the walkthrough
-            </Action>
-          </Actions>
-        </Group>
+        <>
+          <Group name="keyboard" title="Keyboard">
+            <PanelKeySetting {...panelKey} />
+          </Group>
+          <Group name="walkthrough" title="Walkthrough">
+            <Actions>
+              <Action data-settings-show-walkthrough onClick={onShowWalkthrough}>
+                Show the walkthrough
+              </Action>
+            </Actions>
+          </Group>
+        </>
       )}
 
       {section === 'programs' && (
@@ -665,16 +673,14 @@ export function SettingsPane({
           agents={agents}
           defaultBackend={defaultBackend}
           onDefaultBackendChange={onDefaultBackendChange}
+          newSessionView={newSessionView}
+          onNewSessionViewChange={onNewSessionViewChange}
           notifyDefault={notifyDefault}
           onNotifyDefaultChange={onNotifyDefaultChange}
           notifyFromComputer={notifyFromComputer}
           onNotifyFromComputerChange={onNotifyFromComputerChange}
           restore={restoreWithoutAsking}
           onRestoreChange={onRestoreWithoutAskingChange}
-          inParentTab={showChildrenInParentTab}
-          onInParentTabChange={onShowChildrenInParentTabChange}
-          commandsInParentTab={showCommandsInParentTab}
-          onCommandsInParentTabChange={onShowCommandsInParentTabChange}
           quit={quitSessions}
           onQuitChange={onQuitSessionsChange}
           onStopHost={onStopHost}
@@ -1186,7 +1192,7 @@ function WorkspaceGroup({
       {unknown ? (
         <UnknownValue />
       ) : pinnedProjects.length === 0 ? (
-        <p className="text-secondary text-fg-subtle">Star a project in the sidebar to pin it.</p>
+        <p className="text-secondary text-fg-subtle">Pin a project in New session.</p>
       ) : (
         <ul>
           {pinnedProjects.map((path) => (
@@ -2000,8 +2006,8 @@ export function defaultBackendChoices(
 }
 
 /**
- * What this desktop does with the sessions it starts: after a crash, in a
- * parent's tab, and when it quits; and this PC's host, which they run in.
+ * What this desktop does with the sessions it starts: after a crash
+ * and when it quits; and this PC's host, which they run in.
  * Its first three rows, the default agent CLI and the phone's notifications,
  * are the shown host's own.
  */
@@ -2009,16 +2015,14 @@ function SessionsGroup({
   agents,
   defaultBackend,
   onDefaultBackendChange,
+  newSessionView,
+  onNewSessionViewChange,
   notifyDefault,
   onNotifyDefaultChange,
   notifyFromComputer,
   onNotifyFromComputerChange,
   restore,
   onRestoreChange,
-  inParentTab,
-  onInParentTabChange,
-  commandsInParentTab,
-  onCommandsInParentTabChange,
   quit,
   onQuitChange,
   onStopHost,
@@ -2027,16 +2031,14 @@ function SessionsGroup({
   agents: readonly AgentSetup[] | null
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
+  newSessionView: SessionView | undefined
+  onNewSessionViewChange: ((next: SessionView) => void) | undefined
   notifyDefault: NotifyLevel
   onNotifyDefaultChange: (next: NotifyLevel) => void
   notifyFromComputer: boolean
   onNotifyFromComputerChange: (next: boolean) => void
   restore: boolean
   onRestoreChange: (next: boolean) => void
-  inParentTab: boolean
-  onInParentTabChange: (next: boolean) => void
-  commandsInParentTab: boolean
-  onCommandsInParentTabChange: (next: boolean) => void
   quit: QuitSessions
   onQuitChange: (next: QuitSessions) => void
   onStopHost: () => void
@@ -2058,6 +2060,17 @@ function SessionsGroup({
           ))}
         </Select>
       </Row>
+      {newSessionView !== undefined && onNewSessionViewChange !== undefined && (
+        <Row label={labelOf('newSessionView')} hint={hintOf('newSessionView')}>
+          <Segmented
+            label={labelOf('newSessionView')}
+            mark="data-settings-new-session-view"
+            options={SESSION_VIEWS.map((view) => ({ id: view, name: SESSION_VIEW_LABELS[view] }))}
+            chosen={newSessionView}
+            onChoose={onNewSessionViewChange}
+          />
+        </Row>
+      )}
       <Row label={labelOf('notifyDefault')} hint={hintOf('notifyDefault')}>
         <Select
           value={notifyDefault}
@@ -2087,25 +2100,6 @@ function SessionsGroup({
             on={restore}
             onChange={onRestoreChange}
             label={labelOf('restoreWithoutAsking')}
-          />
-        </span>
-      </Row>
-      <Row label={labelOf('showChildrenInParentTab')} hint={hintOf('showChildrenInParentTab')}>
-        <span data-settings-children-in-parent-tab={String(inParentTab)}>
-          <Switch
-            on={inParentTab}
-            onChange={onInParentTabChange}
-            label={labelOf('showChildrenInParentTab')}
-          />
-        </span>
-      </Row>
-      <Row label={labelOf('showCommandsInParentTab')} hint={hintOf('showCommandsInParentTab')}>
-        <span data-settings-commands-in-parent-tab={String(commandsInParentTab)}>
-          <Switch
-            on={commandsInParentTab}
-            onChange={onCommandsInParentTabChange}
-            disabled={!inParentTab}
-            label={labelOf('showCommandsInParentTab')}
           />
         </span>
       </Row>

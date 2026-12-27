@@ -1,5 +1,5 @@
-import type { JSX, RefObject } from 'react'
-import { useRef, useState } from 'react'
+import type { JSX } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ArtifactLink, ArtifactShare } from '@floti/core/types'
 import { cn } from '../lib/cn'
@@ -7,7 +7,8 @@ import { COPY_REFUSED } from '../lib/copyFeedback'
 import { usePopup } from '../lib/popup'
 import { Button } from './Button'
 import { IconButton } from './IconButton'
-import { CloseIcon, CopyIcon, ExternalIcon, ShareIcon } from './icons'
+import { CloseIcon, CopyIcon, ExternalIcon } from './icons'
+import type { PanelPopup } from './panels'
 
 export interface ArtifactSharingProps {
   title: string
@@ -26,45 +27,27 @@ export interface ArtifactSharingProps {
   onSettings: () => void
 }
 
-/** Shares an artifact by a link on the user's tailnet, a public one or both (DESIGN.md 5, "Artifacts"). */
-export function ArtifactSharing(props: ArtifactSharingProps): JSX.Element {
-  const [at, setAt] = useState<DOMRect | null>(null)
-  const anchorRef = useRef<HTMLButtonElement>(null)
-  return (
-    <>
-      <Button
-        ref={anchorRef}
-        kind="quiet"
-        size="sm"
-        icon={<ShareIcon width={14} height={14} />}
-        aria-label="Share"
-        aria-haspopup="dialog"
-        aria-expanded={at !== null}
-        className={cn(at !== null && 'bg-chosen text-fg hover:bg-chosen-hover')}
-        onClick={(event) => {
-          const below = event.currentTarget.getBoundingClientRect()
-          setAt((open) => (open === null ? below : null))
-        }}
-      >
-        {/* Its icon alone in a narrow header, which is what holds it. */}
-        <span className="hidden @[420px]:inline">Share</span>
-      </Button>
-      {at !== null && <Links {...props} at={at} anchorRef={anchorRef} onDismiss={() => setAt(null)} />}
-    </>
-  )
-}
-
-interface LinksProps extends ArtifactSharingProps {
-  at: DOMRect
-  anchorRef: RefObject<HTMLButtonElement | null>
-  onDismiss: () => void
-}
-
-function Links({ title, on, problem, share, onShare, onOpen, onCopy, onSettings, at, anchorRef, onDismiss }: LinksProps): JSX.Element {
+/** Shares an artifact by a link on the user's tailnet, a public one or both: what its panel's Share opens (DESIGN.md 5, "Artifacts"). */
+export function ArtifactSharing(props: ArtifactSharingProps & PanelPopup): JSX.Element {
+  const { title, on, problem, share, onShare, onOpen, onCopy, onSettings, at, anchorRef, onDismiss } = props
   const ref = useRef<HTMLDivElement>(null)
   const [below] = useState({ below: at })
   const place = usePopup({ ref, at: below, anchorRef, onDismiss })
+  const isPlaced = place !== null
+  const leave = (): void => {
+    onDismiss()
+    anchorRef.current?.focus()
+  }
   const [asking, setAsking] = useState<'tailnet' | 'public' | null>(null)
+  const isAsking = asking !== null
+  // The keyboard comes with it, once it can be seen, and goes back to what opened it.
+  useEffect(() => {
+    if (isPlaced) ref.current?.focus({ preventScroll: true })
+  }, [isPlaced])
+  // The button pressed is off until the answer, and would leave the keyboard nowhere.
+  useEffect(() => {
+    if (isAsking) ref.current?.focus({ preventScroll: true })
+  }, [isAsking])
   const [refused, setRefused] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
 
@@ -102,15 +85,15 @@ function Links({ title, on, problem, share, onShare, onOpen, onCopy, onSettings,
     <div
       ref={ref}
       role="dialog"
+      tabIndex={-1}
       aria-label={`Share ${title}`}
       data-artifact-sharing
       style={place ?? { left: 0, top: 0 }}
-      className={cn('popup fixed z-50 flex w-[424px] max-w-[calc(100vw-16px)] flex-col gap-3 p-4', place === null && 'invisible')}
+      className={cn('popup fixed z-50 flex w-[424px] outline-none max-w-[calc(100vw-16px)] flex-col gap-3 p-4', place === null && 'invisible')}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
         event.stopPropagation()
-        onDismiss()
-        anchorRef.current?.focus()
+        leave()
       }}
     >
       <header className="flex items-center gap-2">
@@ -118,7 +101,7 @@ function Links({ title, on, problem, share, onShare, onOpen, onCopy, onSettings,
           Share {title}
         </h2>
         <span className="shrink-0 text-secondary text-fg-muted">Latest version</span>
-        <IconButton label="Close" size="row" className="ml-auto" onClick={onDismiss}>
+        <IconButton label="Close" size="row" className="ml-auto" onClick={leave}>
           <CloseIcon width={14} height={14} />
         </IconButton>
       </header>

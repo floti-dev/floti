@@ -1,0 +1,103 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { sessionFamilies, type SessionActivityState, type SessionPrompt, type SessionRecord } from '@floti/core/types'
+import { FakeConnection, reconnectingReach } from '../../../../../test/fake-connection'
+import { bridge } from '../bridge.testkit'
+import { createChatsAdapter } from '../host/chats'
+import type { SessionPanelProps } from './SessionPanel'
+
+const { hosts } = vi.hoisted(() => ({ hosts: new Map<string, unknown>() }))
+vi.mock('../bridge', async () => ({ ...(await import('../bridge.testkit')), hostChats: (host: string) => hosts.get(host) }))
+vi.mock('../TerminalPane', () => ({ TerminalPane: ({ session }: { session: SessionRecord }) => <p>Terminal of {session.name}</p> }))
+const { SessionPanel, viewSwitch } = await import('./SessionPanel')
+const { sessionChats } = await import('../chat/useSessionChat')
+
+const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
+  ({ id, name: `worker-${String(id)}`, status: 'running', backend: 'codex', cwd: 'C:/work', startedAt: '2026-12-27T00:00:00Z', ...more }) as SessionRecord
+const lead = record(1)
+const child = record(2, { parentId: 1, parentName: 'worker-1' })
+const PROMPT = { id: 'p1', action: 'run', tool: 'Bash', text: 'pnpm test', answers: ['allowOnce', 'deny'] } as unknown as SessionPrompt
+const waiting = (id: number): SessionActivityState => ({ id, activity: 'waiting', waitingFor: null, message: null, claudeSessionId: null, prompt: PROMPT })
+const isMain = (name: RegExp) => screen.getByRole('button', { name }).className.includes('bg-main')
+
+const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
+  host: 'local',
+  session: lead,
+  focused: true,
+  view: 'chat',
+  terminal: { windowsBuild: null, onClose: vi.fn() },
+  activity: null,
+  artifacts: [],
+  family: sessionFamilies([lead, child], new Set())[0],
+  pages: [],
+  panels: [],
+  nowOf: () => ({ state: 'idle', since: null, message: null }),
+  isOpen: () => false,
+  now: 0,
+  onOpenChild: vi.fn(),
+  onOpenPage: vi.fn(),
+  onOpenPanel: vi.fn(),
+  onView: vi.fn(),
+  onOpenArtifact: vi.fn(),
+  onOpenFile: vi.fn(),
+  onTrouble: vi.fn(),
+  ...more
+})
+
+beforeEach(async () => {
+  bridge.reset()
+  bridge.whenUnanswered('pending')
+  sessionChats.close('local', 1)
+  const reach = reconnectingReach(new FakeConnection(undefined, { major: 4, minor: 25 }))
+  hosts.set('local', createChatsAdapter(reach))
+  await reach.connection()
+  window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia
+})
+
+it('draws the chat in place of the terminal, with the capsules over its box and the keyboard in it', () => {
+  const { rerender } = render(<SessionPanel {...props()} />)
+  const box = screen.getByRole('textbox', { name: 'Message Codex' })
+  expect(document.activeElement).toBe(box)
+  expect(screen.queryByText('Terminal of worker-1')).toBeNull()
+  expect(screen.getByRole('button', { name: /worker-2/ })).toBeDefined()
+  rerender(<SessionPanel {...props({ view: 'terminal' })} />)
+  expect(screen.getByText('Terminal of worker-1')).toBeDefined()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.getByRole('button', { name: /worker-2/ })).toBeDefined()
+})
+
+it('leaves the keyboard where it is while another panel has it', () => {
+  render(<SessionPanel {...props({ focused: false })} />)
+  expect(document.activeElement).toBe(document.body)
+})
+
+it('has its one main button in the session\u2019s own question before a child\u2019s', () => {
+  const nowOf = () => ({ state: 'waiting' as const, since: null, message: null, prompt: PROMPT })
+  const { rerender } = render(<SessionPanel {...props({ nowOf })} />)
+  expect(isMain(/^Allow once: worker-2/)).toBe(true)
+  rerender(<SessionPanel {...props({ nowOf, activity: waiting(1) })} />)
+  expect(isMain(/^Allow once: worker-2/)).toBe(false)
+  expect(isMain(/^Allow once$/)).toBe(true)
+})
+
+it('resumes an ended session from its chat, and says why it could not', async () => {
+  const onTrouble = vi.fn()
+  const onResume = vi.fn(() => Promise.resolve('The folder is gone.'))
+  const session = record(1, { status: 'exited', exitCode: 1 })
+  render(<SessionPanel {...props({ session, onTrouble, terminal: { windowsBuild: null, onClose: vi.fn(), onResume } })} />)
+  expect(screen.getByText('Session exited with code 1')).toBeDefined()
+  await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  expect(onTrouble).toHaveBeenCalledWith('The folder is gone.')
+})
+
+it('names the view it goes to', () => {
+  const onView = vi.fn()
+  const pressed = (['terminal', 'chat'] as const).map((view) => {
+    const action = viewSwitch(view, onView)
+    if ('onPress' in action) action.onPress()
+    return action.label
+  })
+  expect(pressed).toEqual(['Chat', 'Terminal'])
+  expect(onView.mock.calls).toEqual([['chat'], ['terminal']])
+})

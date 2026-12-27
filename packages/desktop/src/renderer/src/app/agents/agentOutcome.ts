@@ -1,46 +1,48 @@
-import { closeTab, LOCAL_HOST_KEY, paneId, replaceTab, type PaneLayout, type PaneRef } from '@floti/core/types'
+import { LOCAL_HOST_KEY, paneId } from '@floti/core/types'
+import type { PageRef } from '../arrangements'
 import { forgetAgentDraft, moveAgentDraft, type AgentOutcome } from './useAgentDraft'
 import { restoreAgent } from './useAgentToast'
 
-/** An agent's page on `host`, as a tab's ref. */
-export const agentRefOn = (name: string, host: string): PaneRef =>
+/** An agent's page on `host`. */
+export const agentRefOn = (name: string, host: string): PageRef =>
   host === LOCAL_HOST_KEY ? { kind: 'agent', name } : { kind: 'agent', name, host }
 
 /** What an agent page's outcome acts on in the window. */
 export interface AgentOutcomeWindow {
-  commit: (op: (current: PaneLayout) => PaneLayout) => void
+  /** Shows `to` where page `from` is on show, or nothing for null. */
+  replacePage: (from: string, to: PageRef | null) => void
   markDocDirty: (key: string, dirty: boolean) => void
   raise: (title: string, detail: string | null, undo: () => Promise<string | null>) => void
 }
 
 /**
- * What the page in tab `id`, on `host`, coming to `outcome` does to its tab,
+ * What agent page `id`, on `host`, coming to `outcome` does to what is shown,
  * and the toast it leaves. A save that gives the page a new name (a new
- * agent's first, a rename, a Save mine that renames) moves its tab to that
+ * agent's first, a rename, a Save mine that renames) moves it to that
  * name and carries the page's state with it, so what was typed while the
  * save was on its way stays.
  */
 export const agentOutcomeIn =
   (window: AgentOutcomeWindow, id: string, host: string) =>
   (outcome: AgentOutcome): void => {
-    const { commit, markDocDirty, raise } = window
+    const { replacePage, markDocDirty, raise } = window
     const leave = (key: string): void => {
       forgetAgentDraft(key)
       markDocDirty(key, false)
     }
-    /** The tab, and its page's state, under `name` now. */
-    const moveTo = (name: string): PaneRef => {
+    /** The page, and its state, under `name` now. */
+    const moveTo = (name: string): PageRef => {
       const ref = agentRefOn(name, host)
       moveAgentDraft(id, paneId(ref))
       markDocDirty(id, false)
-      commit((current) => replaceTab(current, id, ref))
+      replacePage(id, ref)
       return ref
     }
     /** An Undo that puts `from` back where the page now under `ref` is. */
-    const undoRename = (ref: PaneRef, from: string): (() => Promise<string | null>) =>
+    const undoRename = (ref: PageRef, from: string): (() => Promise<string | null>) =>
       restoreAgent(host, from, () => {
         leave(paneId(ref))
-        commit((current) => replaceTab(current, paneId(ref), agentRefOn(from, host)))
+        replacePage(paneId(ref), agentRefOn(from, host))
       })
 
     switch (outcome.kind) {
@@ -67,7 +69,7 @@ export const agentOutcomeIn =
       }
       case 'deleted':
         leave(id)
-        commit((current) => closeTab(current, id))
+        replacePage(id, null)
         raise(`Deleted ${outcome.name}`, null, restoreAgent(host, outcome.name))
         return
       case 'reloaded':
@@ -78,7 +80,7 @@ export const agentOutcomeIn =
         return
       case 'gone':
         leave(id)
-        commit((current) => closeTab(current, id))
+        replacePage(id, null)
         return
     }
   }

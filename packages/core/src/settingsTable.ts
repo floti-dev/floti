@@ -1,4 +1,5 @@
 import { BROWSER_SEARCH_ENGINES, browserSearchName, type BrowserSearch } from './browser/reach'
+import { DEFAULT_PANEL_KEY, isPanelKey, MAC_PANEL_KEY } from './panelKey'
 import { THEME_ID_MAX_LENGTH, THEME_ID_PATTERN } from './theme/themes'
 import {
   AGENT_CHILDREN_PER_PARENT,
@@ -18,11 +19,13 @@ import {
   PROJECT_SHELL_HEIGHT_PCT,
   REACH_SSH_PORT,
   quitChoice,
+  SESSION_VIEWS,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
   TRANSCRIPT_ARCHIVE_BYTES,
   type AppSettings,
-  type NotifyLevel
+  type NotifyLevel,
+  type SessionView
 } from './types'
 
 /**
@@ -92,6 +95,8 @@ export type SettingValues =
   | { kind: 'relay' }
   /** The `https://` address of the relay that hands messages to a phone's push service. */
   | { kind: 'pushRelay' }
+  /** Null for the OS's standard key, or a key with its modifiers, as `panelKey.ts` writes it. */
+  | { kind: 'key' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
 
@@ -136,7 +141,7 @@ export interface SettingEntry {
  */
 export const STATE_KEYS: Readonly<Partial<Record<SettingKey, string>>> = {
   windowBounds: 'the window’s size and place, remembered',
-  paneLayout: 'the panes and tabs, remembered',
+  paneLayout: 'the tabs an earlier build left',
   firstRunCompletedAt: 'when setup was finished',
   walkthrough: 'where the guided first run stands',
   railHidden: 'what a right-click took off the rail',
@@ -144,7 +149,8 @@ export const STATE_KEYS: Readonly<Partial<Record<SettingKey, string>>> = {
   hosts: 'the hosts on other computers, added and removed in Settings > Hosts with their own dialog',
   profilesCopiedToHostAt: 'when profiles were copied into the host',
   pluginsCopiedToHostAt: 'when plugins were copied into the host',
-  noticesSeen: 'the newest notice shown from each host'
+  noticesSeen: 'the newest notice shown from each host',
+  sessionViews: 'the view last chosen for each session'
 }
 
 const offOnly = (from: unknown, to: unknown): boolean => to === false || to === from
@@ -201,6 +207,8 @@ function plain(
 /** A host's switch for what its sessions' agents may reach: a session may only turn it off. */
 const NARROW_AGENTS = { narrows: offOnly, scope: 'host' } as const
 
+export const SESSION_VIEW_LABELS: Readonly<Record<SessionView, string>> = { terminal: 'Terminal', chat: 'Chat' }
+
 function build(): readonly SettingEntry[] {
   return [
     plain({
@@ -214,6 +222,15 @@ function build(): readonly SettingEntry[] {
       session: 'nothing',
       why: 'it names the programs sessions run, and Floti checks a program before it keeps it',
       scope: 'host'
+    }),
+
+    plain({
+      key: 'panelKey',
+      label: 'Panel key',
+      description:
+        'Press it, then another key: an arrow goes to a panel, and the rest are listed if you wait. Press it twice to send it to the program.',
+      section: 'general',
+      values: { kind: 'key' }
     }),
 
     plain({
@@ -266,8 +283,8 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'paneGap',
-      label: 'Space between panes',
-      description: `Space between panes in pixels, ${String(PANE_GAP.min)} to ${String(PANE_GAP.max)}.`,
+      label: 'Space between panels',
+      description: `Space between panels in pixels, ${String(PANE_GAP.min)} to ${String(PANE_GAP.max)}.`,
       hint: null,
       section: 'appearance',
       values: integer(PANE_GAP)
@@ -283,8 +300,8 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'density',
       label: 'Density',
-      description: 'Compact reduces the spacing in lists and tabs. Text size stays the same.',
-      hint: 'Spacing in lists and tabs.',
+      description: 'Compact reduces the spacing in lists and headers. Text size stays the same.',
+      hint: 'Spacing in lists and headers.',
       section: 'appearance',
       values: {
         kind: 'choice',
@@ -410,11 +427,20 @@ function build(): readonly SettingEntry[] {
       scope: 'host'
     }),
     plain({
+      key: 'newSessionView',
+      label: 'New sessions open in',
+      description:
+        'The view a new session opens in: its terminal, or its conversation as a chat. Either can be switched to the other at any time.',
+      hint: null,
+      section: 'sessions',
+      values: { kind: 'choice', options: options(SESSION_VIEWS, (view) => SESSION_VIEW_LABELS[view as SessionView]) }
+    }),
+    plain({
       key: 'notifyDefault',
       label: 'Phone notifications',
       description:
-        'What your phone is told about each session. To choose something else for one session, right-click its tab. A session that another session started does not notify you when it finishes unless you choose Every response for it.',
-      hint: 'Right-click a session’s tab to change it for that session.',
+        'What your phone is told about each session. To choose something else for one session, use the menu in its header. A session that another session started does not notify you when it finishes unless you choose Every response for it.',
+      hint: 'The menu in a session’s header changes it for that session.',
       section: 'sessions',
       values: {
         kind: 'choice',
@@ -440,7 +466,7 @@ function build(): readonly SettingEntry[] {
       key: 'restoreWithoutAsking',
       label: 'Resume sessions after a crash without asking',
       description:
-        'When Floti stops without shutting down, the next start reopens every session it was running, in the tab it had. Off, it lists them and asks which to reopen.',
+        'When Floti stops without shutting down, the next start reopens every session it was running, where it was. Off, it lists them and asks which to reopen.',
       hint: null,
       section: 'sessions',
       values: { kind: 'boolean' },
@@ -484,7 +510,7 @@ function build(): readonly SettingEntry[] {
       key: 'desktopMcp',
       label: 'Let sessions open views and change settings',
       description:
-        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, Files, a project's page, History or Settings beside its tab, and the keyboard stays in its terminal. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
+        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, a project's page or Settings beside it, shows a folder in Files or offers History. The keyboard stays where it is, and a session you are not looking at changes nothing on show. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
       section: 'tools',
       values: { kind: 'boolean' },
       ...NARROW_AGENTS
@@ -497,24 +523,6 @@ function build(): readonly SettingEntry[] {
       section: 'tools',
       values: { kind: 'boolean' },
       ...NARROW_AGENTS
-    }),
-    plain({
-      key: 'showChildrenInParentTab',
-      label: 'Show agents in the tab of the session that started them',
-      description:
-        "On this device. A parent's tab shows its running children beside its terminal while its pane has room, and never takes the focus from it. Off, the parent shows alone, with its children as chips in its crumb and rows in the tree.",
-      hint: null,
-      section: 'sessions',
-      values: { kind: 'boolean' }
-    }),
-    plain({
-      key: 'showCommandsInParentTab',
-      label: 'Show commands beside their session',
-      description:
-        "On this device. A command a session runs has a card in its tab, as an agent has. Off, it is a chip in the crumb and a row in the tree until it is opened. Does nothing while agents are not shown in their parent's tab.",
-      hint: null,
-      section: 'sessions',
-      values: { kind: 'boolean' }
     }),
     plain({
       key: 'agentChildrenPerParent',
@@ -801,6 +809,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'a relay’s https:// address, or empty for the public ones'
     case 'pushRelay':
       return 'a relay’s https:// address'
+    case 'key':
+      return `null for the standard key (${DEFAULT_PANEL_KEY}, on a Mac ${MAC_PANEL_KEY}), or Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as Ctrl+Shift+KeyB, or a function key; no arrow, and none terminals need, such as Ctrl+KeyC`
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }
@@ -848,6 +858,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         return typeof value === 'string' && isRelay(value)
       case 'pushRelay':
         return typeof value === 'string' && isPushRelay(value)
+      case 'key':
+        return value === null || (typeof value === 'string' && isPanelKey(value))
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false
@@ -876,6 +888,7 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'accent') return 'the theme’s own'
     if (values.kind === 'font') return 'the default fonts'
     if (values.kind === 'program') return 'found by Floti'
+    if (values.kind === 'key') return 'the standard key'
   }
   if (Array.isArray(value)) return value.length === 0 ? 'none' : value.join(', ')
   if (values.kind === 'programs' && typeof value === 'object' && value !== null) {

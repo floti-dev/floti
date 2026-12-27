@@ -32,3 +32,10 @@ export function useHostStates<K extends EventChannel>(
   }, [channel, followed, bridges])
   return told
 }
+
+/** Whether `host` has said anything on `channel` yet, be it that it cannot say. */
+export function useHasAnswered(channel: EventChannel, host: string, bridges: (host: string) => DesktopBridge = bridgeFor): boolean {
+  const [answered, setAnswered] = useState(false)
+  useEffect(() => bridges(host).on(channel, () => setAnswered(true)), [channel, host, bridges])
+  return answered
+}

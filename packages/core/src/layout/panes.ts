@@ -1,16 +1,5 @@
 import { LOCAL_HOST_KEY } from '../hosts'
 import type { WorkspaceTab } from '../types'
-import { inFamilyTree, isChild, isCommandChild, isFailedCommand, tabHolder, type FamilyMember } from './family'
-import {
-  PLAIN_FAMILY,
-  familyChildren,
-  isOut,
-  pruneFamilyState,
-  readFamilyStates,
-  uncloseChild,
-  type FamilyState,
-  type FamilyStates
-} from './familyState'
 import { pluginPagesId, pluginTabId } from '../plugins/tabs'
 
 /**
@@ -43,13 +32,12 @@ import { pluginPagesId, pluginTabId } from '../plugins/tabs'
  * Anything a pane can show.
  *
  * `WorkspaceTab` is what reopens on its own at the next start. A session is a
- * process `before-quit` ends, the Browser tab holds `WebContentsView`s it
+ * process `before-quit` ends, a web page is a `WebContentsView` it
  * destroys, a terminal tab is a shell that its host may keep, and the restore
  * offer is one start's question about the last.
  *
- * The Browser tab is one tab, however many pages it holds: the pages are a
- * strip of its own (`useBrowsers`), not tabs among the sessions. So it has no
- * id, and like history or settings its kind is its identity.
+ * A web page's `page` is its number in the desktop's main process, which means
+ * nothing to the next run. Without one it is what says why there is no browser.
  *
  * A terminal tab's `id` is the window's own name for it, never a pty's: the
  * shell behind it is opened once the tab has somewhere to draw it, and `pterm`
@@ -57,7 +45,7 @@ import { pluginPagesId, pluginTabId } from '../plugins/tabs'
  */
 export type PaneRef =
   | WorkspaceTab
-  | { kind: 'browser' }
+  | { kind: 'browser'; page?: number }
   | SessionRef
   | TerminalRef
   | AgentDraftRef
@@ -158,7 +146,7 @@ export interface SessionRef {
  * A session is written down so that a crash can put its conversation back
  * where it was (`placeRestored`). It never reopens by itself: the next start
  * hosts no session with that id, so `reconcile` drops the tab before it is
- * drawn. The Browser tab is not written down at all, because nothing could put
+ * drawn. The browser is not written down at all, because nothing could put
  * the pages it was showing back.
  */
 export type SavedPane = WorkspaceTab | SessionRef | TerminalRef | StoredArtifact
@@ -245,13 +233,6 @@ export interface PaneLayout {
    * life, so an id held across an `await` cannot come to mean another pane.
    */
   readonly nextId: number
-  /**
-   * How each parent's tab arranges its children (`familyView.ts`), by the
-   * parent tab's `paneId`. A parent that never had a child shrunk, closed or
-   * swapped has no entry, and an entry goes with the tab it belongs to.
-   * Per device, like everything here: it is never told to a host.
-   */
-  readonly families: FamilyStates
 }
 
 /** One group as `AppSettings.paneLayout` stores it. See `SavedPane`. */
@@ -280,8 +261,6 @@ export function isSavedSplit(node: SavedPaneNode): node is SavedPaneSplit {
 export interface SavedPaneLayout {
   root: SavedPaneNode
   focused: number
-  /** `PaneLayout.families`; absent when no parent's tab has an arrangement. */
-  families?: FamilyStates
 }
 
 /** The window with nothing open: one group, empty, focused. */
@@ -289,8 +268,7 @@ export const EMPTY_LAYOUT: PaneLayout = {
   root: { group: 1 },
   groups: [{ id: 1, tabs: [], activeId: null }],
   focused: 1,
-  nextId: 2,
-  families: {}
+  nextId: 2
 }
 
 /**
@@ -337,12 +315,16 @@ function hostlessPaneId(ref: PaneRef): string {
     case 'plugin-pages':
       // One per plugin, whichever pages it holds.
       return pluginPagesId(ref.plugin)
+    case 'browser':
+      return ref.page === undefined ? 'browser' : `browser:${String(ref.page)}`
     default:
-      // sessions, settings, browser, artifacts: one of each, so
+      // sessions, settings, artifacts: one of each, so
       // the kind is the identity.
       return ref.kind
   }
 }
+
+export type FileRef = Extract<PaneRef, { kind: 'file' }>
 
 /** Whether a tab is written down across a restart. See `SavedPane`. */
 export function isPersistable(ref: PaneRef): ref is KeptPane {
@@ -354,27 +336,6 @@ export function isPersistable(ref: PaneRef): ref is KeptPane {
     ref.kind !== 'conversation'
   )
 }
-
-/** The layout with each terminal tab as `change` gives it, the same layout when it changes none. */
-export function mapTerminals(layout: PaneLayout, change: (ref: TerminalRef) => TerminalRef): PaneLayout {
-  let changed = false
-  const groups = layout.groups.map((group) => {
-    const tabs = group.tabs.map((ref) => (ref.kind === 'terminal' ? change(ref) : ref))
-    if (tabs.every((ref, at) => ref === group.tabs[at])) return group
-    changed = true
-    return { ...group, tabs }
-  })
-  return changed ? { ...layout, groups } : layout
-}
-
-/** The layout with terminal tab `id` showing the host's terminal `pterm`. */
-export const showTerminal = (layout: PaneLayout, id: number, pterm: number): PaneLayout =>
-  mapTerminals(layout, (ref) => {
-    if (ref.id !== id || ref.pterm === pterm) return ref
-    // Another terminal, whose start its host has yet to say.
-    const { startedAtMs: _, ...tab } = ref
-    return { ...tab, pterm }
-  })
 
 /** The tab in front of a group: its `activeId`, or the last tab if that is gone. */
 export function activeRef(group: PaneGroup): PaneRef | null {
@@ -404,30 +365,12 @@ export function findTab(layout: PaneLayout, id: string): { group: number; index:
   return null
 }
 
-/** Every tab that is in front of its group, which is every tab on screen. */
-export function visibleTabs(layout: PaneLayout): PaneRef[] {
-  return layout.groups.flatMap((group) => {
-    const ref = activeRef(group)
-    return ref === null ? [] : [ref]
-  })
-}
-
 // ---------------------------------------------------------------------------
 // The tree
 // ---------------------------------------------------------------------------
 
 function leafIds(node: PaneNode): number[] {
   return isSplit(node) ? node.children.flatMap(leafIds) : [node.group]
-}
-
-/** The splits from the root down to a group, each with the child taken. Null if no leaf holds it. */
-function pathTo(node: PaneNode, group: number): { split: PaneSplit; index: number }[] | null {
-  if (!isSplit(node)) return node.group === group ? [] : null
-  for (let index = 0; index < node.children.length; index += 1) {
-    const rest = pathTo(node.children[index]!, group)
-    if (rest !== null) return [{ split: node, index }, ...rest]
-  }
-  return null
 }
 
 /**
@@ -519,18 +462,17 @@ function survivor(order: readonly number[], keep: ReadonlySet<number>, focused: 
  * window always has one, so an empty layout is one empty group rather than
  * none. A tab id that appears twice keeps its first place in reading order,
  * and the focus follows the group it was on, or `survivor` when that group
- * went. What a layout carries beside its tree (`Carried`) goes through
- * unchanged, except that a parent's arrangement goes with its tab.
+ * went. `nextId` is the least the next group opened takes.
  */
 function normalize(
   root: PaneNode,
   groups: readonly PaneGroup[],
   focused: number,
-  carried: Carried
+  nextId: number
 ): PaneLayout {
   const byId = new Map(groups.map((group) => [group.id, group]))
   const placed = leafIds(root).filter((id) => byId.has(id))
-  const next = Math.max(carried.nextId, ...groups.map((group) => group.id + 1))
+  const next = Math.max(nextId, ...groups.map((group) => group.id + 1))
 
   // A group the tree does not place has nowhere to be drawn, and its tabs join
   // the last group that is placed rather than vanish. No operation here makes
@@ -542,7 +484,7 @@ function normalize(
       { group: id },
       [{ id, tabs: stray, activeId: groups[0]?.activeId ?? null }],
       id,
-      { ...carried, nextId: next }
+      next
     )
   }
 
@@ -566,8 +508,7 @@ function normalize(
       root: { group: id },
       groups: [{ id, tabs: [], activeId: null }],
       focused: id,
-      nextId: next,
-      families: EMPTY_LAYOUT.families
+      nextId: next
     }
   }
 
@@ -579,23 +520,8 @@ function normalize(
       return { id, tabs: group.tabs, activeId: paneId(activeRef(group)!) }
     }),
     focused: survivor(placed, keep, focused),
-    nextId: next,
-    families: familiesOnTabs(carried.families, seen)
+    nextId: next
   }
-}
-
-/** What `normalize` passes through from the layout it was given. */
-type Carried = Pick<PaneLayout, 'nextId' | 'families'>
-
-/**
- * The arrangements of the parents whose tab is in `tabs`. The very same
- * object when none goes, so a layout that did not change compares equal to
- * itself.
- */
-function familiesOnTabs(families: FamilyStates, tabs: ReadonlySet<string>): FamilyStates {
-  const gone = Object.keys(families).filter((tab) => !tabs.has(tab))
-  if (gone.length === 0) return families
-  return Object.fromEntries(Object.entries(families).filter(([tab]) => tabs.has(tab)))
 }
 
 /** The layout's groups with some of them replaced, matched by id. */
@@ -685,20 +611,6 @@ export function neighbourAt(layout: PaneLayout, id: number, edge: PaneEdge): num
   return best
 }
 
-/**
- * The pane a tab sent "beside" goes to: the one to the right, else the left,
- * else below, else above - and null for a pane alone in the window. With two
- * panes that is simply the other one, which is all the split button and
- * Ctrl+\ ever meant.
- */
-export function besideOf(layout: PaneLayout, id: number): number | null {
-  for (const edge of ['right', 'left', 'bottom', 'top'] as const) {
-    const found = neighbourAt(layout, id, edge)
-    if (found !== null) return found
-  }
-  return null
-}
-
 // ---------------------------------------------------------------------------
 // Operations
 // ---------------------------------------------------------------------------
@@ -742,7 +654,7 @@ export function openTab(layout: PaneLayout, ref: PaneRef, group = layout.focused
     layout.root,
     replaced(layout, { id: target.id, tabs: [...target.tabs, ref], activeId: id }),
     target.id,
-    layout
+    layout.nextId
   )
 }
 
@@ -752,7 +664,7 @@ export function activateTab(layout: PaneLayout, id: string): PaneLayout {
   if (at === null) return layout
   const group = groupById(layout, at.group)!
   if (group.activeId === id && layout.focused === at.group) return layout
-  return normalize(layout.root, replaced(layout, { ...group, activeId: id }), at.group, layout)
+  return normalize(layout.root, replaced(layout, { ...group, activeId: id }), at.group, layout.nextId)
 }
 
 /**
@@ -804,41 +716,7 @@ export function closeTab(layout: PaneLayout, id: string): PaneLayout {
     layout.root,
     replaced(layout, without(groupById(layout, at.group)!, at.index)),
     layout.focused,
-    layout
-  )
-}
-
-/**
- * Moves a tab to `toIndex` in group `toGroup`, which may be its own group (a
- * reorder) or another. `toIndex` is the place it ends up, counted after it has
- * left wherever it was.
- *
- * The moved tab is in front of the group it lands in and that group takes the
- * focus, because the gesture that moved it was aimed there. A group it leaves
- * empty goes, and its room goes to the pane beside it.
- */
-export function moveTab(layout: PaneLayout, id: string, toGroup: number, toIndex: number): PaneLayout {
-  const from = findTab(layout, id)
-  const target = groupById(layout, toGroup)
-  if (from === null || target === undefined) return layout
-  const source = groupById(layout, from.group)!
-  const ref = source.tabs[from.index]!
-
-  if (toGroup === from.group) {
-    const remaining = source.tabs.filter((_, index) => index !== from.index)
-    const at = Math.max(0, Math.min(toIndex, remaining.length))
-    if (at === from.index) return activateTab(layout, id)
-    const tabs = [...remaining.slice(0, at), ref, ...remaining.slice(at)]
-    return normalize(layout.root, replaced(layout, { id: source.id, tabs, activeId: id }), source.id, layout)
-  }
-
-  const at = Math.max(0, Math.min(toIndex, target.tabs.length))
-  const tabs = [...target.tabs.slice(0, at), ref, ...target.tabs.slice(at)]
-  return normalize(
-    layout.root,
-    replaced(layout, without(source, from.index), { id: target.id, tabs, activeId: id }),
-    target.id,
-    layout
+    layout.nextId
   )
 }
 
@@ -860,270 +738,7 @@ export function splitWith(layout: PaneLayout, id: string, target: number, edge: 
     insertBeside(layout.root, target, { group: created }, edge),
     [...replaced(layout, without(source, from.index)), { id: created, tabs: [source.tabs[from.index]!], activeId: id }],
     created,
-    { nextId: created + 1, families: layout.families }
-  )
-}
-
-/**
- * Sends the focused group's front tab to the pane beside it (`besideOf`), or
- * splits it off into a new pane on the right when the focused one is alone.
- * The split button and Ctrl+\ both mean this.
- *
- * A pane alone with one tab has nothing to split, and is left alone.
- */
-export function sendBeside(layout: PaneLayout): PaneLayout {
-  const group = focusedGroup(layout)
-  const front = activeRef(group)
-  if (front === null) return layout
-  const beside = besideOf(layout, group.id)
-  if (beside === null) return splitWith(layout, paneId(front), group.id, 'right')
-  return moveTab(layout, paneId(front), beside, groupById(layout, beside)!.tabs.length)
-}
-
-/**
- * Puts a tab in the pane beside the focused one, opening that pane if there is
- * only one - the launcher's "Start beside".
- *
- * Opened and then moved, rather than opened there directly, because a session
- * may already have a tab by the time it is placed: `reconcile` gives every
- * hosted session one, in the focused group. A lone tab in a lone pane has
- * nothing to sit beside, and stays where it is.
- */
-export function placeBeside(layout: PaneLayout, ref: PaneRef): PaneLayout {
-  const id = paneId(ref)
-  const home = layout.focused
-  const opened = openTab(layout, ref, home)
-  const beside = besideOf(opened, home)
-  if (beside === null) return splitWith(opened, id, home, 'right')
-  return moveTab(opened, id, beside, groupById(opened, beside)!.tabs.length)
-}
-
-/**
- * Puts a tab in group `group` and in front of it - the pane whose `+` asked
- * for it, whichever pane is focused by the time it arrives.
- *
- * Opened and then moved, for the reason `placeBeside` is: `reconcile` may have
- * given a new session a tab in the focused group first. A group that is gone
- * by then - its pane closed while a launch was in flight - means the focused
- * one, because a tab with nowhere it was asked to go still has to go somewhere.
- */
-export function placeIn(layout: PaneLayout, ref: PaneRef, group: number): PaneLayout {
-  if (groupById(layout, group) === undefined) return openTab(layout, ref)
-  const id = paneId(ref)
-  const opened = openTab(layout, ref, group)
-  const at = findTab(opened, id)
-  if (at === null || at.group === group) return opened
-  return moveTab(opened, id, group, groupById(opened, group)!.tabs.length)
-}
-
-/**
- * Opens a tab beside tab `anchor` and leaves the keyboard where it was: what a
- * session's agent asked to show the user, while the user goes on typing to
- * that session.
- *
- * It goes to the pane beside the one holding `anchor` (`besideOf`), in front
- * there, or into a new pane on that one's right when it has no neighbour or
- * its neighbour is the focused pane. With `anchor` null or in no pane, the
- * focused pane stands in for it. A tab already open comes to the front where
- * it is, unless that is the anchor's own pane, where it would hide the anchor,
- * or the focused pane, where it would take the keyboard: then it moves beside,
- * and the anchor is the one in front of its pane. One already in front of the
- * focused pane is left there. Either way the focused pane stays focused with
- * the same tab in front.
- */
-export function openBeside(layout: PaneLayout, ref: PaneRef, anchor: string | null): PaneLayout {
-  const id = paneId(ref)
-  if (id === anchor || focusedGroup(layout).activeId === id) return layout
-  const home = homeOf(layout, anchor)
-  const at = findTab(layout, id)
-  if (at !== null && at.group !== home && at.group !== layout.focused) {
-    const group = groupById(layout, at.group)!
-    if (group.activeId === id) return layout
-    return normalize(layout.root, replaced(layout, { ...group, activeId: id }), layout.focused, layout)
-  }
-  let base = layout
-  if (at !== null) {
-    // Behind the front of the focused pane, or in the anchor's own pane: it
-    // leaves for the pane beside.
-    const group = groupById(layout, at.group)!
-    const left = without(group, at.index)
-    const front = group.activeId === id && anchor !== null && findTab(layout, anchor) !== null ? anchor : left.activeId
-    base = normalize(layout.root, replaced(layout, { ...left, activeId: front }), layout.focused, layout)
-  }
-  const beside = besideOf(base, home)
-  if (beside === null || beside === base.focused) {
-    const created = base.nextId
-    return normalize(
-      insertBeside(base.root, home, { group: created }, 'right'),
-      [...base.groups, { id: created, tabs: [ref], activeId: id }],
-      base.focused,
-      { nextId: created + 1, families: base.families }
-    )
-  }
-  const target = groupById(base, beside)!
-  return normalize(base.root, replaced(base, { id: target.id, tabs: [...target.tabs, ref], activeId: id }), base.focused, base)
-}
-
-/**
- * `openBeside` for a tab that stands as the preview (`openFile`'s rule): a
- * session's agent showing several things in a row replaces the last one it
- * showed rather than leaving a tab for each, and the user keeps one the usual
- * way. A new tab takes the preview's place when the preview is in a pane that
- * is neither the focused one nor the anchor's, and comes to the front there;
- * otherwise it opens as `openBeside` opens it, as the new preview. A tab
- * already open is only brought beside. `preview` is the id of the tab standing
- * as the preview now, or null; what comes back is the layout and the preview
- * after.
- */
-export function openBesideAsPreview(
-  layout: PaneLayout,
-  ref: PaneRef,
-  anchor: string | null,
-  preview: string | null
-): { layout: PaneLayout; preview: string | null } {
-  const id = paneId(ref)
-  const still = preview !== null && findTab(layout, preview) !== null ? preview : null
-  if (findTab(layout, id) !== null) return { layout: openBeside(layout, ref, anchor), preview: still }
-  const at = still === null ? null : findTab(layout, still)
-  if (at !== null && at.group !== layout.focused && at.group !== homeOf(layout, anchor)) {
-    const group = groupById(layout, at.group)!
-    const tabs = group.tabs.map((tab) => (paneId(tab) === still ? ref : tab))
-    return {
-      layout: normalize(layout.root, replaced(layout, { id: group.id, tabs, activeId: id }), layout.focused, layout),
-      preview: id
-    }
-  }
-  return { layout: openBeside(layout, ref, anchor), preview: id }
-}
-
-/** The pane `anchor` is in, or the focused one when it is null or in none. */
-function homeOf(layout: PaneLayout, anchor: string | null): number {
-  return (anchor === null ? undefined : findTab(layout, anchor)?.group) ?? layout.focused
-}
-
-/** A file tab, as `openFile` takes it. */
-export type FileRef = Extract<PaneRef, { kind: 'file' }>
-
-/**
- * Opens a file to be read beside the session that is changing it.
- *
- * Where it lands is the whole point of the rule. With a session in front of the
- * focused pane, the file goes to the pane **beside** it (`besideOf`) - opening
- * one if the focused pane is alone - so the terminal and the file are side by
- * side rather than one hiding the other. With anything else in front, the file
- * opens in the focused pane: that is the pane already being used for reading,
- * and a file sent past it would take the session's place on the far side.
- *
- * **Preview.** A file opened by a single click stands as the pane's preview tab
- * and the next single click replaces it in place, so reading through a tree
- * does not leave a tab per file looked at. `keep` opens a tab that stays - a
- * double click, or Ctrl+P - and keeping the preview itself turns it into an
- * ordinary tab. `preview` is the id of the tab standing as the preview now, or
- * null; what comes back is the layout and the preview after.
- */
-export function openFile(
-  layout: PaneLayout,
-  ref: FileRef,
-  preview: string | null,
-  keep: boolean
-): { layout: PaneLayout; preview: string | null } {
-  const id = paneId(ref)
-  const still = preview !== null && findTab(layout, preview) !== null ? preview : null
-
-  if (findTab(layout, id) !== null) {
-    return { layout: activateTab(layout, id), preview: keep && still === id ? null : still }
-  }
-
-  const home = focusedGroup(layout)
-  const reading = activeRef(home)?.kind !== 'session'
-  const beside = reading ? null : besideOf(layout, home.id)
-  if (!reading && beside === null) {
-    return { layout: splitWith(openTab(layout, ref, home.id), id, home.id, 'right'), preview: keep ? still : id }
-  }
-  return placeTab(layout, ref, beside ?? home.id, still, keep)
-}
-
-/**
- * Opens a tab that may stand as the preview, in group `group` - the focused
- * one unless told otherwise. The preview rule of `openFile`, for a tab that
- * goes where it is sent rather than beside a session: a plugin's, opened with
- * `preview`. There is one preview, whatever kind of tab it is, so a plugin's
- * link clicked after a file's single click replaces that file.
- */
-export function openTabWithPreview(
-  layout: PaneLayout,
-  ref: PaneRef,
-  preview: string | null,
-  keep: boolean,
-  group = layout.focused
-): { layout: PaneLayout; preview: string | null } {
-  const id = paneId(ref)
-  const still = preview !== null && findTab(layout, preview) !== null ? preview : null
-  if (findTab(layout, id) !== null) {
-    return { layout: activateTab(layout, id), preview: keep && still === id ? null : still }
-  }
-  return placeTab(layout, ref, (groupById(layout, group) ?? focusedGroup(layout)).id, still, keep)
-}
-
-/**
- * A tab not open yet, into group `target`: in the preview's place when it is
- * one too and the preview is in that group, at the end otherwise. `still` is
- * a preview known to be open, or null.
- */
-function placeTab(
-  layout: PaneLayout,
-  ref: PaneRef,
-  target: number,
-  still: string | null,
-  keep: boolean
-): { layout: PaneLayout; preview: string | null } {
-  const id = paneId(ref)
-  if (!keep && still !== null && findTab(layout, still)!.group === target) {
-    const group = groupById(layout, target)!
-    const tabs = group.tabs.map((tab) => (paneId(tab) === still ? ref : tab))
-    return {
-      layout: normalize(layout.root, replaced(layout, { id: target, tabs, activeId: id }), target, layout),
-      preview: id
-    }
-  }
-  return { layout: openTab(layout, ref, target), preview: keep ? still : id }
-}
-
-/**
- * The group that takes over a closing one: across the side its room goes to
- * (`prune`), the pane sharing the most of that side. A closed pane's tabs and
- * its room go to the same place.
- */
-function heirOf(layout: PaneLayout, id: number): number {
-  const parent = pathTo(layout.root, id)?.at(-1)
-  if (parent !== undefined) {
-    const { split, index } = parent
-    const towards: PaneEdge =
-      index > 0 ? (split.axis === 'row' ? 'left' : 'top') : split.axis === 'row' ? 'right' : 'bottom'
-    const across = neighbourAt(layout, id, towards)
-    if (across !== null) return across
-  }
-  return layout.groups.find((group) => group.id !== id)!.id
-}
-
-/**
- * Closes a group by handing its tabs to the pane that takes its room, never by
- * closing them. A group's close button that ended the sessions in it would be
- * a destructive control dressed as a layout one.
- */
-export function closeGroup(layout: PaneLayout, id: number): PaneLayout {
-  const leaving = groupById(layout, id)
-  if (leaving === undefined || layout.groups.length < 2) return layout
-  const heir = groupById(layout, heirOf(layout, id))!
-  return normalize(
-    layout.root,
-    replaced(
-      layout,
-      { id: heir.id, tabs: [...heir.tabs, ...leaving.tabs], activeId: heir.activeId },
-      { id, tabs: [], activeId: null }
-    ),
-    heir.id,
-    layout
+    created + 1
   )
 }
 
@@ -1145,23 +760,15 @@ export function resizeSplit(layout: PaneLayout, path: readonly number[], sizes: 
     return { ...node, children: node.children.map((current, index) => (index === at ? changed : current)) }
   }
   const root = walk(layout.root, 0)
-  return root === null ? layout : normalize(root, layout.groups, layout.focused, layout)
+  return root === null ? layout : normalize(root, layout.groups, layout.focused, layout.nextId)
 }
 
 /**
  * The layout as it can actually be drawn: tabs whose thing is gone are
  * dropped, and things that exist with no tab are given one.
  *
- * `keep` says whether a tab's thing still exists - a project discovery still
- * finds, a session main still hosts, a view main still holds. `extra` is what
- * exists and must have a tab whether or not anything placed it: every session
- * the desktop's own process hosts (`unplacedSessionTabs`), and the Browser tab while
- * main holds a page. Those land in the focused group.
- *
- * Derived, rather than synced into state in an effect, for the reason the
- * strips always were: a session that appears after a renderer reload, or a
- * page's `window.open`, would otherwise render once with no tab and again
- * with one.
+ * `keep` says whether a tab's thing still exists. `extra` is what must have a
+ * tab whether or not anything placed it: those land in the focused group.
  */
 export function reconcile(
   layout: PaneLayout,
@@ -1182,259 +789,7 @@ export function reconcile(
     const target = groups[into]!
     groups[into] = { ...target, tabs: [...target.tabs, ...added] }
   }
-  return normalize(layout.root, groups, layout.focused, {
-    nextId: layout.nextId,
-    families: familiesOfExisting(layout.families, groups, keep)
-  })
-}
-
-/**
- * The arrangements with the children that are gone taken out: a child whose
- * session `keep` no longer knows is no longer shrunk, closed or ordered.
- *
- * `keep` answers true for every session until the first list has been read,
- * so a window that has only just reloaded does not forget its arrangement
- * before it has been told which children still run.
- */
-function familiesOfExisting(
-  families: FamilyStates,
-  groups: readonly PaneGroup[],
-  keep: (ref: PaneRef) => boolean
-): FamilyStates {
-  const entries = Object.entries(families)
-  if (entries.length === 0) return families
-  const parents = new Map(groups.flatMap((group) => group.tabs.map((ref) => [paneId(ref), ref] as const)))
-  const kept: Record<string, FamilyState> = {}
-  let pruned = false
-  for (const [tab, state] of entries) {
-    const parent = parents.get(tab)
-    const next =
-      parent === undefined ? null : pruneFamilyState(state, (id) => keep(sessionRef(id, hostOf(parent))))
-    if (next !== null) kept[tab] = next
-    if (next !== state) pruned = true
-  }
-  return pruned ? kept : families
-}
-
-/**
- * The sessions `reconcile` gives a tab to whether or not anything placed one.
- *
- * Sessions in the desktop's own process end with it, so each one it hosts is this
- * window's and has a tab. Sessions in a host outlive the window and are shared
- * by every device that reaches it, while the arrangement is kept per device:
- * a session gets a tab here only where this device placed one (its saved
- * layout, a launch, Open in the sessions pane), so none is given one unasked.
- * The desktop's own process runs this PC's sessions only.
- *
- * **A child is given none either way.** One an agent started is drawn under its
- * parent in the sessions tree and shown in its parent's tab; it never adds a
- * tab or a pane to the window by starting, and only the user's press on its row
- * opens one (`resolveFamilyPress`).
- */
-export function unplacedSessionTabs(
-  sessions: readonly { id: number; parentId?: number | null }[],
-  perDevice: boolean
-): PaneRef[] {
-  return perDevice ? [] : sessions.filter((session) => !isChild(session)).map((session) => sessionRef(session.id))
-}
-
-/** The ids of the sessions on `host` (this PC's by default) the layout has a tab for. */
-export function sessionTabIds(layout: PaneLayout, host: string = LOCAL_HOST_KEY): Set<number> {
-  return new Set(
-    layout.groups.flatMap((group) => group.tabs.flatMap((ref) => (isSessionOn(ref, host) ? [ref.id] : [])))
-  )
-}
-
-/**
- * The children each of this layout's session tabs on `host` holds in its
- * family view, by the row id of the session whose tab it is: every child with
- * no tab of its own whose nearest running ancestor with a tab here is that
- * session (`tabHolder`), in the order the sessions are given.
- *
- * A child that has exited is not held (`inFamilyTree`), kept or not; a lost
- * one is. Whether the view fits the pane is no part of it: a child is the
- * tab's whether the pane has room to draw it or not.
- */
-export function familiesHere<T extends FamilyMember>(
-  layout: PaneLayout,
-  sessions: readonly T[],
-  host: string = LOCAL_HOST_KEY
-): Map<number, T[]> {
-  return heldHere(layout, sessions, host, inFamilyTree)
-}
-
-/**
- * The children the crumb of each session tab on `host` may hold as chips, by
- * the row id of the session whose tab it is: those of its family
- * (`familiesHere`), and each failed command that is the last command its
- * parent started. A later command of the same parent takes the failed one's
- * place, so failed chips never pile up.
- */
-export function crumbFamiliesHere<T extends FamilyMember>(
-  layout: PaneLayout,
-  sessions: readonly T[],
-  host: string = LOCAL_HOST_KEY
-): Map<number, T[]> {
-  const latest = new Map<number, number>()
-  for (const session of sessions) {
-    if (!isChild(session) || !isCommandChild(session)) continue
-    const parent = session.parentId as number
-    latest.set(parent, Math.max(session.id, latest.get(parent) ?? 0))
-  }
-  return heldHere(
-    layout,
-    sessions,
-    host,
-    (session) =>
-      inFamilyTree(session) || (isFailedCommand(session) && latest.get(session.parentId as number) === session.id)
-  )
-}
-
-/** The children `holds` lets in that have no tab of their own, by the session whose tab here holds them. */
-function heldHere<T extends FamilyMember>(
-  layout: PaneLayout,
-  sessions: readonly T[],
-  host: string,
-  holds: (session: T) => boolean
-): Map<number, T[]> {
-  const tabbed = sessionTabIds(layout, host)
-  const byId = new Map(sessions.map((session) => [session.id, session]))
-  const held = new Map<number, T[]>()
-  for (const session of sessions) {
-    if (!isChild(session) || tabbed.has(session.id) || !holds(session)) continue
-    const holder = tabHolder(byId, session.id, tabbed)
-    if (holder === null) continue
-    const family = held.get(holder)
-    if (family === undefined) held.set(holder, [session])
-    else family.push(session)
-  }
-  return held
-}
-
-/**
- * Whether the pane a parent's tab is in has room for its family view, by the
- * tab's `paneId`: what the window measured (`familyRoom`), or true for a pane
- * it has not measured yet.
- */
-export type FamilyRoomOf = (tab: string) => boolean
-
-/**
- * How this device shows children in their parent's tab. Passed where the
- * answer changes who is open here, and `null` there means it does not show
- * them there at all.
- */
-export interface FamilyShown {
-  roomOf: FamilyRoomOf
-  /** Whether commands have cards without being opened (`AppSettings.showCommandsInParentTab`). */
-  commandCards: boolean
-}
-
-/**
- * The running sessions on `host` (this PC's by default) that a family view
- * here shows, none of which has a tab: the running children of a tab here
- * whose pane has room for them, but those out of the view (`isOut`).
- * They are open here all the same - the connection carries their terminals,
- * and the sessions pane does not list them as not open.
- */
-export function familyViewIds(
-  layout: PaneLayout,
-  sessions: readonly FamilyMember[],
-  host: string,
-  shown: FamilyShown
-): Set<number> {
-  const ids = new Set<number>()
-  for (const [holder, family] of familiesHere(layout, sessions, host)) {
-    const tab = paneId(sessionRef(holder, host))
-    if (!shown.roomOf(tab)) continue
-    for (const child of familyChildren(family, layout.families[tab] ?? PLAIN_FAMILY, shown.commandCards)) {
-      if (child.status === 'running') ids.add(child.id)
-    }
-  }
-  return ids
-}
-
-/**
- * The running sessions on `host` (this PC's by default) this layout has no
- * tab for: the sessions pane lists them as not open here, with Open and End.
- * An ended session has nothing to open.
- *
- * With `shown` (this device shows children in their parent's tab), a child
- * its parent's tab here shows is not one of them: it is open here, in that
- * tab. A child in a pane without room is, and so is any child when `shown` is
- * null.
- */
-export function notOpenHere<T extends FamilyMember>(
-  layout: PaneLayout,
-  sessions: readonly T[],
-  host: string = LOCAL_HOST_KEY,
-  shown: FamilyShown | null = null
-): T[] {
-  const tabs = sessionTabIds(layout, host)
-  const inFamilies = shown === null ? new Set<number>() : familyViewIds(layout, sessions, host, shown)
-  return sessions.filter(
-    (session) => session.status === 'running' && !tabs.has(session.id) && !inFamilies.has(session.id)
-  )
-}
-
-/**
- * The ids of the sessions on `host` the window's connection to it carries
- * the terminals of, in id order: those with a tab here, and with `shown`,
- * the running children a family view here shows (`familyViewIds`).
- */
-export function shownSessionIds(
-  layout: PaneLayout,
-  sessions: readonly FamilyMember[],
-  host: string = LOCAL_HOST_KEY,
-  shown: FamilyShown | null = null
-): number[] {
-  const ids = sessionTabIds(layout, host)
-  if (shown !== null) for (const id of familyViewIds(layout, sessions, host, shown)) ids.add(id)
-  return [...ids].sort((a, b) => a - b)
-}
-
-/**
- * Whether closing session `id`'s tab leaves it in a family view here: it is a
- * child, this device shows children in their parent's tab (`shown`), and a
- * running ancestor still has a tab whose pane has room. Close tab, keep
- * running on such a tab lets nothing of it go, because the family view is
- * where it is on screen next. A command that is put away there goes back to
- * its chip, so it does not; a close the user made earlier is taken back with
- * the tab (`reopenFamilyChild`) and does not count.
- */
-export function returnsToFamily(
-  layout: PaneLayout,
-  sessions: readonly FamilyMember[],
-  id: number,
-  host: string = LOCAL_HOST_KEY,
-  shown: FamilyShown | null = null
-): boolean {
-  if (shown === null) return false
-  const session = sessions.find((each) => each.id === id)
-  if (session === undefined || !isChild(session)) return false
-  const tabbed = sessionTabIds(layout, host)
-  tabbed.delete(id)
-  const holder = tabHolder(new Map(sessions.map((each) => [each.id, each])), id, tabbed)
-  if (holder === null) return false
-  const tab = paneId(sessionRef(holder, host))
-  const state = uncloseChild(layout.families[tab] ?? PLAIN_FAMILY, id)
-  return shown.roomOf(tab) && !isOut(session, state, shown.commandCards)
-}
-
-/**
- * Ctrl+Tab: the next tab across every group, as one ring.
- *
- * Counted from the focused group's front tab, in reading order, and wrapping
- * from the last tab of the last group to the first of the first. Landing in
- * another group moves the focus there, so the keyboard and the eye stay on the
- * same pane.
- */
-export function cycleTab(layout: PaneLayout, step: 1 | -1): PaneLayout {
-  const ring = layout.groups.flatMap((group) => group.tabs.map(paneId))
-  if (ring.length < 2) return layout
-  const current = activeRef(focusedGroup(layout))
-  const at = current === null ? -1 : ring.indexOf(paneId(current))
-  const next = ring[(at + step + ring.length) % ring.length]
-  return next === undefined ? layout : activateTab(layout, next)
+  return normalize(layout.root, groups, layout.focused, layout.nextId)
 }
 
 // ---------------------------------------------------------------------------
@@ -1444,7 +799,7 @@ export function cycleTab(layout: PaneLayout, step: 1 | -1): PaneLayout {
 /**
  * What `AppSettings.paneLayout` keeps: the tree, with the persistable tabs in
  * their groups and which was in front. A group with nothing written down in it
- * - only the Browser tab - is not written down either, and its room goes where it
+ * - only the browser - is not written down either, and its room goes where it
  * would have gone had it closed. A group holding only sessions comes back
  * empty and disappears on an ordinary start, which is the honest restore of a
  * group whose every tab was a process that did not survive; after a crash,
@@ -1470,14 +825,9 @@ export function toSaved(layout: PaneLayout): SavedPaneLayout {
       ? { axis: node.axis, children: node.children.map(write), sizes: [...node.sizes] }
       : storedGroup(written.get(node.group)!)
   const focus = survivor(leafIds(layout.root), keep, layout.focused)
-  const families = familiesOnTabs(
-    layout.families,
-    new Set([...written.values()].flatMap((group) => group.panes.map(paneId)))
-  )
   return {
     root: write(root),
     focused: leafIds(root).indexOf(focus),
-    ...(Object.keys(families).length === 0 ? {} : { families })
   }
 }
 
@@ -1526,10 +876,7 @@ export function fromSaved(saved: SavedPaneLayout | null): PaneLayout {
     return { group: id }
   }
   const root = read(saved.root)
-  return normalize(root, groups, groups[saved.focused]?.id ?? 1, {
-    nextId: groups.length + 1,
-    families: saved.families ?? EMPTY_LAYOUT.families
-  })
+  return normalize(root, groups, groups[saved.focused]?.id ?? 1, groups.length + 1)
 }
 
 /**
@@ -1547,10 +894,8 @@ export function upgradeSavedLayout(value: unknown, splitPct: unknown): SavedPane
   const record = value as Record<string, unknown>
   if (typeof record.root === 'object' && record.root !== null) {
     if (record.families === undefined) return value as SavedPaneLayout
-    // Each parent's arrangement that reads is kept, the rest dropped.
-    const { families: written, ...rest } = record
-    const families = readFamilyStates(written)
-    return (families === null ? rest : { ...rest, families }) as unknown as SavedPaneLayout
+    // An older build kept how each parent's tab arranged its children beside the tree.
+    return { root: record.root, focused: record.focused } as SavedPaneLayout
   }
   const { groups, focused } = record
   if (!Array.isArray(groups) || groups.length === 0) return null
@@ -1565,206 +910,4 @@ export function upgradeSavedLayout(value: unknown, splitPct: unknown): SavedPane
           sizes: list.length === 2 ? [1 - second, second] : list.map(() => 1 / list.length)
         }
   return { root, focused: typeof focused === 'number' ? focused : 0 }
-}
-
-/**
- * Where a reopened group goes when no tab of its own survived to say: beside
- * the nearest pane, in the saved tree, that is open now - on the side it was
- * on. `currentOf` says which open group, if any, a saved group became.
- */
-function anchorFor(
-  tree: PaneNode,
-  at: number,
-  currentOf: (at: number) => number | null
-): { anchor: number; edge: PaneEdge } | null {
-  const path = pathTo(tree, at) ?? []
-  for (let depth = path.length - 1; depth >= 0; depth -= 1) {
-    const { split, index } = path[depth]!
-    const siblings = split.children
-      .map((_, sibling) => sibling)
-      .filter((sibling) => sibling !== index)
-      .sort((a, b) => Math.abs(a - index) - Math.abs(b - index) || a - b)
-    for (const sibling of siblings) {
-      const before = sibling < index
-      const leaves = leafIds(split.children[sibling]!)
-      for (const leaf of before ? leaves.reverse() : leaves) {
-        const anchor = currentOf(leaf)
-        if (anchor === null) continue
-        const edge: PaneEdge = split.axis === 'row' ? (before ? 'right' : 'left') : before ? 'bottom' : 'top'
-        return { anchor, edge }
-      }
-    }
-  }
-  return null
-}
-
-/**
- * Puts each reopened session in the tab of the lost session it reopened,
- * where that tab still is: the same pane, the same place in its strip, and in
- * front if that tab was. `pairs` maps a lost session's row id to the row id
- * of the session that reopened it; a pair whose lost session has no tab here
- * changes nothing. A tab the reopened session already had elsewhere goes, so
- * it is open once. Both ids are row ids on `host` (this PC's by default): a
- * tab of another host's session is never swapped.
- */
-export function replaceSessionTabs(
-  layout: PaneLayout,
-  pairs: ReadonlyMap<number, number>,
-  host: string = LOCAL_HOST_KEY
-): PaneLayout {
-  const swaps = new Map<number, number>()
-  for (const [from, to] of pairs) {
-    if (findTab(layout, paneId(sessionRef(from, host))) !== null) swaps.set(from, to)
-  }
-  if (swaps.size === 0) return layout
-  const reopened = new Set([...swaps.values()].map((id) => paneId(sessionRef(id, host))))
-  const groups = layout.groups.map((group): PaneGroup => {
-    const tabs = group.tabs
-      .filter((ref) => !reopened.has(paneId(ref)))
-      .map((ref): PaneRef => {
-        const to = isSessionOn(ref, host) ? swaps.get(ref.id) : undefined
-        return to === undefined ? ref : sessionRef(to, host)
-      })
-    const front = group.tabs.find((ref) => paneId(ref) === group.activeId)
-    const swapped = front !== undefined && isSessionOn(front, host) ? swaps.get(front.id) : undefined
-    const activeId =
-      swapped !== undefined
-        ? paneId(sessionRef(swapped, host))
-        : tabs.some((ref) => paneId(ref) === group.activeId)
-          ? group.activeId
-          : tabs.at(-1) === undefined
-            ? null
-            : paneId(tabs.at(-1)!)
-    return { ...group, tabs, activeId }
-  })
-  // A reopened session is a new tab, and the arrangement of its predecessor's
-  // children does not carry to a family that is not those children.
-  const tabs = new Set(groups.flatMap((group) => group.tabs.map(paneId)))
-  return { ...layout, groups, families: familiesOnTabs(layout.families, tabs) }
-}
-
-/**
- * Puts reopened sessions where the sessions they replace were.
- *
- * `saved` is the layout the crashed run last wrote, and `pairs` maps each lost
- * session's row id to the row id of the session that reopened it. A session
- * lands after the nearest tab before it in its saved strip that is still open
- * in the same pane, or first in that pane when none is - so it keeps its place
- * among whatever survived, without depending on which of its neighbours were
- * reopened too.
- *
- * Its pane is the one holding the first tab of its saved group that is still
- * open. A saved group whose every tab was a session went with them, and is
- * opened again on the side it was on, beside the nearest pane in the saved
- * tree that is open now (`anchorFor`). A reopened session the saved layout
- * does not name is left wherever it already is.
- *
- * A group's front tab comes back when it was one of these sessions, and the
- * focus goes back to the pane that had it when that pane is one these
- * sessions went back into.
- *
- * Both ids in `pairs` are row ids on `host` (this PC's by default): a saved
- * tab of another host's session with the same number is left alone, and keeps
- * its place among the tabs that are not being placed.
- */
-export function placeRestored(
-  layout: PaneLayout,
-  saved: SavedPaneLayout | null,
-  pairs: ReadonlyMap<number, number>,
-  host: string = LOCAL_HOST_KEY
-): PaneLayout {
-  if (saved === null) return layout
-  const leaves = savedGroups(saved)
-  const named = new Map<number, number>()
-  for (const group of leaves) {
-    for (const pane of group.panes) {
-      if (!isSessionOn(pane, host)) continue
-      const reopened = pairs.get(pane.id)
-      if (reopened !== undefined) named.set(pane.id, reopened)
-    }
-  }
-  if (named.size === 0) return layout
-
-  let next = 0
-  const indexed = (node: SavedPaneNode): PaneNode =>
-    isSavedSplit(node)
-      ? { axis: node.axis, children: node.children.map(indexed), sizes: node.sizes }
-      : { group: next++ }
-  const tree = indexed(saved.root)
-
-  // Off wherever `reconcile` put them, to go back where they were.
-  const placing = new Set([...named.values()].map((id) => paneId(sessionRef(id, host))))
-  const groups = new Map(
-    layout.groups.map((group) => [
-      group.id,
-      { tabs: group.tabs.filter((ref) => !placing.has(paneId(ref))), activeId: group.activeId }
-    ])
-  )
-  let root = layout.root
-  let nextId = layout.nextId
-  let focused = layout.focused
-  const became = new Map<number, number>()
-  const holding = (id: string): number | null => {
-    for (const [group, { tabs }] of groups) if (tabs.some((ref) => paneId(ref) === id)) return group
-    return null
-  }
-  const currentOf = (at: number): number | null => {
-    const placed = became.get(at)
-    if (placed !== undefined) return placed
-    for (const pane of leaves[at]!.panes) {
-      if (isSessionOn(pane, host)) continue
-      const group = holding(paneId(pane))
-      if (group !== null) return group
-    }
-    return null
-  }
-
-  leaves.forEach((savedGroup, at) => {
-    if (!savedGroup.panes.some((pane) => isSessionOn(pane, host) && named.has(pane.id))) return
-
-    let target = currentOf(at)
-    if (target === null) {
-      if ([...groups.values()].every((group) => group.tabs.length === 0)) {
-        target = groups.keys().next().value!
-      } else {
-        target = nextId
-        nextId += 1
-        groups.set(target, { tabs: [], activeId: null })
-        const found = anchorFor(tree, at, currentOf)
-        if (found !== null) {
-          root = insertBeside(root, found.anchor, { group: target }, found.edge)
-        } else {
-          const leaf = { group: target }
-          root = { axis: 'row', children: at === 0 ? [leaf, root] : [root, leaf], sizes: [0.5, 0.5] }
-        }
-      }
-    }
-
-    const tabs = [...groups.get(target)!.tabs]
-    let activeId = groups.get(target)!.activeId
-    let position = 0
-    for (const pane of savedGroup.panes) {
-      if (isSessionOn(pane, host)) {
-        const reopened = named.get(pane.id)
-        if (reopened === undefined) continue
-        const ref: PaneRef = sessionRef(reopened, host)
-        tabs.splice(position, 0, ref)
-        position += 1
-        if (savedGroup.activeId === paneId(pane)) activeId = paneId(ref)
-        continue
-      }
-      const index = tabs.findIndex((ref) => paneId(ref) === paneId(pane))
-      if (index >= 0) position = index + 1
-    }
-    groups.set(target, { tabs, activeId })
-    if (saved.focused === at) focused = target
-    became.set(at, target)
-  })
-
-  return normalize(
-    root,
-    [...groups].map(([id, group]) => ({ id, ...group })),
-    focused,
-    { nextId, families: layout.families }
-  )
 }

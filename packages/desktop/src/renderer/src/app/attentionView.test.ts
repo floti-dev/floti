@@ -61,8 +61,8 @@ describe('what the notices say', () => {
     expect(error('launch', null)).toBe('api-refactor couldn’t start')
   })
 
-  it('S15: Peek and Open as tab for a child that needs you, Dismiss for a refused start or an error', () => {
-    const actions = { show: vi.fn(), open: vi.fn(), dismiss: vi.fn() }
+  it('S15: Show for a child that needs you, Dismiss for a refused start or an error', () => {
+    const actions = { show: vi.fn(), dismiss: vi.fn() }
     const rows = awayRows(
       [
         notice({ id: 'needs-you-4', kind: 'needs-you', childId: 4, childName: 'worker-2', text: 'permission prompt' }),
@@ -72,16 +72,14 @@ describe('what the notices say', () => {
       actions
     )
     expect(rows.map((row) => row.actions.map((action) => action.label))).toEqual([
-      ['Preview', 'Open as tab'],
+      ['Show'],
       ['Dismiss'],
       ['Dismiss']
     ])
     expect(rows.map((row) => row.tone)).toEqual(['needs', 'needs', 'danger'])
     rows[0]!.actions[0]!.onPress()
-    rows[0]!.actions[1]!.onPress()
     rows[1]!.actions[0]!.onPress()
     expect(actions.show).toHaveBeenCalledWith(4)
-    expect(actions.open).toHaveBeenCalledWith(4)
     expect(actions.dismiss).toHaveBeenCalledWith('notice-1')
   })
 

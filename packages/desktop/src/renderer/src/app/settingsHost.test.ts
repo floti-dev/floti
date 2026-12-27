@@ -37,9 +37,9 @@ describe('settingsHostFor', () => {
 
   it('sends this device’s own keys to This PC whichever host is picked', () => {
     const given = deps()
-    settingsHostFor(given).write({ sessionMcp: false, browserMcpLocalOnly: true, showChildrenInParentTab: false })
+    settingsHostFor(given).write({ sessionMcp: false, browserMcpLocalOnly: true })
     expect(given.writeRemote).toHaveBeenCalledWith(BOX, { sessionMcp: false })
-    expect(given.writeLocal).toHaveBeenCalledWith({ browserMcpLocalOnly: true, showChildrenInParentTab: false })
+    expect(given.writeLocal).toHaveBeenCalledWith({ browserMcpLocalOnly: true })
 
     const own = deps()
     settingsHostFor(own).write({ browserMcpLocalOnly: false })

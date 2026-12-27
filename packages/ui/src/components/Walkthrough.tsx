@@ -8,12 +8,11 @@ import { dialogInput, dialogLabel } from './DialogParts'
 import { IconButton } from './IconButton'
 import {
   AgentIcon,
+  ArtifactIcon,
   CopyIcon,
-  DocIcon,
   FlotiMarkIcon,
   FolderIcon,
   GearIcon,
-  GlobeIcon,
   HistoryIcon,
   LayersIcon,
   MonitorIcon,
@@ -721,11 +720,11 @@ export interface TourStepProps {
 }
 
 const TOUR: readonly { key: string; icon: ReactNode; name: string; what: string; keys?: string }[] = [
-  { key: 'sessions', icon: <TerminalIcon width={15} height={15} />, name: 'Sessions', what: 'Workspaces and running sessions' },
+  { key: 'sessions', icon: <TerminalIcon width={15} height={15} />, name: 'Sessions', what: 'Groups and running sessions' },
   { key: 'profiles', icon: <LayersIcon width={15} height={15} />, name: 'Profiles', what: 'Saved launches' },
   { key: 'agents', icon: <AgentIcon width={15} height={15} />, name: 'Roles', what: 'Saved instructions for a session' },
-  { key: 'files', icon: <DocIcon width={15} height={15} />, name: 'Files', what: 'Read notes and documents' },
-  { key: 'browser', icon: <GlobeIcon width={15} height={15} />, name: 'Browser', what: 'Pages for you and your sessions' },
+  { key: 'artifacts', icon: <ArtifactIcon width={15} height={15} />, name: 'Artifacts', what: 'Pages your sessions make' },
+  { key: 'new', icon: <PlusIcon width={15} height={15} />, name: 'New session', what: 'Projects, files and the browser', keys: 'Ctrl+N' },
   { key: 'plugins', icon: <PlugIcon width={15} height={15} />, name: 'Plugins', what: 'Panels and tools you add' },
   { key: 'settings', icon: <GearIcon width={15} height={15} />, name: 'Settings', what: 'Hosts, themes and this tour' },
   {

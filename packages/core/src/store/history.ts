@@ -536,7 +536,7 @@ export function readHistorySession(store: Store, sessionId: string): HistorySess
  * Clearing **deletes the row** rather than writing an empty string, so a
  * cleared session is one that was never renamed - which is what makes it fall
  * back to the derived title instead of to a blank line. The name is sanitised
- * the way a tab's is: a control or zero-width character is invisible in the
+ * the way a panel's is: a control or zero-width character is invisible in the
  * field and reorders the row it lands in.
  *
  * Returns the session as it now reads, or null for an id the index does not

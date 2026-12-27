@@ -3,14 +3,14 @@ import type { ParkedDraft } from './useDocument'
 /**
  * Unsaved notes, by file, for as long as the window is open.
  *
- * A note's editor lives in its tab, and a tab is unmounted whenever another
- * tab comes to the front of its pane - so the draft is kept here rather than
- * in the editor, and handed back when the tab is drawn again. Closing the tab
+ * A note's editor lives in its panel, and a panel is unmounted whenever another
+ * arrangement or a page is shown - so the draft is kept here rather than
+ * in the editor, and handed back when the panel is drawn again. Closing the panel
  * keeps it too: opening the file again brings the edits back, marked unsaved,
  * rather than losing them to a click on a cross.
  *
  * Not React state, deliberately. A draft changes on every keystroke and
- * nothing outside the tab draws it; the tab strip's unsaved dot is told
+ * nothing outside the panel draws it; the panel's unsaved dot is told
  * separately, once per change of dirty, not once per letter.
  */
 const parked = new Map<string, ParkedDraft>()

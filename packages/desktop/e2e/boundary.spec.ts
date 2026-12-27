@@ -5,7 +5,23 @@ import type { RecordedChannel } from '../src/main/ipc-recorder'
 import { bearerOf, callTool, readMcpConfig } from '../test/mcp-client'
 import { startBrowserFixture } from './browser-fixture'
 import { TOKEN, installSample, pluginFrame, startServer, type SampleFixture } from './plugin-fixture'
-import { claudeRunIn, expect, openHistory, startSession, terminalText, test as base, typeLine, type Desktop } from './desktop'
+import {
+  claudeRunIn,
+  destination,
+  expect,
+  openBrowser,
+  openFiles,
+  openHistory,
+  openProject,
+  page,
+  panel,
+  sessionRow,
+  startSession,
+  terminalText,
+  test as base,
+  typeLine,
+  type Desktop
+} from './desktop'
 
 /**
  * Electron IPC carries only what `boundary.rs` lists as client-only: the
@@ -63,19 +79,15 @@ async function expectOnlyClientChannels(desktop: Desktop): Promise<void> {
   expect(foreign).toEqual([])
 }
 
-const destination = (desktop: Desktop, name: string | RegExp) =>
-  desktop.window.getByRole('navigation', { name: 'Destinations' }).getByRole('button', { name, exact: typeof name === 'string' })
-
 test('the launcher, a session and its terminal, and a project’s terminal use only client channels', async ({
   desktop,
   world
 }) => {
   const { window } = desktop
-  const pane = window.getByRole('region', { name: 'First pane' })
-  await window.getByRole('button', { name: 'alpha main' }).click()
-  await expect(pane.getByRole('textbox', { name: 'Terminal input' })).toBeAttached()
+  const project = await openProject(window, 'alpha')
+  await expect(project.getByRole('textbox', { name: 'Terminal input' })).toBeAttached()
   const id = await startSession(window, 'alpha')
-  await typeLine(pane, 'hello boundary')
+  await typeLine(panel(window, 'alpha'), 'hello boundary')
   await expect.poll(() => terminalText(window, id)).toContain('You said: hello boundary')
   await claudeRunIn(world, world.projects.alpha)
   await expectOnlyClientChannels(desktop)
@@ -84,18 +96,17 @@ test('the launcher, a session and its terminal, and a project’s terminal use o
 test('history comes over the window’s own connection', async ({ desktop }) => {
   const { window } = desktop
   const id = await startSession(window, 'alpha')
-  const pane = window.getByRole('region', { name: 'First pane' })
-  await typeLine(pane, 'plan the boundary')
+  await typeLine(panel(window, 'alpha'), 'plan the boundary')
   await expect.poll(() => terminalText(window, id)).toContain('You said: plan the boundary')
-  await typeLine(pane, '/exit')
-  await expect(window.getByRole('tab', { name: 'alpha, ended' })).toBeVisible()
+  await typeLine(panel(window, 'alpha'), '/exit')
+  await expect(sessionRow(window, 'alpha', 'ended')).toBeVisible()
 
-  // History's palette lists it, and Ctrl+Enter reads its conversation from the archive in a tab.
+  // History's palette lists it, and Ctrl+Enter reads its conversation from the archive on a page.
   const palette = await openHistory(window)
   await palette.getByRole('option', { name: /plan the boundary/ }).click()
   await window.keyboard.press('ControlOrMeta+Enter')
   await expect(palette).toHaveCount(0)
-  await expect(window.locator('[data-transcript]')).toContainText('You said: plan the boundary')
+  await expect(page(window, 'plan the boundary')).toContainText('You said: plan the boundary')
 
   const channels = await recorded(desktop)
   // Read over the window's connection: main was asked none of it.
@@ -106,18 +117,12 @@ test('history comes over the window’s own connection', async ({ desktop }) => 
 
 test('the Files view, a note and the profile form use only client channels', async ({ desktop }) => {
   const { window } = desktop
-  await window.locator('[data-rail="files"]').click()
-  const picker = window.getByRole('button', { name: 'Project', exact: true })
-  if ((await picker.textContent()) !== 'alpha') {
-    await picker.click()
-    await window.getByRole('listbox', { name: 'Projects' }).getByRole('option', { name: 'alpha', exact: true }).click()
-  }
-  const files = window.getByRole('group', { name: 'Project files' })
+  const files = await openFiles(window, 'alpha')
   await files.getByRole('button', { name: /^notes\b/ }).click()
   await files.getByRole('button', { name: /^first\.md/ }).click()
   await expect(window.getByRole('heading', { level: 1, name: 'First note' })).toBeVisible()
 
-  await destination(desktop, 'Profiles').click()
+  await destination(window, 'Profiles').click()
   // With no profile yet, the empty page's own next step.
   await window.getByRole('button', { name: 'New profile' }).and(window.locator('[data-empty-action]')).click()
   const dialog = window.getByRole('dialog', { name: 'New profile' })
@@ -126,7 +131,7 @@ test('the Files view, a note and the profile form use only client channels', asy
   await expectOnlyClientChannels(desktop)
 })
 
-test('plugin pages, a tool called by a session, and the Browser tab use only client channels', async ({
+test('plugin pages, a tool called by a session, and a web page use only client channels', async ({
   desktop,
   sample,
   world
@@ -140,9 +145,9 @@ test('plugin pages, a tool called by a session, and the Browser tab use only cli
       ).__flotiRouted.invoke('secrets:save', { key: 'sample-token', value: token, hosts: [host], plugins: ['sample'] }),
     { token: TOKEN, host: sample.server.url }
   )
-  await destination(desktop, /^Sample/).click()
-  const panel = await pluginFrame(window, 'dist/panels/main.html')
-  await panel.locator('[data-sample-item="2"]').click()
+  await destination(window, /^Sample/).click()
+  const main = await pluginFrame(window, 'dist/panels/main.html')
+  await main.locator('[data-sample-item="2"]').click()
   const item = await pluginFrame(window, 'dist/tabs/item.html')
   await expect(item.locator('h1')).toHaveText('Second item')
 
@@ -162,11 +167,11 @@ test('plugin pages, a tool called by a session, and the Browser tab use only cli
 
   const fixture = await startBrowserFixture()
   try {
-    await destination(desktop, 'Browser').click()
+    await openBrowser(window)
     const address = window.getByRole('combobox', { name: 'Address' })
     await address.fill(`${fixture.http}/`)
     await address.press('Enter')
-    await expect(window.getByRole('tab', { name: /^Floti fixture one/ })).toBeVisible()
+    await expect(panel(window, 'Floti fixture one')).toBeVisible()
   } finally {
     await fixture.close()
   }

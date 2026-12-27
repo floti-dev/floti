@@ -19,7 +19,7 @@ import { homePath, launchSentence, profileFor, profilesInOrder, rankProjects } f
 import {
   agentOptions,
   sandboxNote,
-  PLAIN_TAB_NOTE,
+  PLAIN_TERMINAL_NOTE,
   resolveLaunch,
   runnableAgent,
   worktreePlan,
@@ -365,7 +365,7 @@ export function NewSessionPopover({
       </div>
 
       {selected === null ? (
-        <p className="mb-3 text-secondary text-fg-muted">No folders yet. Add one to scan from the sidebar.</p>
+        <p className="mb-3 text-secondary text-fg-muted">No folders yet. Add one in New session.</p>
       ) : (
         <>
           <label htmlFor={`${ids}-folder`} className={cn(LABEL, 'mb-[5px] block')}>
@@ -449,7 +449,7 @@ export function NewSessionPopover({
             )}
             {launch.command !== null && agent !== null && (
               <p data-plain-tab className="-mt-1 text-meta leading-[1.5] text-fg-subtle">
-                {PLAIN_TAB_NOTE}
+                {PLAIN_TERMINAL_NOTE}
               </p>
             )}
             {note !== null && refused === null && (

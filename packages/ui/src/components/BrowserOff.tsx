@@ -16,7 +16,7 @@ export interface BrowserOffProps {
 }
 
 /**
- * What the Browser tab shows instead of a page when Floti runs without
+ * What the browser shows instead of a page when Floti runs without
  * Chromium's sandbox (DESIGN.md 5, "Empty states"): the pane's icon, what is
  * off, one sentence on why, and the way on - the command that turns the
  * sandbox on, in mono because it is machine text, with a button to copy it.

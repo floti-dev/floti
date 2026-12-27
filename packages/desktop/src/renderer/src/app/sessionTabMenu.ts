@@ -7,8 +7,8 @@ import {
 } from '@floti/core/types'
 import type { MenuEntry } from '@floti/ui'
 
-/** The session tab menu's Close tab, keep running. */
-export const KEEP_RUNNING = 'keep-running'
+/** End session: closing its panel leaves it running. */
+export const END_SESSION = 'end-session'
 
 const NOTIFY = 'notify:'
 
@@ -81,9 +81,9 @@ export function serverChoice(item: string): { act: ShareAct; isPublic: boolean; 
 }
 
 /**
- * What a session tab's menu offers: Close tab, keep running, the links of the
- * servers it runs, and what the user's phones are told of the session, where
- * its host says that. A session that has ended has no menu.
+ * What a session's own menu offers: the links of the servers it runs, what the
+ * user's phones are told of it, where its host says that, and its end. A
+ * session that has ended has none.
  */
 export function sessionTabMenu(record: SessionRecord | undefined, servers: readonly ServerShare[] = []): MenuEntry[] {
   if (record?.status !== 'running') return []
@@ -97,27 +97,30 @@ export function sessionTabMenu(record: SessionRecord | undefined, servers: reado
       ? []
       : [shareRow(server, true, server.public?.phase)])
   ])
-  const entries: MenuEntry[] = [
-    { kind: 'item', id: KEEP_RUNNING, label: 'Close tab, keep running' },
+  const { notify } = record
+  const levels: MenuEntry[] =
+    notify === undefined
+      ? []
+      : [
+          { kind: 'separator', id: 'notify-separator' },
+          { kind: 'heading', id: 'notify-heading', label: 'Notifications' },
+          ...NOTIFY_LEVELS.map(
+            (level): MenuEntry => ({
+              kind: 'item',
+              id: `${NOTIFY}${level}`,
+              label: NOTIFY_LEVEL_LABELS[level],
+              checked: notify.level === level,
+              ...(notify.defaultLevel === level ? { hint: 'Default', hintSans: true } : {})
+            })
+          )
+        ]
+  return [
     ...links,
     ...(others.length === 0 ? [] : [{ kind: 'separator', id: 'server-separator' } as const]),
-    ...others
-  ]
-  const { notify } = record
-  if (notify === undefined) return entries
-  return [
-    ...entries,
-    { kind: 'separator', id: 'notify-separator' },
-    { kind: 'heading', id: 'notify-heading', label: 'Notifications' },
-    ...NOTIFY_LEVELS.map(
-      (level): MenuEntry => ({
-        kind: 'item',
-        id: `${NOTIFY}${level}`,
-        label: NOTIFY_LEVEL_LABELS[level],
-        checked: notify.level === level,
-        ...(notify.defaultLevel === level ? { hint: 'Default', hintSans: true } : {})
-      })
-    )
+    ...others,
+    ...levels,
+    { kind: 'separator', id: 'end-separator' },
+    { kind: 'item', id: END_SESSION, label: 'End session' }
   ]
 }
 

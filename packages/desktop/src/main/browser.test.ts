@@ -44,8 +44,8 @@ vi.mock('electron', async () => ({
 
 /** The sessions a workspace can share a page with, by id: what `sessions.browserOpener` would answer. */
 const SESSIONS = new Map<number, BrowserOpener>([
-  [7, { key: 'token-alpha', name: 'alpha' }],
-  [8, { key: 'token-beta', name: 'beta' }]
+  [7, { key: 'token-alpha', name: 'alpha', session: 7 }],
+  [8, { key: 'token-beta', name: 'beta', session: 8 }]
 ])
 
 interface Workspace {
@@ -103,6 +103,7 @@ function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform =
     onLogged: (_id: number, _entry: BrowserConsoleEntry) => undefined,
     onFavicon: (favicon) => favicons.push(favicon),
     onPageInput: (type) => inputs.push(type),
+    onPageKey: (_contents, _event, input) => input.key === 'F13',
     sessionOpener: (session) => SESSIONS.get(session) ?? null,
     shareTargets: () => [...SESSIONS].map(([session, opener]) => ({ session, name: opener.name }))
   })
@@ -141,7 +142,7 @@ function openTab(h: Workspace, url?: string): { id: number; view: FakeWebContent
 
 const stateOf = (h: Workspace, id: number): BrowserState => {
   const found = h.host.states(id)[0]
-  if (found === undefined) throw new Error(`no browser tab ${String(id)}`)
+  if (found === undefined) throw new Error(`no web page ${String(id)}`)
   return found
 }
 
@@ -1028,7 +1029,7 @@ describe('browser host - security posture', () => {
     expect(ask(wc, 'clipboard-sanitized-write')).toBe(false)
     expect(ask(wc, 'fullscreen')).toBe(false)
 
-    // Nor do contents that are not a page in the Browser tab: a popup, the app.
+    // Nor do contents that are not a page in a web page's panel: a popup, the app.
     const popup = new FakeWebContents()
     popup.hasFocus = true
     expect(ask(popup, 'clipboard-sanitized-write')).toBe(false)
@@ -1042,7 +1043,7 @@ describe('browser host - security posture', () => {
 })
 
 describe('browser host - the keyboard inside a page', () => {
-  it("takes the Browser tab's keys before the page sees them, and leaves the page every other key", () => {
+  it("takes the browser's own keys before the page sees them, and leaves the page every other key", () => {
     const h = workspace()
     const { id, wc } = openTab(h, 'http://localhost:3000/')
 
@@ -1134,7 +1135,7 @@ describe('browser host - the keyboard inside a page', () => {
     expect(h.commands.slice(4)).toEqual([{ id, command: 'back' }])
   })
 
-  it("leaves an agent's key presses to the page, even the Browser tab's own", async () => {
+  it("leaves an agent's key presses to the page, even the browser's own", async () => {
     vi.useFakeTimers()
     const h = workspace()
     const { id, wc } = openTab(h, 'http://localhost:3000/')
@@ -1146,6 +1147,15 @@ describe('browser host - the keyboard inside a page', () => {
     // And the next key the user presses is theirs again.
     expect(wc.press({ key: 'w', control: true })).toBe(true)
     expect(h.commands).toEqual([{ id, command: 'close-page' }])
+  })
+
+  it('offers each key a person presses in a page to Floti before the browser and the page', () => {
+    const h = workspace()
+    const { wc } = openTab(h, 'http://localhost:3000/')
+    // Floti's own listener says for itself that the page does not get it.
+    expect(wc.press({ key: 'F13', control: true })).toBe(false)
+    expect(h.commands).toEqual([])
+    expect(wc.press({ key: 'w', control: true })).toBe(true)
   })
 
   it("reads a person's keys, presses and wheel in a page as use, and nothing an agent does there", async () => {
@@ -1248,7 +1258,7 @@ describe('browser host - a page shared with a session', () => {
     const closing = h.host.closeFor(alpha, id)
     expect(closing).toEqual({
       closed: false,
-      problem: `Browser tab ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
+      problem: `Web page ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
     })
     expect(h.host.states(id)).toHaveLength(1)
   })
@@ -1524,7 +1534,7 @@ describe('browser host - popups and pages that close themselves', () => {
   it("gives window.open from a session's tab nobody is in another of that session's pages, not a window", async () => {
     vi.useFakeTimers()
     const h = workspace()
-    const opener = { key: 'token-alpha', name: 'agent alpha' }
+    const opener = { key: 'token-alpha', name: 'agent alpha', session: 7 }
     const pending = h.host.openFor(opener, 'http://127.0.0.1:8080/signin')
     const agentPage = FakeWebContentsView.created.at(-1)!.webContents!
     agentPage.commit('http://127.0.0.1:8080/signin')
@@ -1558,7 +1568,7 @@ describe('browser host - popups and pages that close themselves', () => {
   it("gives a session's tab a real popup while a person is in it, and _blank still a page", async () => {
     vi.useFakeTimers()
     const h = workspace()
-    const opener = { key: 'token-alpha', name: 'agent alpha' }
+    const opener = { key: 'token-alpha', name: 'agent alpha', session: 7 }
     const pending = h.host.openFor(opener, 'http://127.0.0.1:8080/signin')
     const agentPage = FakeWebContentsView.created.at(-1)!.webContents!
     agentPage.commit('http://127.0.0.1:8080/signin')

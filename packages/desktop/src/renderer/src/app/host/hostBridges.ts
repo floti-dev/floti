@@ -10,6 +10,7 @@ import { createPluginsAdapter } from './plugins'
 import { createProfilesAdapter } from './profiles'
 import { createRouteAdapter } from './route'
 import { createArtifactsAdapter } from './artifacts'
+import { createPanelsAdapter } from './panels'
 import { createSharesAdapter } from './shares'
 import type { RemoteHostsStore } from './remoteHosts'
 import { createRouter, type HostAdapter } from './router'
@@ -53,13 +54,13 @@ export interface HostBridge {
   readonly desktop: DesktopBridge
   /** The window's own connection to this host. */
   readonly link: PageLink
-  /** Which of this host's sessions have a tab in this window, for its connection to carry. */
+  /** Which of this host's sessions have a panel in this window, for its connection to carry. */
   readonly sessions: Pick<
     SessionsAdapters,
-    'show' | 'release' | 'adopt' | 'onGrid' | 'peek' | 'lastLines' | 'terminals' | 'onTerminals'
+    'show' | 'draw' | 'release' | 'adopt' | 'onGrid' | 'lastLines' | 'terminals' | 'onTerminals'
   >
-  /** Follows one of this host's sessions for its chat. */
-  readonly chats: Pick<ChatsAdapter, 'follow'>
+  /** What the chats of this host's sessions follow and ask. */
+  readonly chats: Pick<ChatsAdapter, 'follow' | 'state' | 'ask'>
   /** The notices standing on this host, and what stood when the window's connection opened. */
   readonly notices: NoticesStore
   readonly workspace: WorkspaceAdapter
@@ -71,8 +72,10 @@ export interface HostBridgeDeps {
   /** The preload's bridge. */
   own: DesktopBridge
   front: WindowFront
-  /** Where a terminal tab's shell is kept across a reload of the page; none in a test. */
+  /** Where a terminal panel's shell is kept across a reload of the page; none in a test. */
   storage: Pick<Storage, 'getItem' | 'setItem'> | null
+  /** Where the shells of projects' pages are kept across a restart too; nowhere when none is given. */
+  lasting?: Pick<Storage, 'getItem' | 'setItem'>
   onFocus?: (listener: () => void) => void
   log: (line: string) => void
   /** What this device has shown of each host's notices; kept in memory alone when none is given. */
@@ -87,10 +90,10 @@ export function ownSeenStorage(own: DesktopBridge): SeenStorage {
   }
 }
 
-/** Where this PC's host's terminal tabs are kept across a reload, as they always were. */
+/** Where this PC's host's terminal panels are kept across a reload, as they always were. */
 export const SHELF_KEY = 'floti.hostTerminals'
 
-/** Where one host's terminal tabs are kept across a reload: a key of its own for each host. */
+/** Where one host's terminal panels are kept across a reload: a key of its own for each host. */
 export const shelfKeyFor = (host: string): string =>
   host === LOCAL_HOST_KEY ? SHELF_KEY : `${SHELF_KEY}.${encodeURIComponent(host)}`
 
@@ -139,7 +142,7 @@ export function createHostBridge(
   const local = host === LOCAL_HOST_KEY
   const own = local ? deps.own : remoteOwn(deps.own, deps.name)
   const key = shelfKeyFor(host)
-  const storage = deps.storage
+  const { storage, lasting } = deps
   const workspace = createWorkspaceAdapter({
     link,
     own,
@@ -151,11 +154,15 @@ export function createHostBridge(
     link,
     own,
     front: deps.front,
-    // A terminal tab's shell outlives a reload of the page, and so does this.
+    // A terminal panel's shell outlives a reload of the page, and so does this.
     shelf:
       storage === null
         ? null
-        : { read: () => storage.getItem(key), write: (text) => storage.setItem(key, text) },
+        : {
+            read: () => storage.getItem(key),
+            write: (text) => storage.setItem(key, text),
+            ...(lasting && { lasting: { read: () => lasting.getItem(key), write: (text: string) => lasting.setItem(key, text) } })
+          },
     ...(local ? {} : { hostName: deps.name }),
     log: deps.log
   })
@@ -171,11 +178,12 @@ export function createHostBridge(
     createAgentsAdapter(link, deps.log),
     createRouteAdapter(link, deps.log),
     createSharesAdapter(link, deps.log),
+    createPanelsAdapter(link, deps.log),
     createArtifactsAdapter(link, deps.log),
     notices,
     chats,
     ...sessions,
-    // A session a plugin asked for, started after the user's yes, opens as one of the window's tabs.
+    // A session a plugin asked for, started after the user's yes, opens as one of the window's panels.
     createPluginsAdapter({ link, host, own, adopt: (row) => sessions.adopt(row), log: deps.log })
   ]
   const desktop = createRouter({

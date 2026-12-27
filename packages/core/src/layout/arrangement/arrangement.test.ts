@@ -14,15 +14,19 @@ import {
   marksOf,
   openPanel,
   panelsOf,
+  panelToward,
   placePanel,
   refreshPanels,
   renameOwner,
   renumbered,
   replaceSessions,
   resizePanels,
+  setAside,
+  standingPanels,
   sessionInFocus,
   settleListed,
   withOwnPanel,
+  toggleFloat,
   zoomPanel,
   type Arrangement,
   type ListedPanel,
@@ -52,7 +56,58 @@ const at = (arrangement: Arrangement, ref: PanelRef): number[] | null => {
   return [x, y, width, height].map((part) => Math.round(part * 100))
 }
 
+describe('a panel set aside', () => {
+  const three = openPanel(openPanel(arrangementOf(CHAT), CHILD, quiet()), TERMINAL, quiet())
+  const without = setAside(three, paneId(CHILD))
+  const standing = (arrangement: Arrangement): string[] => standingPanels(arrangement).map(paneId)
+
+  it('is held without a place, and gets one again when it is opened or focused', () => {
+    expect(standing(without)).toEqual([CHAT, TERMINAL].map(paneId))
+    expect(ids(without)).toEqual([CHAT, TERMINAL, CHILD].map(paneId))
+    expect(openPanel(without, CHILD, quiet())).toBe(without)
+    const back = openPanel(without, CHILD, { maker: CHAT })
+    expect(standing(back)).toEqual([CHAT, TERMINAL, CHILD].map(paneId))
+    expect(focus(back)).toBe(paneId(CHILD))
+    expect(focus(focusPanel(without, paneId(CHILD)))).toBe(paneId(CHILD))
+  })
+
+  it('leaves its place to the one named', () => {
+    const more = openPanel(three, A, quiet())
+    const instead = setAside(more, paneId(CHILD), paneId(A))
+    expect(standing(instead)).toEqual([CHAT, A, TERMINAL].map(paneId))
+    expect(at(instead, A)).toEqual(at(three, CHILD))
+  })
+
+  it('leaves the keyboard where it was, or to the one that takes its place', () => {
+    const more = openPanel(three, A, { maker: CHAT })
+    expect(focus(setAside(more, paneId(CHILD), paneId(A)))).toBe(paneId(A))
+    expect(focus(setAside(more, paneId(CHILD)))).toBe(paneId(A))
+    const onChild = focusPanel(more, paneId(CHILD))
+    expect(focus(setAside(onChild, paneId(CHILD), paneId(A)))).toBe(paneId(A))
+    expect(focus(setAside(onChild, paneId(TERMINAL), paneId(A)))).toBe(paneId(CHILD))
+  })
+
+  it('goes when it is closed or gone, is placed by hand, and follows its session', () => {
+    expect(ids(closePanel(without, paneId(CHILD)))).toEqual([CHAT, TERMINAL].map(paneId))
+    expect(standing(placePanel(without, CHILD, null, 'left'))[0]).toBe(paneId(CHILD))
+    expect(replaceSessions(without, new Map([[CHILD.id, 9]])).aside).toEqual([sessionRef(9)])
+    expect(standing([CHAT, TERMINAL].map(paneId).reduce(closePanel, without))).toEqual([paneId(CHILD)])
+    expect(setAside(arrangementOf(CHAT), paneId(CHAT))).toEqual(arrangementOf(CHAT))
+  })
+})
+
 describe('opening a panel', () => {
+  it('opens on the side of a panel that was asked for, not in the reused spot, and moves there when it is on show', () => {
+    const one = openPanel(arrangementOf(CHAT), A, quiet())
+    const below = { beside: paneId(CHAT), edge: 'bottom' } as const
+    const split = openPanel(one, B, { maker: CHAT, at: below })
+    expect(ids(split)).toHaveLength(3)
+    expect(at(split, B)).toEqual([0, 50, 50, 50])
+    expect(focus(split)).toBe(paneId(B))
+    expect(marksOf(split, paneId(B))).toMatchObject({ maker: CHAT, spot: false, placed: true })
+    expect(at(openPanel(one, A, { at: below }), A)).toEqual([0, 50, 100, 50])
+  })
+
   it('opens beside its maker, and the next one takes its place until it is kept', () => {
     const one = openPanel(arrangementOf(CHAT), A, quiet())
     expect(at(one, CHAT)).toEqual([0, 0, 50, 100])
@@ -66,6 +121,11 @@ describe('opening a panel', () => {
     const three = openPanel(keepPanel(two, paneId(B)), C, quiet())
     expect(at(three, B)).toEqual([50, 0, 50, 50])
     expect(at(three, C)).toEqual([50, 50, 50, 50])
+  })
+
+  it('opens a web page where the last thing opened was', () => {
+    const page: PanelRef = { kind: 'browser', page: 1 }
+    expect(ids(openPanel(openPanel(arrangementOf(CHAT), A, quiet()), page, quiet()))).toEqual([CHAT, page].map(paneId))
   })
 
   it('opens to keep, and keeps the one in the spot when it is opened so', () => {
@@ -88,6 +148,21 @@ describe('opening a panel', () => {
     expect(at(three, CHILD)).toEqual([50, 0, 50, 33])
     expect(at(three, OTHER)).toEqual([50, 33, 50, 33])
     expect(at(three, TERMINAL)).toEqual([50, 67, 50, 33])
+  })
+
+  it('leaves a stack as it was when one opened in it closes', () => {
+    const two = openPanel(openPanel(arrangementOf(CHAT), A, quiet()), CHILD, quiet())
+    const sized = resizePanels(two, [1], [0.3, 0.7])
+    let after = sized
+    for (let turn = 0; turn < 5; turn += 1) after = closePanel(openPanel(after, TERMINAL, quiet()), paneId(TERMINAL))
+    expect(at(after, A)).toEqual(at(sized, A))
+    expect(at(after, CHILD)).toEqual(at(sized, CHILD))
+
+    // The first of three gives its room to both, and what a person placed gets none.
+    const three = openPanel(two, TERMINAL, quiet())
+    expect(at(closePanel(three, paneId(A)), CHILD)).toEqual([50, 0, 50, 50])
+    const placed = placePanel(three, B, paneId(TERMINAL), 'bottom')
+    expect(at(closePanel(placed, paneId(CHILD)), B)).toEqual(at(placed, B))
   })
 
   it('focuses what is on show already, a terminal by its host and start', () => {
@@ -190,6 +265,62 @@ describe('floating', () => {
     const alone = closePanel(floats, paneId(CHAT))
     expect(alone.floating).toEqual([])
     expect(at(alone, A)).toEqual([0, 0, 100, 100])
+  })
+
+  it('is lifted and set back by the same key', () => {
+    expect(toggleFloat(open, paneId(A))).toEqual(floats)
+    expect(toggleFloat(floats, paneId(A)).floating).toEqual([])
+  })
+
+  it('is on the way of an arrow by where it is, and reached by any when it stands right over the only other', () => {
+    const [chat, a, b] = [CHAT, A, B].map(paneId)
+    expect((['left', 'right', 'top', 'bottom'] as const).map((edge) => panelToward(floats, chat!, edge))).toEqual([a, a, a, a])
+    expect(panelToward(floats, a!, 'left')).toBe(chat)
+
+    // Chat on the left, B on the right, A over the line between them.
+    const over = openPanel(floats, B, { maker: CHAT, at: { beside: chat!, edge: 'right' } })
+    expect([panelToward(over, chat!, 'right'), panelToward(over, a!, 'right'), panelToward(over, b!, 'left')]).toEqual([a, b, a])
+    expect(panelToward(over, a!, 'left')).toBe(chat)
+    // Off to the far side it is no longer nearer than the one beside.
+    const aside = floatPanel(over, a!, { x: 0.8, y: 0, width: 0.2, height: 0.3 })
+    expect(panelToward(aside, chat!, 'right')).toBe(b)
+    expect(panelToward(open, chat!, 'left')).toBeNull()
+  })
+
+  it('stands off from one that floats already, inside the arrangement, so that none hides another', () => {
+    const files = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => file(`${name}.ts`))
+    const many = files.reduce((now, ref) => floatPanel(openPanel(now, ref, { maker: CHAT, keep: true }), paneId(ref)), arrangementOf(CHAT))
+    const places = many.floating.map((panel) => panel.at)
+    expect(places).toHaveLength(6)
+    for (const [index, { x, y, width, height }] of places.entries()) {
+      expect(x >= 0 && y >= 0 && x + width <= 1 && y + height <= 1).toBe(true)
+      for (const other of places.slice(0, index)) expect(Math.max(Math.abs(other.x - x), Math.abs(other.y - y))).toBeGreaterThan(0.04)
+    }
+  })
+
+  it('is reached by arrows however the floating ones cover each other, and comes to the front', () => {
+    const [a, b, c] = [A, B, C].map(paneId)
+    const start = [A, B, C].reduce((now, ref) => openPanel(now, ref, { maker: CHAT, keep: true }), arrangementOf(CHAT))
+    const exact = { x: 0.2, y: 0.15, width: 0.6, height: 0.7 }
+    const near = { ...exact, x: 0.205 }
+    for (const places of [[exact, exact, exact], [exact, near, exact], [exact, { ...exact, x: 0.05 }, { ...exact, x: 0.05 }]]) {
+      const stacked = [a!, b!, c!].reduce((now, id, index) => floatPanel(now, id, places[index]), start)
+      const reached = new Set<string>()
+      const seen = new Set<string>()
+      const from = [focusPanel(stacked, paneId(CHAT))]
+      for (let now = from.pop(); now !== undefined; now = from.pop()) {
+        const state = `${String(focus(now))} ${now.floating.map(({ id }) => id).join()}`
+        if (seen.has(state)) continue
+        seen.add(state)
+        reached.add(focus(now)!)
+        if (now.floatFocused !== null) expect(paneId(now.floating.at(-1)!.ref)).toBe(now.floatFocused)
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+          const to = panelToward(now, focus(now)!, edge)
+          if (to !== null) from.push(focusPanel(now, to))
+        }
+      }
+      expect(reached).toEqual(new Set([paneId(CHAT), a, b, c]))
+    }
   })
 
   it('raises the one in focus', () => {

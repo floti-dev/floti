@@ -18,7 +18,7 @@ export interface SessionLost {
 
 /** The way back to the conversation of a session that has ended. */
 export interface SessionResume {
-  /** Brings it back in this tab. */
+  /** Brings it back in this panel. */
   onResume: () => void
   /** It is on its way. */
   busy: boolean
@@ -38,8 +38,7 @@ export interface SessionEndedBarProps {
   /**
    * Set when the host ended the session (Stop, its parent, its parent ending),
    * so the number the system gave its termination is not an exit code: the bar
-   * says "Stopped" in the ended tone, as the tab's crumb and the family view's
-   * ended header do, and never in danger.
+   * says "Stopped" in the ended tone, as its panel's header does, and never in danger.
    */
   stopped?: boolean
   /**
@@ -53,10 +52,10 @@ export interface SessionEndedBarProps {
 /**
  * What a terminal pane says once its process is gone.
  *
- * The tab stays: the scrollback is the record of what happened, and a session
+ * The panel stays: the scrollback is the record of what happened, and a session
  * that ends the moment something goes wrong is exactly the one worth reading.
  * So this reports the outcome and offers the close rather than performing it,
- * with Resume beside it, which brings the conversation back in the same tab.
+ * with Resume beside it, which brings the conversation back in the same panel.
  *
  * A session lost on its host says so, and offers Restore beside the close:
  * it resumes the conversation through the restore offer the host makes once
@@ -78,6 +77,7 @@ export function SessionEndedBar({
   return (
     <NoticeBar
       role="status"
+      aria-label={lost === undefined ? 'Session ended' : 'Session lost'}
       data-session-ended={lost === undefined ? 'ended' : 'lost'}
       // An opaque ground: the pane behind the bar is the terminal's own, dark
       // in every theme, and the bar's text is the theme's.
@@ -94,7 +94,7 @@ export function SessionEndedBar({
               disabled={!lost.restoreReady}
               title={
                 lost.restoreReady
-                  ? 'Resume this conversation in this tab'
+                  ? 'Resume this conversation here'
                   : `Waiting for ${lost.hostName}`
               }
             >
@@ -108,13 +108,13 @@ export function SessionEndedBar({
               icon={<HistoryIcon width={12} height={12} />}
               onClick={resume.onResume}
               disabled={resume.busy}
-              title="Resume this conversation in this tab"
+              title="Resume this conversation here"
             >
               Resume
             </Button>
           )}
           <Button size="xs" kind="quiet" icon={<CloseIcon width={12} height={12} />} onClick={onClose}>
-            Close tab
+            Close panel
           </Button>
         </span>
       }

@@ -63,7 +63,7 @@ describe('TerminalTabPane', () => {
     )
     const { container, rerender } = render(pane(true))
     expect(screen.getByRole('status').textContent).toContain('Lost the connection to Build box.')
-    expect(container.querySelector('[data-terminal-waiting]')).not.toBeNull()
+    expect(container.querySelector('[data-terminal-waiting]')).toBe(screen.getByRole('group', { name: 'Terminal, waiting for its host' }))
 
     await act(async () => come())
     const term = () => getShell(terminalShellKey(1), 'h-build')!.term as unknown as Terminal
@@ -118,6 +118,25 @@ describe('TerminalTabPane', () => {
 
     expect(bridge.invoked('pterm:open')).toEqual([expect.objectContaining({ path: ALPHA, separate: true })])
     expect(getShell(terminalShellKey(1))?.element.isConnected).toBe(true)
+  })
+
+  it('has the caret when it is drawn again, and never takes it from the panel that is in front by the time it opens', async () => {
+    const pane = (id: number, active: boolean) => <TerminalTabPane key={id} id={id} path={ALPHA} active={active} windowsBuild={null} />
+    const caret = (id: number) => (getShell(terminalShellKey(id))?.term as unknown as Terminal | undefined)?.textarea
+    const { rerender } = render(pane(1, true))
+    await waitFor(() => expect(document.activeElement).toBe(caret(1)))
+    rerender(<p />)
+    rerender(pane(1, true))
+    await waitFor(() => expect(document.activeElement).toBe(caret(1)))
+
+    let open: () => void = () => undefined
+    bridge.answer('pterm:open', () => new Promise((resolve) => (open = () => resolve({ id: nextId++, shell: 'bash', requested: null, problem: null }))))
+    rerender([pane(1, false), pane(2, true)])
+    rerender([pane(1, true), pane(2, false)])
+    await waitFor(() => expect(document.activeElement).toBe(caret(1)))
+    await act(async () => open())
+    await waitFor(() => expect(caret(2)).toBeDefined())
+    expect(document.activeElement).toBe(caret(1))
   })
 
   it('refits and takes the caret when brought to the front from behind another tab', async () => {
