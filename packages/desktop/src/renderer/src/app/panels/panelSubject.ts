@@ -48,6 +48,7 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
       const message = terminal?.report?.message ?? null
       return {
         name: terminalName(terminal, project),
+        apart: ref.pterm === undefined ? 'terminal' : `terminal ${String(ref.pterm)}`,
         icon: { kind: 'terminal' },
         ...(state === null ? {} : { state }),
         owner,
@@ -64,7 +65,7 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
     case 'project': {
       const project = facts.projectAt(host, ref.path)
       if (project === undefined) return undefined
-      return { name: project.name, icon: { kind: 'project', project: project.kind }, owner, facts: [...there, ref.path] }
+      return { name: project.name, apart: 'project', icon: { kind: 'project', project: project.kind }, owner, facts: [...there, ref.path] }
     }
     case 'settings':
       return { name: 'Settings', icon: { kind: 'settings' }, owner, facts: [] }
@@ -85,14 +86,14 @@ export function panelSubject(ref: PanelRef, maker: SessionRef | null, facts: Pan
       const plugin = facts.pluginOf(host, ref.plugin)
       const tab = plugin?.tabs[ref.tab]
       if (plugin === undefined || tab === undefined) return undefined
-      return { name: ref.title ?? tab.title, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name, ...there] }
+      return { name: ref.title ?? tab.title, apart: `${plugin.name} page`, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name, ...there] }
     }
     case 'plugin-pages': {
       const plugin = facts.pluginOf(LOCAL_HOST_KEY, ref.plugin)
       if (plugin === undefined) return undefined
       const page = frontPluginPage(ref)
       const title = page === null ? undefined : (page.title ?? plugin.tabs[page.tab]?.title)
-      return { name: title ?? plugin.name, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name] }
+      return { name: title ?? plugin.name, apart: `${plugin.name} page`, icon: { kind: 'plugin', picture: plugin.icon }, owner, facts: [plugin.name] }
     }
   }
 }

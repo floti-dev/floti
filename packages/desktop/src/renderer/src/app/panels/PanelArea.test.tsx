@@ -21,7 +21,7 @@ function show(start: Arrangement, onDropIn?: PanelAreaProps['onDropIn']) {
       <PanelArea
         arrangement={arrangement}
         viewOf={(ref, { focused, alone }) => ({
-          subject: { name: ref.kind, icon: { kind: 'file' }, owner: null, facts: [] },
+          subject: { name: ref.kind, icon: { kind: 'file' }, owner: null, facts: [], ...(ref.kind === 'terminal' ? { apart: 'terminal 2', state: 'waiting' as const } : {}) },
           body: <button type="button">{`${ref.kind} ${focused ? 'focused' : ''} ${alone ? 'alone' : ''}`}</button>
         })}
         besideOf={() => [{ kind: 'file' }]}
@@ -57,6 +57,14 @@ it('focuses a panel as it is pressed, before what is in it hears of it', () => {
   fireEvent.pointerDown(button)
   expect(button.textContent).toContain('focused')
   expect(panel('session').getByText(/^session/, { selector: 'button' }).textContent).not.toContain('focused')
+})
+
+it('says which panel is current, what tells one apart and its state, and what a divider parts', () => {
+  const terminal: PanelRef = { kind: 'terminal', id: 1, path: '/work' }
+  show(openPanel(arrangementOf(sessionRef(1)), terminal, { maker: sessionRef(1) }))
+  const current = (name: string) => screen.getByRole('region', { name }).getAttribute('aria-current')
+  expect([current('session'), current('terminal, terminal 2, needs you')]).toEqual([null, 'true'])
+  expect(screen.getByRole('separator', { name: 'Between session and terminal' })).toBeDefined()
 })
 
 it('draws the zoomed panel alone, with a way back', async () => {

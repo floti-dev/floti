@@ -142,7 +142,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       hosts: [{ id: "local", name: "This PC", quitEnds: true, onOpen }],
     });
     const item = screen.getByRole("button", {
-      name: "This PC · quit ends sessions",
+      name: "Host This PC · quit ends sessions",
     });
     expect(item.getAttribute("data-status-host")).toBe("ends");
     const all = segments();
@@ -171,7 +171,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", {
-      name: "This PC · update available",
+      name: "Host This PC · update available",
     });
     expect(item.getAttribute("data-status-host")).toBe("older");
     expect(item.getAttribute("title")).toContain("This PC’s host is 2.4.0. Restart it to update to 2.4.1.");
@@ -193,7 +193,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", {
-      name: "This PC · update available",
+      name: "Host This PC · update available",
     });
     const title = item.getAttribute("title") ?? "";
     expect(title).toContain("This PC’s host is protocol 1.4. Restart it to update to protocol 2.0.");
@@ -238,7 +238,7 @@ describe("StatusBar: the hosts sessions run in", () => {
         },
       ],
     });
-    const item = screen.getByRole("button", { name: "This PC · host is newer" });
+    const item = screen.getByRole("button", { name: "Host This PC · host is newer" });
     expect(item.getAttribute("title")).toContain("Update Floti desktop.");
   });
 
@@ -246,7 +246,7 @@ describe("StatusBar: the hosts sessions run in", () => {
     renderBar({
       hosts: [{ id: "local", name: "This PC", quitEnds: true, versions: null, onOpen: vi.fn() }],
     });
-    expect(screen.getByRole("button", { name: "This PC · quit ends sessions" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Host This PC · quit ends sessions" })).toBeTruthy();
     expect(screen.queryByText(/Restart host to update/)).toBeNull();
   });
 
@@ -258,7 +258,7 @@ describe("StatusBar: the hosts sessions run in", () => {
     });
     expect(
       screen
-        .getByRole("button", { name: "This PC · quit keeps sessions" })
+        .getByRole("button", { name: "Host This PC · quit keeps sessions" })
         .getAttribute("data-status-host"),
     ).toBe("keeps");
   });
@@ -287,14 +287,14 @@ describe("StatusBar: the hosts sessions run in", () => {
       "lab · quit ends sessions",
     ]);
     screen
-      .getByRole("button", { name: "build-box · quit keeps sessions" })
+      .getByRole("button", { name: "Host build-box · quit keeps sessions" })
       .click();
     expect(openBuild).toHaveBeenCalledTimes(1);
     expect(openLocal).not.toHaveBeenCalled();
-    screen.getByRole("button", { name: "lab · quit ends sessions" }).click();
+    screen.getByRole("button", { name: "Host lab · quit ends sessions" }).click();
     expect(openLab).toHaveBeenCalledTimes(1);
     screen
-      .getByRole("button", { name: "This PC · quit ends sessions" })
+      .getByRole("button", { name: "Host This PC · quit ends sessions" })
       .click();
     expect(openLocal).toHaveBeenCalledTimes(1);
   });
@@ -313,7 +313,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", {
-      name: "build-box · reconnecting",
+      name: "Host build-box · reconnecting",
     });
     expect(item.getAttribute("data-status-host")).toBe("retrying");
     expect(item.getAttribute("title")).toContain("keeps the sessions");
@@ -338,7 +338,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", {
-      name: "build-box · not reachable",
+      name: "Host build-box · not reachable",
     });
     expect(item.getAttribute("data-status-host")).toBe("unreachable");
     const title = item.getAttribute("title") ?? "";
@@ -376,7 +376,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const build = screen.getByRole("button", {
-      name: "build-box · 42 ms · quit keeps sessions",
+      name: "Host build-box · 42 ms · quit keeps sessions",
     });
     expect(build.getAttribute("data-status-round-trip")).toBe("42");
     expect(build.getAttribute("title")).toContain(
@@ -385,12 +385,12 @@ describe("StatusBar: the hosts sessions run in", () => {
     expect(build.getAttribute("title")).toContain("keeps the sessions");
     // This PC's own host is no network away: no figure, whatever it is given.
     const local = screen.getByRole("button", {
-      name: "This PC · quit ends sessions",
+      name: "Host This PC · quit ends sessions",
     });
     expect(local.hasAttribute("data-status-round-trip")).toBe(false);
     expect(
       screen
-        .getByRole("button", { name: "lab · reconnecting" })
+        .getByRole("button", { name: "Host lab · reconnecting" })
         .hasAttribute("data-status-round-trip"),
     ).toBe(false);
   });
@@ -409,7 +409,7 @@ describe("StatusBar: the hosts sessions run in", () => {
     });
     expect(
       screen
-        .getByRole("button", { name: "build-box · quit keeps sessions" })
+        .getByRole("button", { name: "Host build-box · quit keeps sessions" })
         .getAttribute("title"),
     ).not.toMatch(/keystroke/);
   });

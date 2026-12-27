@@ -63,7 +63,7 @@ describe('TerminalTabPane', () => {
     )
     const { container, rerender } = render(pane(true))
     expect(screen.getByRole('status').textContent).toContain('Lost the connection to Build box.')
-    expect(container.querySelector('[data-terminal-waiting]')).not.toBeNull()
+    expect(container.querySelector('[data-terminal-waiting]')).toBe(screen.getByRole('group', { name: 'Terminal, waiting for its host' }))
 
     await act(async () => come())
     const term = () => getShell(terminalShellKey(1), 'h-build')!.term as unknown as Terminal

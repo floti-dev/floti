@@ -104,6 +104,13 @@ describe('what a panel’s header says', () => {
     expect(said(ref)).toEqual(expected)
   })
 
+  it('says what tells two of one name apart', () => {
+    const apart = (ref: PanelRef) => panelSubject(ref, sessionRef(1), facts)?.apart
+    expect(apart({ kind: 'project', path: '/work' })).toBe('project')
+    expect(apart({ kind: 'plugin', plugin: 'notes', tab: 'board', params: {}, title: null })).toBe('Notes page')
+    expect(apart({ kind: 'file', root: '/work', path: '/work/a.ts' })).toBeUndefined()
+  })
+
   it('names no owner that is gone, and nothing of a plugin the window has not', () => {
     expect(said({ kind: 'artifact', artifact: 'x' }, 5)).toEqual(['Costs', null, 'Artifact'])
     expect(said({ kind: 'plugin', plugin: 'gone', tab: 'a', params: {}, title: null })).toBeUndefined()

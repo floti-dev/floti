@@ -11,12 +11,12 @@ import { terminalPrefs } from './termprefs'
 
 export interface TerminalPaneProps {
   session: SessionRecord
-  /** Whether this is the tab the user is looking at. */
+  /** Whether this is the panel the user is looking at. */
   active: boolean
   windowsBuild: number | null
   onClose: (id: number) => void
   /**
-   * Resumes the ended session's conversation in this tab. Resolves to the
+   * Resumes the ended session's conversation in this panel. Resolves to the
    * sentence it was refused with, or null; null itself while another resume is
    * on its way. Absent where there is no conversation to resume.
    */
@@ -26,21 +26,21 @@ export interface TerminalPaneProps {
   /**
    * The host this session runs in went without a stop and the window has not
    * got one back yet. The session may still be running in its keeper, so the
-   * tab keeps its screen, dimmed with input off, until the next host says.
+   * panel keeps its screen, dimmed with input off, until the next host says.
    */
   hostGone?: boolean
   /** The host it runs in; its terminal is that host's (`terminals.ts` keeps them by host and id). This PC's when absent. */
   host?: string
   /**
    * The link to the host on another computer this session runs on dropped,
-   * or cannot get in. The session keeps running there, so the tab keeps its
+   * or cannot get in. The session keeps running there, so the panel keeps its
    * last screen, dimmed with input off, under a banner saying so with
    * Reconnect now, until the link is back.
    */
   hostLost?: HostLost | undefined
 }
 
-/** What a remote session's tab says while its host's link is down. */
+/** What a remote session's panel says while its host's link is down. */
 export interface HostLost {
   /** The host, as every surface names it. */
   hostName: string
@@ -188,6 +188,8 @@ export function TerminalPane({
       <div
         data-terminal-lost={lost !== undefined && session.status === 'lost' ? true : undefined}
         data-terminal-waiting={waiting ? true : undefined}
+        role="group"
+        aria-label={waiting ? 'Terminal, waiting for its host' : 'Terminal'}
         className={cn('relative min-h-0 flex-1 p-2.5', dimmed && 'opacity-60')}
       >
         <div ref={boxRef} className="h-full w-full" />

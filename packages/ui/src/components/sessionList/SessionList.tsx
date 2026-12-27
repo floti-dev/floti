@@ -104,12 +104,12 @@ function DraggedRow({ subject, onDragging, ...row }: Omit<RowProps, 'drag'> & { 
 }
 
 function Row({ session, onOpen, drag }: RowProps): JSX.Element {
-  const { host, id, name, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown } = session
+  const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown } = session
   const needsYou = state === 'waiting' || session.asks.length > 0
   const place = [parent === undefined ? null : `from ${parent}`, project, computer].filter(Boolean).join(' · ')
   const word = needsYou ? 'needs you' : note
   const spoken = needsYou ? 'needs you' : note !== '' ? note : state === null ? 'state unknown' : SESSION_STATE_LABEL[state]
-  const label = [name, spoken, role === undefined ? null : `started as ${role}`, place, backend === null ? null : agentCliName(backend)]
+  const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, place, backend === null ? null : agentCliName(backend)]
   return (
     <button
       type="button"

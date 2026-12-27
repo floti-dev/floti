@@ -31,7 +31,7 @@ export function pageHead(ref: PageRef, { hostName, projectOf, isBad, isUnsaved }
       const project = projectOf(host, ref.path)
       if (project === undefined) return null
       const Icon = PROJECT_KIND_ICON[project.kind]
-      return { name: project.name, icon: <Icon {...BOX} />, facts: [...there, ref.path] }
+      return { name: project.name, apart: 'project', icon: <Icon {...BOX} />, facts: [...there, ref.path] }
     }
     case 'sessions':
       return { name: 'Sessions', icon: <TerminalIcon {...BOX} />, facts: [] }
@@ -40,6 +40,7 @@ export function pageHead(ref: PageRef, { hostName, projectOf, isBad, isUnsaved }
     case 'agent':
       return {
         name: ref.name,
+        apart: 'role',
         icon: isBad(paneId(ref)) ? <WarnIcon {...BOX} className="text-danger" /> : <AgentCardIcon {...BOX} />,
         facts: [isBad(paneId(ref)) ? `Floti cannot load ${ref.name}.md` : 'Role', ...there, ...unsaved]
       }
@@ -50,7 +51,7 @@ export function pageHead(ref: PageRef, { hostName, projectOf, isBad, isUnsaved }
         facts: [...(ref.copyOf === null ? [] : [`A copy of ${ref.copyOf}`]), ...there, 'Not saved']
       }
     case 'conversation':
-      return { name: ref.title, icon: <HistoryIcon {...BOX} />, facts: [ref.project, ...there, 'Read only'] }
+      return { name: ref.title, apart: 'conversation', icon: <HistoryIcon {...BOX} />, facts: [ref.project, ...there, 'Read only'] }
     case 'restore':
       return { name: 'Resume sessions', icon: <HistoryIcon {...BOX} />, facts: [] }
   }

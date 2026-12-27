@@ -18,6 +18,7 @@ import {
   FOCUS_RING_ROOM,
   PaneGrid,
   PanelHeader,
+  panelName,
   type BesideEntry,
   type BesideKind,
   type PanelHeaderProps,
@@ -78,20 +79,20 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     if (active === document.body || area.current?.contains(active) === true) panel.focus({ preventScroll: true })
   }, [focusedId])
 
-  const draw = (ref: PanelRef): JSX.Element | null => {
+  const draw = (ref: PanelRef, view: PanelView | null): JSX.Element | null => {
     const id = paneId(ref)
     const isFocused = id === focusedId
     const floats = isFloating(arrangement, id)
     // Zoomed, it fills the area as a tiled one would.
     const isOver = floats && zoomed === null
-    const view = viewOf(ref, { focused: isFocused, alone: isAlone })
     if (view === null) return null
     const { subject, body, ...own } = view
     return (
       <section
         data-panel={id}
         data-panel-focused={isFocused || undefined}
-        aria-label={subject.name}
+        aria-label={panelName(subject)}
+        aria-current={isFocused ? 'true' : undefined}
         tabIndex={-1}
         // Before anything in it sees the press, so that none of it has to know there are panels.
         onPointerDownCapture={isFocused ? undefined : () => onFocus(id)}
@@ -161,13 +162,19 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
   const tiles = tiled.groups.flatMap(({ id, tabs: [ref] }) => (ref !== undefined && isPanel(ref) ? [{ id, ref }] : []))
   const all = [...tiles, ...floating]
   const filling = zoomed === null ? undefined : all.find(({ ref }) => paneId(ref) === zoomed)
+  const drawn = (filling === undefined ? all : [filling]).map(({ id, ref }) => ({
+    id,
+    ref,
+    view: viewOf(ref, { focused: paneId(ref) === focusedId, alone: isAlone })
+  }))
   return (
     <div ref={area} className="absolute inset-0">
       <PaneGrid
         root={tiled.root}
         maximized={filling?.id ?? null}
         gap={gap}
-        panes={new Map((filling === undefined ? all : [filling]).map(({ id, ref }) => [id, draw(ref)]))}
+        names={new Map(drawn.flatMap(({ id, view }) => (view === null ? [] : [[id, view.subject.name]])))}
+        panes={new Map(drawn.map(({ id, ref, view }) => [id, draw(ref, view)]))}
         floating={floating.map(({ id, ref, at }) => ({ id, at, page: ref.kind === 'browser' ? (ref.page ?? null) : null }))}
         onFloated={(group, at) => {
           const moved = floating.find(({ id }) => id === group)

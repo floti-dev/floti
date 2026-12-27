@@ -203,6 +203,7 @@ import {
   type BesideEntry,
   type BesideKind,
   PageHeader,
+  panelName,
   SessionMenu,
   showInFileManager,
 } from "@floti/ui";
@@ -6026,7 +6027,7 @@ change(closePage)
     page !== null && pageHeader !== null ? (
       <section
         data-page={paneId(page)}
-        aria-label={pageHeader.name}
+        aria-label={panelName(pageHeader)}
         className="absolute inset-0 flex flex-col bg-surface"
       >
         <PageHeader {...pageHeader} onClose={closing.leavePage} />
@@ -6388,6 +6389,7 @@ change(closePage)
             <button
               type="button"
               data-open-sessions
+              aria-label={`Sessions, ${sessionsSummaryLine}`}
               onClick={openSessions}
               title="Every session running on this PC"
               aria-current={inFront("sessions") ? "true" : undefined}

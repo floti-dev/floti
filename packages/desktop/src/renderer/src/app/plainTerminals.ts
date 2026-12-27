@@ -6,9 +6,9 @@ import type { HostTerminals } from './host/terminals'
 import { statusHint } from './sessionView'
 
 /**
- * What the window makes of the plain terminals open on each host: what a tab
- * calls one, the rows the sessions tree lists them in, which saved tabs still
- * have theirs, and what closing one does.
+ * What the window makes of the plain terminals open on each host: what a panel
+ * calls one, the rows the sessions tree lists them in, which saved panels still
+ * have theirs.
  */
 
 /**
@@ -39,19 +39,19 @@ export function terminalHint(place: string, terminal: PlainTerminal | undefined)
 /**
  * Whether `ref` names `terminal`: its number and its start both, as a host that
  * starts anew uses its numbers again. A start the host does not list is one
- * the tab does not have either.
+ * the panel does not have either.
  */
 const names = (ref: TerminalRef, terminal: PlainTerminal): boolean =>
   ref.pterm === terminal.id && (ref.startedAtMs ?? null) === terminal.startedAtMs
 
-/** Whether a tab shows `terminal`: it names it, or has it drawn here while its start is not known to both. */
+/** Whether a panel shows `terminal`: it names it, or has it drawn here while its start is not known to both. */
 const shows = (ref: TerminalRef, terminal: PlainTerminal, there: HostTerminals): boolean =>
   names(ref, terminal) ||
   (ref.pterm === terminal.id &&
     (ref.startedAtMs === undefined || terminal.startedAtMs === null) &&
     there.here.has(terminal.id))
 
-/** The terminal a tab shows, as its host lists it. */
+/** The terminal a panel shows, as its host lists it. */
 export function terminalOfTab(
   ref: TerminalRef,
   all: ReadonlyMap<string, HostTerminals>
@@ -76,7 +76,7 @@ export const learnStart = (
 }
 
 /**
- * Whether `terminal` is this device's own, which closing its tab here ends: its
+ * Whether `terminal` is this device's own, which closing its panel here ends: its
  * host says this device opened it, or, where the host cannot say who did, this
  * window did (`byWindow`). Any other is left running.
  */
@@ -87,7 +87,7 @@ export function openedHere(terminal: PlainTerminal | undefined, device: string |
 }
 
 /**
- * Whether a terminal tab that is not drawn yet, as after a restart, still has
+ * Whether a terminal panel that is not drawn yet, as after a restart, still has
  * its terminal: true until its host has said what is open there.
  */
 export function hasTerminal(ref: TerminalRef, all: ReadonlyMap<string, HostTerminals>): boolean {
@@ -100,19 +100,19 @@ export function hasTerminal(ref: TerminalRef, all: ReadonlyMap<string, HostTermi
 export const terminalPanels = (panels: readonly PaneRef[]): TerminalRef[] =>
   panels.filter((ref): ref is TerminalRef => ref.kind === 'terminal')
 
-/** A terminal with no tab here, as the tree names its row. */
+/** A terminal with no panel here, as the tree names its row. */
 const ROW = 'pterm:'
-/** The terminal tab a tree row stands for, or undefined for any other row. */
+/** The terminal panel a tree row stands for, or undefined for any other row. */
 export const tabOfRow = (id: string, tabs: readonly TerminalRef[]): TerminalRef | undefined =>
   tabs.find((ref) => paneId(ref) === id)
 /** The host's id of the terminal a tree row stands for, or null for any other row. */
 export const terminalOfRow = (id: string): number | null => (id.startsWith(ROW) ? Number(id.slice(ROW.length)) : null)
 
 /** A terminal as the sidebar lists it. */
-export type TerminalRow = Pick<SidebarSession, 'id' | 'name' | 'state' | 'note' | 'hint' | 'shown'> & { folder: string }
+export type TerminalRow = Pick<SidebarSession, 'id' | 'name' | 'apart' | 'state' | 'note' | 'hint' | 'shown'> & { folder: string }
 
 /**
- * One host's terminals as rows of the sidebar: those with a tab here, and those with none, which a press opens
+ * One host's terminals as rows of the sidebar: those with a panel here, and those with none, which a press opens
  * here. One drawn on its project's page is not listed twice.
  */
 export function terminalRows(
@@ -131,6 +131,7 @@ export function terminalRows(
         folder: terminal.folder,
         id,
         name: terminalName(terminal, view.folderName(terminal.folder)),
+        apart: `terminal ${String(terminal.id)}`,
         state: terminalState(terminal),
         note: [terminalWord(terminal), from].filter(Boolean).join(' · '),
         hint: terminalHint(`Terminal · ${terminal.folder}`, terminal),
@@ -142,8 +143,8 @@ export function terminalRows(
 
 /**
  * One host's terminals whose program needs the user, each by the pane or the
- * tree row that shows it: its tab, the page of the project it is drawn on, or
- * the row a press opens a tab from.
+ * tree row that shows it: its panel, the page of the project it is drawn on, or
+ * the row a press opens a panel from.
  */
 export function waitingTerminals(
   terminals: HostTerminals | undefined,
