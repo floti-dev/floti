@@ -71,6 +71,9 @@ pub struct SessionOrigin {
     /// children are launched with Remote Control under "<this name> ›
     /// <their name>".
     pub remote_control_name: Option<String>,
+    /// The ended session whose work this one goes on with, when the launch
+    /// brings one back. A resume from History names only the conversation.
+    pub goes_on: Option<SessionId>,
 }
 
 /// What a child's row keeps of the session that started it, so the link
@@ -156,14 +159,17 @@ impl SessionLedger for Mutex<Store> {
             })?;
         // A session that resumes a conversation starts with the title the
         // newest row in that conversation had, and is told of on phones as
-        // that one was: it is the same work.
+        // that one was: it is the same work. So it has that one's lasting id
+        // too, unless a session that runs has it: the newest row now in the
+        // conversation before one that has left it. A command has none.
         let id = store
             .connection()
             .query_row(
                 "INSERT INTO sessions (name, cwd, argv, claude_session_id, backend, \
                  project_path, profile_id, permission_mode, branch, parent_session_id, \
                  parent_conversation_id, child_name, agent, command, outlive, can_start, \
-                 child_worktree, remote_control_name, launched_as, title, notify_level, status) \
+                 child_worktree, remote_control_name, launched_as, title, notify_level, \
+                 thread, status) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
                  ?16, ?17, ?18, ?19, \
                  (SELECT title FROM sessions AS earlier WHERE ?4 IS NOT NULL \
@@ -173,6 +179,16 @@ impl SessionLedger for Mutex<Store> {
                  (SELECT notify_level FROM sessions AS earlier WHERE ?4 IS NOT NULL \
                   AND (earlier.claude_session_id = ?4 OR earlier.last_claude_session_id = ?4) \
                   ORDER BY earlier.id DESC LIMIT 1), \
+                 CASE WHEN ?14 IS NULL THEN coalesce( \
+                  (SELECT thread FROM sessions AS earlier WHERE earlier.thread IS NOT NULL \
+                   AND (earlier.id = ?20 OR earlier.claude_session_id = ?4 \
+                    OR earlier.last_claude_session_id = ?4) \
+                   AND NOT EXISTS (SELECT 1 FROM sessions AS live \
+                    WHERE live.thread = earlier.thread AND live.status = 'running') \
+                   ORDER BY earlier.id = ?20 DESC, \
+                    coalesce(earlier.last_claude_session_id, earlier.claude_session_id) = ?4 DESC, \
+                    earlier.id DESC LIMIT 1), \
+                  lower(hex(randomblob(8)))) END, \
                  'running') RETURNING id",
                 params![
                     row.name,
@@ -194,6 +210,7 @@ impl SessionLedger for Mutex<Store> {
                     parent.is_some_and(|link| link.worktree),
                     row.origin.remote_control_name,
                     launched,
+                    row.origin.goes_on.map(|earlier| earlier.0),
                 ],
                 |found| found.get(0),
             )

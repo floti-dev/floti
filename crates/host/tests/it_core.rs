@@ -51,6 +51,8 @@ mod noise_sessions;
 mod notices;
 #[path = "it/os_conditionals.rs"]
 mod os_conditionals;
+#[path = "it/panels.rs"]
+mod panels;
 #[path = "it/profiles.rs"]
 mod profiles;
 #[path = "it/protocol_versions.rs"]

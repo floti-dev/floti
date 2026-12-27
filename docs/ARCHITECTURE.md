@@ -622,6 +622,34 @@ the codes that add them. The rules are in
   only the secret for SSH, on the endpoint that is open. A phone that was added
   finds the host after either.
 
+## Panels and groups
+
+What is open beside a session, and the groups a person made, are the host's
+(`features/panels.rs`, `panels:*` and `groups:*`, protocol 4.31), so every
+device shows the same ones. Where a panel stands and what is on screen is each
+device's own.
+
+- A session has a lasting id, `thread` on its row: minted at its first launch
+  and copied by the ledger to the row a restore or a resume goes on in, found by
+  the conversation or, for one with none, by the row it is brought back from. A
+  cleared conversation keeps it, no two sessions that run have the same, and a
+  command has none. A panel names its owner, its maker and a session it shows by
+  it, never by a row's id.
+- Kept: files, web addresses, terminals and borrowed sessions (`panels`). A
+  group's sessions are its panels of kind `session`, so a session is in as many
+  groups as a person likes, and removing a group ends nothing.
+- Never kept, because their own rows say it: the sessions and commands a
+  session started (`parentId`), and its artifacts (`thread` on
+  `artifacts:list`).
+- Each device opens its own copy of a web page. The host keeps the address,
+  without a name or password in it, and nothing of what the page holds.
+- A terminal is named by its number and when it started, since a host that
+  starts anew uses its numbers again. Its panels go when it ends, and at a start
+  those of every terminal the keeper does not hold.
+- `panels:list` names every group and every session that runs, those with no
+  panels too. A session that ended is not in it and gets its panels back with
+  its next row; a client leaves what it shows of an owner that is not named.
+
 ## Notifications sent to a phone
 
 `crates/host/src/push` tells a phone that is not connected what its sessions

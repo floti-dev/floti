@@ -407,7 +407,7 @@ fn parse_listing(text: &str) -> Vec<Listed> {
 
 /// A session that worked in, or works in, a folder under `.floti/worktrees`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Worker {
+pub(crate) struct Worker {
     /// The folder it runs in.
     cwd: String,
     /// Its child name, else its label, else its name.
@@ -419,7 +419,7 @@ struct Worker {
 
 /// Every running session, and every session that ran under a
 /// `.floti/worktrees` folder, oldest first.
-fn workers(conn: &Connection) -> Result<Vec<Worker>, String> {
+pub(crate) fn workers(conn: &Connection) -> Result<Vec<Worker>, String> {
     let mut select = conn
         .prepare(
             "SELECT cwd, \
@@ -463,12 +463,16 @@ fn worker_in<'a>(workers: &'a [Worker], worktree: &Path) -> Option<&'a Worker> {
 
 /// The agent worktrees of the repository `project` is in, with the session
 /// that last worked in each and whether git sees changes there. A folder in no
-/// repository has none.
+/// repository has none. `workers` reads the record of sessions ([`workers`]),
+/// and holds the store for that alone: git may take its time.
 ///
 /// # Errors
 ///
 /// A sentence when git could not be asked or the record of sessions read.
-pub(crate) fn list(project: &Path, conn: &Connection) -> Result<AgentWorktrees, String> {
+pub(crate) fn list(
+    project: &Path,
+    workers: impl FnOnce() -> Result<Vec<Worker>, String>,
+) -> Result<AgentWorktrees, String> {
     let none = || AgentWorktrees {
         worktrees: Vec::new(),
     };
@@ -482,7 +486,7 @@ pub(crate) fn list(project: &Path, conn: &Connection) -> Result<AgentWorktrees, 
     if listed.is_empty() {
         return Ok(none());
     }
-    let workers = workers(conn)?;
+    let workers = workers()?;
     let mut worktrees: Vec<AgentWorktree> = listed
         .into_iter()
         .map(|entry| AgentWorktree {
@@ -524,6 +528,8 @@ fn has_changes(folder: &Path) -> Option<bool> {
 /// A worktree that cannot be removed is a refusal in the answer, and is left
 /// as it is: a folder that is not one of the repository's agent worktrees, one
 /// a running session works in (named), and one with uncommitted changes.
+/// `workers` reads the record of sessions, as for [`list`], once git has
+/// answered, so a session that started meanwhile is seen.
 ///
 /// # Errors
 ///
@@ -531,7 +537,7 @@ fn has_changes(folder: &Path) -> Option<bool> {
 pub(crate) fn remove(
     project: &Path,
     folder: &Path,
-    conn: &Connection,
+    workers: impl FnOnce() -> Result<Vec<Worker>, String>,
 ) -> Result<WorktreeRemoval, String> {
     let refused = |sentence: String| {
         Ok(WorktreeRemoval {
@@ -555,7 +561,8 @@ pub(crate) fn remove(
         ));
     };
     let name = folder_name(&entry.folder);
-    if let Some(worker) = workers(conn)?
+    let changes = has_changes(&entry.folder);
+    if let Some(worker) = workers()?
         .iter()
         .rev()
         .find(|worker| worker.running && resolves_inside(&entry.folder, Path::new(&worker.cwd)))
@@ -565,7 +572,7 @@ pub(crate) fn remove(
             worker.name
         ));
     }
-    match has_changes(&entry.folder) {
+    match changes {
         Some(false) => {}
         Some(true) => {
             return refused(format!(

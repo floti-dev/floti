@@ -778,7 +778,8 @@ fn still_newest(from: Option<u32>, newest: u32) -> Result<(), String> {
 fn rows(conn: &Connection) -> rusqlite::Result<Vec<KeptArtifact>> {
     let mut select = conn.prepare(
         "SELECT a.id, a.title, a.summary, v.kind, a.version, v.session_id, v.session_title,
-            v.backend, a.created_at, a.updated_at, v.picture_type IS NOT NULL
+            v.backend, a.created_at, a.updated_at, v.picture_type IS NOT NULL,
+            (SELECT s.thread FROM sessions s WHERE s.id = v.session_id)
          FROM artifacts a
          JOIN artifact_versions v ON v.artifact = a.id AND v.number = a.version
          ORDER BY a.updated_at DESC, a.rowid DESC",
@@ -792,6 +793,7 @@ fn rows(conn: &Connection) -> rusqlite::Result<Vec<KeptArtifact>> {
                 kind: kind(&row.get::<_, String>(3)?),
                 version: row.get(4)?,
                 session: session(row, 5)?,
+                thread: row.get(11)?,
                 session_title: row.get(6)?,
                 backend: BackendId::new(row.get::<_, String>(7)?),
                 created_at: row.get(8)?,

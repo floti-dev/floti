@@ -20,7 +20,7 @@ use floti_protocol::channels::common::{
 };
 use floti_protocol::channels::sessions::{HistorySession, Profile};
 use rusqlite::{OptionalExtension, Row, params};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::agent::transcript::session_title_from;
 use crate::agent_tools::KeptGrant;
@@ -44,7 +44,8 @@ const RECORD_COLUMNS: &str = "id, name, label, cwd, branch, project_path, profil
      (SELECT coalesce(nullif(parent.label, ''), parent.name) FROM sessions AS parent \
       WHERE parent.id = sessions.parent_session_id), \
      agent, stopped, command, outlive, permission_mode, title, stopped_by, kept, launched_as, \
-     notify_level, (SELECT value FROM app_settings WHERE key = 'notifyDefault')";
+     notify_level, (SELECT value FROM app_settings WHERE key = 'notifyDefault'), \
+     thread";
 
 /// The backend a row ran on, from its `backend` column.
 ///
@@ -85,6 +86,8 @@ pub(crate) struct HostLedger {
     frozen: AtomicBool,
     next_seq: AtomicU64,
     exits: broadcast::Sender<ExitNotice>,
+    /// Marked whenever a session starts or ends.
+    changed: watch::Sender<()>,
     /// What each session last had on its screen, taken from it as it went
     /// ([`HostLedger::last_lines_of`]).
     last_lines: Mutex<KeptLines>,
@@ -169,6 +172,7 @@ impl HostLedger {
             frozen: AtomicBool::new(false),
             next_seq: AtomicU64::new(1),
             exits,
+            changed: watch::Sender::new(()),
             last_lines: Mutex::new(KeptLines::default()),
         }
     }
@@ -223,6 +227,11 @@ impl HostLedger {
         self.exits.subscribe()
     }
 
+    /// Marked whenever a session has started or ended.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
     /// The restore offer: what has been lost and not yet answered for.
     pub fn offer(&self) -> MutexGuard<'_, Option<Vec<LostRow>>> {
         self.offer.lock().unwrap_or_else(PoisonError::into_inner)
@@ -254,6 +263,11 @@ impl HostLedger {
     pub fn freeze(&self) {
         self.frozen.store(true, Ordering::SeqCst);
     }
+
+    /// Whether the rows are settled, as the host is stopping.
+    pub fn is_frozen(&self) -> bool {
+        self.frozen.load(Ordering::SeqCst)
+    }
 }
 
 impl SessionLedger for HostLedger {
@@ -263,7 +277,9 @@ impl SessionLedger for HostLedger {
                 "The Floti host is stopping, so it starts no more sessions.".to_owned(),
             ));
         }
-        self.store.as_ref().started(row)
+        let id = self.store.as_ref().started(row)?;
+        self.changed.send_replace(());
+        Ok(id)
     }
 
     fn finished(&self, id: SessionId, exit: &SessionExit) -> Result<()> {
@@ -315,6 +331,7 @@ impl HostLedger {
         let seq = self.next_seq.fetch_add(1, Ordering::SeqCst);
         // Nobody listening is not a failure.
         let _ = self.exits.send(ExitNotice { seq, session: id });
+        self.changed.send_replace(());
     }
 }
 
@@ -550,6 +567,42 @@ pub(crate) fn reconcile_running(store: &Store, held: &[SessionId]) -> Result<Vec
         .map_err(sql("reconcile the sessions the last run left running"))?;
     lost.sort_by_key(|row| row.id);
     Ok(lost)
+}
+
+/// Gives a lasting id to each session's row that has none: one an older host
+/// wrote, run on this data after a newer one had. It is that of the work it
+/// went on with, unless a session that runs has it, as for a row written now
+/// ([`crate::session::SessionLedger::started`]). A command has none.
+pub(crate) fn give_threads(store: &Store) -> Result<()> {
+    let give = || -> rusqlite::Result<()> {
+        let tx = store.connection().unchecked_transaction()?;
+        let without: Vec<i64> = tx
+            .prepare(
+                "SELECT id FROM sessions WHERE thread IS NULL \
+                 AND trim(coalesce(command, '')) = '' ORDER BY id",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in without {
+            tx.execute(
+                "UPDATE sessions AS mine SET thread = coalesce( \
+                 (SELECT earlier.thread FROM sessions AS earlier \
+                  WHERE earlier.thread IS NOT NULL \
+                  AND (earlier.claude_session_id \
+                    IN (mine.claude_session_id, mine.last_claude_session_id) \
+                   OR earlier.last_claude_session_id \
+                    IN (mine.claude_session_id, mine.last_claude_session_id)) \
+                  AND (mine.status <> 'running' OR NOT EXISTS (SELECT 1 FROM sessions AS live \
+                   WHERE live.thread = earlier.thread AND live.status = 'running')) \
+                  ORDER BY coalesce(earlier.last_claude_session_id, earlier.claude_session_id) \
+                    = mine.claude_session_id DESC, earlier.id DESC LIMIT 1), \
+                 lower(hex(randomblob(8)))) WHERE id = ?1",
+                [id],
+            )?;
+        }
+        tx.commit()
+    };
+    give().map_err(|err| Error::io("give the sessions their lasting ids", io::Error::other(err)))
 }
 
 /// Records session `id` as `lost`, when it is still running.
@@ -1114,6 +1167,7 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
             .and_then(|json| serde_json::from_str(&json).ok()),
         command,
         notify,
+        thread: row.get(28)?,
         last_report: None,
         outlive: row.get(20)?,
         permission_mode: row
