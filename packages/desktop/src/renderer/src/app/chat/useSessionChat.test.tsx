@@ -41,7 +41,7 @@ function open(more: Partial<Parameters<typeof useSessionChat>[0]> = {}) {
     since: 1,
     artifacts: null,
     main: true,
-    ended: null,
+    onResume: null,
     onTerminal,
     onOpenArtifact: vi.fn(),
     ...more
@@ -159,4 +159,11 @@ it('gives a resumed session what was written and not sent', () => {
   sessionChats.resumed('local', 7, 9)
   expect(sessionChats.of('local', 9).outbox.view.get().draft).toBe('Still this')
   sessionChats.close('local', 9)
+})
+
+it('says how a session ended, and takes no message for it', () => {
+  const onResume = vi.fn()
+  const { result } = open({ session: session({ status: 'exited', exitCode: 0 }), onResume })
+  expect(result.current.ended).toEqual({ says: 'Done', onResume })
+  expect(result.current).toMatchObject({ live: false, status: null, stop: null })
 })

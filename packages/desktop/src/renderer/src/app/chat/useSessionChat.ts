@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { hostTakesPictures, offersStop, readCommands, stateOf, type Command, type Published, type Store } from '@floti/core/chat'
-import { LOCAL_HOST_KEY, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
+import { endedHeaderText, LOCAL_HOST_KEY, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
 import type { ChatActions, ChatProps } from '@floti/ui'
 import { desktop, hostChats } from '../bridge'
 import { SessionChats, type SessionChat } from './sessionChat'
@@ -22,8 +22,8 @@ export interface SessionChatOf {
   artifacts: ChatProps['artifacts']
   /** Whether the window's one main button may be in this chat. */
   main: boolean
-  /** How it ended and how to go on, for a session that has. */
-  ended: ChatProps['ended']
+  /** Goes on with a session that has ended, or null where that cannot be. */
+  onResume: (() => void) | null
   onTerminal: () => void
   onOpenArtifact: (artifact: Published) => void
   above?: ChatProps['above']
@@ -33,7 +33,7 @@ export interface SessionChatOf {
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
 /** What `Chat` draws one session's conversation from. */
-export function useSessionChat({ host, session, agent, activity, since, artifacts, main, ended, onTerminal, onOpenArtifact, above, boxRef }: SessionChatOf): ChatProps {
+export function useSessionChat({ host, session, agent, activity, since, artifacts, main, onResume, onTerminal, onOpenArtifact, above, boxRef }: SessionChatOf): ChatProps {
   const { id, cwd: folder, backend } = session
   const running = session.status === 'running'
   const chat = sessionChats.of(host, id)
@@ -110,7 +110,7 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
     stop: offersStop({ state: does === 'busy' ? 'working' : (does ?? '') }, live, standing) ? standing : null,
     request: prompt !== undefined && asked !== null && asked.standing !== 'answered' ? { prompt, state: asked } : null,
     asks: live && does === 'waiting' && prompt === undefined ? (activity?.waitingFor ? waitsOnLine(activity.waitingFor) : 'Waiting for you') : null,
-    ended: running ? null : ended,
+    ended: running ? null : { says: endedHeaderText(session), onResume },
     live,
     main,
     pictures: chat.pictures,
