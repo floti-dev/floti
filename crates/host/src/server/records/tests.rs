@@ -678,6 +678,35 @@ fn a_session_lost_while_the_restore_offer_is_read_leaves_the_store_to_the_reader
 }
 
 #[test]
+fn a_lost_command_is_not_offered_for_restore_and_an_agents_child_is() {
+    let world = World::new();
+    let lead = world.start("lead", None);
+    let command = |name: &str| {
+        let link = ParentLink {
+            command: Some("pnpm test".to_owned()),
+            ..link(lead, name)
+        };
+        world.start(name, Some(link))
+    };
+    let with_its_keeper = command("tests");
+    let with_the_host = command("build");
+    let builder = world.start("builder", Some(link(lead, "builder")));
+    let World { store, dirs: _dirs } = world;
+    let ledger = HostLedger::new(Arc::new(store));
+
+    // With nothing else lost there is no offer to answer.
+    ledger.lost(with_its_keeper).unwrap();
+    assert_eq!(*ledger.offer(), None);
+    assert_eq!(ledger.lost_at(), None);
+
+    let lost = reconcile_running(&ledger.store(), &[]).unwrap();
+    assert!(lost.iter().any(|row| row.id == with_the_host));
+    ledger.offer_lost(lost);
+    let offered: Vec<_> = ledger.offer().iter().flatten().map(|row| row.id).collect();
+    assert_eq!(offered, [lead, builder]);
+}
+
+#[test]
 fn the_crashed_sessions_are_the_newest_that_no_later_session_goes_on_from() {
     let world = World::new();
     let crash = |name: &str| {

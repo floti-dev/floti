@@ -59,6 +59,11 @@ it('shows the page in a frame that may run scripts and nothing more', () => {
   expect(props.onLoaded).toHaveBeenCalledWith(frame)
 })
 
+it('stands the page on white, and leaves a dark one its own ground', () => {
+  setup()
+  expect([...screen.getByTitle('Build times').classList]).toEqual(expect.arrayContaining(['bg-white', 'scheme-normal']))
+})
+
 it('moves its frame with the state-preserving move, and makes another only for another page', () => {
   const move = vi.spyOn(Element.prototype as unknown as { moveBefore: () => void }, 'moveBefore')
   const { props, view } = setup()
