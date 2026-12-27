@@ -1509,10 +1509,10 @@ export type ProfileDraft = Omit<Profile, 'id' | 'createdAt' | 'updatedAt'>
 export type OverlayLinkMode = 'junction' | 'symlink' | 'copy'
 
 /**
- * The canvas showing between panes, in px. At 0 they stand on one plane and a
- * single line parts them; past twelve they stop reading as one window.
+ * The canvas showing round each panel's card, in px. At 0 they stand on one
+ * plane and a single line parts them; past twelve they stop reading as one window.
  */
-export const PANE_GAP = { min: 0, max: 12, default: 0 } as const
+export const PANE_GAP = { min: 0, max: 12, default: 6 } as const
 
 /**
  * The corner of a row in a list, in px. Every other corner is a share of it
@@ -1808,7 +1808,7 @@ export interface AppSettings {
   themeDark: string
   /** The theme the light slot shows. */
   themeLight: string
-  /** Px of canvas between islands. Bounded by `PANE_GAP`. */
+  /** Px of canvas round each panel. Bounded by `PANE_GAP`. */
   paneGap: number
   /** Px of panel corner. Bounded by `CORNER_RADIUS`. */
   cornerRadius: number

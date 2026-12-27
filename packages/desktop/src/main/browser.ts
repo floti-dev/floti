@@ -330,7 +330,7 @@ interface View {
    */
   fullscreen: (() => void) | null
   /** Where the pane last put this view, and whether it showed. Fullscreen puts it back here. */
-  placed: { x: number; y: number; width: number; height: number; visible: boolean } | null
+  placed: { x: number; y: number; width: number; height: number; radius: number; visible: boolean } | null
   /** The page's icon as the window last heard it (`browser:favicon`), or null. */
   icon: string | null
   /** The origin of the page `icon` came from. A navigation to another origin clears the icon. */
@@ -381,6 +381,8 @@ export interface BrowserHost {
     y: number
     width: number
     height: number
+    /** In CSS pixels, as the rest: how round the page's corners are. */
+    radius: number
     visible: boolean
   }): void
   /** Destroys every view. Called from `before-quit`, beside `sessions.shutdown()`. */
@@ -1144,6 +1146,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
         options.onViewRaised?.()
       }
       entry.view.setBounds({ x: 0, y: 0, width, height })
+      entry.view.setBorderRadius(0)
       entry.view.setVisible(true)
     }
     entry.fullscreen = fill
@@ -1165,6 +1168,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       return
     }
     entry.view.setBounds({ x: placed.x, y: placed.y, width: placed.width, height: placed.height })
+    entry.view.setBorderRadius(placed.radius)
     entry.view.setVisible(placed.visible)
   }
 
@@ -2317,8 +2321,10 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       // The window has a pane for this page, so it is no longer parked and never
       // will be again: from here it hides and shows like every other view.
       entry.parked = false
-      entry.placed = { x, y, width, height, visible: payload.visible }
+      const radius = Math.round(payload.radius * zoom)
+      entry.placed = { x, y, width, height, radius, visible: payload.visible }
       entry.view.setBounds({ x, y, width, height })
+      entry.view.setBorderRadius(radius)
       /*
        * Hiding, and every reason for it, folded into one boolean by the window.
        *

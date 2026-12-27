@@ -8,7 +8,7 @@ import { useBrowsers } from './useBrowsers'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
-const RECT = { x: 16, y: 120, width: 900, height: 600 }
+const RECT = { x: 16, y: 120, width: 900, height: 600, radius: 11 }
 
 const view = (id: number): BrowserState => ({
   id,

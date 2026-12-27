@@ -135,11 +135,11 @@ export function ProjectColumn({
   )
 
   return (
-    // No gap: the handle below is the gutter between the page and the shell.
     <div ref={columnRef} className="absolute inset-0 flex flex-col">
       <div className="min-h-0 flex-1">{children}</div>
-      {/* The handle, living in the gutter it replaces. Dragging up grows the
-          shell, down shrinks it, double-click puts it back to the default.
+      {/* The handle, on the line between the page and the shell: both are on
+          the page's one card. Dragging up grows the shell, down shrinks it,
+          double-click puts it back to the default.
 
           `cursor: ns-resize`, and a `separator` rather than a button. Every
           *control* computes `cursor: pointer`, and a separator is not one: it
@@ -154,22 +154,12 @@ export function ProjectColumn({
         onPointerUp={end}
         onPointerCancel={end}
         onDoubleClick={() => onHeightChange(DEFAULT_SETTINGS.projectShellHeightPct)}
-        // The row is as tall as the gap setting; the ::before keeps the target
-        // 8px whatever that is.
+        // The ::before keeps the target 8px.
         className={cn(
-          'group relative flex h-gutter shrink-0 cursor-ns-resize items-center justify-center',
+          'relative z-10 h-px shrink-0 cursor-ns-resize bg-border transition-colors hover:bg-accent',
           "before:absolute before:inset-x-0 before:top-1/2 before:h-2 before:-translate-y-1/2 before:content-['']"
         )}
-      >
-        {/* A 3px grip in the gutter, or with no gutter the line that parts the
-            page from the shell, as between panes. Accent on hover. */}
-        <span
-          className={cn(
-            'shrink-0 transition-colors group-hover:bg-accent joined:h-px joined:w-full joined:bg-border',
-            'apart:h-[min(3px,var(--floti-gap))] apart:w-10 apart:rounded-full apart:bg-border-strong'
-          )}
-        />
-      </div>
+      />
       {/* Keyed by host and path: this is one project's shell, and handing the same
           component a different project re-mounted someone else's terminal
           into a box that still held the last one. */}

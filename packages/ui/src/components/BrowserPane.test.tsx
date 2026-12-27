@@ -10,6 +10,7 @@ import {
 } from '@floti/core/types'
 import { overlayMounted, overlayOpen } from '../lib/overlay'
 import { fakeMenuLayer, type FakeMenuLayer } from '../lib/menuLayer.testkit'
+import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { BrowserPane, browserPageBlank, type BrowserPaneProps, type BrowserPaneState } from './BrowserPane'
 
 const STATE: BrowserPaneState = {
@@ -946,19 +947,27 @@ describe('BrowserPane - the controls', () => {
 describe('BrowserPane - where the view goes', () => {
   it('reports the placeholder on mount, on a resize of it, and on a window resize', () => {
     const props = renderPane()
-    expect(lastCall(props.onBounds)).toEqual({ x: 16, y: 120, width: 1200, height: 600 })
+    expect(lastCall(props.onBounds)).toEqual({ x: 16, y: 120, width: 1200, height: 600, radius: 0 })
 
     // A split drag narrows the pane.
     space = { ...space, width: 900 }
     act(() => {
       for (const callback of resized) callback()
     })
-    expect(lastCall(props.onBounds)).toEqual({ x: 16, y: 120, width: 900, height: 600 })
+    expect(lastCall(props.onBounds)).toEqual({ x: 16, y: 120, width: 900, height: 600, radius: 0 })
 
     // The window moves the pane down without resizing it.
     space = { ...space, y: 160 }
     fireEvent(window, new Event('resize'))
-    expect(lastCall(props.onBounds)).toEqual({ x: 16, y: 160, width: 900, height: 600 })
+    expect(lastCall(props.onBounds)).toEqual({ x: 16, y: 160, width: 900, height: 600, radius: 0 })
+  })
+
+  it('reports the corner the stylesheet gives the placeholder, and again when the panels move', () => {
+    const props = renderPane()
+    const hole = document.querySelector<HTMLElement>('[data-browser-hole]')!
+    hole.style.borderRadius = '9px'
+    fireEvent(window, new Event(PANES_MOVED_EVENT))
+    expect(lastCall<{ radius: number }>(props.onBounds).radius).toBe(9)
   })
 
   it('narrows the view to a phone and back to the full pane', async () => {

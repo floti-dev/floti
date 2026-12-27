@@ -26,7 +26,8 @@ import {
   writeSetting,
   type AppliedTheme,
   type AppSettings,
-  type Profile
+  type Profile,
+  canvasOf
 } from '@floti/core'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { homedir } from 'node:os'
@@ -315,7 +316,7 @@ function createWindow(
     // white on a dark desktop. The theme's own canvas, so the frame Chromium
     // shows before any CSS has loaded is the colour the first paint lands on.
     // The spike pages predate themes and keep what they always had.
-    backgroundColor: theme?.tokens.bg ?? (nativeTheme.shouldUseDarkColors ? '#12131f' : '#eceef4'),
+    backgroundColor: theme !== undefined ? canvasOf(theme.tokens) : (nativeTheme.shouldUseDarkColors ? '#12131f' : '#eceef4'),
     show: true,
     autoHideMenuBar: true,
     // The app window replaces the native title bar with its own brand strip,

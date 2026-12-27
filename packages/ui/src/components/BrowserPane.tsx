@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { BrowserSuggestion, BrowserSuggestions as Suggestions } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import type { Box } from '../lib/floating'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { isMac, shortcutLabel } from '../lib/platform'
 import { SEGMENT_ON } from '../lib/segmented'
@@ -84,6 +85,11 @@ export const browserBarFits = (width: number): { moves: boolean; actions: boolea
   actions: width >= 480
 })
 
+/** Where a page's view goes: the box of its placeholder, and how round that is. */
+export interface PageHole extends Box {
+  radius: number
+}
+
 export interface BrowserPaneProps {
   state: BrowserPaneState
   entries: readonly ConsoleEntry[]
@@ -98,7 +104,7 @@ export interface BrowserPaneProps {
    * collected: it is mounted only while it is on show, so it cannot see
    * three of the four.
    */
-  onBounds: (rect: { x: number; y: number; width: number; height: number }) => void
+  onBounds: (hole: PageHole) => void
   /**
    * Send the page somewhere. When it returns a promise, the bar keeps what was
    * entered until it settles - the moment main's answer, with the address being
@@ -448,9 +454,10 @@ export function BrowserPane({
    * pane moves without the window or anything in it scrolling.
    */
   const report = useCallback(() => {
-    const box = holeRef.current?.getBoundingClientRect()
-    if (box === undefined) return
-    onBounds({ x: box.x, y: box.y, width: box.width, height: box.height })
+    const hole = holeRef.current
+    if (hole === null) return
+    const box = hole.getBoundingClientRect()
+    onBounds({ x: box.x, y: box.y, width: box.width, height: box.height, radius: parseFloat(getComputedStyle(hole).borderRadius) || 0 })
   }, [onBounds])
 
   useLayoutEffect(() => {
@@ -979,8 +986,9 @@ export function BrowserPane({
       )}
 
       {/*
-        The hole. No ground, no border, no radius: the page paints here and
-        Floti has no business tinting foreign ground. `min-h-0` so the console
+        The hole. No ground and no border: the page paints here and Floti has
+        no business tinting foreign ground. Its corners are the card's, which
+        main gives the page's view, and its still is cut by. `min-h-0` so the console
         below can take its own height rather than pushing this off the pane.
       */}
       <div className="flex min-h-0 flex-1 justify-center">
@@ -988,7 +996,7 @@ export function BrowserPane({
           ref={holeRef}
           data-browser-hole={String(state.id)}
           style={width === null ? undefined : { maxWidth: `${String(width)}px` }}
-          className="relative min-h-0 w-full flex-1 overflow-hidden"
+          className="relative min-h-0 w-full flex-1 overflow-hidden rounded-card-in"
         >
           {blank && (
             <div className="absolute inset-0">

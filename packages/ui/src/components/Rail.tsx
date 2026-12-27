@@ -156,7 +156,7 @@ function RailButton({ item }: { item: RailItem }): JSX.Element {
           data-rail-badge={item.badge}
           className={cn(
             'absolute -top-px -right-px grid h-[15px] min-w-[15px] place-items-center rounded-full bg-surface-raised',
-            'px-[3px] text-[10px] leading-none font-medium text-fg ring-2 ring-bg tabular-nums'
+            'px-[3px] text-[10px] leading-none font-medium text-fg ring-2 ring-canvas tabular-nums'
           )}
         >
           {item.badge > 99 ? '99+' : item.badge}
@@ -166,7 +166,7 @@ function RailButton({ item }: { item: RailItem }): JSX.Element {
         <span
           aria-hidden
           data-rail-attention
-          className="absolute top-1.5 right-1.5 size-2 rounded-full bg-warn ring-2 ring-bg"
+          className="absolute top-1.5 right-1.5 size-2 rounded-full bg-warn ring-2 ring-canvas"
         />
       )}
     </button>

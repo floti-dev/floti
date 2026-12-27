@@ -7,6 +7,7 @@ import {
   AGENT_DEPTH,
   AGENT_SESSIONS_PER_HOST,
   AGENT_STARTS_PER_PARENT,
+  canvasOf,
   CORNER_RADIUS,
   DEFAULT_THEME_ID,
   DENSITY_MODES,
@@ -1530,13 +1531,13 @@ function ThemeCard({
 }
 
 /**
- * The window, small: canvas, rail, sidebar island and two session panes whose
+ * The window, small: canvas, rail, the sidebar's card and two session panes whose
  * bodies are the terminal's fixed ground - because that is what every theme
  * actually looks like with sessions open. Inline colours, from the theme's own
  * parsed tokens; the terminal is the one token the stylesheet owns.
  */
 function ThemeSwatch({ tokens }: { tokens: ThemeTokens }): JSX.Element {
-  const island = { backgroundColor: tokens.surface, borderColor: tokens['border-strong'] }
+  const card = { backgroundColor: tokens.bg, borderColor: tokens.border }
   const bar = (width: string, color: string): JSX.Element => (
     <span className="h-[3px] rounded-full" style={{ width, backgroundColor: color }} />
   )
@@ -1544,7 +1545,7 @@ function ThemeSwatch({ tokens }: { tokens: ThemeTokens }): JSX.Element {
     <span
       aria-hidden
       className="flex h-[78px] gap-[3px] overflow-hidden rounded-small p-[5px] ring-1 ring-border"
-      style={{ backgroundColor: tokens.bg }}
+      style={{ backgroundColor: canvasOf(tokens) }}
     >
       <span className="flex w-[6px] shrink-0 flex-col gap-[3px] pt-px">
         <span className="h-[6px] rounded-xs" style={{ backgroundColor: tokens.accent }} />
@@ -1553,7 +1554,7 @@ function ThemeSwatch({ tokens }: { tokens: ThemeTokens }): JSX.Element {
       </span>
       <span
         className="flex w-[36px] shrink-0 flex-col gap-[4px] rounded-xs border px-[3px] py-[5px]"
-        style={island}
+        style={card}
       >
         {bar('70%', tokens['fg-subtle'])}
         {bar('90%', tokens.accent)}
@@ -1564,7 +1565,7 @@ function ThemeSwatch({ tokens }: { tokens: ThemeTokens }): JSX.Element {
         <span
           key={grow}
           className="flex min-w-0 flex-col overflow-hidden rounded-xs border"
-          style={{ ...island, flexGrow: grow, flexBasis: 0 }}
+          style={{ ...card, flexGrow: grow, flexBasis: 0 }}
         >
           <span
             className="flex h-[10px] shrink-0 items-center px-[3px]"

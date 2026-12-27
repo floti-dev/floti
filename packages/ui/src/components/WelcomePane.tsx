@@ -25,9 +25,8 @@ export function WelcomePane({
   return (
     <div
       data-welcome-pane
-      // It stands in for the pane itself when there is none, so apart from
-      // what is beside it, it has a pane's edge.
-      className="grid h-full place-items-center rounded-island bg-surface px-8 apart:border apart:border-border"
+      // It stands in for the panels while there are none, as a card like one.
+      className="grid h-full place-items-center card px-8"
     >
       <div className="max-w-md text-center">
         {/* The mark at watermark scale, standing in for the wordmark that used
