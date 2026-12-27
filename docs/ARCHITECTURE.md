@@ -882,10 +882,12 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   at only while a client follows it, by the followed conversation's own reading
   where there is one (`server/features/background.rs`). A start from before the
   session's program started was left by one that is gone and is not listed, so a
-  resume lists only what still runs. Claude Code records every start and end.
-  Antigravity does for its commands, not its subagents. Codex records a
-  background command only once it has completed, so its answer is null, could
-  not tell, which is never told as an empty list. Nothing of it is logged.
+  resume lists only what still runs. Claude Code records every start and end,
+  and Antigravity does for its commands and its subagents. Codex does for a
+  script that goes on past its first answer, until a wait for it ends; a program
+  a script leaves running is recorded only once it has ended, and its subagents
+  are not told. An agent with no reader for it answers null, could not tell,
+  which is never told as an empty list. Nothing of it is logged.
 - A client gives a session a turn without its terminal on `session:enqueue`:
   the text waits in the same queue as what agents send, in the order sent and
   under the same gates, but for keys typed in the terminal before it was sent,
