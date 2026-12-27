@@ -56,13 +56,14 @@ const session = (id: number, more: Partial<HostSession> = {}): HostSession => ({
 })
 const host = (id: string) => ({ id, name: id, address: { user: 'dev', host: id, port: 22 } })
 const ONLINE = { state: 'online' } as HostState
+const NO_PANELS = { owners: new Map(), groups: null }
 const NONE: HostTerminals = { list: [], current: true }
 const NO_NETWORK: HostState = { state: 'offline', problem: { kind: 'noNetwork' }, retries: true }
 
 test('what waits for the user comes first, from every host, and not again under its host', () => {
   const home = homeOf([
-    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting', since: 10 }), session(2)] }, terminals: NONE },
-    { host: host('attic'), state: NO_NETWORK, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 20 })] }, terminals: NONE }
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting', since: 10 }), session(2)] }, terminals: NONE, panels: NO_PANELS },
+    { host: host('attic'), state: NO_NETWORK, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 20 })] }, terminals: NONE, panels: NO_PANELS }
   ])
   expect(home.needsYou.map(({ host, live }) => [host.id, live])).toEqual([
     ['attic', false],
@@ -75,7 +76,7 @@ test('what waits for the user comes first, from every host, and not again under 
 test('sessions are live only once the connection there is has given them', () => {
   const list = [session(1, { state: 'waiting' }), session(2)]
   const live = (state: HostState, current?: boolean) => {
-    const { needsYou, hosts } = homeOf([{ host: host('studio'), state, sessions: { asOf: 1, list, current }, terminals: NONE }])
+    const { needsYou, hosts } = homeOf([{ host: host('studio'), state, sessions: { asOf: 1, list, current }, terminals: NONE, panels: NO_PANELS }])
     return [...needsYou, ...(hosts[0]?.rows ?? [])].map(({ live }) => live)
   }
   expect(live(ONLINE)).toEqual([false, false])
@@ -88,7 +89,7 @@ test('a child stands under its parent, or names it when the parent is elsewhere'
   const child = { parentId: 1, parentName: 'lead' }
   const list = (state: HostSession['state']) => [session(1, { state }), session(2, child), session(3, child), session(4)]
   const rows = (state: HostSession['state']) =>
-    homeOf([{ host: host('studio'), state: ONLINE, sessions: { asOf: 1, list: list(state) }, terminals: NONE }]).hosts[0]?.rows.map(
+    homeOf([{ host: host('studio'), state: ONLINE, sessions: { asOf: 1, list: list(state) }, terminals: NONE, panels: NO_PANELS }]).hosts[0]?.rows.map(
       ({ session, child, startedBy }) => [session.id, child, startedBy]
     )
   expect(rows('working')).toEqual([
@@ -168,7 +169,7 @@ test('a password that did not add the key says which of the three it was', () =>
 })
 
 test('no network is said once, with the time the lists are from', () => {
-  const at = (asOf: number) => ({ host: host('studio'), state: NO_NETWORK, sessions: { asOf, list: [] }, terminals: NONE })
+  const at = (asOf: number) => ({ host: host('studio'), state: NO_NETWORK, sessions: { asOf, list: [] }, terminals: NONE, panels: NO_PANELS })
   expect(homeOf([at(5), at(9)])).toMatchObject({ noNetwork: true, asOf: 9 })
   expect(homeOf([])).toMatchObject({ noNetwork: false, asOf: null })
 })
@@ -179,8 +180,8 @@ test('a session is found by every word of its names, its folder, its branch or i
     session(2, { name: 'locker', label: 'Parcel codes', parentId: 1, parentName: 'tide' })
   ]
   const hosts = [
-    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list }, terminals: NONE },
-    { host: host('attic'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(3)] }, terminals: NONE }
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list }, terminals: NONE, panels: NO_PANELS },
+    { host: host('attic'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(3)] }, terminals: NONE, panels: NO_PANELS }
   ]
   const found = (typed: string) =>
     finding(hosts, typed).flatMap(({ host, sessions }) => sessions.list.map(({ id }) => `${host.id} ${id}`))
@@ -199,8 +200,8 @@ test('a host’s terminals stand with it, live only once it has listed them, and
     ({ id, folder, shell: '/bin/zsh', title: null, running, startedAtMs: id, openedBy: null, exited: false })
   const list = [terminal(1, ['vim'], '/work/site'), terminal(2, [], '/work/api')]
   const now = (current: boolean) => [
-    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1)] }, terminals: { list, current } },
-    { host: host('attic'), state: ONLINE, sessions: { asOf: 1, current: true, list: [] }, terminals: NONE }
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1)] }, terminals: { list, current }, panels: NO_PANELS },
+    { host: host('attic'), state: ONLINE, sessions: { asOf: 1, current: true, list: [] }, terminals: NONE, panels: NO_PANELS }
   ]
   const live = (current: boolean) => homeOf(now(current)).hosts[0]?.terminals.map(({ terminal, live }) => [terminal.id, live])
   expect(live(true)).toEqual([[1, true], [2, true]])
@@ -222,7 +223,7 @@ test('a terminal whose program needs the user stands first and is counted, while
     terminal(4)
   ]
   const now = (current: boolean) => [
-    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting' })] }, terminals: { list, current } }
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting' })] }, terminals: { list, current }, panels: NO_PANELS }
   ]
   const home = homeOf(now(true))
   expect(home.terminalsNeedYou.map(({ terminal }) => terminal.id)).toEqual([1])
@@ -258,7 +259,8 @@ test('a session that crashed needs the user, is counted and found, and is nowher
     host: host('studio'),
     state: ONLINE,
     sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting', since: 20 }), session(3)], crashed },
-    terminals: NONE
+    terminals: NONE,
+    panels: NO_PANELS
   }
   const home = homeOf([now])
   expect(home.needsYou.map(({ session }) => session.id)).toEqual([2, 1])

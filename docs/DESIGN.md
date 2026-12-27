@@ -1667,40 +1667,65 @@ control is written; a component gets them through `makeStyles`.
   user stands with the sessions that do. It says what runs in it, by the title that gave or else its name,
   or its shell at the prompt, over its folder. One that was opened on the phone and
   exited since says `exited` at the right until it has been looked at.
-- **Find session** stands over the list while there is a session or a terminal. It
+- **Find session**, or Find group or session, stands over the list while there is a session or a terminal. It
   keeps the rows whose name, title, folder, branch or computer holds every word
   typed.
 - **A host that is away** reads Reconnecting… with a turning ring while it is
   tried, and has Try again in the ring's place once nothing has been under way
   for a second. What says so keeps its height between the two.
 - **A session's header** is one row: Back, its title over its state, program and
-  computer, Chat and Terminal as two glyphs, and its menu. A command has no chat
+  computer, or for a child session over the session it is of, Chat and Terminal as two glyphs, and its menu. A command has no chat
   and no such choice.
 - **A plain terminal's page** is a session's terminal with its name over its folder
-  and computer, and no chat, agents or message box. Its menu has Close terminal,
+  and computer, and no chat, strip or message box. Its menu has Close terminal,
   which asks first only while something runs in it.
 - **New session** has Session and Terminal side by side at its top. A terminal has
   the computer, the folder and the shell, which is the computer's own choice until
   another is made.
-- **A session's agents** are one line of 46 on the top edge of the sheet at its
-  foot, over the keys in its terminal and over the message box in its chat. It is
-  there only while something runs beside the session: who started it, who it
-  started, their agents and commands, and what its own agent runs in the
-  background: a command, or a subagent, counted in the same two words. Folded it
-  is about the one that matters most: who needs the user and for how long, then
-  who has an error, then how many there are and how many work. A tap unfolds it, where the keys give way, up to
-  55% of the screen. Those that ask are first and open: a command that a session's
-  row could show whole is answered there with Allow once and Deny, and anything
-  else in its session. The others have a line of 44 each: mark, name, state, what
-  it does and since when, the parent before the rest. What the agent runs itself
-  comes after them, with the terminal glyph or the agent's mark, the name the
-  agent gave it in the text font or else its command line in mono, running or
-  working, and since when; its line opens nothing, so a press does not fill it, and
-  it goes when the work ends. Two or more that are idle fold into one line, but
-  never the parent. While the host is away it is at
-  half strength and says no state. The terminal slides up under the unfolded lines,
-  and no program is resized for them.
-  Back folds it. On an ended session's page it is over how the session ended.
+- **A session's pages** lie side by side: the session at the top of its family,
+  each child session with what it started, its commands, the files, terminals,
+  shared web pages and other sessions that were opened beside them on any device,
+  then the artifacts they made, the oldest first. Each is the page it is anywhere else, and a session's has
+  its own chat, terminal, draft and place in the text. A swipe goes to the next: on
+  the header, on the strip, and on a page wherever nothing scrolls sideways, as a
+  terminal, a wide table, a code block and an artifact do. The screen's edges are
+  left to the system's back, which leaves the session. The page on show and one
+  at each side are there, and no more. Header, strip and message box keep their
+  place while the pages move under them, the box dimmed until one rests, and one
+  hairline stands between two pages.
+- **The strip** is one line of 46 on the top edge of the sheet at a page's foot,
+  over the keys in a terminal and over the message box in a chat. It is there while
+  there is more than one page, or the session's own agent runs something in the
+  background. Folded it says which page of how many is on show, who works, and who
+  needs the user or has an error. A tap unfolds it over the keys, up to 55% of the
+  screen, into a line of 44 for each page: mark, name, state or kind, since when,
+  a child's line one step in. The one on show stands on the plain fill with
+  Viewing in the chevron's place; any other opens its page. A command that a
+  session's row could show whole is answered there with Allow once and Deny, and
+  anything else in its session. Two or more child sessions that are idle and not on
+  show fold into one line. What the agent runs itself comes last, with the terminal
+  glyph or the agent's mark, and opens nothing. While the host is away it is at half
+  strength and says no state. The terminal slides up under the unfolded lines, and no
+  program is resized for them. Back folds it. On an ended session's page it is
+  over how the session ended.
+- **An artifact's page** beside a session has its name over who made it, then a row
+  with its version, which opens the others, and Ask for changes as a quiet button.
+  Its foot is the strip alone.
+- **A file's page** has its name over whose it is, then its path in mono `fg-muted`
+  and its text in mono with the lines' numbers, long lines wrapped; Markdown is set
+  as an answer is, and a folder lists what is in it. A shared web page's has its
+  link and Open. The foot of both is the strip alone.
+- **Groups** come first in the list, while there is one or one can be made, with
+  their count and a plus. A group's row has the group glyph, its name over its
+  sessions' names, Needs you at the right when one of them does, and a chevron. The
+  plus opens a sheet with a name and the running sessions to pick. A held row opens
+  its menu, with Rename and Remove group, which asks nothing first as it ends no
+  session. The search finds groups too.
+- **An open group** is the pages of each of its sessions, one session after another,
+  then those of the group's own. A session's header has the group's name before its
+  program. In the strip a hairline stands between two sessions' lines, and a line
+  goes down from a session's mark along those under it. A session's menu has the
+  group's in a line of its own.
 - **A session that has ended** keeps its chat and its terminal, with a sheet at the
   foot of both in place of the message box and the keys. It says Session ended,
   Session stopped, or after a danger cross Session crashed and its exit code, over
@@ -1722,7 +1747,8 @@ control is written; a component gets them through `makeStyles`.
   words: a thought in secondary, an output in mono 12, a run's calls as lines of
   their own.
 - **The message box** is one field on a sheet at the foot of the chat, over the
-  keyboard: 52 high, corner 16, with Send in it at the right, 40 and corner 10. `/`
+  keyboard: 52 high, corner 16, with Send in it at the right, 40 and corner 10.
+  Empty, it names its session in one line, and it sends only while that page is on show. `/`
   for commands and skills stands in it at the left as a plain glyph. The text grows
   upward while the glyphs stay on its last line. What stands over the box, from the
   agent's question to the pictures that go along, is on the same sheet with no box

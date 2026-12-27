@@ -54,6 +54,7 @@ export function sessionsOf(
     const sinceMs = status && status.activity === doing ? status.statusSinceMs : null
     return {
       id: record.id,
+      ...(record.thread !== undefined && { thread: record.thread }),
       name: record.label ?? record.name,
       label: record.label,
       ownTitle: ownTitleOf(record),

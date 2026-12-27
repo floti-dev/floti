@@ -6,6 +6,8 @@
 import type {
   BackendId,
   EventChannels,
+  KeptGroup,
+  KeptPanel,
   PlainTerminal,
   RequestChannels,
   NotifyLevel,
@@ -118,6 +120,8 @@ export type SessionState = 'working' | 'waiting' | 'pending' | 'idle' | 'error' 
 export interface HostSession {
   /** The host's id for it, the `hostSessionId` its channels take. */
   readonly id: number
+  /** What stays the same through its restarts and resumes. Absent for a command, and from a host before protocol 4.31. */
+  readonly thread?: string | undefined
   /** What the user, or who started it, called it. It stands beside `title`; by itself, a session is what `calledOf` says. */
   readonly name: string
   /** The name the user gave it, or null. */
@@ -202,6 +206,14 @@ export interface HostTerminals {
   readonly current: boolean
 }
 
+/** What a host keeps of what was opened beside its sessions and in its groups, whichever device did. */
+export interface HostPanels {
+  /** By whose they are, as `ownerKey` names it. A session that is not here was not told of. */
+  readonly owners: ReadonlyMap<string, readonly KeptPanel[]>
+  /** In the user's order. Null while it is not known to keep any, as a host before 4.31. */
+  readonly groups: readonly KeptGroup[] | null
+}
+
 export type RequestChannel = keyof RequestChannels
 export type EventChannel = keyof EventChannels
 export type StreamChannel = keyof StreamChannels
@@ -278,6 +290,8 @@ export interface HostRuntime {
   readonly facts: Store<HostFacts | null>
   readonly sessions: Store<HostSessions>
   readonly terminals: Store<HostTerminals>
+  /** The panels and groups it keeps, as it last told of them. */
+  readonly panels: Store<HostPanels>
   /** How the last connection went, or null until one was made or failed. */
   readonly tried: Store<Tried | null>
   /** Whether the host is reached from anywhere, as it last said; null for one that did not. */

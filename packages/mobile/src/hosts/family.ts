@@ -1,4 +1,4 @@
-import type { HostId, HostSession } from '../runtime/types'
+import type { HostSession } from '../runtime/types'
 
 /**
  * The sessions that started one another, by the desktop's rule
@@ -38,31 +38,4 @@ export function ancestorsOf(list: readonly HostSession[], sessionId: number): re
     next = parentId
   }
   return line.slice(1)
-}
-
-interface Page {
-  readonly name: string
-  readonly params?: object | undefined
-}
-
-/**
- * The stack of pages with `sessionId`'s on top. Under it stay only the pages
- * of its ancestors that were opened: a child is put over its parent, takes a
- * sibling's place, and its parent's page is gone back to where there is one.
- */
-export function pagesTo<P extends Page>(
-  pages: readonly P[],
-  hostId: HostId,
-  sessionId: number,
-  list: readonly HostSession[]
-): readonly (P | { name: 'Session'; params: { hostId: HostId; sessionId: number } })[] {
-  const stay = new Set([sessionId, ...ancestorsOf(list, sessionId)])
-  const kept = pages.filter(({ name, params }) => {
-    if (name !== 'Session') return true
-    const page = params as { hostId: HostId; sessionId: number }
-    return page.hostId === hostId && stay.has(page.sessionId)
-  })
-  const top = kept.at(-1)
-  const there = top?.name === 'Session' && (top.params as { sessionId: number }).sessionId === sessionId
-  return there ? kept : [...kept, { name: 'Session', params: { hostId, sessionId } }]
 }

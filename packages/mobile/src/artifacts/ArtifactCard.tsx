@@ -5,6 +5,8 @@ import { Text } from '../components/Text'
 import { useAppNavigation } from '../navigation/types'
 import { PicturesContext } from '../pictures/context'
 import type { HostRuntime } from '../runtime/types'
+import { GoToContext } from '../session/goTo'
+import { artifactKey } from '../session/panels'
 import type { Published } from '../../../core/src/chat/rows'
 import { makeStyles, radius, space } from '../theme'
 import { useArtifactList, useHostArtifacts } from '.'
@@ -21,6 +23,7 @@ export function ArtifactCard(published: Published) {
 function Card({ host, id, version }: Published & { host: HostRuntime }) {
   const styles = useStyles()
   const navigation = useAppNavigation()
+  const goTo = use(GoToContext)
   const { artifacts, current } = useArtifactList(useHostArtifacts(host.id))
   const artifact = artifacts?.find((each) => each.id === id)
   const deleted = current && !artifact
@@ -31,7 +34,9 @@ function Card({ host, id, version }: Published & { host: HostRuntime }) {
       accessibilityLabel={`Made an artifact, ${title}, version ${version}`}
       accessibilityState={{ disabled: deleted }}
       disabled={deleted}
-      onPress={() => navigation.navigate('Artifact', { hostId: host.id, artifact: id, version })}
+      onPress={() => {
+        if (!goTo?.(artifactKey(id), version)) navigation.navigate('Artifact', { hostId: host.id, artifact: id, version })
+      }}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       <ArtifactPicture

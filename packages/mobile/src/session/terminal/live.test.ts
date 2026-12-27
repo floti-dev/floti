@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FakeClock, settle } from '../../runtime/testkit'
 import { type HostRuntime, RequestFailed, type TerminalListener } from '../../runtime/types'
-import { DRAINS_MS, forgetTerminal, leaveTerminals, LiveTerminal, returnToTerminals, terminalOf } from './live'
+import { DRAINS_MS, FOLLOWED_BESIDE, forgetTerminal, leaveTerminals, LiveTerminal, returnToTerminals, terminalOf } from './live'
 import type { Grid } from './size'
 
 const PHONE = { cols: 50, rows: 40 }
@@ -321,6 +321,23 @@ describe('a session’s terminal', () => {
     expect(streams).toHaveLength(2)
     expect(told.slice(2)).toEqual(['session:takeSize', 'open'])
     terminal.look(false)
+    leaveTerminals()
+  })
+
+  it('follows the last few that were looked at, and those before again once they are', async () => {
+    const all = Array.from({ length: FOLLOWED_BESIDE + 1 }, open)
+    for (const { terminal } of all) {
+      terminal.look(true)
+      terminal.roomFor(PHONE)
+      await settle()
+      terminal.look(false)
+      await settle()
+    }
+    expect(all.map(({ stream }) => stream().closed)).toEqual([true, ...Array<boolean>(FOLLOWED_BESIDE).fill(false)])
+    all[0]?.terminal.look(true)
+    await settle()
+    expect(all.map(({ stream }) => stream().closed)).not.toContain(true)
+    all[0]?.terminal.look(false)
     leaveTerminals()
   })
 

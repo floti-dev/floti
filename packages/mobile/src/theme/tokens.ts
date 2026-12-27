@@ -218,7 +218,7 @@ export const control = {
   glyph: { width: 40, height: 34 },
   /** A key to the touch, and its fill. */
   key: { touch: TOUCH, height: 40 },
-  /** The line of a session's agents. */
+  /** The strip of a session's pages, folded. */
   strip: 46,
   field: 52,
   row: 52,

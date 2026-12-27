@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Share, SharesState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { HostSession } from '../runtime/types'
-import { serversOf, wordOf } from './shares'
+import { linkTo, serversOf, wordOf } from './shares'
 
 const share = (session: number, port: number, phase: Share['phase'], address: string | null = null): Share => ({
   source: { kind: 'sessionPort', session, port },
@@ -39,4 +39,13 @@ it('says that a server is public, whatever its link on the tailnet is', () => {
   expect(wordOf({ ...server, public: link })).toBe('Public')
   expect(wordOf({ ...server, public: { ...link, phase: 'starting', address: null } })).toBe('Not shared')
   expect(wordOf(server)).toBe('Not shared')
+})
+
+it('opens a page of the computer’s own only by the link its server is shared with', () => {
+  const link = 'https://computer.example.ts.net:5173'
+  const state: SharesState = { on: true, problem: null, shares: [share(1, 5173, 'shared', link), share(1, 80, 'private')] }
+  expect(linkTo(state, 'http://localhost:5173/a?b=c')).toBe(`${link}/a?b=c`)
+  expect(linkTo(state, 'http://localhost/')).toBeNull()
+  expect(linkTo(state, 'https://example.com:5173/')).toBeNull()
+  expect(linkTo(null, 'http://localhost:5173/')).toBeNull()
 })

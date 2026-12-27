@@ -49,7 +49,7 @@ export function after(ms: number, ring: () => void): () => void {
 }
 
 /** What the app draws, by the protocol's names. */
-export const CAPABILITIES = ['terminal', 'pluginPages']
+export const CAPABILITIES = ['terminal', 'files', 'pluginPages']
 
 /** What a scanned or pasted text says: a code, no code of Floti's, or one that only a newer app reads. */
 export function readCode(text: string): HostCode | 'notACode' | 'newer' {

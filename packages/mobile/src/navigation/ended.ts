@@ -24,3 +24,10 @@ function pagesOf(open: readonly Open[], name: string, of: Readonly<Record<string
   const params: Readonly<Record<string, unknown>> = { ...under?.params }
   return under?.name === name && Object.entries(of).every(([key, value]) => params[key] === value) ? 2 : 1
 }
+
+/** The group whose pages are under a sheet, the last of `open`, if they are a group's. */
+export function groupUnder(open: readonly Open[], hostId: HostId): string | undefined {
+  const under = open.at(-2)
+  const params: { readonly hostId?: unknown; readonly group?: unknown } = { ...under?.params }
+  return under?.name === 'Session' && params.hostId === hostId && typeof params.group === 'string' ? params.group : undefined
+}
