@@ -50,7 +50,7 @@ describe('PluginsPage', () => {
     render(<PluginsPage plugins={[]} addError={null} onAdd={onAdd} onOpen={vi.fn()} />)
     const empty = document.querySelector<HTMLElement>('[data-empty-state="plugins"]')!
     expect(within(empty).getByText('No plugins yet')).toBeTruthy()
-    expect(within(empty).getByText('Plugins add panels, tabs and agent tools.')).toBeTruthy()
+    expect(within(empty).getByText('Plugins add panels and agent tools.')).toBeTruthy()
     fireEvent.click(within(empty).getByRole('button', { name: 'Add a plugin' }))
     expect(onAdd).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))

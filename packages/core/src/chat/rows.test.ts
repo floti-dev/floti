@@ -6,7 +6,7 @@ import type {
   TodoState
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { lastOf } from './outbox'
-import { gapOver, isNamed, namedOnce, type Row, rowsOf, type ToolBlock } from './rows'
+import { type Answered, gapOver, isNamed, namedOnce, type Row, rowsOf, type ToolBlock } from './rows'
 
 const user = (id: string): ConversationBlock => ({ id, at: 1, kind: 'user', text: id })
 const tool = (id: string, more: Partial<ToolBlock> = {}): ToolBlock => ({
@@ -116,6 +116,23 @@ describe('an answered prompt', () => {
     expect(rows[1]).toBe(before[1])
     // The conversation has not gone on by it.
     expect(lastOf(before)).toBe('a')
+  })
+
+  it('gives way to the row of the edit it allowed, and to no other', () => {
+    const asked: SessionPrompt = { ...prompt('p'), action: 'edit', tool: 'Write', text: 'C:\\Work\\src\\a.ts' }
+    const allowed = { prompt: asked, answer: 'allowOnce', after: 'a' } as const
+    const shapeOf = (blocks: ConversationBlock[], answered: Answered = allowed) => shape(rowsOf(blocks, [], [answered]))
+    // Asked before the call was told, or while it stood there.
+    expect(shapeOf([tool('a'), edit('b')])).toEqual([['a'], 'edit b'])
+    expect(shapeOf([edit('a')])).toEqual(['edit a'])
+    expect(shapeOf([edit('a')], { ...allowed, after: null })).toEqual(['edit a'])
+    // Not there yet, of another file, failed, or of a later turn.
+    expect(shapeOf([tool('a')])).toEqual([['a'], 'answer p'])
+    expect(shapeOf([edit('a', { edits: [{ ...FILE, path: 'src/ba.ts' }] })])).toEqual(['edit a', 'answer p'])
+    expect(shapeOf([edit('a', { state: 'failed' })])).toEqual([['a'], 'answer p'])
+    expect(shapeOf([tool('a'), user('u'), edit('b')])).toEqual([['a'], 'answer p', 'u', 'edit b'])
+    // What was denied is said, whatever was changed after.
+    expect(shapeOf([tool('a'), edit('b')], { ...allowed, answer: 'deny' })).toEqual([['a'], 'answer p', 'edit b'])
   })
 
   it('is not drawn while what it came after is not', () => {

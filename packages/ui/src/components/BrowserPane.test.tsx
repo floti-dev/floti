@@ -699,6 +699,49 @@ describe('BrowserPane - the controls', () => {
     ])
   })
 
+  describe('in a narrow panel', () => {
+    const onBar = (): Array<string | null> =>
+      within(document.querySelector<HTMLElement>('[data-browser-bar]')!)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+    const wide = (width: number): void => {
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
+    }
+
+    it('keeps the address and More, and gives up Share and the icons first, then Forward and Reload', () => {
+      for (const [width, left] of [
+        [480, ['Back', 'Forward', 'Reload (hold Shift to ignore the cache)', 'Share with a session', 'Find in page', 'Open in default browser', 'More']],
+        [479, ['Back', 'Forward', 'Reload (hold Shift to ignore the cache)', 'More']],
+        [244, ['Back', 'More']],
+        [220, ['Back', 'More']]
+      ] as const) {
+        cleanup()
+        wide(width)
+        renderPane({ state: { ...STATE, zoomLevel: 1 } })
+        expect(onBar().filter((label) => label?.startsWith('Zoom') !== true), String(width)).toEqual(left)
+        expect(address()).toBeTruthy()
+      }
+    })
+
+    it('has in More what the bar gave up', async () => {
+      wide(220)
+      const user = userEvent.setup()
+      const props = renderPane({ state: { ...STATE, canGoForward: true } })
+      const pick = async (name: RegExp): Promise<void> => {
+        await user.click(within(await openMenu(user)).getByRole('menuitem', { name }))
+      }
+      await pick(/^Forward/)
+      await pick(/^Reload/)
+      await pick(/^Open in default browser/)
+      expect([props.onForward, props.onReload, props.onOpenExternal].map((call) => vi.mocked(call).mock.calls)).toEqual([[[]], [[false]], [[STATE.url]]])
+      await pick(/^Find in page/)
+      expect(document.activeElement).toBe(document.querySelector('[data-browser-find-input]'))
+      await pick(/^Share/)
+      await user.click(within(await screen.findByRole('menu', { name: 'Share' })).getByRole('menuitemcheckbox', { name: /beta/ }))
+      expect(props.onShare).toHaveBeenCalledWith(2)
+    })
+  })
+
   describe('sharing', () => {
     const shareButton = (): HTMLElement | null => document.querySelector('[data-browser="share"]')
 

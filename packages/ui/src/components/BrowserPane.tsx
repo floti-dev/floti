@@ -76,6 +76,14 @@ export const BROWSER_WIDTHS: Array<[string, number | null]> = [
  */
 export const BROWSER_ZOOM = { step: 0.5, min: -3, max: 3 } as const
 
+/** What the bar has room for beside the address, which keeps a width it can be read in. The rest is in More. */
+export const browserBarFits = (width: number): { moves: boolean; actions: boolean } => ({
+  /** Forward and Reload. */
+  moves: width >= 300,
+  /** Share, Find and Open in default browser. */
+  actions: width >= 480
+})
+
 export interface BrowserPaneProps {
   state: BrowserPaneState
   entries: readonly ConsoleEntry[]
@@ -233,6 +241,24 @@ export function BrowserPane({
   const findRef = useRef<HTMLInputElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const shareRef = useRef<HTMLButtonElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const [fits, setFits] = useState(() => browserBarFits(Infinity))
+  // Measured before it is painted, so that no button is seen to go.
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (bar === null) return undefined
+    const measure = (): void => {
+      const width = bar.clientWidth
+      // Not laid out: nothing to say yet.
+      if (width === 0) return
+      const now = browserBarFits(width)
+      setFits((before) => (before.moves === now.moves && before.actions === now.actions ? before : now))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [])
   /**
    * What is in the address bar, as an override rather than a copy.
    *
@@ -461,6 +487,8 @@ export function BrowserPane({
 
   const retrying = state.retryingUntil !== null
   const zoomed = state.zoomLevel !== 0
+  /** In a narrow bar only More says it. */
+  const showsZoom = zoomed && fits.moves
 
   /**
    * The overflow menu: what a browser keeps out of its bar. Zoom, the width
@@ -468,7 +496,26 @@ export function BrowserPane({
    * once, and the bar read as a dashboard rather than a browser. The keys each
    * row names work from the page too (`shared/browserKeys.ts`).
    */
+  const shared = state.sharedWith
+  const sharable = canShare && state.openedBy === null && state.url !== ''
+  const noRoom: MenuEntry[] = [
+    ...(fits.moves
+      ? []
+      : [
+          { kind: 'item' as const, id: 'forward', label: 'Forward', disabled: !state.canGoForward },
+          { kind: 'item' as const, id: 'reload', label: state.loading ? 'Stop loading' : 'Reload' }
+        ]),
+    ...(fits.actions
+      ? []
+      : [
+          ...(sharable ? [{ kind: 'item' as const, id: 'share', label: shared === null ? 'Share' : `Shared with ${shared.name}` }] : []),
+          { kind: 'item' as const, id: 'find', label: 'Find in page', hint: shortcutLabel('F', { separator: ' ' }) },
+          { kind: 'item' as const, id: 'external', label: 'Open in default browser', disabled: address === '' }
+        ])
+  ]
   const menu: MenuEntry[] = [
+    ...noRoom,
+    ...(noRoom.length === 0 ? [] : [{ kind: 'separator' as const, id: 'after-no-room' }]),
     { kind: 'heading', id: 'zoom-heading', label: `Zoom ${zoomPercent(state.zoomLevel)}` },
     { kind: 'item', id: 'zoom-in', label: 'Zoom in', hint: shortcutLabel('=', { separator: ' ' }), disabled: state.zoomLevel >= BROWSER_ZOOM.max },
     { kind: 'item', id: 'zoom-out', label: 'Zoom out', hint: shortcutLabel('-', { separator: ' ' }), disabled: state.zoomLevel <= BROWSER_ZOOM.min },
@@ -516,14 +563,12 @@ export function BrowserPane({
    * which ones can take a page - running, and started with the tools - is main's
    * to know and changes under the window.
    */
-  const shared = state.sharedWith
-  const sharable = canShare && state.openedBy === null && state.url !== ''
   const openShare = (): void => {
     if (shareMenu !== null) {
       setShareMenu(null)
       return
     }
-    const at = shareRef.current?.getBoundingClientRect()
+    const at = (shareRef.current ?? moreRef.current)?.getBoundingClientRect()
     if (at === undefined) return
     void onShareTargets().then(
       (targets) => setShareMenu({ at, targets }),
@@ -576,8 +621,20 @@ export function BrowserPane({
         ? { text: `“${state.openedBy}” opened this page and can control it.`, stop: false }
         : null
 
+  const toggleFind = (): void => {
+    if (finding) onStopFind()
+    setFinding(!finding)
+  }
+
   const choose = (id: string): void => {
-    if (id === 'zoom-in') onZoom(state.zoomLevel + BROWSER_ZOOM.step)
+    if (id === 'forward') onForward()
+    else if (id === 'reload') {
+      if (state.loading) onStop()
+      else onReload(false)
+    } else if (id === 'share') openShare()
+    else if (id === 'find') toggleFind()
+    else if (id === 'external') onOpenExternal(address)
+    else if (id === 'zoom-in') onZoom(state.zoomLevel + BROWSER_ZOOM.step)
     else if (id === 'zoom-out') onZoom(state.zoomLevel - BROWSER_ZOOM.step)
     else if (id === 'zoom-reset') onZoom(0)
     else if (id === 'console') onToggleConsole()
@@ -593,6 +650,7 @@ export function BrowserPane({
   return (
     <div data-pane="browser" className="flex h-full min-h-0 flex-col">
       <div
+        ref={barRef}
         data-browser-bar
         data-browser-suggestion-count={showingList ? rows.length : 0}
         className={cn(PAGE_BAR, 'gap-2 px-2 py-1')}
@@ -601,20 +659,16 @@ export function BrowserPane({
           <IconButton size="sm" label="Back" disabled={!state.canGoBack} onClick={onBack} data-browser="back">
             <BackIcon width={16} height={16} />
           </IconButton>
-          <IconButton
-            size="sm"
-            label="Forward"
-            disabled={!state.canGoForward}
-            onClick={onForward}
-            data-browser="forward"
-          >
-            <ForwardIcon width={16} height={16} />
-          </IconButton>
+          {fits.moves && (
+            <IconButton size="sm" label="Forward" disabled={!state.canGoForward} onClick={onForward} data-browser="forward">
+              <ForwardIcon width={16} height={16} />
+            </IconButton>
+          )}
           {/* Stop while the page loads, reload once it has, in one place, as
               every browser has it. Shift-click is the hard reload, which is the
               binding every browser already has - and the title says so, because
               a modifier nobody is told about is a feature nobody has. */}
-          {state.loading ? (
+          {fits.moves && (state.loading ? (
             <IconButton size="sm" label="Stop loading" onClick={onStop} data-browser="stop">
               <CloseIcon width={16} height={16} />
             </IconButton>
@@ -627,7 +681,7 @@ export function BrowserPane({
             >
               <RefreshIcon width={16} height={16} />
             </IconButton>
-          )}
+          ))}
         </div>
 
         <div className="relative flex min-w-0 flex-1 items-center">
@@ -711,12 +765,12 @@ export function BrowserPane({
             }}
             className={cn(
               'field h-7 min-w-0 flex-1 rounded-well pl-2.5 font-mono text-code outline-none placeholder:font-sans',
-              zoomed ? 'pr-14' : 'pr-2.5'
+              showsZoom ? 'pr-14' : 'pr-2.5'
             )}
           />
           {/* The zoom, said where a browser says it - in the address bar, only
               when it is not 100% - and a click away from 100% again. */}
-          {zoomed && (
+          {showsZoom && (
             <button
               type="button"
               data-browser="zoom-reset"
@@ -747,7 +801,7 @@ export function BrowserPane({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {sharable && (
+          {fits.actions && sharable && (
             <button
               type="button"
               ref={shareRef}
@@ -780,28 +834,22 @@ export function BrowserPane({
               </span>
             </button>
           )}
-          <IconButton
-            size="sm"
-            label="Find in page"
-            onClick={() => {
-              setFinding((current) => {
-                if (current) onStopFind()
-                return !current
-              })
-            }}
-            data-browser="find"
-          >
-            <SearchIcon width={16} height={16} />
-          </IconButton>
-          <IconButton
-            size="sm"
-            label="Open in default browser"
-            disabled={address === ''}
-            onClick={() => onOpenExternal(address)}
-            data-browser="external"
-          >
-            <ExternalIcon width={16} height={16} />
-          </IconButton>
+          {fits.actions && (
+            <>
+              <IconButton size="sm" label="Find in page" onClick={toggleFind} data-browser="find">
+                <SearchIcon width={16} height={16} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                label="Open in default browser"
+                disabled={address === ''}
+                onClick={() => onOpenExternal(address)}
+                data-browser="external"
+              >
+                <ExternalIcon width={16} height={16} />
+              </IconButton>
+            </>
+          )}
           <IconButton
             size="sm"
             label="More"
@@ -836,7 +884,7 @@ export function BrowserPane({
           label="Share"
           entries={shareEntries}
           at={{ below: shareMenu.at }}
-          anchorRef={shareRef}
+          anchorRef={fits.actions ? shareRef : moreRef}
           minWidth={200}
           layer={layer}
           onSelect={chooseShare}

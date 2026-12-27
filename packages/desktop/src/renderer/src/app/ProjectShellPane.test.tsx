@@ -131,7 +131,7 @@ describe('ProjectShellPane', () => {
       [BETA, undefined]
     ])
 
-    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this pane' }), 'bash.exe')
+    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this page' }), 'bash.exe')
 
     await within(alpha).findByTitle(BASH)
     expect(within(beta).getByTitle(PWSH)).toBeDefined()
@@ -143,7 +143,7 @@ describe('ProjectShellPane', () => {
     ])
 
     // "Default" goes back to whatever the setting says, by asking for nothing.
-    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this pane' }), 'Default')
+    await user.selectOptions(within(alpha).getByRole('combobox', { name: 'Shell for this page' }), 'Default')
     await within(alpha).findByTitle(PWSH)
     expect(bridge.invoked('pterm:open').at(-1)).not.toHaveProperty('shell')
     expect(screen.getAllByTitle(PWSH)).toHaveLength(2)

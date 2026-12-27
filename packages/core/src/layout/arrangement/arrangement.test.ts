@@ -245,6 +245,42 @@ describe('floating', () => {
     expect(panelToward(open, chat!, 'left')).toBeNull()
   })
 
+  it('stands off from one that floats already, inside the arrangement, so that none hides another', () => {
+    const files = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => file(`${name}.ts`))
+    const many = files.reduce((now, ref) => floatPanel(openPanel(now, ref, { maker: CHAT, keep: true }), paneId(ref)), arrangementOf(CHAT))
+    const places = many.floating.map((panel) => panel.at)
+    expect(places).toHaveLength(6)
+    for (const [index, { x, y, width, height }] of places.entries()) {
+      expect(x >= 0 && y >= 0 && x + width <= 1 && y + height <= 1).toBe(true)
+      for (const other of places.slice(0, index)) expect(Math.max(Math.abs(other.x - x), Math.abs(other.y - y))).toBeGreaterThan(0.04)
+    }
+  })
+
+  it('is reached by arrows however the floating ones cover each other, and comes to the front', () => {
+    const [a, b, c] = [A, B, C].map(paneId)
+    const start = [A, B, C].reduce((now, ref) => openPanel(now, ref, { maker: CHAT, keep: true }), arrangementOf(CHAT))
+    const exact = { x: 0.2, y: 0.15, width: 0.6, height: 0.7 }
+    const near = { ...exact, x: 0.205 }
+    for (const places of [[exact, exact, exact], [exact, near, exact], [exact, { ...exact, x: 0.05 }, { ...exact, x: 0.05 }]]) {
+      const stacked = [a!, b!, c!].reduce((now, id, index) => floatPanel(now, id, places[index]), start)
+      const reached = new Set<string>()
+      const seen = new Set<string>()
+      const from = [focusPanel(stacked, paneId(CHAT))]
+      for (let now = from.pop(); now !== undefined; now = from.pop()) {
+        const state = `${String(focus(now))} ${now.floating.map(({ id }) => id).join()}`
+        if (seen.has(state)) continue
+        seen.add(state)
+        reached.add(focus(now)!)
+        if (now.floatFocused !== null) expect(paneId(now.floating.at(-1)!.ref)).toBe(now.floatFocused)
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+          const to = panelToward(now, focus(now)!, edge)
+          if (to !== null) from.push(focusPanel(now, to))
+        }
+      }
+      expect(reached).toEqual(new Set([paneId(CHAT), a, b, c]))
+    }
+  })
+
   it('raises the one in focus', () => {
     const two = floatPanel(openPanel(floats, B, { maker: CHAT }), paneId(B))
     expect(focusPanel(two, paneId(A)).floating.map((panel) => paneId(panel.ref))).toEqual([B, A].map(paneId))

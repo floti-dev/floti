@@ -142,7 +142,7 @@ function openTab(h: Workspace, url?: string): { id: number; view: FakeWebContent
 
 const stateOf = (h: Workspace, id: number): BrowserState => {
   const found = h.host.states(id)[0]
-  if (found === undefined) throw new Error(`no browser tab ${String(id)}`)
+  if (found === undefined) throw new Error(`no web page ${String(id)}`)
   return found
 }
 
@@ -1029,7 +1029,7 @@ describe('browser host - security posture', () => {
     expect(ask(wc, 'clipboard-sanitized-write')).toBe(false)
     expect(ask(wc, 'fullscreen')).toBe(false)
 
-    // Nor do contents that are not a page in the Browser tab: a popup, the app.
+    // Nor do contents that are not a page in a web page's panel: a popup, the app.
     const popup = new FakeWebContents()
     popup.hasFocus = true
     expect(ask(popup, 'clipboard-sanitized-write')).toBe(false)
@@ -1043,7 +1043,7 @@ describe('browser host - security posture', () => {
 })
 
 describe('browser host - the keyboard inside a page', () => {
-  it("takes the Browser tab's keys before the page sees them, and leaves the page every other key", () => {
+  it("takes the browser's own keys before the page sees them, and leaves the page every other key", () => {
     const h = workspace()
     const { id, wc } = openTab(h, 'http://localhost:3000/')
 
@@ -1135,7 +1135,7 @@ describe('browser host - the keyboard inside a page', () => {
     expect(h.commands.slice(4)).toEqual([{ id, command: 'back' }])
   })
 
-  it("leaves an agent's key presses to the page, even the Browser tab's own", async () => {
+  it("leaves an agent's key presses to the page, even the browser's own", async () => {
     vi.useFakeTimers()
     const h = workspace()
     const { id, wc } = openTab(h, 'http://localhost:3000/')
@@ -1258,7 +1258,7 @@ describe('browser host - a page shared with a session', () => {
     const closing = h.host.closeFor(alpha, id)
     expect(closing).toEqual({
       closed: false,
-      problem: `Browser tab ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
+      problem: `Web page ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
     })
     expect(h.host.states(id)).toHaveLength(1)
   })
