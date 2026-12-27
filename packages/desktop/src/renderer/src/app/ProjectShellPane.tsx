@@ -209,8 +209,8 @@ export function ProjectShellPane({
         <span className="relative shrink-0">
           <select
             data-shell-picker
-            aria-label="Shell for this pane"
-            title="Shell for this pane"
+            aria-label="Shell for this page"
+            title="Shell for this page"
             disabled={swapping || shells.length === 0}
             value={override}
             onChange={(e) => swap(e.target.value)}

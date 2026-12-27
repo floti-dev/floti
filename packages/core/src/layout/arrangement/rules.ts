@@ -347,12 +347,17 @@ export function focusPanel(arrangement: Arrangement, id: string): Arrangement {
 
 /** How far off a panel has to stand to be on a side of another, of the arrangement's own size. */
 const ASIDE = 0.01
+/** Two as near as this are as good as each other. */
+const AS_NEAR = 3 * ASIDE
 
 /**
- * The panel an arrow goes to from panel `id`: the tiled one beside it, or one
- * that floats and is nearer, by their middles. Where nothing stands on that
- * side it goes from the tiled panels to the topmost floating one, and back, so
- * one that floats right over another is reached too. Null for nowhere.
+ * The panel an arrow goes to from panel `id`, by where their middles are: the
+ * tiled one beside it or one that floats and is nearer, and from one that
+ * floats the next floating one, or else the tiled one beside the one it was
+ * come to from. Of two as near it is the lower one, which comes to the front by
+ * it. Where nothing stands on that side it goes through the floating ones in
+ * the order they were made and back to the tiled one, so that one right under
+ * another is reached too. Null for nowhere.
  */
 export function panelToward(arrangement: Arrangement, id: string, edge: PaneEdge): string | null {
   const { tiled, floating } = arrangement
@@ -361,24 +366,27 @@ export function panelToward(arrangement: Arrangement, id: string, edge: PaneEdge
     activeId === null ? [] : [{ id: activeId, group, at: rects.get(group)!, floats: false }]
   )
   const floats = floating.map(({ id: group, ref, at }) => ({ id: paneId(ref), group, at, floats: true }))
-  const all = [...tiles, ...floats]
-  const me = all.find((each) => each.id === id)
+  const me = [...tiles, ...floats].find((each) => each.id === id)
   if (me === undefined) return null
-  const beside = me.floats ? null : neighbourAt(tiled, me.group, edge)
+  const besideGroup = neighbourAt(tiled, me.floats ? tiled.focused : me.group, edge)
+  const beside = tiles.find((each) => each.group === besideGroup)
   const isAcross = edge === 'left' || edge === 'right'
   const way = edge === 'right' || edge === 'bottom' ? 1 : -1
   let nearest: { id: string; far: number } | null = null
-  for (const each of all) {
-    if (each === me || (!me.floats && !each.floats && each.group !== beside)) continue
+  for (const each of me.floats || beside === undefined ? floats : [beside, ...floats]) {
+    if (each === me) continue
     const across = each.at.x + each.at.width / 2 - (me.at.x + me.at.width / 2)
     const down = each.at.y + each.at.height / 2 - (me.at.y + me.at.height / 2)
     const ahead = way * (isAcross ? across : down)
     // One off to the side is farther than one straight ahead.
     const far = ahead + 2 * Math.abs(isAcross ? down : across)
-    if (ahead > ASIDE && (nearest === null || far < nearest.far)) nearest = { id: each.id, far }
+    if (ahead > ASIDE && (nearest === null || far < nearest.far - AS_NEAR)) nearest = { id: each.id, far }
   }
-  if (nearest !== null) return nearest.id
-  return (me.floats ? tiles.find((each) => each.group === tiled.focused) : floats.at(-1))?.id ?? null
+  const found = nearest ?? beside
+  if (found !== undefined) return found.id
+  const made = floats.sort((a, b) => a.group - b.group)
+  if (!me.floats) return made[0]?.id ?? null
+  return (made.find((each) => each.group > me.group) ?? tiles.find((each) => each.group === tiled.focused))?.id ?? null
 }
 
 /** Takes a panel out of the arrangement. What it showed goes on: a closed panel ends nothing. */
@@ -403,6 +411,31 @@ function inside({ x, y, width, height }: PaneRect): PaneRect {
   const wide = bounded(width, 0.1, 1)
   const high = bounded(height, 0.1, 1)
   return { x: bounded(x, 0, 1 - wide), y: bounded(y, 0, 1 - high), width: wide, height: high }
+}
+
+/** How far a panel that floats is set off from one under it: enough for the lower one's name to show. */
+const SET_OFF = { x: 0.05, y: 0.08 }
+
+/** Where a panel that begins to float goes: in the middle, or set off from there until it covers none of the others whole. */
+function floatingPlace(floating: readonly FloatingPanel[]): PaneRect {
+  const { x, y, width, height } = FLOATING_AT
+  const place = (step: number): PaneRect => ({
+    x: (x + step * SET_OFF.x) % (1 - width),
+    y: (y + step * SET_OFF.y) % (1 - height),
+    width,
+    height
+  })
+  const covers = (at: PaneRect): boolean =>
+    floating.some(
+      ({ at: under }) =>
+        under.x > at.x - ASIDE &&
+        under.y > at.y - ASIDE &&
+        under.x + under.width < at.x + at.width + ASIDE &&
+        under.y + under.height < at.y + at.height + ASIDE
+    )
+  // A small one in the middle is covered from everywhere: then only one of the same place is avoided.
+  const steps = Array.from({ length: 24 }, (_, step) => step)
+  return place(steps.find((step) => !covers(place(step))) ?? floating.length)
 }
 
 const OPPOSITE: Record<PaneEdge, PaneEdge> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }
@@ -436,7 +469,7 @@ export function floatPanel(arrangement: Arrangement, id: string, at?: PaneRect):
       {
         ...arrangement,
         tiled: untile(arrangement, id),
-        floating: [...arrangement.floating, { id: found.group, ref, at: inside(at ?? FLOATING_AT), home }],
+        floating: [...arrangement.floating, { id: found.group, ref, at: inside(at ?? floatingPlace(arrangement.floating)), home }],
         floatFocused: id,
         zoomed: null
       },

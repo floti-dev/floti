@@ -394,7 +394,7 @@ describe('the browser tools', () => {
       for (const [name, args] of attempts) {
         const answer = await alpha.call(name, { ...args, tab: user })
         expect(answer.isError, name).toBe(true)
-        expect(answer.text, name).toContain(`Browser tab ${String(user)} was opened by the user`)
+        expect(answer.text, name).toContain(`Web page ${String(user)} was opened by the user`)
       }
       expect(browsers.calls.filter((call) => call.id === user)).toEqual([])
       expect(browsers.tabs.get(user)?.state.url).toBe('http://127.0.0.1:5173/private')
@@ -406,7 +406,7 @@ describe('the browser tools', () => {
       for (const name of ['browser_close', 'browser_snapshot', 'browser_screenshot']) {
         const answer = await beta.call(name, { tab: theirs })
         expect(answer.isError, name).toBe(true)
-        expect(answer.text, name).toContain(`Browser tab ${String(theirs)} belongs to the session "alpha"`)
+        expect(answer.text, name).toContain(`Web page ${String(theirs)} belongs to the session "alpha"`)
       }
       expect(browsers.calls.slice(before)).toEqual([])
       expect(browsers.tabs.has(theirs)).toBe(true)
@@ -589,7 +589,7 @@ describe('the browser tools', () => {
       expect(none.text).toContain('Call browser_open')
       const gone = await alpha.call('browser_snapshot', { tab: 99 })
       expect(gone.isError).toBe(true)
-      expect(gone.text).toContain('There is no browser tab 99')
+      expect(gone.text).toContain('There is no web page 99')
     })
 
     describe('a tab the user shares', () => {
@@ -624,7 +624,7 @@ describe('the browser tools', () => {
         const other = await beta.call('browser_snapshot', { tab: user })
         expect(other.isError).toBe(true)
         expect(other.text).toBe(
-          `Browser tab ${String(user)} was opened by the user and is shared with the session "alpha", not this one.`
+          `Web page ${String(user)} was opened by the user and is shared with the session "alpha", not this one.`
         )
         expect(browsers.calls.slice(before)).toEqual([])
 
@@ -658,7 +658,7 @@ describe('the browser tools', () => {
         const refused = await alpha.call('browser_screenshot', { tab: away })
         expect(refused.isError).toBe(true)
         expect(refused.text).toBe(
-          `Browser tab ${String(away)} is at https://example.com/account. Floti's browser tools are held to this machine in Settings > Browser, so this session may not read or drive a page anywhere else.`
+          `Web page ${String(away)} is at https://example.com/account. Floti's browser tools are held to this machine in Settings > Browser, so this session may not read or drive a page anywhere else.`
         )
         expect(browsers.calls.filter((call) => call.id === away)).toEqual([])
 

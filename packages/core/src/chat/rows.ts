@@ -1,5 +1,6 @@
 import type {
   ConversationBlock,
+  FileEdit,
   PromptAnswer,
   SessionPrompt
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
@@ -44,6 +45,24 @@ function publishedBy(block: ToolBlock): Published | null {
   return block.state === 'failed' ? null : (block.artifact ?? null)
 }
 
+/** A path to compare with another, which may be said from the session's folder on. */
+const plain = (path: string) => path.trim().replaceAll('\\', '/').toLowerCase()
+const isSameFile = (a: string, b: string) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`)
+
+/** Whether an allowed edit has its row by now: a call of the same turn that changed those files says it all. */
+function isDone({ prompt, answer, after }: Answered, blocks: readonly ConversationBlock[]): boolean {
+  if (prompt.action !== 'edit' || answer === 'deny') return false
+  const files = (prompt.edits?.length ? prompt.edits.map(({ path }) => path) : [prompt.text]).map(plain)
+  const from = after === null ? 0 : blocks.findIndex(({ id }) => id === after)
+  for (const block of from < 0 ? [] : blocks.slice(from)) {
+    if (block.kind === 'user' && block.id !== after) return false
+    if (block.kind !== 'tool' || !isEdit(block)) continue
+    const changed = (block.edits ?? []).flatMap(({ path, movedTo }: FileEdit) => [path, movedTo ?? path]).map(plain)
+    if (files.every((file) => changed.some((each) => isSameFile(file, each)))) return true
+  }
+  return false
+}
+
 /** Whether a block is of a run of tool calls, which is never drawn in part. */
 export function isInRun(block: ConversationBlock | undefined): boolean {
   return block?.kind === 'tool' && !isEdit(block) && publishedBy(block) === null
@@ -62,7 +81,8 @@ function latestList(blocks: readonly ConversationBlock[]): readonly ToolBlock[] 
 }
 
 /**
- * The rows of `blocks`, with each of `answers` after the block it came after. A
+ * The rows of `blocks`, with each of `answers` after the block it came after,
+ * but for an edit that was allowed and has a row of its own. A
  * row of `before` that is still the same is that very object, and a run that
  * grew at either end keeps its key.
  */
@@ -80,8 +100,9 @@ export function rowsOf(
     rows.push(runOf(run, held))
     run = []
   }
+  const told = answers.filter((answered) => !isDone(answered, blocks))
   const answeredAfter = (id: string | null) => {
-    for (const answered of answers) {
+    for (const answered of told) {
       if (answered.after !== id) continue
       endRun()
       const key = answerKey(answered.prompt.id)

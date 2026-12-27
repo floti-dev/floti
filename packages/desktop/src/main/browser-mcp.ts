@@ -139,13 +139,13 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
     if (id === null) {
       return {
         problem:
-          'This session has no browser tab yet. Call browser_open with a URL, then pass the id it gives you. A tab the user shares with you is listed by browser_tabs.'
+          'This session has no web page yet. Call browser_open with a URL, then pass the id it gives you. A tab the user shares with you is listed by browser_tabs.'
       }
     }
     const current = browsers.states(id)[0]
     if (current === undefined) {
       return {
-        problem: `There is no browser tab ${String(
+        problem: `There is no web page ${String(
           id
         )} in Floti - it may have been closed. Call browser_tabs to see what is open.`
       }
@@ -158,20 +158,20 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
       return {
         problem:
           opener !== null
-            ? `Browser tab ${String(id)} belongs to the session "${
+            ? `Web page ${String(id)} belongs to the session "${
                 opener.name
               }". A session may only drive the tabs it opened itself and the ones the user shares with it.`
             : shared !== null
-              ? `Browser tab ${String(id)} was opened by the user and is shared with the session "${
+              ? `Web page ${String(id)} was opened by the user and is shared with the session "${
                   shared.name
                 }", not this one.`
-              : `Browser tab ${String(
+              : `Web page ${String(
                   id
                 )} was opened by the user and is not shared with this session. Open your own with browser_open, or ask the user to share this one from the Share button in Floti's browser bar.`
       }
     }
     const reach = toolsReach(current.url)
-    if (reach !== null) return { problem: `Browser tab ${String(id)} is at ${current.url}. ${reach}` }
+    if (reach !== null) return { problem: `Web page ${String(id)} is at ${current.url}. ${reach}` }
     session.lastTab = id
     return { id }
   }
@@ -301,7 +301,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
     async browser_tabs(session) {
       const states = browsers.states()
       if (states.length === 0) {
-        return ok('No browser tabs are open. browser_open makes one.')
+        return ok('No web pages are open. browser_open makes one.')
       }
       const lines = states.map((state) => {
         const opener = browsers.openerOf(state.id)
@@ -379,7 +379,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
       const tab = drivenTab(session, args)
       if ('problem' in tab) return fail(tab.problem)
       const shot = await browsers.capturePng(tab.id)
-      if (shot === null) return fail('That browser tab is gone.')
+      if (shot === null) return fail('That web page is gone.')
       if (shot.width < 2 || shot.height < 2) {
         return fail(
           `Floti captured a ${String(shot.width)}x${String(

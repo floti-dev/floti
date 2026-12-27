@@ -1859,7 +1859,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   /** The cap, said on the page that tried to open one more. */
   const refuseOverCap = (entry: View, url: string): WindowOpenHandlerResponse => {
-    entry.problem = `A page tried to open a tab, but Floti holds at most ${String(BROWSER_TABS_MAX)} browser tabs. Close one first.`
+    entry.problem = `A page tried to open another, but Floti holds at most ${String(BROWSER_TABS_MAX)} web pages. Close one first.`
     log(entry, {
       level: 'warning',
       message: `window.open(${url}) refused: ${String(BROWSER_TABS_MAX)} tabs is the cap`,
@@ -2048,7 +2048,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       if (views.size >= BROWSER_TABS_MAX) {
         return {
           state: null,
-          problem: `Floti holds at most ${String(BROWSER_TABS_MAX)} browser tabs. Close one first.`
+          problem: `Floti holds at most ${String(BROWSER_TABS_MAX)} web pages. Close one first.`
         }
       }
       const entry = create(project ?? null)
@@ -2154,7 +2154,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     async evaluate(id, source) {
       const live = liveFor(id)
-      if (live === null) return { ok: false, value: '', error: 'That browser tab is gone.' }
+      if (live === null) return { ok: false, value: '', error: 'That web page is gone.' }
       try {
         // `true` for a user gesture, because an expression typed into a console
         // is one - without it a page's own `requestFullscreen`-shaped APIs
@@ -2353,7 +2353,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
           state: null,
           problem: `Floti is already holding ${String(
             BROWSER_TABS_MAX
-          )} browser tabs, which is the cap. Close one of yours with browser_close, or ask the user to close one of theirs.`
+          )} web pages, which is the cap. Close one of yours with browser_close, or ask the user to close one of theirs.`
         }
       }
       const entry = create(null, opener)
@@ -2568,14 +2568,14 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 
 /** The two refusals a tool makes about a page, as whole sentences. */
 const unknownTab = (id: number): string =>
-  `There is no browser tab ${String(id)} in Floti. Call browser_tabs to see what is open.`
+  `There is no web page ${String(id)} in Floti. Call browser_tabs to see what is open.`
 
 const notYours = (id: number, entry: View, asking: BrowserOpener): string =>
   entry.openedBy !== null
-    ? `Browser tab ${String(id)} belongs to the session "${entry.openedBy.name}". A session may only drive the tabs it opened itself and the ones the user shares with it.`
+    ? `Web page ${String(id)} belongs to the session "${entry.openedBy.name}". A session may only drive the tabs it opened itself and the ones the user shares with it.`
     : entry.sharedWith?.opener.key === asking.key
-      ? `Browser tab ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
-      : `Browser tab ${String(id)} was opened by the user and is not shared with this session. Open your own with browser_open, or ask the user to share it from the Share button in Floti's browser bar.`
+      ? `Web page ${String(id)} is the user's. They shared it with this session to read and drive, and closing it is theirs.`
+      : `Web page ${String(id)} was opened by the user and is not shared with this session. Open your own with browser_open, or ask the user to share it from the Share button in Floti's browser bar.`
 
 /**
  * What a value evaluated to, as a string the panel can print.

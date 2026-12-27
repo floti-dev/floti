@@ -86,6 +86,7 @@ const hostBridges = createHostBridges({
     }
   },
   storage: sessionStorage,
+  lasting: localStorage,
   onFocus: (listener) => window.addEventListener('focus', listener),
   nameOf,
   log

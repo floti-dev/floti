@@ -198,7 +198,7 @@ test('the user shares a page with a session, which reads and drives it until the
     await expect(shared).toBeVisible()
     const refused = await tool('browser_text')
     expect(refused.isError).toBe(true)
-    expect(refused.text).toContain('This session has no browser tab yet')
+    expect(refused.text).toContain('This session has no web page yet')
 
     // Shared from the bar, with the session picked by name.
     await window.getByRole('button', { name: 'Share with a session' }).click()
