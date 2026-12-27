@@ -1005,7 +1005,7 @@ screen. What agents read is written for them and is not held to this.
   field under the button with where it goes at its foot (`To CI cache`,
   `Resumes CI cache`, `Starts a session`); what was typed stays until it is
   sent. Delete asks first. A page brings its own colours: its frame is a
-  foreign ground.
+  foreign ground, white under a page that sets none, on the phone too.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
   screen, taken from a focused terminal as Ctrl+P is. With nothing typed it
   lists the ten sessions worked in last, each a 34px row: the state dot of one

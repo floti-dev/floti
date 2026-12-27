@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { ConfigSnapshotMeta, ContentDocument, ContentFile, EditorHighlight, RenderedMarkdown } from '@floti/core'
 import { cn } from '../lib/cn'
+import { PAGE_GROUND } from '../lib/pageGround'
 import { FOOT_BUTTON, PANE_FOOT } from '../lib/paneFoot'
 import { Button, buttonClass } from './Button'
 import { CodeEditor, type EditorStatus } from './CodeEditor'
@@ -545,7 +546,8 @@ function ArtifactFrame({
           referrerPolicy="no-referrer"
           onLoad={() => setLoaded(true)}
           className={cn(
-            'min-h-0 w-full flex-1 border-0 bg-white transition-opacity',
+            'min-h-0 w-full flex-1 border-0 transition-opacity',
+            PAGE_GROUND,
             loaded ? 'opacity-100' : 'opacity-0'
           )}
         />

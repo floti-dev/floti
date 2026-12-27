@@ -126,4 +126,13 @@ describe("an artifact's origin", () => {
     expect(wrapper).toContain("setAttribute('sandbox', 'allow-scripts')")
     expect(wrapper.match(/<\/script>/g)).toHaveLength(1)
   })
+
+  it('stands on white where it has no ground of its own, and a dark one keeps its own', () => {
+    for (const os of ['android', 'ios'] as const) {
+      const { wrapper, script } = frameFor(os, 'https://a.h.floti-artifact.invalid/index.html')
+      expect(wrapper).toMatch(/iframe\{[^}]*background:#fff/)
+      // With one named here, a page of that colour scheme would have no ground.
+      expect(wrapper + script).not.toContain('color-scheme')
+    }
+  })
 })
