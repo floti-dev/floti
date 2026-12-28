@@ -1681,10 +1681,13 @@ async fn s10_allowed_tools_reach_each_backends_hook_in_floti_grammar_beside_the_
         "command(floti session share *)",
         "command(floti session title *)",
         "command(floti session unshare *)",
+        "command(floti session read *)",
         "command(floti session history *)",
         "command(floti session resume *)",
         "command(floti session rename *)",
         "command(floti session projects *)",
+        "command(floti session profiles *)",
+        "command(floti session workspace *)",
         "command(git status *)",
     ];
     expected.sort_unstable();

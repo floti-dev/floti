@@ -3167,3 +3167,112 @@ pub async fn peers_message_each_other<S: Subject>() {
     }
     host.stop(HostStopReason::Stop).await;
 }
+
+// ---------------------------------------------------------------------------
+// A session reads another's conversation
+// ---------------------------------------------------------------------------
+
+/// A session reads the conversation of one it did not start, an answer at a
+/// time to its beginning, while that runs, once it has ended and as a past
+/// session found by what was said in it. One whose agent keeps no record that
+/// Floti reads is said to have none.
+pub async fn conversation_read_by_another<S: Subject>() {
+    let world = World::<S>::new();
+    let recorded = world.backend().live_conversations().is_some();
+    let host = world.host().await;
+    let session = world
+        .start(world.request(&world.project("spoken"), "spoken"))
+        .await;
+    let reader = world
+        .start(world.request(&world.project("reading"), "reading"))
+        .await;
+    if !recorded {
+        let read = reader
+            .sessions("session_read", json!({ "session": session.id() }))
+            .await;
+        assert!(read.failed, "{read:?}");
+        assert!(read.blocks[0].contains("keeps no conversation"), "{read:?}");
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
+
+    // More than two answers hold, with what the agent says to each.
+    let said: Vec<String> = (0..4)
+        .map(|n| format!("saying{n} {}zebra{n}", "word ".repeat(1_400)))
+        .collect();
+    let mut client = Reader::follow(&world, &session).await;
+    for text in &said {
+        client.enqueue(text).await;
+        client.said(text).await;
+    }
+    let number = json!({ "session": session.id() });
+    reads_to_the_beginning(&reader, &number, &said).await;
+
+    world.close(&session).await;
+    world.gone(&session).await;
+    reads_to_the_beginning(&reader, &number, &said).await;
+
+    let mut window = world.client().await;
+    window.request::<HistoryRefresh>(&()).await.unwrap();
+    let found = reader
+        .sessions("sessions_history", json!({ "search": "zebra2" }))
+        .await;
+    assert!(!found.failed, "{found:?}");
+    assert!(found.blocks[0].contains("zebra2"), "{found:?}");
+    let past = found.blocks[0]
+        .split("past ")
+        .filter_map(|after| after.split_whitespace().next())
+        .find(|word| word.len() == 10 && word.chars().all(|c| c.is_ascii_hexdigit()))
+        .unwrap_or_else(|| panic!("no handle in {found:?}"));
+    let past = json!({ "past": past });
+    reads_to_the_beginning(&reader, &past, &said).await;
+
+    // The place a text is in, and the part that place reads.
+    let mut asked = past.clone();
+    asked["search"] = json!("ZEBRA1");
+    let places = reader.sessions("session_read", asked).await;
+    assert!(places.blocks[0].contains("zebra1"), "{places:?}");
+    let (_, place) = places.blocks[0]
+        .split_once("(read it with before \"")
+        .expect("a place");
+    let mut asked = past.clone();
+    asked["before"] = json!(place.split('"').next().unwrap());
+    let there = reader.sessions("session_read", asked).await;
+    assert!(there.blocks[0].contains(&said[1]), "{there:?}");
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// `reader` reads the conversation `of` names from its end to its beginning,
+/// and finds each of `said` in it once, in order.
+async fn reads_to_the_beginning(reader: &Session, of: &Value, said: &[String]) {
+    let mut asked = of.clone();
+    let mut pages = Vec::new();
+    loop {
+        let read = reader.sessions("session_read", asked.clone()).await;
+        assert!(!read.failed, "{read:?}");
+        let (head, part) = read.blocks[0].split_once("\n\n").expect("a head");
+        assert!(head.contains("\nFile: "), "{head}");
+        pages.push(part.to_owned());
+        let Some((_, place)) = head.split_once("pass before \"") else {
+            assert!(head.contains("This is its beginning."), "{head}");
+            break;
+        };
+        asked["before"] = json!(place.split('"').next().unwrap());
+    }
+    assert!(pages.len() > 1, "read in one answer");
+    pages.reverse();
+    let whole = pages.join("\n\n");
+    let mut rest = whole.as_str();
+    for text in said {
+        let user = rest
+            .match_indices("**User** ")
+            .find(|(at, _)| {
+                rest[*at..]
+                    .split_once('\n')
+                    .is_some_and(|(_, told)| told.trim_start().starts_with(text))
+            })
+            .unwrap_or_else(|| panic!("{} is not next in {whole}", &text[..8]))
+            .0;
+        rest = &rest[user + text.len()..];
+    }
+}

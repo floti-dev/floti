@@ -274,7 +274,7 @@ impl Hosted {
             format!("No session {asked} is known to Floti on this host, so nothing was taken back.")
         };
         let id = session_id(asked).ok_or_else(unknown)?;
-        let name = rows::name_for_agents(&self.ledger.store(), id)
+        let name = rows::name_shown(&self.ledger.store(), id)
             .map_err(|err| err.to_string())?
             .ok_or_else(unknown)?;
         self.cancel_from_agent(id, Sender::Peer(sender), message)
@@ -285,14 +285,14 @@ impl Hosted {
     /// sender's own name, or the sentence that refuses it.
     fn peer_of(&self, sender: SessionId, asked: u64) -> Result<(Peer, String), String> {
         let store = self.ledger.store();
-        let sender_name = rows::name_for_agents(&store, sender)
+        let sender_name = rows::name_shown(&store, sender)
             .map_err(|err| err.to_string())?
             .unwrap_or_else(|| format!("session {}", sender.0));
         let id = session_id(asked);
         let record = id.and_then(|id| records::read_record(&store, id).ok());
         let facts = match (id, record) {
             (Some(id), Some(record)) => {
-                let name = rows::name_for_agents(&store, id)
+                let name = rows::name_shown(&store, id)
                     .ok()
                     .flatten()
                     .unwrap_or_else(|| format!("session {asked}"));

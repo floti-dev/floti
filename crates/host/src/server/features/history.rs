@@ -140,10 +140,11 @@ impl HistoryHandle {
         self.shared()?.with_index(|index| index.past(query))
     }
 
-    /// The conversation of every past session.
-    pub fn past_conversations(&self) -> Result<Vec<String>, String> {
+    /// The conversation of every past session, as
+    /// [`HistoryIndex::past_conversations`] says.
+    pub fn past_conversations(&self, children: bool) -> Result<Vec<String>, String> {
         self.shared()?
-            .with_index(|index| index.past_conversations())
+            .with_index(|index| index.past_conversations(children))
     }
 
     /// Names the session of `conversation` as the user's own Rename does:

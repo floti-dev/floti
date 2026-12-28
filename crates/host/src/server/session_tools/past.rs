@@ -3,13 +3,12 @@
 //!
 //! **A past session is named by a handle**, ten hex digits the host derives
 //! from its conversation id under a secret of its own
-//! ([`SessionHandles::of_past`]): the id is the name of its transcript, which
-//! no tool answers. A handle is good for as long as the host runs.
+//! ([`SessionHandles::of_past`]). A handle is good for as long as the host
+//! runs.
 //!
-//! **A title is one the user sees as one**: the name they gave it, else the
-//! one its agent did. A session with neither is listed in History by what was
-//! first typed into it, which is a part of its conversation, so it is
-//! "untitled" here and no search finds it by that text.
+//! **A past session is called what History calls it**, and is found by that,
+//! by its folder and date, and by what was said in it, as History finds it.
+//! `session_read` ([`super::reading`]) then reads it.
 //!
 //! **What is resumed is the user's** (`hosted/children/own.rs`), and what was
 //! resumed or renamed is shown in their window.
@@ -36,6 +35,9 @@ const LISTED_MOST: u32 = 100;
 /// The answer to a handle no past session has.
 const NO_SUCH_PAST: &str = "No past session has that handle: call sessions_history again and use the one it gives after \"past\".";
 
+/// The answer to a resume or a rename of an agent's child.
+const A_CHILDS: &str = "That past session was started by another as its agent: read it with session_read. It is not resumed or renamed here.";
+
 /// `sessions_history`: the past sessions the arguments ask for, newest first.
 pub(super) async fn history(
     world: Arc<dyn SessionsWorld>,
@@ -54,10 +56,7 @@ pub(super) async fn history(
         Ok::<_, String>((lines, total))
     });
     match found.await {
-        Ok(Ok((lines, _))) if lines.is_empty() => text(
-            "No past session matches. One without a title is found by folder or date only."
-                .to_owned(),
-        ),
+        Ok(Ok((lines, _))) if lines.is_empty() => text("No past session matches.".to_owned()),
         Ok(Ok((lines, total))) => {
             let shown = lines.len();
             let head = if u32::try_from(shown).is_ok_and(|shown| shown < total) {
@@ -155,7 +154,7 @@ pub(super) async fn projects(
 }
 
 /// The handle in `past`.
-fn handle(arguments: &JsonObject) -> Result<String, &'static str> {
+pub(super) fn handle(arguments: &JsonObject) -> Result<String, &'static str> {
     arguments
         .get("past")
         .and_then(Value::as_str)
@@ -164,9 +163,18 @@ fn handle(arguments: &JsonObject) -> Result<String, &'static str> {
         .ok_or("Give the past session in past: the handle sessions_history shows after \"past\".")
 }
 
-/// The conversation of the past session with handle `past`.
+/// The conversation of the past session with handle `past`, which is no
+/// agent's child.
 fn conversation_of(world: &dyn SessionsWorld, past: &str) -> Result<String, String> {
-    past_named(world.past_conversations()?, past)
+    past_named(world.past_conversations(false)?, past).or_else(|unknown| {
+        Err(
+            if past_named(world.past_conversations(true)?, past).is_ok() {
+                A_CHILDS.to_owned()
+            } else {
+                unknown
+            },
+        )
+    })
 }
 
 /// The one of `conversations` whose handle is `past`.
@@ -207,6 +215,7 @@ fn query(arguments: &JsonObject, zone: &TimeZone) -> Result<PastQuery, String> {
     };
     Ok(PastQuery {
         title: words("title")?,
+        search: words("search")?,
         folder: words("folder")?,
         since: moment("since", false)?,
         before: moment("until", true)?,
@@ -232,6 +241,7 @@ fn moment(given: &str, zone: &TimeZone, ends: bool) -> Option<u64> {
 fn line(session: &PastSession, running: Option<u64>) -> String {
     let state = match running {
         Some(number) => format!("runs now, session number {number}"),
+        None if session.parent.is_some() => "another session's agent".to_owned(),
         None if session.resumable => "can be resumed".to_owned(),
         None => "cannot be resumed: its conversation or folder is gone".to_owned(),
     };
@@ -240,13 +250,24 @@ fn line(session: &PastSession, running: Option<u64>) -> String {
         .as_deref()
         .map(|agent| format!("{agent} on "))
         .unwrap_or_default();
+    let mut said: String = session
+        .matches
+        .iter()
+        .map(|found| {
+            let words: Vec<&str> = found.text.split_whitespace().collect();
+            format!("\n    {}  {}", iso(found.at), words.join(" "))
+        })
+        .collect();
+    let more = session
+        .match_count
+        .saturating_sub(u32::try_from(session.matches.len()).unwrap_or(u32::MAX));
+    if more > 0 {
+        said.push_str(&format!("\n    and {more} more"));
+    }
     format!(
-        "past {}  {}\n  {}  {agent}{}  last active {}  {state}",
+        "past {}  \"{}\"\n  {}  {agent}{}  last active {}  {state}{said}",
         HANDLES.of_past(&session.conversation),
-        session
-            .title
-            .as_deref()
-            .map_or_else(|| "untitled".to_owned(), |title| format!("\"{title}\"")),
+        session.title,
         if session.folder.is_empty() {
             "folder unknown"
         } else {

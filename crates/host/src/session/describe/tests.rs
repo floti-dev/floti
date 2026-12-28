@@ -534,8 +534,7 @@ fn detail_prints_the_tree_with_its_ports_and_admits_what_it_could_not_read() {
 
     // And **no command line**, which is the argv decision one level down.
     //
-    // A child process's command line can be another conversation - a
-    // subagent is `claude -p "<prompt>"` - or a credential passed as an
+    // A child process's command line can be a credential passed as an
     // argument, and it is more than the question this tool answers:
     // `docker.exe` and the port already say "somebody is holding this tree".
     // The mechanism is that `HeldProcess` has no field for one, so this is

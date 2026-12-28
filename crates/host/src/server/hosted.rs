@@ -958,11 +958,7 @@ impl Hosted {
             narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends);
         }
         let (folder, name, prompt) = match &history {
-            Some(history) => (
-                PathBuf::from(&history.project),
-                history_name(history).0,
-                None,
-            ),
+            Some(history) => (PathBuf::from(&history.project), history_name(history), None),
             None => {
                 let folder = PathBuf::from(&request.cwd);
                 let name = non_empty(request.name).unwrap_or_else(|| folder_name(&folder));
@@ -995,9 +991,6 @@ impl Hosted {
                         worktree: made.is_some(),
                         ..LaunchedAs::default()
                     }),
-                    name_from_prompt: history
-                        .as_ref()
-                        .is_some_and(|history| history_name(history).1),
                     ..SessionOrigin::default()
                 },
                 resume: history.map(|history| history.session_id),
@@ -1205,7 +1198,7 @@ impl Hosted {
                 (composition, Vec::new(), None, None)
             }
         };
-        let (name, name_from_prompt) = history_name(history);
+        let name = history_name(history);
         self.run(
             Plan {
                 backend,
@@ -1227,7 +1220,6 @@ impl Hosted {
                         ..LaunchedAs::default()
                     }),
                     started_by,
-                    name_from_prompt,
                     ..SessionOrigin::default()
                 },
             },
@@ -2532,27 +2524,27 @@ pub(crate) fn label_of(record: &SessionRecord) -> String {
 
 /// What a reopened conversation's session is called, as History calls it: the
 /// name the user gave it, else its agent's title, else the one made from its
-/// prompts. With whether it is that last one, which no agent is told.
-fn history_name(history: &HistorySession) -> (String, bool) {
+/// prompts.
+fn history_name(history: &HistorySession) -> String {
     let given = [&history.label, &history.agent_title]
         .into_iter()
         .flatten()
         .map(|given| sanitize_session_name(given))
         .find(|given| !given.is_empty());
     if let Some(given) = given {
-        return (given, false);
+        return given;
     }
     let made = sanitize_session_name(&history.title);
     if made.is_empty() {
-        (history.project_name.clone(), false)
+        history.project_name.clone()
     } else {
-        (made, !history.title_fallback)
+        made
     }
 }
 
 /// What History calls a conversation: the name given by hand, else the
 /// title its agent gave it, else the one derived from its prompts.
-fn history_title(history: HistorySession) -> String {
+pub(crate) fn history_title(history: HistorySession) -> String {
     history
         .label
         .or(history.agent_title)

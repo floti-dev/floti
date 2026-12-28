@@ -524,3 +524,24 @@ mod speed {
         assert!(with < without.mul_f64(1.25), "{with:?} against {without:?}");
     }
 }
+
+#[test]
+fn the_whole_conversation_is_read_with_each_call_as_its_result_left_it() {
+    let fx = Fixture::new();
+    let keep = |block: &ConversationBlock| match &block.body {
+        BlockBody::Tool { state, .. } => format!("{state:?}"),
+        BlockBody::User { text } => text.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(whole(&fx.backend, ID, &keep).unwrap().is_none());
+    // More blocks than a client's window holds.
+    let many: String = (0..CONVERSATION_BLOCKS + 5)
+        .map(|n| prompt(&format!("u{n}")))
+        .collect();
+    fx.write(&(call("a1") + &many + &result("r1", "a1", "one")));
+    let read = whole(&fx.backend, ID, &keep).unwrap().unwrap();
+    assert_eq!(read.file, fx.file);
+    assert_eq!(read.blocks.len(), CONVERSATION_BLOCKS + 6);
+    assert_eq!(read.blocks[0], ("a1:0".to_owned(), "Done".to_owned()));
+    assert_eq!(read.blocks[1], ("u0:0".to_owned(), "say u0".to_owned()));
+}

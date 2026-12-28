@@ -1026,7 +1026,7 @@ function ToolsGroup({
       on: sessionMcp,
       set: onSessionMcpChange,
       hint: sessionMcp
-        ? `Sessions can list every session running on ${hostName}: its name, its directory, whether it is busy or waiting on you. Not their conversations.`
+        ? `Sessions can list every session running on ${hostName}: its name, its directory, whether it is busy or waiting on you, and read its conversation.`
         : `Off on ${hostName}. Sessions started there get no floti-sessions tools and give themselves no titles.`
     },
     {

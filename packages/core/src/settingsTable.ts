@@ -409,9 +409,9 @@ function build(): readonly SettingEntry[] {
       key: 'sessionMcp',
       label: 'Let sessions see each other',
       description:
-        'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Not their conversations, and not the arguments they were launched with.',
+        'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. They can read the conversation of any session, past ones too.',
       hint: {
-        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing, and send your phone a notification. Not their conversations, and not the arguments they were launched with.',
+        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing, and send your phone a notification. Each can read the conversation of any session, past ones too.',
         false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles, send each other nothing and send your phone nothing themselves.'
       },
       section: 'tools',

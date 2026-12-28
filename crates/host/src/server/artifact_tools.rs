@@ -628,13 +628,12 @@ impl ArtifactWorld for HostArtifactWorld {
             .ok_or(NO_RECORD)?;
         let by = Maker {
             session: Some(id),
-            // A name the user gave wins over the agent's own title, and what
-            // agents read holds none made from a prompt.
+            // A name the user gave wins over the agent's own title.
             title: record
                 .label
                 .filter(|label| !label.trim().is_empty())
                 .or(record.title)
-                .or_else(|| hosted.name_for_agents(id)),
+                .or(Some(record.name)),
             backend: record.backend,
         };
         Ok((PathBuf::from(record.cwd), by))

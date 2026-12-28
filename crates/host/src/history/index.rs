@@ -28,8 +28,8 @@ use std::time::Instant;
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::ChildReport;
 use floti_protocol::channels::sessions::{
-    ArchiveSessionState, HistoryCommand, HistoryPage, HistoryProject, HistoryPrompt, HistoryQuery,
-    HistorySearchScope, HistorySession, HistorySummary,
+    ArchiveSessionState, HistoryCommand, HistoryMatchLine, HistoryPage, HistoryProject,
+    HistoryPrompt, HistoryQuery, HistorySearchScope, HistorySession, HistorySummary,
 };
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
@@ -107,6 +107,9 @@ pub struct IndexInput<'a> {
 pub struct PastQuery {
     /// Text its title holds.
     pub title: Option<String>,
+    /// Words one message of its conversation holds. An agent's children are
+    /// found by them too.
+    pub search: Option<String>,
     /// Text its folder's path holds.
     pub folder: Option<String>,
     /// Last active then or later, in milliseconds since the epoch.
@@ -116,14 +119,14 @@ pub struct PastQuery {
     pub limit: u32,
 }
 
-/// A past session as an agent is told of it: nothing said in it is a field.
+/// A past session as an agent is told of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PastSession {
-    /// For the host alone: the name of its transcript.
+    /// Its conversation's id, which a handle stands for.
     pub conversation: String,
-    /// The name given by hand, else its agent's title. `None` where History
-    /// shows it by its first prompt.
-    pub title: Option<String>,
+    /// What History calls it: the name given by hand, else its agent's title,
+    /// else the one made from its prompts.
+    pub title: String,
     pub folder: String,
     pub last_at: u64,
     pub backend: String,
@@ -131,6 +134,11 @@ pub struct PastSession {
     pub agent: Option<String>,
     /// Its transcript and its folder are still there.
     pub resumable: bool,
+    /// The conversation of the session whose agent started it, if one did.
+    pub parent: Option<String>,
+    /// The first messages that hold the words looked for, and how many do.
+    pub matches: Vec<HistoryMatchLine>,
+    pub match_count: u32,
 }
 
 /// The history index in `conn`: written for one backend, read for all.
@@ -490,29 +498,42 @@ impl<'a> HistoryIndex<'a> {
     }
 
     /// The past sessions `query` asks for, newest first, and how many there
-    /// are in all. An agent's children are their parents', so they are left
-    /// out. Nothing is matched or answered of what was said in one: its title
-    /// is the name given by hand, else its agent's.
+    /// are in all, each called what History calls it. An agent's children are
+    /// their parents', so they are listed only by a search of what was said.
     pub fn past(&self, query: &PastQuery) -> Result<(Vec<PastSession>, u32)> {
-        let mut clauses = vec!["g.parent IS NULL"];
+        let mut clauses: Vec<String> = Vec::new();
         let mut filter: Vec<SqlValue> = Vec::new();
+        match &query.search {
+            None => clauses.push("g.parent IS NULL".to_owned()),
+            Some(search) => {
+                let found = search_archive(self.conn, search, DEFAULT_LIMIT as usize)?;
+                clauses.push(format!(
+                    "lower(s.session_id) IN ({})",
+                    vec!["?"; found.len()].join(", ")
+                ));
+                filter.extend(found.into_keys().map(SqlValue::Text));
+            }
+        }
         if let Some(title) = &query.title {
-            clauses.push("coalesce(n.name, t.title) LIKE ? ESCAPE '\\'");
+            clauses.push(
+                "coalesce(n.name, nullif(trim(t.title), ''), s.title_prompt, s.first_prompt) LIKE ? ESCAPE '\\'"
+                    .to_owned(),
+            );
             filter.push(SqlValue::Text(like_pattern(title)));
         }
         if let Some(folder) = &query.folder {
             // Whichever way the folder's separators are written.
-            clauses.push("replace(s.project_key, '\\', '/') LIKE ? ESCAPE '\\'");
+            clauses.push("replace(s.project_key, '\\', '/') LIKE ? ESCAPE '\\'".to_owned());
             filter.push(SqlValue::Text(like_pattern(
                 &folder.to_lowercase().replace('\\', "/"),
             )));
         }
         if let Some(since) = query.since {
-            clauses.push("s.last_at >= ?");
+            clauses.push("s.last_at >= ?".to_owned());
             filter.push(SqlValue::Integer(to_i64(since)));
         }
         if let Some(before) = query.before {
-            clauses.push("s.last_at < ?");
+            clauses.push("s.last_at < ?".to_owned());
             filter.push(SqlValue::Integer(to_i64(before)));
         }
         let of = format!(
@@ -531,36 +552,52 @@ impl<'a> HistoryIndex<'a> {
         let mut statement = self
             .conn
             .prepare(&format!(
-                "SELECT s.session_id, coalesce(n.name, t.title), s.project, s.last_at, s.backend,
-                        g.agent, s.transcript_file IS NOT NULL AND s.project_exists = 1
+                "SELECT s.session_id, coalesce(n.name, nullif(trim(t.title), '')),
+                        coalesce(s.title_prompt, s.first_prompt), s.project, s.last_at, s.backend,
+                        g.agent, s.transcript_file IS NOT NULL AND s.project_exists = 1, g.parent
                  {of} ORDER BY s.last_at DESC, s.session_id LIMIT ?"
             ))
             .map_err(sql("read past sessions"))?;
-        let found = statement
+        let mut found = statement
             .query_map(params_from_iter(filter), |row| {
+                let named: Option<String> = row.get(1)?;
+                let prompt: String = row.get(2)?;
                 Ok(PastSession {
                     conversation: row.get(0)?,
-                    title: row
-                        .get::<_, Option<String>>(1)?
-                        .filter(|title| !title.trim().is_empty()),
-                    folder: row.get(2)?,
-                    last_at: to_u64(row.get(3)?),
-                    backend: row.get(4)?,
-                    agent: row.get(5)?,
-                    resumable: row.get(6)?,
+                    title: named.unwrap_or_else(|| session_title_from(&[prompt]).text),
+                    folder: row.get(3)?,
+                    last_at: to_u64(row.get(4)?),
+                    backend: row.get(5)?,
+                    agent: row.get(6)?,
+                    resumable: row.get(7)?,
+                    parent: row.get(8)?,
+                    matches: Vec::new(),
+                    match_count: 0,
                 })
             })
-            .and_then(Iterator::collect)
+            .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
             .map_err(sql("read past sessions"))?;
+        if let Some(search) = &query.search {
+            for session in &mut found {
+                (session.matches, session.match_count) =
+                    matching_lines(self.conn, search, &session.conversation, MATCH_LINES)?;
+            }
+        }
         Ok((found, to_u32(total)))
     }
 
-    /// The conversation of every past session [`Self::past`] can answer.
-    pub fn past_conversations(&self) -> Result<Vec<String>> {
+    /// The conversation of every past session; `children` with those an
+    /// agent started for itself.
+    pub fn past_conversations(&self, children: bool) -> Result<Vec<String>> {
+        let which = if children {
+            ""
+        } else {
+            "WHERE g.parent IS NULL"
+        };
         let mut statement = self
             .conn
             .prepare(&format!(
-                "SELECT s.session_id FROM history_sessions s {JOINS} WHERE g.parent IS NULL"
+                "SELECT s.session_id FROM history_sessions s {JOINS} {which}"
             ))
             .map_err(sql("read past sessions"))?;
         statement

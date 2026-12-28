@@ -353,7 +353,7 @@ pub(super) fn running_sessions(store: &Store) -> Result<Vec<RunningSession>> {
     let mut select = store
         .connection()
         .prepare(&format!(
-            "SELECT id, cwd, COALESCE(child_name, {NAME_FOR_AGENTS}) FROM sessions \
+            "SELECT id, cwd, COALESCE(child_name, {NAME_SHOWN}) FROM sessions \
                  WHERE status = 'running'"
         ))
         .map_err(sql("read the sessions running"))?;
@@ -578,23 +578,19 @@ pub(super) fn ended_of(store: &Store, id: SessionId) -> Result<Option<Ended>> {
         .map_err(sql("read how an agent ended"))
 }
 
-/// What an agent is told a session is called: the name the user gave it, or
-/// the one it was started with. One whose name was made from what was first
-/// typed into it goes by its agent's title, or is "untitled": that text is a
-/// part of its conversation.
-const NAME_FOR_AGENTS: &str = "CASE WHEN name_from_prompt \
-     THEN coalesce(nullif(trim(title), ''), 'untitled') ELSE name END";
+/// What a session is called on screen, as the desktop's `sessionLabel` says:
+/// the name the user gave it, else its agent's title for one that is no
+/// agent's child, else the name it was started with.
+const NAME_SHOWN: &str = "coalesce(nullif(trim(label), ''), \
+     CASE WHEN parent_session_id IS NULL THEN nullif(trim(title), '') END, name)";
 
-/// What an agent is told session `id` is called ([`NAME_FOR_AGENTS`]).
-/// Whatever goes into an answer, or into what is typed for an agent, names a
-/// session by this and never by [`label_of`].
-pub(super) fn name_for_agents(store: &Store, id: SessionId) -> Result<Option<String>> {
+/// What session `id` is called on screen ([`NAME_SHOWN`]). Whatever goes into
+/// an answer, or into what is typed for an agent, names a session by this.
+pub(super) fn name_shown(store: &Store, id: SessionId) -> Result<Option<String>> {
     store
         .connection()
         .query_row(
-            &format!(
-                "SELECT coalesce(nullif(label, ''), {NAME_FOR_AGENTS}) FROM sessions WHERE id = ?1"
-            ),
+            &format!("SELECT {NAME_SHOWN} FROM sessions WHERE id = ?1"),
             [id.0],
             |row| row.get(0),
         )
@@ -885,49 +881,28 @@ mod tests {
     }
 
     #[test]
-    fn a_session_named_after_its_first_prompt_is_untitled_to_agents_until_it_is_named() {
+    fn a_session_is_called_what_the_user_sees_its_name_then_its_title_then_its_label() {
         let family = Family::new();
-        let resumed = family.start_as(
-            "delete the staging database",
-            SessionOrigin {
-                name_from_prompt: true,
-                ..SessionOrigin::default()
-            },
-        );
-        let plain = family.start("work", None);
+        let own = family.start("delete the staging database", None);
+        let child = family.start("worker", Some(builder(own, "worker", false)));
         let told = |id| {
             let store = family.store.lock().unwrap();
-            name_for_agents(&store, id).unwrap().unwrap()
+            name_shown(&store, id).unwrap().unwrap()
         };
-        assert_eq!(told(plain), "work");
-        assert_eq!(told(resumed), "untitled");
-        // The session that brings it back is no more told of.
-        family.crash();
-        let again = family.start_as(
-            "delete the staging database",
-            SessionOrigin {
-                goes_on: Some(resumed),
-                ..SessionOrigin::default()
-            },
-        );
-        assert_eq!(told(again), "untitled");
+        assert_eq!(told(own), "delete the staging database");
+        for id in [own, child] {
+            records::set_title(&family.store.lock().unwrap(), id, "Staging").unwrap();
+        }
+        assert_eq!(told(own), "Staging");
+        assert_eq!(told(child), "worker", "its parent named it");
         assert_eq!(
             running_sessions(&family.store.lock().unwrap()).unwrap()[0].label,
-            "untitled"
+            "Staging"
         );
-        records::set_title(&family.store.lock().unwrap(), again, "Staging").unwrap();
-        assert_eq!(told(again), "Staging");
-        family
-            .store
-            .lock()
-            .unwrap()
-            .connection()
-            .execute(
-                "UPDATE sessions SET label = 'Mine' WHERE id = ?1",
-                [again.0],
-            )
-            .unwrap();
-        assert_eq!(told(again), "Mine");
+        for id in [own, child] {
+            records::set_label(&family.store.lock().unwrap(), id, Some("Mine")).unwrap();
+            assert_eq!(told(id), "Mine");
+        }
     }
 
     #[test]
