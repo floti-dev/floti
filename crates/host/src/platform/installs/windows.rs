@@ -401,6 +401,10 @@ impl super::FakeDesktop for Native {
             .expect("write the fake uninstaller");
     }
 
+    fn fake_program(&self, apps: &Path) -> PathBuf {
+        Self::program(&Self::floti_install(apps))
+    }
+
     fn fake_release(&self, _work: &Path, version: &str, installer: &Path) -> (String, Vec<u8>) {
         (
             format!("{DESKTOP_NAME}-{version}-setup.exe"),

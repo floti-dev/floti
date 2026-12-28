@@ -311,6 +311,10 @@ impl super::FakeDesktop for Native {
         .expect("write the fake AppImage");
     }
 
+    fn fake_program(&self, apps: &Path) -> PathBuf {
+        apps.join(Self::app_image_name(DESKTOP_NAME))
+    }
+
     fn fake_release(&self, _work: &Path, version: &str, _installer: &Path) -> (String, Vec<u8>) {
         (
             format!("{DESKTOP_NAME}-{version}-linux-x64.AppImage"),

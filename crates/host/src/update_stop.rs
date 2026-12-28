@@ -44,14 +44,16 @@ use floti_host::keeper::end_left_keeper;
 use floti_host::keys::read_key_pair;
 use floti_host::platform::folders::{self, Folders, UserEnv};
 pub use floti_host::server::host_exited_within;
-use floti_host::server::{HOST_KEY_FILE, local_endpoint};
+use floti_host::server::{HOST_KEY_FILE, host_public_key, local_endpoint};
 use floti_host::uninstall::HostStop as UninstallHostStop;
 use floti_host::update::HostRelaunch;
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
 use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::SessionList;
+use floti_protocol::channels::update::UpdateInstall;
 use floti_protocol::message::{ClientInfo, ClientKind, Hello, Request};
+use floti_protocol::noise::KeyPair;
 use floti_protocol::{Message, PROTOCOL_VERSION};
 
 /// `--ask`'s status when the host runs no session: nothing would end, so
@@ -61,6 +63,10 @@ pub const NOTHING_TO_END_EXIT: u8 = 7;
 /// How long `--stop` waits for the host to exit once it has agreed to stop:
 /// it ends every session's process tree first.
 const HOST_EXIT_DEADLINE: Duration = Duration::from_secs(60);
+
+/// How long `floti update` waits for the host to answer what it asks: a host
+/// that hangs must not hold the update.
+const HOST_ANSWER_DEADLINE: Duration = Duration::from_secs(15);
 
 /// Who asks: the desktop's installer with its client folder, or the host's own
 /// user on the host's computer, with the host's key.
@@ -186,33 +192,79 @@ pub fn run(asker: &Asker, step: Step) -> u8 {
 /// runs on, and answers before it stops; one that closes the connection
 /// before it answers has taken the request too.
 pub fn relaunch_host() -> HostRelaunch {
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(err) => return HostRelaunch::Failed(format!("could not start: {err}")),
-    };
-    let outcome = runtime.block_on(async {
-        let folders = folders::resolve(&UserEnv::from_process())
-            .map_err(|err| Outcome::Failed(BridgeExit::Failed, err.to_string()))?;
-        let mut connection = as_host(&folders).await?;
+    relaunched(ask_host(async |folders| {
+        let mut connection = as_host(folders).await?;
         let asked = async {
             welcomed(&mut connection).await?;
-            let stop = HostStopRequest {
-                reason: HostStopReason::Relaunch,
-            };
-            match request::<HostStop>(&mut connection, &stop).await {
-                Ok(()) | Err(Outcome::Failed(BridgeExit::HostClosed, _)) => Ok(Outcome::Stopped),
-                Err(failed) => Err(failed),
-            }
+            stop_host(&mut connection, HostStopReason::Relaunch).await
         }
         .await;
         connection.close().await;
         asked
-    });
+    }))
+}
+
+/// Asks the host on this computer to follow the `floti update` running here,
+/// so its clients hear that it waits for the desktop app. It is
+/// `update:install`, which starts nothing while an update runs: the caller's
+/// own holds the run file. The host's own key is not served it, so this is a
+/// client with a key made for the one run, as `floti phone` is.
+pub fn follow_in_host() -> Result<(), String> {
+    ask_host(async |folders| {
+        let failed = |why: String| Outcome::Failed(BridgeExit::Failed, why);
+        let host = host_public_key(&folders.data)
+            .map_err(|err| failed(err.to_string()))?
+            .ok_or_else(|| failed("no host has run on this computer".to_owned()))?;
+        let device = KeyPair::generate().map_err(|err| failed(err.to_string()))?;
+        let mut connection = client::connect(&local_endpoint(folders), &device, &host)
+            .await
+            .map_err(|err| failed(err.to_string()))?;
+        let asked = async {
+            connection
+                .say_hello("floti update", ClientKind::Tui)
+                .await
+                .map_err(|err| failed(err.to_string()))?;
+            connection
+                .request::<UpdateInstall>(1, &())
+                .await
+                .map_err(|err| failed(err.to_string()))?
+                .map_err(|refused| failed(refused.message))
+        }
+        .await;
+        connection.close().await;
+        asked
+    })
+    .map_err(|failed| match failed {
+        Outcome::Failed(_, why) => why.trim_end_matches('.').to_owned(),
+        other => format!("the host answered {other:?}"),
+    })
+}
+
+/// What `ask` ends with, given this computer's folders, within
+/// [`HOST_ANSWER_DEADLINE`].
+fn ask_host<T>(ask: impl AsyncFnOnce(&Folders) -> Result<T, Outcome>) -> Result<T, Outcome> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|err| Outcome::Failed(BridgeExit::Failed, format!("could not start: {err}")))?;
+    let folders = folders::resolve(&UserEnv::from_process())
+        .map_err(|err| Outcome::Failed(BridgeExit::Failed, err.to_string()))?;
+    let asked = runtime.block_on(answered(ask(&folders)));
     runtime.shutdown_background();
-    relaunched(outcome)
+    asked
+}
+
+/// What `asked` ends with, or that the host did not answer, once
+/// [`HOST_ANSWER_DEADLINE`] has passed.
+async fn answered<T>(asked: impl Future<Output = Result<T, Outcome>>) -> Result<T, Outcome> {
+    tokio::time::timeout(HOST_ANSWER_DEADLINE, asked)
+        .await
+        .unwrap_or_else(|_| {
+            Err(Outcome::Failed(
+                BridgeExit::Failed,
+                "the host did not answer".to_owned(),
+            ))
+        })
 }
 
 /// What asking the host to relaunch ended with.
@@ -565,6 +617,17 @@ mod tests {
         assert_eq!(
             relaunched(Err(Outcome::Failed(BridgeExit::Failed, "refused".into()))),
             HostRelaunch::Failed("refused".to_owned())
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_host_that_never_answers_floti_update_is_given_up_on() {
+        assert_eq!(
+            answered(std::future::pending::<Result<(), Outcome>>()).await,
+            Err(Outcome::Failed(
+                BridgeExit::Failed,
+                "the host did not answer".to_owned()
+            ))
         );
     }
 

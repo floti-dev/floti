@@ -57,6 +57,11 @@ impl Version {
             text: text.to_owned(),
         })
     }
+
+    /// Whether it comes before a release: `2.5.0-preview.3`.
+    pub fn is_pre_release(&self) -> bool {
+        !self.pre.is_empty()
+    }
 }
 
 /// A number with no leading zero, as SemVer writes them.

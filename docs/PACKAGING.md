@@ -1368,9 +1368,9 @@ the marker in its data folder, as `floti update`'s tests do.
 ## floti update
 
 `floti update` replaces the floti that runs it with its channel's newest
-release, has this computer's host start it in its place, and updates the
-desktop app where it is installed and older, once the app has quit
-(`crates/host/src/update`). The host runs the same checks by itself for
+release, updates the desktop app where it is installed and older, and has
+this computer's host start the new floti in its place. An open app quits for
+it and opens again (`crates/host/src/update`). The host runs the same checks by itself for
 floti alone (**The host's own update**, below), and runs `floti update
 --from-desktop` when the desktop's Update asks it to (**Updates in Floti**).
 `floti update --floti-only` replaces floti alone and never waits for the
@@ -1382,7 +1382,8 @@ the running floti's own release rather than the channel's: it reads that
 release's signed desktop SHA-256 list as `floti add desktop` does, not
 `update.json`. It runs no `install-self`: the app's floti is the one in
 place, and the app's start places it anyway. A host runs it for a desktop it refused (**The host's own
-update**).
+update**). `floti update --preview` goes to a preview instead (**Previews**,
+below).
 
 **The manifest.** It reads `https://floti.dev/update.json` and its signature
 `update.json.minisig`, which each stable release writes and copies there
@@ -1441,7 +1442,10 @@ app's install, and the Windows installer renames a running copy aside rather
 than stopping it (`installer.nsh`). Replacing floti ends nothing either: the
 host restarts on it through its session keeper (**The handover**, below).
 The installer is started out of any job `floti update` is in, so it finishes
-whatever ends the session that ran it.
+whatever ends the session that ran it. Run from a session or a plain terminal
+in Floti, `floti update` goes on while the app is closed and the host
+restarts, as the session keeper holds it. Only a new host that cannot take
+that keeper back ends it, with the sessions (**The handover**).
 
 **The order.** Nothing is replaced until everything has passed: the
 manifest, this computer's floti (written beside the running one under a
@@ -1449,11 +1453,17 @@ name of its own) and the app's file (kept in `update` in the data folder). A
 failed check stops the update with one line on standard error naming the
 file and what failed and that nothing was updated, removes what was
 downloaded, and leaves the old floti working. Then floti is replaced, and
-the host on this computer, where one runs, is asked as the host itself to
-start the new floti in its place (`host:stop` with reason `relaunch`); `floti
-update` says it is, or why it could not ask. Then the app: while it runs,
-`floti update` says it is waiting for it to quit and looks again each
-second. On Windows an app that quit for it is updated in view: the installer
+then the app: while it runs, `floti update` says it is waiting for it to quit
+and looks again each second. The host does not know of an update run in a
+terminal, so `floti update` asks it to follow this one, as a client with a key
+made for the one run: `update:install`, which starts nothing while an update
+runs. The app hears
+from the host that the update waits for it, and quits. When the host cannot
+be asked, or does not answer within 15 seconds, `floti update` says to quit
+the app by hand. Once the app is replaced, the host, where one runs, is asked,
+as the host itself, to start the new floti in its place (`host:stop` with reason `relaunch`);
+`floti update` says it is, or why it could not ask. Then the app that quit for
+it opens again. On Windows an app that quit for it is updated in view: the installer
 shows a small dark window with Floti's icon, the step it is at and its own
 progress bar, until the new Floti's window is on screen, which it opens
 itself and brings to the front. So there the host is asked to relaunch as soon
@@ -1483,6 +1493,28 @@ says so. No downloaded file carries a quarantine flag or a
 download mark: floti's own process writes them, which neither Gatekeeper's
 quarantine nor Windows' mark of the web applies to, and `--noqtn` keeps
 `ditto` from carrying one over from the archive.
+
+**Previews.** `floti update --preview` brings floti, this computer's host
+and the desktop app to the newest preview, and `floti update --preview
+<version>` to that one (`crates/host/src/update/preview.rs`):
+
+- The newest is the highest version among the published pre-releases on
+  GitHub that hold this computer's floti, and its desktop file where there is
+  a desktop app for this kind of computer. A preview built for Windows alone
+  is passed over on a Mac. The list is GitHub's releases API, read without
+  signing in, 30 releases a page and ten pages at most. It only picks the
+  version. A named version does not read it.
+- The files are the ones the release's two signed lists give,
+  `floti-<version>-SHA256SUMS` and `Floti-<version>-desktop-SHA256SUMS`, and
+  pass the same checks as any update's before anything is replaced.
+- It never goes to a version equal to or older than the running one, named
+  or not: it says so and exits 0. With floti already there and the app older,
+  the app alone is updated.
+- It is for once. The remembered channel is neither read nor changed, and
+  the host's own check stays on its channel, so a later stable release
+  replaces the preview.
+
+It goes with no other option.
 
 ### The host's own update
 

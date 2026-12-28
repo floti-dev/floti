@@ -31,19 +31,31 @@
 //!    ([`release_file`]).
 //! 5. Only when everything has passed does it replace anything: floti
 //!    first ([`Standalone::replace`], as `floti install-self` puts it in
-//!    place), and this computer's host is asked to start the new floti in
-//!    its place ([`HostStopReason::Relaunch`]): it lets go of its session
-//!    keeper, so every session and plain terminal runs on, and the new host
-//!    takes them back. Then, once no process of the app is left, the app
-//!    ([`Installs::install_desktop`]), and then, where the app's own
-//!    installer does not, `floti install-self` from the new app's floti
-//!    ([`Installs::carried_floti`]), so the Node beside floti is the new
-//!    app's. While the app
-//!    runs it says it is waiting for it to quit, and looks again every
-//!    second. An app that quit for it is updated in view where the OS's
-//!    install takes a while ([`Installs::updates_in_view`]): a small window
-//!    stands in for the app from then on, and the installer opens the app
-//!    itself, so nothing here does.
+//!    place). Then, once no process of the app is left, the app
+//!    ([`Installs::install_desktop`]). While the app runs it says it is
+//!    waiting for it to quit, and looks again every second; it asks this
+//!    computer's host to follow it ([`WithDesktop::follow_in_host`]), as the
+//!    host does not know of an update run in a terminal, and the app hears
+//!    that from the host and quits, its sessions running on.
+//! 6. The host is asked to start the new floti in its place
+//!    ([`HostStopReason::Relaunch`]): it lets go of its session keeper, so
+//!    every session and plain terminal runs on, and the new host takes them
+//!    back. That is once the app is replaced, so the app that quits still
+//!    has its host, and before the next step, whose `floti setup` waits for
+//!    the host to welcome it: a host still on the old floti refuses a newer
+//!    protocol's hello.
+//! 7. Where the app's own installer does not, it runs `floti install-self`
+//!    from the new app's floti ([`Installs::carried_floti`]), so the Node
+//!    beside floti is the new app's.
+//! 8. An app that quit for it is opened again ([`Installs::opener`]),
+//!    replaced or, when that failed, as it was, with the display and
+//!    session-bus variables it ran with ([`Installs::display_env`]).
+//!
+//! An app that quit for it is updated in view where the OS's install takes a
+//! while ([`Installs::updates_in_view`]): a small window stands in for the
+//! app from then on, and the installer opens the app itself, so nothing here
+//! does. The host is then asked as soon as the app has quit, and the new app
+//! finds it on the new floti.
 //!
 //! Any failed check stops the update with one line on standard error that
 //! names the file and what failed, and nothing is replaced; what was
@@ -64,17 +76,8 @@
 //! replaced.
 //!
 //! `floti update --from-desktop` is what the desktop's Update runs, through
-//! its host (`update:install`). A desktop on this computer quits when the
-//! run file says the update waits for it, its sessions running on. The host
-//! is asked to start the new floti only once the app is replaced, and before
-//! `floti install-self` runs from the new app's floti: that runs
-//! `floti setup`, which waits for the host to welcome it, and a host still
-//! on the old floti refuses a newer protocol's hello. The app that quit for
-//! it is then opened again ([`Installs::opener`]), replaced or, when that
-//! failed, as it was, with the display and session-bus variables it ran
-//! with ([`Installs::display_env`]). Updated in view, the installer opens it,
-//! so the host is asked as soon as the app has quit, and the new app finds it
-//! on the new floti.
+//! its host (`update:install`), which follows it from its start and so is
+//! not asked to.
 //!
 //! `floti update --desktop-to-floti` is what a host runs for a desktop it
 //! refused as too old for its protocol: `--from-desktop` for the app alone,
@@ -84,6 +87,13 @@
 //! releases ([`release_file::releases_url`]), not `update.json`. So the app
 //! ends on the version of the host it has to reach, also while the channel
 //! names an older or a newer one.
+//!
+//! `floti update --preview` goes to the newest preview with this computer's
+//! files ([`preview`]), and `floti update --preview <version>` to that one,
+//! never to a version equal to or older than this floti's. The files are the
+//! ones the release's two signed SHA-256 lists give, floti's and the desktop
+//! app's. It is for this once: the remembered channel is neither read nor
+//! changed.
 //!
 //! Before any of it, on Windows, it deletes the logon task "Floti host" an
 //! earlier floti registered, and its XML
@@ -101,6 +111,7 @@ pub mod background;
 pub mod channel;
 pub mod manifest;
 pub mod network;
+pub mod preview;
 pub mod release_file;
 pub mod run_file;
 pub mod signature;
@@ -112,6 +123,7 @@ pub(crate) mod fakes;
 mod tests;
 
 use std::io::Write;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -131,6 +143,7 @@ use crate::platform::standalone::{self, Standalone};
 use crate::version::{FLOTI_VERSION, cpu_name, os_name};
 use manifest::{FileEntry, Release};
 use network::{FetchError, Network, get_whole};
+use preview::Preview;
 use release_file::{ReleaseFolder, fetch_refusal, fetch_signature};
 use run_file::RunLock;
 use signature::{MANIFEST_COMMENT, check_whole};
@@ -150,6 +163,9 @@ pub const STAGING_FOLDER: &str = "update";
 pub const APP_POLL: Duration = Duration::from_secs(1);
 
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
+
+/// Where a preview is said to come from, as a channel's name is.
+const PREVIEW: &str = "preview";
 
 /// What went wrong, as a fact. `floti update` adds what that means for the
 /// update ([`failure_line`]).
@@ -173,7 +189,7 @@ pub enum UpdateError {
         found: String,
         wanted: String,
     },
-    #[error("{file} does not match its SHA-256 in update.json.")]
+    #[error("{file} does not match its published SHA-256.")]
     WrongSha256 { file: String },
     #[error("the download of {file} stopped before its end ({reason}).")]
     CutOff { file: String, reason: String },
@@ -191,6 +207,14 @@ pub enum UpdateError {
         "this floti's own version, \"{version}\", is not a version, so floti cannot tell which release is newer."
     )]
     RunningVersion { version: String },
+    #[error(
+        "GitHub takes no more requests from this network for now. Try again in an hour, or name the preview."
+    )]
+    RateLimited,
+    #[error("there is no preview {version}.")]
+    NoPreview { version: String },
+    #[error("{version} is not a preview.")]
+    NotPreview { version: String },
     #[error("{reason}.")]
     Disk { reason: String },
     #[error("another floti update is running (process {pid})")]
@@ -272,12 +296,18 @@ pub type RelaunchHost<'a> = &'a dyn Fn() -> HostRelaunch;
 /// why it could not.
 pub type OpenDesktop<'a> = &'a dyn Fn(&Desktop, &[(String, String)]) -> Result<(), String>;
 
-/// What an update the desktop's Update started does besides the rest
-/// (`floti update --from-desktop`).
-pub struct FromDesktop<'a> {
+/// Asks this computer's host to follow the update running, so an open
+/// desktop app hears it and quits, or says why it could not.
+pub type FollowInHost<'a> = &'a dyn Fn() -> Result<(), String>;
+
+/// What an update that updates the desktop app too does for it.
+pub struct WithDesktop<'a> {
     /// Opens the desktop app again, with the display and session-bus
     /// variables it ran with, or says why it could not.
     pub open: OpenDesktop<'a>,
+    /// Asks this computer's host to follow this update once it waits for the
+    /// app; `None` where the host started it, and so follows it already.
+    pub follow_in_host: Option<FollowInHost<'a>>,
 }
 
 /// `floti update --floti-only`'s status when floti is up to date on its
@@ -303,6 +333,21 @@ pub struct Options {
     /// Whether it brings the desktop app alone to this floti's own release,
     /// as from the desktop (`--desktop-to-floti`).
     pub desktop_to_floti: bool,
+    /// The preview it goes to, once, whatever the channel (`--preview`).
+    pub preview: Option<Preview>,
+}
+
+/// Where an update's release comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// A channel's newest, from `update.json`: the one `--channel` chose, or
+    /// with `None` the remembered one.
+    Channel(Option<String>),
+    /// This floti's own version's, read from [`Updater::releases`] as
+    /// `floti add desktop` reads it: the app alone is brought to it.
+    Running,
+    /// A preview, read from [`Updater::releases`].
+    Preview(Preview),
 }
 
 /// What one update runs with: every piece of the machine it touches, so a
@@ -313,9 +358,13 @@ pub struct Updater<'a> {
     /// This computer, as release files name it: `windows-x64`.
     pub target: String,
     pub manifest_url: Url,
-    /// Where each release's files are, under `v<version>/`: what the release
-    /// of this floti's own version is read from when [`Self::release_of_running`].
+    /// Where each release's files are, under `v<version>/`: what a release is
+    /// read from that does not come from a channel.
     pub releases: Url,
+    /// Where the releases are listed, for the newest preview.
+    pub release_list: Url,
+    /// Where the release comes from.
+    pub source: Source,
     pub key: &'a PublicKey,
     pub network: &'a dyn Network,
     pub installs: &'a dyn Installs,
@@ -332,9 +381,9 @@ pub struct Updater<'a> {
     /// floti is replaced; `None` where the host itself is updating, which
     /// relaunches itself after.
     pub relaunch_host: Option<RelaunchHost<'a>>,
-    /// Whether the desktop app is updated too. The host's background
-    /// update leaves it.
-    pub with_desktop: bool,
+    /// Set where the desktop app is updated too. The host's background
+    /// update and `--floti-only` leave it.
+    pub with_desktop: Option<WithDesktop<'a>>,
     /// Whether floti is left as it is while the desktop app installed on
     /// this computer is older than the release, or its version cannot be
     /// told: the host's background update, which never replaces the app,
@@ -342,10 +391,6 @@ pub struct Updater<'a> {
     /// speak, and the app could then neither reach its host nor update.
     /// The desktop's Update replaces both together.
     pub hold_for_desktop: bool,
-    /// Whether the release is this floti's own version's, read from
-    /// [`Self::releases`] as `floti add desktop` reads it, rather than the
-    /// channel's newest from `update.json`: the app alone is brought to it.
-    pub release_of_running: bool,
     /// Waits, between looks at a running app.
     pub pause: &'a dyn Fn(Duration),
     /// The user, for where the desktop app is.
@@ -354,12 +399,6 @@ pub struct Updater<'a> {
     pub running_binary: PathBuf,
     /// Floti's data folder: the remembered channel, and the staging folder.
     pub data: PathBuf,
-    /// The channel `--channel` chose, or `None` for the remembered one.
-    pub chosen_channel: Option<String>,
-    /// Set when the desktop's Update started it: progress as JSON, the host
-    /// asked to start the new floti once the app is replaced, and the app
-    /// opened again.
-    pub from_desktop: Option<FromDesktop<'a>>,
     /// Where progress lines go.
     pub out: &'a mut dyn Write,
     /// The run file while the update runs: `None` where an updater is made.
@@ -393,31 +432,22 @@ impl Updater<'_> {
             Version::parse(self.running_version).ok_or_else(|| UpdateError::RunningVersion {
                 version: self.running_version.to_owned(),
             })?;
-        let (release, channel) = if self.release_of_running {
-            let release = self.running_release(&running)?;
-            let channel = release.channel.clone();
-            (release, channel)
-        } else {
-            let channel = self
-                .chosen_channel
-                .clone()
-                .unwrap_or_else(|| channel::remembered(&self.data));
-            let Some(manifest) = self.manifest()? else {
-                self.say(NOTHING_PUBLISHED_LINE);
-                return Ok(Outcome::NothingPublished);
-            };
-            let release = manifest::release(&manifest, &channel, &self.target)?;
-            if self.chosen_channel.is_some() {
-                channel::remember(&self.data, &channel)?;
-            }
-            (release, channel)
+        let release = match self.source.clone() {
+            Source::Channel(chosen) => self.channel_release(chosen)?,
+            Source::Running => ControlFlow::Continue(self.running_release(&running)?),
+            Source::Preview(wanted) => self.preview_release(wanted, &running)?,
         };
+        let release = match release {
+            ControlFlow::Continue(release) => release,
+            ControlFlow::Break(outcome) => return Ok(outcome),
+        };
+        let channel = release.channel.clone();
         let version = release.version().clone();
 
         let installed = self
             .installs
             .desktop(&self.env)
-            .filter(|_| self.with_desktop);
+            .filter(|_| self.with_desktop.is_some());
         let bundled_in = installed
             .clone()
             .filter(|app| self.installs.bundles(app, &self.running_binary));
@@ -447,10 +477,18 @@ impl Updater<'_> {
         }
         let desktop = self.desktop_step(installed, &release);
         if floti.is_none() && desktop.is_none() {
-            self.say(&format!(
-                "floti {} is up to date on {channel} (its newest is {version}).",
-                self.running_version
-            ));
+            self.say(&match &self.source {
+                Source::Preview(Preview::Newest) => {
+                    format!("floti {version} is already the newest preview.")
+                }
+                Source::Preview(Preview::Named(_)) => {
+                    format!("floti {version} is already installed.")
+                }
+                Source::Channel(_) | Source::Running => format!(
+                    "floti {} is up to date on {channel} (its newest is {version}).",
+                    self.running_version
+                ),
+            });
             return Ok(Outcome::UpToDate {
                 channel,
                 newest: version.to_string(),
@@ -488,19 +526,16 @@ impl Updater<'_> {
                 "floti is updated from {} to {version}.",
                 self.running_version
             ));
-            if self.from_desktop.is_none() {
-                self.relaunch_host(&version);
-            }
         }
 
-        // From the desktop, the host that started this hears it to its end:
-        // it is asked to start the new floti once the app is replaced, and
-        // before the app's floti runs install-self, whose setup waits for the
-        // host to welcome it: one still on the old floti refuses a newer
-        // protocol's hello. Then the app that quit for it opens again.
+        // The host follows this to its end and has the app quit for it: it is
+        // asked to start the new floti once the app is replaced, and before
+        // the app's floti runs install-self, whose setup waits for the host to
+        // welcome it: one still on the old floti refuses a newer protocol's
+        // hello. Then the app that quit for it opens again.
         // An app updated in view is opened by its installer, so there the host
         // is asked as soon as the app has quit.
-        let mut relaunch_after_app = self.from_desktop.is_some() && new_binary.is_some();
+        let mut relaunch_after_app = new_binary.is_some();
         let updated_desktop = match desktop {
             Some((app, entry)) => {
                 let mut waited = None;
@@ -549,7 +584,7 @@ impl Updater<'_> {
                 // Brought to this floti's own release, the app carries the
                 // floti in place already, and its start places it anyway:
                 // nothing here runs setup, which re-registers the host.
-                if result.is_ok() && !self.release_of_running {
+                if result.is_ok() && self.source != Source::Running {
                     self.carried_install_self(&app);
                 }
                 if let Some(display) = waited.filter(|_| !opened) {
@@ -587,10 +622,10 @@ impl Updater<'_> {
         }
     }
 
-    /// Opens `app` again with the variables `display`, when the desktop
-    /// started the update, and says how that went.
+    /// Opens `app` again with the variables `display`, and says how that
+    /// went.
     fn open_desktop(&mut self, app: &Desktop, display: &[(String, String)]) {
-        let Some(open) = self.from_desktop.as_ref().map(|from| from.open) else {
+        let Some(open) = self.with_desktop.as_ref().map(|with| with.open) else {
             return;
         };
         match open(app, display) {
@@ -824,6 +859,20 @@ impl Updater<'_> {
             if waited.is_none() {
                 self.report(&format!("Waiting for {} to quit.", app.name), true);
                 *waited = Some(self.installs.display_env(running.pid));
+                // Only now, with the run file saying so: the host reads it.
+                let follow = self
+                    .with_desktop
+                    .as_ref()
+                    .and_then(|with| with.follow_in_host);
+                if let Some(Err(why)) = follow.map(|follow| follow()) {
+                    self.report(
+                        &format!(
+                            "{} could not be asked to quit ({why}); quit it yourself.",
+                            app.name
+                        ),
+                        true,
+                    );
+                }
             }
             (self.pause)(APP_POLL);
         }
@@ -854,36 +903,138 @@ impl Updater<'_> {
         }
     }
 
-    /// The release of floti `version` itself, under [`Self::releases`]: its
-    /// desktop file for this computer, as the release's signed desktop
-    /// SHA-256 list gives it, and no floti.
-    fn running_release(&self, version: &Version) -> Result<Release, UpdateError> {
-        let folder =
-            ReleaseFolder::of_version(&self.releases, version.clone()).ok_or_else(|| {
-                UpdateError::Network {
-                    file: format!("floti {version}'s release"),
-                    url: self.releases.to_string(),
-                    reason: "it is not an https folder".into(),
+    /// The newest release of the channel `chosen`, which is then remembered,
+    /// or of the remembered one; the update's end when nothing is published.
+    fn channel_release(
+        &mut self,
+        chosen: Option<String>,
+    ) -> Result<ControlFlow<Outcome, Release>, UpdateError> {
+        let channel = chosen
+            .clone()
+            .unwrap_or_else(|| channel::remembered(&self.data));
+        let Some(manifest) = self.manifest()? else {
+            self.say(NOTHING_PUBLISHED_LINE);
+            return Ok(ControlFlow::Break(Outcome::NothingPublished));
+        };
+        let release = manifest::release(&manifest, &channel, &self.target)?;
+        if chosen.is_some() {
+            channel::remember(&self.data, &channel)?;
+        }
+        Ok(ControlFlow::Continue(release))
+    }
+
+    /// The release of the preview `wanted`, with its floti and its desktop
+    /// app; the update's end when there is none, or it is older than
+    /// `running`.
+    fn preview_release(
+        &mut self,
+        wanted: Preview,
+        running: &Version,
+    ) -> Result<ControlFlow<Outcome, Release>, UpdateError> {
+        let named = matches!(wanted, Preview::Named(_));
+        let version = match wanted {
+            Preview::Named(version) if !version.is_pre_release() => {
+                return Err(UpdateError::NotPreview {
+                    version: version.to_string(),
+                });
+            }
+            Preview::Named(version) => version,
+            Preview::Newest => {
+                match preview::newest(self.network, &self.release_list, &self.target)? {
+                    Some(version) => version,
+                    None => {
+                        self.say(&format!("There is no preview for {} yet.", self.target));
+                        return Ok(ControlFlow::Break(Outcome::NothingPublished));
+                    }
                 }
-            })?;
-        let desktop = match add::desktop_file(version, &self.target) {
-            None => None,
-            Some(file) => {
-                let list = add::desktop_sums_name(version);
-                let bytes = folder.fetch_whole(self.network, self.key, &list, add::SUMS_LIMIT)?;
-                let sha256 = add::listed_sha256(&String::from_utf8_lossy(&bytes), &file)
-                    .ok_or_else(|| {
-                        UpdateError::Manifest(format!("{list} does not list {file}."))
-                    })?;
-                Some(FileEntry::checked(&file, &sha256)?)
             }
         };
+        if version < *running {
+            self.say(&if named {
+                format!(
+                    "floti {} is newer than {version}, and floti never goes back to an older version.",
+                    self.running_version
+                )
+            } else {
+                format!(
+                    "floti {} is newer than the newest preview, {version}.",
+                    self.running_version
+                )
+            });
+            return Ok(ControlFlow::Break(Outcome::UpToDate {
+                channel: PREVIEW.to_owned(),
+                newest: version.to_string(),
+            }));
+        }
+        let folder = self.folder_of(&version)?;
+        let floti = self
+            .listed(
+                &folder,
+                &preview::floti_sums_name(&version),
+                &preview::floti_file(&version, &self.target),
+            )
+            .map_err(|err| match err {
+                // Every release has this list, so a version without one has
+                // no release.
+                UpdateError::MissingSignature { .. } if named => UpdateError::NoPreview {
+                    version: version.to_string(),
+                },
+                other => other,
+            })?;
+        let desktop = self.listed_desktop(&folder)?;
+        Ok(ControlFlow::Continue(Release {
+            channel: PREVIEW.to_owned(),
+            folder,
+            floti: Some(floti),
+            desktop,
+        }))
+    }
+
+    /// The release of floti `version` itself, under [`Self::releases`]: its
+    /// desktop file for this computer, and no floti.
+    fn running_release(&self, version: &Version) -> Result<Release, UpdateError> {
+        let folder = self.folder_of(version)?;
+        let desktop = self.listed_desktop(&folder)?;
         Ok(Release {
             channel: format!("floti {version}'s own release"),
             folder,
             floti: None,
             desktop,
         })
+    }
+
+    /// The folder of `version`'s release under [`Self::releases`].
+    fn folder_of(&self, version: &Version) -> Result<ReleaseFolder, UpdateError> {
+        ReleaseFolder::of_version(&self.releases, version.clone()).ok_or_else(|| {
+            UpdateError::Network {
+                file: format!("floti {version}'s release"),
+                url: self.releases.to_string(),
+                reason: "it is not an https folder".into(),
+            }
+        })
+    }
+
+    /// The desktop file for this computer in the release `folder` holds, as
+    /// its signed desktop SHA-256 list gives it; `None` where there is no
+    /// desktop app for this kind of computer.
+    fn listed_desktop(&self, folder: &ReleaseFolder) -> Result<Option<FileEntry>, UpdateError> {
+        let version = folder.version();
+        add::desktop_file(version, &self.target)
+            .map(|file| self.listed(folder, &add::desktop_sums_name(version), &file))
+            .transpose()
+    }
+
+    /// `file` with the SHA-256 the signed list `list` in `folder` gives it.
+    fn listed(
+        &self,
+        folder: &ReleaseFolder,
+        list: &str,
+        file: &str,
+    ) -> Result<FileEntry, UpdateError> {
+        let bytes = folder.fetch_whole(self.network, self.key, list, add::SUMS_LIMIT)?;
+        let sha256 = add::listed_sha256(&String::from_utf8_lossy(&bytes), file)
+            .ok_or_else(|| UpdateError::Manifest(format!("{list} does not list {file}.")))?;
+        FileEntry::checked(file, &sha256)
     }
 }
 
@@ -906,8 +1057,22 @@ fn clear(staging: &Path) -> Result<(), String> {
 /// What follows `update`: `--channel <name>`, and `--from-desktop` or
 /// `--floti-only`, each at most once, in any order, or nothing.
 /// `--from-desktop` updates the app, so the two never go together.
-/// `--desktop-to-floti` goes alone: it follows no channel.
+/// `--desktop-to-floti` goes alone, and so does `--preview`, with or without
+/// a version: neither follows a channel.
 pub fn parse(args: &[String]) -> Option<Options> {
+    if let [flag, version @ ..] = args
+        && flag == "--preview"
+    {
+        let preview = match version {
+            [] => Preview::Newest,
+            [version] => Preview::Named(Version::parse(version)?),
+            _ => return None,
+        };
+        return Some(Options {
+            preview: Some(preview),
+            ..Options::default()
+        });
+    }
     if let [flag] = args
         && flag == "--desktop-to-floti"
     {
@@ -947,11 +1112,19 @@ pub fn parse(args: &[String]) -> Option<Options> {
 }
 
 /// `floti update`: the exit status. `relaunch_host` asks this computer's
-/// host to start the new floti in its place. A line that cannot be written,
+/// host to start the new floti in its place, and `follow_in_host` asks it to
+/// follow an update it did not start. A line that cannot be written,
 /// to a terminal gone or an output nobody reads, is let go.
-pub fn run(options: Options, relaunch_host: RelaunchHost<'_>) -> u8 {
+pub fn run(
+    options: Options,
+    relaunch_host: RelaunchHost<'_>,
+    follow_in_host: FollowInHost<'_>,
+) -> u8 {
     let floti_only = options.floti_only;
-    exit_status(run_native(options, relaunch_host), floti_only)
+    exit_status(
+        run_native(options, relaunch_host, follow_in_host),
+        floti_only,
+    )
 }
 
 /// The status an update that ended with `ended` exits with: 0 when it went
@@ -993,14 +1166,24 @@ fn open_native(app: &Desktop, display: &[(String, String)]) -> Result<(), String
     command.spawn().map(|_| ()).map_err(failed)
 }
 
-fn run_native(options: Options, relaunch_host: RelaunchHost<'_>) -> Result<Outcome, String> {
+fn run_native(
+    options: Options,
+    relaunch_host: RelaunchHost<'_>,
+    follow_in_host: FollowInHost<'_>,
+) -> Result<Outcome, String> {
     let Options {
-        channel: chosen_channel,
+        channel,
         from_desktop,
         floti_only,
         desktop_to_floti,
+        preview,
     } = options;
-    let from_desktop = from_desktop || desktop_to_floti;
+    let started_by_host = from_desktop || desktop_to_floti;
+    let source = match preview {
+        Some(preview) => Source::Preview(preview),
+        None if desktop_to_floti => Source::Running,
+        None => Source::Channel(channel),
+    };
     let env = UserEnv::from_process();
     let folders = folders::resolve(&env).map_err(|err| nothing_updated(&err.to_string()))?;
     let running_binary = running_binary().map_err(|line| nothing_updated(&line))?;
@@ -1017,6 +1200,8 @@ fn run_native(options: Options, relaunch_host: RelaunchHost<'_>) -> Result<Outco
         running_version: FLOTI_VERSION,
         target: format!("{}-{}", os_name(), cpu_name()),
         releases: release_file::releases_url(&folders.data),
+        release_list: preview::release_list_url(&folders.data),
+        source,
         manifest_url,
         key: &key,
         network: &network,
@@ -1026,15 +1211,15 @@ fn run_native(options: Options, relaunch_host: RelaunchHost<'_>) -> Result<Outco
         processes: &process_table::Native,
         is_alive: &is_alive,
         relaunch_host: Some(relaunch_host),
-        with_desktop: !floti_only,
+        with_desktop: (!floti_only).then_some(WithDesktop {
+            open: &open_native,
+            follow_in_host: (!started_by_host).then_some(follow_in_host),
+        }),
         hold_for_desktop: false,
-        release_of_running: desktop_to_floti,
         pause: &pause,
         env,
         running_binary,
         data: folders.data,
-        chosen_channel,
-        from_desktop: from_desktop.then_some(FromDesktop { open: &open_native }),
         out: &mut stdout,
         held: None,
     };

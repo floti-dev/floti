@@ -2,6 +2,8 @@
 //! table faked: each check that stops it, and what it replaces when none
 //! does.
 
+mod preview;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
@@ -16,8 +18,8 @@ use url::Url;
 
 use super::fakes::{FakeNetwork, Served, Signer};
 use super::{
-    APP_POLL, FINISHED_LINE, FromDesktop, HostRelaunch, Options, Outcome, STAGING_FOLDER,
-    UpdateError, Updater, channel, failure_line,
+    APP_POLL, FINISHED_LINE, HostRelaunch, Options, Outcome, STAGING_FOLDER, Source, UpdateError,
+    Updater, WithDesktop, channel, failure_line,
 };
 use crate::Result;
 use crate::platform::folders::UserEnv;
@@ -26,6 +28,7 @@ use crate::platform::process_table::{PortRow, ProcessRow, ProcessTable};
 use crate::platform::standalone::{self, Standalone};
 use crate::sha256::hex_digest;
 use crate::testkit::TestDirs;
+use crate::update::preview::Preview;
 use crate::update::run_file::{self, Look, RunLock, RunRecord};
 use crate::update::versions::Version;
 
@@ -35,6 +38,8 @@ const MANIFEST: &str = "https://floti.test/update.json";
 /// Where each release's files are, under `v<version>/`, as [`Published`]
 /// serves them.
 const RELEASES: &str = "https://floti.test/download/";
+/// Where the releases are listed.
+const RELEASE_LIST: &str = "https://floti.test/releases";
 const APP: &str = "Floti";
 
 /// Installs that rename as the real ones do and record the desktop's.
@@ -307,6 +312,10 @@ struct World {
     from_desktop: Cell<bool>,
     /// Whether the app is brought to the running floti's own release.
     desktop_to_floti: Cell<bool>,
+    /// The preview the update goes to, when it goes to one.
+    preview: RefCell<Option<Preview>>,
+    /// What asking this computer's host to follow the update answers.
+    follow: RefCell<std::result::Result<(), String>>,
     /// What the update did to the host and the app, in order: `relaunch`,
     /// and `open <path>` for each time it opened the app.
     done: Rc<RefCell<Vec<String>>>,
@@ -329,6 +338,8 @@ impl World {
             alive: RefCell::default(),
             from_desktop: Cell::new(false),
             desktop_to_floti: Cell::new(false),
+            preview: RefCell::default(),
+            follow: RefCell::new(Ok(())),
             done: Rc::default(),
             dirs,
         }
@@ -435,6 +446,21 @@ impl World {
             self.done.borrow_mut().push("relaunch".into());
             self.relaunch.borrow().clone()
         };
+        let follow = || {
+            // The host reads the run file when it is asked.
+            let Look::Running(run) = run_file::look(&self.dirs.data) else {
+                panic!("the host is asked while the run file is there");
+            };
+            assert!(run.waiting_for_app, "{}", run.line);
+            self.done.borrow_mut().push("follow".into());
+            self.follow.borrow().clone()
+        };
+        let started_by_host = self.from_desktop.get() || self.desktop_to_floti.get();
+        let source = match self.preview.borrow().clone() {
+            Some(preview) => Source::Preview(preview),
+            None if self.desktop_to_floti.get() => Source::Running,
+            None => Source::Channel(channel.map(str::to_owned)),
+        };
         let open = |app: &Desktop, display: &[(String, String)]| {
             let (program, _) = installs.opener(app);
             let display: Vec<String> = display
@@ -466,6 +492,8 @@ impl World {
             target: TARGET.into(),
             manifest_url: Url::parse(MANIFEST).unwrap(),
             releases: Url::parse(RELEASES).unwrap(),
+            release_list: Url::parse(RELEASE_LIST).unwrap(),
+            source,
             key: &key,
             network: &self.network,
             installs,
@@ -475,18 +503,16 @@ impl World {
             is_alive: &is_alive,
             relaunch_host: (!self.host_s_own.get())
                 .then_some(&relaunch as &dyn Fn() -> HostRelaunch),
-            with_desktop: !self.host_s_own.get(),
+            with_desktop: (!self.host_s_own.get()).then_some(WithDesktop {
+                open: &open,
+                follow_in_host: (!started_by_host)
+                    .then_some(&follow as &dyn Fn() -> std::result::Result<(), String>),
+            }),
             hold_for_desktop: self.host_s_own.get(),
-            release_of_running: self.desktop_to_floti.get(),
             pause: &pause,
             env: UserEnv::default(),
             running_binary: self.running_binary.clone(),
             data: self.dirs.data.clone(),
-            chosen_channel: channel.map(str::to_owned),
-            from_desktop: self
-                .from_desktop
-                .get()
-                .then_some(FromDesktop { open: &open }),
             out: &mut out,
             held: None,
         }
@@ -946,6 +972,7 @@ fn update_takes_nothing_a_channel_or_from_desktop() {
         from_desktop,
         floti_only: false,
         desktop_to_floti: false,
+        preview: None,
     };
     assert_eq!(super::parse(&args(&[])), Some(options(None, false)));
     assert_eq!(
@@ -985,6 +1012,7 @@ fn update_takes_floti_only_once_and_never_with_from_desktop() {
         from_desktop: false,
         floti_only: true,
         desktop_to_floti: false,
+        preview: None,
     };
     assert_eq!(
         super::parse(&args(&["--floti-only"])),
@@ -1200,7 +1228,7 @@ fn once_floti_is_replaced_this_computer_s_host_is_asked_to_start_it_in_its_place
         .find("This computer's host is starting floti 2.1.0.")
         .unwrap_or_else(|| panic!("{}", run.out));
     let app = run.out.find("Floti is updated to 2.1.0.").unwrap();
-    assert!(replaced < relaunched && relaunched < app, "{}", run.out);
+    assert!(replaced < app && app < relaunched, "{}", run.out);
 }
 
 #[test]
@@ -1629,6 +1657,25 @@ fn from_the_desktop_the_host_relaunches_once_the_app_is_replaced_and_before_it_o
 }
 
 #[test]
+fn from_a_terminal_an_open_app_quits_and_opens_again_also_when_it_alone_is_older() {
+    let release = Published::new("2.1.0").with_desktop();
+    for (running, relaunched) in [(RUNNING, true), ("2.1.0", false)] {
+        for channel in [None, Some("stable")] {
+            let world = World::new();
+            world.running_version.set(running);
+            world.publish(&[("stable", &release)]);
+            let run = world.update(&world.installs(true).at_version("2.0.0"), 1, channel);
+            assert!(run.result.is_ok(), "{}", run.out);
+            let app = world.dirs.folder("apps").join(APP).join("Floti.exe");
+            let mut done = vec!["follow".to_owned()];
+            done.extend(relaunched.then(|| "relaunch".to_owned()));
+            done.push(format!("open {}", app.display()));
+            assert_eq!(*world.done.borrow(), done);
+        }
+    }
+}
+
+#[test]
 fn an_app_updated_in_view_is_opened_by_its_installer_alone_and_finds_the_new_host() {
     for from_desktop in [true, false] {
         let world = World::new();
@@ -1637,7 +1684,12 @@ fn an_app_updated_in_view_is_opened_by_its_installer_alone_and_finds_the_new_hos
         world.publish(&[("stable", &release)]);
         let run = world.update(&world.installs(true).in_view(), 1, None);
         assert!(run.result.is_ok(), "{}", run.out);
-        assert_eq!(*world.done.borrow(), ["relaunch", "install and open Floti"]);
+        // The host started the desktop's own, so it is not asked to follow.
+        let mut done = vec!["follow", "relaunch", "install and open Floti"];
+        if from_desktop {
+            done.remove(0);
+        }
+        assert_eq!(*world.done.borrow(), done);
         // The run file's word to quit is gone before the new app reads it.
         let waiting = run.out.find(WAITING).unwrap();
         let installing = run.out.find("Installing Floti 2.1.0.").unwrap();

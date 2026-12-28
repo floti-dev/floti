@@ -46,7 +46,7 @@ use floti_protocol::channels::update::UpdateUnavailable;
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::{UpdateError, Updater, network, signature};
+use super::{Source, UpdateError, Updater, network, signature};
 use crate::platform::folders::UserEnv;
 use crate::platform::installs;
 use crate::platform::process_table;
@@ -365,6 +365,7 @@ pub fn check_now(data: &Path, binary: &Path) -> Checked {
         target: format!("{}-{}", os_name(), cpu_name()),
         manifest_url: super::manifest_url(data),
         releases: super::release_file::releases_url(data),
+        release_list: super::preview::release_list_url(data),
         key: &key,
         network: &network,
         installs: &installs::Native,
@@ -373,15 +374,13 @@ pub fn check_now(data: &Path, binary: &Path) -> Checked {
         processes: &process_table::Native,
         is_alive: &is_alive,
         relaunch_host: None,
-        with_desktop: false,
+        with_desktop: None,
         hold_for_desktop: true,
-        release_of_running: false,
         pause: &pause,
         env: UserEnv::from_process(),
         running_binary: binary.to_path_buf(),
         data: data.to_path_buf(),
-        chosen_channel: None,
-        from_desktop: None,
+        source: Source::Channel(None),
         out: &mut said,
         held: None,
     }

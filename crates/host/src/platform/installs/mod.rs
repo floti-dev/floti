@@ -388,6 +388,10 @@ pub trait FakeDesktop {
     /// outside the install (Windows), the fake's version is unknown.
     fn fake_install(&self, apps: &Path, version: &str);
 
+    /// The program of the fake install in `apps`: a program run from there is
+    /// the app running.
+    fn fake_program(&self, apps: &Path) -> PathBuf;
+
     /// A fake release file of the desktop app at `version`, made in `work`:
     /// its file name and its bytes. `installer` is a program that records
     /// how it was run: on Windows the release file is it, and on macOS the

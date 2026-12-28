@@ -46,6 +46,8 @@ pub enum Served {
     Body(Vec<u8>),
     /// The first bytes, then the connection drops.
     CutAfter(Vec<u8>, usize),
+    /// A status that is neither success nor 404.
+    Status(u16),
 }
 
 #[derive(Default)]
@@ -88,6 +90,7 @@ impl Network for FakeNetwork {
                 sink(first).map_err(FetchError::Sink)?;
                 sink(second).map_err(FetchError::Sink)
             }
+            Some(Served::Status(status)) => Err(FetchError::Status(status)),
             Some(Served::CutAfter(body, kept)) => {
                 sink(&body[..kept]).map_err(FetchError::Sink)?;
                 Err(FetchError::Cut("the connection closed".into()))
