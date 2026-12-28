@@ -9,7 +9,7 @@ use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::agent::codex::server_name;
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::testkit::{
-    FakeAntigravity, FakeCodex, HookRun, OtherAgent, OtherAgentRecord, TestDirs,
+    FakeAntigravity, FakeCodex, FakePi, HookRun, OtherAgent, OtherAgentRecord, TestDirs,
 };
 use floti_protocol::channels::common::SessionRecord;
 use serde_json::Value;
@@ -503,6 +503,13 @@ impl Subject for Antigravity {
 /// A run of the fake `agy`: the run log Codex's fake writes, with agy's own
 /// hook events.
 fn antigravity_run(log: &Value) -> Run {
+    run_as_named(log, antigravity_event)
+}
+
+/// A run in the log Codex's fake writes, of an agent that calls each tool
+/// server by the name Floti gives it, and names its hook's events as `event`
+/// reads them.
+fn run_as_named(log: &Value, event: fn(&str) -> Option<&'static str>) -> Run {
     let mut run = codex_run(log);
     run.servers = log["mcpServers"]
         .as_object()
@@ -530,7 +537,7 @@ fn antigravity_run(log: &Value) -> Run {
         .map(|hooks| {
             hooks
                 .iter()
-                .filter_map(|ran| antigravity_event(ran["event"].as_str()?))
+                .filter_map(|ran| event(ran["event"].as_str()?))
                 .map(str::to_owned)
                 .collect()
         })
@@ -549,6 +556,93 @@ fn antigravity_event(event: &str) -> Option<&'static str> {
         "Stop" => "turn-end",
         _ => return None,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Pi, on the fake `pi` installed as npm installs it
+// ---------------------------------------------------------------------------
+
+/// Pi, running `test/fake-agents/pi.mjs` through npm's layout with a folder
+/// of the test's own, on Floti's own extension.
+pub struct Pi {
+    install: FakePi,
+}
+
+impl Subject for Pi {
+    const ID: &'static str = "pi";
+
+    /// What it is given to add comes before the files it walks to.
+    const ORDERS_ITS_OWN_INSTRUCTIONS: bool = true;
+
+    /// Its catalog has a model that does not think, and so takes no level.
+    fn new(dirs: &TestDirs) -> Self {
+        let install = FakePi::install(dirs);
+        install.list_models(&[
+            ("openai-codex", "gpt-6-luna", true),
+            ("ollama", "demo-model:7b", false),
+        ]);
+        Self { install }
+    }
+
+    fn backend(&self) -> Arc<dyn AgentBackend> {
+        Arc::new(self.install.backend())
+    }
+
+    fn runs(&self) -> Vec<Run> {
+        let mut runs: Vec<Run> = self.install.logs().iter().map(pi_run).collect();
+        runs.sort_by_key(|run| run.pid);
+        runs
+    }
+
+    /// Its session file holds the turn.
+    fn kept(&self, conversation: &str, line: &str) -> bool {
+        self.install.logs().iter().any(|log| {
+            log["conversation"].as_str() == Some(conversation)
+                && log["sessionFile"]
+                    .as_str()
+                    .and_then(|file| std::fs::read_to_string(file).ok())
+                    .is_some_and(|text| text.contains(&format!("Noted: {line}")))
+        })
+    }
+
+    fn reading_hold(&self) -> PathBuf {
+        self.install.agent_dir().join("hold-reading")
+    }
+
+    /// Its status is its own reports.
+    fn turn_end_hook_hold(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn hook_delay(&self) -> Option<PathBuf> {
+        Some(self.install.agent_dir().join("hook-delay-ms"))
+    }
+
+    fn report_version(&self, version: &str) {
+        self.install.report_version(version);
+    }
+}
+
+/// A run of the fake `pi`: the run log Codex's fake writes, with the events
+/// Floti's extension runs the hook at, and the skills it loaded by name.
+fn pi_run(log: &Value) -> Run {
+    let mut run = run_as_named(log, |event| {
+        Some(match event {
+            "session_start" => "start",
+            "agent_start" => "prompt",
+            "tool_call" => "tool",
+            "ui_prompt_start" => "blocked",
+            "agent_settled" => "turn-end",
+            _ => return None,
+        })
+    });
+    run.skills = log["skills"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, file)| Some((name.clone(), resolved(Path::new(file.as_str()?)))))
+        .collect();
+    run
 }
 
 // ---------------------------------------------------------------------------

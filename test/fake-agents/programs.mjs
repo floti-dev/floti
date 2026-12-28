@@ -12,7 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 /**
  * Every backend with a fake in this folder that Floti can be pointed at: the
  * program name an install gives it, the script that stands in for it, and
- * the npm package it is installed as where an install is one. The other
+ * the npm package it is installed as where an install is one, with the script
+ * in it that the program runs (`bin/<program>.js` where none is named). The other
  * agent is a backend only of a host built with the `testkit` feature whose
  * environment asks for it, as a `pnpm dev --drive` window's does.
  */
@@ -20,6 +21,12 @@ export const FAKE_AGENTS = Object.freeze({
   'claude-code': Object.freeze({ program: 'claude', script: 'claude-code.mjs' }),
   codex: Object.freeze({ program: 'codex', script: 'codex.mjs', npmPackage: '@openai/codex' }),
   antigravity: Object.freeze({ program: 'agy', script: 'antigravity.mjs' }),
+  pi: Object.freeze({
+    program: 'pi',
+    script: 'pi.mjs',
+    npmPackage: '@earendil-works/pi-coding-agent',
+    bin: 'dist/bundle/cli.js'
+  }),
   'other-agent': Object.freeze({ program: 'other-agent', script: 'other-agent.mjs' })
 })
 
@@ -29,9 +36,9 @@ const HERE = dirname(fileURLToPath(import.meta.url))
  * The fake for `backend` in `bin`: a `<program>.cmd` batch shim on Windows,
  * the way npm installs one, and an executable `<program>` shell script on
  * macOS and Linux. Either runs the fake's script with `node` and hands it
- * every argument unchanged. A fake of an npm package (Codex) is written as
+ * every argument unchanged. A fake of an npm package (Codex, Pi) is written as
  * npm's global install leaves the package: `bin` is its prefix, holding
- * `node_modules/<package>` whose `bin/<program>.js` loads the fake, and on
+ * `node_modules/<package>` whose own script loads the fake, and on
  * Windows the shim is the one npm's `cmd-shim` writes, which the host runs
  * as Node on that script. Returns the program's path.
  */
@@ -41,7 +48,7 @@ export function writeFakeAgent(bin, backend, { node = process.execPath, platform
   const script = agent.npmPackage === undefined ? join(HERE, agent.script) : writePackage(bin, agent)
   if (platform === 'win32' && agent.npmPackage !== undefined) {
     const program = join(bin, `${agent.program}.cmd`)
-    const relative = ['node_modules', ...agent.npmPackage.split('/'), 'bin', `${agent.program}.js`].join('\\')
+    const relative = ['node_modules', ...agent.npmPackage.split('/'), ...packageScript(agent)].join('\\')
     writeFileSync(program, npmShim(relative))
     return program
   }
@@ -62,12 +69,17 @@ function shellQuote(text) {
   return `'${text.replace(/'/g, `'\\''`)}'`
 }
 
+/** The path in `agent`'s npm package of the script its program runs. */
+function packageScript(agent) {
+  return (agent.bin ?? `bin/${agent.program}.js`).split('/')
+}
+
 /** Writes `agent`'s npm package under the prefix `bin`, and answers its bin script. */
 function writePackage(bin, agent) {
   const folder = join(bin, 'node_modules', ...agent.npmPackage.split('/'))
-  mkdirSync(join(folder, 'bin'), { recursive: true })
+  const script = join(folder, ...packageScript(agent))
+  mkdirSync(dirname(script), { recursive: true })
   writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: agent.npmPackage, type: 'module' }))
-  const script = join(folder, 'bin', `${agent.program}.js`)
   const fake = pathToFileURL(join(HERE, agent.script)).href
   writeFileSync(script, `await import(${JSON.stringify(fake)})\n`)
   return script

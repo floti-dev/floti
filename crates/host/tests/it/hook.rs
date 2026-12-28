@@ -727,7 +727,8 @@ fn flotis_pi_extension_runs_the_hook_from_a_launch_folder_and_does_what_it_answe
         .arg(&written)
         .current_dir(dirs.folder("my app"))
         .env(LAUNCH_DIR_ENV, &folder)
-        .envs(extension::env(&command, PermissionMode::Manual, false, &[]))
+        .envs([extension::hook_env(&command)])
+        .envs(extension::env(Some(PermissionMode::Manual), false, &[]))
         .output()
         .expect("run node");
     assert!(output.status.success(), "{output:?}");
@@ -749,6 +750,42 @@ fn flotis_pi_extension_runs_the_hook_from_a_launch_folder_and_does_what_it_answe
         Some("/sessions/p-1.jsonl")
     );
     assert_eq!(status.agent_pid.map(u64::from), said["pid"].as_u64());
+}
+
+/// A rule names a tool family as Floti does, whatever Pi makes of its name.
+#[test]
+fn a_rule_for_one_of_flotis_tools_holds_for_the_name_pi_gives_it() {
+    let dirs = TestDirs::new();
+    let folder = dirs.folder("a launch");
+    let rules = floti_host::agent::rules::RuleSet::parse(
+        "allow: tool(floti-agents/*)\ndeny: mcp__floti-agents__agents_stop, tool(floti-plugin-my-notes/*)",
+    )
+    .unwrap();
+    let folders = SessionFolders::new(
+        NativePaths.style(),
+        dirs.folder("my app").to_str().unwrap(),
+        Vec::new(),
+        dirs.root().to_str().unwrap(),
+    )
+    .unwrap();
+    let rules = LaunchRules {
+        mode: PermissionMode::DontAsk,
+        folders,
+        rules,
+    };
+    std::fs::write(folder.join(RULES_FILE), rules.to_json()).unwrap();
+    for (tool, answered) in [
+        ("mcp__floti_agents__agents_list", "allow"),
+        ("mcp__floti-agents__agents_list", "allow"),
+        ("mcp__floti_agents__agents_stop", "deny"),
+        ("mcp__floti_plugin_my_notes__add", "deny"),
+        ("mcp__floti_sessions__sessions_list", "deny"),
+    ] {
+        let event = json!({ "event": "tool_call", "toolName": tool, "input": {} });
+        let (printed, _) = hook("pi", Some(&folder), event.to_string().as_bytes());
+        let said: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(said["answer"], answered, "{tool}: {printed}");
+    }
 }
 
 // A host whose backend's status the hook reports. That the rules are in

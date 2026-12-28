@@ -18,6 +18,15 @@ describe('ptyEnv', () => {
     expect(env.FLOTI_DRIVE_OTHER_AGENT).toBeUndefined()
   })
 
+  it("passes on nothing an agent set for the programs it runs, and the user's settings of it", () => {
+    const set = ['AI_AGENT', 'OSC7577_TOKEN', 'PI_CODING_AGENT', 'PI_SESSION_ID', 'PI_SESSION_FILE', 'PI_MODEL']
+    for (const name of set) vi.stubEnv(name, "a parent session's")
+    vi.stubEnv('PI_CODING_AGENT_DIR', "the user's")
+    const env = ptyEnv()
+    for (const name of set) expect(env[name]).toBeUndefined()
+    expect(env.PI_CODING_AGENT_DIR).toBe("the user's")
+  })
+
   it('tells a hosted program the terminal shows hyperlinks, whatever Floti inherited', () => {
     expect(ptyEnv().FORCE_HYPERLINK).toBe('1')
 

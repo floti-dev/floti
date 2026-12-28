@@ -882,6 +882,22 @@ fn tool_rules_name_served_and_own_tools() {
     );
 }
 
+/// An agent may give its model a server's name with other characters in it:
+/// Pi writes `floti-agents` as `floti_agents`.
+#[test]
+fn a_rule_for_a_served_tool_holds_however_its_name_is_spelled() {
+    let set =
+        "allow: tool(floti-agents/*), tool(my.notes/find)\ndeny: mcp__floti-agents__agents_stop";
+    let decide = |action: &Action| decide(&rules(set), Manual, &posix(), action);
+    for server in ["floti-agents", "floti_agents"] {
+        assert_eq!(decide(&served(server, "agents_list")), Allow, "{server}");
+        assert_eq!(decide(&served(server, "agents_stop")), Deny, "{server}");
+    }
+    assert_eq!(decide(&served("my_notes", "find")), Allow);
+    assert_eq!(decide(&served("floti_agents2", "agents_stop")), Ask);
+    assert_eq!(decide(&served("flotiagents", "agents_list")), Ask);
+}
+
 /// Every rule today's Claude Code launches carry: the shipped agents'
 /// disallowed tools, each family's commands and tools as the adapter
 /// renders them, and the spellings agent files use.

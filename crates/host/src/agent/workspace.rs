@@ -314,6 +314,9 @@ pub struct PortableLayer {
     pub walk_root: Option<PathBuf>,
     /// The skills Floti ships into the launch, which no agent walks to.
     pub shipped: Vec<SkillEntry>,
+    /// The agent reads one instruction file of a folder, the first there of
+    /// those it reads, rather than each of them.
+    pub reads_first_only: bool,
 }
 
 impl PortableLayer {
@@ -339,7 +342,15 @@ impl PortableLayer {
             project: WorkspaceProject::read(cwd),
             walk_root: None,
             shipped: Vec::new(),
+            reads_first_only: false,
         }
+    }
+
+    /// The same layer, for an agent that reads only the first there of a
+    /// folder's instruction files: the others are composed.
+    pub fn reading_first_only(mut self) -> Self {
+        self.reads_first_only = true;
+        self
     }
 
     /// The same layer with the skills Floti ships into the launch, after
@@ -395,8 +406,13 @@ impl PortableLayer {
     /// that has an `AGENTS.md`, that line is dropped (the `AGENTS.md` reaches
     /// the agent on its own, walked or composed), and a `CLAUDE.md` left
     /// with nothing else is not composed.
+    ///
+    /// An agent that reads only the first of a folder's files
+    /// ([`Self::reading_first_only`]) is given the others, and expands no
+    /// import: it reads a `CLAUDE.md` only where there is no `AGENTS.md`.
     pub fn instructions(&self, reads_itself: &[String]) -> Option<String> {
-        let expands_claude_imports = reads_itself.iter().any(|read| read == CLAUDE_MD);
+        let expands_claude_imports =
+            !self.reads_first_only && reads_itself.iter().any(|read| read == CLAUDE_MD);
         let sources = self
             .overlays
             .iter()
@@ -407,11 +423,14 @@ impl PortableLayer {
         let mut any_agents_md = false;
         for (project, overlay) in sources {
             let walked = self.walks_to(&project.path);
+            let read: Vec<PathBuf> = reads_itself
+                .iter()
+                .map(|name| project.path.join(name))
+                .filter(|file| walked && project.instruction_files().any(|own| own == file))
+                .take(if self.reads_first_only { 1 } else { usize::MAX })
+                .collect();
             for file in project.instruction_files() {
-                let name = file.file_name().map(|name| name.to_string_lossy());
-                let read_by_agent = walked
-                    && name.is_some_and(|name| reads_itself.iter().any(|read| *read == name));
-                if read_by_agent || !seen.insert(normal(file)) {
+                if read.contains(file) || !seen.insert(normal(file)) {
                     continue;
                 }
                 let Ok(mut content) = std::fs::read_to_string(file) else {

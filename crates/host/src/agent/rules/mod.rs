@@ -56,12 +56,13 @@ use floti_protocol::channels::common::PermissionMode;
 pub use command::Shell;
 pub use grammar::{Effect, Kind, Rule, RuleError, RuleSet, RuleSetError};
 pub use json::{LaunchRules, LaunchRulesError, RULES_FILE};
+pub(crate) use path::glob_match;
 pub use path::{FoldersError, PathStyle, SessionFolders};
 pub use verdict::{Acted, Cause, QUOTE_LIMIT, Reason, Verdict};
 
 use command::{CommandPattern, Redirect, SimpleCommand, Unsplittable, Word};
 use grammar::{Subject, WebSubject};
-use path::{Absolute, glob_match};
+use path::Absolute;
 
 /// An action an agent is about to take.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -156,6 +156,16 @@ export const AGENT_FIXES: Readonly<Record<string, AgentFix>> = {
       windows: 'irm https://antigravity.google/cli/install.ps1 | iex'
     },
     login: 'agy login'
+  },
+  // The npm line of Pi's own README, the same on every system.
+  pi: {
+    name: 'Pi',
+    command: 'pi',
+    install: {
+      posix: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
+      windows: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent'
+    },
+    login: 'pi'
   }
 }
 

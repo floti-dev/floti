@@ -9,6 +9,10 @@
 //!   host started from inside a session would hand them on, and the hosted
 //!   `claude` would decide it is a nested child and stop saving its
 //!   transcript. The Electron and Node variables leak from a dev toolchain.
+//!   `AI_AGENT` names the agent a program runs under, and `OSC7577_TOKEN` is
+//!   the key of the terminal an agent was started in: both are another
+//!   session's. So is what Pi sets for the programs it runs, each by its name:
+//!   the user's own settings of Pi are `PI_*` too, and stay.
 //! - `FLOTI_LAUNCH_DIR` ([`LAUNCH_DIR_ENV`]) names a session's own launch
 //!   folder to `floti hook`, and the host sets it for each launch that runs
 //!   the hook; one the host inherited, a parent session's, is removed, so a
@@ -68,6 +72,14 @@ pub const STRIPPED_ENV: &[&str] = &[
     "CLAUDE_CODE_BRIDGE_SESSION_ID",
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_PID",
+    "AI_AGENT",
+    "OSC7577_TOKEN",
+    "PI_CODING_AGENT",
+    "PI_SESSION_ID",
+    "PI_SESSION_FILE",
+    "PI_PROVIDER",
+    "PI_MODEL",
+    "PI_REASONING_LEVEL",
     "NO_COLOR",
     LAUNCH_DIR_ENV,
     SESSION_ENV,
@@ -259,6 +271,29 @@ mod tests {
         assert!(value(&env, "ANTIGRAVITY_CONVERSATION_ID").is_empty());
         assert!(value(&env, "ANTIGRAVITY_ANYTHING").is_empty());
         assert_eq!(value(&env, "ANTIGRAVITYX").len(), 1);
+    }
+
+    #[test]
+    fn what_pi_set_for_its_programs_never_reaches_a_session_and_the_users_settings_of_it_do() {
+        let set = [
+            "pi_session_id",
+            "PI_SESSION_FILE",
+            "PI_PROVIDER",
+            "PI_MODEL",
+            "PI_REASONING_LEVEL",
+            "PI_CODING_AGENT",
+            "AI_AGENT",
+            "OSC7577_TOKEN",
+        ];
+        let own = ["PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_CACHE_RETENTION"];
+        let outside: Vec<(&str, &str)> = set.iter().chain(&own).map(|name| (*name, "x")).collect();
+        let env = session_env(pairs(&outside), Vec::new());
+        for name in set {
+            assert!(value(&env, name).is_empty(), "{name}");
+        }
+        for name in own {
+            assert_eq!(value(&env, name), ["x"], "{name}");
+        }
     }
 
     #[test]

@@ -29,6 +29,18 @@ const STRIPPED_ENV = [
   'CLAUDE_CODE_BRIDGE_SESSION_ID',
   'CLAUDE_CODE_ENTRYPOINT',
   'CLAUDE_PID',
+  // The agent a program runs under, and the key of the terminal it was started
+  // in: another session's, both.
+  'AI_AGENT',
+  'OSC7577_TOKEN',
+  // What Pi sets for the programs it runs. Its user's own settings are `PI_*`
+  // as well, so each is named.
+  'PI_CODING_AGENT',
+  'PI_SESSION_ID',
+  'PI_SESSION_FILE',
+  'PI_PROVIDER',
+  'PI_MODEL',
+  'PI_REASONING_LEVEL',
   // A session's own launch folder, which `floti hook` writes its status into:
   // a parent session's must never reach another program.
   'FLOTI_LAUNCH_DIR',
