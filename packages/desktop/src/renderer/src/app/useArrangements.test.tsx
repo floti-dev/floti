@@ -229,6 +229,53 @@ describe('the window’s arrangements', () => {
     expect(result.current.held.map(paneId)).not.toContain(paneId(FILE))
   })
 
+  it('count a closed terminal as no session’s at once, before what is held is kept', async () => {
+    const beside = (id: number): Arrangement => openPanel(arrangementOf(session(id)), { kind: 'terminal', id, path: '/work', pterm: id, startedAtMs: id }, { maker: sessionRef(id) })
+    const listed = [1, 2, 3]
+    const kept = [1, 2, 3].map((id) => ({ owner: `c${String(id)}`, arrangement: beside(id) }))
+    const { result, rerender } = start(kept, listed)
+    const counted = (): string[] => result.current.terminalsOfSessions.map(({ ref }) => paneId(ref)).sort()
+    await waitFor(() => expect(result.current.shown).toBe('session:1'))
+    expect(counted()).toEqual(['terminal:1', 'terminal:2', 'terminal:3'])
+
+    act(() => void result.current.closeAt('session:1', 'terminal:1'))
+    expect(counted()).toEqual(['terminal:2', 'terminal:3'])
+
+    // With the session's own panel closed first, the terminal's was the last and the arrangement goes with it.
+    act(() => result.current.show(sessionRef(2)))
+    act(() => void result.current.closeAt('session:2', 'session:2'))
+    bridge.answer('ownArrangements:remove', () => undefined)
+    act(() => void result.current.closeAt('session:2', 'terminal:2'))
+    expect(result.current.held.map(paneId)).not.toContain('terminal:2')
+    // Nothing of it is left to come back beside the session after a restart.
+    expect(bridge.invoked('ownArrangements:remove')).toEqual([{ host: 'local', owner: 'c2' }])
+    expect(counted()).toEqual(['terminal:3'])
+
+    // A session that is gone takes its arrangement out of the window, and what was kept for it counts again.
+    act(() => result.current.show(sessionRef(3)))
+    act(() => result.current.show(sessionRef(1)))
+    listed.splice(listed.indexOf(3), 1)
+    rerender({
+      exists: (ref) => ref.kind !== 'session' || listed.includes(ref.id),
+      ownerOf: ({ id }) => `c${String(id)}`,
+      sessionOf: () => null,
+      earlier: NONE_BEFORE
+    })
+    expect(result.current.held.map(paneId)).not.toContain('terminal:3')
+    expect(counted()).toEqual(['terminal:3'])
+    expect(bridge.invoked('ownArrangements:remove')).toHaveLength(1)
+  })
+
+  it('keep what was kept for a session whose arrangement empties before its host has told', async () => {
+    const left = openPanel(arrangementOf(session(1)), FILE, { maker: sessionRef(1) })
+    const { result } = start([{ owner: 'c1', arrangement: left }], [1], { hasTold: () => false })
+    await waitFor(() => expect(result.current.shown).toBe('session:1'))
+    act(() => void result.current.closeAt('session:1', paneId(FILE)))
+    act(() => void result.current.closeAt('session:1', 'session:1'))
+    expect(result.current.shown).toBeNull()
+    expect(bridge.invoked('ownArrangements:remove')).toEqual([])
+  })
+
   it('compose two changes in one event, and say whether a panel could be brought forward', async () => {
     const { result } = start([], [1, 2, 3])
     await waitFor(() => expect(result.current.settled).toBe(true))
