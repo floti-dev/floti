@@ -1909,13 +1909,6 @@
           "description": "What to call it on screen, such as \"Claude Code\".",
           "type": "string"
         },
-        "packages": {
-          "description": "The packages the user has installed for it, each as its own launch\noption takes one, for a form to suggest. Empty, and left out, for an\nagent with none or that does not say. Added in 4.40.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "resumeCommand": {
           "default": null,
           "description": "The command a person types, before a conversation's id, to reopen it\nin the agent's own CLI in its folder, such as `claude --resume`:\nHistory's and the restore offer's resume line. None for a backend\nthat cannot resume, or a host before protocol 4.6, and the line then\nnames no command.",

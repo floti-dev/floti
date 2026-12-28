@@ -25,8 +25,9 @@
 //!   itself, once the project is trusted, which the extension answers.
 //! - A profile's and a role's Pi options ([`PiOptions`]) go with the launch
 //!   alone: `-e` for each extension, as it was written, `--tools` with the
-//!   tools turned on and off, and `--models`. Pi itself keeps what it fetches
-//!   for an `npm:` or `git:` one under its own folder.
+//!   tools turned on and off, and `--models`. One that Pi has installed is left
+//!   out ([`packages`]), as Pi loads it already. Pi itself keeps what it
+//!   fetches for an `npm:` or `git:` one under its own folder.
 //! - Its status is the OSC 7501 reports it writes itself, asked for with
 //!   `PI_PROGRAM_STATUS` ([`StatusOrigin::OwnReports`]). Floti picks the
 //!   conversation's id (`--session-id`), and the hook's record names its file.
@@ -43,6 +44,7 @@
 pub mod extension;
 pub mod hook;
 pub mod models;
+mod packages;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -368,6 +370,11 @@ impl PiBackend {
         let args = argv(&Argv {
             conversation: &conversation,
             extension: &extension::write(folder.path())?,
+            extensions: &packages::not_loaded(
+                &composition.pi.extensions,
+                &self.settings.agent_dir,
+                cwd,
+            ),
             options: &composition.pi,
             appended: &self.appended(cwd, written),
             skills: &skills,
@@ -405,6 +412,8 @@ impl PiBackend {
 struct Argv<'a> {
     conversation: &'a str,
     extension: &'a Path,
+    /// The profile's and the role's, without those Pi loads itself.
+    extensions: &'a [String],
     options: &'a PiOptions,
     appended: &'a [PathBuf],
     skills: &'a [PathBuf],
@@ -422,7 +431,7 @@ struct Argv<'a> {
 /// will run.
 fn argv(launch: &Argv) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["--session-id".into(), launch.conversation.into()];
-    for extension in &launch.options.extensions {
+    for extension in launch.extensions {
         args.extend(["-e".into(), extension.into()]);
     }
     let mut each = |flag: &str, paths: &[PathBuf]| {
@@ -558,18 +567,6 @@ impl AgentBackend for PiBackend {
     fn efforts_for_start(&self) -> Vec<EffortLevel> {
         self.choices_now()
             .map_or_else(models::every_level, |choices| choices.efforts())
-    }
-
-    /// The packages of the user's own settings, not of a project's.
-    fn packages(&self) -> Vec<String> {
-        if let Some(executable) = self.executable_found() {
-            self.look_at_files(&executable.into_os_string());
-        }
-        let files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
-        files
-            .as_ref()
-            .map(|(_, files)| files.packages())
-            .unwrap_or_default()
     }
 
     fn read_choices_ahead(&self) {

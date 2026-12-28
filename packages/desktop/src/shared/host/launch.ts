@@ -56,7 +56,6 @@ export function installedBackends(
       models: [...backend.models],
       ...(backend.modelProviders === undefined ? {} : { modelProviders: modelProviders(backend.modelProviders) }),
       ...(backend.favoriteModels === undefined ? {} : { favoriteModels: [...backend.favoriteModels] }),
-      ...(backend.packages === undefined ? {} : { packages: [...backend.packages] }),
       efforts: [...backend.efforts],
       ...(Object.keys(backend.modelEfforts).length === 0 ? {} : { modelEfforts: modelEfforts(backend.modelEfforts) }),
       auto: backend.auto,

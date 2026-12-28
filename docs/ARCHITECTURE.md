@@ -1479,8 +1479,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - A launch is `pi --session-id <id> -e <launch>/floti.ts`, with the id
     Floti picked, then `--append-system-prompt`, `--skill`, `--model
     <provider>/<model>` and `--thinking <level>` where there is something to
-    give, and the prompt behind `--`. Its folder, `~/.pi/agent`, is read-only
-    to Floti.
+    give, and the prompt behind `--`. A profile's and a role's extensions are
+    an `-e` each, less those of a package Pi has installed (`packages.rs`):
+    it loads that itself, and does not start with a tool registered twice.
+    Its folder, `~/.pi/agent`, is read-only to Floti.
   - Modes: Floti's table through the hook. Pi has nothing that judges a call
     for Auto, so Auto is not offered, and a child nobody attends runs in
     Don't ask.
@@ -1932,9 +1934,6 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   backend's levels, lowest first, and `modelEfforts` narrows them per model;
   a model it does not name takes `efforts`. A launch naming a level its
   model lacks is refused in a sentence.
-- A descriptor may name the packages installed for the program (`packages`,
-  protocol 4.40, `AgentBackend::packages`), which a form with Pi's options
-  suggests.
 - A descriptor may name each model's provider (`modelProviders`) and the
   user's favorites (`favoriteModels`), both from protocol 4.39 and left out
   where the agent does not say (`AgentBackend::model_providers`,

@@ -159,6 +159,15 @@ fn pis_options_are_flags_of_one_launch_with_flotis_extension_last() {
     );
     assert_eq!(std::fs::read_dir(fake.agent_dir()).unwrap().count(), 0);
 
+    // One that Pi has installed is loaded once, from where Pi keeps it.
+    fake.write("settings.json", r#"{ "packages": ["npm:pi-notes"] }"#);
+    let launch = started(PiOptions {
+        extensions: owned(&["npm:pi-notes@1.2.0", "npm:pi-review"]),
+        ..PiOptions::default()
+    });
+    assert_eq!(given(&launch, "-e")[..1], ["npm:pi-review"]);
+    assert_eq!(given(&launch, "-e").len(), 2);
+
     let plain = started(PiOptions::default());
     assert_eq!(given(&plain, "-e").len(), 1);
     for flag in ["--tools", "--models"] {
@@ -365,10 +374,6 @@ async fn a_changed_file_of_pis_has_its_models_read_again_and_nothing_else_does()
         .collect();
     assert_eq!(levels, ["minimal", "low", "medium", "high"]);
     assert_eq!(backend.favorite_models(), ["openai-codex/two"]);
-
-    fake.write("settings.json", r#"{ "packages": ["npm:pi-notes"] }"#);
-    let known = || (backend.packages() == ["npm:pi-notes"]).then_some(());
-    eventually("an installed package to be known", known).await;
 }
 
 #[test]

@@ -1373,8 +1373,6 @@ export interface InstalledBackend {
   modelProviders?: Record<string, string>
   /** The user's favorites among the models, in their order. Absent as `modelProviders` is. */
   favoriteModels?: string[]
-  /** The packages the user has installed for it, as its launch option takes them. Absent where there are none, and from a host before protocol 4.40. */
-  packages?: string[]
   /** The effort levels it takes, lowest first; empty offers Default alone. */
   efforts: EffortLevel[]
   /**

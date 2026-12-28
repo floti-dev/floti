@@ -1,9 +1,16 @@
-import { useState, type JSX, type ReactNode } from 'react'
-import { listedPiTools, piToolState, withPiTool, type AgentProblem, type InstalledBackend } from '@floti/core/types'
+import { useId, useState, type JSX, type ReactNode } from 'react'
+import {
+  listedPiTools,
+  PI_TOOL_NAME_PROBLEM,
+  piToolState,
+  typedPiTool,
+  withPiTool,
+  type AgentProblem,
+  type InstalledBackend
+} from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { Button } from './Button'
 import { FIELD, FIELD_LABEL, TextInput } from './Field'
-import { CaretIcon, PlusIcon } from './icons'
+import { CaretIcon } from './icons'
 import { ListWell } from './ListWell'
 import { ModelsPicker } from './ModelPicker'
 import { SectionLabel } from './SectionLabel'
@@ -11,7 +18,7 @@ import { SectionLabel } from './SectionLabel'
 type List = 'extensions' | 'tools' | 'models'
 
 export interface PiOptionFieldsProps {
-  /** Pi as the host has it, for its models and installed packages; null where the host has not said. */
+  /** Pi as the host has it, for its models; null where the host has not said. */
   program: InstalledBackend | null
   extensions: readonly string[]
   /** `+name` and `-name`, as they are saved; the form never shows the signs. */
@@ -44,7 +51,6 @@ export function PiOptionFields({
   problems,
   readOnly = false
 }: PiOptionFieldsProps): JSX.Element {
-  const suggested = readOnly ? [] : (program?.packages ?? []).filter((each) => !extensions.includes(each))
   const set = extensions.length + tools.length + models.length > 0
   const [wasSet, setWasSet] = useState(set)
   const [unfolded, setUnfolded] = useState(set)
@@ -70,24 +76,6 @@ export function PiOptionFields({
               readOnly={readOnly}
               invalid={(problems?.extensions.length ?? 0) > 0}
             />
-            {suggested.length > 0 && (
-              <div role="group" aria-label="Installed packages" className="-mx-1 mt-1.5 flex max-h-[76px] flex-wrap gap-1 overflow-y-auto">
-                {suggested.map((each) => (
-                  <Button
-                    key={each}
-                    kind="quiet"
-                    size="xs"
-                    icon={<PlusIcon width={10} height={10} className="shrink-0" />}
-                    title={each}
-                    aria-label={`Add ${each}`}
-                    onClick={() => onExtensions([...extensions, each])}
-                    className="max-w-full font-mono"
-                  >
-                    <span className="min-w-0 truncate">{each}</span>
-                  </Button>
-                ))}
-              </div>
-            )}
           </Part>
           <Part label="Tools" problems={problems?.tools}>
             <Tools tools={tools} onChange={onTools} readOnly={readOnly} />
@@ -150,11 +138,14 @@ function Tools({
   readOnly: boolean
 }): JSX.Element {
   const [typed, setTyped] = useState('')
+  const [refused, setRefused] = useState(false)
+  const problemId = useId()
   const add = (): void => {
-    // A sign typed from habit says what it says to Pi.
-    const [, sign, name] = /^([+-]?)([^\s,+-][^\s,]*)$/.exec(typed.trim()) ?? []
-    if (name === undefined) return
-    onChange(withPiTool(tools, name, sign === '-' ? 'off' : 'on'))
+    if (typed.trim() === '') return
+    const tool = typedPiTool(typed)
+    setRefused(tool === null)
+    if (tool === null) return
+    onChange(withPiTool(tools, tool.name, tool.state))
     setTyped('')
   }
   return (
@@ -194,7 +185,12 @@ function Tools({
           placeholder="Another tool"
           value={typed}
           spellCheck={false}
-          onChange={(e) => setTyped(e.target.value)}
+          aria-invalid={refused || undefined}
+          aria-describedby={refused ? problemId : undefined}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            setRefused(false)
+          }}
           onBlur={add}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return
@@ -203,6 +199,11 @@ function Tools({
           }}
           className="h-7 px-2 text-meta placeholder:font-sans"
         />
+      )}
+      {refused && (
+        <span id={problemId} role="alert" data-field-problem className="col-span-2 text-meta text-danger">
+          {PI_TOOL_NAME_PROBLEM}
+        </span>
       )}
     </div>
   )

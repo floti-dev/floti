@@ -950,12 +950,6 @@ modelProviders?: { [key in string]?: string },
  */
 favoriteModels?: Array<string>, 
 /**
- * The packages the user has installed for it, each as its own launch
- * option takes one, for a form to suggest. Empty, and left out, for an
- * agent with none or that does not say. Added in 4.40.
- */
-packages?: Array<string>, 
-/**
  * The effort levels it takes, its own words, lowest first. Empty is an
  * agent with no effort setting, or a host before protocol 4.4, and a
  * launch that names one is refused.

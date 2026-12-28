@@ -33,6 +33,15 @@ export const PI_TOOLS: readonly string[] = ['read', 'bash', 'edit', 'write', 'gr
 /** What the options say of a tool, or null where Pi decides. */
 export type PiToolState = 'on' | 'off' | null
 
+/** What a form says of something typed that is no tool's exact name. */
+export const PI_TOOL_NAME_PROBLEM = 'Type one tool’s exact name.'
+
+/** A tool as it is typed, a sign before it or none, turned on or off; null for what is no exact name, such as a pattern. */
+export function typedPiTool(typed: string): { name: string; state: 'on' | 'off' } | null {
+  const [, sign, name] = /^([+-]?)([^\s,*?+-][^\s,*?]*)$/.exec(typed.trim()) ?? []
+  return name === undefined ? null : { name, state: sign === '-' ? 'off' : 'on' }
+}
+
 const nameOf = (tool: string): string => tool.replace(/^[+-]/, '')
 
 export function piToolState(tools: readonly string[], name: string): PiToolState {

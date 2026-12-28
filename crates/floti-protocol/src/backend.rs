@@ -125,12 +125,6 @@ pub struct BackendDescriptor {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub favorite_models: Vec<String>,
-    /// The packages the user has installed for it, each as its own launch
-    /// option takes one, for a form to suggest. Empty, and left out, for an
-    /// agent with none or that does not say. Added in 4.40.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<Vec<String>>", optional)]
-    pub packages: Vec<String>,
     /// The effort levels it takes, its own words, lowest first. Empty is an
     /// agent with no effort setting, or a host before protocol 4.4, and a
     /// launch that names one is refused.
@@ -181,7 +175,6 @@ impl BackendDescriptor {
             models: Vec::new(),
             model_providers: BTreeMap::new(),
             favorite_models: Vec::new(),
-            packages: Vec::new(),
             efforts: Vec::new(),
             model_efforts: BTreeMap::new(),
             auto: false,
@@ -213,12 +206,6 @@ impl BackendDescriptor {
     ) -> Self {
         self.model_providers = providers.into_iter().collect();
         self.favorite_models = favorites.into_iter().collect();
-        self
-    }
-
-    /// The same backend, with `packages` installed for it.
-    pub fn with_packages(mut self, packages: impl IntoIterator<Item = String>) -> Self {
-        self.packages = packages.into_iter().collect();
         self
     }
 

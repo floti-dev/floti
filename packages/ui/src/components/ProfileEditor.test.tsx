@@ -351,8 +351,7 @@ describe('ProfileEditor', () => {
       name: 'Pi',
       models: ['openai/gpt', 'anthropic/claude'],
       efforts: [],
-      auto: false,
-      packages: ['npm:pi-notes', 'npm:pi-review']
+      auto: false
     }
     const pi = { extensions: ['npm:pi-notes'], tools: ['-bash'], models: ['openai/gpt'] }
     const save = (): void => {
@@ -377,13 +376,13 @@ describe('ProfileEditor', () => {
       expect(screen.queryByRole('group', { name: 'Extensions' })).toBeNull()
     })
 
-    it('takes an installed package or one that is typed, tools on or off, and several models in order', () => {
+    it('takes extensions as they are typed, tools on or off, and several models in order', () => {
       const { onSave } = renderEditor({ backends: [CLAUDE, PI], initial: { ...BLANK, name: 'Notes', root: HUB, backend: 'pi' } })
       // Folded while none is set.
       expect(screen.queryByRole('group', { name: 'Extensions' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Pi options' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Add npm:pi-review' }))
-      expect(screen.queryByRole('button', { name: 'Add npm:pi-review' })).toBeNull()
+      type('Add an extension', 'npm:pi-review')
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add an extension' }), { key: 'Enter' })
       type('Add an extension', 'git:github.com/example/tools')
       fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add an extension' }), { key: 'Enter' })
 
@@ -391,7 +390,11 @@ describe('ProfileEditor', () => {
       choose('Tool bash', 'off')
       choose('Tool read', 'on')
       choose('Tool read', '')
+      type('Add a tool', 'mcp__docs__*')
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a tool' }), { key: 'Enter' })
+      expect(screen.getByRole('alert').textContent).toBe('Type one tool’s exact name.')
       type('Add a tool', 'deploy')
+      expect(screen.queryByRole('alert')).toBeNull()
       fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a tool' }), { key: 'Enter' })
       expect((screen.getByRole('combobox', { name: 'Tool deploy' }) as HTMLSelectElement).value).toBe('on')
 

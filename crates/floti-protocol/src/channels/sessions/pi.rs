@@ -59,7 +59,11 @@ impl PiOptions {
             .iter()
             .map(|tool| tool.trim())
             .find(|tool| !tool.is_empty() && !is_tool_choice(tool))
-            .map(|tool| format!("the Pi tool {tool} must be one name after + for on or - for off"))
+            .map(|tool| {
+                format!(
+                    "the Pi tool {tool} must be one tool's exact name after + for on or - for off"
+                )
+            })
     }
 
     /// What a launch with a profile's options (these) and a role's gets: the
@@ -82,12 +86,15 @@ impl PiOptions {
     }
 }
 
-/// Whether `tool` turns one tool on or off: a sign, then one name.
+/// Whether `tool` turns one tool on or off: a sign, then its exact name. Pi
+/// does not start with a pattern after a sign.
 pub fn is_tool_choice(tool: &str) -> bool {
     tool.strip_prefix(['+', '-']).is_some_and(|name| {
         !name.is_empty()
             && !name.starts_with(['+', '-'])
-            && !name.contains(|c: char| c == ',' || c.is_whitespace() || c.is_control())
+            && !name.contains(|c: char| {
+                matches!(c, ',' | '*' | '?') || c.is_whitespace() || c.is_control()
+            })
     })
 }
 
@@ -144,7 +151,15 @@ mod tests {
             options(&[], &["+grep", "-bash", ""], &[]).tools_problem(),
             None
         );
-        for bad in ["bash", "+", "-", "+a,b", "- bash", "--bash"] {
+        for bad in [
+            "bash",
+            "+",
+            "-",
+            "+a,b",
+            "- bash",
+            "--bash",
+            "+mcp__docs__*",
+        ] {
             let problem = options(&[], &["+grep", bad], &[]).tools_problem();
             assert!(problem.is_some_and(|text| text.contains(bad)), "{bad}");
         }

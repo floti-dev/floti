@@ -423,12 +423,6 @@ pub trait AgentBackend: Send + Sync {
         Vec::new()
     }
 
-    /// The packages the user has installed for it, each as its own launch
-    /// option takes one, for a form to suggest. None by default.
-    fn packages(&self) -> Vec<String> {
-        Vec::new()
-    }
-
     /// Starts reading, off the caller's thread, what [`AgentBackend::models`]
     /// and [`AgentBackend::efforts`] come from where the agent has to be
     /// asked for it; until it has been read they answer without it. Nothing
@@ -522,7 +516,6 @@ pub trait AgentBackend: Send + Sync {
         .with_workspace(self.workspace())
         .with_choices(self.models(), self.efforts(), self.has_auto())
         .with_model_groups(self.model_providers(), self.favorite_models())
-        .with_packages(self.packages())
         .with_model_efforts(self.model_efforts())
         .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
         .with_resume_command(self.resumer().map(Resumer::command))

@@ -4006,12 +4006,6 @@
         "name": {
           "type": "string"
         },
-        "packages": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "resumeCommand": {
           "default": null,
           "type": [

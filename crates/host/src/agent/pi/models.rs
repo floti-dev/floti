@@ -9,8 +9,7 @@
 //! offered every level, and Pi takes the nearest one it has.
 //!
 //! The models the user picked to switch between (`enabledModels` in
-//! `settings.json`) are their favorites. The packages they installed
-//! (`packages`) are in the same file, and read with it.
+//! `settings.json`) are their favorites.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +21,6 @@ use serde::de::DeserializeOwned;
 
 use crate::agent::catalogs::{Listing, merged_levels};
 use crate::agent::rules::glob_match;
-use crate::agent_config::normalize;
 
 /// Pi's thinking levels, lowest first.
 pub const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -110,8 +108,6 @@ pub struct Files {
     levels: BTreeMap<String, Vec<EffortLevel>>,
     /// `enabledModels`, as written.
     enabled: Vec<String>,
-    /// `packages`, each as `-e` takes it from any folder.
-    packages: Vec<String>,
 }
 
 type LevelMap = BTreeMap<String, Option<serde_json::Value>>;
@@ -140,14 +136,6 @@ struct RawModels {
 #[serde(default, rename_all = "camelCase")]
 struct RawSettings {
     enabled_models: Option<Vec<String>>,
-    packages: Option<serde_json::Value>,
-}
-
-/// The sources in `packages`, each a source alone or an object that says what
-/// of it is loaded. An entry of another shape says nothing.
-fn sources(packages: &serde_json::Value) -> impl Iterator<Item = &str> {
-    let entries = packages.as_array().into_iter().flatten();
-    entries.filter_map(|entry| entry.as_str().or_else(|| entry["source"].as_str()))
 }
 
 impl Files {
@@ -183,31 +171,8 @@ impl Files {
                 .map(|(name, map)| (name, levels_in(&map)))
                 .collect(),
             enabled: settings.enabled_models.unwrap_or_default(),
-            packages: settings
-                .packages
-                .iter()
-                .flat_map(sources)
-                .map(|source| from_anywhere(source, agent_dir))
-                .collect(),
         }
     }
-
-    /// The packages the user installed, in the order Pi keeps them.
-    pub fn packages(&self) -> Vec<String> {
-        self.packages.clone()
-    }
-}
-
-/// A package's `source` as `-e` takes it whatever the working folder: Pi keeps
-/// a local one relative to its own folder.
-fn from_anywhere(source: &str, agent_dir: &Path) -> String {
-    let elsewhere = source.starts_with("npm:") || source.starts_with("git:");
-    if elsewhere || source.contains("://") || source.starts_with('~') {
-        return source.to_owned();
-    }
-    normalize(&agent_dir.join(source))
-        .to_string_lossy()
-        .into_owned()
 }
 
 /// The levels a model with `map` takes: `null` takes one away, and the
@@ -445,34 +410,6 @@ openai-codex  gpt-6.3-astra    272K     128K     yes       yes   \n";
         assert_eq!(
             choices(&dirs).efforts_of("openai-codex/gpt-6-luna"),
             Some(luna)
-        );
-    }
-
-    #[test]
-    fn the_users_packages_are_read_as_an_extension_flag_takes_them_from_any_folder() {
-        let dirs = TestDirs::new();
-        let packages = || Files::read(&dirs.home).packages();
-        assert_eq!(packages(), Vec::<String>::new());
-        std::fs::write(
-            dirs.home.join("settings.json"),
-            r#"{ "packages": [
-                "npm:pi-notes@1.2.0",
-                { "source": "git:github.com/example/review", "skills": [] },
-                "https://example.com/tools.git",
-                7,
-                "../my tools"
-            ] }"#,
-        )
-        .unwrap();
-        let local = dirs.home.parent().unwrap().join("my tools");
-        assert_eq!(
-            packages(),
-            [
-                "npm:pi-notes@1.2.0",
-                "git:github.com/example/review",
-                "https://example.com/tools.git",
-                &local.to_string_lossy(),
-            ]
         );
     }
 

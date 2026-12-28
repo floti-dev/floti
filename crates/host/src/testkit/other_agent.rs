@@ -102,14 +102,6 @@ const DRIVE_FAVORITES: [&str; 3] = [
     "openai/gpt-codex",
 ];
 
-/// The packages it says are installed in a drive window, for a form's
-/// suggestions to be looked at.
-const DRIVE_PACKAGES: [&str; 3] = [
-    "npm:pi-notes",
-    "npm:@example/pi-subagents@1.4.0",
-    "git:github.com/example/pi-review",
-];
-
 /// The file in a launch folder naming the hook program, as its
 /// `--hooks-config` takes it.
 pub const HOOKS_FILE: &str = "hooks.json";
@@ -729,13 +721,6 @@ impl AgentBackend for OtherAgentBackend {
             return Vec::new();
         }
         DRIVE_FAVORITES.map(str::to_owned).to_vec()
-    }
-
-    fn packages(&self) -> Vec<String> {
-        if !self.in_drive_window() {
-            return Vec::new();
-        }
-        DRIVE_PACKAGES.map(str::to_owned).to_vec()
     }
 
     /// A bracketed paste, submitted by LF after [`INPUT_PAUSE`] and stopped

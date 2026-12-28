@@ -496,7 +496,7 @@ fn a_save_that_says_nothing_of_pis_options_keeps_them_and_empty_ones_clear_them(
     assert_eq!(refused.profile, None);
     assert_eq!(
         refused.problems,
-        ["The Pi tool read must be one name after + for on or - for off."]
+        ["The Pi tool read must be one tool's exact name after + for on or - for off."]
     );
     assert_eq!(saved(Some(PiOptions::default())).profile.unwrap().pi, None);
 }
