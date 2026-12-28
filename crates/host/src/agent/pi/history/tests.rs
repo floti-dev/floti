@@ -167,7 +167,7 @@ fn conversations_are_found_wherever_pi_was_told_to_keep_them() {
     };
     let default = fake.agent_dir().join("sessions");
     let of_fake = sessions(&fake);
-    assert_eq!(ids(&of_fake), [String::new(); 0], "no folder yet");
+    assert!(ids(&of_fake).is_empty(), "no folder yet");
     assert_eq!(of_fake.root(), default);
 
     write(default.join("--w--").join(named(ID)), ID, "one");

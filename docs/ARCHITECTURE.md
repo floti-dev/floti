@@ -983,7 +983,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   backend declares its CLI's own commands and which open a screen in the
   terminal (`agent/<backend>/commands.rs`), taken from the CLI's reference for
   the versions Floti is tested with; its files add theirs, less a skill marked
-  as not for the user. Pi lists its own instead (`AgentCommands::given`). A command's aliases are answered with it, and a use by
+  as not for the user. Pi lists its own instead (`AgentCommands::given`).
+  A command's aliases are answered with it, and a use by
   one is its own. Uses are counted from the history index and the texts sent
   through Floti (`history/command_use.rs`), which keeps and gives out only the
   names of commands it was asked about. The counts are kept, and a request reads
@@ -1767,8 +1768,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
   for Claude Code, `codex resume <id> -C <folder>` for Codex,
   `agy --conversation <id>` (in the folder, with the mode given again, as
-  agy keeps none) for Antigravity, `pi --session <file>` for Pi, each with this launch's hook, tools and
-  rules. agy runs no SessionStart on a resume, so a resumed launch knows its
+  agy keeps none) for Antigravity, `pi --session <file>` for Pi, each with
+  this launch's hook, tools and rules. agy runs no SessionStart on a resume, so a resumed launch knows its
   id from the resume itself. Claude Code's transcripts are found by
   scanning `projects/*` for `<uuid>.jsonl`, never by deriving a path; Codex's
   by walking `$CODEX_HOME/sessions/<year>/<month>/<day>` for

@@ -544,7 +544,8 @@ fn a_conversation_is_reopened_from_its_file_and_begins_again_by_its_id_where_the
 
     let file = fake
         .agent_dir()
-        .join("sessions/--w--")
+        .join("sessions")
+        .join("--w--")
         .join(format!("2026-12-26T10-00-00-000Z_{ID}.jsonl"));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "{}\n").unwrap();

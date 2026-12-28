@@ -3,10 +3,10 @@
 //! The commands are its agent's ([`crate::agent::commands`]): those built in,
 //! and those of the files a launch in the session's profile, or its folder,
 //! would be given, or those an agent lists itself
-//! ([`AgentCommands::given`]). A list from files is read once and kept until one of those
-//! files changes, which only a look at their folders' entries tells. The
-//! order is worked out for each answer from the uses counted so far and those
-//! since ([`crate::history::command_use`]).
+//! ([`AgentCommands::given`]). A list from files is read once and kept until
+//! one of those files changes, which only a look at their folders' entries
+//! tells. The order is worked out for each answer from the uses counted so far
+//! and those since ([`crate::history::command_use`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

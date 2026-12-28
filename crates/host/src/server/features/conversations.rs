@@ -782,6 +782,64 @@ mod tests {
         assert_eq!(topic.picture(TWO, &asked("b:0", 0, 0)), None);
     }
 
+    /// Pi writes how full its context is beside the record, after the turn.
+    #[test]
+    fn a_context_the_agent_tells_beside_its_record_is_told_as_it_changes() {
+        let dirs = TestDirs::new();
+        let pi = crate::testkit::FakePi::install(&dirs);
+        let kept = pi.agent_dir().join("sessions");
+        std::fs::create_dir_all(&kept).unwrap();
+        let said = json!({
+            "type": "message", "id": "a", "parentId": null,
+            "timestamp": "2026-12-26T10:00:00.000Z",
+            "message": { "role": "user", "content": "go" },
+        });
+        std::fs::write(
+            kept.join(format!("2026-12-26T10-00-00-000Z_{ONE}.jsonl")),
+            format!("{said}\n"),
+        )
+        .unwrap();
+        let launch = dirs.folder("launch");
+        let note = |tokens: u64| {
+            let note = json!({
+                "version": 1, "sessionId": ONE, "contextTokens": tokens,
+                "contextWindow": 1000, "commands": [],
+            });
+            std::fs::write(launch.join("pi.json"), note.to_string()).unwrap();
+        };
+        let backend: Arc<dyn AgentBackend> = Arc::new(pi.backend());
+        let mut topic = Followee::new(1, &Arc::new(Notify::new()));
+        let mut look = || {
+            topic.look(Ok(ConversationSource {
+                backend: Some(Arc::clone(&backend)),
+                conversation: Some(ONE.to_owned()),
+                runs_since: Some(0),
+                launched: LaunchedWith {
+                    folder: Some(launch.clone()),
+                    ..LaunchedWith::default()
+                },
+            }))
+        };
+        note(5);
+        assert_eq!(look().len(), 1);
+        assert_eq!(look(), []);
+        note(250);
+        assert_eq!(
+            look(),
+            [ConversationEvent::Append {
+                blocks: Vec::new(),
+                using: Some(ModelUse {
+                    model: None,
+                    context: Some(ContextUse {
+                        tokens: 250,
+                        window: Some(1000),
+                    }),
+                }),
+            }]
+        );
+        assert_eq!(look(), []);
+    }
+
     #[test]
     fn a_session_that_moves_to_another_conversation_is_told_it_as_a_reset() {
         let fx = Fixture::new();

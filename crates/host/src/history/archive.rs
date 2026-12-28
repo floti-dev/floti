@@ -156,8 +156,8 @@ pub fn state_of(conn: &Connection, session_id: &str) -> Result<Option<ArchiveSes
 
 /// Archives one transcript's messages. A message already stored is left as
 /// it is, and dropped where its conversation went on without it
-/// ([`ArchiveInput::branches`]); a conversation the ceiling dropped has nothing stored, and its
-/// cursor still moves, so it is not offered again.
+/// ([`ArchiveInput::branches`]). A conversation the ceiling dropped has
+/// nothing stored, and its cursor still moves, so it is not offered again.
 pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result<ArchiveWrite> {
     let session = input.session_id.to_lowercase();
     let mut result = ArchiveWrite::default();
