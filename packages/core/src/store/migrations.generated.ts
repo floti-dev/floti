@@ -391,5 +391,11 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "statements": [
       "ALTER TABLE `sessions` DROP COLUMN `name_from_prompt`;"
     ]
+  },
+  {
+    "tag": "0050_profile_pi_options",
+    "statements": [
+      "ALTER TABLE `profiles` ADD `pi` text;"
+    ]
   }
 ]

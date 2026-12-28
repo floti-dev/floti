@@ -173,7 +173,7 @@ describe('launchAgentsFromHost', () => {
     expect(listed?.modelEfforts).toEqual({ 'gpt-6.3-mini': ['low', 'medium'] })
   })
 
-  it('takes the providers and favorites of a 4.39 host’s models, and has none from an older one', () => {
+  it('takes a newer host’s model providers and favorites, and has none from an older one', () => {
     const now = {
       ...descriptor('pi', 'Pi', ['run', 'resume']),
       models: ['ollama/qwen2.5-coder:7b', 'gemini-pro'],

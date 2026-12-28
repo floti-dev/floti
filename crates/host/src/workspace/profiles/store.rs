@@ -5,7 +5,7 @@
 
 use std::io;
 
-use floti_protocol::channels::sessions::{Profile, ProfileDraft};
+use floti_protocol::channels::sessions::{PiOptions, Profile, ProfileDraft};
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use serde::Serialize;
 
@@ -85,7 +85,7 @@ pub fn unique_name(conn: &Connection, base: &str) -> Result<String> {
 /// The columns a draft fills, in the order of [`Values::params`].
 const CHOICES: &str = "name, root, overlays, access, models, efforts, \
      permission_mode, agent, mcp, opening_prompt, pinned_order, session_agents, \
-     remote_control, backend";
+     remote_control, backend, pi";
 
 /// Adds a profile. A name another profile has is refused by the table's
 /// unique index. A draft that sends no choices by backend gives its own
@@ -94,7 +94,7 @@ pub fn create(conn: &Connection, draft: &ProfileDraft) -> Result<Profile> {
     conn.query_row(
         &format!(
             "INSERT INTO profiles ({CHOICES}) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
              RETURNING {PROFILE_COLUMNS}"
         ),
         &Values::of(draft).params(draft)[..],
@@ -116,8 +116,8 @@ pub fn put_back(conn: &Connection, profile: &Profile) -> Result<Option<Profile>>
     conn.query_row(
         &format!(
             "INSERT INTO profiles ({CHOICES}, id, created_at, updated_at) \
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 \
-             WHERE EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'profiles' AND seq >= ?15) \
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18 \
+             WHERE EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'profiles' AND seq >= ?16) \
              RETURNING {PROFILE_COLUMNS}"
         ),
         &params[..],
@@ -141,9 +141,9 @@ pub fn update(conn: &Connection, id: u64, draft: &ProfileDraft) -> Result<Option
     conn.query_row(
         &format!(
             "UPDATE profiles SET ({CHOICES}) = \
-             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14), \
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15), \
              updated_at = ({NOW}) \
-             WHERE id = ?15 RETURNING {PROFILE_COLUMNS}"
+             WHERE id = ?16 RETURNING {PROFILE_COLUMNS}"
         ),
         &params[..],
         profile_row,
@@ -204,6 +204,8 @@ struct Values {
     remote_control: Option<bool>,
     /// Null runs on the launcher's default.
     backend: Option<String>,
+    /// Pi's options as a JSON object, or null for none.
+    pi: Option<String>,
 }
 
 impl Values {
@@ -225,12 +227,17 @@ impl Values {
                 .as_ref()
                 .map(|id| id.as_str().trim().to_owned())
                 .filter(|id| !id.is_empty()),
+            pi: draft
+                .pi
+                .as_ref()
+                .and_then(PiOptions::given)
+                .and_then(|options| serde_json::to_string(&options).ok()),
         }
     }
 
     /// The values of `draft`, which these were read from, in the order of
     /// [`CHOICES`].
-    fn params<'a>(&'a self, draft: &'a ProfileDraft) -> [&'a dyn ToSql; 14] {
+    fn params<'a>(&'a self, draft: &'a ProfileDraft) -> [&'a dyn ToSql; 15] {
         [
             &self.name,
             &draft.root,
@@ -246,6 +253,7 @@ impl Values {
             &self.session_agents,
             &self.remote_control,
             &self.backend,
+            &self.pi,
         ]
     }
 }

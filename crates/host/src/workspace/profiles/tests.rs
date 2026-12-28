@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{
-    EffortLevel, ProfileDocument, ProfileDraft, SaveProfileRequest,
+    EffortLevel, PiOptions, ProfileDocument, ProfileDraft, SaveProfileRequest,
 };
 use rusqlite::Connection;
 
-use super::{export, import, profile_draft, profile_to_yaml, save, store};
+use super::{export, import, profile_draft, profile_from_yaml, profile_to_yaml, save, store};
 use crate::store::Store;
 use crate::testkit::TestDirs;
 
@@ -65,6 +65,7 @@ impl World {
             // keeps its one model and effort as Claude Code's.
             models: Some([(BackendId::CLAUDE_CODE.to_owned(), "opus".to_owned())].into()),
             efforts: Some([(BackendId::CLAUDE_CODE.to_owned(), EffortLevel::new("high"))].into()),
+            pi: Some(pi(&["./tools/pi notes.ts", "npm:pi-notes"], &["-bash"])),
         }
     }
 
@@ -81,6 +82,15 @@ impl World {
             .into_iter()
             .map(|profile| profile.name)
             .collect()
+    }
+}
+
+fn pi(extensions: &[&str], tools: &[&str]) -> PiOptions {
+    let owned = |list: &[&str]| list.iter().map(|&item| item.to_owned()).collect();
+    PiOptions {
+        extensions: owned(extensions),
+        tools: owned(tools),
+        models: vec!["openai/*:high".to_owned()],
     }
 }
 
@@ -461,6 +471,48 @@ fn a_profile_keeps_its_own_name_when_it_is_saved_again() {
     .unwrap();
     assert_eq!(saved.problems, Vec::<String>::new());
     assert_eq!(saved.profile.unwrap().model.as_deref(), Some("haiku"));
+}
+
+// Pi's options
+
+#[test]
+fn a_save_that_says_nothing_of_pis_options_keeps_them_and_empty_ones_clear_them() {
+    let world = World::new();
+    let made = store::create(world.conn(), &world.draft()).unwrap();
+    let saved = |options: Option<PiOptions>| {
+        let draft = ProfileDraft {
+            backend: Some(BackendId::new("codex")),
+            pi: options,
+            ..world.draft()
+        };
+        let id = Some(made.id);
+        save(world.conn(), &SaveProfileRequest { id, draft }).unwrap()
+    };
+    // A client before 4.40, and a switch to another program.
+    assert_eq!(saved(None).profile.unwrap().pi, world.draft().pi);
+
+    // A tool with no sign would be the only one Pi has.
+    let refused = saved(Some(pi(&[], &["read"])));
+    assert_eq!(refused.profile, None);
+    assert_eq!(
+        refused.problems,
+        ["The Pi tool read must be one tool's exact name after + for on or - for off."]
+    );
+    assert_eq!(saved(Some(PiOptions::default())).profile.unwrap().pi, None);
+}
+
+#[test]
+fn a_profiles_document_carries_pis_options_as_written_and_drops_a_tool_with_no_sign() {
+    let world = World::new();
+    let made = store::create(world.conn(), &world.draft()).unwrap();
+    let document = export(world.conn(), made.id, world.home())
+        .unwrap()
+        .unwrap();
+    let read = profile_from_yaml(&document.yaml, world.home()).unwrap();
+    assert_eq!(read.pi, world.draft().pi, "{}", document.yaml);
+    let odd = document.yaml.replace("-bash", "bash");
+    let read = profile_from_yaml(&odd, world.home()).unwrap();
+    assert_eq!(read.pi.unwrap().tools, Vec::<String>::new());
 }
 
 // choices by backend

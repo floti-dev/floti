@@ -11,6 +11,8 @@
  * refuses a text, so a bad file still shows each value as written.
  */
 
+import type { PiOptions } from '../piOptions'
+
 /** The fields an agent file has, in the order a new line is placed in. */
 export const AGENT_FILE_FIELDS = [
   'description',
@@ -23,6 +25,9 @@ export const AGENT_FILE_FIELDS = [
   'can_start',
   'allowed_tools',
   'disallowed_tools',
+  'pi_extensions',
+  'pi_tools',
+  'pi_models',
   'command',
   'submit',
   'stop'
@@ -79,6 +84,8 @@ export interface AgentDraftFields {
   canStart: boolean
   allowedTools: string[]
   disallowedTools: string[]
+  /** What it gives a launch on Pi of Pi's own options, as written. */
+  pi: PiOptions
   /** The fields it has that only Source edits (`command`, `submit`, `stop`). */
   sourceOnly: string[]
   /** The retired lines it has, by field, with their lines. */
@@ -277,18 +284,87 @@ function splitCommas(text: string): string[] {
   return items
 }
 
-function readList(value: string): string[] {
-  const text = value.trim()
-  if (text === '') return []
-  let items: string[]
-  if (text.startsWith('[') && text.endsWith(']')) {
-    items = splitCommas(text.slice(1, -1)).map(unquote)
-  } else if (text.split('\n').every((line) => line.trim().startsWith('-'))) {
-    items = text.split('\n').map((line) => unquote(line.trim().slice(1)))
-  } else {
-    items = splitCommas(unquote(text)).map((item) => item.trim())
+/** `line` without the comment at its end: a `#` at its start or after a blank, outside quotes. */
+function uncommented(line: string): string {
+  let quote: string | null = null
+  let before = ' '
+  for (let at = 0; at < line.length; at += 1) {
+    const c = line.charAt(at)
+    if (quote !== null) {
+      if (c === '\\' && quote === '"') at += 1
+      else if (c === quote) quote = null
+    } else if ((c === '"' || c === "'") && /[\s[,]/.test(before)) quote = c
+    else if (c === '#' && /\s/.test(before)) return line.slice(0, at).trimEnd()
+    before = c
   }
-  return items.filter((item) => item !== '')
+  return line
+}
+
+/** The items of a YAML list in brackets, without them. A quote holds a comma, and nothing else does. */
+function flowItems(text: string): string[] {
+  const items: string[] = []
+  let quote: string | null = null
+  let current = ''
+  for (const c of text) {
+    if (quote !== null) {
+      if (c === quote) quote = null
+    } else if ((c === '"' || c === "'") && current.trim() === '') quote = c
+    else if (c === ',') {
+      items.push(current)
+      current = ''
+      continue
+    }
+    current += c
+  }
+  return [...items, current].map(unquote)
+}
+
+/** The items of a comma list, as the host splits one: a comma in parentheses is a rule's own. */
+function commaItems(text: string): string[] {
+  const items: string[] = []
+  let depth = 0
+  let current = ''
+  for (const c of text.replace(/\n/g, ' ')) {
+    if (c === '(') depth += 1
+    else if (c === ')') depth = Math.max(0, depth - 1)
+    else if (c === ',' && depth === 0) {
+      items.push(current)
+      current = ''
+      continue
+    }
+    current += c
+  }
+  return [...items, current].map((item) => item.trim())
+}
+
+/**
+ * A list in any form the host reads one: a comma list on one line or more,
+ * plain, quoted or as a block of text, a YAML list in brackets, or one with an
+ * item a line. Only a dash with a blank after it begins an item, so `-bash` is
+ * the tool turned off.
+ */
+function readList(value: string): string[] {
+  const block = /^[|>][-+\d]*[ \t]*(?:#.*)?\n([^]*)$/.exec(value.trim())
+  if (block) return commaItems(block[1] ?? '').filter((item) => item !== '')
+  const lines = value
+    .split('\n')
+    .map((line) => uncommented(line.trim()))
+    .filter((line) => line !== '')
+  const item = /^-(?:\s+|$)/
+  let items: string[]
+  if (item.test(lines[0] ?? '')) {
+    const found: string[] = []
+    for (const line of lines) {
+      if (item.test(line)) found.push(line.replace(item, ''))
+      else found.push(`${found.pop() ?? ''} ${line}`)
+    }
+    items = found.map(unquote)
+  } else {
+    const text = lines.join(' ')
+    if (text.startsWith('[') && text.endsWith(']')) items = flowItems(text.slice(1, -1))
+    else items = /^(?:~|null|Null|NULL)$/.test(text) ? [] : commaItems(unquote(text))
+  }
+  return items.map((each) => each.trim()).filter((each) => each !== '')
 }
 
 function readMap(value: string): Record<string, string> {
@@ -337,6 +413,11 @@ export function readAgentDraft(text: string): AgentDraftFields {
     canStart: readFlag(value('can_start') ?? ''),
     allowedTools: readList(value('allowed_tools') ?? ''),
     disallowedTools: readList(value('disallowed_tools') ?? ''),
+    pi: {
+      extensions: readList(value('pi_extensions') ?? ''),
+      tools: readList(value('pi_tools') ?? ''),
+      models: readList(value('pi_models') ?? '')
+    },
     sourceOnly: found.map((b) => b.field).filter((f) => (SOURCE_ONLY_FIELDS as string[]).includes(f)),
     retired: found
       .filter((b) => RETIRED_AGENT_FIELDS.includes(b.field))
@@ -421,6 +502,7 @@ export type AgentDraftChange =
   | { field: 'permission'; value: string | null }
   | { field: 'worktree' | 'canStart'; value: boolean }
   | { field: 'allowedTools' | 'disallowedTools'; value: string[] }
+  | { field: 'piExtensions' | 'piTools' | 'piModels'; value: string[] }
   | { field: 'body'; value: string }
 
 function mapLines(map: Record<string, string>): string[] {
@@ -460,6 +542,13 @@ export function applyAgentDraftChange(text: string, change: AgentDraftChange): s
       return withField(text, 'allowed_tools', rendered(list(change.value)))
     case 'disallowedTools':
       return withField(text, 'disallowed_tools', rendered(list(change.value)))
+    // A path may have a comma in it, so each is on a line of its own.
+    case 'piExtensions':
+      return withField(text, 'pi_extensions', rendered(change.value.map((extension) => `- ${yamlScalar(extension)}`)))
+    case 'piTools':
+      return withField(text, 'pi_tools', rendered(list(change.value)))
+    case 'piModels':
+      return withField(text, 'pi_models', rendered(list(change.value)))
     case 'body':
       return withBody(text, change.value)
   }

@@ -2,6 +2,7 @@ import { useState, type JSX, type KeyboardEvent, type ReactNode } from 'react'
 import {
   AGENT_EFFORTS,
   AGENT_PERMISSIONS,
+  PI_BACKEND,
   applyAgentDraftChange,
   readAgentDraft,
   type AgentDraftChange,
@@ -12,8 +13,10 @@ import { cn } from '../lib/cn'
 import { effortsOf } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { FIELD, FIELD_LABEL } from './Field'
-import { CaretIcon, CloseIcon, GripIcon } from './icons'
+import { CaretIcon, GripIcon } from './icons'
+import { ListWell } from './ListWell'
 import { ModelPicker } from './ModelPicker'
+import { PiOptionFields } from './PiOptionFields'
 
 /** The form's fields, by the field the host names in a problem. */
 export const FORM_FIELDS = [
@@ -26,6 +29,9 @@ export const FORM_FIELDS = [
   'profile',
   'allowed_tools',
   'disallowed_tools',
+  'pi_extensions',
+  'pi_tools',
+  'pi_models',
   'worktree',
   'can_start'
 ] as const
@@ -78,6 +84,8 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
     change({ field: 'models', value: models }, ...(dropped ? [{ field: 'efforts' as const, value: efforts }] : []))
   }
   const problemOf = (field: string): AgentProblem[] => problems.filter((p) => p.field === field)
+
+  const piProblems = [problemOf('pi_extensions'), problemOf('pi_tools'), problemOf('pi_models')] as const
 
   const installedIds = new Set(backends.map((b) => b.id))
   const rows: BackendRow[] = [
@@ -195,23 +203,40 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
         </Field>
       </div>
       <Field label="Allowed tools" problems={problemOf('allowed_tools')} hint="Used without asking.">
-        <RuleWell
-          field="allowed_tools"
-          rules={fields.allowedTools}
+        <ListWell
+          data-agent-field="allowed_tools"
+          label="Add a rule to Allowed tools"
+          placeholder="Add a rule"
+          items={fields.allowedTools}
           readOnly={readOnly}
-          danger={problemOf('allowed_tools').length > 0}
+          invalid={problemOf('allowed_tools').length > 0}
           onChange={(value) => change({ field: 'allowedTools', value })}
         />
       </Field>
       <Field label="Disallowed tools" problems={problemOf('disallowed_tools')} hint="Blocked even if another rule allows them.">
-        <RuleWell
-          field="disallowed_tools"
-          rules={fields.disallowedTools}
+        <ListWell
+          data-agent-field="disallowed_tools"
+          label="Add a rule to Disallowed tools"
+          placeholder="Add a rule"
+          items={fields.disallowedTools}
           readOnly={readOnly}
-          danger={problemOf('disallowed_tools').length > 0}
+          invalid={problemOf('disallowed_tools').length > 0}
           onChange={(value) => change({ field: 'disallowedTools', value })}
         />
       </Field>
+      {(fields.backends.includes(PI_BACKEND) || piProblems.some((each) => each.length > 0)) && (
+        <PiOptionFields
+          program={backends.find((b) => b.id === PI_BACKEND) ?? null}
+          extensions={fields.pi.extensions}
+          tools={fields.pi.tools}
+          models={fields.pi.models}
+          onExtensions={(value) => change({ field: 'piExtensions', value })}
+          onTools={(value) => change({ field: 'piTools', value })}
+          onModels={(value) => change({ field: 'piModels', value })}
+          problems={{ extensions: piProblems[0], tools: piProblems[1], models: piProblems[2] }}
+          readOnly={readOnly}
+        />
+      )}
       <Flag
         field="worktree"
         label="Use a separate Git worktree"
@@ -491,74 +516,6 @@ function BackendTable({
           </div>
         )
       })}
-    </div>
-  )
-}
-
-function RuleWell({
-  field,
-  rules,
-  readOnly,
-  danger,
-  onChange
-}: {
-  field: string
-  rules: string[]
-  readOnly: boolean
-  danger: boolean
-  onChange: (rules: string[]) => void
-}): JSX.Element {
-  const [typed, setTyped] = useState('')
-  const add = (): void => {
-    const rule = typed.trim()
-    if (rule === '') return
-    if (!rules.includes(rule)) onChange([...rules, rule])
-    setTyped('')
-  }
-  return (
-    <div
-      data-agent-field={field}
-      className="field flex min-h-[34px] flex-wrap items-center gap-1 px-1.5 py-1"
-    >
-      {rules.map((rule) => (
-        <span
-          key={rule}
-          data-rule={rule}
-          className="flex items-center gap-1 rounded-small bg-fill px-1.5 py-0.5 font-mono text-meta text-fg"
-        >
-          {rule}
-          {!readOnly && (
-            <button
-              type="button"
-              aria-label={`Remove ${rule}`}
-              onClick={() => onChange(rules.filter((each) => each !== rule))}
-              className="text-fg-subtle hover:text-fg"
-            >
-              <CloseIcon width={8} height={8} />
-            </button>
-          )}
-        </span>
-      ))}
-      {!readOnly && (
-        <input
-          aria-label={`Add a rule to ${field === 'allowed_tools' ? 'Allowed tools' : 'Disallowed tools'}`}
-          placeholder="Add a rule"
-          aria-invalid={danger || undefined}
-          value={typed}
-          spellCheck={false}
-          onChange={(e) => setTyped(e.target.value)}
-          onBlur={add}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              add()
-            } else if (e.key === 'Backspace' && typed === '' && rules.length > 0) {
-              onChange(rules.slice(0, -1))
-            }
-          }}
-          className="field-bare min-w-[90px] flex-1 px-1 font-mono text-meta placeholder:font-sans focus:outline-none"
-        />
-      )}
     </div>
   )
 }

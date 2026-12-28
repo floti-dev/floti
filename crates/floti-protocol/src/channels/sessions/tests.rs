@@ -309,6 +309,11 @@ fn profile() -> Profile {
         updated_at: "2026-10-02T09:00:00Z".into(),
         models: Default::default(),
         efforts: Default::default(),
+        pi: Some(PiOptions {
+            extensions: vec!["npm:pi-notes".into()],
+            tools: vec!["+grep".into()],
+            models: vec!["openai/*".into()],
+        }),
     }
 }
 
@@ -1063,6 +1068,7 @@ fn profile_channels_round_trip_over_cbor_and_the_dialogs_stay_in_the_client() {
                 backend: None,
                 models: None,
                 efforts: None,
+                pi: None,
             },
         },
         SaveProfileResult {

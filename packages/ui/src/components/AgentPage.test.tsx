@@ -286,6 +286,27 @@ describe('AgentPage', () => {
     expect(readAgentDraft(cleared).models['claude-code']).toBeUndefined()
   })
 
+  it('shows Pi’s options where Pi is ticked, writes them into the draft, and keeps them once it is not', async () => {
+    const PI: InstalledBackend = { id: 'pi', name: 'Pi', models: ['small', 'large'], efforts: [], auto: false }
+    const start = props({ backends: [CLAUDE, PI] })
+    render(<Held start={start} />)
+    expect(screen.queryByRole('group', { name: 'Pi options' })).toBeNull()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Run on Pi' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Pi options' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tool bash' }), 'off')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Add an extension' }), './own.ts{Enter}')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Run on Pi' }))
+    expect(screen.queryByRole('group', { name: 'Pi options' })).toBeNull()
+    const draft = vi.mocked(start.onDraftChange).mock.lastCall?.[0] ?? ''
+    expect(readAgentDraft(draft).pi).toEqual({ extensions: ['./own.ts'], tools: ['-bash'], models: [] })
+  })
+
+  it('shows a problem with Pi’s options on its field, whatever is ticked', () => {
+    const message = 'the Pi tool read must be one name after + for on or - for off'
+    render(<AgentPage {...props({ problems: [{ field: 'pi_tools', line: 3, message }] })} />)
+    expect(within(screen.getByRole('group', { name: 'Tools' })).getByText(message)).toBeTruthy()
+  })
+
   it('draws the instructions as their markdown source alone, with no rendered preview beside them', () => {
     render(<AgentPage {...props({ draft: TEXT.replace('You research.', 'You *research*.') })} />)
     const box = document.querySelector('[data-agent-instructions]')

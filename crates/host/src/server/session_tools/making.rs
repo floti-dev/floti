@@ -142,6 +142,17 @@ fn line(profile: &Profile) -> String {
             sets.push(format!("{what} {}", list.join(", ")));
         }
     }
+    if let Some(pi) = &profile.pi {
+        for (what, list) in [
+            ("Pi extensions", &pi.extensions),
+            ("Pi tools", &pi.tools),
+            ("Pi models", &pi.models),
+        ] {
+            if !list.is_empty() {
+                sets.push(format!("{what} {}", list.join(", ")));
+            }
+        }
+    }
     if profile.session_agents == Some(false) {
         sets.push("agents false".to_owned());
     }

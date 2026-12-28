@@ -68,7 +68,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::{BackgroundSession, EffortLevel, SessionActivity};
+use floti_protocol::channels::sessions::{
+    BackgroundSession, EffortLevel, PiOptions, SessionActivity,
+};
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{
     BackendDescriptor, BackendFeature, BackendId, Knowable, WorkspacePart, WorkspaceSupport,
@@ -983,6 +985,9 @@ pub struct Composition {
     pub extra_folders: Vec<PathBuf>,
     pub model: Option<String>,
     pub effort: Option<EffortLevel>,
+    /// Pi's own options, a profile's and a role's joined. Every backend is
+    /// handed them, and one that is not Pi passes nothing and says nothing.
+    pub pi: PiOptions,
     pub permission_mode: Option<PermissionMode>,
     /// A named agent definition to run as.
     pub agent: Option<String>,

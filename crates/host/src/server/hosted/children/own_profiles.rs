@@ -44,6 +44,16 @@ pub(crate) struct ProfileWish {
     /// The MCP servers its sessions get, by name.
     pub mcp: Option<Vec<String>>,
     pub remote_control: Option<bool>,
+    pub pi: Option<PiWish>,
+}
+
+/// Pi's options as an agent gives them: a list it leaves out stays.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PiWish {
+    pub extensions: Option<Vec<String>>,
+    pub tools: Option<Vec<String>>,
+    pub models: Option<Vec<String>>,
 }
 
 /// What the agent that writes a profile has itself.
@@ -107,6 +117,7 @@ pub(crate) fn judged(
             backend: None,
             models: None,
             efforts: None,
+            pi: None,
         },
     };
     let whole = |path: &String| folder(path).display().to_string();
@@ -127,6 +138,18 @@ pub(crate) fn judged(
     }
     if wish.remote_control.is_some() {
         draft.remote_control = wish.remote_control;
+    }
+    if let Some(wish) = &wish.pi {
+        let pi = draft.pi.get_or_insert_default();
+        for (list, given) in [
+            (&mut pi.extensions, &wish.extensions),
+            (&mut pi.tools, &wish.tools),
+            (&mut pi.models, &wish.models),
+        ] {
+            if let Some(given) = given {
+                list.clone_from(given);
+            }
+        }
     }
     if let Some(agents) = wish.agents {
         draft.session_agents = (!agents).then_some(false);
@@ -209,6 +232,8 @@ impl Hosted {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use floti_protocol::channels::sessions::PiOptions;
+
     use PermissionMode::{AcceptEdits, Auto, BypassPermissions, DontAsk, Manual, Plan};
 
     const EVERY: [PermissionMode; 6] =
@@ -254,6 +279,11 @@ mod tests {
             backend: None,
             models: [("codex".to_owned(), "gpt".to_owned())].into(),
             efforts: Default::default(),
+            pi: Some(PiOptions {
+                extensions: vec!["npm:pi-notes".to_owned()],
+                tools: vec!["-bash".to_owned()],
+                models: Vec::new(),
+            }),
         }
     }
 
@@ -375,6 +405,31 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_sets_pis_options_a_list_at_a_time_in_no_wider_mode_than_its_own() {
+        let given = |save: serde_json::Value| serde_json::from_value::<ProfileWish>(save);
+        let set = given(serde_json::json!({
+            "name": "Release",
+            "pi": { "tools": ["+grep"], "models": ["openai/*"] },
+        }))
+        .unwrap();
+        let kept = stored(Some(Plan), None);
+        let draft = asked(&set, Some(&kept), writer(Some(Plan))).unwrap();
+        assert_eq!(
+            draft.pi,
+            Some(PiOptions {
+                extensions: vec!["npm:pi-notes".to_owned()],
+                tools: vec!["+grep".to_owned()],
+                models: vec!["openai/*".to_owned()],
+            })
+        );
+        assert_eq!(draft.permission_mode, Some(Plan));
+        let wider = stored(Some(AcceptEdits), None);
+        assert!(asked(&set, Some(&wider), writer(Some(Plan))).is_err());
+        let odd = serde_json::json!({ "name": "Release", "pi": { "theme": "x" } });
+        assert!(given(odd).is_err());
+    }
+
+    #[test]
     fn a_change_leaves_what_it_does_not_name() {
         let kept = stored(None, None);
         let change = ProfileWish {
@@ -388,6 +443,7 @@ mod tests {
         assert_eq!(draft.agent, kept.agent);
         assert_eq!(draft.mcp, kept.mcp);
         assert_eq!(draft.remote_control, Some(true));
+        assert_eq!(draft.pi, kept.pi);
         assert_eq!(draft.pinned_order, Some(1));
         assert_eq!(draft.opening_prompt, None);
         let models = draft.models.unwrap();

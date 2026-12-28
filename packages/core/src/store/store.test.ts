@@ -147,12 +147,12 @@ describe('openStore', () => {
       expect(columns('notices')).toEqual(
         expect.arrayContaining(['kind', 'parent_session_id', 'child_session_id', 'text', 'limit_kind', 'allow_more', 'since'])
       )
-      expect(columns('profiles')).toContain('remote_control')
+      expect(columns('profiles')).toEqual(expect.arrayContaining(['remote_control', 'pi']))
       expect(columns('sessions')).toEqual(expect.arrayContaining(['remote_control_name', 'extra_starts']))
       expect(raw.prepare('SELECT name, command, exit_code, remote_control_name, extra_starts FROM sessions').all()).toEqual([
         { name: 'tests', command: 'pnpm test', exit_code: 2, remote_control_name: null, extra_starts: 0 }
       ])
-      expect(raw.prepare('SELECT name, remote_control FROM profiles').all()).toEqual([{ name: 'work', remote_control: null }])
+      expect(raw.prepare('SELECT name, remote_control, pi FROM profiles').all()).toEqual([{ name: 'work', remote_control: null, pi: null }])
     } finally {
       raw.close()
     }

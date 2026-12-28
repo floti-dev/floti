@@ -15,6 +15,7 @@
 import type { SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
+import type { PiOptions } from './piOptions'
 import { DEFAULT_THEME_ID, type MessageColor, type ThemePreference } from './theme/themes'
 // A plugin's panel is a `LastingRef`, and its rail id may be in `railHidden`.
 import type { PluginParams, PluginRailId } from './plugins/tabs'
@@ -128,6 +129,7 @@ export * from './hostAdd'
 export * from './hostFailure'
 export * from './hostAgents'
 export * from './modelList'
+export * from './piOptions'
 export * from './profileChoices'
 export * from './sshConfig'
 
@@ -1486,6 +1488,8 @@ export interface Profile {
    * Null or absent is the launcher's default, Claude Code.
    */
   backend?: string | null
+  /** What its launches on Pi are given of Pi's own options, kept whatever program it runs on. Null or absent is none. */
+  pi?: PiOptions | null
   createdAt: string
   updatedAt: string
 }

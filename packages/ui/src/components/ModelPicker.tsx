@@ -9,6 +9,7 @@ import {
   rowToStartOn,
   type ListedModels,
   type ModelChoice,
+  type ModelGroup,
   type ModelList
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
@@ -18,21 +19,30 @@ import { Search } from './Field'
 import { CaretIcon } from './icons'
 import { SectionLabel } from './SectionLabel'
 
-export interface ModelPickerProps {
+interface PickerProps {
   id?: string | undefined
   /** Its name, where no label element gives it one. */
   label?: string | undefined
   /** The program whose models it offers, or null where the host has not said: then only Default and what is typed. */
   program: ListedModels | null
-  /** The chosen model's id, or null for the program's default. */
-  value: string | null
-  onChange: (model: string | null) => void
   /** 34 high in a form, 30 in a row of pickers, 28 in a table. */
   size?: 'md' | 'sm' | 'xs' | undefined
   disabled?: boolean | undefined
   invalid?: boolean | undefined
   className?: string | undefined
   'data-agent-model'?: string | undefined
+}
+
+export interface ModelPickerProps extends PickerProps {
+  /** The chosen model's id, or null for the program's default. */
+  value: string | null
+  onChange: (model: string | null) => void
+}
+
+export interface ModelsPickerProps extends PickerProps {
+  /** The chosen models' ids, in the order they were chosen; none leaves them to the program. */
+  value: readonly string[]
+  onChange: (models: string[]) => void
 }
 
 const SIZE = {
@@ -57,18 +67,54 @@ interface Opened {
  * The field is a combobox: the arrows, a letter, Space and Enter open it. A
  * form that sends itself on Enter may take that key first.
  */
-export function ModelPicker({
+export function ModelPicker({ value, onChange, ...rest }: ModelPickerProps): JSX.Element {
+  return (
+    <PickerField
+      {...rest}
+      chosen={value === null ? [] : [value]}
+      several={false}
+      onTake={(model) => {
+        if (model !== value) onChange(model)
+      }}
+    />
+  )
+}
+
+/**
+ * The same picker for several models: a row is chosen and let go of with the
+ * list staying open, and there is no Default to choose, only none.
+ */
+export function ModelsPicker({ value, onChange, ...rest }: ModelsPickerProps): JSX.Element {
+  return (
+    <PickerField
+      {...rest}
+      chosen={value}
+      several
+      onTake={(model) => {
+        if (model === null) return
+        onChange(value.includes(model) ? value.filter((each) => each !== model) : [...value, model])
+      }}
+    />
+  )
+}
+
+function PickerField({
   id,
   label,
   program,
-  value,
-  onChange,
+  chosen,
+  several,
+  onTake,
   size = 'md',
   disabled = false,
   invalid = false,
   className,
   'data-agent-model': agentModel
-}: ModelPickerProps): JSX.Element {
+}: PickerProps & {
+  chosen: readonly string[]
+  several: boolean
+  onTake: (model: string | null) => void
+}): JSX.Element {
   const view = useOwnWindow()
   const listId = useId()
   const fieldRef = useRef<HTMLButtonElement>(null)
@@ -113,8 +159,8 @@ export function ModelPicker({
         aria-controls={opened === null ? undefined : listId}
         aria-invalid={invalid || undefined}
         disabled={disabled}
-        value={value ?? ''}
-        title={value ?? undefined}
+        value={chosen.join(', ')}
+        title={chosen.length === 0 ? undefined : chosen.join('\n')}
         data-agent-model={agentModel}
         onClick={() => (opened === null ? open() : close())}
         onKeyDown={(event) => {
@@ -128,7 +174,7 @@ export function ModelPicker({
         }}
         className={cn('field block w-full min-w-0 truncate text-left focus:outline-none', SIZE[size])}
       >
-        {modelName(list, value)}
+        {chosen.length > 1 ? `${String(chosen.length)} models` : modelName(list, chosen[0] ?? null)}
       </button>
       <CaretIcon
         width={9}
@@ -139,12 +185,13 @@ export function ModelPicker({
         <ModelPopup
           listId={listId}
           list={list}
-          value={value}
+          chosen={chosen}
+          several={several}
           opened={opened}
           fieldRef={fieldRef}
           onChoose={(model) => {
-            close()
-            if (model !== value) onChange(model)
+            if (!several) close()
+            onTake(model)
           }}
           onClose={close}
           onLeave={leave}
@@ -186,7 +233,8 @@ type Row = { key: string; group: number } & ({ choice: ModelChoice } | { choice:
 function ModelPopup({
   listId,
   list,
-  value,
+  chosen,
+  several,
   opened,
   fieldRef,
   onChoose,
@@ -195,7 +243,8 @@ function ModelPopup({
 }: {
   listId: string
   list: ModelList
-  value: string | null
+  chosen: readonly string[]
+  several: boolean
   opened: Opened
   fieldRef: RefObject<HTMLButtonElement | null>
   onChoose: (model: string | null) => void
@@ -219,7 +268,8 @@ function ModelPopup({
 
   // Measured with everything in it, for `sideOf`.
   const looked = placed ? typed : ''
-  const groups = modelRows(list, value, looked)
+  const value = several ? null : (chosen[0] ?? null)
+  const groups = several ? rowsForSeveral(modelRows(list, null, looked), chosen, looked) : modelRows(list, value, looked)
   const rows: Row[] = groups.flatMap(({ choices }, group) =>
     choices.map((choice): Row => ({ key: keyOf(choice), group, choice }))
   )
@@ -254,7 +304,11 @@ function ModelPopup({
     if (row.choice === null) {
       setMoved(null)
       setSearching(true)
-    } else onChoose(row.choice.model)
+      return
+    }
+    onChoose(row.choice.model)
+    // What was typed has been taken: the list is whole again for the next.
+    if (several && row.choice.typed) search('')
   }
   const search = (text: string): void => {
     setTyped(text)
@@ -292,21 +346,22 @@ function ModelPopup({
       if (row.group !== group) return []
       const { choice } = row
       const on = at === active
-      const chosen = choice !== null && !choice.typed && choice.model === value
+      const picked =
+        choice !== null && !choice.typed && (choice.model === null ? chosen.length === 0 : chosen.includes(choice.model))
       const inFavorites = groups[group]?.name === FAVORITES
       return [
         <div
           key={row.key}
           id={`${listId}-${String(at)}`}
           role="option"
-          aria-selected={chosen}
+          aria-selected={picked}
           data-model={choice?.model ?? undefined}
           title={choice?.model ?? undefined}
           onMouseMove={on ? undefined : () => setMoved(row.key)}
           onClick={() => take(row)}
           className={cn(
             'flex h-8 cursor-default items-center gap-2.5 rounded-raised px-2.5 text-body text-fg',
-            chosen ? (on ? 'bg-chosen-hover' : 'bg-chosen') : on && 'bg-fill'
+            picked ? (on ? 'bg-chosen-hover' : 'bg-chosen') : on && 'bg-fill'
           )}
         >
           <span className="min-w-0 flex-1 truncate">{choice?.name ?? 'Other…'}</span>
@@ -360,6 +415,7 @@ function ModelPopup({
         id={listId}
         role="listbox"
         aria-label="Models"
+        aria-multiselectable={several || undefined}
         aria-activedescendant={searching ? undefined : activeId}
         tabIndex={-1}
         className="min-h-0 flex-1 overflow-y-auto outline-none"
@@ -377,6 +433,19 @@ function ModelPopup({
     </div>,
     view.document.body
   )
+}
+
+/**
+ * The rows without the program's default. With nothing typed, the chosen ones
+ * the program does not list, a pattern say, come first, to be let go of.
+ */
+function rowsForSeveral(groups: readonly ModelGroup[], chosen: readonly string[], typed: string): readonly ModelGroup[] {
+  const listed = groups.flatMap(({ choices }) => choices.map(({ model }) => model))
+  const own = typed.trim() === '' ? chosen.filter((model) => !listed.includes(model)) : []
+  return [
+    { name: null, choices: own.map((model) => ({ model, name: model, provider: null, typed: false })) },
+    ...groups.map(({ name, choices }) => ({ name, choices: choices.filter(({ model }) => model !== null) }))
+  ].filter(({ choices }) => choices.length > 0)
 }
 
 const keyOf = ({ model, typed }: ModelChoice): string => (typed ? 'typed' : model === null ? 'default' : `model:${model}`)
